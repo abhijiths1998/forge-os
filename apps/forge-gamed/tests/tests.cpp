@@ -343,6 +343,35 @@ static void testHeroic() {
   CHECK_EQ(lib["Fortnite"].hero, "https://c");
   CHECK(parseJson(R"({"games":[{"app_name":"1","title":"G","art_cover":"https://c"}]})", v));
   CHECK_EQ(parseHeroicLibrary(v)["1"].cover, "https://c");
+
+  // Games added with Heroic's "Add Game" (sideload_apps/library.json).
+  const char* side = R"({"games":[
+    {"runner":"sideload","app_name":"8oc","title":"Sekiro","folder_name":"/g/Sekiro - SDT",
+     "install":{"executable":"/g/Sekiro - SDT/sekiro.exe","platform":"Windows"},
+     "is_installed":true,"art_cover":"https://c","art_square":"https://s"},
+    {"runner":"sideload","app_name":"gone","title":"Gone","is_installed":false}]})";
+  CHECK(parseJson(side, v));
+  auto sl = parseHeroicInstalled(v);
+  CHECK_EQ(sl.size(), 1u);
+  CHECK_EQ(sl[0].first, "8oc");
+  CHECK_EQ(sl[0].second, "Sekiro");
+  CHECK_EQ(parseHeroicInstallPaths(v)["8oc"], "/g/Sekiro - SDT");
+  std::string home = std::filesystem::temp_directory_path().string() + "/fg-heroic-home";
+  std::filesystem::remove_all(home);
+  CHECK(writeFileAtomic(home + "/.config/heroic/sideload_apps/library.json", side));
+  auto games = scanHeroic(home);
+  CHECK_EQ(games.size(), 1u);
+  if (games.size() == 1) {
+    CHECK_EQ(games[0].id, "heroic:sideload:8oc");
+    CHECK_EQ(games[0].title, "Sekiro");
+    CHECK_EQ(games[0].installDir, "/g/Sekiro - SDT");
+    CHECK(games[0].cover && *games[0].cover == "https://s");
+    LaunchSpec sp;
+    std::string err;
+    CHECK(buildLaunch(games[0], LaunchContext(), sp, err));
+    CHECK_EQ(sp.argv, (std::vector<std::string>{"xdg-open", "heroic://launch?appName=8oc&runner=sideload"}));
+  }
+  std::filesystem::remove_all(home);
 }
 
 static void testRunnersAndModel() {

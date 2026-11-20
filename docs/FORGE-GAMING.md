@@ -14,7 +14,7 @@ controller's Guide button can open the UI at any time, including mid-game.
 
 ## Milestone 1 scope (library and launcher)
 
-- Library: Steam, Heroic (Epic/GOG/Amazon) and Lutris games are imported;
+- Library: Steam, Heroic (Epic/GOG/Amazon, and games added with Heroic's "Add Game", runner `sideload`) and Lutris games are imported;
   your own games are added by hand (native Linux executables, or Windows
   `.exe` run with Proton or Wine).
 - Per-game settings for your own games: runner, prefix, arguments, working

@@ -146,47 +146,49 @@ static std::string appNameOf(const Json::Value& o) {
   return n;
 }
 
-std::vector<std::pair<std::string, std::string>> parseHeroicInstalled(const Json::Value& v) {
-  std::vector<std::pair<std::string, std::string>> out;
-  auto take = [&](const Json::Value& o, const std::string& key) {
-    if (!o.isObject()) return;
-    std::string app = appNameOf(o);
-    if (app.empty()) app = key;
-    if (app.empty()) return;
-    std::string title = jstr(o, "title");
-    out.emplace_back(app, title);
-  };
+// The shapes Heroic keeps installed games in: legendary's object keyed by app
+// name, gogdl's {"installed": [...]}, nile's array, and the sideload
+// library's {"games": [...]} (games added with Heroic's "Add Game").
+template <typename F>
+static void forEachHeroicEntry(const Json::Value& v, F take) {
   if (v.isArray()) {
     for (auto& e : v) take(e, "");
   } else if (v.isObject()) {
     if (v["installed"].isArray()) {
       for (auto& e : v["installed"]) take(e, "");
+    } else if (v["games"].isArray()) {
+      for (auto& e : v["games"]) take(e, "");
     } else {
       for (auto& k : v.getMemberNames()) take(v[k], k);
     }
   }
+}
+
+std::vector<std::pair<std::string, std::string>> parseHeroicInstalled(const Json::Value& v) {
+  std::vector<std::pair<std::string, std::string>> out;
+  forEachHeroicEntry(v, [&](const Json::Value& o, const std::string& key) {
+    if (!o.isObject()) return;
+    // The sideload library lists games that are not (or no longer) installed.
+    if (o.isMember("is_installed") && !jbool(o, "is_installed", true)) return;
+    std::string app = appNameOf(o);
+    if (app.empty()) app = key;
+    if (app.empty()) return;
+    out.emplace_back(app, jstr(o, "title"));
+  });
   return out;
 }
 
 std::map<std::string, std::string> parseHeroicInstallPaths(const Json::Value& v) {
   std::map<std::string, std::string> out;
-  auto take = [&](const Json::Value& o, const std::string& key) {
+  forEachHeroicEntry(v, [&](const Json::Value& o, const std::string& key) {
     if (!o.isObject()) return;
     std::string app = appNameOf(o);
     if (app.empty()) app = key;
     std::string p = jstr(o, "install_path");
     if (p.empty()) p = jstr(o, "path");
+    if (p.empty()) p = jstr(o, "folder_name");  // sideload
     if (!app.empty() && !p.empty()) out[app] = p;
-  };
-  if (v.isArray()) {
-    for (auto& e : v) take(e, "");
-  } else if (v.isObject()) {
-    if (v["installed"].isArray()) {
-      for (auto& e : v["installed"]) take(e, "");
-    } else {
-      for (auto& k : v.getMemberNames()) take(v[k], k);
-    }
-  }
+  });
   return out;
 }
 
@@ -228,6 +230,8 @@ std::vector<Game> scanHeroic(const std::string& home) {
       {"legendary", "legendaryConfig/legendary/installed.json", "store_cache/legendary_library.json"},
       {"gog", "gog_store/installed.json", "store_cache/gog_library.json"},
       {"nile", "nile_config/nile/installed.json", "store_cache/nile_library.json"},
+      // Games added by hand ("Add Game"): one file is both list and library.
+      {"sideload", "sideload_apps/library.json", "sideload_apps/library.json"},
   };
   std::set<std::string> seen;
   for (auto& dir : heroicConfigDirs(home)) {
