@@ -1,0 +1,360 @@
+//! forge.sock: how forge-shell, forge-settings, forge-daemon and forgectl
+//! see and steer the compositor. Framed MessagePack (forge-ipc); see that
+//! crate for the messages. Subscribers get the current state at once and an
+//! event after every frame in which something they care about changed.
+
+use std::{
+    io::{ErrorKind, Read, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::{Path, PathBuf},
+};
+
+use forge_ipc::{
+    ClientMsg, CompState, Event, FrameDecoder, OutputInfo, PROTOCOL_VERSION, Reply, Request, ServerMsg, Toplevel,
+    Workspace, encode,
+};
+use smithay::{
+    desktop::Window,
+    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+};
+
+use crate::state::{Forge, win_data};
+
+struct Subscriber {
+    stream: UnixStream,
+    /// Bytes that didn't fit in the socket yet.
+    backlog: Vec<u8>,
+}
+
+pub struct Ipc {
+    path: PathBuf,
+    subscribers: Vec<Subscriber>,
+    /// Windows/workspaces changed since the last flush.
+    dirty: bool,
+    /// Events to send next flush (shell actions, lock, config).
+    queued: Vec<Event>,
+    last_sent: Option<(Vec<Toplevel>, Vec<Workspace>, Vec<OutputInfo>)>,
+}
+
+impl Ipc {
+    /// `nested`: running inside another desktop, the socket is named after
+    /// our Wayland display so it doesn't clash with a real session's.
+    pub fn new(handle: &LoopHandle<'static, Forge>, wayland_socket: &std::ffi::OsStr, nested: bool) -> Self {
+        let path = if nested {
+            let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+            runtime.join(format!("forge-{}.sock", wayland_socket.to_string_lossy()))
+        } else {
+            forge_ipc::comp_socket()
+        };
+        let _ = std::fs::remove_file(&path);
+        match UnixListener::bind(&path) {
+            Ok(listener) => {
+                listener.set_nonblocking(true).ok();
+                let source = Generic::new(listener, Interest::READ, Mode::Level);
+                let inserted = handle.insert_source(source, |_, listener, state| {
+                    while let Ok((stream, _)) = listener.accept() {
+                        state.ipc_client(stream);
+                    }
+                    Ok(PostAction::Continue)
+                });
+                if let Err(e) = inserted {
+                    tracing::warn!("IPC socket not watched: {e}");
+                }
+            }
+            Err(e) => tracing::warn!("no IPC socket at {}: {e}", path.display()),
+        }
+        Ipc { path, subscribers: Vec::new(), dirty: false, queued: Vec::new(), last_sent: None }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Ipc {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn send(stream: &mut UnixStream, backlog: &mut Vec<u8>, bytes: &[u8]) -> bool {
+    backlog.extend_from_slice(bytes);
+    while !backlog.is_empty() {
+        match stream.write(backlog) {
+            Ok(0) => return false,
+            Ok(n) => {
+                backlog.drain(..n);
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                // A subscriber that stopped reading: drop it rather than
+                // buffer forever.
+                return backlog.len() < 4 * 1024 * 1024;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+impl Forge {
+    fn ipc_client(&mut self, stream: UnixStream) {
+        stream.set_nonblocking(true).ok();
+        let Ok(writer) = stream.try_clone() else { return };
+        let mut writer = Some(writer);
+        let mut backlog = Vec::new();
+        let mut decoder = FrameDecoder::default();
+        let source = Generic::new(stream, Interest::READ, Mode::Level);
+        let inserted = self.loop_handle.insert_source(source, move |_, stream, state| {
+            let mut reader: &UnixStream = stream;
+            let mut chunk = [0u8; 8192];
+            let mut eof = false;
+            loop {
+                match reader.read(&mut chunk) {
+                    Ok(0) => {
+                        eof = true;
+                        break;
+                    }
+                    Ok(n) => decoder.push(&chunk[..n]),
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                    Err(_) => return Ok(PostAction::Remove),
+                }
+            }
+            // Requests that arrived before a half-close are still answered.
+            while let Some(msg) = decoder.next::<ClientMsg>() {
+                let Some(w) = writer.as_mut() else { break };
+                let reply = match msg {
+                    Ok(ClientMsg::Hello { .. }) => {
+                        ServerMsg::Welcome { server: "forge-comp".into(), version: PROTOCOL_VERSION }
+                    }
+                    Ok(ClientMsg::Subscribe) => {
+                        if let Ok(w2) = w.try_clone() {
+                            let mut sub = Subscriber { stream: w2, backlog: Vec::new() };
+                            let ok = state.initial_events().iter().all(|ev| {
+                                encode(&ServerMsg::Event(ev.clone())).map(|b| send(&mut sub.stream, &mut sub.backlog, &b)).unwrap_or(false)
+                            });
+                            if ok {
+                                state.ipc.subscribers.push(sub);
+                            }
+                        }
+                        continue;
+                    }
+                    Ok(ClientMsg::Request { id, req }) => ServerMsg::Reply { id, result: state.ipc_request(req) },
+                    Err(e) => {
+                        tracing::debug!("bad IPC frame: {e}");
+                        return Ok(PostAction::Remove);
+                    }
+                };
+                let ok = encode(&reply).map(|b| send(w, &mut backlog, &b)).unwrap_or(false);
+                if !ok {
+                    return Ok(PostAction::Remove);
+                }
+            }
+            if eof {
+                // Leave the writer alone if it subscribed (held in the list).
+                writer = None;
+                return Ok(PostAction::Remove);
+            }
+            Ok(PostAction::Continue)
+        });
+        if let Err(e) = inserted {
+            tracing::warn!("IPC client not watched: {e}");
+        }
+    }
+
+    /// Windows or workspaces changed; subscribers hear after this frame.
+    pub fn ipc_changed(&mut self) {
+        self.ipc.dirty = true;
+        self.request_redraw_all();
+    }
+
+    pub fn ipc_event(&mut self, ev: Event) {
+        self.ipc.queued.push(ev);
+        self.ipc_flush();
+    }
+
+    fn initial_events(&self) -> Vec<Event> {
+        let s = self.comp_state();
+        vec![
+            Event::Outputs { outputs: s.outputs },
+            Event::Workspaces { active: s.active_workspace, workspaces: s.workspaces },
+            Event::Toplevels { toplevels: s.toplevels },
+            Event::Locked { locked: s.locked },
+        ]
+    }
+
+    pub fn ipc_flush(&mut self) {
+        let mut events = std::mem::take(&mut self.ipc.queued);
+        if self.ipc.dirty {
+            self.ipc.dirty = false;
+            let s = self.comp_state();
+            let (old_t, old_w, old_o) = self.ipc.last_sent.take().unwrap_or_default();
+            if s.outputs != old_o {
+                events.push(Event::Outputs { outputs: s.outputs.clone() });
+            }
+            if s.workspaces != old_w {
+                events.push(Event::Workspaces { active: s.active_workspace, workspaces: s.workspaces.clone() });
+            }
+            if s.toplevels != old_t {
+                events.push(Event::Toplevels { toplevels: s.toplevels.clone() });
+            }
+            self.ipc.last_sent = Some((s.toplevels, s.workspaces, s.outputs));
+            self.foreign_toplevels_update();
+        }
+        if events.is_empty() || self.ipc.subscribers.is_empty() {
+            return;
+        }
+        let frames: Vec<Vec<u8>> = events.into_iter().filter_map(|e| encode(&ServerMsg::Event(e)).ok()).collect();
+        self.ipc.subscribers.retain_mut(|s| frames.iter().all(|f| send(&mut s.stream, &mut s.backlog, f)));
+    }
+
+    pub fn comp_state(&self) -> CompState {
+        let focused = self.focused_window();
+        let info = |w: &Window, minimized: bool| {
+            let (title, app_id) = (crate::win::title(w), crate::win::app_id(w));
+            let tiled = self.tiled_workspaces.contains(&win_data(w, |d| d.workspace));
+            let (id, maximized, fullscreen, workspace) =
+                win_data(w, |d| (d.id, d.restore.is_some() && d.snapped.is_none() && (!tiled || d.floating), d.fullscreen, d.workspace));
+            Toplevel {
+                id,
+                app_id,
+                title,
+                workspace,
+                focused: !minimized && focused.as_ref() == Some(w),
+                minimized,
+                maximized,
+                fullscreen,
+                xwayland: w.x11_surface().is_some(),
+            }
+        };
+        let toplevels = self
+            .space
+            .elements()
+            .rev()
+            .filter(|w| !crate::win::is_override_redirect(w))
+            .map(|w| info(w, false))
+            .chain(self.offscreen.iter().map(|w| info(w, false)))
+            .chain(self.minimized.iter().map(|w| info(w, true)))
+            .collect::<Vec<_>>();
+        let workspaces = (1..=self.workspace_count())
+            .map(|id| Workspace {
+                id,
+                name: self.config.workspace_name(id),
+                active: id == self.active_workspace,
+                windows: toplevels.iter().filter(|t| t.workspace == id).count() as u32,
+                tiling: self.tiled_workspaces.contains(&id),
+                output: None,
+            })
+            .collect();
+        let primary = self.output.clone();
+        let outputs = self
+            .space
+            .outputs()
+            .map(|o| {
+                let geo = self.space.output_geometry(o).unwrap_or_default();
+                let mode = o.current_mode();
+                let props = o.physical_properties();
+                OutputInfo {
+                    name: o.name(),
+                    make: props.make,
+                    model: props.model,
+                    x: geo.loc.x,
+                    y: geo.loc.y,
+                    width: mode.map(|m| m.size.w).unwrap_or(0),
+                    height: mode.map(|m| m.size.h).unwrap_or(0),
+                    refresh_mhz: mode.map(|m| m.refresh).unwrap_or(0),
+                    scale: o.current_scale().fractional_scale(),
+                    primary: primary.as_ref() == Some(o),
+                }
+            })
+            .collect();
+        CompState { active_workspace: self.active_workspace, workspaces, toplevels, outputs, locked: self.lock.is_locked() }
+    }
+
+    pub fn window_by_id(&self, id: u32) -> Option<Window> {
+        self.all_windows().find(|w| win_data(w, |d| d.id) == id).cloned()
+    }
+
+    fn target(&self, id: Option<u32>) -> Result<Window, String> {
+        match id {
+            Some(id) => self.window_by_id(id).ok_or_else(|| format!("no window {id}")),
+            None => self.focused_window().ok_or_else(|| "no focused window".to_string()),
+        }
+    }
+
+    fn ipc_request(&mut self, req: Request) -> Result<Reply, String> {
+        use Request as R;
+        let test_input = std::env::var_os("FORGE_TEST_INPUT").is_some();
+        match req {
+            R::CompState => return Ok(Reply::Comp(self.comp_state())),
+            R::SwitchWorkspace { workspace } => self.switch_workspace(workspace),
+            R::CycleWorkspace { delta } => self.cycle_workspace(delta),
+            R::MoveToWorkspace { window, workspace } => {
+                let w = self.target(window)?;
+                self.move_to_workspace(&w, workspace);
+            }
+            R::FocusWindow { window } => {
+                let w = self.target(Some(window))?;
+                self.activate(&w);
+            }
+            R::CloseWindow { window } => self.close(&self.target(window)?),
+            R::MinimizeWindow { window } => {
+                let w = self.target(window)?;
+                self.minimize(&w);
+            }
+            R::ToggleMaximize { window } => {
+                let w = self.target(window)?;
+                self.toggle_maximize(&w);
+            }
+            R::ToggleFullscreen { window } => {
+                let w = self.target(window)?;
+                let on = !win_data(&w, |d| d.fullscreen);
+                self.set_fullscreen(&w, on);
+            }
+            R::Snap { window, edge } => {
+                let w = self.target(window)?;
+                self.snap(&w, edge);
+            }
+            R::ToggleTiling { workspace } => self.toggle_tiling(workspace.unwrap_or(self.active_workspace)),
+            R::Launch { command } => self.spawn(&command),
+            R::Screenshot { path, region, window } => {
+                let path = path.map(PathBuf::from).unwrap_or_else(crate::capture::default_screenshot_path);
+                let region = match window {
+                    Some(id) => {
+                        let w = self.target(Some(id))?;
+                        let f = self.frame(&w).ok_or("window not on screen")?;
+                        Some(forge_ipc::Rect { x: f.loc.x, y: f.loc.y, w: f.size.w, h: f.size.h })
+                    }
+                    None => region,
+                };
+                self.screenshot = Some((path.clone(), region));
+                self.request_redraw_all();
+                return Ok(Reply::Path(path.to_string_lossy().into_owned()));
+            }
+            R::SetWallpaper { path } => {
+                self.config.appearance.wallpaper = path.clone();
+                self.wallpaper.set_path(&path);
+                self.persist_config_change(|c| c.appearance.wallpaper = path);
+                self.request_redraw_all();
+            }
+            R::WindowSwitcher { show } => {
+                if show {
+                    self.switcher_open(false);
+                } else {
+                    self.switcher_commit();
+                }
+            }
+            R::Lock => self.lock_screen(),
+            R::ReloadConfig => self.reload_config(),
+            R::Quit => self.quit(),
+            R::TestPointer { x, y } if test_input => self.test_pointer((x, y).into()),
+            R::TestButton { press, right } if test_input => self.test_button(press, right),
+            R::TestKey { code } if test_input => self.test_key(code),
+            R::TestPointer { .. } | R::TestButton { .. } | R::TestKey { .. } => {
+                return Err("test input needs FORGE_TEST_INPUT=1".into());
+            }
+            _ => return Err("not a compositor request (ask forge-daemon)".into()),
+        }
+        self.ipc_changed();
+        Ok(Reply::Ok)
+    }
+}

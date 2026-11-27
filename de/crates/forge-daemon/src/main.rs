@@ -1,0 +1,156 @@
+//! forge-daemon: ForgeDE's system services. Event-driven (D-Bus signals,
+//! libpulse events, inotify); polls nothing faster than once a second.
+
+mod audio;
+mod bluetooth;
+mod brightness;
+mod forged_compat;
+mod ipc;
+mod media;
+mod network;
+mod notifications;
+mod power;
+mod settings;
+mod state;
+mod stats;
+mod thermal;
+mod util;
+
+use std::sync::Arc;
+
+use state::{Ctx, Hub};
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
+
+struct Args {
+    replace: bool,
+    notifications: bool,
+    forged_compat: bool,
+    forged_name: String,
+    notif_name: String,
+}
+
+fn parse_args() -> Args {
+    let mut a = Args { replace: false, notifications: true, forged_compat: true, forged_name: forged_compat::NAME.into(), notif_name: notifications::NAME.into() };
+    let mut it = std::env::args().skip(1);
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--replace" => a.replace = true,
+            "--no-notifications" => a.notifications = false,
+            "--no-forged-compat" => a.forged_compat = false,
+            "--forged-name" => a.forged_name = it.next().unwrap_or_default(),
+            "--notifications-name" => a.notif_name = it.next().unwrap_or_default(),
+            "-h" | "--help" => {
+                println!("forge-daemon [--replace] [--no-notifications] [--no-forged-compat] [--forged-name NAME] [--notifications-name NAME]\n\nSystem services for ForgeDE; socket: $FORGE_DAEMON_SOCK or $XDG_RUNTIME_DIR/forge-daemon.sock");
+                std::process::exit(0);
+            }
+            other => {
+                eprintln!("forge-daemon: unknown argument {other}");
+                std::process::exit(2);
+            }
+        }
+    }
+    a
+}
+
+/// Take a bus name; a name someone else owns is a warning, not a failure.
+async fn own_name(conn: &zbus::Connection, name: &str, replace: bool) -> bool {
+    let mut flags = RequestNameFlags::AllowReplacement | RequestNameFlags::DoNotQueue;
+    if replace {
+        flags |= RequestNameFlags::ReplaceExisting;
+    }
+    match conn.request_name_with_flags(name, flags).await {
+        Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {
+            tracing::info!("serving {name}");
+            true
+        }
+        Ok(_) | Err(zbus::Error::NameTaken) => {
+            tracing::warn!("{name} is owned by another process; running without it (use --replace to take it)");
+            false
+        }
+        Err(e) => {
+            tracing::warn!("couldn't take {name}: {e}");
+            false
+        }
+    }
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
+    let args = parse_args();
+    if let Err(e) = run(args).await {
+        tracing::error!("{e}");
+        std::process::exit(1);
+    }
+}
+
+async fn run(args: Args) -> Result<(), String> {
+    let sock = forge_ipc::daemon_socket();
+    let listener = ipc::bind(&sock).map_err(|e| format!("socket {}: {e}", sock.display()))?;
+    let hub = Hub::new();
+    let session = zbus::Connection::session().await.map_err(|e| format!("session bus: {e}"))?;
+    let system = match zbus::Connection::system().await {
+        Ok(c) => Some(c),
+        Err(e) => {
+            tracing::warn!("no system bus ({e}): network, Bluetooth, power and brightness are unavailable");
+            None
+        }
+    };
+    let (audio, mut snapshots) = match audio::Audio::start() {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!("no audio: {e}");
+            (audio::Audio::none(), tokio::sync::mpsc::unbounded_channel().1)
+        }
+    };
+    let thermal_tool = util::find_tool("forge-thermal");
+    let ctx = Arc::new(Ctx { hub: hub.clone(), session: session.clone(), system, audio: audio.clone(), thermal_tool: thermal_tool.clone(), sync_theme: args.forged_compat });
+
+    // Thermal profiles are static; load them before anyone connects.
+    if let Some(tool) = &thermal_tool {
+        let profiles = thermal::load_profiles(tool).await;
+        hub.modify(|s| s.thermal.profiles = profiles);
+    }
+    notifications::clean_images();
+
+    tokio::spawn(hub.clone().broadcaster());
+    {
+        let (hub, audio) = (hub.clone(), audio.clone());
+        tokio::spawn(async move {
+            let mut first = true;
+            while let Some(s) = snapshots.recv().await {
+                audio::apply(&hub, &audio, s, &mut first);
+            }
+        });
+    }
+    tokio::spawn(network::run(ctx.clone()));
+    tokio::spawn(bluetooth::run(ctx.clone()));
+    tokio::spawn(power::run_battery(ctx.clone()));
+    tokio::spawn(power::run_profiles(ctx.clone()));
+    tokio::spawn(power::run_logind(ctx.clone()));
+    tokio::spawn(brightness::run(ctx.clone()));
+    tokio::spawn(media::run(ctx.clone()));
+    tokio::spawn(settings::run(ctx.clone()));
+    tokio::spawn(stats::run(ctx.clone()));
+
+    if args.notifications {
+        session.object_server().at(notifications::PATH, notifications::Notifications { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;
+        own_name(&session, &args.notif_name, args.replace).await;
+    }
+    if args.forged_compat {
+        session.object_server().at(forged_compat::PATH, forged_compat::Forged { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;
+        if own_name(&session, &args.forged_name, args.replace).await {
+            tokio::spawn(forged_compat::emit_changes(ctx.clone(), args.forged_name.clone()));
+        }
+    }
+
+    tracing::info!("listening on {}", sock.display());
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).map_err(|e| e.to_string())?;
+    tokio::select! {
+        _ = ipc::serve(ctx.clone(), listener) => {}
+        _ = term.recv() => {}
+        _ = tokio::signal::ctrl_c() => {}
+    }
+    let _ = std::fs::remove_file(&sock);
+    Ok(())
+}

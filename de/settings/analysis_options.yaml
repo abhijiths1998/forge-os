@@ -1,0 +1,11 @@
+analyzer:
+  exclude:
+    - build/**
+    - linux/**
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Shell widgets read ShellState directly; a const one would never rebuild.
+    prefer_const_constructors: false
+    prefer_const_literals_to_create_immutables: false

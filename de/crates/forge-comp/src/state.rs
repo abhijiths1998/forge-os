@@ -1,0 +1,392 @@
+//! The compositor's state: the Wayland protocols it speaks (through
+//! Smithay), the windows and where they are, the workspaces, the config,
+//! and Forge's own bookkeeping for each window (its title bar, minimised,
+//! maximised and snapped state).
+
+use std::{
+    cell::RefCell,
+    collections::BTreeSet,
+    ffi::OsString,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Instant,
+};
+
+use smithay::{
+    desktop::{PopupManager, Space, Window},
+    input::{Seat, SeatState},
+    output::Output,
+    reexports::{
+        calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic},
+        wayland_protocols_misc::server_decoration::server::org_kde_kwin_server_decoration_manager::Mode as DefaultMode,
+        wayland_server::{
+            Display, DisplayHandle,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+        },
+    },
+    utils::{Logical, Point, Rectangle},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState},
+        output::OutputManagerState,
+        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState, wlr_data_control::DataControlState},
+        shell::{
+            kde::decoration::KdeDecorationState,
+            wlr_layer::WlrLayerShellState,
+            xdg::{XdgShellState, decoration::XdgDecorationState},
+        },
+        shm::ShmState,
+        socket::ListeningSocketSource,
+    },
+};
+
+use smithay::wayland::seat::WaylandFocus;
+
+use crate::{
+    deco::{Button, TitleBar},
+    ipc::Ipc,
+    lock::LockState,
+    protocols::Protocols,
+    theme::ThemeWatch,
+};
+
+pub struct Forge {
+    pub start_time: Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    pub loop_handle: LoopHandle<'static, Forge>,
+    pub loop_signal: LoopSignal,
+    pub nested: bool,
+
+    pub space: Space<Window>,
+    pub popups: PopupManager,
+    /// Minimised windows, out of the space until something brings them back.
+    pub minimized: Vec<Window>,
+    /// Windows on other workspaces (out of the space, placed where they were).
+    pub offscreen: Vec<Window>,
+    /// The output the pointer is on: new windows open there.
+    pub output: Option<Output>,
+
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    #[allow(dead_code)]
+    pub xdg_decoration_state: XdgDecorationState,
+    pub kde_decoration_state: KdeDecorationState,
+    pub layer_shell_state: WlrLayerShellState,
+    pub shm_state: ShmState,
+    #[allow(dead_code)]
+    pub output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<Forge>,
+    pub data_device_state: DataDeviceState,
+    pub primary_selection_state: PrimarySelectionState,
+    pub data_control_state: DataControlState,
+    pub seat: Seat<Forge>,
+    pub protocols: Protocols,
+
+    pub config: forge_ipc::Config,
+    pub theme: ThemeWatch,
+    pub active_workspace: u32,
+    pub tiled_workspaces: BTreeSet<u32>,
+    /// The title-bar button the pointer is over.
+    pub hover: Option<(Window, Button)>,
+    /// Super is down and nothing else has happened since: releasing it
+    /// opens the launcher.
+    pub super_alone: bool,
+    /// When and where the last title-bar click was, for double-clicks.
+    pub last_bar_click: Option<(Instant, Window)>,
+    pub ipc: Ipc,
+    /// Where to save the next frame as a PNG, and which part (IPC).
+    pub screenshot: Option<(std::path::PathBuf, Option<forge_ipc::Rect>)>,
+    /// Where to save the glass's textures next frame (debug).
+    pub glass_dump: Option<std::path::PathBuf>,
+    /// What the pointer looks like, as the client under it asked.
+    pub cursor_status: smithay::input::pointer::CursorImageStatus,
+    pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
+    /// The real-screen backend, when running as the desktop.
+    pub udev: Option<crate::udev::Udev>,
+    /// X11 apps: the window manager side of XWayland, and its display.
+    pub xwm: Option<smithay::xwayland::X11Wm>,
+    pub xdisplay: Option<u32>,
+    pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
+    #[allow(dead_code)]
+    pub screencopy_state: crate::capture::ScreencopyState,
+    /// Screen copies waiting for their output's next frame.
+    pub screencopies: Vec<crate::capture::PendingCopy>,
+    /// Windows and shell layers on their way out (closing, minimising).
+    pub ghosts: Vec<crate::anim::Ghost>,
+    /// The renderer's context, for keeping a closing window's textures.
+    pub render_ctx: Option<smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>>,
+    /// When the last frame was drawn (for animations that follow time).
+    pub last_frame: Instant,
+    /// Something changed: the outputs draw a new frame.
+    pub redraw: bool,
+    /// While a window is dragged towards an edge: where it would snap.
+    pub snap_preview: Option<(Rectangle<i32, Logical>, forge_ipc::SnapEdge)>,
+    pub switcher: crate::switcher::Switcher,
+    pub lock: LockState,
+    pub wallpaper: crate::wallpaper::Wallpaper,
+    pub idle: crate::idle::Idle,
+    pub keybinds: Vec<crate::input::KeyBind>,
+    pub in_hot_corner: bool,
+    pub snap_preview_id: smithay::backend::renderer::element::Id,
+    pub snap_preview_commit: smithay::backend::renderer::utils::CommitCounter,
+    pub lock_dim_id: smithay::backend::renderer::element::Id,
+    pub winit: Option<crate::winit::Winit>,
+    /// Set while drawing if something is mid-animation: draw again next frame.
+    pub animating_now: bool,
+    pub shadow_shader: Option<smithay::backend::renderer::gles::GlesPixelProgram>,
+}
+
+/// Forge's own data for a window, kept in its user data.
+pub struct WinData {
+    pub id: u32,
+    /// The compositor draws its title bar.
+    pub ssd: bool,
+    /// Where it was before it was maximised or snapped.
+    pub restore: Option<Rectangle<i32, Logical>>,
+    /// Snapped to a half or quarter of the screen.
+    pub snapped: Option<forge_ipc::SnapEdge>,
+    /// Placed on screen yet (done on its first commit, once it has a size).
+    pub placed: bool,
+    /// Where it was when it was minimised, to come back to.
+    pub parked: Option<Point<i32, Logical>>,
+    pub fullscreen: bool,
+    pub bar: TitleBar,
+    pub anim: Option<crate::anim::Anim>,
+    pub moving: bool,
+    pub lift: f64,
+    pub workspace: u32,
+    /// Floats even on a tiled workspace (dialogs, rules).
+    pub floating: bool,
+    /// Where it was on its workspace while that workspace is hidden.
+    pub ws_loc: Option<Point<i32, Logical>>,
+    pub shadow: Option<smithay::backend::renderer::gles::element::PixelShaderElement>,
+}
+
+static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+/// The workspace new windows go to (set from the state; WinData's default).
+pub static ACTIVE_WS: AtomicU32 = AtomicU32::new(1);
+
+pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
+    let map = window.user_data();
+    map.insert_if_missing(|| {
+        RefCell::new(WinData {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            ssd: false,
+            restore: None,
+            snapped: None,
+            placed: false,
+            parked: None,
+            fullscreen: false,
+            bar: TitleBar::new(),
+            anim: None,
+            moving: false,
+            lift: 0.0,
+            workspace: ACTIVE_WS.load(Ordering::Relaxed),
+            floating: false,
+            ws_loc: None,
+            shadow: None,
+        })
+    });
+    f(&mut map.get::<RefCell<WinData>>().unwrap().borrow_mut())
+}
+
+impl Forge {
+    pub fn new(event_loop: &mut EventLoop<'static, Forge>, display: Display<Forge>, nested: bool) -> Self {
+        let dh = display.handle();
+        let (config, err) = forge_ipc::Config::load();
+        if let Some(e) = err {
+            tracing::warn!("{}: {e} (using defaults)", forge_ipc::Config::path().display());
+        }
+
+        let compositor_state = CompositorState::new::<Self>(&dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
+        let kde_decoration_state = KdeDecorationState::new::<Self>(&dh, DefaultMode::Server);
+        let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
+        let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
+        let data_control_state = DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
+        let mut seat_state = SeatState::new();
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
+        let xkb = crate::input::xkb_config(&config.input);
+        seat.add_keyboard(xkb, config.input.repeat_delay as i32, config.input.repeat_rate as i32)
+            .or_else(|_| seat.add_keyboard(Default::default(), 300, 30))
+            .expect("no keyboard");
+        seat.add_pointer();
+        let protocols = Protocols::new(&dh, &event_loop.handle());
+
+        let socket_name = Self::listen(display, event_loop);
+        let ipc = Ipc::new(&event_loop.handle(), &socket_name, nested);
+        let tiled_workspaces = config.workspaces.tiled.iter().copied().collect();
+        let wallpaper = crate::wallpaper::Wallpaper::new(&config.appearance.wallpaper);
+
+        let mut forge = Forge {
+            start_time: Instant::now(),
+            socket_name,
+            display_handle: dh.clone(),
+            loop_handle: event_loop.handle(),
+            loop_signal: event_loop.get_signal(),
+            nested,
+            space: Space::default(),
+            popups: PopupManager::default(),
+            minimized: Vec::new(),
+            offscreen: Vec::new(),
+            output: None,
+            compositor_state,
+            xdg_shell_state,
+            xdg_decoration_state,
+            kde_decoration_state,
+            layer_shell_state,
+            shm_state,
+            output_manager_state,
+            seat_state,
+            data_device_state,
+            primary_selection_state,
+            data_control_state,
+            seat,
+            protocols,
+            config,
+            theme: ThemeWatch::new(),
+            active_workspace: 1,
+            tiled_workspaces,
+            hover: None,
+            super_alone: false,
+            last_bar_click: None,
+            ipc,
+            screenshot: None,
+            glass_dump: None,
+            cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
+            dmabuf: None,
+            udev: None,
+            xwm: None,
+            xdisplay: None,
+            xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh),
+            screencopy_state: crate::capture::ScreencopyState::new(&dh),
+            screencopies: Vec::new(),
+            ghosts: Vec::new(),
+            render_ctx: None,
+            last_frame: Instant::now(),
+            redraw: true,
+            snap_preview: None,
+            switcher: Default::default(),
+            lock: LockState::default(),
+            wallpaper,
+            idle: Default::default(),
+            keybinds: Vec::new(),
+            in_hot_corner: false,
+            snap_preview_id: smithay::backend::renderer::element::Id::new(),
+            snap_preview_commit: Default::default(),
+            lock_dim_id: smithay::backend::renderer::element::Id::new(),
+            winit: None,
+            animating_now: false,
+            shadow_shader: None,
+        };
+        forge.rebuild_keybinds();
+        forge.init_session_lock();
+        forge.apply_theme_overrides();
+        forge
+    }
+
+    /// The Wayland socket clients connect to (wayland-N).
+    fn listen(display: Display<Forge>, event_loop: &mut EventLoop<'static, Forge>) -> OsString {
+        let socket = ListeningSocketSource::new_auto().expect("no Wayland socket");
+        let name = socket.socket_name().to_os_string();
+        let handle = event_loop.handle();
+        handle
+            .insert_source(socket, |stream, _, state| {
+                if let Err(e) = state.display_handle.insert_client(stream, Arc::new(ClientState::default())) {
+                    tracing::warn!("client refused: {e}");
+                }
+            })
+            .expect("socket source");
+        handle
+            .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
+                // Safety: the display isn't dropped while it's being dispatched.
+                unsafe {
+                    display.get_mut().dispatch_clients(state).unwrap();
+                }
+                Ok(PostAction::Continue)
+            })
+            .expect("display source");
+        name
+    }
+
+    /// Every managed window: on screen, on other workspaces, minimised.
+    pub fn all_windows(&self) -> impl Iterator<Item = &Window> {
+        self.space.elements().chain(self.offscreen.iter()).chain(self.minimized.iter())
+    }
+
+    /// The window a surface (or one of its subsurfaces' root) belongs to.
+    pub fn window_for(&self, surface: &WlSurface) -> Option<Window> {
+        self.all_windows().find(|w| w.wl_surface().is_some_and(|s| *s == *surface)).cloned()
+    }
+
+    pub fn workspace_count(&self) -> u32 {
+        self.config.workspaces.count.clamp(1, 9)
+    }
+
+    /// Something on screen changed; draw again.
+    pub fn request_redraw_all(&mut self) {
+        self.redraw = true;
+        if let Some(udev) = self.udev.as_mut() {
+            udev.wake = true;
+        }
+    }
+
+    /// Starts a program in this session, with this compositor's display.
+    pub fn spawn(&self, command: &str) {
+        let command = self.config.default_apps.resolve(command.trim()).to_string();
+        self.spawn_child(&command);
+    }
+
+    /// Starts a program in Forge's environment, handing back its process.
+    pub fn spawn_child(&self, command: &str) -> Option<std::process::Child> {
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg(command)
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env("FORGE_SOCK", self.ipc.path())
+            .env("XDG_CURRENT_DESKTOP", "Forge")
+            .env("XDG_SESSION_DESKTOP", "forge")
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env("GDK_BACKEND", "wayland,x11")
+            .env("QT_QPA_PLATFORM", "wayland;xcb")
+            .env("SDL_VIDEODRIVER", "wayland,x11")
+            .env("MOZ_ENABLE_WAYLAND", "1")
+            .env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
+            .env_remove("HYPRLAND_INSTANCE_SIGNATURE");
+        match self.xdisplay {
+            Some(n) => {
+                cmd.env("DISPLAY", format!(":{n}"));
+            }
+            None => {
+                cmd.env_remove("DISPLAY");
+            }
+        }
+        // Children don't inherit our stdio noise; they get their own group
+        // so a shell crash doesn't take them along.
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+        cmd.spawn().inspect_err(|e| tracing::warn!("couldn't start {command}: {e}")).ok()
+    }
+
+    pub fn quit(&mut self) {
+        tracing::info!("quitting");
+        self.loop_signal.stop();
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

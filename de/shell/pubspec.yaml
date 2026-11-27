@@ -1,0 +1,22 @@
+name: forge_shell
+description: "ForgeDE's shell: panel, launcher, shortcut panel, quick settings, notifications, OSD."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  forge_bridge:
+    path: ../packages/forge_bridge
+  forge_ui:
+    path: ../../apps/forge_ui
+  flutter_svg: ^2.0.10
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

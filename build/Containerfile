@@ -106,6 +106,7 @@ RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         qt6-base qt6-webengine glycin libjxl \
         sdl2 mesa imagemagick jq git make gcc neovim tree-sitter-cli \
         gtk4 vte4 gtk4-layer-shell meson \
+        rust seatd libinput libxkbcommon libpulse pam \
     && pacman -Scc --noconfirm
 
 WORKDIR /build

@@ -1,0 +1,37 @@
+# ForgeDE: just <recipe>. Needs rust (cargo), flutter, gtk-layer-shell.
+#   just build     everything, release
+#   just nested    ForgeDE in a window on your current desktop (comp + daemon + shell)
+#   just test      Rust tests + Flutter analyze
+#   just bench     check the performance budget against a running ForgeDE
+#   just install   into /usr (sudo): binaries, session entry, units, PAM, portal
+
+prefix := "/usr"
+
+build: rust shell settings
+
+rust:
+    cargo build --release
+
+shell:
+    cd shell && flutter build linux --release
+
+settings:
+    cd settings && flutter build linux --release
+
+# Regenerate the Dart bindings after changing forge-ipc or forge-bridge.
+bindings:
+    cd packages/forge_bridge && flutter_rust_bridge_codegen generate && dart run build_runner build -d
+
+test:
+    cargo test --workspace
+    cd shell && flutter analyze
+    cd settings && flutter analyze
+
+nested: build
+    tools/nested.sh
+
+bench:
+    tools/bench.sh
+
+install: build
+    sudo tools/install.sh {{prefix}}
