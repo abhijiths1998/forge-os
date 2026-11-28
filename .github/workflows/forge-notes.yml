@@ -2,8 +2,10 @@
 # (an installer .exe and a portable .zip), and keeps them as workflow
 # artifacts (the run's page, Artifacts).
 #
-# Runs on pushes that touch the app. To publish a GitHub Release (a page
-# anyone can download from), start it by hand: Actions > Forge Notes > Run
+# Runs on pushes that touch the app. A push to master also publishes the
+# builds as a GitHub Release (a pre-release, tag forge-notes-v<version> from
+# pubspec.yaml), replaced by each later push until the version changes. To
+# publish from another branch, start it by hand: Actions > Forge Notes > Run
 # workflow, with "Publish a release" ticked.
 #
 # Windows bundles everything the app needs except the speech model, which the
@@ -229,7 +231,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.release
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'workflow_dispatch' && inputs.release)
     needs: [linux, windows]
     runs-on: ubuntu-24.04
     permissions:
@@ -243,6 +245,15 @@ jobs:
           path: dist
       - name: Version
         run: echo "VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' apps/forge-notes/pubspec.yaml)" >> "$GITHUB_ENV"
+      # A release for this version from an earlier push: replace it, so the tag
+      # and the files are those of this commit.
+      - name: Replace the previous build of this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "forge-notes-v$VERSION" >/dev/null 2>&1; then
+            gh release delete "forge-notes-v$VERSION" --cleanup-tag --yes
+          fi
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: forge-notes-v${{ env.VERSION }}
