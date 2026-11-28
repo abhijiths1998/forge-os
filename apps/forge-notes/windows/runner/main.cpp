@@ -36,7 +36,13 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1240, 800);
+  // 1240x800, or smaller to fit the screen (sizes here are before DPI scaling).
+  RECT work{};
+  ::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+  const double scale = ::GetDpiForSystem() / 96.0;
+  const int fitW = static_cast<int>((work.right - work.left) / scale) - 20;
+  const int fitH = static_cast<int>((work.bottom - work.top) / scale) - 20;
+  Win32Window::Size size(fitW > 0 && fitW < 1240 ? fitW : 1240, fitH > 0 && fitH < 800 ? fitH : 800);
   if (!window.Create(L"Forge Notes", origin, size)) {
     return EXIT_FAILURE;
   }
