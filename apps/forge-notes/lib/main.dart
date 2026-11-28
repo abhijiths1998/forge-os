@@ -509,6 +509,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final Map<String, String> c = readConfig();
   late String ai = c['ai'] ?? 'auto';
   late final model = TextEditingController(text: c['ollama_model'] ?? '');
+  ModelChoice? fits;
+
+  @override
+  void initState() {
+    super.initState();
+    detectDevice().then((d) {
+      if (mounted) setState(() => fits = recommendModel(d));
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -533,7 +542,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           Text(
             switch (ai) {
               'claude' => 'Uses the Claude Code CLI you are signed in to${avail(d?.claude)}. Best notes; the transcript is sent to Claude.',
-              'ollama' => 'Uses Ollama on this computer${avail(d?.ollama)}. Private, slower on small models.',
+              'ollama' => 'Uses Ollama on this computer${avail(d?.ollama)}. Private, slower on small models. '
+                  '${d != null && !d.localReady ? 'The recordings panel offers to install it.' : ''}',
               'none' => 'Transcript only.',
               _ => 'Claude if it is installed, else the local model, else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
             },
@@ -547,6 +557,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
               decoration: InputDecoration(
                 labelText: 'Local model',
                 hintText: 'Same as Forge Mind (qwen3:4b)',
+                helperText: fits == null ? null : 'Fits this computer: ${fits!.model} (${fits!.downloadGb} GB)',
+                helperStyle: TextStyle(color: p.dimText),
                 hintStyle: TextStyle(color: p.dimText),
               ),
             ),

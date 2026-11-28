@@ -23,6 +23,14 @@ and questions and answers.
 - **AI notes:** written by Claude (the Claude Code CLI, if installed) or by
   Ollama (Forge Mind's model by default), and appended to the note once.
   Choose under Settings: Auto, Claude, Local or Off.
+- **A local model that fits:** without Claude Code, the recordings panel
+  offers to set up a local model (`lib/local_ai.dart`). It picks the biggest
+  qwen3 that fits the graphics card's memory (16 GB: 14b, 8 GB: 8b, 4 GB: 4b),
+  or the RAM when there is no such card (16 GB: 4b, 8 GB: 1.7b). Then it
+  installs Ollama if needed (Windows, per-user; on Linux it gives the
+  `pacman` command), starts it, downloads the model and sets
+  `ollama_model=`. On Windows, `forge-notes-rec local-ai` shows what it would
+  pick, and `local-ai install [model]` does the same from the command line.
 - **Transcripts:** searchable, with timestamps. Click a time to play the
   recording from there (mpv or VLC).
 
@@ -52,7 +60,7 @@ forge-notes-rec import <note-dir> <file>
 - **How pause works:**
   - Audio recordings stop ffmpeg and start a new segment on resume. The segments are joined on stop.
   - Screen recordings use gpu-screen-recorder's own pause (SIGUSR2).
-- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `lang=` and `mic=`.
+- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `lang=`, `mic=` and `local_ai_offer=no` (after "Not now").
 - **Models:**
   - The engine looks in `~/.local/share/forge-notes/models`.
   - `forge-notes-rec setup`, or the app's Download button, fetches them.

@@ -169,12 +169,31 @@ jobs:
           $env:FORGE_NOTES_DIR = "$t/notes"
           $env:FORGE_NOTES_MODEL = "$t/tiny.bin"
           & "$rel/forge-notes-rec.exe" doctor
+          # What local AI model this machine gets (no Claude Code here).
+          $ai = & "$rel/forge-notes-rec.exe" local-ai
+          $ai
+          if (-not ($ai -match '^ram_mb=[1-9]') -or -not ($ai -match '^recommended=qwen3')) { Write-Error "local-ai didn't detect the memory"; exit 1 }
           & "$rel/forge-notes-rec.exe" import "$t/notes/A note" "$t/jfk.wav" --lang en
           if ($LASTEXITCODE) { Get-ChildItem -Recurse "$t/notes" | ForEach-Object { if (!$_.PSIsContainer -and $_.Length -lt 20000) { "== $($_.FullName)"; Get-Content $_.FullName } }; exit 1 }
           $txt = Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter transcript.txt | Select-Object -First 1).FullName -Raw
           "transcript: $txt"
           if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
           Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter whisper.log | Select-Object -First 1).FullName | Select-String -Pattern 'backend|Vulkan|CPU|ggml' | Select-Object -First 12
+
+      # The whole local-model setup the app offers without Claude Code:
+      # download and install Ollama, start it, pull a model (a 46 MB one here).
+      - name: Install a local AI model (Ollama)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          & "$rel/forge-notes-rec.exe" local-ai install all-minilm:22m | Select-Object -Last 4
+          $code = $LASTEXITCODE
+          "exit code: $code"
+          & "$rel/forge-notes-rec.exe" local-ai
+          Get-Content "$env:APPDATA/Forge Notes/config"
+          "ai=none" | Set-Content "$env:APPDATA/Forge Notes/config"
+          if ($code) { exit 1 }
 
       # CI machines have no sound card, so this shows how a failed start is
       # reported rather than recording anything.
@@ -192,6 +211,10 @@ jobs:
         run: |
           $rel = Resolve-Path "build/windows/x64/runner/Release"
           $env:FORGE_NOTES_DIR = "$env:RUNNER_TEMP/fn-test/notes"
+          # Transcription set up, AI notes on auto: no Claude Code or Ollama
+          # here, so it shows the offer of a local model.
+          $env:FORGE_NOTES_MODEL = "$env:RUNNER_TEMP/fn-test/tiny.bin"
+          "ai=auto" | Set-Content "$env:APPDATA/Forge Notes/config"
           $p = Start-Process "$rel/forge-notes.exe" -PassThru
           Start-Sleep 20
           if ($p.HasExited) { "the app exited with $($p.ExitCode)"; exit 1 }
