@@ -75,12 +75,6 @@ pub fn have(program: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// The logo file: Forge's emblem for now (Phase 4 adds the cast and
-/// rotation). A user's own forge.png in ~/.local/share/forge/logos wins.
-pub fn pick() -> Option<PathBuf> {
-    settings::find_data("logos", &["forge.png", "forge.svg"])
-}
-
 /// fastfetch's logo arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogoArgs {
@@ -95,8 +89,9 @@ pub struct LogoArgs {
 pub fn prepare(protocol: Protocol, path: &Path, w: u32, h: u32) -> Option<LogoArgs> {
     match protocol {
         Protocol::Ascii => None,
-        Protocol::Kitty => Some(LogoArgs { kind: "kitty-direct", source: path.to_path_buf(), size: Some((w, h)) }),
-        Protocol::Sixel => Some(LogoArgs { kind: "sixel", source: path.to_path_buf(), size: Some((w, h)) }),
+        // Both take PNG only: an SVG or WebP is converted (once).
+        Protocol::Kitty => Some(LogoArgs { kind: "kitty-direct", source: crate::pool::as_png(path)?, size: Some((w, h)) }),
+        Protocol::Sixel => Some(LogoArgs { kind: "sixel", source: crate::pool::as_png(path)?, size: Some((w, h)) }),
         // fastfetch can't measure text with escape codes in it: it's told.
         Protocol::Chafa => chafa(path, w, h).and_then(|source| {
             let size = measure(&std::fs::read_to_string(&source).ok()?);
@@ -119,7 +114,7 @@ fn chafa(path: &Path, w: u32, h: u32) -> Option<PathBuf> {
         .args(["--format", "symbols", "--colors", "full", "--animate", "off", "--polite", "on"])
         // Blocks only: no box-drawing characters that could be mistaken for
         // the boxes' edges.
-        .args(["--symbols", "block+space-wide", "--work", "9"])
+        .args(["--symbols", "block+sextant+wedge+space-wide", "--work", "9"])
         .arg(format!("--size={w}x{h}"))
         .arg(path)
         .output()

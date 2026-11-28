@@ -2,7 +2,7 @@
 //! (presets, logos), ~/.config/forge/fetch.toml (the default preset) and the
 //! colours forge-theme-sync writes for it.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -25,10 +25,14 @@ pub fn data_dirs() -> Vec<PathBuf> {
     if let Some(d) = std::env::var_os("FORGE_FETCH_DATA") {
         dirs.push(PathBuf::from(d));
     }
-    let data_home = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
-    dirs.push(data_home.join("forge"));
+    dirs.push(user_data_dir());
     dirs.push(PathBuf::from("/usr/share/forge"));
     dirs
+}
+
+/// ~/.local/share/forge: the user's own presets and logos.
+pub fn user_data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share")).join("forge")
 }
 
 /// ~/.config/forge/fetch.toml.
@@ -37,11 +41,13 @@ pub fn data_dirs() -> Vec<PathBuf> {
 pub struct FetchConfig {
     /// glass, minimal or ascii (or any forge-<name>.jsonc in a data folder).
     pub preset: String,
+    /// Which logo comes next: sequence, random, match or fixed:NAME (pool.rs).
+    pub logo: String,
 }
 
 impl Default for FetchConfig {
     fn default() -> Self {
-        FetchConfig { preset: "glass".into() }
+        FetchConfig { preset: "glass".into(), logo: "sequence".into() }
     }
 }
 
@@ -61,7 +67,7 @@ impl FetchConfig {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        std::fs::write(&path, format!("# forge-fetch's settings (forge-fetch --default <preset>).\n{text}"))
+        std::fs::write(&path, format!("# forge-fetch's settings: `forge-fetch --default PRESET` and\n# `forge-fetch --logo-mode sequence|random|match|fixed:NAME` write them.\n{text}"))
             .map_err(|e| format!("{}: {e}", path.display()))
     }
 }
@@ -157,11 +163,6 @@ pub fn read_theme() -> Option<serde_json::Value> {
     serde_json::from_str(&text).ok()
 }
 
-/// The first existing file among `names` in the data folders' `sub` folder.
-pub fn find_data(sub: &str, names: &[&str]) -> Option<PathBuf> {
-    data_dirs().into_iter().flat_map(|d| names.iter().map(move |n| d.join(sub).join(n))).find(|p: &PathBuf| Path::is_file(p))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,10 +178,11 @@ mod tests {
 
     #[test]
     fn config_round_trip() {
-        let c = FetchConfig { preset: "minimal".into() };
+        let c = FetchConfig { preset: "minimal".into(), logo: "fixed:sky-pirate".into() };
         let back: FetchConfig = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);
         let partial: FetchConfig = toml::from_str("").unwrap();
         assert_eq!(partial.preset, "glass");
+        assert_eq!(partial.logo, "sequence");
     }
 }

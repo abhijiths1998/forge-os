@@ -1,0 +1,38 @@
+{
+  "cyberpunk-hacker": {
+    "colour": "#47C3B5",
+    "title": "Cyberpunk Hacker"
+  },
+  "forge": {
+    "colour": "#E8552D",
+    "title": "Forge emblem"
+  },
+  "idol-singer": {
+    "colour": "#B9A3F0",
+    "title": "Idol Singer"
+  },
+  "magical-girl": {
+    "colour": "#F08FB6",
+    "title": "Magical Girl"
+  },
+  "mecha-pilot": {
+    "colour": "#34406E",
+    "title": "Mecha Pilot"
+  },
+  "shonen-fighter": {
+    "colour": "#2C5D73",
+    "title": "Shonen Fighter"
+  },
+  "sky-pirate": {
+    "colour": "#A4513A",
+    "title": "Sky Pirate"
+  },
+  "wandering-ronin": {
+    "colour": "#26223A",
+    "title": "Wandering Ronin"
+  },
+  "yokai-guardian": {
+    "colour": "#D8DBE8",
+    "title": "Yokai Guardian"
+  }
+}

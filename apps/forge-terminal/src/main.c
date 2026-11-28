@@ -536,11 +536,26 @@ static void fetch_done(GObject *src, GAsyncResult *res, gpointer data)
     start_unref(st);
 }
 
+static gboolean fetch_begin(gpointer data);
+
 static void fetch_on_map(GtkWidget *widget, gpointer data)
 {
     Start *st = data;
     g_signal_handlers_disconnect_by_func(widget, fetch_on_map, data);
     st->waiting_for_map = FALSE;
+    /* After this frame's layout (idle runs below GTK's redraw priority), so
+     * the terminal knows its real width rather than VTE's default 80. */
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, fetch_begin, st, NULL);
+}
+
+static gboolean fetch_begin(gpointer data)
+{
+    Start *st = data;
+    if (st->started) {
+        /* Timed out meanwhile: the fetch's share goes. */
+        start_unref(st);
+        return G_SOURCE_REMOVE;
+    }
     g_autofree char *cols = g_strdup_printf("%ld", vte_terminal_get_column_count(st->t));
     g_autoptr(GSubprocessLauncher) l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE
                                                                  | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
@@ -553,9 +568,10 @@ static void fetch_on_map(GtkWidget *widget, gpointer data)
         start_shell(st);
         drop_timeout(st);
         start_unref(st);
-        return;
+        return G_SOURCE_REMOVE;
     }
     g_subprocess_communicate_utf8_async(st->fetch, NULL, NULL, fetch_done, st);
+    return G_SOURCE_REMOVE;
 }
 
 static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command, gboolean fetch)

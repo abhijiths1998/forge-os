@@ -12,7 +12,29 @@ forge-fetch --list           the presets, the default marked
 forge-fetch --default NAME   make NAME the default (~/.config/forge/fetch.toml)
 forge-fetch --timing         how long it took, on stderr
 forge-fetch --protocol P     chafa, kitty, sixel or ascii instead of detecting
+forge-fetch --logos          the logos, the rotation, the last one shown
+forge-fetch --logo NAME      this once with that logo
+forge-fetch --next           the next logo in order, whatever the rotation
+forge-fetch --logo-mode M    sequence, random, match or fixed:NAME
 ```
+
+## Logos
+The pool: `/usr/share/forge/logos/` (Forge's emblem and the eight cast
+characters from `branding-source/cast`) and `~/.local/share/forge/logos/`
+(yours: PNG, WebP or SVG; drop one in and it's in the next fetch; a file
+with the same name as a shipped logo replaces it). `name.dark.png` and
+`name.light.png` are one logo; the one matching the theme is shown.
+
+The rotation (`logo` in `~/.config/forge/fetch.toml`):
+- `sequence` (default): each fetch shows the next by name, so new terminals
+  go round the cast;
+- `random`: any logo but the last three shown;
+- `match`: the logo whose colour is nearest the accent (the cast's own
+  colours are in `logos.json`; your logos are measured once with
+  ImageMagick and remembered);
+- `fixed:NAME`: always that one.
+
+The last three shown are in `~/.local/state/forge/fetch-logo`.
 
 ## Presets
 fastfetch JSONC files named `forge-<name>.jsonc`, in
@@ -48,10 +70,10 @@ accent from theme.json and the terminal's bright black.
 | foot | sixel |
 | Linux console, or no chafa | the ascii preset |
 
-chafa's rendering is cached in `~/.cache/forge/fetch/` per logo, size and
-file date, so a warm start does no image work. The logo is Forge's emblem,
-`data/logos/forge.png`; a `forge.png` in `~/.local/share/forge/logos/`
-replaces it.
+chafa's rendering (blocks, sextants and wedges) is cached in
+`~/.cache/forge/fetch/` per logo, size and file date, so a warm start does
+no image work. For kitty and sixel, an SVG or WebP logo is converted to PNG
+once (rsvg-convert, ImageMagick) and cached too.
 
 ## Speed
 About 8 ms warm on the dev laptop (Ryzen 5 7235HS): 1–2 ms preparing, the
@@ -68,7 +90,8 @@ found, and a detached `forge-fetch --refresh-thermal` reads it again.
 - Timing for every preset; the glass layout through the kitty path (as
   text); in nested ForgeDE, a new Forge Terminal tab shows the fetch, then
   the prompt; the drop-down and splits don't.
-- **Not seen yet:** the chafa logo itself. chafa doesn't start on the dev
-  laptop (Arch's build wants libjxl 0.13, the system has 0.12), so the
-  fetch fell back to the ascii preset there, as designed. Also untried:
-  kitty, Ghostty, foot and the Linux console in person.
+- In nested ForgeDE with chafa: the emblem and cast logos beside the
+  boxes, and new tabs going round the cast.
+- The rotation modes, `--logos`, `--logo`, `--logo-mode` and a dropped-in
+  PNG of one's own, from the command line.
+- Not tried in person: kitty, Ghostty, foot and the Linux console.

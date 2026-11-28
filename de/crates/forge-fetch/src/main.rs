@@ -9,6 +9,14 @@
 //!   forge-fetch --protocol P        chafa, kitty, sixel or ascii instead of detecting
 //!   forge-fetch --columns N         the terminal's width (else $COLUMNS or the tty's)
 //!   forge-fetch --print-config      the fastfetch config it would run, then stop
+//!   forge-fetch --logos             the logos, the rotation and the last one shown
+//!   forge-fetch --logo NAME         this once with that logo
+//!   forge-fetch --next              the next logo in order, whatever the mode
+//!   forge-fetch --logo-mode MODE    sequence, random, match or fixed:NAME (fetch.toml)
+//!
+//! Logos are PNG, WebP or SVG files in ~/.local/share/forge/logos (yours;
+//! drop one in and it joins the rotation) and /usr/share/forge/logos (the
+//! Forge cast); name.dark.png / name.light.png follow the theme.
 //!
 //! Presets are fastfetch JSONC files, forge-<name>.jsonc, in
 //! ~/.local/share/forge/fastfetch (yours) and /usr/share/forge/fastfetch.
@@ -22,6 +30,7 @@ mod boxes;
 mod info;
 mod jsonc;
 mod logo;
+mod pool;
 mod settings;
 
 use std::io::Write;
@@ -43,6 +52,10 @@ struct Opts {
     protocol: Option<logo::Protocol>,
     columns: Option<usize>,
     print_config: bool,
+    logos: bool,
+    logo: Option<String>,
+    next: bool,
+    logo_mode: Option<String>,
 }
 
 fn main() {
@@ -71,6 +84,10 @@ fn parse_args(args: &[String]) -> Result<Opts, String> {
             }
             "--columns" => o.columns = Some(value("a number")?.parse().map_err(|_| "--columns needs a number")?),
             "--print-config" => o.print_config = true,
+            "--logos" => o.logos = true,
+            "--logo" => o.logo = Some(value("a logo name")?),
+            "--next" => o.next = true,
+            "--logo-mode" => o.logo_mode = Some(value("sequence, random, match or fixed:NAME")?),
             // An empty error: print the help.
             "--help" | "-h" => return Err(String::new()),
             other => return Err(format!("unknown option {other} (forge-fetch --help)")),
@@ -108,6 +125,27 @@ fn run() -> Result<(), String> {
         println!("forge-fetch: {} is the default", config.preset);
         return Ok(());
     }
+    if let Some(m) = opts.logo_mode {
+        let mode = pool::Mode::parse(&m).ok_or(format!("{m}: the modes are sequence, random, match and fixed:NAME"))?;
+        if let pool::Mode::Fixed(name) = &mode {
+            pool::pool().iter().find(|l| &l.name == name).ok_or(format!("no logo called {name} (forge-fetch --logos)"))?;
+        }
+        config.logo = mode.name();
+        config.save()?;
+        println!("forge-fetch: logos now {}", config.logo);
+        return Ok(());
+    }
+    if opts.logos {
+        let recent = pool::recent();
+        println!("rotation: {}   last shown: {}", config.logo, recent.first().map(String::as_str).unwrap_or("none yet"));
+        let dark = theme_is_dark();
+        for l in pool::pool() {
+            let mark = if recent.first() == Some(&l.name) { "*" } else { " " };
+            let file = l.file(dark).map(|p| p.display().to_string()).unwrap_or_default();
+            println!("{mark} {:<18} {}{}", l.name, file, if l.yours { "  (yours)" } else { "" });
+        }
+        return Ok(());
+    }
     if opts.list {
         for (name, path) in settings::presets() {
             let mark = if name == config.preset { "*" } else { " " };
@@ -118,7 +156,7 @@ fn run() -> Result<(), String> {
 
     let columns = opts.columns.or_else(|| std::env::var("COLUMNS").ok()?.parse().ok()).or_else(tty_columns).unwrap_or(100);
     let protocol = opts.protocol.unwrap_or_else(|| logo::detect(|k| std::env::var(k).ok(), logo::have("chafa")));
-    let mut preset = opts.preset.unwrap_or(config.preset);
+    let mut preset = opts.preset.unwrap_or_else(|| config.preset.clone());
     if preset == "glass" && columns < GLASS_MIN_COLUMNS {
         preset = "minimal".into();
     }
@@ -127,9 +165,11 @@ fn run() -> Result<(), String> {
     // preset whatever was asked.
     let template = load_preset(&preset)?;
     let (lw, lh) = logo_size(&template);
-    let picture = match (protocol, logo::pick()) {
+    let dark = theme_is_dark();
+    let chosen = choose_logo(&config, opts.logo.as_deref(), opts.next, dark)?;
+    let picture = match (protocol, chosen.as_ref().and_then(|l| l.file(dark))) {
         (logo::Protocol::Ascii, _) | (_, None) => None,
-        (p, Some(path)) => logo::prepare(p, &path, lw, lh),
+        (p, Some(path)) => logo::prepare(p, path, lw, lh),
     };
     let template = if picture.is_none() && !uses_text_logo(&template) { load_preset("ascii")? } else { template };
 
@@ -142,6 +182,10 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let prepared = start.elapsed();
+    // Shown: the rotation moves on (not for a one-off --logo).
+    if let (Some(l), None, Some(_)) = (&chosen, &opts.logo, &picture) {
+        pool::remember(&l.name);
+    }
 
     let path = std::env::temp_dir().join(format!("forge-fetch-{}.jsonc", std::process::id()));
     std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -171,15 +215,45 @@ fn run() -> Result<(), String> {
     }
     if opts.timing {
         eprintln!(
-            "forge-fetch: {} ms ({} ms preparing, {} ms in fastfetch); preset {preset}, {} logo ({})",
+            "forge-fetch: {} ms ({} ms preparing, {} ms in fastfetch); preset {preset}, logo {} as {} ({})",
             start.elapsed().as_millis(),
             prepared.as_millis(),
             fastfetch_time.as_millis(),
+            chosen.as_ref().map(|l| l.name.as_str()).unwrap_or("none"),
             protocol.name(),
             picture.as_ref().map(|l| l.kind).unwrap_or("text"),
         );
     }
     if ok { Ok(()) } else { Err("fastfetch failed".into()) }
+}
+
+fn theme_is_dark() -> bool {
+    settings::read_theme().and_then(|t| t.get("dark")?.as_bool()).unwrap_or(true)
+}
+
+/// This fetch's logo: the one asked for, the next in order (--next), or the
+/// rotation's pick.
+fn choose_logo(config: &settings::FetchConfig, asked: Option<&str>, next: bool, dark: bool) -> Result<Option<pool::Logo>, String> {
+    let all = pool::pool();
+    if let Some(name) = asked {
+        return all.iter().find(|l| l.name == name).cloned().map(Some).ok_or(format!("no logo called {name} (forge-fetch --logos)"));
+    }
+    let recent = pool::recent();
+    let last = recent.first().map(String::as_str);
+    let mode = if next { pool::Mode::Sequence } else { pool::Mode::parse(&config.logo).unwrap_or(pool::Mode::Sequence) };
+    let pick = match &mode {
+        pool::Mode::Sequence => pool::next_after(&all, last),
+        pool::Mode::Random => pool::random(&all, &recent, pool::roll()),
+        pool::Mode::Match => {
+            let accent = match settings::colours().accent {
+                settings::Colour::Rgb(r, g, b) => (r, g, b),
+                settings::Colour::Sgr(_) => (0x7f, 0x8e, 0xf5),
+            };
+            pool::nearest(&all, |l| pool::colour_of(l, dark), accent)
+        }
+        pool::Mode::Fixed(name) => all.iter().find(|l| &l.name == name).or_else(|| pool::next_after(&all, last)),
+    };
+    Ok(pick.cloned())
 }
 
 fn tty_columns() -> Option<usize> {

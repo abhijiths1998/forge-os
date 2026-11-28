@@ -1,4 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#ff66ff"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Magical Girl</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Magical Girl</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #f8dccb; --hair: #f08fb6; --outfit: #fbeef6; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <path class="hair" d="M64 84 C34 110 30 170 50 208 C60 180 66 150 76 126 Z"/>
+  <path class="hair" d="M192 84 C222 110 226 170 206 208 C196 180 190 150 180 126 Z"/>
+  <path class="hair" d="M74 112 C66 150 74 170 84 180 L172 180 C182 170 190 150 182 112 Z"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path class="outfit" d="M84 240 C86 200 102 168 128 168 C154 168 170 200 172 240 Z"/>
+  <path class="accent" d="M100 184 Q128 200 156 184 L152 176 Q128 190 104 176 Z"/>
+  <path class="accent" d="M128 192 l4.5 9 l10 1.5 l-7.2 7 l1.7 10 l-9 -4.7 l-9 4.7 l1.7 -10 l-7.2 -7 l10 -1.5 z"/>
+  <path class="skin" d="M160 196 L186 178 L192 186 L166 204 Z"/>
+  <rect fill="#c9b3e8" x="186" y="120" width="6" height="66" rx="3" transform="rotate(14 189 153)"/>
+  <circle class="glow" cx="202" cy="112" r="26"/>
+  <path class="accent" d="M202 92 l6 12.5 l13.5 2 l-9.8 9.5 l2.3 13.5 l-12 -6.4 l-12 6.4 l2.3 -13.5 l-9.8 -9.5 l13.5 -2 z"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M70 108 C70 66 98 50 128 50 C158 50 186 66 186 108 L176 96 L166 110 L150 88 L136 104 L124 86 L110 104 L96 90 L82 108 Z"/>
+  <path class="accent" d="M66 82 L48 66 L50 94 Z M66 82 L84 64 L82 92 Z"/>
+  <path class="accent" d="M190 82 L172 66 L174 94 Z M190 82 L208 64 L206 92 Z"/>
+  <ellipse class="ink" cx="106" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="108.5" cy="109.5" r="3.2"/>
+  <ellipse class="ink" cx="150" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="152.5" cy="109.5" r="3.2"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M120 134 Q128 141 136 134"/>
 </svg>
