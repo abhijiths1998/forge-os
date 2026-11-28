@@ -180,21 +180,6 @@ jobs:
           if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
           Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter whisper.log | Select-Object -First 1).FullName | Select-String -Pattern 'backend|Vulkan|CPU|ggml' | Select-Object -First 12
 
-      # The whole local-model setup the app offers without Claude Code:
-      # download and install Ollama, start it, pull a model (a 46 MB one here).
-      - name: Install a local AI model (Ollama)
-        continue-on-error: true
-        timeout-minutes: 15
-        run: |
-          $rel = Resolve-Path "build/windows/x64/runner/Release"
-          & "$rel/forge-notes-rec.exe" local-ai install all-minilm:22m | Select-Object -Last 4
-          $code = $LASTEXITCODE
-          "exit code: $code"
-          & "$rel/forge-notes-rec.exe" local-ai
-          Get-Content "$env:APPDATA/Forge Notes/config"
-          "ai=none" | Set-Content "$env:APPDATA/Forge Notes/config"
-          if ($code) { exit 1 }
-
       # CI machines have no sound card, so this shows how a failed start is
       # reported rather than recording anything.
       - name: Try recording (expected to fail without speakers)
@@ -211,10 +196,6 @@ jobs:
         run: |
           $rel = Resolve-Path "build/windows/x64/runner/Release"
           $env:FORGE_NOTES_DIR = "$env:RUNNER_TEMP/fn-test/notes"
-          # Transcription set up, AI notes on auto: no Claude Code or Ollama
-          # here, so it shows the offer of a local model.
-          $env:FORGE_NOTES_MODEL = "$env:RUNNER_TEMP/fn-test/tiny.bin"
-          "ai=auto" | Set-Content "$env:APPDATA/Forge Notes/config"
           $p = Start-Process "$rel/forge-notes.exe" -PassThru
           Start-Sleep 20
           if ($p.HasExited) { "the app exited with $($p.ExitCode)"; exit 1 }
@@ -240,6 +221,28 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem $out | Select-Object Name, Length
 
+      # Walks the installer to its "AI notes" page (Destination, Tasks, then
+      # AI notes, which looks at this machine), screenshots it and quits.
+      - name: Screenshot the installer's AI notes page
+        continue-on-error: true
+        run: |
+          $setup = Get-ChildItem "$env:RUNNER_TEMP/dist" -Filter "ForgeNotesSetup-*.exe" | Select-Object -First 1
+          $p = Start-Process $setup.FullName -PassThru
+          $sh = New-Object -ComObject WScript.Shell
+          Start-Sleep 10
+          foreach ($wait in 4, 15) {
+            $null = $sh.AppActivate("Setup - Forge Notes")
+            Start-Sleep 1
+            $sh.SendKeys("{ENTER}")
+            Start-Sleep $wait
+          }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP/forge-notes-installer.png")
+          Get-Process -Name "ForgeNotesSetup*" -ErrorAction SilentlyContinue | Stop-Process -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: forge-notes-windows-x64
@@ -250,7 +253,9 @@ jobs:
         if: always()
         with:
           name: forge-notes-windows-screenshot
-          path: ${{ runner.temp }}/forge-notes-windows.png
+          path: |
+            ${{ runner.temp }}/forge-notes-windows.png
+            ${{ runner.temp }}/forge-notes-installer.png
           if-no-files-found: ignore
 
   release:

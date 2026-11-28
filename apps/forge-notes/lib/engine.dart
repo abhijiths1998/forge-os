@@ -183,19 +183,58 @@ Future<String> aiBackend() async {
 
 // ---------------- doctor / setup ----------------
 
+/// `local-ai`: what this computer gets; `local-ai install [model] [--status F]`
+/// sets it up. The Windows installer (packaging/forge-notes.iss) runs both:
+/// the first for its "AI notes" page, the second with --status, a key=value
+/// file it shows as progress (step=, percent=, beat= every 2 s while alive,
+/// then done=ok, or done=error with error=).
 Future<void> cmdLocalAi(List<String> args) async {
   final d = await detectDevice();
   final pick = recommendModel(d);
   if (args.isNotEmpty && args.first == 'install') {
-    final model = args.length > 1 ? args[1] : pick?.model ?? _die('this computer has too little memory for a local model');
+    final rest = args.sublist(1);
+    final at = rest.indexOf('--status');
+    final statusFile = at >= 0 && at + 1 < rest.length ? rest[at + 1] : null;
+    if (at >= 0) rest.removeRange(at, at + 2 > rest.length ? rest.length : at + 2);
+    var step = 'Starting…';
+    var percent = -1, beat = 0;
+    void status([String done = '', String error = '']) {
+      if (statusFile == null) return;
+      // ASCII: the installer reads it in the ANSI code page.
+      final text = 'step=${step.replaceAll('…', '...')}\npercent=$percent\nbeat=${beat++}\n'
+          '${done.isEmpty ? '' : 'done=$done\n'}${error.isEmpty ? '' : 'error=${error.replaceAll(RegExp(r'\s*\n\s*'), ' ')}\n'}';
+      try {
+        // Whole, so the installer never reads half of it.
+        File('$statusFile.tmp')
+          ..writeAsStringSync(text)
+          ..renameSync(statusFile);
+      } catch (_) {
+        try {
+          File(statusFile).writeAsStringSync(text);
+        } catch (_) {}
+      }
+    }
+
+    final beats = Timer.periodic(const Duration(seconds: 2), (_) => status());
     try {
+      final model = rest.isNotEmpty ? rest.first : pick?.model ?? _die('this computer has too little memory for a local model');
       String? last;
       await for (final s in installLocalAi(model)) {
-        final line = s.fraction == null ? s.text : '${s.text} ${(s.fraction! * 100).floor()}%';
-        if (line != last) out(last = line);
+        step = s.text;
+        percent = s.fraction == null ? -1 : (s.fraction! * 100).floor();
+        final line = percent < 0 ? step : '$step $percent%';
+        if (line != last) {
+          out(last = line);
+          status();
+        }
       }
-    } on AiSetupError catch (e) {
-      _die(e.message);
+      beats.cancel();
+      status('ok');
+    } catch (e) {
+      beats.cancel();
+      final msg = e is AiSetupError ? e.message : e is Die ? e.message : '$e';
+      status('error', msg);
+      _die(msg);
     }
     return;
   }
@@ -204,6 +243,8 @@ Future<void> cmdLocalAi(List<String> args) async {
   out('gpu=${d.gpu}');
   out('recommended=${pick?.model ?? ''}');
   out('recommended_gb=${pick?.downloadGb ?? ''}');
+  out('why=${pick?.why ?? ''}');
+  out('claude=${claudeExe() != null ? 'yes' : 'no'}');
   out('model=${localModel()}');
   out('ollama=${await ollamaUp() ? 'running' : findOllama() != null ? 'installed' : 'no'}');
   out('ready=${await localModelReady() ? 'yes' : 'no'}');
@@ -828,9 +869,10 @@ const usage = '''forge-notes-rec — the recording/transcription engine behind F
   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
   forge-notes-rec doctor                 what is available (key=value)
   forge-notes-rec setup                  download the speech models
-  forge-notes-rec local-ai [install [model]]
+  forge-notes-rec local-ai [install [model] [--status file]]
                                          the local AI model that fits this computer;
-                                         install: Ollama (Windows) + the model''';
+                                         install: Ollama (Windows) + the model (the
+                                         Windows installer runs it)''';
 
 Future<int> runEngine(List<String> argv) async {
   Directory(stateDir).createSync(recursive: true);

@@ -543,7 +543,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             switch (ai) {
               'claude' => 'Uses the Claude Code CLI you are signed in to${avail(d?.claude)}. Best notes; the transcript is sent to Claude.',
               'ollama' => 'Uses Ollama on this computer${avail(d?.ollama)}. Private, slower on small models. '
-                  '${d != null && !d.localReady ? 'The recordings panel offers to install it.' : ''}',
+                  '${d == null || d.localReady ? '' : isWin ? 'Not set up yet: run the Forge Notes setup again and tick AI notes.' : 'Not set up yet: ollama pull ${fits?.model ?? 'qwen3:4b'}'}',
               'none' => 'Transcript only.',
               _ => 'Claude if it is installed, else the local model, else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
             },

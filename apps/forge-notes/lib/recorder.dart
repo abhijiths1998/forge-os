@@ -46,16 +46,9 @@ class _RecorderPanelState extends State<RecorderPanel> {
   String? setupText;
   String? setupProgress;
 
-  // The local AI model offer (no Claude Code).
-  bool _aiLoaded = false, _aiLoading = false, _aiHidden = false;
-  ModelChoice? _aiChoice;
-  String _aiNeeds = '';
-  double _aiRam = 0;
-
   @override
   void initState() {
     super.initState();
-    aiInstall.addListener(_onAiInstall);
     final c = readConfig();
     mic = c['mic'] == '1';
     lang = c['lang'] ?? 'en';
@@ -113,58 +106,6 @@ class _RecorderPanelState extends State<RecorderPanel> {
     widget.onRecheck();
   }
 
-  /// Claude Code isn't installed and no local model is ready, so recordings
-  /// would get no AI notes: offer the model that fits this computer.
-  bool _wantsAiCard(Doctor? d) {
-    if (_aiHidden && !aiInstall.running) return false;
-    if (d == null || !d.engineFound || !d.whisper || !d.model || d.claude || d.localReady) return false;
-    final c = readConfig();
-    final ai = c['ai'] ?? 'auto';
-    return ai == 'ollama' || ai == 'claude' || (ai == 'auto' && c['local_ai_offer'] != 'no');
-  }
-
-  Future<void> _loadAi() async {
-    _aiLoading = true;
-    final dev = await detectDevice();
-    final needs = await ollamaNeeds();
-    if (!mounted) return;
-    setState(() {
-      _aiChoice = recommendModel(dev);
-      _aiRam = dev.ramGb;
-      _aiNeeds = needs;
-      _aiLoaded = true;
-      _aiLoading = false;
-    });
-  }
-
-  void _onAiInstall() {
-    if (!mounted) return;
-    if (!aiInstall.running) {
-      // Done (in this note's panel or another's).
-      _aiLoaded = false; // look again: Ollama may be installed now
-      if (aiInstall.error == null) widget.onToast('AI notes will use ${aiInstall.model}, on this computer');
-      widget.onRecheck();
-    }
-    setState(() {});
-  }
-
-  @override
-  void dispose() {
-    aiInstall.removeListener(_onAiInstall);
-    super.dispose();
-  }
-
-  void _installAi(String model) => aiInstall.run(model);
-
-  void _notNowAi() {
-    final c = readConfig();
-    if ((c['ai'] ?? 'auto') == 'auto') {
-      c['local_ai_offer'] = 'no'; // Settings > Local brings it back
-      writeConfig(c);
-    }
-    setState(() => _aiHidden = true);
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
@@ -177,7 +118,6 @@ class _RecorderPanelState extends State<RecorderPanel> {
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
         children: [
           if (d != null && (!d.engineFound || !d.whisper || !d.model)) ...[_setupCard(p, d), const SizedBox(height: 12)],
-          if (_wantsAiCard(d)) ...[_aiCard(p), const SizedBox(height: 12)],
           if (live == null)
             _idleCard(p)
           else if (live.note == widget.note.dir)
@@ -233,66 +173,6 @@ class _RecorderPanelState extends State<RecorderPanel> {
         const SizedBox(height: 8),
         SelectableText(msg, style: TextStyle(color: p.dimText, height: 1.4)),
         if (action != null) ...[const SizedBox(height: 12), action],
-      ]),
-    );
-  }
-
-  Widget _aiCard(ForgePalette p) {
-    if (!_aiLoaded && !_aiLoading) WidgetsBinding.instance.addPostFrameCallback((_) => _loadAi());
-    final configured = readConfig()['ollama_model'] ?? '';
-    final choice = _aiChoice;
-    final model = configured.isNotEmpty ? configured : choice?.model;
-    final String msg;
-    if (!_aiLoaded) {
-      msg = 'Checking what this computer can run…';
-    } else if (model == null) {
-      msg = "Claude Code isn't installed, and this computer has too little memory (${_aiRam.round()} GB) to run an AI model "
-          'itself. Recordings still get a transcript; for AI notes, install the Claude Code CLI.';
-    } else {
-      final what = configured.isNotEmpty
-          ? 'Download $configured, the local model chosen in Settings.'
-          : 'Recommended: ${choice!.model}, a ${choice.downloadGb} GB download, picked for ${choice.why}.';
-      final first = switch (_aiNeeds) {
-        'install' => ' Ollama, the program that runs it (about 2 GB), is installed first.',
-        '' || 'start' => '',
-        _ => "\n\nIt runs in Ollama, which isn't installed:\n$_aiNeeds",
-      };
-      msg = "Claude Code isn't installed, so AI notes can come from a model that runs on this computer: private, "
-          'nothing is sent anywhere. $what$first';
-    }
-    final busy = aiInstall.running;
-    final fraction = aiInstall.fraction;
-    return GlassCard(
-      palette: p,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Icon(Icons.auto_awesome_rounded, color: p.accent, size: 18),
-          const SizedBox(width: 8),
-          Text('Set up AI notes', style: TextStyle(color: p.text, fontWeight: FontWeight.w600)),
-        ]),
-        const SizedBox(height: 8),
-        SelectableText(msg, style: TextStyle(color: p.dimText, height: 1.4)),
-        if (aiInstall.error != null) ...[
-          const SizedBox(height: 8),
-          SelectableText(aiInstall.error!, style: TextStyle(color: recRed, fontSize: 12.5, height: 1.4)),
-        ],
-        const SizedBox(height: 12),
-        if (busy)
-          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${aiInstall.step}${fraction == null ? '' : ' ${(fraction * 100).floor()}%'}',
-                style: TextStyle(color: p.dimText, fontSize: 12)),
-            const SizedBox(height: 6),
-            LinearProgressIndicator(value: fraction, color: p.accent, backgroundColor: p.hover),
-          ])
-        else if (_aiLoaded)
-          Row(children: [
-            if (model != null) ...[
-              PillButton(palette: p, label: aiInstall.error == null ? 'Install' : 'Try again', icon: Icons.download_rounded, filled: true,
-                  onTap: () => _installAi(model)),
-              const SizedBox(width: 8),
-            ],
-            PillButton(palette: p, label: 'Not now', icon: Icons.close_rounded, onTap: _notNowAi),
-          ]),
       ]),
     );
   }
@@ -768,40 +648,3 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
     );
   }
 }
-
-/// Installing the local AI model, app-wide: it carries on when you open
-/// another note, whose panel shows the same progress.
-class AiInstallJob extends ChangeNotifier {
-  bool running = false;
-  String model = '';
-  String step = '';
-  double? fraction;
-  String? error;
-
-  /// True when the model is ready.
-  Future<bool> run(String model) async {
-    if (running) return false;
-    running = true;
-    this.model = model;
-    step = 'Starting…';
-    fraction = null;
-    error = null;
-    notifyListeners();
-    var ok = false;
-    try {
-      await for (final s in installLocalAi(model)) {
-        step = s.text;
-        fraction = s.fraction;
-        notifyListeners();
-      }
-      ok = true;
-    } catch (e) {
-      error = e is AiSetupError ? e.message : '$e';
-    }
-    running = false;
-    notifyListeners();
-    return ok;
-  }
-}
-
-final aiInstall = AiInstallJob();

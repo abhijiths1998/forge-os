@@ -15,7 +15,7 @@ import 'package:path/path.dart' as p;
 import 'local_ai.dart';
 import 'paths.dart';
 
-export 'local_ai.dart' show AiSetupError, AiStep, ModelChoice, detectDevice, installLocalAi, ollamaNeeds, recommendModel, sizeText;
+export 'local_ai.dart' show ModelChoice, detectDevice, recommendModel;
 export 'paths.dart' show home, isWin, notesRoot, configFile, stateDir;
 
 String _findEngine() {
