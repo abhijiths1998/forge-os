@@ -108,8 +108,13 @@ begin
     Text := Text + ' It runs in Ollama, which is installed too.';
     Size := Size + ', plus about 2 GB for Ollama';
   end;
+  AiPage.SubCaptionLabel.WordWrap := True;
+  AiPage.SubCaptionLabel.AutoSize := True;
   AiPage.SubCaptionLabel.Caption := Text + #13#10#13#10 +
     'The download happens at the end of the install and can take a while. You can untick this and run this setup again later.';
+  // The page was laid out for an empty text: put the tick box below it.
+  AiPage.CheckListBox.Top := AiPage.SubCaptionLabel.Top + AiPage.SubCaptionLabel.Height + ScaleY(12);
+  AiPage.CheckListBox.Height := AiPage.SurfaceHeight - AiPage.CheckListBox.Top;
   AiPage.CheckListBox.ItemCaption[0] := 'Download and set up ' + Model + ' (' + Size + ')';
   AiPage.Values[0] := KvGet(Lines, 'claude') <> 'yes';
   Result := True;
