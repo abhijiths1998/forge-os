@@ -179,7 +179,7 @@ class _QuickSettingsState extends State<QuickSettings> {
                 Text('Battery ${sys.battery.percent}%${sys.battery.charging ? ' · charging' : sys.battery.minutesLeft != null ? ' · ${sys.battery.minutesLeft! ~/ 60}h ${sys.battery.minutesLeft! % 60}m left' : ''}',
                     style: TextStyle(color: p.dimText, fontSize: 12)),
               const Spacer(),
-              IconButton(tooltip: 'Settings', onPressed: () => s.run(s.defaultApp('settings')), icon: const Icon(Icons.settings_rounded)),
+              IconButton(tooltip: 'Settings', onPressed: () => s.runRole('settings'), icon: const Icon(Icons.settings_rounded)),
               IconButton(tooltip: 'Lock', onPressed: () => s.comp(const Request.lock()), icon: const Icon(Icons.lock_rounded)),
               IconButton(tooltip: 'Power', onPressed: () => s.toggle(Popup.power), icon: const Icon(Icons.power_settings_new_rounded)),
             ]),
@@ -322,7 +322,7 @@ class _SystemReadout extends StatelessWidget {
           ]),
         );
     return GestureDetector(
-      onTap: () => ShellState.instance.run(ShellState.instance.defaultApp('monitor')),
+      onTap: () => ShellState.instance.runRole('monitor'),
       child: GlassCard(
         palette: p,
         padding: const EdgeInsets.all(10),

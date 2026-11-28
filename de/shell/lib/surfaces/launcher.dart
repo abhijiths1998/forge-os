@@ -219,7 +219,7 @@ class _ForgeRow extends StatelessWidget {
         children: [
           for (final (icon, label, role) in items)
             HoverButton(
-              onTap: () => s.run(s.defaultApp(role)),
+              onTap: () => s.runRole(role),
               padding: const EdgeInsets.all(8),
               child: SizedBox(
                 width: 46,

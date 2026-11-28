@@ -214,7 +214,7 @@ impl Default for Effects {
             animation_speed: 1.0,
             rounded_corners: true,
             shadows: true,
-            blur: false,
+            blur: true,
             blur_radius: 12,
             dim_inactive: 0.0,
         }

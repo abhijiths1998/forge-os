@@ -161,7 +161,7 @@ class _Stats extends StatelessWidget {
     final hot = (t ?? 0) >= 85;
     return HoverButton(
       tooltip: 'Open Forge Thermal · profile ${sys.thermal.profile}${sys.thermal.heldByGame ? ' (held by a game)' : ''}',
-      onTap: () => s.run(s.defaultApp('thermal')),
+      onTap: () => s.runRole('thermal'),
       child: Row(children: [
         const Icon(Icons.memory_rounded, size: 16),
         const SizedBox(width: 4),

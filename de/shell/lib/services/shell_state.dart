@@ -274,6 +274,13 @@ class ShellState extends ChangeNotifier {
     await comp(Request.launch(command: '$command >/dev/null 2>&1'));
   }
 
+  /// Opens the app for a role ("terminal", "files"…): the compositor runs
+  /// the configured one, or an installed fallback when it's missing.
+  Future<void> runRole(String role) async {
+    closePopup();
+    await comp(Request.launch(command: role));
+  }
+
   /// The configured app for a role ("terminal", "files", "thermal"…).
   String defaultApp(String role) {
     final d = config?.defaultApps;

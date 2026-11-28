@@ -135,6 +135,26 @@ impl DefaultApps {
             other => other,
         }
     }
+
+    /// What to try, in order, when a role's configured program isn't
+    /// installed (Forge's own apps first, then common desktop ones), so a
+    /// shortcut still opens something.
+    pub fn fallbacks(name: &str) -> &'static [&'static str] {
+        match name {
+            "terminal" => &["forge-terminal", "konsole", "kitty", "foot", "alacritty", "ghostty", "wezterm", "gnome-terminal", "xterm"],
+            "browser" => &["forge-browser", "firefox", "chromium", "google-chrome-stable", "brave", "xdg-open https://"],
+            "files" => &["forge-files", "dolphin", "nautilus", "thunar", "nemo", "pcmanfm"],
+            "editor" => &["forge-code", "code", "codium", "zed", "kate", "gnome-text-editor", "gedit"],
+            "settings" => &["forge-de-settings"],
+            "monitor" => &["forge-monitor", "plasma-systemmonitor", "gnome-system-monitor", "missioncenter", "konsole -e btop", "konsole -e htop"],
+            "thermal" => &["forge-thermal-app", "forge-thermal"],
+            "theming" => &["forge-themekit", "forge-de-settings"],
+            "wallpapers" => &["forge-wallpapers", "forge-themekit", "forge-de-settings"],
+            "games" => &["forge-gaming", "steam", "lutris", "heroic"],
+            "arcade" => &["forge-arcade", "forge-gaming", "steam"],
+            _ => &[],
+        }
+    }
 }
 
 impl Config {

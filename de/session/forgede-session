@@ -19,6 +19,12 @@ export QT_QPA_PLATFORM='wayland;xcb'
 export SDL_VIDEODRIVER='wayland,x11'
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 export _JAVA_AWT_WM_NONREPARENTING=1
+# Login managers start sessions with a bare system PATH; Forge's own apps
+# (forge-terminal, forge-files, …) live in ~/.local/bin.
+for d in "$HOME/bin" "$HOME/.local/bin"; do
+    [[ -d "$d" && ":$PATH:" != *":$d:"* ]] && PATH="$d:$PATH"
+done
+export PATH
 # NVIDIA: GBM backend and explicit sync (driver 555+).
 if [[ -e /proc/driver/nvidia/version ]]; then
     export GBM_BACKEND=nvidia-drm
@@ -36,7 +42,7 @@ mkdir -p "$log_dir"
 systemctl --user reset-failed forgede-session.target forgede-daemon.service forgede-shell.service 2>/dev/null || true
 # The startup command runs inside forge-comp's environment, so it hands the
 # session's display to systemd and D-Bus first, then starts the units.
-forge-comp --startup "systemctl --user import-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user start forgede-session.target" >"$log_dir/session.log" 2>&1
+forge-comp --startup "systemctl --user import-environment PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user start forgede-session.target" >"$log_dir/session.log" 2>&1
 status=$?
 systemctl --user stop forgede-session.target 2>/dev/null || true
 systemctl --user unset-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY 2>/dev/null || true

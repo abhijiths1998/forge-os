@@ -215,7 +215,7 @@ class AppearancePage extends StatelessWidget {
         ListTile(
           title: const Text('Theming Kit'),
           subtitle: Text('Presets, accent, glass and fonts for every Forge app', style: TextStyle(color: p.dimText, fontSize: 12)),
-          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.theming)), child: const Text('Open')),
+          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'theming')), child: const Text('Open')),
         ),
       ]),
       Section(m: m, title: 'Wallpaper', children: [
@@ -223,7 +223,7 @@ class AppearancePage extends StatelessWidget {
         ListTile(
           title: const Text('Forge Wallpapers'),
           subtitle: Text('Live and online wallpapers', style: TextStyle(color: p.dimText, fontSize: 12)),
-          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.wallpapers)), child: const Text('Open')),
+          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'wallpapers')), child: const Text('Open')),
         ),
       ]),
       Section(m: m, title: 'Windows', children: [

@@ -20,12 +20,12 @@
 //!   forgectl media play-pause|next|previous|stop
 //!   forgectl power suspend|hibernate|reboot|shutdown|logout|lock
 //!   forgectl config path|print|defaults
-//!   forgectl test pointer x y | button press|release [right] | key <evdev>
+//!   forgectl test pointer x y | button press|release [right] | key <evdev>[+<evdev>…]
 //!
 //! Output is human-readable; `--json` is not offered (use the forge-ipc
 //! crate for programs).
 
-use forge_ipc::{Client, Config, MediaAction, PowerAction, Reply, Request, SnapEdge, comp_socket, daemon_socket};
+use forge_ipc::{Client, Config, MediaAction, PowerAction, Reply, Request, SnapEdge, TEST_KEY_PRESS, TEST_KEY_RELEASE, comp_socket, daemon_socket};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -199,7 +199,22 @@ fn run(args: &[String]) -> Result<(), String> {
                 Target::Comp,
                 R::TestButton { press: a(2).map(String::as_str) != Some("release"), right: a(3).map(String::as_str) == Some("right") },
             ),
-            Some("key") => (Target::Comp, R::TestKey { code: num(a(2), "an evdev key code")? }),
+            Some("key") => {
+                // "125+28" (Super+Return): the first keys are held while the last
+                // is tapped, then let go in reverse.
+                let codes: Vec<u32> = a(2).ok_or("expected an evdev key code")?.split('+').map(|c| c.parse().map_err(|_| format!("bad key code {c}"))).collect::<Result<_, _>>()?;
+                let (last, held) = codes.split_last().ok_or("expected an evdev key code")?;
+                let mut client = Client::connect(&comp_socket(), "forgectl").map_err(|e| e.to_string())?;
+                let mut send = |code: u32| client.request(R::TestKey { code }).map(|_| ()).map_err(|e| e.to_string());
+                for c in held {
+                    send(c | TEST_KEY_PRESS)?;
+                }
+                send(*last)?;
+                for c in held.iter().rev() {
+                    send(c | TEST_KEY_RELEASE)?;
+                }
+                return Ok(());
+            }
             _ => return Err("test pointer|button|key".into()),
         },
         _ => {

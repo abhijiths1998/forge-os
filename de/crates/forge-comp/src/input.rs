@@ -383,10 +383,19 @@ impl Forge {
 
     pub fn test_key(&mut self, evdev: u32) {
         let time = self.start_time.elapsed().as_millis() as u32;
-        let code = smithay::backend::input::Keycode::new(evdev + 8);
+        let (press, release) = match evdev & (forge_ipc::TEST_KEY_PRESS | forge_ipc::TEST_KEY_RELEASE) {
+            f if f == forge_ipc::TEST_KEY_PRESS => (true, false),
+            f if f == forge_ipc::TEST_KEY_RELEASE => (false, true),
+            _ => (true, true),
+        };
+        let code = smithay::backend::input::Keycode::new((evdev & 0xffff) + 8);
         self.notify_activity();
-        self.on_key(code, KeyState::Pressed, time);
-        self.on_key(code, KeyState::Released, time + 1);
+        if press {
+            self.on_key(code, KeyState::Pressed, time);
+        }
+        if release {
+            self.on_key(code, KeyState::Released, time + 1);
+        }
     }
 
     pub fn test_button(&mut self, press: bool, right: bool) {

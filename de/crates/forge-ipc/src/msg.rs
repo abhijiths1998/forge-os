@@ -99,6 +99,8 @@ pub enum Request {
     /// Synthetic input for automated tests (needs FORGE_TEST_INPUT=1).
     TestPointer { x: f64, y: f64 },
     TestButton { press: bool, right: bool },
+    /// An evdev key tapped; with TEST_KEY_PRESS or TEST_KEY_RELEASE or-ed
+    /// in, only pressed or only let go (to hold modifiers for a combo).
     TestKey { code: u32 },
 
     // ---- daemon (forge-daemon.sock) ----
@@ -399,3 +401,7 @@ pub struct Notification {
     /// A file path for the image hint, if the app sent one.
     pub image: Option<String>,
 }
+
+/// TestKey flags: press only, release only.
+pub const TEST_KEY_PRESS: u32 = 1 << 16;
+pub const TEST_KEY_RELEASE: u32 = 1 << 17;

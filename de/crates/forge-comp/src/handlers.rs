@@ -195,8 +195,10 @@ impl Forge {
             }
         }
         drop(map);
-        // A layer that wants the keyboard when it appears (a launcher) gets it.
+        // A layer that wants the keyboard when it appears (a launcher) gets
+        // it; one that stops wanting it gives it back.
         self.focus_exclusive_layer();
+        self.release_layer_focus();
     }
 }
 

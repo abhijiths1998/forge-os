@@ -342,6 +342,27 @@ impl Forge {
         }
     }
 
+    /// A shell layer holding the keyboard that no longer takes it (the
+    /// shell's overlay when its launcher or panel closes: the surface stays,
+    /// only its keyboard mode goes to none) hands it back to the top window,
+    /// so Super+Q and friends act on that window again.
+    pub fn release_layer_focus(&mut self) {
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let Some(focus) = keyboard.current_focus() else { return };
+        let released = self.space.outputs().any(|output| {
+            layer_map_for_output(output)
+                .layer_for_surface(&focus, WindowSurfaceType::TOPLEVEL)
+                .is_some_and(|l| l.cached_state().keyboard_interactivity == KeyboardInteractivity::None)
+        });
+        if !released {
+            return;
+        }
+        match self.top_window() {
+            Some(top) => self.focus_window(&top),
+            None => keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial()),
+        }
+    }
+
     /// What's at a point: the shell's top layers first, then windows front
     /// to back (their edges, title bars, then content), then the layers
     /// under the windows (the wallpaper).
