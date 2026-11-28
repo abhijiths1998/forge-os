@@ -34,6 +34,9 @@ if has("forge-notes") then
     bind("Apps", "SUPER + ALT + N", "Open Forge Notes", exec("forge-notes"))
     bind("Apps", "SUPER + ALT + SHIFT + N", "Pause or resume the Forge Notes recording", exec("forge-notes-rec toggle-pause"))
 end
+if has("forge-gaming") then
+    bind("Apps", "SUPER + SHIFT + G", "Open Forge Gaming", exec("forge-gaming"))
+end
 if has("forge-terminal") and SHELL then
     bind("Apps", "SUPER + grave", "Drop-down terminal", exec("forge-terminal --dropdown"))
 end
