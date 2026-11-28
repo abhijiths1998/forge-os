@@ -26,7 +26,7 @@ on:
       release:
         description: Publish a release (pre-release) with the Linux and Windows builds
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: forge-notes-${{ github.ref }}
