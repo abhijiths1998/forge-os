@@ -1,0 +1,346 @@
+// Everything the shell shows, kept live from forge-comp and forge-daemon's
+// event streams (nothing polls). Surfaces listen to it and rebuild.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_bridge/forge_bridge.dart' hide Rect;
+import 'package:forge_ui/forge_ui.dart';
+
+/// What's open on the overlay surface.
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power }
+
+class Toast {
+  Toast(this.notification);
+  final Notification notification;
+  final DateTime shown = DateTime.now();
+}
+
+class OsdInfo {
+  OsdInfo(this.kind, this.value, this.muted, this.label);
+  final OsdKind kind;
+  final int value;
+  final bool muted;
+  final String label;
+}
+
+class ShellState extends ChangeNotifier {
+  ShellState._();
+  static final ShellState instance = ShellState._();
+
+  static const _surfaces = MethodChannel('forge/surfaces');
+
+  // ---- compositor ----
+  List<Workspace> workspaces = const [];
+  int activeWorkspace = 1;
+  List<Toplevel> toplevels = const [];
+  List<OutputInfo> outputs = const [];
+  bool locked = false;
+  bool compConnected = false;
+
+  // ---- daemon ----
+  DaemonState? system;
+  bool daemonConnected = false;
+  final List<Toast> toasts = [];
+  OsdInfo? osd;
+  Timer? _osdTimer;
+
+  // ---- config, theme, apps ----
+  Config? config;
+  ForgePalette palette = ForgePalette.current();
+  List<DesktopApp> apps = const [];
+
+  Popup popup = Popup.none;
+  /// The window the shortcut panel acts on (focused when it opened).
+  int? shortcutTarget;
+
+  StreamSubscription<Event>? _comp;
+  StreamSubscription<Event>? _daemon;
+
+  Future<void> start() async {
+    config = await loadConfig();
+    _comp = compEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('comp stream: $e'));
+    _daemon = daemonEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('daemon stream: $e'));
+    _watchTheme();
+    unawaited(reloadApps());
+    // The first state, in case the streams are slow to connect.
+    unawaited(compRequest(req: const Request.compState()).then((r) {
+      if (r case Reply_Comp(field0: final s)) {
+        _applyComp(s);
+      }
+    }).catchError((_) {}));
+    unawaited(daemonRequest(req: const Request.daemonState()).then((r) {
+      if (r case Reply_Daemon(field0: final s)) {
+        system = s;
+        daemonConnected = true;
+        notifyListeners();
+      }
+    }).catchError((_) {}));
+  }
+
+  Future<void> reloadApps() async {
+    apps = await desktopApps(iconTheme: config?.appearance.iconTheme ?? 'Papirus-Dark');
+    notifyListeners();
+  }
+
+  void _watchTheme() {
+    final dir = ForgeTheme.currentFile.parent;
+    if (!dir.existsSync()) return;
+    dir.watch().listen((e) async {
+      final name = e.path.split('/').last;
+      if (name == 'theme.json') {
+        palette = ForgePalette.current();
+        notifyListeners();
+      } else if (name == 'forge.toml') {
+        config = await loadConfig();
+        notifyListeners();
+      }
+    });
+  }
+
+  void _applyComp(CompState s) {
+    workspaces = s.workspaces;
+    activeWorkspace = s.activeWorkspace;
+    toplevels = s.toplevels;
+    outputs = s.outputs;
+    locked = s.locked;
+    compConnected = true;
+    notifyListeners();
+  }
+
+  void _onEvent(Event e) {
+    if (Platform.environment.containsKey('FORGE_SHELL_DEBUG')) stderr.writeln('event: ${e.runtimeType}');
+    switch (e) {
+      case Event_Workspaces(:final active, workspaces: final ws):
+        activeWorkspace = active;
+        workspaces = ws;
+        compConnected = true;
+      case Event_Toplevels(toplevels: final t):
+        toplevels = t;
+      case Event_Outputs(outputs: final o):
+        outputs = o;
+      case Event_Locked(locked: final l):
+        locked = l;
+        if (l) closePopup();
+      case Event_ConfigReloaded():
+        loadConfig().then((c) {
+          config = c;
+          notifyListeners();
+        });
+      case Event_Shell(:final action):
+        _shellAction(action);
+      case Event_Daemon(:final state):
+        final quiet = popup == Popup.none && _sameAtAGlance(system, state);
+        system = state;
+        daemonConnected = true;
+        // Only the stats ticked, by less than the panel shows: no repaint.
+        if (quiet) return;
+      case Event_Notification(:final notification):
+        _toast(notification);
+      case Event_NotificationClosed(:final id):
+        toasts.removeWhere((t) => t.notification.id == id);
+      case Event_Osd(:final kind, :final value, :final muted, :final label):
+        _showOsd(OsdInfo(kind, value, muted, label));
+    }
+    syncOverlay();
+    notifyListeners();
+  }
+
+  void _shellAction(ShellAction a) {
+    switch (a) {
+      case ShellAction.toggleLauncher || ShellAction.superTap:
+        toggle(Popup.launcher);
+      case ShellAction.toggleShortcutPanel:
+        toggle(Popup.shortcuts);
+      case ShellAction.toggleQuickSettings:
+        toggle(Popup.quickSettings);
+      case ShellAction.toggleNotifications:
+        toggle(Popup.notifications);
+      case ShellAction.togglePowerMenu:
+        toggle(Popup.power);
+    }
+  }
+
+  void _toast(Notification n) {
+    toasts.insert(0, Toast(n));
+    if (toasts.length > 4) toasts.removeLast();
+    final ms = n.timeoutMs > 0 ? n.timeoutMs : (n.urgency >= 2 ? 0 : 6000);
+    if (ms > 0) {
+      Timer(Duration(milliseconds: ms), () {
+        toasts.removeWhere((t) => t.notification.id == n.id);
+        syncOverlay();
+        notifyListeners();
+      });
+    }
+  }
+
+  void dismissToast(int id) {
+    toasts.removeWhere((t) => t.notification.id == id);
+    syncOverlay();
+    notifyListeners();
+  }
+
+  void _showOsd(OsdInfo o) {
+    osd = o;
+    _osdTimer?.cancel();
+    _osdTimer = Timer(const Duration(milliseconds: 1600), () {
+      osd = null;
+      syncOverlay();
+      notifyListeners();
+    });
+  }
+
+  // ---- popups and the overlay surface ----
+
+  Toplevel? get focused => toplevels.where((t) => t.focused).firstOrNull;
+
+  void toggle(Popup p) {
+    if (popup == p) {
+      closePopup();
+      return;
+    }
+    if (p == Popup.shortcuts) shortcutTarget = focused?.id;
+    popup = p;
+    syncOverlay();
+    notifyListeners();
+  }
+
+  void closePopup() {
+    if (popup == Popup.none) return;
+    popup = Popup.none;
+    syncOverlay();
+    notifyListeners();
+  }
+
+  /// Toast rectangles (logical px, overlay coordinates), set by the overlay.
+  List<Rect> toastRects = const [];
+  String _lastOverlay = '';
+
+  /// Shows or hides the overlay surface and tells it what takes clicks: the
+  /// whole screen while a popup is open (a click outside closes it), else
+  /// only the toasts. Hidden when there's nothing on it at all.
+  void syncOverlay() {
+    final visible = popup != Popup.none || toasts.isNotEmpty || osd != null;
+    final keyboard = popup == Popup.none ? 'none' : (popup == Popup.launcher ? 'exclusive' : 'on_demand');
+    final regions = popup != Popup.none
+        ? [
+            [0, 0, 100000, 100000],
+          ]
+        : [
+            for (final r in toastRects) [r.left.floor(), r.top.floor(), r.width.ceil(), r.height.ceil()],
+          ];
+    final key = '$visible $keyboard $regions';
+    if (key == _lastOverlay) return;
+    _lastOverlay = key;
+    _surfaces.invokeMethod('overlay', {'visible': visible, 'keyboard': keyboard, 'regions': regions}).catchError((_) {});
+  }
+
+  void setToastRects(List<Rect> rects) {
+    toastRects = rects;
+    syncOverlay();
+  }
+
+  // ---- actions ----
+
+  Future<void> comp(Request r) async {
+    try {
+      await compRequest(req: r);
+    } catch (e) {
+      debugPrint('forge-comp: $e');
+    }
+  }
+
+  Future<void> daemon(Request r) async {
+    try {
+      await daemonRequest(req: r);
+    } catch (e) {
+      debugPrint('forge-daemon: $e');
+    }
+  }
+
+  Future<void> launch(DesktopApp app) async {
+    closePopup();
+    try {
+      await launchApp(app: app, terminal: config?.defaultApps.terminal ?? 'forge-terminal');
+    } catch (e) {
+      debugPrint('launch: $e');
+    }
+  }
+
+  Future<void> run(String command) async {
+    closePopup();
+    await comp(Request.launch(command: '$command >/dev/null 2>&1'));
+  }
+
+  /// The configured app for a role ("terminal", "files", "thermal"…).
+  String defaultApp(String role) {
+    final d = config?.defaultApps;
+    if (d == null) return 'forge-$role';
+    return switch (role) {
+      'terminal' => d.terminal,
+      'browser' => d.browser,
+      'files' => d.files,
+      'editor' => d.editor,
+      'settings' => d.settings,
+      'monitor' => d.monitor,
+      'thermal' => d.thermal,
+      'theming' => d.theming,
+      'wallpapers' => d.wallpapers,
+      'games' => d.games,
+      'arcade' => d.arcade,
+      _ => role,
+    };
+  }
+
+  /// The app for a running window (by app id, wm class or desktop id).
+  DesktopApp? appFor(Toplevel t) {
+    final id = t.appId.toLowerCase();
+    if (id.isEmpty) return null;
+    for (final a in apps) {
+      if (a.id.toLowerCase() == id || a.wmClass.toLowerCase() == id) return a;
+    }
+    for (final a in apps) {
+      final last = a.id.toLowerCase().split('.').last;
+      if (last == id || id.endsWith('.$last') || a.exec.toLowerCase().split(' ').first.split('/').last == id) return a;
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _comp?.cancel();
+    _daemon?.cancel();
+    super.dispose();
+  }
+}
+
+/// A file icon path as an ImageProvider-friendly check.
+bool iconUsable(String path) => path.isNotEmpty && (path.endsWith('.png') || path.endsWith('.svg')) && File(path).existsSync();
+
+/// The panel would look the same: only CPU/RAM/temperature moved, and by
+/// less than it's worth repainting for (idle CPU budget). The rest is
+/// compared by what the panel shows (frb's == compares lists by identity).
+bool _sameAtAGlance(DaemonState? a, DaemonState b) {
+  if (a == null) return false;
+  final sa = a.system, sb = b.system;
+  if ((sa.cpuPercent - sb.cpuPercent).abs() >= 3) return false;
+  if ((sa.memUsedMb - sb.memUsedMb).abs() >= 100) return false;
+  if (((a.thermal.cpuTemp ?? 0) - (b.thermal.cpuTemp ?? 0)).abs() >= 2) return false;
+  return _glance(a) == _glance(b);
+}
+
+String _glance(DaemonState s) {
+  final n = s.network, b = s.bluetooth, a = s.audio, bat = s.battery, m = s.media;
+  return [
+    n.wifiEnabled, n.wired, n.ssid, n.signal ~/ 34, n.busy,
+    b.available, b.enabled, b.devices.where((d) => d.connected).map((d) => d.name).join(','),
+    a.volume, a.muted, a.micMuted,
+    s.brightness.percent,
+    bat.available, bat.percent, bat.charging, bat.plugged,
+    s.power.active, s.thermal.profile, s.thermal.heldByGame,
+    m?.title, m?.playing,
+    s.dnd, s.dark, s.notifications.length,
+  ].join('|');
+}

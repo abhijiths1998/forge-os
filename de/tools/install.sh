@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Installs a built ForgeDE (just build) under PREFIX, optionally into a
+# DESTDIR (packaging). Adds a login-screen session; changes no default.
+#   tools/install.sh [/usr] [destdir]
+set -euo pipefail
+D=$(cd "$(dirname "$0")/.." && pwd)
+prefix=${1:-/usr}
+dest=${2:-}
+r="${dest}${prefix}"
+t="${CARGO_TARGET_DIR:-$D/target}/release"
+
+for b in forge-comp forge-daemon forgectl forge-portal; do
+    install -Dm755 "$t/$b" "$r/bin/$b"
+done
+install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
+
+# The Flutter bundles keep their lib/ and data/ beside the binary.
+install -d "$r/lib/forgede"
+rm -rf "$r/lib/forgede/shell" "$r/lib/forgede/settings"
+cp -r "$D/shell/build/linux/x64/release/bundle" "$r/lib/forgede/shell"
+cp -r "$D/settings/build/linux/x64/release/bundle" "$r/lib/forgede/settings"
+ln -sf "$prefix/lib/forgede/settings/forge-de-settings" "$r/bin/forge-de-settings"
+
+install -Dm644 "$D/session/forgede.desktop" "$r/share/wayland-sessions/forgede.desktop"
+for u in "$D"/session/systemd/*; do
+    install -Dm644 "$u" "$r/lib/systemd/user/$(basename "$u")"
+done
+install -Dm644 "$D/session/pam/forge-lock" "${dest}/etc/pam.d/forge-lock"
+install -Dm644 "$D/session/portals/forge.portal" "$r/share/xdg-desktop-portal/portals/forge.portal"
+install -Dm644 "$D/session/portals/forge-portals.conf" "$r/share/xdg-desktop-portal/forge-portals.conf"
+install -Dm644 "$D/session/portals/org.freedesktop.impl.portal.desktop.forge.service" \
+    "$r/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
+install -d "$r/share/applications"
+cat > "$r/share/applications/org.forgeos.desktopsettings.desktop" <<DESK
+[Desktop Entry]
+Type=Application
+Name=ForgeDE Settings
+Comment=Displays, look, shortcuts, input, apps, power
+Exec=forge-de-settings
+Icon=preferences-system
+Categories=Settings;
+OnlyShowIn=Forge;
+DESK
+install -Dm644 "$D/README.md" "$r/share/doc/forgede/README.md"
+cp -r "$D/docs/adr" "$r/share/doc/forgede/adr"
+echo "ForgeDE installed under $r"

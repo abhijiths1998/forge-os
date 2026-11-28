@@ -1,0 +1,9 @@
+[package]
+name = "forgectl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line control of ForgeDE (compositor and daemon)"
+
+[dependencies]
+forge-ipc.workspace = true

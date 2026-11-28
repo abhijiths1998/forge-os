@@ -1,0 +1,781 @@
+// The settings pages. Each edits SettingsModel.config in place and calls
+// changed() (saved a moment later), or asks forge-daemon to act now.
+
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_bridge/forge_bridge.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import 'main.dart';
+
+class PageDef {
+  const PageDef(this.id, this.title, this.icon, this.build);
+  final String id;
+  final String title;
+  final IconData icon;
+  final Widget Function(SettingsModel m) build;
+}
+
+final pages = <PageDef>[
+  PageDef('displays', 'Displays', Icons.monitor_rounded, (m) => DisplaysPage(m: m)),
+  PageDef('appearance', 'Appearance', Icons.palette_rounded, (m) => AppearancePage(m: m)),
+  PageDef('windows', 'Windows & workspaces', Icons.grid_view_rounded, (m) => WindowsPage(m: m)),
+  PageDef('shortcuts', 'Shortcuts', Icons.keyboard_rounded, (m) => ShortcutsPage(m: m)),
+  PageDef('input', 'Keyboard & mouse', Icons.mouse_rounded, (m) => InputPage(m: m)),
+  PageDef('panel', 'Panel', Icons.view_day_rounded, (m) => PanelPage(m: m)),
+  PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
+  PageDef('network', 'Network & Bluetooth', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
+  PageDef('sound', 'Sound', Icons.volume_up_rounded, (m) => SoundPage(m: m)),
+  PageDef('power', 'Power & thermals', Icons.bolt_rounded, (m) => PowerPage(m: m)),
+  PageDef('about', 'About', Icons.info_rounded, (m) => AboutPage(m: m)),
+];
+
+// ---- building blocks -----------------------------------------------------------------
+
+class Section extends StatelessWidget {
+  const Section({super.key, required this.m, required this.title, required this.children, this.trailing});
+  final SettingsModel m;
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = m.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 22),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [SectionLabel(title, palette: p), const Spacer(), ?trailing]),
+        const SizedBox(height: 8),
+        Container(
+          decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14)),
+          child: Column(children: children),
+        ),
+      ]),
+    );
+  }
+}
+
+Widget toggle(SettingsModel m, String title, String? subtitle, bool value, void Function(bool) set) => SwitchListTile(
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: m.palette.dimText, fontSize: 12)),
+      value: value,
+      onChanged: (v) {
+        set(v);
+        m.changed();
+      },
+    );
+
+Widget slider(SettingsModel m, String title, double value, double min, double max, void Function(double) set,
+        {int? divisions, String Function(double)? label}) =>
+    ListTile(
+      title: Text(title),
+      subtitle: Slider(
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        divisions: divisions,
+        label: label?.call(value) ?? value.round().toString(),
+        onChanged: (v) {
+          set(v);
+          m.changed();
+        },
+      ),
+      trailing: SizedBox(width: 64, child: Text(label?.call(value) ?? value.round().toString(), textAlign: TextAlign.right)),
+    );
+
+class TextSetting extends StatefulWidget {
+  const TextSetting({super.key, required this.m, required this.title, required this.value, required this.set, this.hint});
+  final SettingsModel m;
+  final String title;
+  final String value;
+  final void Function(String) set;
+  final String? hint;
+
+  @override
+  State<TextSetting> createState() => _TextSettingState();
+}
+
+class _TextSettingState extends State<TextSetting> {
+  late final _c = TextEditingController(text: widget.value);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      title: Text(widget.title),
+      trailing: SizedBox(
+        width: 320,
+        child: TextField(
+          controller: _c,
+          decoration: InputDecoration(isDense: true, hintText: widget.hint),
+          onChanged: (v) {
+            widget.set(v);
+            widget.m.changed();
+          },
+        ),
+      ),
+    );
+  }
+}
+
+Widget choice<T>(SettingsModel m, String title, T value, Map<T, String> options, void Function(T) set) => ListTile(
+      title: Text(title),
+      trailing: DropdownButton<T>(
+        value: options.containsKey(value) ? value : options.keys.first,
+        underline: const SizedBox(),
+        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+        onChanged: (v) {
+          if (v == null) return;
+          set(v);
+          m.changed();
+        },
+      ),
+    );
+
+String _minutes(int secs) => secs == 0 ? 'Never' : secs < 60 ? '${secs}s' : '${secs ~/ 60} min';
+
+// ---- Displays ---------------------------------------------------------------------------
+
+class DisplaysPage extends StatelessWidget {
+  const DisplaysPage({super.key, required this.m});
+  final SettingsModel m;
+
+  OutputConfig _cfg(String name) {
+    for (final o in m.config.outputs) {
+      if (o.name == name) return o;
+    }
+    final o = OutputConfig(name: name);
+    m.config.outputs = [...m.config.outputs, o];
+    return o;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final outs = m.compState?.outputs ?? const <OutputInfo>[];
+    if (outs.isEmpty) {
+      return Text('No screens reported (is forge-comp running?).', style: TextStyle(color: m.palette.dimText));
+    }
+    return Column(children: [
+      for (final o in outs)
+        Section(
+          m: m,
+          title: '${o.name} · ${o.make} ${o.model}'.trim(),
+          trailing: o.primary ? const Chip(label: Text('Primary')) : null,
+          children: [
+            ListTile(
+              title: const Text('Resolution'),
+              trailing: Text('${o.width} × ${o.height} @ ${(o.refreshMhz / 1000).toStringAsFixed(0)} Hz'),
+            ),
+            choice<double>(m, 'Scale', _cfg(o.name).scale ?? o.scale, {
+              for (final s in [1.0, 1.25, 1.5, 1.75, 2.0]) s: '${(s * 100).round()}%',
+            }, (v) => _cfg(o.name).scale = v),
+            TextSetting(
+              m: m,
+              title: 'Mode',
+              value: _cfg(o.name).mode ?? '',
+              hint: 'preferred, or e.g. 1920x1080@144',
+              set: (v) => _cfg(o.name).mode = v.trim().isEmpty ? null : v.trim(),
+            ),
+            toggle(m, 'Variable refresh rate', 'For games; may flicker on some screens', _cfg(o.name).vrr ?? false, (v) => _cfg(o.name).vrr = v),
+            toggle(m, 'Primary screen', 'Where new windows and the panel go', _cfg(o.name).primary ?? o.primary, (v) => _cfg(o.name).primary = v),
+            toggle(m, 'Enabled', null, _cfg(o.name).enabled ?? true, (v) => _cfg(o.name).enabled = v),
+          ],
+        ),
+    ]);
+  }
+}
+
+// ---- Appearance --------------------------------------------------------------------------
+
+class AppearancePage extends StatelessWidget {
+  const AppearancePage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = m.config.appearance;
+    final fx = m.config.effects;
+    final p = m.palette;
+    return Column(children: [
+      Section(m: m, title: 'Theme', children: [
+        toggle(m, 'Follow the Forge theme', 'Colours, dark mode and corners from the Theming Kit, so apps and desktop match', a.followForgeTheme, (v) => a.followForgeTheme = v),
+        if (!a.followForgeTheme) ...[
+          toggle(m, 'Dark', null, a.dark, (v) => a.dark = v),
+          TextSetting(m: m, title: 'Accent colour', value: a.accent, hint: '#7F8EF5', set: (v) => a.accent = v),
+        ],
+        ListTile(
+          title: const Text('Theming Kit'),
+          subtitle: Text('Presets, accent, glass and fonts for every Forge app', style: TextStyle(color: p.dimText, fontSize: 12)),
+          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.theming)), child: const Text('Open')),
+        ),
+      ]),
+      Section(m: m, title: 'Wallpaper', children: [
+        TextSetting(m: m, title: 'Picture', value: a.wallpaper, hint: 'empty: the one Forge Wallpapers set', set: (v) => a.wallpaper = v),
+        ListTile(
+          title: const Text('Forge Wallpapers'),
+          subtitle: Text('Live and online wallpapers', style: TextStyle(color: p.dimText, fontSize: 12)),
+          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.wallpapers)), child: const Text('Open')),
+        ),
+      ]),
+      Section(m: m, title: 'Windows', children: [
+        slider(m, 'Corner radius', a.cornerRadius.toDouble(), 0, 24, (v) => a.cornerRadius = v.round(), divisions: 24),
+        slider(m, 'Gaps (snapping and tiling)', a.gaps.toDouble(), 0, 32, (v) => a.gaps = v.round(), divisions: 32),
+        toggle(m, 'Title bars drawn by ForgeDE', 'For apps that let the desktop draw them', m.config.general.serverSideDecorations, (v) => m.config.general.serverSideDecorations = v),
+      ]),
+      Section(m: m, title: 'Effects', children: [
+        toggle(m, 'Animations', 'Open, close, minimise, snap', fx.animations, (v) => fx.animations = v),
+        if (fx.animations)
+          slider(m, 'Animation length', fx.animationSpeed, 0.25, 2.0, (v) => fx.animationSpeed = v, divisions: 7, label: (v) => '${v.toStringAsFixed(2)}×'),
+        toggle(m, 'Rounded corners', null, fx.roundedCorners, (v) => fx.roundedCorners = v),
+        toggle(m, 'Shadows', null, fx.shadows, (v) => fx.shadows = v),
+        toggle(m, 'Blur (frosted glass)', 'Costs some GPU time; off is fastest', fx.blur, (v) => fx.blur = v),
+        if (fx.blur) slider(m, 'Blur strength', fx.blurRadius.toDouble(), 2, 32, (v) => fx.blurRadius = v.round(), divisions: 15),
+        slider(m, 'Dim inactive windows', fx.dimInactive * 100, 0, 40, (v) => fx.dimInactive = v / 100, divisions: 8, label: (v) => '${v.round()}%'),
+      ]),
+      Section(m: m, title: 'Cursor & icons', children: [
+        TextSetting(m: m, title: 'Cursor theme', value: a.cursorTheme, set: (v) => a.cursorTheme = v),
+        slider(m, 'Cursor size', a.cursorSize.toDouble(), 16, 64, (v) => a.cursorSize = v.round(), divisions: 6),
+        TextSetting(m: m, title: 'Icon theme', value: a.iconTheme, set: (v) => a.iconTheme = v),
+      ]),
+    ]);
+  }
+}
+
+// ---- Windows & workspaces -----------------------------------------------------------------
+
+class WindowsPage extends StatelessWidget {
+  const WindowsPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = m.config.general;
+    final w = m.config.workspaces;
+    final idle = m.config.idle;
+    final tiled = w.tiled.toSet();
+    return Column(children: [
+      Section(m: m, title: 'Behaviour', children: [
+        toggle(m, 'Snap windows to screen edges', 'Drag a title bar to an edge, top or corner', g.snapToEdges, (v) => g.snapToEdges = v),
+        toggle(m, 'Focus follows the mouse', null, g.focusFollowsMouse, (v) => g.focusFollowsMouse = v),
+        toggle(m, 'Hot corner opens the shortcut panel', 'Push the pointer into the top-left corner', g.hotCorner, (v) => g.hotCorner = v),
+        toggle(m, 'Tap Super to open the launcher', null, g.superOpensLauncher, (v) => g.superOpensLauncher = v),
+      ]),
+      Section(m: m, title: 'Workspaces', children: [
+        slider(m, 'How many', w.count.toDouble(), 1, 9, (v) => w.count = v.round(), divisions: 8),
+        ListTile(
+          title: const Text('Tiled workspaces'),
+          subtitle: Wrap(spacing: 6, children: [
+            for (var i = 1; i <= w.count; i++)
+              FilterChip(
+                label: Text('$i'),
+                selected: tiled.contains(i),
+                onSelected: (on) {
+                  final next = {...tiled};
+                  on ? next.add(i) : next.remove(i);
+                  w.tiled = Uint32List.fromList(next.toList()..sort());
+                  m.changed();
+                },
+              ),
+          ]),
+        ),
+        slider(m, 'Main window share (tiling)', w.masterRatio * 100, 20, 80, (v) => w.masterRatio = v / 100, divisions: 12, label: (v) => '${v.round()}%'),
+      ]),
+      Section(m: m, title: 'Screen lock', children: [
+        choice<int>(m, 'Lock after', idle.lockAfterSecs, {for (final s in [0, 120, 300, 600, 900, 1800, 3600]) s: _minutes(s)}, (v) => idle.lockAfterSecs = v),
+        choice<int>(m, 'Screen off after', idle.screenOffAfterSecs, {for (final s in [0, 300, 600, 900, 1800, 3600]) s: _minutes(s)}, (v) => idle.screenOffAfterSecs = v),
+        choice<int>(m, 'Sleep after', idle.suspendAfterSecs, {for (final s in [0, 900, 1800, 3600, 7200]) s: _minutes(s)}, (v) => idle.suspendAfterSecs = v),
+        toggle(m, 'Lock when going to sleep', null, idle.lockOnSuspend, (v) => idle.lockOnSuspend = v),
+        ListTile(title: const Text('Lock now'), trailing: FilledButton.tonal(onPressed: () => m.comp(const Request.lock()), child: const Text('Lock'))),
+      ]),
+    ]);
+  }
+}
+
+// ---- Shortcuts ---------------------------------------------------------------------------
+
+const _actions = <String, String>{
+  'launcher': 'Open the launcher',
+  'shortcut-panel': 'Open the shortcut panel',
+  'quick-settings': 'Open quick settings',
+  'notifications': 'Open notifications',
+  'power-menu': 'Power menu',
+  'close': 'Close window',
+  'maximize': 'Maximise window',
+  'minimize': 'Minimise window',
+  'fullscreen': 'Fullscreen',
+  'snap left': 'Snap left',
+  'snap right': 'Snap right',
+  'snap center': 'Centre window',
+  'toggle-tiling': 'Tiling on/off',
+  'next-workspace': 'Next workspace',
+  'prev-workspace': 'Previous workspace',
+  'screenshot': 'Screenshot',
+  'screenshot-region': 'Screenshot an area',
+  'lock': 'Lock',
+  'quit': 'Log out',
+  'reload-config': 'Reload settings',
+};
+
+String describe(String action) {
+  if (_actions.containsKey(action)) return _actions[action]!;
+  final parts = action.split(' ');
+  return switch (parts.first) {
+    'spawn' || 'exec' => 'Open ${parts.skip(1).join(' ')}',
+    'workspace' => 'Go to workspace ${parts.skip(1).join()}',
+    'move-to-workspace' => 'Move window to workspace ${parts.skip(1).join()}',
+    _ => action,
+  };
+}
+
+class ShortcutsPage extends StatelessWidget {
+  const ShortcutsPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final binds = m.config.keybinds;
+    return Column(children: [
+      Text('Every one of these is also a button on the shortcut panel (Super+K or the grid icon), so none has to be remembered.',
+          style: TextStyle(color: m.palette.dimText)),
+      const SizedBox(height: 14),
+      Section(
+        m: m,
+        title: '${binds.length} shortcuts',
+        trailing: Wrap(spacing: 8, children: [
+          TextButton.icon(
+            onPressed: () async {
+              final d = await defaultConfig();
+              m.config.keybinds = d.keybinds;
+              m.changed();
+            },
+            icon: const Icon(Icons.restore_rounded),
+            label: const Text('Defaults'),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () async {
+              final kb = await editKeybind(context, m, Keybind(combo: '', action: 'spawn terminal'));
+              if (kb != null) {
+                m.config.keybinds = [...binds, kb];
+                m.changed();
+              }
+            },
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Add'),
+          ),
+        ]),
+        children: [
+          for (final (i, kb) in binds.indexed)
+            ListTile(
+              title: Text(describe(kb.action)),
+              subtitle: Text(kb.action, style: TextStyle(color: m.palette.dimText, fontSize: 11)),
+              leading: Chip(label: Text(kb.combo, style: const TextStyle(fontWeight: FontWeight.w600))),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  icon: const Icon(Icons.edit_rounded),
+                  onPressed: () async {
+                    final edited = await editKeybind(context, m, Keybind(combo: kb.combo, action: kb.action));
+                    if (edited != null) {
+                      kb.combo = edited.combo;
+                      kb.action = edited.action;
+                      m.changed();
+                    }
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: () {
+                    m.config.keybinds = [...binds]..removeAt(i);
+                    m.changed();
+                  },
+                ),
+              ]),
+            ),
+        ],
+      ),
+    ]);
+  }
+}
+
+/// A dialog that records a key combination by pressing it.
+Future<Keybind?> editKeybind(BuildContext context, SettingsModel m, Keybind start) {
+  var combo = start.combo;
+  final action = TextEditingController(text: start.action);
+  return showDialog<Keybind>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: const Text('Shortcut'),
+        content: SizedBox(
+          width: 440,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Press the keys:'),
+            const SizedBox(height: 8),
+            Focus(
+              autofocus: true,
+              onKeyEvent: (node, e) {
+                if (e is! KeyDownEvent) return KeyEventResult.handled;
+                final k = e.logicalKey;
+                final mods = {
+                  LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight, LogicalKeyboardKey.superKey,
+                  LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight,
+                  LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight,
+                  LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight,
+                };
+                if (mods.contains(k)) return KeyEventResult.handled;
+                final hw = HardwareKeyboard.instance;
+                final parts = [
+                  if (hw.isMetaPressed) 'Super',
+                  if (hw.isControlPressed) 'Ctrl',
+                  if (hw.isAltPressed) 'Alt',
+                  if (hw.isShiftPressed) 'Shift',
+                  _keyName(k),
+                ];
+                setState(() => combo = parts.join('+'));
+                return KeyEventResult.handled;
+              },
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(border: Border.all(color: m.palette.accent), borderRadius: BorderRadius.circular(10)),
+                child: Text(combo.isEmpty ? '…' : combo, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            DropdownMenu<String>(
+              width: 440,
+              label: const Text('Action'),
+              controller: action,
+              enableFilter: false,
+              dropdownMenuEntries: [
+                for (final e in _actions.entries) DropdownMenuEntry(value: e.key, label: e.value),
+                for (final role in ['terminal', 'files', 'browser', 'editor', 'settings', 'monitor', 'thermal', 'theming', 'wallpapers', 'games', 'arcade'])
+                  DropdownMenuEntry(value: 'spawn $role', label: 'Open $role'),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text('Or type one: "spawn <command>", "workspace 3", "snap top-left"…', style: TextStyle(color: m.palette.dimText, fontSize: 12)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: combo.isEmpty || action.text.trim().isEmpty ? null : () => Navigator.pop(context, Keybind(combo: combo, action: action.text.trim())),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+String _keyName(LogicalKeyboardKey k) {
+  const named = {
+    'Enter': 'Return', 'Arrow Left': 'Left', 'Arrow Right': 'Right', 'Arrow Up': 'Up', 'Arrow Down': 'Down',
+    ' ': 'Space', 'Space': 'Space', 'Escape': 'Escape', 'Tab': 'Tab', 'Backspace': 'BackSpace', 'Delete': 'Delete',
+    'Print Screen': 'Print', 'Page Up': 'Prior', 'Page Down': 'Next', 'Home': 'Home', 'End': 'End',
+  };
+  final label = k.keyLabel;
+  return named[label] ?? (label.length == 1 ? label.toUpperCase() : label.replaceAll(' ', ''));
+}
+
+// ---- Input -----------------------------------------------------------------------------
+
+class InputPage extends StatelessWidget {
+  const InputPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = m.config.input;
+    return Column(children: [
+      Section(m: m, title: 'Keyboard', children: [
+        TextSetting(m: m, title: 'Layout', value: i.keyboardLayout, hint: 'us, gb, in, de…  (several: us,in)', set: (v) => i.keyboardLayout = v),
+        TextSetting(m: m, title: 'Variant', value: i.keyboardVariant, hint: 'e.g. dvorak', set: (v) => i.keyboardVariant = v),
+        TextSetting(m: m, title: 'Options', value: i.keyboardOptions, hint: 'e.g. grp:alt_shift_toggle,caps:escape', set: (v) => i.keyboardOptions = v),
+        slider(m, 'Repeat delay', i.repeatDelay.toDouble(), 150, 800, (v) => i.repeatDelay = v.round(), divisions: 13, label: (v) => '${v.round()} ms'),
+        slider(m, 'Repeat rate', i.repeatRate.toDouble(), 10, 60, (v) => i.repeatRate = v.round(), divisions: 10, label: (v) => '${v.round()}/s'),
+        toggle(m, 'Num Lock on at start', null, i.numlock, (v) => i.numlock = v),
+      ]),
+      Section(m: m, title: 'Mouse & touchpad', children: [
+        slider(m, 'Pointer speed', i.pointerAccel, -1, 1, (v) => i.pointerAccel = v, divisions: 20, label: (v) => v.toStringAsFixed(1)),
+        toggle(m, 'Natural scrolling', 'Content follows your fingers', i.naturalScroll, (v) => i.naturalScroll = v),
+        toggle(m, 'Tap to click', null, i.tapToClick, (v) => i.tapToClick = v),
+        toggle(m, 'Touchpad off while typing', null, i.disableWhileTyping, (v) => i.disableWhileTyping = v),
+      ]),
+    ]);
+  }
+}
+
+// ---- Panel ------------------------------------------------------------------------------
+
+class PanelPage extends StatelessWidget {
+  const PanelPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = m.config.panel;
+    return Column(children: [
+      Section(m: m, title: 'Panel', children: [
+        slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
+        toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Forge Thermal', p.showSystemStats, (v) => p.showSystemStats = v),
+        toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),
+        toggle(m, '24-hour clock', null, p.clock24H, (v) => p.clock24H = v),
+        toggle(m, 'Seconds', 'Wakes the shell every second', p.clockSeconds, (v) => p.clockSeconds = v),
+      ]),
+    ]);
+  }
+}
+
+// ---- Default apps ---------------------------------------------------------------------------
+
+class AppsPage extends StatelessWidget {
+  const AppsPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = m.config.defaultApps;
+    Widget row(String title, String v, void Function(String) set) => TextSetting(m: m, title: title, value: v, set: set);
+    return Column(children: [
+      Section(m: m, title: 'The Forge apps', children: [
+        row('Terminal', d.terminal, (v) => d.terminal = v),
+        row('Files', d.files, (v) => d.files = v),
+        row('Browser', d.browser, (v) => d.browser = v),
+        row('Code editor', d.editor, (v) => d.editor = v),
+        row('System monitor', d.monitor, (v) => d.monitor = v),
+        row('Thermals', d.thermal, (v) => d.thermal = v),
+        row('Theming', d.theming, (v) => d.theming = v),
+        row('Wallpapers', d.wallpapers, (v) => d.wallpapers = v),
+        row('Games library', d.games, (v) => d.games = v),
+        row('Mini games', d.arcade, (v) => d.arcade = v),
+        row('Settings', d.settings, (v) => d.settings = v),
+      ]),
+      Section(m: m, title: 'Start with the desktop', children: [
+        TextSetting(
+          m: m,
+          title: 'Autostart commands',
+          value: m.config.autostart.join('; '),
+          hint: 'separated by ;',
+          set: (v) => m.config.autostart = [for (final s in v.split(';')) if (s.trim().isNotEmpty) s.trim()],
+        ),
+      ]),
+    ]);
+  }
+}
+
+// ---- Network ------------------------------------------------------------------------------
+
+class NetworkPage extends StatelessWidget {
+  const NetworkPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final sys = m.system;
+    if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    final n = sys.network;
+    final b = sys.bluetooth;
+    return Column(children: [
+      Section(
+        m: m,
+        title: 'Wi-Fi',
+        trailing: IconButton(tooltip: 'Scan', onPressed: () => m.daemon(const Request.wifiScan()), icon: const Icon(Icons.refresh_rounded)),
+        children: [
+          SwitchListTile(title: const Text('Wi-Fi'), value: n.wifiEnabled, onChanged: (v) => m.daemon(Request.setWifi(enabled: v))),
+          if (n.wired) const ListTile(leading: Icon(Icons.lan_rounded), title: Text('Wired connection')),
+          for (final w in n.networks)
+            ListTile(
+              leading: Icon(w.signal > 66 ? Icons.wifi_rounded : w.signal > 33 ? Icons.wifi_2_bar_rounded : Icons.wifi_1_bar_rounded),
+              title: Text(w.ssid),
+              subtitle: Text([if (w.active) 'Connected', if (w.known && !w.active) 'Saved', if (w.secure) 'Secured'].join(' · ')),
+              trailing: w.active ? const Icon(Icons.check_rounded) : null,
+              onTap: w.active
+                  ? null
+                  : () async {
+                      String? pass;
+                      if (w.secure && !w.known) {
+                        final c = TextEditingController();
+                        pass = await showDialog<String>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text(w.ssid),
+                            content: TextField(controller: c, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Password')),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                              FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Connect')),
+                            ],
+                          ),
+                        );
+                        if (pass == null) return;
+                      }
+                      await m.daemon(Request.wifiConnect(ssid: w.ssid, password: pass));
+                    },
+            ),
+        ],
+      ),
+      Section(m: m, title: 'Bluetooth', children: [
+        SwitchListTile(title: const Text('Bluetooth'), value: b.enabled, onChanged: b.available ? (v) => m.daemon(Request.setBluetooth(enabled: v)) : null),
+        for (final d in b.devices)
+          ListTile(
+            leading: const Icon(Icons.bluetooth_rounded),
+            title: Text(d.name),
+            subtitle: Text([if (d.connected) 'Connected', if (d.paired) 'Paired', if (d.battery != null) '${d.battery}%'].join(' · ')),
+            trailing: TextButton(
+              onPressed: () => m.daemon(Request.bluetoothConnect(address: d.address, connect: !d.connected)),
+              child: Text(d.connected ? 'Disconnect' : 'Connect'),
+            ),
+          ),
+      ]),
+    ]);
+  }
+}
+
+// ---- Sound -------------------------------------------------------------------------------
+
+class SoundPage extends StatelessWidget {
+  const SoundPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final sys = m.system;
+    if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    final a = sys.audio;
+    return Column(children: [
+      Section(m: m, title: 'Output', children: [
+        ListTile(
+          leading: IconButton(icon: Icon(a.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded), onPressed: () => m.daemon(const Request.toggleMute())),
+          title: Slider(value: a.volume.toDouble().clamp(0, 150), max: 150, onChanged: (v) => m.daemon(Request.setVolume(percent: v.round()))),
+          trailing: Text('${a.volume}%'),
+        ),
+        for (final d in a.sinks)
+          RadioListTile<String>(
+            value: d.name,
+            groupValue: a.sinks.where((s) => s.default_).map((s) => s.name).firstOrNull,
+            title: Text(d.label),
+            subtitle: Text(d.kind),
+            onChanged: (v) => m.daemon(Request.setDefaultSink(name: d.name)),
+          ),
+      ]),
+      Section(m: m, title: 'Microphone', children: [
+        SwitchListTile(title: const Text('Muted'), value: a.micMuted, onChanged: (v) => m.daemon(Request.setMicMuted(muted: v))),
+        for (final d in a.sources) ListTile(leading: const Icon(Icons.mic_rounded), title: Text(d.label), trailing: d.default_ ? const Icon(Icons.check_rounded) : null),
+      ]),
+    ]);
+  }
+}
+
+// ---- Power & thermals -----------------------------------------------------------------------
+
+class PowerPage extends StatelessWidget {
+  const PowerPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final sys = m.system;
+    if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    final b = sys.battery;
+    final th = sys.thermal;
+    final st = sys.system;
+    return Column(children: [
+      if (b.available)
+        Section(m: m, title: 'Battery', children: [
+          ListTile(
+            leading: Icon(b.charging ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded),
+            title: Text('${b.percent}%${b.charging ? ' · charging' : b.plugged ? ' · plugged in' : ''}'),
+            subtitle: b.minutesLeft == null ? null : Text('${b.minutesLeft! ~/ 60} h ${b.minutesLeft! % 60} min left'),
+          ),
+        ]),
+      if (sys.power.available)
+        Section(m: m, title: 'Power profile', children: [
+          for (final p in sys.power.profiles)
+            RadioListTile<String>(value: p, groupValue: sys.power.active, title: Text(p), onChanged: (v) => m.daemon(Request.setPowerProfile(profile: p))),
+        ]),
+      if (th.available)
+        Section(
+          m: m,
+          title: 'Forge Thermal',
+          trailing: TextButton(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.thermal)), child: const Text('Open Forge Thermal')),
+          children: [
+            ListTile(
+              title: Text('CPU ${th.cpuTemp?.round() ?? '–'}°C · GPU ${th.gpuTemp?.round() ?? '–'}°C'),
+              subtitle: Text([
+                if (th.fansRpm.isNotEmpty) 'fans ${th.fansRpm.join(' / ')} rpm',
+                'CPU ${st.cpuPercent.round()}% at ${st.cpuMhz} MHz',
+                if (st.gpuPowerW != null) 'GPU ${st.gpuPowerW!.toStringAsFixed(0)} W',
+                if (th.heldByGame) 'a game holds the profile',
+              ].join(' · ')),
+            ),
+            for (final p in th.profiles)
+              RadioListTile<String>(value: p, groupValue: th.profile, title: Text(p), onChanged: (v) => m.daemon(Request.setThermalProfile(profile: p))),
+          ],
+        ),
+    ]);
+  }
+}
+
+// ---- About ---------------------------------------------------------------------------------
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key, required this.m});
+  final SettingsModel m;
+
+  static String _pss(String proc) {
+    try {
+      for (final d in Directory('/proc').listSync()) {
+        final name = d.path.split('/').last;
+        if (int.tryParse(name) == null) continue;
+        final comm = File('${d.path}/comm');
+        if (!comm.existsSync() || comm.readAsStringSync().trim() != proc) continue;
+        final roll = File('${d.path}/smaps_rollup').readAsStringSync();
+        final pss = RegExp(r'^Pss:\s+(\d+)', multiLine: true).firstMatch(roll)?.group(1);
+        if (pss != null) return '${(int.parse(pss) / 1024).round()} MB';
+      }
+    } catch (_) {}
+    return '–';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sys = m.system;
+    final st = sys?.system;
+    String release = 'Forge OS';
+    try {
+      final os = File('/etc/os-release').readAsStringSync();
+      release = RegExp(r'^PRETTY_NAME="?([^"\n]*)', multiLine: true).firstMatch(os)?.group(1) ?? release;
+    } catch (_) {}
+    return Column(children: [
+      Section(m: m, title: 'This computer', children: [
+        ListTile(title: const Text('System'), trailing: Text(release)),
+        ListTile(title: const Text('Desktop'), trailing: const Text('ForgeDE 0.1 (Rust compositor + Flutter shell)')),
+        if (st != null) ...[
+          ListTile(title: const Text('Memory'), trailing: Text('${(st.memUsedMb / 1024).toStringAsFixed(1)} of ${(st.memTotalMb / 1024).toStringAsFixed(1)} GB in use')),
+          ListTile(title: const Text('Processor'), trailing: Text('${st.perCore.length} threads · ${st.cpuMhz} MHz')),
+          ListTile(title: const Text('Up'), trailing: Text('${st.uptimeSecs ~/ 3600} h ${(st.uptimeSecs % 3600) ~/ 60} min')),
+        ],
+      ]),
+      Section(m: m, title: 'ForgeDE memory (PSS)', children: [
+        for (final p in ['forge-comp', 'forge-daemon', 'forge-shell'])
+          ListTile(title: Text(p), trailing: Text(_pss(p))),
+      ]),
+      Section(m: m, title: 'Settings file', children: [
+        ListTile(title: Text(configPath()), subtitle: const Text('Plain TOML; edits by hand apply at once too')),
+        ListTile(
+          title: const Text('Reset everything to defaults'),
+          trailing: OutlinedButton(onPressed: m.resetAll, child: const Text('Reset')),
+        ),
+      ]),
+    ]);
+  }
+}

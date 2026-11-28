@@ -1,0 +1,401 @@
+//! Every message on forge.sock and forge-daemon.sock.
+//!
+//! Kept deliberately plain (structs, enums, Vec, Option, String, u32, i64,
+//! f64, bool) so flutter_rust_bridge can expose them to Dart as-is.
+
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------
+// Envelope
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum ClientMsg {
+    Hello { name: String, version: u32 },
+    /// From now on, push every [`Event`]; the current state is sent at once.
+    Subscribe,
+    Request { id: u32, req: Request },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum ServerMsg {
+    Welcome { server: String, version: u32 },
+    Event(Event),
+    Reply { id: u32, result: Result<Reply, String> },
+}
+
+// ---------------------------------------------------------------------------
+// Requests
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SnapEdge {
+    Left,
+    Right,
+    /// Fill the screen (maximise).
+    Top,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Center,
+    /// Back to where it was before snapping.
+    Restore,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaAction {
+    PlayPause,
+    Next,
+    Previous,
+    Stop,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerAction {
+    Lock,
+    Logout,
+    Suspend,
+    Hibernate,
+    Reboot,
+    Shutdown,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Request {
+    // ---- compositor (forge.sock) ----
+    /// Reply: [`Reply::Comp`].
+    CompState,
+    SwitchWorkspace { workspace: u32 },
+    /// +1 / -1: next or previous workspace (wrapping).
+    CycleWorkspace { delta: i32 },
+    MoveToWorkspace { window: Option<u32>, workspace: u32 },
+    FocusWindow { window: u32 },
+    CloseWindow { window: Option<u32> },
+    MinimizeWindow { window: Option<u32> },
+    ToggleMaximize { window: Option<u32> },
+    ToggleFullscreen { window: Option<u32> },
+    /// `window: None` means the focused window.
+    Snap { window: Option<u32>, edge: SnapEdge },
+    /// Tiling on or off for a workspace (None: the active one).
+    ToggleTiling { workspace: Option<u32> },
+    /// Start a program in the session (shell command line).
+    Launch { command: String },
+    /// Save a PNG (None: ~/Pictures/Screenshots/<time>.png). Reply: [`Reply::Path`].
+    Screenshot { path: Option<String>, region: Option<Rect>, window: Option<u32> },
+    SetWallpaper { path: String },
+    /// Show or hide the compositor's alt-tab switcher.
+    WindowSwitcher { show: bool },
+    Lock,
+    ReloadConfig,
+    /// End the session.
+    Quit,
+    /// Synthetic input for automated tests (needs FORGE_TEST_INPUT=1).
+    TestPointer { x: f64, y: f64 },
+    TestButton { press: bool, right: bool },
+    TestKey { code: u32 },
+
+    // ---- daemon (forge-daemon.sock) ----
+    /// Reply: [`Reply::Daemon`].
+    DaemonState,
+    SetVolume { percent: u32 },
+    SetMuted { muted: bool },
+    /// Relative changes, for the hardware keys (the compositor sends these).
+    ChangeVolume { delta: i32 },
+    ToggleMute,
+    ToggleMicMute,
+    ChangeBrightness { delta: i32 },
+    SetMicMuted { muted: bool },
+    SetDefaultSink { name: String },
+    SetBrightness { percent: u32 },
+    SetPowerProfile { profile: String },
+    SetThermalProfile { profile: String },
+    SetWifi { enabled: bool },
+    WifiConnect { ssid: String, password: Option<String> },
+    WifiScan,
+    SetBluetooth { enabled: bool },
+    BluetoothConnect { address: String, connect: bool },
+    SetDnd { enabled: bool },
+    SetDark { enabled: bool },
+    Media { action: MediaAction },
+    NotificationDismiss { id: u32 },
+    NotificationAction { id: u32, action: String },
+    NotificationClearAll,
+    Power { action: PowerAction },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Reply {
+    Ok,
+    Path(String),
+    Comp(CompState),
+    Daemon(DaemonState),
+}
+
+// ---------------------------------------------------------------------------
+// Events
+
+/// Things the compositor asks the shell to show (bound keys, hot corners).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellAction {
+    ToggleLauncher,
+    ToggleShortcutPanel,
+    ToggleQuickSettings,
+    ToggleNotifications,
+    TogglePowerMenu,
+    /// Super tapped on its own.
+    SuperTap,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OsdKind {
+    Volume,
+    Mic,
+    Brightness,
+    PowerProfile,
+    Thermal,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum Event {
+    // ---- compositor ----
+    Workspaces { active: u32, workspaces: Vec<Workspace> },
+    Toplevels { toplevels: Vec<Toplevel> },
+    Outputs { outputs: Vec<OutputInfo> },
+    Shell { action: ShellAction },
+    Locked { locked: bool },
+    ConfigReloaded,
+
+    // ---- daemon ----
+    /// The whole system state, after anything in it changed.
+    Daemon { state: DaemonState },
+    /// A new notification to pop up (also in `DaemonState::notifications`).
+    Notification { notification: Notification },
+    NotificationClosed { id: u32 },
+    /// Show the on-screen display for a change the user made.
+    Osd { kind: OsdKind, value: u32, muted: bool, label: String },
+}
+
+// ---------------------------------------------------------------------------
+// Compositor state
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct CompState {
+    pub active_workspace: u32,
+    pub workspaces: Vec<Workspace>,
+    pub toplevels: Vec<Toplevel>,
+    pub outputs: Vec<OutputInfo>,
+    pub locked: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Workspace {
+    pub id: u32,
+    pub name: String,
+    pub active: bool,
+    pub windows: u32,
+    pub tiling: bool,
+    pub output: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Toplevel {
+    pub id: u32,
+    pub app_id: String,
+    pub title: String,
+    pub workspace: u32,
+    pub focused: bool,
+    pub minimized: bool,
+    pub maximized: bool,
+    pub fullscreen: bool,
+    /// An X11 app (through XWayland).
+    pub xwayland: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct OutputInfo {
+    pub name: String,
+    pub make: String,
+    pub model: String,
+    pub x: i32,
+    pub y: i32,
+    /// Physical pixels.
+    pub width: i32,
+    pub height: i32,
+    pub refresh_mhz: i32,
+    pub scale: f64,
+    pub primary: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Daemon state
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct DaemonState {
+    pub network: Network,
+    pub bluetooth: Bluetooth,
+    pub audio: Audio,
+    pub brightness: Brightness,
+    pub battery: Battery,
+    pub power: PowerProfiles,
+    pub thermal: Thermal,
+    pub system: SystemStats,
+    pub media: Option<Media>,
+    pub dnd: bool,
+    pub dark: bool,
+    pub notifications: Vec<Notification>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Network {
+    pub available: bool,
+    pub wifi_enabled: bool,
+    pub wired: bool,
+    /// Connected SSID.
+    pub ssid: Option<String>,
+    pub signal: u32,
+    pub networks: Vec<WifiNetwork>,
+    /// "connecting", "scanning"… while something is in progress.
+    pub busy: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal: u32,
+    pub secure: bool,
+    pub known: bool,
+    pub active: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Bluetooth {
+    pub available: bool,
+    pub enabled: bool,
+    pub devices: Vec<BtDevice>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct BtDevice {
+    pub address: String,
+    pub name: String,
+    pub icon: String,
+    pub paired: bool,
+    pub connected: bool,
+    /// Battery percent, when the device reports it.
+    pub battery: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Audio {
+    pub available: bool,
+    pub volume: u32,
+    pub muted: bool,
+    pub mic_volume: u32,
+    pub mic_muted: bool,
+    pub sinks: Vec<AudioDevice>,
+    pub sources: Vec<AudioDevice>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AudioDevice {
+    pub name: String,
+    pub label: String,
+    /// "speaker", "headphones", "hdmi", "bluetooth", "mic", "usb".
+    pub kind: String,
+    pub default: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Brightness {
+    pub available: bool,
+    pub percent: u32,
+    pub device: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Battery {
+    pub available: bool,
+    pub percent: u32,
+    pub charging: bool,
+    pub plugged: bool,
+    pub minutes_left: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct PowerProfiles {
+    pub available: bool,
+    pub active: String,
+    pub profiles: Vec<String>,
+}
+
+/// Forge Thermal (forge-thermal: CPU/GPU limits, Lenovo firmware profiles).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Thermal {
+    pub available: bool,
+    pub profile: String,
+    pub profiles: Vec<String>,
+    pub cpu_temp: Option<f64>,
+    pub gpu_temp: Option<f64>,
+    pub fans_rpm: Vec<u32>,
+    /// A game holds the profile (Forge Gaming per-game profiles).
+    pub held_by_game: bool,
+}
+
+/// Live load, for the panel's CPU/RAM/temperature readout and Forge Monitor.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SystemStats {
+    pub cpu_percent: f64,
+    pub per_core: Vec<f64>,
+    pub cpu_mhz: u32,
+    pub mem_used_mb: u32,
+    pub mem_total_mb: u32,
+    pub swap_used_mb: u32,
+    pub gpu_percent: Option<u32>,
+    pub gpu_mem_used_mb: Option<u32>,
+    pub gpu_power_w: Option<f64>,
+    pub uptime_secs: i64,
+    pub load_1: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Media {
+    pub player: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub art_url: String,
+    pub playing: bool,
+    pub can_next: bool,
+    pub can_previous: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NotificationAction {
+    pub key: String,
+    pub label: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Notification {
+    pub id: u32,
+    pub app_name: String,
+    pub app_icon: String,
+    pub summary: String,
+    pub body: String,
+    pub actions: Vec<NotificationAction>,
+    /// 0 low, 1 normal, 2 critical.
+    pub urgency: u32,
+    /// Unix milliseconds.
+    pub time_ms: i64,
+    /// -1: server default; 0: never; else milliseconds.
+    pub timeout_ms: i32,
+    /// A file path for the image hint, if the app sent one.
+    pub image: Option<String>,
+}

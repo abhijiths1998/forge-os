@@ -1,0 +1,95 @@
+// forge-shell: ForgeDE's desktop chrome, all in one Flutter engine with two
+// views (see linux/runner/my_application.cc): the panel along the top, and
+// the overlay for everything that pops up. Talks to forge-comp and
+// forge-daemon through forge_bridge (Rust).
+
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_bridge/forge_bridge.dart';
+
+import 'services/shell_state.dart';
+import 'surfaces/overlay.dart';
+import 'surfaces/panel.dart';
+
+const _surfaces = MethodChannel('forge/surfaces');
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await RustLib.init();
+  final roles = <int, String>{};
+  try {
+    final r = await _surfaces.invokeMapMethod<int, String>('roles');
+    roles.addAll(r ?? const {});
+  } catch (_) {
+    // Not under the ForgeDE runner (flutter test, a plain window): the one
+    // view is the panel.
+  }
+  await ShellState.instance.start();
+  runWidget(ShellViews(roles: roles));
+}
+
+/// One View per native surface, rebuilt as views come and go.
+class ShellViews extends StatefulWidget {
+  const ShellViews({super.key, required this.roles});
+  final Map<int, String> roles;
+
+  @override
+  State<ShellViews> createState() => _ShellViewsState();
+}
+
+class _ShellViewsState extends State<ShellViews> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() => setState(() {});
+
+  Widget _surface(ui.FlutterView view) {
+    final role = widget.roles[view.viewId] ?? 'panel';
+    return ListenableBuilder(
+      listenable: ShellState.instance,
+      builder: (context, _) {
+        final s = ShellState.instance;
+        return MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: s.palette.materialTheme(),
+          color: Colors.transparent,
+          home: _Live(role: role),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    return ViewCollection(views: [for (final v in views) View(view: v, child: _surface(v))]);
+  }
+}
+
+/// The surface, rebuilt on every state change (MaterialApp builds its home
+/// route once, so the listening has to happen inside it).
+class _Live extends StatelessWidget {
+  const _Live({required this.role});
+  final String role;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: ShellState.instance,
+      // ignore: prefer_const_constructors
+      builder: (context, _) => role == 'overlay' ? OverlaySurface() : PanelSurface(),
+    );
+  }
+}

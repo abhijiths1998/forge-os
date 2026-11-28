@@ -214,6 +214,10 @@ ttf-jetbrains-mono-nerd
 # portals, polkit agent, idle/lock, clipboard history, auto-mount and the
 # wallpaper. See docs/HYPRLAND.md.
 forge-session
+# ForgeDE (packages/forgede, built from de/): Forge's own desktop, a Rust
+# compositor and daemon with a Flutter shell. An extra login-screen session;
+# autologin stays on Hyprland until ForgeDE has been tried on hardware.
+forgede
 hyprland
 uwsm
 xdg-desktop-portal-hyprland

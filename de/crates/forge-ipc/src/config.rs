@@ -1,0 +1,321 @@
+//! ~/.config/forge/forge.toml: the one config file. forge-settings writes
+//! it, the compositor and daemon hot-reload it. Every field has a default,
+//! so a missing or partial file is fine; unknown keys are ignored.
+//!
+//! The look (accent, dark mode, corner radius, glass) still comes from the
+//! Forge theme (~/.config/forge/theme.json, written by the Theming Kit) when
+//! `appearance.follow_forge_theme` is on (the default), so the Forge apps
+//! and the desktop always match.
+
+use crate::config_io::default_keybinds;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    pub general: General,
+    pub appearance: Appearance,
+    pub effects: Effects,
+    pub input: Input,
+    pub workspaces: Workspaces,
+    pub idle: Idle,
+    pub outputs: Vec<OutputConfig>,
+    pub default_apps: DefaultApps,
+    pub panel: Panel,
+    /// "Super+T" = "spawn terminal" (a table in the file); see
+    /// [`crate::Binding`] for the actions.
+    #[serde(with = "crate::config_io::keybind_table")]
+    pub keybinds: Vec<Keybind>,
+    pub autostart: Vec<String>,
+    /// Per-app rules: float/tile, workspace, size.
+    pub window_rules: Vec<WindowRule>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct General {
+    /// Focus follows the mouse instead of clicks.
+    pub focus_follows_mouse: bool,
+    /// Drag a window to an edge to snap it.
+    pub snap_to_edges: bool,
+    /// Pixels from the edge that count as "at the edge".
+    pub snap_threshold: u32,
+    /// Hot corner (top-left) opens the shortcut panel.
+    pub hot_corner: bool,
+    /// Tapping Super alone opens the launcher.
+    pub super_opens_launcher: bool,
+    /// Draw title bars for apps that accept them.
+    pub server_side_decorations: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Appearance {
+    pub follow_forge_theme: bool,
+    pub dark: bool,
+    pub accent: String,
+    pub corner_radius: u32,
+    pub border_width: u32,
+    pub gaps: u32,
+    pub titlebar_height: u32,
+    pub wallpaper: String,
+    pub cursor_theme: String,
+    pub cursor_size: u32,
+    pub font: String,
+    pub icon_theme: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Effects {
+    pub animations: bool,
+    /// 1.0 normal; 0.5 twice as fast.
+    pub animation_speed: f64,
+    pub rounded_corners: bool,
+    pub shadows: bool,
+    pub blur: bool,
+    pub blur_radius: u32,
+    /// Unfocused windows slightly dimmed.
+    pub dim_inactive: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Input {
+    pub keyboard_layout: String,
+    pub keyboard_variant: String,
+    pub keyboard_options: String,
+    pub repeat_rate: u32,
+    pub repeat_delay: u32,
+    pub numlock: bool,
+    pub natural_scroll: bool,
+    pub tap_to_click: bool,
+    pub pointer_accel: f64,
+    pub disable_while_typing: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Workspaces {
+    pub count: u32,
+    /// Workspaces that start tiled.
+    pub tiled: Vec<u32>,
+    /// Master area share of the width in tiling layouts.
+    pub master_ratio: f64,
+    pub names: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Idle {
+    /// 0: never.
+    pub lock_after_secs: u32,
+    pub screen_off_after_secs: u32,
+    pub suspend_after_secs: u32,
+    pub lock_on_suspend: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct OutputConfig {
+    /// Connector name (eDP-1, HDMI-A-1) or "make model".
+    pub name: String,
+    pub enabled: Option<bool>,
+    /// "1920x1080@144" or "preferred".
+    pub mode: Option<String>,
+    pub scale: Option<f64>,
+    pub position: Option<(i32, i32)>,
+    pub primary: Option<bool>,
+    pub vrr: Option<bool>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct DefaultApps {
+    pub terminal: String,
+    pub browser: String,
+    pub files: String,
+    pub editor: String,
+    pub settings: String,
+    pub monitor: String,
+    pub thermal: String,
+    pub theming: String,
+    pub wallpapers: String,
+    pub games: String,
+    pub arcade: String,
+    pub screenshot: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Panel {
+    pub height: u32,
+    /// "top" or "bottom".
+    pub position: String,
+    pub show_system_stats: bool,
+    pub show_temperature: bool,
+    pub clock_24h: bool,
+    pub clock_seconds: bool,
+    pub pinned: Vec<String>,
+    /// The dock-style shortcut panel along the bottom edge.
+    pub shortcut_dock: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct WindowRule {
+    /// Matched against the app id (exact, or a prefix ending in '*').
+    pub app_id: String,
+    pub title_contains: Option<String>,
+    pub float: Option<bool>,
+    pub workspace: Option<u32>,
+    pub size: Option<(i32, i32)>,
+    pub center: Option<bool>,
+    pub no_decorations: Option<bool>,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        General {
+            focus_follows_mouse: false,
+            snap_to_edges: true,
+            snap_threshold: 12,
+            hot_corner: true,
+            super_opens_launcher: true,
+            server_side_decorations: true,
+        }
+    }
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Appearance {
+            follow_forge_theme: true,
+            dark: true,
+            accent: "#7F8EF5".into(),
+            corner_radius: 12,
+            border_width: 1,
+            gaps: 8,
+            titlebar_height: 34,
+            wallpaper: String::new(),
+            cursor_theme: "Adwaita".into(),
+            cursor_size: 24,
+            font: "Inter".into(),
+            icon_theme: "Papirus-Dark".into(),
+        }
+    }
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Effects {
+            animations: true,
+            animation_speed: 1.0,
+            rounded_corners: true,
+            shadows: true,
+            blur: false,
+            blur_radius: 12,
+            dim_inactive: 0.0,
+        }
+    }
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Input {
+            keyboard_layout: "us".into(),
+            keyboard_variant: String::new(),
+            keyboard_options: String::new(),
+            repeat_rate: 30,
+            repeat_delay: 300,
+            numlock: true,
+            natural_scroll: false,
+            tap_to_click: true,
+            pointer_accel: 0.0,
+            disable_while_typing: true,
+        }
+    }
+}
+
+impl Default for Workspaces {
+    fn default() -> Self {
+        Workspaces { count: 4, tiled: Vec::new(), master_ratio: 0.55, names: Vec::new() }
+    }
+}
+
+impl Default for Idle {
+    fn default() -> Self {
+        Idle { lock_after_secs: 600, screen_off_after_secs: 900, suspend_after_secs: 0, lock_on_suspend: true }
+    }
+}
+
+impl Default for DefaultApps {
+    fn default() -> Self {
+        DefaultApps {
+            terminal: "forge-terminal".into(),
+            browser: "forge-browser".into(),
+            files: "forge-files".into(),
+            editor: "forge-code".into(),
+            settings: "forge-de-settings".into(),
+            monitor: "forge-monitor".into(),
+            thermal: "forge-thermal".into(),
+            theming: "forge-themekit".into(),
+            wallpapers: "forge-wallpapers".into(),
+            games: "forge-gaming".into(),
+            arcade: "forge-arcade".into(),
+            screenshot: "forgectl screenshot".into(),
+        }
+    }
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Panel {
+            height: 36,
+            position: "top".into(),
+            show_system_stats: true,
+            show_temperature: true,
+            clock_24h: false,
+            clock_seconds: false,
+            pinned: vec![
+                "org.forgeos.terminal".into(),
+                "org.forgeos.files".into(),
+                "org.forgeos.browser".into(),
+                "org.forgeos.gaming".into(),
+            ],
+            shortcut_dock: true,
+        }
+    }
+}
+
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            general: General::default(),
+            appearance: Appearance::default(),
+            effects: Effects::default(),
+            input: Input::default(),
+            workspaces: Workspaces::default(),
+            idle: Idle::default(),
+            outputs: Vec::new(),
+            default_apps: DefaultApps::default(),
+            panel: Panel::default(),
+            keybinds: default_keybinds(),
+            autostart: Vec::new(),
+            window_rules: vec![
+                WindowRule { app_id: "org.forgeos.calc*".into(), float: Some(true), center: Some(true), ..Default::default() },
+                WindowRule { app_id: "pavucontrol".into(), float: Some(true), size: Some((720, 520)), center: Some(true), ..Default::default() },
+            ],
+        }
+    }
+}
+
+
+/// One key binding: "Super+Shift+S" → "screenshot-region".
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Keybind {
+    pub combo: String,
+    pub action: String,
+}

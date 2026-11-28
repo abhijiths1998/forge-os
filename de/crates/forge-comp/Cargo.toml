@@ -1,0 +1,26 @@
+[package]
+name = "forge-comp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+profile = ["dep:tracy-client"]
+
+[dependencies]
+forge-ipc.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+bitflags = "2"
+fontdue = "0.9.5"
+serde_json = "1"
+smithay = { version = "0.7.0", default-features = false, features = ["backend_winit", "backend_drm", "backend_gbm", "backend_egl", "backend_libinput", "backend_udev", "backend_session_libseat", "renderer_gl", "renderer_glow", "desktop", "wayland_frontend", "xwayland", "use_system_lib"] }
+smithay-drm-extras = { version = "0.1", default-features = false }
+tiny-skia = "0.12.0"
+xcursor = "0.3.11"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+inotify = "0.11"
+pam-client = "0.5"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+tracy-client = { version = "0.18", optional = true }

@@ -1,0 +1,253 @@
+//! forgectl: ForgeDE from the command line.
+//!
+//!   forgectl state                      compositor state (windows, workspaces, outputs)
+//!   forgectl system                     daemon state (network, audio, battery, thermal, stats)
+//!   forgectl watch [comp|daemon]        print events as they happen
+//!   forgectl workspace <n> | next | prev
+//!   forgectl move-to <n> [window]       move a window (default: focused) to a workspace
+//!   forgectl focus|close|minimize|maximize|fullscreen [window]
+//!   forgectl snap left|right|top|top-left|top-right|bottom-left|bottom-right|center|restore [window]
+//!   forgectl tiling [workspace]         toggle tiling
+//!   forgectl launch <command…>
+//!   forgectl screenshot [path] [--window id] [--region x,y,w,h]
+//!   forgectl wallpaper <path>
+//!   forgectl lock | reload | quit
+//!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
+//!   forgectl brightness <0-100|+N|-N>
+//!   forgectl power-profile <name>    forgectl thermal <profile>
+//!   forgectl wifi on|off|scan        forgectl bluetooth on|off
+//!   forgectl dnd on|off              forgectl dark on|off
+//!   forgectl media play-pause|next|previous|stop
+//!   forgectl power suspend|hibernate|reboot|shutdown|logout|lock
+//!   forgectl config path|print|defaults
+//!   forgectl test pointer x y | button press|release [right] | key <evdev>
+//!
+//! Output is human-readable; `--json` is not offered (use the forge-ipc
+//! crate for programs).
+
+use forge_ipc::{Client, Config, MediaAction, PowerAction, Reply, Request, SnapEdge, comp_socket, daemon_socket};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = run(&args) {
+        eprintln!("forgectl: {e}");
+        std::process::exit(1);
+    }
+}
+
+enum Target {
+    Comp,
+    Daemon,
+}
+
+fn on_off(s: Option<&String>) -> Result<bool, String> {
+    match s.map(String::as_str) {
+        Some("on") | Some("true") | Some("1") => Ok(true),
+        Some("off") | Some("false") | Some("0") => Ok(false),
+        other => Err(format!("expected on|off, got {other:?}")),
+    }
+}
+
+fn win(s: Option<&String>) -> Result<Option<u32>, String> {
+    s.map(|s| s.parse().map_err(|_| format!("not a window id: {s}"))).transpose()
+}
+
+fn num<T: std::str::FromStr>(s: Option<&String>, what: &str) -> Result<T, String> {
+    s.and_then(|s| s.parse().ok()).ok_or_else(|| format!("expected {what}"))
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let cmd = args.first().map(String::as_str).unwrap_or("help");
+    let a = |i: usize| args.get(i);
+    use Request as R;
+    let (target, req) = match cmd {
+        "state" => (Target::Comp, R::CompState),
+        "system" => (Target::Daemon, R::DaemonState),
+        "watch" => return watch(a(1).map(String::as_str).unwrap_or("comp")),
+        "workspace" => match a(1).map(String::as_str) {
+            Some("next") => (Target::Comp, R::CycleWorkspace { delta: 1 }),
+            Some("prev") => (Target::Comp, R::CycleWorkspace { delta: -1 }),
+            _ => (Target::Comp, R::SwitchWorkspace { workspace: num(a(1), "a workspace number")? }),
+        },
+        "move-to" => (Target::Comp, R::MoveToWorkspace { workspace: num(a(1), "a workspace number")?, window: win(a(2))? }),
+        "focus" => (Target::Comp, R::FocusWindow { window: num(a(1), "a window id")? }),
+        "close" => (Target::Comp, R::CloseWindow { window: win(a(1))? }),
+        "minimize" => (Target::Comp, R::MinimizeWindow { window: win(a(1))? }),
+        "maximize" => (Target::Comp, R::ToggleMaximize { window: win(a(1))? }),
+        "fullscreen" => (Target::Comp, R::ToggleFullscreen { window: win(a(1))? }),
+        "snap" => {
+            let edge = match a(1).map(String::as_str) {
+                Some("left") => SnapEdge::Left,
+                Some("right") => SnapEdge::Right,
+                Some("top") | Some("max") => SnapEdge::Top,
+                Some("top-left") => SnapEdge::TopLeft,
+                Some("top-right") => SnapEdge::TopRight,
+                Some("bottom-left") => SnapEdge::BottomLeft,
+                Some("bottom-right") => SnapEdge::BottomRight,
+                Some("center") => SnapEdge::Center,
+                Some("restore") => SnapEdge::Restore,
+                other => return Err(format!("unknown edge {other:?}")),
+            };
+            (Target::Comp, R::Snap { window: win(a(2))?, edge })
+        }
+        "tiling" => (Target::Comp, R::ToggleTiling { workspace: a(1).map(|s| s.parse().map_err(|_| "bad workspace")).transpose()? }),
+        "launch" => {
+            let command = args[1..].join(" ");
+            if command.is_empty() {
+                return Err("launch what?".into());
+            }
+            (Target::Comp, R::Launch { command })
+        }
+        "screenshot" => {
+            let mut path = None;
+            let mut window = None;
+            let mut region = None;
+            let mut i = 1;
+            while let Some(arg) = a(i) {
+                match arg.as_str() {
+                    "--window" => {
+                        window = Some(num(a(i + 1), "a window id")?);
+                        i += 1;
+                    }
+                    "--region" => {
+                        let v: Vec<i32> = a(i + 1).ok_or("region x,y,w,h")?.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                        if v.len() != 4 {
+                            return Err("region is x,y,w,h".into());
+                        }
+                        region = Some(forge_ipc::Rect { x: v[0], y: v[1], w: v[2], h: v[3] });
+                        i += 1;
+                    }
+                    p => path = Some(std::path::absolute(p).map_err(|e| e.to_string())?.to_string_lossy().into_owned()),
+                }
+                i += 1;
+            }
+            (Target::Comp, R::Screenshot { path, region, window })
+        }
+        "wallpaper" => (
+            Target::Comp,
+            R::SetWallpaper { path: std::path::absolute(a(1).ok_or("wallpaper path")?).map_err(|e| e.to_string())?.to_string_lossy().into_owned() },
+        ),
+        "lock" => (Target::Comp, R::Lock),
+        "reload" => (Target::Comp, R::ReloadConfig),
+        "quit" => (Target::Comp, R::Quit),
+        "volume" => {
+            let v = a(1).ok_or("volume what?")?;
+            let req = match v.as_str() {
+                "mute" => R::SetMuted { muted: true },
+                "unmute" => R::SetMuted { muted: false },
+                "toggle" => R::ToggleMute,
+                s if s.starts_with('+') || s.starts_with('-') => R::ChangeVolume { delta: s.parse().map_err(|_| "bad step")? },
+                s => R::SetVolume { percent: s.parse().map_err(|_| "bad volume")? },
+            };
+            (Target::Daemon, req)
+        }
+        "brightness" => {
+            let v = a(1).ok_or("brightness what?")?;
+            let req = if v.starts_with('+') || v.starts_with('-') {
+                R::ChangeBrightness { delta: v.parse().map_err(|_| "bad step")? }
+            } else {
+                R::SetBrightness { percent: v.parse().map_err(|_| "bad brightness")? }
+            };
+            (Target::Daemon, req)
+        }
+        "power-profile" => (Target::Daemon, R::SetPowerProfile { profile: a(1).ok_or("which profile?")?.clone() }),
+        "thermal" => (Target::Daemon, R::SetThermalProfile { profile: a(1).ok_or("which profile?")?.clone() }),
+        "wifi" if a(1).map(String::as_str) == Some("scan") => (Target::Daemon, R::WifiScan),
+        "wifi" => (Target::Daemon, R::SetWifi { enabled: on_off(a(1))? }),
+        "bluetooth" => (Target::Daemon, R::SetBluetooth { enabled: on_off(a(1))? }),
+        "dnd" => (Target::Daemon, R::SetDnd { enabled: on_off(a(1))? }),
+        "dark" => (Target::Daemon, R::SetDark { enabled: on_off(a(1))? }),
+        "media" => {
+            let action = match a(1).map(String::as_str) {
+                Some("play-pause") | Some("play") | Some("pause") => MediaAction::PlayPause,
+                Some("next") => MediaAction::Next,
+                Some("previous") | Some("prev") => MediaAction::Previous,
+                Some("stop") => MediaAction::Stop,
+                other => return Err(format!("unknown media action {other:?}")),
+            };
+            (Target::Daemon, R::Media { action })
+        }
+        "power" => {
+            let action = match a(1).map(String::as_str) {
+                Some("suspend") => PowerAction::Suspend,
+                Some("hibernate") => PowerAction::Hibernate,
+                Some("reboot") => PowerAction::Reboot,
+                Some("shutdown") | Some("poweroff") => PowerAction::Shutdown,
+                Some("logout") => PowerAction::Logout,
+                Some("lock") => PowerAction::Lock,
+                other => return Err(format!("unknown power action {other:?}")),
+            };
+            (Target::Daemon, R::Power { action })
+        }
+        "config" => {
+            match a(1).map(String::as_str) {
+                Some("path") => println!("{}", Config::path().display()),
+                Some("defaults") => print!("{}", Config::default().to_toml()),
+                _ => {
+                    let (c, err) = Config::load();
+                    if let Some(e) = err {
+                        eprintln!("forgectl: {}: {e} (showing defaults)", Config::path().display());
+                    }
+                    print!("{}", c.to_toml());
+                }
+            }
+            return Ok(());
+        }
+        "test" => match a(1).map(String::as_str) {
+            Some("pointer") => (Target::Comp, R::TestPointer { x: num(a(2), "x")?, y: num(a(3), "y")? }),
+            Some("button") => (
+                Target::Comp,
+                R::TestButton { press: a(2).map(String::as_str) != Some("release"), right: a(3).map(String::as_str) == Some("right") },
+            ),
+            Some("key") => (Target::Comp, R::TestKey { code: num(a(2), "an evdev key code")? }),
+            _ => return Err("test pointer|button|key".into()),
+        },
+        _ => {
+            print!("{}", include_str!("main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| format!("{}\n", l.trim_start_matches("//!").trim_start_matches(' '))).collect::<String>());
+            return Ok(());
+        }
+    };
+    let path = match target {
+        Target::Comp => comp_socket(),
+        Target::Daemon => daemon_socket(),
+    };
+    let mut client = Client::connect(&path, "forgectl").map_err(|e| format!("{}: {e}", path.display()))?;
+    match client.request(req).map_err(|e| e.to_string())? {
+        Reply::Ok => {}
+        Reply::Path(p) => println!("{p}"),
+        Reply::Comp(s) => print_comp(&s),
+        Reply::Daemon(s) => println!("{s:#?}"),
+    }
+    Ok(())
+}
+
+fn print_comp(s: &forge_ipc::CompState) {
+    let ws: Vec<String> = s
+        .workspaces
+        .iter()
+        .map(|w| format!("{}{}{}({})", if w.active { "*" } else { "" }, w.name, if w.tiling { "T" } else { "" }, w.windows))
+        .collect();
+    println!("workspaces: {}{}", ws.join(" "), if s.locked { "   [locked]" } else { "" });
+    for o in &s.outputs {
+        println!("output {}: {}x{}@{:.0}Hz at {},{} scale {}{}", o.name, o.width, o.height, o.refresh_mhz as f64 / 1000.0, o.x, o.y, o.scale, if o.primary { " (primary)" } else { "" });
+    }
+    for t in &s.toplevels {
+        let mut flags = Vec::new();
+        for (on, f) in [(t.focused, "focused"), (t.minimized, "minimized"), (t.maximized, "maximized"), (t.fullscreen, "fullscreen"), (t.xwayland, "x11")] {
+            if on {
+                flags.push(f);
+            }
+        }
+        println!("  [{}] ws{} {} — {} {}", t.id, t.workspace, t.app_id, t.title, flags.join(","));
+    }
+}
+
+fn watch(which: &str) -> Result<(), String> {
+    let path = if which == "daemon" { daemon_socket() } else { comp_socket() };
+    let mut client = Client::connect(&path, "forgectl").map_err(|e| format!("{}: {e}", path.display()))?;
+    client.subscribe().map_err(|e| e.to_string())?;
+    loop {
+        let ev = client.next_event().map_err(|e| e.to_string())?;
+        println!("{ev:?}");
+    }
+}

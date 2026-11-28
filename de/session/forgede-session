@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# forgede-session: what the login manager starts for "ForgeDE".
+#
+# Runs the compositor in the foreground (the session lives as long as it
+# does); once it's up, forgede-session.target starts forge-daemon and
+# forge-shell as systemd user units, each restarted within a second if it
+# crashes, so a shell crash never costs your windows. When the compositor
+# exits (log out), the target and everything in it stop.
+#
+# The old desktop (Hyprland, Plasma) stays installed as another session;
+# pick it at the login screen if ForgeDE ever misbehaves.
+set -u
+
+export XDG_CURRENT_DESKTOP=Forge
+export XDG_SESSION_DESKTOP=forge
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM='wayland;xcb'
+export SDL_VIDEODRIVER='wayland,x11'
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+export _JAVA_AWT_WM_NONREPARENTING=1
+# NVIDIA: GBM backend and explicit sync (driver 555+).
+if [[ -e /proc/driver/nvidia/version ]]; then
+    export GBM_BACKEND=nvidia-drm
+    export __GLX_VENDOR_LIBRARY_NAME=nvidia
+    export LIBVA_DRIVER_NAME=nvidia
+fi
+# Forge's own helpers (forge-gpu-env picks the right GPU on hybrid laptops).
+command -v forge-gpu-env >/dev/null 2>&1 && eval "$(forge-gpu-env 2>/dev/null)"
+
+log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/forge"
+mkdir -p "$log_dir"
+# Keep the last session's log for `forge-crashlog`.
+[[ -f "$log_dir/session.log" ]] && mv -f "$log_dir/session.log" "$log_dir/session.prev.log"
+
+systemctl --user reset-failed forgede-session.target forgede-daemon.service forgede-shell.service 2>/dev/null || true
+# The startup command runs inside forge-comp's environment, so it hands the
+# session's display to systemd and D-Bus first, then starts the units.
+forge-comp --startup "systemctl --user import-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user start forgede-session.target" >"$log_dir/session.log" 2>&1
+status=$?
+systemctl --user stop forgede-session.target 2>/dev/null || true
+systemctl --user unset-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY 2>/dev/null || true
+exit $status

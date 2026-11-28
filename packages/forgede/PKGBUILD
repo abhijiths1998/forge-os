@@ -1,0 +1,41 @@
+# ForgeDE: Forge's own desktop. A Rust compositor (forge-comp, Smithay), a
+# Rust system daemon (forge-daemon), a Flutter shell (forge-shell) and
+# settings app, forgectl and forge-portal. Built from de/ in this repo
+# (apps/build-packages.sh copies it next to this directory as ../de).
+# Installs as an extra login-screen session; the Hyprland session stays.
+pkgname=forgede
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="ForgeDE: Forge OS's own Wayland desktop (Rust compositor, Flutter shell)"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-shell'
+         'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
+         'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs')
+makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+optdepends=('grim: area screenshots'
+            'slurp: area screenshots'
+            'forge-gaming: games library (forge-gamed runs in the session)')
+
+_de() { echo "${startdir}/../de"; }
+
+prepare() {
+    local de; de="$(_de)"
+    # The Flutter apps find forge_ui next to de/ in the build tree.
+    sed -i 's#path: ../../apps/forge_ui#path: ../../forge_ui#' "${de}/shell/pubspec.yaml" "${de}/settings/pubspec.yaml"
+}
+
+build() {
+    local de; de="$(_de)"
+    cd "${de}"
+    export CARGO_TARGET_DIR="${de}/target"
+    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal
+    (cd shell && flutter build linux --release --no-tree-shake-icons)
+    (cd settings && flutter build linux --release --no-tree-shake-icons)
+}
+
+package() {
+    cd "$(_de)"
+    tools/install.sh /usr "${pkgdir}"
+}

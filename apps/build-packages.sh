@@ -25,6 +25,13 @@ work="$(mktemp -d)"
 chown builder: "${work}"
 trap 'rm -rf "${work}"' EXIT
 
+# ForgeDE (packages/forgede) builds from de/, copied beside it.
+if [ -d "${REPO_ROOT}/de" ]; then
+    cp -r "${REPO_ROOT}/de" "${work}/de"
+    rm -rf "${work}/de/target" "${work}/de"/*/build "${work}/de"/*/.dart_tool "${work}/de/packages/forge_bridge/.dart_tool"
+    chown -R builder: "${work}/de"
+fi
+
 # Shared Flutter code the apps use by relative path (path: ../forge_ui).
 if [ -d "${REPO_ROOT}/apps/forge_ui" ]; then
     cp -r "${REPO_ROOT}/apps/forge_ui" "${work}/forge_ui"

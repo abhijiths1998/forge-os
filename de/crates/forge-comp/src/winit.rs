@@ -1,0 +1,234 @@
+//! Running inside another desktop, as a window (`forge-comp --nested`, or
+//! automatically when WAYLAND_DISPLAY/DISPLAY is set): for development
+//! without logging out. One output the size of the window; input comes from
+//! that window. Frames are drawn only when something changed.
+
+use std::time::{Duration, Instant};
+
+use smithay::{
+    backend::{
+        renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
+        winit::{self, WinitEvent, WinitGraphicsBackend},
+    },
+    desktop::layer_map_for_output,
+    output::{Mode, Output, PhysicalProperties, Subpixel},
+    reexports::calloop::{
+        EventLoop,
+        timer::{TimeoutAction, Timer},
+    },
+    utils::{Rectangle, Transform},
+};
+
+use crate::{render, state::Forge};
+
+pub struct Winit {
+    backend: WinitGraphicsBackend<GlesRenderer>,
+    damage_tracker: OutputDamageTracker,
+    glass: Option<crate::glass::Glass>,
+    output: Output,
+    flip: bool,
+    last_render: Instant,
+    scheduled: bool,
+}
+
+pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut backend, winit) = winit::init::<GlesRenderer>()?;
+    backend.window().set_title("ForgeDE (nested)");
+
+    let mode = Mode { size: backend.window_size(), refresh: 60_000 };
+    let output = Output::new(
+        "nested".to_string(),
+        PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Forge".into(), model: "Nested".into() },
+    );
+    let _global = output.create_global::<Forge>(&state.display_handle);
+    output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
+    output.set_preferred(mode);
+    state.space.map_output(&output, (0, 0));
+    state.output = Some(output.clone());
+
+    state.render_ctx = Some(smithay::backend::renderer::Renderer::context_id(backend.renderer()));
+    // dmabuf v4 with the GPU named (Mesa clients need it or they fall back
+    // to software rendering), else v3.
+    {
+        use smithay::backend::{egl::EGLDevice, renderer::{ImportDma, ImportEgl}};
+        let formats = backend.renderer().dmabuf_formats();
+        let node = EGLDevice::device_for_display(backend.renderer().egl_context().display())
+            .ok()
+            .and_then(|d| d.try_get_render_node().ok().flatten());
+        let mut dmabuf = smithay::wayland::dmabuf::DmabufState::new();
+        let global = match node.and_then(|n| smithay::wayland::dmabuf::DmabufFeedbackBuilder::new(n.dev_id(), formats.clone()).build().ok()) {
+            Some(feedback) => dmabuf.create_global_with_default_feedback::<Forge>(&state.display_handle, &feedback),
+            None => {
+                tracing::warn!("no render node: dmabuf v3 only");
+                dmabuf.create_global::<Forge>(&state.display_handle, formats)
+            }
+        };
+        state.dmabuf = Some((dmabuf, global));
+        // EGL's own wl_drm too, for older clients.
+        let _ = backend.renderer().bind_wl_display(&state.display_handle);
+    }
+    let glass = match crate::glass::Glass::new(backend.renderer()) {
+        Ok(g) => Some(g),
+        Err(e) => {
+            tracing::warn!("no glass (shaders didn't compile): {e}");
+            None
+        }
+    };
+    // The nested window's framebuffer runs bottom-up (Flipped180 output).
+    let flip = std::env::var_os("FORGE_FLIP").map(|v| v != "0").unwrap_or(true);
+    let damage_tracker = OutputDamageTracker::from_output(&output);
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, flip, last_render: Instant::now(), scheduled: false });
+
+    event_loop.handle().insert_source(winit, move |event, _, state| match event {
+        WinitEvent::Resized { size, .. } => {
+            if let Some(w) = state.winit.as_ref() {
+                let output = w.output.clone();
+                output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, None, None);
+                layer_map_for_output(&output).arrange();
+            }
+            state.relayout();
+            state.ipc_changed();
+            state.request_redraw_all();
+        }
+        WinitEvent::Input(event) => state.process_input_event(event),
+        WinitEvent::Redraw => state.request_redraw_all(),
+        WinitEvent::CloseRequested => state.loop_signal.stop(),
+        _ => {}
+    })?;
+    Ok(())
+}
+
+impl Forge {
+    /// Called after every event-loop dispatch: draws if something changed,
+    /// at most once per 60 Hz frame.
+    pub fn winit_maybe_render(&mut self) {
+        if !self.redraw {
+            return;
+        }
+        let Some(w) = self.winit.as_mut() else { return };
+        let frame = Duration::from_micros(16_667);
+        let since = w.last_render.elapsed();
+        if since < frame {
+            if !w.scheduled {
+                w.scheduled = true;
+                let _ = self.loop_handle.insert_source(Timer::from_duration(frame - since), |_, _, state| {
+                    if let Some(w) = state.winit.as_mut() {
+                        w.scheduled = false;
+                    }
+                    state.winit_maybe_render();
+                    TimeoutAction::Drop
+                });
+            }
+            return;
+        }
+        self.redraw = false;
+        let Some(mut w) = self.winit.take() else { return };
+        self.animating_now = false;
+        w.last_render = Instant::now();
+        let output = w.output.clone();
+        if let Some(g) = w.glass.as_mut() {
+            g.panes_on = self.blur_enabled();
+            if g.panes_on {
+                render::update_glass(self, w.backend.renderer(), &output, g);
+            }
+        }
+        let age = w.backend.buffer_age().unwrap_or(0);
+        let damage = match w.backend.bind() {
+            Ok((renderer, mut framebuffer)) => {
+                let elements = render::elements(self, renderer, &output, w.glass.as_ref(), w.flip);
+                let clear = clear_colour(self);
+                match w.damage_tracker.render_output(renderer, &mut framebuffer, age, &elements, clear) {
+                    Ok(result) => result.damage.cloned(),
+                    Err(e) => {
+                        tracing::warn!("render failed: {e:?}");
+                        None
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!("bind failed: {e}");
+                None
+            }
+        };
+        if let Err(e) = w.backend.submit(damage.as_deref()) {
+            tracing::warn!("submit failed: {e}");
+        }
+        if let Some((path, region)) = self.screenshot.take() {
+            if let Err(e) = screenshot(self, w.backend.renderer(), &output, w.glass.as_ref(), &path, region) {
+                tracing::warn!("screenshot failed: {e}");
+            }
+        }
+        if !self.screencopies.is_empty() {
+            self.fulfil_screencopies(w.backend.renderer(), &output, w.glass.as_ref());
+        }
+        self.winit = Some(w);
+        self.after_frame(&output);
+        if self.animating_now {
+            self.redraw = true;
+        }
+    }
+}
+
+pub fn clear_colour(state: &Forge) -> [f32; 4] {
+    if state.theme.theme.dark { [0.10, 0.11, 0.20, 1.0] } else { [0.90, 0.91, 0.96, 1.0] }
+}
+
+/// The IPC screenshot: the output, or a region of it (logical, global), as a PNG.
+pub fn screenshot(
+    state: &mut Forge,
+    renderer: &mut GlesRenderer,
+    output: &Output,
+    glass: Option<&crate::glass::Glass>,
+    path: &std::path::Path,
+    region: Option<forge_ipc::Rect>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let size = output.current_mode().map(|m| m.size).ok_or("no mode")?;
+    let scale = output.current_scale().fractional_scale();
+    let out_loc = state.space.output_geometry(output).map(|g| g.loc).unwrap_or_default();
+    let rect = match region {
+        Some(r) => Rectangle::<i32, smithay::utils::Logical>::new((r.x - out_loc.x, r.y - out_loc.y).into(), (r.w, r.h).into())
+            .to_physical_precise_round(scale),
+        None => Rectangle::from_size(size),
+    };
+    let rgba = crate::capture::capture(state, renderer, output, glass, rect)?;
+    let rect = rect.intersection(Rectangle::from_size(size)).ok_or("off screen")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    crate::capture::save_png(rgba, rect.size.w as u32, rect.size.h as u32, path)?;
+    tracing::info!("screenshot saved to {}", path.display());
+    let p = path.display().to_string().replace('\'', "'\\''");
+    state.spawn_child(&format!(
+        "wl-copy --type image/png < '{p}' 2>/dev/null; notify-send -a Forge -i '{p}' 'Screenshot saved' '{p}' 2>/dev/null"
+    ));
+    Ok(())
+}
+
+impl Forge {
+    /// After a frame is shown: tell clients to draw their next one, tidy up,
+    /// and send what's waiting.
+    pub fn after_frame(&mut self, output: &Output) {
+        let time = self.start_time.elapsed();
+        let throttle = Some(Duration::from_secs(1));
+        for window in self.space.elements() {
+            window.send_frame(output, time, throttle, |_, _| Some(output.clone()));
+        }
+        for layer in layer_map_for_output(output).layers() {
+            layer.send_frame(output, time, throttle, |_, _| Some(output.clone()));
+        }
+        for (o, s) in &self.lock.surfaces {
+            if o == output {
+                smithay::desktop::utils::send_frames_surface_tree(s.wl_surface(), output, time, throttle, |_, _| Some(output.clone()));
+            }
+        }
+        if let smithay::input::pointer::CursorImageStatus::Surface(s) = &self.cursor_status {
+            smithay::desktop::utils::send_frames_surface_tree(s, output, time, throttle, |_, _| Some(output.clone()));
+        }
+        self.space.refresh();
+        self.popups.cleanup();
+        layer_map_for_output(output).cleanup();
+        self.protocols.foreign_toplevels.cleanup_closed_handles();
+        self.ipc_flush();
+        let _ = self.display_handle.flush_clients();
+    }
+}

@@ -1,0 +1,207 @@
+// ForgeDE Settings: every page edits ~/.config/forge/forge.toml through
+// forge_bridge (forge-comp and forge-daemon apply changes at once), or acts
+// on the live system through forge-daemon (network, sound, power).
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:forge_bridge/forge_bridge.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import 'pages.dart';
+
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await RustLib.init();
+  final model = SettingsModel();
+  await model.load();
+  runApp(SettingsApp(model: model, initialPage: args.isNotEmpty ? args.first : null));
+}
+
+/// The config being edited, the live system, and saving.
+class SettingsModel extends ChangeNotifier {
+  late Config config;
+  String? loadError;
+  CompState? compState;
+  DaemonState? system;
+  ForgePalette palette = ForgePalette.current();
+  Timer? _saveTimer;
+  bool saved = true;
+
+  Future<void> load() async {
+    config = await loadConfig();
+    loadError = await configError();
+    compEvents().listen((e) {
+      switch (e) {
+        case Event_Outputs():
+        case Event_Workspaces():
+          compRequest(req: const Request.compState()).then((r) {
+            if (r case Reply_Comp(field0: final s)) {
+              compState = s;
+              notifyListeners();
+            }
+          }).catchError((_) {});
+        default:
+      }
+    });
+    daemonEvents().listen((e) {
+      if (e case Event_Daemon(:final state)) {
+        system = state;
+        notifyListeners();
+      }
+    });
+    final themeFile = ForgeTheme.currentFile;
+    if (themeFile.parent.existsSync()) {
+      themeFile.parent.watch().listen((ev) {
+        if (ev.path.endsWith('theme.json')) {
+          palette = ForgePalette.current();
+          notifyListeners();
+        }
+      });
+    }
+  }
+
+  /// Something changed: save shortly after (typing in a field saves once).
+  void changed() {
+    saved = false;
+    notifyListeners();
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), save);
+  }
+
+  Future<void> save() async {
+    try {
+      await saveConfig(config: config);
+      saved = true;
+      loadError = null;
+    } catch (e) {
+      loadError = 'Couldn\'t save: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> resetAll() async {
+    config = await defaultConfig();
+    changed();
+  }
+
+  Future<void> daemon(Request r) async {
+    try {
+      await daemonRequest(req: r);
+    } catch (_) {}
+  }
+
+  Future<void> comp(Request r) async {
+    try {
+      await compRequest(req: r);
+    } catch (_) {}
+  }
+}
+
+class SettingsApp extends StatelessWidget {
+  const SettingsApp({super.key, required this.model, this.initialPage});
+  final SettingsModel model;
+  final String? initialPage;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: model,
+      builder: (context, _) => MaterialApp(
+        title: 'ForgeDE Settings',
+        debugShowCheckedModeBanner: false,
+        theme: model.palette.materialTheme(),
+        home: SettingsHome(model: model, initialPage: initialPage),
+      ),
+    );
+  }
+}
+
+class SettingsHome extends StatefulWidget {
+  const SettingsHome({super.key, required this.model, this.initialPage});
+  final SettingsModel model;
+  final String? initialPage;
+
+  @override
+  State<SettingsHome> createState() => _SettingsHomeState();
+}
+
+class _SettingsHomeState extends State<SettingsHome> {
+  late int _page = () {
+    final i = pages.indexWhere((p) => p.id == widget.initialPage);
+    return i < 0 ? 0 : i;
+  }();
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.model;
+    final p = m.palette;
+    return ListenableBuilder(
+      listenable: m,
+      builder: (context, _) => Scaffold(
+        backgroundColor: p.window,
+        body: Row(
+          children: [
+            Container(
+              width: 228,
+              color: p.sidebar,
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
+                    child: Row(children: [
+                      Icon(Icons.local_fire_department_rounded, color: p.accent),
+                      const SizedBox(width: 8),
+                      Text('ForgeDE Settings', style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+                    ]),
+                  ),
+                  for (final (i, page) in pages.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: ListTile(
+                        dense: true,
+                        selected: i == _page,
+                        selectedTileColor: p.accent.withValues(alpha: 0.18),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        leading: Icon(page.icon, color: i == _page ? p.accent : p.dimText),
+                        title: Text(page.title, style: TextStyle(color: p.text)),
+                        onTap: () => setState(() => _page = i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Column(children: [
+                if (m.loadError != null)
+                  MaterialBanner(
+                    content: Text('forge.toml: ${m.loadError}'),
+                    actions: [TextButton(onPressed: m.save, child: const Text('Overwrite with these settings'))],
+                  ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
+                    children: [
+                      Row(children: [
+                        Text(pages[_page].title, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text)),
+                        const Spacer(),
+                        AnimatedOpacity(
+                          opacity: m.saved ? 0.6 : 1,
+                          duration: const Duration(milliseconds: 200),
+                          child: Text(m.saved ? 'Saved · applies at once' : 'Saving…', style: TextStyle(color: p.dimText, fontSize: 12)),
+                        ),
+                      ]),
+                      const SizedBox(height: 20),
+                      pages[_page].build(m),
+                    ],
+                  ),
+                ),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
