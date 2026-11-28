@@ -23,6 +23,16 @@ and questions and answers.
 - **AI notes:** written by Claude (the Claude Code CLI, if installed) or by
   Ollama (Forge Mind's model by default), and appended to the note once.
   Choose under Settings: Auto, Claude, Local or Off.
+- **A local model that fits (Windows installer):** the setup wizard has an
+  "AI notes" page, ticked when Claude Code isn't installed. It offers the
+  biggest qwen3 that fits the graphics card's memory (16 GB: 14b, 8 GB: 8b,
+  4 GB: 4b), or the RAM when there is no such card (16 GB: 4b, 8 GB: 1.7b)
+  (`lib/local_ai.dart`). At the end of the install it installs Ollama if
+  needed (per-user), starts it, downloads the model and sets
+  `ollama_model=`, with progress in the wizard. Behind it:
+  `forge-notes-rec local-ai` (what fits) and
+  `local-ai install [model] [--status file]`. On Linux, Forge OS ships
+  Ollama and Forge Mind's model; Settings shows what fits.
 - **Transcripts:** searchable, with timestamps. Click a time to play the
   recording from there (mpv or VLC).
 

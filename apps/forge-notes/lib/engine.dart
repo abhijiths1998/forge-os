@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'local_ai.dart';
 import 'paths.dart';
 
 const modelName = 'ggml-large-v3-turbo-q5_0.bin';
@@ -20,12 +21,6 @@ const modelUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$mod
 const vadUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/$vadName';
 
 final Map<String, String> _env = Platform.environment;
-
-final String _ollama = () {
-  var h = _env['OLLAMA_HOST'] ?? '127.0.0.1:11434';
-  if (!h.contains('://')) h = 'http://$h';
-  return h.replaceFirst('0.0.0.0', '127.0.0.1').replaceFirst(RegExp(r'/+$'), '');
-}();
 
 class Die implements Exception {
   Die(this.message);
@@ -178,29 +173,6 @@ String? claudeExe() {
   return File(local).existsSync() ? local : null;
 }
 
-// ---------------- http (Ollama) ----------------
-
-Future<Object?> _http(String method, String path, {Object? body, int timeout = 10}) async {
-  final c = HttpClient()..connectionTimeout = Duration(seconds: timeout < 5 ? timeout : 5);
-  try {
-    final rq = await c.openUrl(method, Uri.parse('$_ollama$path')).timeout(Duration(seconds: timeout));
-    if (body != null) {
-      rq.headers.contentType = ContentType.json;
-      rq.write(jsonEncode(body));
-    }
-    final rs = await rq.close().timeout(Duration(seconds: timeout));
-    final text = await rs.transform(utf8.decoder).join().timeout(Duration(seconds: timeout));
-    if (rs.statusCode != 200) return null;
-    return jsonDecode(text);
-  } catch (_) {
-    return null;
-  } finally {
-    c.close(force: true);
-  }
-}
-
-Future<bool> ollamaUp() async => await _http('GET', '/api/version', timeout: 2) != null;
-
 Future<String> aiBackend() async {
   var a = conf('ai', 'auto');
   if (a == 'auto') {
@@ -210,6 +182,73 @@ Future<String> aiBackend() async {
 }
 
 // ---------------- doctor / setup ----------------
+
+/// `local-ai`: what this computer gets; `local-ai install [model] [--status F]`
+/// sets it up. The Windows installer (packaging/forge-notes.iss) runs both:
+/// the first for its "AI notes" page, the second with --status, a key=value
+/// file it shows as progress (step=, percent=, beat= every 2 s while alive,
+/// then done=ok, or done=error with error=).
+Future<void> cmdLocalAi(List<String> args) async {
+  final d = await detectDevice();
+  final pick = recommendModel(d);
+  if (args.isNotEmpty && args.first == 'install') {
+    final rest = args.sublist(1);
+    final at = rest.indexOf('--status');
+    final statusFile = at >= 0 && at + 1 < rest.length ? rest[at + 1] : null;
+    if (at >= 0) rest.removeRange(at, at + 2 > rest.length ? rest.length : at + 2);
+    var step = 'Starting…';
+    var percent = -1, beat = 0;
+    void status([String done = '', String error = '']) {
+      if (statusFile == null) return;
+      // ASCII: the installer reads it in the ANSI code page.
+      final text = 'step=${step.replaceAll('…', '...')}\npercent=$percent\nbeat=${beat++}\n'
+          '${done.isEmpty ? '' : 'done=$done\n'}${error.isEmpty ? '' : 'error=${error.replaceAll(RegExp(r'\s*\n\s*'), ' ')}\n'}';
+      try {
+        // Whole, so the installer never reads half of it.
+        File('$statusFile.tmp')
+          ..writeAsStringSync(text)
+          ..renameSync(statusFile);
+      } catch (_) {
+        try {
+          File(statusFile).writeAsStringSync(text);
+        } catch (_) {}
+      }
+    }
+
+    final beats = Timer.periodic(const Duration(seconds: 2), (_) => status());
+    try {
+      final model = rest.isNotEmpty ? rest.first : pick?.model ?? _die('this computer has too little memory for a local model');
+      String? last;
+      await for (final s in installLocalAi(model)) {
+        step = s.text;
+        percent = s.fraction == null ? -1 : (s.fraction! * 100).floor();
+        final line = percent < 0 ? step : '$step $percent%';
+        if (line != last) {
+          out(last = line);
+          status();
+        }
+      }
+      beats.cancel();
+      status('ok');
+    } catch (e) {
+      beats.cancel();
+      final msg = e is AiSetupError ? e.message : e is Die ? e.message : '$e';
+      status('error', msg);
+      _die(msg);
+    }
+    return;
+  }
+  out('ram_mb=${d.ramMb}');
+  out('vram_mb=${d.vramMb}');
+  out('gpu=${d.gpu}');
+  out('recommended=${pick?.model ?? ''}');
+  out('recommended_gb=${pick?.downloadGb ?? ''}');
+  out('why=${pick?.why ?? ''}');
+  out('claude=${claudeExe() != null ? 'yes' : 'no'}');
+  out('model=${localModel()}');
+  out('ollama=${await ollamaUp() ? 'running' : findOllama() != null ? 'installed' : 'no'}');
+  out('ready=${await localModelReady() ? 'yes' : 'no'}');
+}
 
 Future<void> cmdDoctor() async {
   out('whisper=${findWhisper() ?? ''}');
@@ -696,38 +735,26 @@ Output only the Markdown, nothing before or after it.
 /// Frees the GPU memory an idle local model holds. False if nothing was loaded,
 /// so the caller doesn't retry for nothing.
 Future<bool> ollamaUnload() async {
-  final ps = await _http('GET', '/api/ps', timeout: 3);
+  final ps = await ollamaApi('GET', '/api/ps', timeout: 3);
   final models = ps is Map ? [for (final m in (ps['models'] as List? ?? [])) '${(m as Map)['name']}'] : <String>[];
   if (models.isEmpty) return false;
   say('GPU busy; unloading the local AI model (${models.join(' ')}) and retrying');
   for (final m in models) {
-    await _http('POST', '/api/generate', body: {'model': m, 'keep_alive': 0}, timeout: 20);
+    await ollamaApi('POST', '/api/generate', body: {'model': m, 'keep_alive': 0}, timeout: 20);
   }
   await Future<void>.delayed(const Duration(seconds: 2));
   return true;
 }
 
-String _ollamaModel() {
-  var model = conf('ollama_model', '');
-  if (model.isEmpty && !isWin) {
-    // Default to the model Forge Mind uses.
-    for (final f in [p.join(_env['XDG_CONFIG_HOME'] ?? p.join(home, '.config'), 'forge', 'mind.conf'), '/etc/forge/mind.conf']) {
-      model = readKv(File(f))['model'] ?? '';
-      if (model.isNotEmpty) break;
-    }
-  }
-  return _env['FORGE_MIND_MODEL'] ?? (model.isEmpty ? 'qwen3:4b' : model);
-}
-
 Future<String?> ollamaGen(String prompt) async {
-  final model = _ollamaModel();
+  final model = localModel();
   // Thinking models (qwen3 2507) must think; others reject the flag.
-  final show = await _http('POST', '/api/show', body: {'model': model});
+  final show = await ollamaApi('POST', '/api/show', body: {'model': model});
   final think = show is Map && (show['capabilities'] as List? ?? []).contains('thinking');
   // Context just big enough for this prompt + the answer, so the model stays on the GPU.
   var ctx = ((prompt.length ~/ 3 + (think ? 9000 : 3000) + 2047) ~/ 2048) * 2048;
   if (ctx > 16384) ctx = 16384;
-  final r = await _http('POST', '/api/chat', timeout: 1800, body: {
+  final r = await ollamaApi('POST', '/api/chat', timeout: 1800, body: {
     'model': model,
     'stream': false,
     'think': think,
@@ -841,7 +868,11 @@ const usage = '''forge-notes-rec — the recording/transcription engine behind F
   forge-notes-rec summarize <rec-dir>    redo only the AI notes
   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
   forge-notes-rec doctor                 what is available (key=value)
-  forge-notes-rec setup                  download the speech models''';
+  forge-notes-rec setup                  download the speech models
+  forge-notes-rec local-ai [install [model] [--status file]]
+                                         the local AI model that fits this computer;
+                                         install: Ollama (Windows) + the model (the
+                                         Windows installer runs it)''';
 
 Future<int> runEngine(List<String> argv) async {
   Directory(stateDir).createSync(recursive: true);
@@ -884,6 +915,8 @@ Future<int> runEngine(List<String> argv) async {
         await cmdDoctor();
       case 'setup':
         await cmdSetup();
+      case 'local-ai':
+        await cmdLocalAi(rest);
       default:
         out(usage, err: true);
         return 1;

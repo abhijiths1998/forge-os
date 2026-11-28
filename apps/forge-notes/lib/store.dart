@@ -12,8 +12,10 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import 'local_ai.dart';
 import 'paths.dart';
 
+export 'local_ai.dart' show ModelChoice, detectDevice, recommendModel;
 export 'paths.dart' show home, isWin, notesRoot, configFile, stateDir;
 
 String _findEngine() {
@@ -387,6 +389,9 @@ class Doctor {
   bool get ollama => m['ollama'] == 'yes';
   String get ai => m['ai'] ?? 'none';
   bool get engineFound => m.isNotEmpty;
+
+  /// Ollama runs and has the model AI notes use (only checked without Claude).
+  bool get localReady => m['local_ready'] != 'no';
 }
 
 Future<Doctor> doctor() async {
@@ -397,6 +402,7 @@ Future<Doctor> doctor() async {
       final i = l.indexOf('=');
       if (i > 0) m[l.substring(0, i)] = l.substring(i + 1);
     }
+    if (m.isNotEmpty && m['claude'] != 'yes') m['local_ready'] = await localModelReady() ? 'yes' : 'no';
     return Doctor(m);
   } catch (_) {
     return Doctor({});
