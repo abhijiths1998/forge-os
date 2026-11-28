@@ -1,0 +1,259 @@
+# Builds Forge Notes for Linux (a tarball with an install script) and Windows
+# (an installer .exe and a portable .zip), and keeps them as workflow
+# artifacts (the run's page, Artifacts).
+#
+# Runs on pushes that touch the app. To publish a GitHub Release (a page
+# anyone can download from), start it by hand: Actions > Forge Notes > Run
+# workflow, with "Publish a release" ticked.
+#
+# Windows bundles everything the app needs except the speech model, which the
+# app downloads on first use (~550 MB):
+#   forge-notes.exe            the app (Flutter)
+#   forge-notes-rec.exe        the engine (lib/engine.dart, compiled)
+#   tools\fn-capture.exe       speakers/microphone capture (windows/capture)
+#   tools\ffmpeg.exe, ffprobe.exe
+#   tools\whisper\             whisper.cpp built with Vulkan (any GPU) + CPU
+name: Forge Notes
+
+on:
+  push:
+    paths:
+      - apps/forge-notes/**
+      - apps/forge_ui/**
+      - .github/workflows/forge-notes.yml
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a release (pre-release) with the Linux and Windows builds
+        type: boolean
+        default: false
+
+concurrency:
+  group: forge-notes-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  WHISPER_VERSION: v1.9.6
+  FFMPEG_VERSION: "9.1" # gyan.dev essentials build, via GyanD/codexffmpeg releases
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/forge-notes
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Analyze and test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build
+        run: flutter build linux --release
+
+      - name: Package
+        run: |
+          out="$RUNNER_TEMP/forge-notes-linux-x64"
+          cp -r build/linux/x64/release/bundle "$out"
+          cp bin/forge-notes-rec packaging/install-linux.sh data/org.forgeos.notes.desktop data/org.forgeos.notes.svg "$out/"
+          chmod +x "$out/forge-notes-rec" "$out/install-linux.sh"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/forge-notes-linux-x64.tar.gz" forge-notes-linux-x64
+          ls -lh "$RUNNER_TEMP"/*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-notes-linux-x64
+          path: ${{ runner.temp }}/forge-notes-linux-x64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/forge-notes
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Test
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build the app (and fn-capture)
+        run: flutter build windows --release
+
+      - name: Build the engine
+        run: dart compile exe bin/forge_notes_rec.dart -o build/windows/x64/runner/Release/forge-notes-rec.exe
+
+      # whisper.cpp with Vulkan, so transcription uses any GPU (NVIDIA, AMD,
+      # Intel). Backends load at run time: without a Vulkan driver it uses the CPU.
+      - name: Cache whisper.cpp
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/whisper-dist
+          key: whisper-${{ env.WHISPER_VERSION }}-vulkan-win64-v1
+
+      - name: Vulkan SDK
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: latest
+          install_runtime: true
+          cache: true
+          stripdown: true
+
+      - name: Build whisper.cpp
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp whisper-src
+          cmake -S whisper-src -B whisper-build -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
+            -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_SDL2=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build whisper-build --config Release --target whisper-cli --parallel
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory whisper-dist | Out-Null
+          $bin = Get-ChildItem -Recurse whisper-build -Filter whisper-cli.exe | Select-Object -First 1
+          Copy-Item $bin.FullName whisper-dist/
+          Get-ChildItem -Recurse whisper-build -Filter *.dll | Where-Object FullName -match '\\Release\\' | Copy-Item -Destination whisper-dist/
+          if (!(Test-Path whisper-dist/ggml-vulkan.dll)) { Write-Error "ggml-vulkan.dll was not built"; exit 1 }
+          Get-ChildItem whisper-dist
+      - name: Bundle ffmpeg and whisper
+        run: |
+          $rel = "build/windows/x64/runner/Release"
+          $zip = "$env:RUNNER_TEMP/ffmpeg.zip"
+          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_VERSION/ffmpeg-$env:FFMPEG_VERSION-essentials_build.zip" -OutFile $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP/ffmpeg"
+          $ffbin = Get-ChildItem -Recurse "$env:RUNNER_TEMP/ffmpeg" -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$rel/tools/whisper" | Out-Null
+          Copy-Item "$($ffbin.DirectoryName)/ffmpeg.exe", "$($ffbin.DirectoryName)/ffprobe.exe" "$rel/tools/"
+          Copy-Item "$env:RUNNER_TEMP/whisper-dist/*" "$rel/tools/whisper/"
+          Get-ChildItem -Recurse $rel | Select-Object FullName, Length | Format-Table -AutoSize
+
+      # The engine end to end, without a microphone or speakers: import a
+      # speech sample and transcribe it with a tiny model.
+      - name: Smoke test the engine
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $t = "$env:RUNNER_TEMP/fn-test"
+          New-Item -ItemType Directory -Force "$t/notes/A note", "$env:APPDATA/Forge Notes" | Out-Null
+          "# A note" | Set-Content "$t/notes/A note/note.md"
+          "ai=none" | Set-Content "$env:APPDATA/Forge Notes/config"
+          Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav -OutFile "$t/jfk.wav"
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin -OutFile "$t/tiny.bin"
+          $env:FORGE_NOTES_DIR = "$t/notes"
+          $env:FORGE_NOTES_MODEL = "$t/tiny.bin"
+          & "$rel/forge-notes-rec.exe" doctor
+          & "$rel/forge-notes-rec.exe" import "$t/notes/A note" "$t/jfk.wav" --lang en
+          if ($LASTEXITCODE) { Get-ChildItem -Recurse "$t/notes" | ForEach-Object { if (!$_.PSIsContainer -and $_.Length -lt 20000) { "== $($_.FullName)"; Get-Content $_.FullName } }; exit 1 }
+          $txt = Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter transcript.txt | Select-Object -First 1).FullName -Raw
+          "transcript: $txt"
+          if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
+          Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter whisper.log | Select-Object -First 1).FullName | Select-String -Pattern 'backend|Vulkan|CPU|ggml' | Select-Object -First 12
+
+      # CI machines have no sound card, so this shows how a failed start is
+      # reported rather than recording anything.
+      - name: Try recording (expected to fail without speakers)
+        continue-on-error: true
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $env:FORGE_NOTES_DIR = "$env:RUNNER_TEMP/fn-test/notes"
+          & "$rel/forge-notes-rec.exe" start "$env:RUNNER_TEMP/fn-test/notes/A note"
+          "exit code: $LASTEXITCODE"
+          & "$rel/forge-notes-rec.exe" status
+
+      - name: Screenshot the app
+        continue-on-error: true
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $env:FORGE_NOTES_DIR = "$env:RUNNER_TEMP/fn-test/notes"
+          $p = Start-Process "$rel/forge-notes.exe" -PassThru
+          Start-Sleep 20
+          if ($p.HasExited) { "the app exited with $($p.ExitCode)"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP/forge-notes-windows.png")
+          Stop-Process -Id $p.Id
+
+      - name: Package
+        run: |
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value)
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $out = "$env:RUNNER_TEMP/dist"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Compress-Archive -Path "$rel/*" -DestinationPath "$out/ForgeNotes-$ver-windows-x64-portable.zip"
+          function Find-Iscc { (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source ?? (@("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe", "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1) }
+          $iscc = Find-Iscc
+          if (!$iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Find-Iscc }
+          if (!$iscc) { Write-Error "Inno Setup not found"; exit 1 }
+          & $iscc /Q "/DAppVersion=$ver" "/DSource=$rel" "/O$out" packaging/forge-notes.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem $out | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-notes-windows-x64
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: forge-notes-windows-screenshot
+          path: ${{ runner.temp }}/forge-notes-windows.png
+          if-no-files-found: ignore
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: forge-notes-*-x64
+          merge-multiple: true
+          path: dist
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' apps/forge-notes/pubspec.yaml)" >> "$GITHUB_ENV"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: forge-notes-v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Forge Notes ${{ env.VERSION }}
+          prerelease: true
+          files: dist/*
+          body: |
+            Forge Notes: Markdown notes that can record a class, meeting or your screen, transcribe it on your computer and add AI notes.
+
+            **Windows:** run `ForgeNotesSetup-*.exe` (no admin needed), or unzip the portable build and run `forge-notes.exe`. The first time, the app downloads the speech model (~550 MB). For AI notes, install the Claude Code CLI or Ollama.
+            Windows may warn that the installer is from an unknown publisher (it isn't code-signed): More info > Run anyway.
+
+            **Linux:** `tar xzf forge-notes-linux-x64.tar.gz && ./forge-notes-linux-x64/install-linux.sh`. Needs ffmpeg and whisper.cpp; gpu-screen-recorder for screen recording.

@@ -471,6 +471,7 @@ branding-source/cast/    Forge cast SVG sources + export script (M6)
 apps/forge-settings/     Flutter on forge_ui (M7)
 packages/forge-code/     Neovim distribution (/usr/share/forge/nvim) (M8)
 apps/forge-welcome/      Welcome screen + Keyboard Dojo (M9)
+apps/forge-notes/        Flutter on forge_ui + forge-notes-rec (record, transcribe, AI notes)
 tests/                   forged and forge-theme-sync tests (M3)
 ```
 

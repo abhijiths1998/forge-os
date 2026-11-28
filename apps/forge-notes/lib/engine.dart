@@ -1,0 +1,907 @@
+// The recording/transcription engine in Dart, for Windows (forge-notes-rec.exe).
+// Linux uses the bash engine (bin/forge-notes-rec); this one does the same
+// commands, leaves the same files, and also runs on Linux for testing.
+//
+// Recording on Windows goes through fn-capture.exe (windows/capture), which
+// takes the speakers' sound (WASAPI loopback, plus the microphone if asked)
+// and feeds it to ffmpeg; for the screen it runs a second ffmpeg. Each
+// pause/resume is a new segment; stop joins them.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import 'paths.dart';
+
+const modelName = 'ggml-large-v3-turbo-q5_0.bin';
+const vadName = 'ggml-silero-v5.1.2.bin';
+const modelUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$modelName';
+const vadUrl = 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/$vadName';
+
+final Map<String, String> _env = Platform.environment;
+
+final String _ollama = () {
+  var h = _env['OLLAMA_HOST'] ?? '127.0.0.1:11434';
+  if (!h.contains('://')) h = 'http://$h';
+  return h.replaceFirst('0.0.0.0', '127.0.0.1').replaceFirst(RegExp(r'/+$'), '');
+}();
+
+class Die implements Exception {
+  Die(this.message);
+  final String message;
+}
+
+Never _die(String m) => throw Die(m);
+
+// Output also goes to the recording's process.log while processing (the
+// process runs detached, without a terminal).
+IOSink? _log;
+String? _procDir;
+
+/// No console: set for the detached "process" run, which has no stdout
+/// (writing to it could fail on Windows).
+bool quiet = false;
+
+/// stdout/stderr that never throws (the reader may be gone).
+void out(String s, {bool err = false}) {
+  if (quiet) return;
+  try {
+    (err ? stderr : stdout).writeln(s);
+  } catch (_) {}
+}
+
+void say(String s) {
+  out(s);
+  _log?.writeln(s);
+}
+
+// ---------------- state ----------------
+
+String st(String k) {
+  try {
+    return File(p.join(stateDir, k)).readAsStringSync().trim();
+  } catch (_) {
+    return '';
+  }
+}
+
+void put(String k, Object v) => File(p.join(stateDir, k)).writeAsStringSync('$v\n');
+
+/// Whether the recorder process is really running. On Windows the PID must
+/// still be fn-capture.exe (a PID can be reused after a crash or reboot); the
+/// app only looks at run\alive, which is cheaper but can't tell a hang.
+Future<bool> running(String pid) async {
+  if (pid.isEmpty) return false;
+  if (!isWin) return recorderAlive(pid);
+  try {
+    final r = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/FO', 'CSV', '/NH']);
+    return '${r.stdout}'.toLowerCase().contains('"fn-capture.exe"');
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<bool> _alive() => running(st('pid'));
+
+/// A recording is in progress: running, or paused (paused = between segments,
+/// no process).
+Future<bool> active() async => switch (st('state')) {
+      'recording' => await _alive(),
+      'paused' => true,
+      _ => false,
+    };
+
+/// The state says recording but the recorder is gone (crash, logout, kill).
+Future<bool> stale() async => st('state') == 'recording' && !await _alive();
+
+int _now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+String _two(int n) => n.toString().padLeft(2, '0');
+String _stamp() {
+  final d = DateTime.now();
+  return '${d.year}-${_two(d.month)}-${_two(d.day)}_${_two(d.hour)}${_two(d.minute)}${_two(d.second)}';
+}
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+String _when(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  return '${d.day} ${_months[d.month - 1]} ${d.year}, $h:${_two(d.minute)} ${d.hour < 12 ? 'AM' : 'PM'}';
+}
+
+Map<String, String> _conf() => readKv(File(configFile));
+String conf(String k, String def) {
+  final v = _conf()[k];
+  return v == null || v.isEmpty ? def : v;
+}
+
+String _abs(String path) => p.normalize(Directory(path).absolute.path);
+
+// ---------------- tools ----------------
+
+final String _exeDir = p.dirname(Platform.resolvedExecutable);
+
+String _exe(String name) => isWin ? '$name.exe' : name;
+
+/// Bundled tools live in the app's tools folder on Windows.
+String? findTool(String name, {String? envVar}) {
+  final env = envVar == null ? null : _env[envVar];
+  for (final c in [
+    if (env != null && env.isNotEmpty) env,
+    p.join(_exeDir, 'tools', _exe(name)),
+    p.join(_exeDir, _exe(name)),
+    p.join(dataDir, 'tools', _exe(name)),
+  ]) {
+    if (File(c).existsSync()) return c;
+  }
+  return which(name);
+}
+
+String? get ffmpeg => findTool('ffmpeg', envVar: 'FORGE_NOTES_FFMPEG');
+String? get ffprobe => findTool('ffprobe', envVar: 'FORGE_NOTES_FFPROBE');
+String? get capture => isWin ? findTool('fn-capture') : null;
+
+String? findWhisper() {
+  for (final c in [
+    _env['FORGE_NOTES_WHISPER'] ?? '',
+    p.join(_exeDir, 'tools', 'whisper', _exe('whisper-cli')),
+    p.join(dataDir, 'whisper', _exe('whisper-cli')),
+    p.join(dataDir, _exe('whisper-cli')),
+    if (!isWin) p.join(home, '.local/share/classnotes/whisper.cpp/build/bin/whisper-cli'),
+  ]) {
+    if (c.isNotEmpty && File(c).existsSync()) return c;
+  }
+  return which('whisper-cli');
+}
+
+String? findModel(String name) {
+  // FORGE_NOTES_MODEL: use another speech model (tests use a tiny one).
+  final override = name == modelName ? _env['FORGE_NOTES_MODEL'] : null;
+  for (final c in [
+    ?override,
+    p.join(dataDir, 'models', name),
+    p.join(_exeDir, 'models', name),
+    if (!isWin) '/usr/share/forge-notes/models/$name',
+    if (!isWin) p.join(home, '.local/share/classnotes/models/$name'),
+  ]) {
+    final f = File(c);
+    if (f.existsSync() && f.lengthSync() > 0) return c;
+  }
+  return null;
+}
+
+bool hasScreen() => isWin ? ffmpeg != null && capture != null : false;
+
+String? claudeExe() {
+  final w = which('claude');
+  if (w != null) return w;
+  final local = p.join(home, '.local', 'bin', _exe('claude'));
+  return File(local).existsSync() ? local : null;
+}
+
+// ---------------- http (Ollama) ----------------
+
+Future<Object?> _http(String method, String path, {Object? body, int timeout = 10}) async {
+  final c = HttpClient()..connectionTimeout = Duration(seconds: timeout < 5 ? timeout : 5);
+  try {
+    final rq = await c.openUrl(method, Uri.parse('$_ollama$path')).timeout(Duration(seconds: timeout));
+    if (body != null) {
+      rq.headers.contentType = ContentType.json;
+      rq.write(jsonEncode(body));
+    }
+    final rs = await rq.close().timeout(Duration(seconds: timeout));
+    final text = await rs.transform(utf8.decoder).join().timeout(Duration(seconds: timeout));
+    if (rs.statusCode != 200) return null;
+    return jsonDecode(text);
+  } catch (_) {
+    return null;
+  } finally {
+    c.close(force: true);
+  }
+}
+
+Future<bool> ollamaUp() async => await _http('GET', '/api/version', timeout: 2) != null;
+
+Future<String> aiBackend() async {
+  var a = conf('ai', 'auto');
+  if (a == 'auto') {
+    a = claudeExe() != null ? 'claude' : (await ollamaUp() ? 'ollama' : 'none');
+  }
+  return a;
+}
+
+// ---------------- doctor / setup ----------------
+
+Future<void> cmdDoctor() async {
+  out('whisper=${findWhisper() ?? ''}');
+  out('model=${findModel(modelName) ?? ''}');
+  out('vad=${findModel(vadName) ?? ''}');
+  out('ffmpeg=${ffmpeg ?? ''}');
+  out('screen=${hasScreen() ? 'yes' : 'no'}');
+  out('claude=${claudeExe() != null ? 'yes' : 'no'}');
+  out('ollama=${await ollamaUp() ? 'yes' : 'no'}');
+  out('ai=${await aiBackend()}');
+}
+
+Future<void> _download(String url, File to) async {
+  final c = HttpClient();
+  try {
+    final rs = await (await c.getUrl(Uri.parse(url))).close();
+    if (rs.statusCode != 200) _die('download failed (HTTP ${rs.statusCode})');
+    final total = rs.contentLength;
+    final sink = to.openWrite();
+    var got = 0, last = -1;
+    await for (final chunk in rs) {
+      sink.add(chunk);
+      got += chunk.length;
+      if (total > 0) {
+        final pc = got * 100 ~/ total;
+        if (pc != last) {
+          last = pc;
+          say('progress=$pc%');
+        }
+      }
+    }
+    await sink.close();
+    if (total > 0 && got != total) _die('download was cut off');
+  } finally {
+    c.close();
+  }
+}
+
+Future<void> cmdSetup() async {
+  final dir = Directory(p.join(dataDir, 'models'))..createSync(recursive: true);
+  for (final (name, url) in [(vadName, vadUrl), (modelName, modelUrl)]) {
+    if (findModel(name) != null) {
+      say('have $name');
+      continue;
+    }
+    say('downloading $name');
+    final part = File(p.join(dir.path, '$name.part'));
+    try {
+      await _download(url, part);
+    } catch (e) {
+      if (part.existsSync()) part.deleteSync();
+      _die(e is Die ? e.message : 'download of $name failed ($e)');
+    }
+    part.renameSync(p.join(dir.path, name));
+  }
+  say('done');
+}
+
+// ---------------- recording ----------------
+
+Future<ProcessResult> _ff(List<String> args) =>
+    Process.run(ffmpeg ?? _die('ffmpeg not found'), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args]);
+
+String _q(String s) => '"$s"'; // a path in a Windows command line (paths can't contain ")
+
+/// Starts the recorder for the next segment. True once it is running.
+///
+/// Windows: fn-capture feeds the sound to one ffmpeg, which for a screen
+/// recording also captures the screen, so both share a clock. Audio segments
+/// are .seg-NNN.opus, screen segments .seg-NNN.mkv.
+Future<bool> startSegment({bool gdigrab = false}) async {
+  final dir = st('dir');
+  final n = (int.tryParse(st('seg')) ?? 0) + 1;
+  put('seg', n);
+  final seg = n.toString().padLeft(3, '0');
+  final screen = st('mode') == 'screen';
+  final log = p.join(dir, 'record.log');
+  final ff = ffmpeg ?? _die('ffmpeg not found (reinstall Forge Notes)');
+
+  if (isWin) {
+    final cap = capture ?? _die('fn-capture.exe is missing (reinstall Forge Notes)');
+    // fn-capture fills in {fmt} {rate} {ch} once it knows the device format.
+    const sound = '-f {fmt} -ar {rate} -ac {ch} -i pipe:0';
+    final String cmd;
+    if (screen) {
+      // ddagrab: the main screen through the GPU (Windows 8+). gdigrab is the
+      // fallback when that isn't available (remote desktop, old drivers).
+      final picture = gdigrab
+          ? '-f gdigrab -framerate 30 -i desktop'
+          : '-f lavfi -i ddagrab=output_idx=0:framerate=30,hwdownload,format=bgra';
+      cmd = '${_q(ff)} -hide_banner -loglevel error -y $sound $picture -map 1:v -map 0:a '
+          '-vf "scale=\'min(1920,iw)\':-2,format=yuv420p" -c:v libx264 -preset veryfast -crf 30 -g 60 '
+          '-c:a aac -b:a 128k -shortest ${_q(p.join(dir, '.seg-$seg.mkv'))}';
+    } else {
+      cmd = '${_q(ff)} -hide_banner -loglevel error -y $sound '
+          '-ac 1 -ar 16000 -c:a libopus -b:a 32k -application voip ${_q(p.join(dir, '.seg-$seg.opus'))}';
+    }
+    final specFile = File(p.join(stateDir, 'capture.spec'))
+      ..writeAsStringSync('alive=${p.join(stateDir, 'alive')}\n'
+          'stop=${p.join(stateDir, 'stop')}\n'
+          'log=$log\n'
+          'mic=${st('mic')}\n'
+          'cmd=$cmd\n');
+    for (final f in ['alive', 'stop']) {
+      try {
+        File(p.join(stateDir, f)).deleteSync();
+      } catch (_) {}
+    }
+    final proc = await Process.start(cap, [specFile.path], mode: ProcessStartMode.detached);
+    final pid = '${proc.pid}';
+    put('pid', pid);
+    // The heartbeat starts once the sound runs; a screen ffmpeg that can't
+    // capture gives up within a second or two, so watch it a little longer.
+    final alive = File(p.join(stateDir, 'alive'));
+    for (var i = 0; i < 50 && !alive.existsSync(); i++) {
+      if (i % 5 == 4 && !await running(pid)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await Future<void>.delayed(Duration(milliseconds: screen ? 2500 : 700));
+    return alive.existsSync() && await running(pid);
+  }
+
+  // Linux (testing this engine; the app uses the bash one there).
+  if (screen) _die('screen recording on Linux uses the bash engine');
+  final args = [
+    ff, '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'pulse', '-i', '@DEFAULT_MONITOR@',
+    if (st('mic') == '1') ...['-f', 'pulse', '-i', '@DEFAULT_SOURCE@', '-filter_complex', 'amix=inputs=2:duration=longest:normalize=0'],
+    '-ac', '1', '-ar', '16000', '-c:a', 'libopus', '-b:a', '32k', '-application', 'voip', p.join(dir, '.seg-$seg.opus'),
+  ];
+  final proc = await Process.start('sh', ['-c', r'exec "$@" 2>>"$FN_LOG"', 'sh', ...args],
+      environment: {'FN_LOG': log}, mode: ProcessStartMode.detached);
+  put('pid', proc.pid);
+  await Future<void>.delayed(const Duration(milliseconds: 700)); // ffmpeg can still fail early
+  return running('${proc.pid}');
+}
+
+/// Stops the recorder and waits until its files are finished.
+Future<void> stopPid() async {
+  final pid = st('pid');
+  if (pid.isEmpty) return;
+  if (isWin) {
+    // fn-capture ends ffmpeg's input; ffmpeg finishes the file (it may take a
+    // while for a long screen segment), then fn-capture exits.
+    File(p.join(stateDir, 'stop')).writeAsStringSync('');
+    final until = DateTime.now().add(const Duration(seconds: 45));
+    while (DateTime.now().isBefore(until) && await running(pid)) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    // Still there: it hangs. running() checked that the PID is fn-capture.
+    if (await running(pid)) await Process.run('taskkill', ['/PID', pid, '/T', '/F']);
+    for (final f in ['alive', 'stop']) {
+      try {
+        File(p.join(stateDir, f)).deleteSync();
+      } catch (_) {}
+    }
+  } else {
+    final n = int.parse(pid);
+    // An INT that lands while ffmpeg is still starting up is lost, so repeat it.
+    for (var i = 1; i <= 80; i++) {
+      if (!recorderAlive(pid)) break;
+      if (i % 5 == 1) Process.killPid(n, ProcessSignal.sigint);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (recorderAlive(pid)) Process.killPid(n, ProcessSignal.sigterm);
+  }
+  put('pid', '');
+}
+
+String _tail(File f, int n) {
+  if (!f.existsSync()) return '';
+  final lines = f.readAsLinesSync().where((l) => l.trim().isNotEmpty).toList();
+  return lines.sublist(lines.length > n ? lines.length - n : 0).join('\n');
+}
+
+Future<void> checkCanStart(bool screen) async {
+  if (await stale()) await finalizeStale();
+  if (await active()) _die('already recording');
+  if (screen && !hasScreen()) _die('screen recording is not available here');
+}
+
+Future<void> cmdStart(List<String> args) async {
+  String? note;
+  var screen = false;
+  var mic = conf('mic', '0') == '1';
+  var lang = conf('lang', 'en');
+  for (var i = 0; i < args.length; i++) {
+    switch (args[i]) {
+      case '--screen':
+        screen = true;
+      case '--mic':
+        mic = true;
+      case '--no-mic':
+        mic = false;
+      case '--lang':
+        lang = args[++i];
+      default:
+        note = args[i];
+    }
+  }
+  if (note == null || !Directory(note).existsSync()) _die('note folder not found: ${note ?? ''}');
+  await checkCanStart(screen);
+  final noteDir = _abs(note);
+  final dir = p.join(noteDir, 'recordings', _stamp());
+  Directory(dir).createSync(recursive: true);
+  final mode = screen ? 'screen' : 'audio';
+  File(p.join(dir, 'meta')).writeAsStringSync('mode=$mode\nlang=$lang\nmic=${mic ? 1 : 0}\n');
+  final sd = Directory(stateDir)..createSync(recursive: true);
+  for (final f in sd.listSync().whereType<File>()) {
+    f.deleteSync();
+  }
+  put('dir', dir);
+  put('note', noteDir);
+  put('mic', mic ? 1 : 0);
+  put('lang', lang);
+  put('mode', mode);
+  put('segmented', 1); // the app: a paused recording has no process
+  put('started', _now());
+  put('paused_total', 0);
+  put('paused_at', '');
+  put('seg', 0);
+  File(p.join(dir, '.status')).writeAsStringSync('recording\n');
+  put('state', 'recording');
+  var started = false;
+  String? error;
+  try {
+    started = await startSegment();
+    if (!started && screen && isWin) {
+      // The GPU capture didn't work; try the older way once.
+      File(p.join(dir, 'record.log')).writeAsStringSync('(screen capture through the GPU failed, trying GDI)\n', mode: FileMode.append);
+      await stopPid(); // in case it is still finishing
+      started = await startSegment(gdigrab: true);
+    }
+  } catch (e) {
+    error = e is Die ? e.message : '$e';
+  }
+  if (!started) {
+    if (st('pid').isNotEmpty) await stopPid();
+    put('state', 'idle');
+    final why = error ?? _tail(File(p.join(dir, 'record.log')), 3);
+    Directory(dir).deleteSync(recursive: true);
+    _die('recording did not start${why.isEmpty ? '' : ': $why'}');
+  }
+  say('recording $dir');
+}
+
+/// A new note "Recording · (date)", recording right away.
+Future<void> cmdQuick(List<String> args) async {
+  final screen = args.contains('--screen');
+  await checkCanStart(screen); // before making a note that would stay empty
+  final note = Directory(p.join(notesRoot, '${_stamp()}-recording'))..createSync(recursive: true);
+  File(p.join(note.path, 'note.md')).writeAsStringSync('# Recording · ${_when(DateTime.now())}\n\n');
+  try {
+    await cmdStart([note.path, ...args]);
+  } catch (_) {
+    note.deleteSync(recursive: true);
+    rethrow;
+  }
+}
+
+/// The recorder died mid-recording: keep what was recorded and process it.
+Future<void> finalizeStale() async {
+  final dir = st('dir');
+  if (dir.isEmpty || !Directory(dir).existsSync()) {
+    put('state', 'idle');
+    return;
+  }
+  say('finishing a recording that stopped unexpectedly: $dir');
+  put('paused_at', '');
+  await finishRecording(dir);
+}
+
+Future<void> cmdPause() async {
+  if (st('state') != 'recording') _die('not recording');
+  await stopPid();
+  put('paused_at', _now());
+  put('state', 'paused');
+  File(p.join(st('dir'), '.status')).writeAsStringSync('paused\n');
+  say('paused');
+}
+
+Future<void> cmdResume() async {
+  if (st('state') != 'paused') _die('not paused');
+  if (!await startSegment()) {
+    await stopPid();
+    _die('the recorder did not start again: ${_tail(File(p.join(st('dir'), 'record.log')), 3)}');
+  }
+  final pausedAt = int.tryParse(st('paused_at')) ?? _now();
+  put('paused_total', (int.tryParse(st('paused_total')) ?? 0) + _now() - pausedAt);
+  put('paused_at', '');
+  put('state', 'recording');
+  File(p.join(st('dir'), '.status')).writeAsStringSync('recording\n');
+  say('resumed');
+}
+
+int elapsed() {
+  final s = int.tryParse(st('started'));
+  if (s == null) return 0;
+  final now = _now();
+  var e = now - s - (int.tryParse(st('paused_total')) ?? 0);
+  final pa = int.tryParse(st('paused_at'));
+  if (pa != null) e -= now - pa;
+  return e < 0 ? 0 : e;
+}
+
+Future<void> cmdStatus() async {
+  final state = await active() ? st('state') : 'idle';
+  out('state=$state');
+  if (state != 'idle') {
+    out('dir=${st('dir')}\nnote=${st('note')}\nmode=${st('mode')}\nelapsed=${elapsed()}\nmic=${st('mic')}');
+  }
+}
+
+Future<void> cmdStop() async {
+  if (await stale()) return finalizeStale();
+  if (!await active()) _die('not recording');
+  final dir = st('dir');
+  await stopPid();
+  await finishRecording(dir);
+}
+
+Future<bool> _valid(File f) async =>
+    f.existsSync() && f.lengthSync() > 0 && (await Process.run(ffprobe ?? 'ffprobe', ['-v', 'error', f.path])).exitCode == 0;
+
+/// Joins segments (plain names relative to the list, so no quoting trouble).
+Future<bool> _join(String dir, List<String> names, String out, List<String> reencode) async {
+  if (names.length == 1) {
+    File(p.join(dir, names.first)).renameSync(p.join(dir, out));
+    return true;
+  }
+  final list = File(p.join(dir, '.concat'))..writeAsStringSync(names.map((n) => "file '$n'\n").join());
+  final base = ['-f', 'concat', '-safe', '0', '-i', list.path];
+  if ((await _ff([...base, '-c', 'copy', p.join(dir, out)])).exitCode == 0) return true;
+  return (await _ff([...base, ...reencode, p.join(dir, out)])).exitCode == 0;
+}
+
+Future<double?> _duration(File f) async {
+  final r = await Process.run(ffprobe ?? 'ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f.path]);
+  return double.tryParse('${r.stdout}'.trim());
+}
+
+/// Joins the segments, resets the state, and processes in the background.
+/// Never stops half-way: the state always ends idle.
+Future<void> finishRecording(String dir) async {
+  var ok = true;
+  try {
+    final files = Directory(dir).listSync().whereType<File>().map((f) => p.basename(f.path)).toList()..sort();
+    final audio = <String>[], screen = <String>[];
+    for (final n in files) {
+      // Skip empty/broken segments (a very quick pause-resume, a failed start).
+      if (!n.startsWith('.seg-') || !await _valid(File(p.join(dir, n)))) continue;
+      (n.endsWith('.mkv') ? screen : audio).add(n);
+    }
+    if (screen.isNotEmpty) {
+      // Screen segments hold picture and sound. MP4 plays everywhere; if the
+      // remux fails, the MKV is kept as it is.
+      ok = await _join(dir, screen, 'screen.mkv',
+          ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-c:a', 'aac', '-b:a', '128k']);
+      if (ok &&
+          (await _ff(['-i', p.join(dir, 'screen.mkv'), '-c', 'copy', '-movflags', '+faststart', p.join(dir, 'screen.mp4')]))
+                  .exitCode ==
+              0) {
+        File(p.join(dir, 'screen.mkv')).deleteSync();
+      }
+    } else {
+      ok = audio.isNotEmpty && await _join(dir, audio, 'audio.opus', ['-c:a', 'libopus', '-b:a', '64k']);
+    }
+    if (ok) {
+      for (final f in Directory(dir).listSync().whereType<File>()) {
+        final b = p.basename(f.path);
+        if (b.startsWith('.seg-') || b == '.concat') f.deleteSync();
+      }
+    }
+  } catch (e) {
+    ok = false;
+    File(p.join(dir, 'record.log')).writeAsStringSync('$e\n', mode: FileMode.append);
+  }
+  final media = mediaOf(dir);
+  final secs = media == null ? null : await _duration(media);
+  File(p.join(dir, 'meta')).writeAsStringSync('length=${secs?.floor() ?? elapsed()}\n', mode: FileMode.append);
+  put('state', 'idle');
+  put('pid', '');
+  if (ok) {
+    File(p.join(dir, '.status')).writeAsStringSync('preparing\n');
+    say('stopped $dir');
+    await Process.start(Platform.resolvedExecutable, ['process', dir], mode: ProcessStartMode.detached);
+  } else {
+    File(p.join(dir, '.status')).writeAsStringSync('failed\n');
+    File(p.join(dir, 'process.log')).writeAsStringSync('nothing usable was recorded\n');
+    say('stopped $dir (nothing usable was recorded)');
+  }
+}
+
+// ---------------- transcription + notes ----------------
+
+File? mediaOf(String dir) {
+  for (final n in ['screen.mp4', 'screen.mkv', 'audio.opus']) {
+    final f = File(p.join(dir, n));
+    if (f.existsSync() && f.lengthSync() > 0) return f;
+  }
+  return null;
+}
+
+void _status(String dir, String s) => File(p.join(dir, '.status')).writeAsStringSync('$s\n');
+
+void _openLog(String dir, {bool append = false}) {
+  _procDir = dir;
+  _log = File(p.join(dir, 'process.log')).openWrite(mode: append ? FileMode.append : FileMode.write);
+}
+
+Future<int> _whisper(String exe, List<String> args, File log) async {
+  final proc = await Process.start(exe, args);
+  final sink = log.openWrite();
+  await Future.wait([proc.stdout.drain<void>(), sink.addStream(proc.stderr)]);
+  await sink.close();
+  return proc.exitCode;
+}
+
+Future<void> cmdProcess(String dir0) async {
+  final dir = _abs(dir0);
+  _procDir = dir;
+  final media = mediaOf(dir) ?? _die('no media in $dir');
+  final whisper = findWhisper() ?? _die('whisper-cli not found (reinstall Forge Notes)');
+  final model = findModel(modelName) ?? _die('speech model missing (download it in Forge Notes)');
+  final vad = findModel(vadName);
+  final lang = readKv(File(p.join(dir, 'meta')))['lang'] ?? conf('lang', 'en');
+
+  _status(dir, 'preparing');
+  final wav = p.join(dir, '.audio16k.wav');
+  final conv = await _ff(['-i', media.path, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav]);
+  if (conv.exitCode != 0) _die('could not read the recording: ${conv.stderr}');
+
+  _status(dir, 'transcribing');
+  final wargs = [
+    '-m', model, '-f', wav, '-l', lang, '-t', '${Platform.numberOfProcessors}',
+    if (vad != null) ...['--vad', '-vm', vad],
+    '-ml', '160', '-sow', '-otxt', '-osrt', '-of', p.join(dir, 'transcript'), '-pp',
+  ];
+  final wlog = File(p.join(dir, 'whisper.log'));
+  if (await _whisper(whisper, wargs, wlog) != 0 && !(await ollamaUnload() && await _whisper(whisper, wargs, wlog) == 0)) {
+    // The GPU is still full (a game?): do it on the CPU instead.
+    say('GPU transcription failed; retrying on the CPU (slower)');
+    if (await _whisper(whisper, [...wargs, '--no-gpu'], wlog) != 0) {
+      _log?.writeln(_tail(wlog, 5));
+      _die('transcription failed');
+    }
+  }
+  File(wav).deleteSync();
+  final t = File(p.join(dir, 'transcript.txt'));
+  final text = t.readAsStringSync().split('\n').map((l) => l.trimLeft()).join('\n');
+  t.writeAsStringSync(text);
+  say('transcript: ${text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length} words');
+
+  await summarize(dir);
+  _status(dir, 'done');
+  if (!isWin) {
+    final note = p.dirname(p.dirname(dir));
+    try {
+      await Process.run('notify-send', ['-a', 'Forge Notes', '-i', 'org.forgeos.notes', 'Notes ready', p.basename(note)]);
+    } catch (_) {}
+  }
+}
+
+const summaryPrompt = '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+I did not watch live. It may contain transcription errors; fix obvious ones from context.
+Write my notes in Markdown, using exactly these sections (use ### headings, the note
+already has a title):
+
+### Summary
+3–5 bullets.
+### Action items & deadlines
+Assignments, exams, due dates, tasks, decisions, anything someone said to do. "None mentioned" if none.
+### Detailed notes
+In order, grouped by topic with bold sub-topics, bullets, definitions, formulas, examples and steps. Be thorough: I'm relying on this instead of the recording.
+### Key terms
+term: one-line definition
+### Questions & answers
+Questions asked and the answers given.
+### To review
+Anything unclear in the transcript, or flagged as important.
+
+Output only the Markdown, nothing before or after it.
+''';
+
+/// Frees the GPU memory an idle local model holds. False if nothing was loaded,
+/// so the caller doesn't retry for nothing.
+Future<bool> ollamaUnload() async {
+  final ps = await _http('GET', '/api/ps', timeout: 3);
+  final models = ps is Map ? [for (final m in (ps['models'] as List? ?? [])) '${(m as Map)['name']}'] : <String>[];
+  if (models.isEmpty) return false;
+  say('GPU busy; unloading the local AI model (${models.join(' ')}) and retrying');
+  for (final m in models) {
+    await _http('POST', '/api/generate', body: {'model': m, 'keep_alive': 0}, timeout: 20);
+  }
+  await Future<void>.delayed(const Duration(seconds: 2));
+  return true;
+}
+
+String _ollamaModel() {
+  var model = conf('ollama_model', '');
+  if (model.isEmpty && !isWin) {
+    // Default to the model Forge Mind uses.
+    for (final f in [p.join(_env['XDG_CONFIG_HOME'] ?? p.join(home, '.config'), 'forge', 'mind.conf'), '/etc/forge/mind.conf']) {
+      model = readKv(File(f))['model'] ?? '';
+      if (model.isNotEmpty) break;
+    }
+  }
+  return _env['FORGE_MIND_MODEL'] ?? (model.isEmpty ? 'qwen3:4b' : model);
+}
+
+Future<String?> ollamaGen(String prompt) async {
+  final model = _ollamaModel();
+  // Thinking models (qwen3 2507) must think; others reject the flag.
+  final show = await _http('POST', '/api/show', body: {'model': model});
+  final think = show is Map && (show['capabilities'] as List? ?? []).contains('thinking');
+  // Context just big enough for this prompt + the answer, so the model stays on the GPU.
+  var ctx = ((prompt.length ~/ 3 + (think ? 9000 : 3000) + 2047) ~/ 2048) * 2048;
+  if (ctx > 16384) ctx = 16384;
+  final r = await _http('POST', '/api/chat', timeout: 1800, body: {
+    'model': model,
+    'stream': false,
+    'think': think,
+    'messages': [
+      {'role': 'user', 'content': prompt},
+    ],
+    'options': {'num_ctx': ctx, 'temperature': 0.3},
+  });
+  final out = r is Map ? ((r['message'] as Map?)?['content'] as String?) : null;
+  return out?.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').trim();
+}
+
+Future<String?> _claude(String prompt) async {
+  final exe = claudeExe();
+  if (exe == null) return null;
+  final proc = await Process.start(exe, ['-p'], runInShell: isWin && !exe.toLowerCase().endsWith('.exe'));
+  proc.stdin.write(prompt);
+  await proc.stdin.close();
+  final out = proc.stdout.transform(utf8.decoder).join();
+  final err = proc.stderr.transform(utf8.decoder).join();
+  final code = await proc.exitCode;
+  final e = (await err).trim();
+  if (e.isNotEmpty) _log?.writeln(e);
+  return code == 0 ? await out : null;
+}
+
+Future<void> summarize(String dir) async {
+  final ai = await aiBackend();
+  if (ai == 'none') {
+    say('AI notes off');
+    return;
+  }
+  final t = File(p.join(dir, 'transcript.txt'));
+  if (!t.existsSync() || t.lengthSync() == 0) return;
+  _status(dir, 'summarizing');
+  final transcript = t.readAsStringSync();
+  String? out;
+  if (ai == 'claude') {
+    out = await _claude('$summaryPrompt\nTRANSCRIPT:\n$transcript');
+  } else if (ai == 'ollama') {
+    final words = transcript.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+    if (words <= 3000) {
+      out = await ollamaGen('$summaryPrompt\nTRANSCRIPT:\n$transcript');
+    } else {
+      // Too long for a small local model: notes per chunk, then merge.
+      final lines = transcript.split('\n');
+      final parts = StringBuffer();
+      for (var i = 0; i < lines.length; i += 100) {
+        final chunk = lines.sublist(i, i + 100 > lines.length ? lines.length : i + 100).join('\n');
+        final n = await ollamaGen('Write detailed Markdown bullet notes (topics, definitions, examples, deadlines, questions) '
+            'of this part of a lecture transcript. Output only the notes.\n\n$chunk');
+        if (n != null) parts.writeln('$n\n');
+      }
+      out = await ollamaGen('$summaryPrompt\nThese are notes taken from consecutive parts of the recording, merge them:\n$parts');
+    }
+  }
+  if (out != null && out.trim().isNotEmpty) {
+    File(p.join(dir, 'summary.md')).writeAsStringSync('<!-- forge-notes ai=$ai -->\n${out.trim()}\n');
+    try {
+      File(p.join(dir, '.merged')).deleteSync(); // new notes: the app adds them to the note again
+    } catch (_) {}
+    say('summary written ($ai)');
+  } else {
+    say('AI notes failed ($ai); transcript is still there');
+  }
+}
+
+Future<void> cmdImport(List<String> args) async {
+  String? note, file;
+  var lang = conf('lang', 'en');
+  for (var i = 0; i < args.length; i++) {
+    if (args[i] == '--lang') {
+      lang = args[++i];
+    } else if (note == null) {
+      note = args[i];
+    } else {
+      file = args[i];
+    }
+  }
+  if (note == null || file == null || !Directory(note).existsSync() || !File(file).existsSync()) {
+    _die('usage: import <note-dir> <file>');
+  }
+  final dir = p.join(_abs(note), 'recordings', _stamp());
+  Directory(dir).createSync(recursive: true);
+  _openLog(dir);
+  _status(dir, 'converting');
+  File(p.join(dir, 'meta')).writeAsStringSync('mode=import\nlang=$lang\nsource=${p.basename(file)}\n');
+  final probe = await Process.run(ffprobe ?? _die('ffprobe not found'),
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file]);
+  if ('${probe.stdout}'.contains('video')) {
+    final out = p.join(dir, 'screen.mp4');
+    if ((await _ff(['-i', file, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-c:a', 'aac', '-b:a', '96k', out])).exitCode != 0) {
+      await _ff(['-i', file, '-c', 'copy', out]);
+    }
+  } else {
+    await _ff(['-i', file, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus', '-b:a', '32k', p.join(dir, 'audio.opus')]);
+  }
+  final media = mediaOf(dir) ?? _die('could not read $file');
+  File(p.join(dir, 'meta')).writeAsStringSync('length=${(await _duration(media))?.floor() ?? 0}\n', mode: FileMode.append);
+  await cmdProcess(dir);
+}
+
+const usage = '''forge-notes-rec — the recording/transcription engine behind Forge Notes.
+
+  forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx]
+  forge-notes-rec quick [--screen]       new note "Recording · <date>" + start
+  forge-notes-rec pause | resume | toggle-pause | stop
+  forge-notes-rec toggle                 stop if recording, else quick
+  forge-notes-rec status                 key=value lines (state=idle|recording|paused ...)
+  forge-notes-rec process <rec-dir>      transcribe + AI notes (run by stop)
+  forge-notes-rec summarize <rec-dir>    redo only the AI notes
+  forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
+  forge-notes-rec doctor                 what is available (key=value)
+  forge-notes-rec setup                  download the speech models''';
+
+Future<int> runEngine(List<String> argv) async {
+  Directory(stateDir).createSync(recursive: true);
+  final cmd = argv.isEmpty ? '' : argv.first;
+  final rest = argv.skip(1).toList();
+  try {
+    switch (cmd) {
+      case 'start':
+        await cmdStart(rest);
+      case 'quick':
+        await cmdQuick(rest);
+      case 'pause':
+        await cmdPause();
+      case 'resume':
+        await cmdResume();
+      case 'toggle-pause':
+        await (st('state') == 'paused' ? cmdResume() : cmdPause());
+      case 'stop':
+        await cmdStop();
+      case 'toggle':
+        await (await active() || await stale() ? cmdStop() : cmdQuick(const []));
+      case 'recover':
+        if (await stale()) await finalizeStale();
+      case 'status':
+        await cmdStatus();
+      case 'process':
+        if (rest.isEmpty) _die('usage: process <rec-dir>');
+        quiet = true; // started detached, without a console
+        _openLog(_abs(rest.first));
+        await cmdProcess(rest.first);
+      case 'summarize':
+        if (rest.isEmpty) _die('usage: summarize <rec-dir>');
+        final d = _abs(rest.first);
+        _openLog(d, append: true);
+        await summarize(d);
+        _status(d, 'done');
+      case 'import':
+        await cmdImport(rest);
+      case 'doctor':
+        await cmdDoctor();
+      case 'setup':
+        await cmdSetup();
+      default:
+        out(usage, err: true);
+        return 1;
+    }
+    return 0;
+  } catch (e, s) {
+    final msg = e is Die ? e.message : '$e';
+    out('error: $msg', err: true);
+    if (e is! Die) out('$s', err: true);
+    _log?.writeln('error: $msg');
+    if (_procDir != null) {
+      try {
+        _status(_procDir!, 'failed');
+      } catch (_) {}
+    }
+    return 1;
+  } finally {
+    await _log?.flush();
+    await _log?.close();
+  }
+}
