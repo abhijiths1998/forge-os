@@ -1,13 +1,16 @@
-// Forge Theming Kit: pick a theme or shape your own: colour (light/dark,
-// accent, glass tint), the glass itself (blur, vibrancy, the lit edge,
-// grain), surface opacities and corner radius. Glass and shape apply live as
-// sliders move; colours on release. Hyprland has no refraction, so KWin's
-// bevel, inner bending and colour split are gone (themes keep the values).
+// Forge Themes: the desktop's look in one app. Pages:
+//   Themes            built-in and saved themes; a theme can bring a wallpaper
+//   Wallpapers        the wallpaper engine's library (wallpapers.dart)
+//   Colours & Glass   light/dark, accent (or colour from the wallpaper), glass,
+//                     surfaces, shape: glass and shape apply live as sliders
+//                     move, colours on release
+//   Terminal & Fetch  Forge Terminal's fetch screen (fetch.dart)
 //
-//   forge-themekit                  the kit
-//   forge-themekit --apply <theme>  apply a built-in or saved theme (by id)
-//                                   or a theme .json file, and exit
-//   forge-themekit --list           the themes, one "id<TAB>name" per line
+//   forge-themes [--page themes|wallpapers|colours|fetch]
+//   forge-themes --apply <theme>  apply a built-in or saved theme (by id) or a
+//                                 theme .json file (and its wallpaper), and exit
+//   forge-themes --list           the themes, one "id<TAB>name" per line
+// (forge-themekit is a link to it, for the Theming Kit's old callers.)
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -16,6 +19,11 @@ import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'apply.dart';
+import 'engine.dart';
+import 'fetch.dart';
+import 'wallpapers.dart';
+
+enum Page { themes, wallpapers, colours, fetch }
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,7 +38,7 @@ Future<void> main(List<String> args) async {
     final want = i + 1 < args.length ? args[i + 1] : '';
     final theme = _find(want);
     if (theme == null) {
-      stderr.writeln('forge-themekit: no theme "$want" '
+      stderr.writeln('forge-themes: no theme "$want" '
           '(${[...builtInThemes, ...ForgeTheme.saved()].map((t) => t.id).join(', ')})');
       exit(1);
     }
@@ -38,7 +46,11 @@ Future<void> main(List<String> args) async {
     stdout.writeln('applied ${theme.name}');
     exit(0);
   }
-  runApp(const ThemeKitApp());
+  final pi = args.indexOf('--page');
+  final page = pi >= 0 && pi + 1 < args.length
+      ? Page.values.firstWhere((p) => p.name == args[pi + 1], orElse: () => Page.themes)
+      : Page.themes;
+  runApp(ThemeKitApp(page: page));
 }
 
 ForgeTheme? _find(String want) {
@@ -55,7 +67,9 @@ ForgeTheme? _find(String want) {
 }
 
 class ThemeKitApp extends StatefulWidget {
-  const ThemeKitApp({super.key});
+  const ThemeKitApp({super.key, this.page = Page.themes});
+
+  final Page page;
 
   @override
   State<ThemeKitApp> createState() => _ThemeKitAppState();
@@ -63,6 +77,30 @@ class ThemeKitApp extends StatefulWidget {
 
 class _ThemeKitAppState extends State<ThemeKitApp> {
   final _applier = Applier();
+  late Page _page = widget.page;
+  bool _keepWallpaper = keepWallpaper;
+  StreamSubscription<FileSystemEvent>? _watch;
+
+  @override
+  void initState() {
+    super.initState();
+    // theme.json changed by someone else (the wallpaper engine's colours,
+    // `forge theme`): show it. The app's own writes come back the same.
+    final dir = ForgeTheme.currentFile.parent;
+    if (dir.existsSync()) {
+      _watch = dir.watch().listen((e) {
+        if (!ForgeTheme.isThemeChange(e)) return;
+        final now = ForgeTheme.current();
+        if (now != null && mounted) setState(() => _theme = _theme.id == now.id ? now : now.copyWith(id: _theme.id, name: _theme.name));
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _watch?.cancel();
+    super.dispose();
+  }
   late ForgeTheme _theme = ForgeTheme.current() ?? ForgePalette.current().theme;
   List<ForgeTheme> _saved = ForgeTheme.saved();
   Timer? _glassTimer;
@@ -132,7 +170,8 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
     );
     if (name == null || name.trim().isEmpty) return;
     final id = name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-    final t = _theme.copyWith(id: 'user-$id', name: name.trim());
+    // A saved theme keeps the wallpaper it was made with.
+    final t = _theme.copyWith(id: 'user-$id', name: name.trim(), wallpaper: await Engine.current());
     t.writeTo(File('${ForgeTheme.savedDir.path}/${t.id}.json'));
     t.writeTo(ForgeTheme.currentFile);
     setState(() {
@@ -155,23 +194,79 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
     return MaterialApp(
       navigatorKey: _navigator,
       debugShowCheckedModeBanner: false,
-      title: 'Forge Theming Kit',
+      title: 'Forge Themes',
       color: Colors.transparent,
       theme: p.materialTheme(),
       home: Scaffold(
         backgroundColor: p.window,
         body: Row(children: [
-          _Gallery(
-            palette: p,
-            selectedId: _selectedId,
-            saved: _saved,
-            onPick: _pick,
-            onDelete: _delete,
+          _Rail(palette: p, page: _page, onPage: (pg) => setState(() => _page = pg)),
+          Expanded(
+            child: switch (_page) {
+              Page.themes => Row(children: [
+                  _Gallery(
+                    palette: p,
+                    selectedId: _selectedId,
+                    saved: _saved,
+                    onPick: _pick,
+                    onDelete: _delete,
+                  ),
+                  Expanded(child: _themeDetail(p)),
+                ]),
+              Page.wallpapers => WallpapersPage(theme: _theme, onColourFromWallpaper: _colourFromWallpaper),
+              Page.colours => _controls(p),
+              Page.fetch => FetchPage(palette: p),
+            },
           ),
-          Expanded(child: _controls(p)),
         ]),
       ),
     );
+  }
+
+  /// "Set + colour": the accent follows the wallpaper from now on.
+  Future<void> _colourFromWallpaper() async {
+    final t = _theme.copyWith(accentFromWallpaper: true);
+    setState(() => _theme = t);
+    t.writeTo(ForgeTheme.currentFile);
+  }
+
+  /// The Themes page's right side: the theme, its preview and wallpaper.
+  Widget _themeDetail(ForgePalette p) {
+    final t = _theme;
+    return ListView(padding: const EdgeInsets.fromLTRB(28, 22, 28, 28), children: [
+      Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t.name, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: p.text)),
+            Text(_busy ? 'Applying…' : 'Pick a theme on the left; it applies at once',
+                style: TextStyle(fontSize: 13, color: p.dimText)),
+          ]),
+        ),
+        PillButton(palette: p, label: 'Save as theme', icon: Icons.bookmark_add_rounded, filled: true, onTap: _saveAs),
+      ]),
+      const SizedBox(height: 16),
+      _Preview(theme: t),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Keep my wallpaper', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+            Text(
+                t.wallpaper == null
+                    ? 'This theme doesn\'t bring a wallpaper'
+                    : 'Themes bring their wallpaper (this one: ${t.wallpaper!.split('/').last}) unless this is on',
+                style: TextStyle(color: p.dimText, fontSize: 12)),
+          ]),
+        ),
+        Switch(
+          value: _keepWallpaper,
+          onChanged: (v) {
+            keepWallpaper = v;
+            setState(() => _keepWallpaper = v);
+          },
+        ),
+      ]),
+    ]);
   }
 
   Widget _controls(ForgePalette p) {
@@ -215,10 +310,36 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
                   palette: p,
                   options: const {true: 'Dark', false: 'Light'},
                   value: t.dark,
-                  onChanged: (v) => _edit(t.copyWith(dark: v), colours: true),
+                  onChanged: (v) => _edit(t.copyWith(dark: v, followWallpaperBrightness: false), colours: true),
                 ),
               ]),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Colour from wallpaper', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    Text('The accent and glass tint follow the picture; picking an accent turns it off',
+                        style: TextStyle(color: p.dimText, fontSize: 12)),
+                  ]),
+                ),
+                Switch(value: t.accentFromWallpaper, onChanged: (v) => _edit(t.copyWith(accentFromWallpaper: v), colours: true)),
+              ]),
+            ),
+            if (t.accentFromWallpaper)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Row(children: [
+                  Expanded(
+                    child: Text('Dark or light follows the picture too',
+                        style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  ),
+                  Switch(
+                      value: t.followWallpaperBrightness,
+                      onChanged: (v) => _edit(t.copyWith(followWallpaperBrightness: v), colours: true)),
+                ]),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
               child: Wrap(spacing: 10, runSpacing: 10, children: [
@@ -226,7 +347,7 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
                   _Swatch(
                     colour: c,
                     selected: c.toARGB32() == t.accent.toARGB32(),
-                    onTap: () => _edit(t.copyWith(accent: c), colours: true),
+                    onTap: () => _edit(t.copyWith(accent: c, accentFromWallpaper: false), colours: true),
                   ),
               ]),
             ),
@@ -506,7 +627,7 @@ class _Gallery extends StatelessWidget {
           Row(children: [
             Icon(Icons.palette_rounded, color: p.accent, size: 24),
             const SizedBox(width: 10),
-            Text('Theming Kit',
+            Text('Themes',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
           ]),
           SectionLabel('Themes', palette: p),
@@ -623,6 +744,55 @@ class _NameDialogState extends State<_NameDialog> {
         PillButton(palette: p, label: 'Cancel', onTap: () => Navigator.pop(context)),
         PillButton(palette: p, label: 'Save', filled: true, onTap: () => Navigator.pop(context, _name.text)),
       ],
+    );
+  }
+}
+
+/// The pages, down the left.
+class _Rail extends StatelessWidget {
+  const _Rail({required this.palette, required this.page, required this.onPage});
+
+  final ForgePalette palette;
+  final Page page;
+  final void Function(Page) onPage;
+
+  static const _items = {
+    Page.themes: (Icons.palette_rounded, 'Themes'),
+    Page.wallpapers: (Icons.wallpaper_rounded, 'Wallpapers'),
+    Page.colours: (Icons.tune_rounded, 'Colours\n& Glass'),
+    Page.fetch: (Icons.terminal_rounded, 'Terminal\n& Fetch'),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return Container(
+      width: 92,
+      color: p.sidebar,
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(children: [
+        for (final MapEntry(key: pg, value: (icon, label)) in _items.entries)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => onPage(pg),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: pg == page ? p.accent.withAlpha(50) : null,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(children: [
+                  Icon(icon, color: pg == page ? p.accent : p.dimText, size: 22),
+                  const SizedBox(height: 4),
+                  Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: p.text, height: 1.2)),
+                ]),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

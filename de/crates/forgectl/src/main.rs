@@ -12,7 +12,7 @@
 //!   forgectl launch <command…>
 //!   forgectl screenshot [path] [--window id] [--region x,y,w,h]
 //!   forgectl wallpaper set <file|id> | next | prev | current | list [folder] [--json]
-//!   forgectl wallpaper fav [file] [--off] | palette <file>
+//!   forgectl wallpaper fav [file] [--off] | palette <file> | folders [add|remove <dir>]   (--json)
 //!   forgectl lock | reload | quit
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
@@ -261,9 +261,21 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
             Request::WallpaperFavourite { path, favourite: !args.iter().any(|x| x == "--off") }
         }
         Some("palette") => Request::WallpaperPalette { path: abs(a(1).ok_or("forgectl wallpaper palette <file>")?) },
+        // Folders live in wallpapers.toml: no daemon needed.
+        Some("folders") => {
+            let folders = match (a(1), a(2)) {
+                (Some(op @ ("add" | "remove")), Some(dir)) => forge_wallpaper::folder(&abs(dir), op == "add")?,
+                (None, _) => forge_wallpaper::Settings::load().folders,
+                _ => return Err("forgectl wallpaper folders [add|remove <dir>]".into()),
+            };
+            for f in folders {
+                println!("{f}");
+            }
+            return Ok(());
+        }
         // An older form: forgectl wallpaper <file>.
         Some(p) if std::path::Path::new(p).is_file() => Request::WallpaperSet { target: abs(p) },
-        Some(other) => return Err(format!("wallpaper {other}? set, next, prev, current, list, fav, palette")),
+        Some(other) => return Err(format!("wallpaper {other}? set, next, prev, current, list, fav, palette, folders")),
     };
     let sock = daemon_socket();
     let reply = match Client::connect(&sock, "forgectl") {
@@ -303,12 +315,17 @@ fn print_palette(p: &forge_ipc::WallpaperPalette) {
 }
 
 fn print_wallpaper_reply(reply: &Reply, json: bool) {
+    if json {
+        let text = match reply {
+            Reply::Wallpapers(items) => serde_json::to_string(items),
+            Reply::Wallpaper(w) => serde_json::to_string(w),
+            Reply::Palette(p) => serde_json::to_string(p),
+            _ => return,
+        };
+        println!("{}", text.unwrap_or_default());
+        return;
+    }
     match reply {
-        Reply::Wallpapers(items) if json => {
-            for i in items {
-                println!("{{\"path\":{:?},\"name\":{:?},\"cast\":{},\"favourite\":{},\"thumbnail\":{:?}}}", i.path, i.name, i.cast, i.favourite, i.thumbnail);
-            }
-        }
         Reply::Wallpapers(items) => {
             for i in items {
                 println!("{}{} {:<28} {}", if i.favourite { "*" } else { " " }, if i.cast { "F" } else { " " }, i.name, i.path);

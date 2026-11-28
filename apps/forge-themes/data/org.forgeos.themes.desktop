@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Forge Themes
+GenericName=Themes and Wallpapers
+Comment=Pick a theme, a wallpaper, colours and liquid glass
+Exec=forge-themes
+Icon=preferences-desktop-theme
+Categories=Settings;DesktopSettings;
+Keywords=theme;appearance;colour;color;accent;glass;blur;transparency;dark;light;wallpaper;background;terminal;fetch;
+StartupNotify=true
+StartupWMClass=org.forgeos.themes

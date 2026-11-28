@@ -194,9 +194,10 @@ wireguard-tools
 bluez
 bluez-utils
 
-# Forge Theming Kit (apps/forge-themekit, built into the local repo by
-# apps/build-packages.sh): themes and sliders for colour and liquid glass.
-forge-themekit
+# Forge Themes (apps/forge-themes, built into the local repo by
+# apps/build-packages.sh): themes, wallpapers, colour and liquid glass, the
+# terminal's fetch screen. Replaces the Theming Kit and Forge Wallpapers.
+forge-themes
 
 # Forge Glass (pastel liquid glass; Hyprland draws the glass itself, see
 # forge-session's look.lua). The pieces it builds on:
@@ -279,10 +280,6 @@ unicode-emoji
 # monitors.lua under ~/.config/hypr/.
 forge-settings
 
-# Forge Wallpapers (apps/forge-wallpapers, Flutter on forge_ui): the Forge
-# cast wallpaper grid and online source stubs; swww/awww integration.
-forge-wallpapers
-awww
 
 # Forge Code (packages/forge-code): Neovim with Forge's offline config.
 neovim

@@ -1,0 +1,34 @@
+# Forge Themes: themes, wallpapers (through forgectl's wallpaper engine),
+# colour and liquid glass, and the terminal's fetch screen. Replaces the
+# Theming Kit and the Forge Wallpapers stub; `forge-themekit` stays as a
+# link. Built from this directory, next to ../forge_ui, by
+# apps/build-packages.sh during the ISO build.
+pkgname=forge-themes
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Forge Themes: themes, wallpapers, colour and liquid glass"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('gtk3' 'forge-session' 'forgede')
+provides=('forge-themekit' 'forge-wallpapers')
+replaces=('forge-themekit' 'forge-wallpapers')
+conflicts=('forge-themekit' 'forge-wallpapers')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/forge-themes" "${pkgdir}/usr/bin/forge-themes"
+    ln -s forge-themes "${pkgdir}/usr/bin/forge-themekit"
+    for d in data/*.desktop; do
+        install -Dm644 "$d" "${pkgdir}/usr/share/applications/$(basename "$d")"
+    done
+}

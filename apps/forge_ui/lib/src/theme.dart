@@ -29,6 +29,7 @@ class ForgeTheme {
     this.cornerRadius = 14,
     this.accentFromWallpaper = false,
     this.followWallpaperBrightness = false,
+    this.wallpaper,
     this.extra = const {},
   });
 
@@ -81,6 +82,10 @@ class ForgeTheme {
   /// Dark or light follows how dark the wallpaper is.
   final bool followWallpaperBrightness;
 
+  /// The wallpaper a saved theme brings (a file, or a Forge wallpaper's
+  /// id); null leaves the wallpaper alone.
+  final String? wallpaper;
+
   /// theme.json fields this version doesn't know (written by newer tools,
   /// such as the wallpaper palette), kept as they were when it's saved.
   final Map<String, Object?> extra;
@@ -107,6 +112,8 @@ class ForgeTheme {
     int? cornerRadius,
     bool? accentFromWallpaper,
     bool? followWallpaperBrightness,
+    String? wallpaper,
+    Map<String, Object?>? extra,
   }) =>
       ForgeTheme(
         id: id ?? this.id,
@@ -130,7 +137,8 @@ class ForgeTheme {
         cornerRadius: cornerRadius ?? this.cornerRadius,
         accentFromWallpaper: accentFromWallpaper ?? this.accentFromWallpaper,
         followWallpaperBrightness: followWallpaperBrightness ?? this.followWallpaperBrightness,
-        extra: extra,
+        wallpaper: wallpaper ?? this.wallpaper,
+        extra: extra ?? this.extra,
       );
 
   Map<String, Object?> toJson() => {
@@ -156,13 +164,14 @@ class ForgeTheme {
         'cornerRadius': cornerRadius,
         'accentFromWallpaper': accentFromWallpaper,
         'followWallpaperBrightness': followWallpaperBrightness,
+        if (wallpaper != null) 'wallpaper': wallpaper,
       };
 
   /// The fields [toJson] writes itself; everything else goes to [extra].
   static const knownFields = {
     'id', 'name', 'dark', 'accent', 'tintHue', 'tintStrength', 'blur', 'saturation', 'lensWidth',
     'lensStrength', 'bevel', 'innerBend', 'colourSplit', 'grain', 'windowOpacity', 'menuOpacity',
-    'terminalOpacity', 'terminalPalette', 'cornerRadius', 'accentFromWallpaper', 'followWallpaperBrightness',
+    'terminalOpacity', 'terminalPalette', 'cornerRadius', 'accentFromWallpaper', 'followWallpaperBrightness', 'wallpaper',
   };
 
   /// Missing or malformed fields fall back to Forge Glass's.
@@ -191,6 +200,7 @@ class ForgeTheme {
       cornerRadius: n('cornerRadius', d.cornerRadius).round(),
       accentFromWallpaper: j['accentFromWallpaper'] == true,
       followWallpaperBrightness: j['followWallpaperBrightness'] == true,
+      wallpaper: j['wallpaper'] is String && (j['wallpaper'] as String).isNotEmpty ? j['wallpaper'] as String : null,
       extra: {
         for (final e in j.entries)
           if (!knownFields.contains(e.key)) e.key: e.value,
@@ -266,12 +276,13 @@ Color? parseHex(Object? v) {
 // Forge Glass is the desktop as shipped (forge-session's theme.lua
 // defaults); the rest vary colour and glass.
 
-const forgeGlass = ForgeTheme(id: 'forge-glass', name: 'Forge Glass');
+const forgeGlass = ForgeTheme(id: 'forge-glass', name: 'Forge Glass', wallpaper: 'ForgeGlass');
 
 const builtInThemes = <ForgeTheme>[
   forgeGlass,
   ForgeTheme(
     id: 'forge-glass-light',
+    wallpaper: 'ForgeGlass',
     name: 'Forge Glass Light',
     dark: false,
     accent: Color(0xFF6C7CF0),

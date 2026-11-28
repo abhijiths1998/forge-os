@@ -144,7 +144,7 @@ pub fn list(folder: Option<&Path>) -> Vec<WallpaperItem> {
     let folders: Vec<PathBuf> = match folder {
         Some(f) => vec![f.to_path_buf()],
         None => {
-            let mut v = vec![home().join("Pictures/Wallpapers"), xdg("XDG_DATA_HOME", ".local/share").join("forge/wallpapers")];
+            let mut v = vec![home().join("Pictures/Wallpapers"), downloads_dir()];
             v.extend(settings.folders.iter().map(PathBuf::from));
             v
         }
@@ -226,6 +226,26 @@ pub fn favourite(path: &str, on: bool) -> Result<(), String> {
         s.favourites.push(path);
     }
     s.save()
+}
+
+/// Adds or removes a folder in wallpapers.toml.
+pub fn folder(dir: &str, add: bool) -> Result<Vec<String>, String> {
+    let dir = std::fs::canonicalize(dir).map(|p| p.display().to_string()).unwrap_or_else(|_| dir.to_string());
+    let mut s = Settings::load();
+    s.folders.retain(|f| *f != dir);
+    if add {
+        if !Path::new(&dir).is_dir() {
+            return Err(format!("{dir}: not a folder"));
+        }
+        s.folders.push(dir);
+    }
+    s.save()?;
+    Ok(s.folders)
+}
+
+/// Where downloaded wallpapers go.
+pub fn downloads_dir() -> PathBuf {
+    xdg("XDG_DATA_HOME", ".local/share").join("forge/wallpapers")
 }
 
 pub fn palette(path: &Path) -> Result<WallpaperPalette, String> {
