@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Forge Notes
+GenericName=Notes
+Comment=Notes that can listen: record a class, meeting or your screen and get a transcript and AI notes
+Exec=forge-notes
+Icon=org.forgeos.notes
+Terminal=false
+Categories=Office;Education;Utility;
+Keywords=notes;notebook;markdown;record;transcribe;transcript;lecture;class;meeting;whisper;
+StartupNotify=true
+StartupWMClass=org.forgeos.notes
+Actions=record;
+
+[Desktop Action record]
+Name=Record into a new note
+Exec=forge-notes-rec toggle

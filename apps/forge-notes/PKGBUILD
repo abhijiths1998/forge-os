@@ -1,0 +1,39 @@
+# Forge Notes: notes that can listen (Flutter, forge_ui) plus forge-notes-rec,
+# the engine that records (ffmpeg / gpu-screen-recorder), transcribes
+# (whisper.cpp) and writes AI notes (Claude Code or Ollama).
+# Built from this directory, next to ../forge_ui, by apps/build-packages.sh
+# during the ISO build.
+pkgname=forge-notes
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS Notes: Markdown notes that can record a class, meeting or the screen, transcribe it and add AI notes"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+# ffmpeg + libpulse (parec): audio and the level meter; whisper-cpp:
+# transcription; jq/curl: model download and Ollama; glib2 (gio): Trash.
+depends=('gtk3' 'glib2' 'bash' 'ffmpeg' 'libpulse' 'whisper-cpp' 'jq' 'curl' 'libnotify' 'xdg-user-dirs')
+optdepends=('gpu-screen-recorder: record the screen'
+            'ggml-vulkan: transcribe on the GPU (any vendor)'
+            'ggml-cuda: transcribe on NVIDIA GPUs with CUDA'
+            'ollama: AI notes on this computer'
+            'mpv: play recordings from a transcript time')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release --no-tree-shake-icons
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/forge-notes" "${pkgdir}/usr/bin/forge-notes"
+    install -Dm755 bin/forge-notes-rec "${pkgdir}/usr/bin/forge-notes-rec"
+    install -Dm644 data/org.forgeos.notes.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.notes.desktop"
+    install -Dm644 data/org.forgeos.notes.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/org.forgeos.notes.svg"
+}

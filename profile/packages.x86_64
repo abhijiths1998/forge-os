@@ -326,6 +326,15 @@ forge-calendar
 ffmpeg
 poppler
 
+# Forge Notes (apps/forge-notes): notes that can record a class, meeting or
+# the screen (gpu-screen-recorder, above), transcribe it on this computer
+# with whisper.cpp, and add AI notes (Claude Code or Ollama, if installed).
+# The speech model (550 MB) downloads on first use; ggml-vulkan runs it on
+# the GPU (any vendor).
+forge-notes
+whisper-cpp
+ggml-vulkan
+
 # Gaming stack
 steam
 lutris

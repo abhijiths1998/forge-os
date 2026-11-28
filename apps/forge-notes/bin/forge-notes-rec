@@ -1,0 +1,487 @@
+#!/usr/bin/env bash
+# forge-notes-rec — the recording/transcription engine behind Forge Notes.
+#
+# A note is a folder with note.md; recordings live in <note>/recordings/<stamp>/.
+# The app only reads what this leaves on disk, so recordings keep going (and
+# processing finishes) with the window closed.
+#
+#   forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx]
+#   forge-notes-rec quick [--screen]       new note "Recording · <date>" + start
+#   forge-notes-rec pause | resume | toggle-pause | stop
+#   forge-notes-rec toggle                 stop if recording, else quick (launcher/keys)
+#   forge-notes-rec status                 key=value lines (state=idle|recording|paused ...)
+#   forge-notes-rec process <rec-dir>      transcribe + AI notes (run by stop)
+#   forge-notes-rec summarize <rec-dir>    redo only the AI notes
+#   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
+#   forge-notes-rec doctor                 what is available (key=value)
+#   forge-notes-rec setup                  download the speech models
+#
+# Settings: ~/.config/forge-notes/config (key=value):
+#   ai=auto|claude|ollama|none   ollama_model=qwen3:4b   lang=en   mic=0
+set -euo pipefail
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
+
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/forge-notes"
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/forge-notes/config"
+STATE="${XDG_RUNTIME_DIR:-/tmp/forge-notes-$UID}/forge-notes"
+MODEL_NAME="ggml-large-v3-turbo-q5_0.bin"
+VAD_NAME="ggml-silero-v5.1.2.bin"
+MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL_NAME"
+VAD_URL="https://huggingface.co/ggml-org/whisper-vad/resolve/main/$VAD_NAME"
+OLLAMA="${OLLAMA_HOST:-http://127.0.0.1:11434}"
+mkdir -p "$STATE"
+
+conf() {  # conf key default
+  local v=""
+  [[ -f "$CONF" ]] && v=$(sed -n "s/^$1=//p" "$CONF" | tail -1)
+  printf '%s' "${v:-$2}"
+}
+
+say()    { printf '%s\n' "$*"; }
+die()    { printf 'error: %s\n' "$*" >&2; exit 1; }
+notify() {
+  command -v notify-send >/dev/null || return 0
+  notify-send -a "Forge Notes" -i org.forgeos.notes "$@" 2>/dev/null || true
+}
+st()     { cat "$STATE/$1" 2>/dev/null || true; }
+put()    { printf '%s\n' "$2" >"$STATE/$1"; }
+alive()  { local p; p=$(st pid); [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null; }
+# A recording is in progress: running, or paused (a paused audio recording has
+# no process; a paused screen recording keeps gpu-screen-recorder alive).
+active() {
+  case "$(st state)" in
+    recording) alive ;;
+    paused) [[ $(st mode) == audio ]] || alive ;;
+    *) return 1 ;;
+  esac
+}
+# The state says recording but the recorder died (crash, logout, kill).
+stale() { [[ $(st state) == recording || $(st state) == paused ]] && ! active; }
+
+# ---------- tool lookup (print nothing when not found; never fail) ----------
+find_whisper() {
+  local c
+  for c in "${FORGE_NOTES_WHISPER:-}" "$DATA/whisper-cli" \
+           "$HOME/.local/share/classnotes/whisper.cpp/build/bin/whisper-cli" \
+           "$(command -v whisper-cli 2>/dev/null || true)"; do
+    if [[ -n "$c" && -x "$c" ]]; then echo "$c"; return 0; fi
+  done
+  return 0
+}
+find_model() {  # $1 = file name
+  local c
+  for c in "$DATA/models/$1" "/usr/share/forge-notes/models/$1" "$HOME/.local/share/classnotes/models/$1"; do
+    if [[ -s "$c" ]]; then echo "$c"; return 0; fi
+  done
+  return 0
+}
+has_gsr() { command -v gpu-screen-recorder >/dev/null; }
+ai_backend() {
+  local a; a=$(conf ai auto)
+  if [[ $a == auto ]]; then
+    if command -v claude >/dev/null; then a=claude
+    elif curl -sf -m 2 "$OLLAMA/api/version" >/dev/null; then a=ollama
+    else a=none; fi
+  fi
+  echo "$a"
+}
+
+cmd_doctor() {
+  local w; w=$(find_whisper)
+  echo "whisper=${w:-}"
+  echo "model=$(find_model "$MODEL_NAME")"
+  echo "vad=$(find_model "$VAD_NAME")"
+  echo "screen=$(has_gsr && echo yes || echo no)"
+  echo "claude=$(command -v claude >/dev/null && echo yes || echo no)"
+  echo "ollama=$(curl -sf -m 2 "$OLLAMA/api/version" >/dev/null && echo yes || echo no)"
+  echo "ai=$(ai_backend)"
+}
+
+cmd_setup() {
+  mkdir -p "$DATA/models"
+  local name url
+  for pair in "$VAD_NAME|$VAD_URL" "$MODEL_NAME|$MODEL_URL"; do
+    name=${pair%%|*}; url=${pair#*|}
+    [[ -n "$(find_model "$name")" ]] && { say "have $name"; continue; }
+    say "downloading $name"
+    curl -fL --progress-bar -o "$DATA/models/$name.part" "$url" 2>&1 \
+      | stdbuf -oL tr '\r' '\n' | grep --line-buffered -oE '[0-9]+(\.[0-9])?%' | sed -u 's/^/progress=/' || true
+    [[ -s "$DATA/models/$name.part" ]] || die "download of $name failed"
+    mv "$DATA/models/$name.part" "$DATA/models/$name"
+  done
+  say "done"
+}
+
+# ---------- recording ----------
+start_segment() {  # audio mode: each pause/resume makes a new segment
+  local dir; dir=$(st dir)
+  local n; n=$(st seg); n=$(( ${n:-0} + 1 )); put seg "$n"
+  local out; out=$(printf '%s/.seg-%03d.opus' "$dir" "$n")
+  local args=(ffmpeg -hide_banner -loglevel error -nostdin -f pulse -i "@DEFAULT_MONITOR@")
+  [[ $(st mic) == 1 ]] && args+=(-f pulse -i "@DEFAULT_SOURCE@" -filter_complex "amix=inputs=2:duration=longest:normalize=0")
+  args+=(-ac 1 -ar 16000 -c:a libopus -b:a 32k -application voip "$out")
+  setsid "${args[@]}" >>"$dir/record.log" 2>&1 </dev/null &
+  put pid $!
+}
+
+stop_pid() {  # graceful stop so files are finalized
+  local p; p=$(st pid); [[ -n "$p" ]] || return 0
+  # An INT that lands while ffmpeg is still starting up is lost, so repeat it.
+  local i
+  for i in $(seq 80); do
+    kill -0 "$p" 2>/dev/null || break
+    (( i % 5 == 1 )) && kill -INT "$p" 2>/dev/null
+    sleep 0.1
+  done
+  kill -0 "$p" 2>/dev/null && kill -TERM "$p" 2>/dev/null || true
+  put pid ""
+}
+
+cmd_start() {
+  local note="" screen=0 mic lang
+  mic=$(conf mic 0); lang=$(conf lang en)
+  while (($#)); do
+    case "$1" in
+      --screen) screen=1 ;; --mic) mic=1 ;; --no-mic) mic=0 ;;
+      --lang) lang="$2"; shift ;;
+      *) note="$1" ;;
+    esac; shift
+  done
+  [[ -d "$note" ]] || die "note folder not found: $note"
+  check_can_start "$screen"
+  local dir; dir="$(realpath "$note")/recordings/$(date +%Y-%m-%d_%H%M%S)"
+  mkdir -p "$dir"
+  printf 'mode=%s\nlang=%s\nmic=%s\n' "$( ((screen)) && echo screen || echo audio)" "$lang" "$mic" >"$dir/meta"
+  rm -f "$STATE"/*
+  put dir "$dir"; put note "$(realpath "$note")"; put mic "$mic"; put lang "$lang"
+  put mode "$( ((screen)) && echo screen || echo audio)"
+  put started "$(date +%s)"; put paused_total 0; put paused_at ""; put seg 0
+  echo recording >"$dir/.status"
+  if ((screen)); then
+    local audio="default_output"; ((mic)) && audio="default_output|default_input"
+    # Hyprland: the monitor you are on, no prompt (like forge-record). Elsewhere
+    # (KDE, GNOME): the screen-share portal, which asks once and remembers.
+    local target=(-w portal -restore-portal-session yes)
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null; then
+      local out; out=$(hyprctl monitors -j | jq -r ".[] | select(.focused) | .name")
+      [[ -n "$out" ]] && target=(-w "$out")
+    fi
+    setsid gpu-screen-recorder "${target[@]}" -c mp4 -k h264 -f 30 -q high \
+      -a "$audio" -o "$dir/screen.mp4" >>"$dir/record.log" 2>&1 </dev/null &
+    put pid $!
+  else
+    start_segment
+  fi
+  put state recording
+  sleep 1
+  if ! alive; then
+    put state idle
+    local why; why=$(tail -3 "$dir/record.log" 2>/dev/null || true)
+    rm -rf "$dir"
+    die "recording did not start${why:+: $why}"
+  fi
+  notify "Recording started" "$(basename "$(st note)")"
+  say "recording $dir"
+}
+
+# A new note "Recording · <date>", recording audio right away.
+cmd_quick() {
+  local root="${FORGE_NOTES_DIR:-$(xdg-user-dir DOCUMENTS 2>/dev/null || echo "$HOME/Documents")/Forge Notes}"
+  local screen=0; [[ " $* " == *" --screen "* ]] && screen=1
+  check_can_start "$screen"   # before making a note that would stay empty
+  local note; note="$root/$(date +%Y-%m-%d_%H%M%S)-recording"
+  mkdir -p "$note"
+  printf "# Recording · %s\n\n" "$(date "+%-d %b %Y, %-I:%M %p")" >"$note/note.md"
+  if ! ( cmd_start "$note" "$@" ); then
+    rm -rf "$note"
+    exit 1
+  fi
+}
+
+check_can_start() {  # $1 = 1 for screen
+  stale && finalize_stale
+  active && die "already recording"
+  [[ $1 == 1 ]] && ! has_gsr && die "screen recording needs gpu-screen-recorder (sudo pacman -S gpu-screen-recorder)"
+  return 0
+}
+
+# The recorder died mid-recording: keep what was recorded and process it.
+finalize_stale() {
+  local dir; dir=$(st dir)
+  [[ -n "$dir" && -d "$dir" ]] || { put state idle; return 0; }
+  say "finishing a recording that stopped unexpectedly: $dir"
+  [[ $(st state) == paused ]] || put paused_at ""
+  finish_recording "$dir"
+}
+
+cmd_pause() {
+  [[ $(st state) == recording ]] || die "not recording"
+  if [[ $(st mode) == screen ]]; then kill -USR2 "$(st pid)"; else stop_pid; fi
+  put paused_at "$(date +%s)"; put state paused
+  echo paused >"$(st dir)/.status"
+  say paused
+}
+
+cmd_resume() {
+  [[ $(st state) == paused ]] || die "not paused"
+  if [[ $(st mode) == screen ]]; then kill -USR2 "$(st pid)"; else start_segment; fi
+  put paused_total $(( $(st paused_total) + $(date +%s) - $(st paused_at) ))
+  put paused_at ""; put state recording
+  echo recording >"$(st dir)/.status"
+  say resumed
+}
+
+elapsed() {
+  local s; s=$(st started); [[ -n "$s" ]] || { echo 0; return; }
+  local now; now=$(date +%s)
+  local pa; pa=$(st paused_at)
+  local e=$(( now - s - $(st paused_total) ))
+  [[ -n "$pa" ]] && e=$(( e - (now - pa) ))
+  echo "$e"
+}
+
+cmd_status() {
+  local state=idle
+  active && state=$(st state)
+  echo "state=$state"
+  if [[ $state != idle ]]; then
+    echo "dir=$(st dir)"; echo "note=$(st note)"; echo "mode=$(st mode)"
+    echo "elapsed=$(elapsed)"; echo "mic=$(st mic)"
+  fi
+}
+
+cmd_stop() {
+  stale && { finalize_stale; return 0; }
+  active || die "not recording"
+  local dir; dir=$(st dir)
+  if [[ $(st mode) == screen && $(st state) == paused ]]; then kill -USR2 "$(st pid)" 2>/dev/null || true; sleep 0.3; fi
+  stop_pid
+  finish_recording "$dir"
+}
+
+# Join the audio segments, reset the state, and process in the background.
+# Never aborts half-way: the state always ends idle.
+finish_recording() {
+  local dir="$1" ok=1
+  if [[ $(st mode) == audio ]]; then
+    local segs=() f
+    for f in "$dir"/.seg-*.opus; do
+      # Skip empty/broken segments (a very quick pause-resume, a failed start).
+      [[ -s "$f" ]] && ffprobe -v error "$f" >/dev/null 2>&1 && segs+=("$(basename "$f")")
+    done
+    if (( ${#segs[@]} == 0 )); then
+      ok=0
+    elif (( ${#segs[@]} == 1 )); then
+      mv "$dir/${segs[0]}" "$dir/audio.opus" || ok=0
+    else
+      # Plain names relative to the list, so no quoting trouble.
+      printf "file '%s'\n" "${segs[@]}" >"$dir/.concat"
+      ffmpeg -hide_banner -loglevel error -nostdin -y -f concat -safe 0 -i "$dir/.concat" -c copy "$dir/audio.opus" \
+        || ffmpeg -hide_banner -loglevel error -nostdin -y -f concat -safe 0 -i "$dir/.concat" \
+             -c:a libopus -b:a 32k "$dir/audio.opus" \
+        || ok=0
+    fi
+    if ((ok)); then rm -f "$dir"/.seg-*.opus "$dir/.concat"; fi
+  fi
+  local secs=""
+  local media; media=$(media_of "$dir")
+  [[ -n "$media" ]] && secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$media" 2>/dev/null | cut -d. -f1 || true)
+  printf "length=%s\n" "${secs:-$(elapsed)}" >>"$dir/meta"
+  put state idle; put pid ""
+  if ((ok)); then
+    echo preparing >"$dir/.status"
+    say "stopped $dir"
+    setsid "$0" process "$dir" >"$dir/process.log" 2>&1 </dev/null &
+  else
+    echo failed >"$dir/.status"
+    echo "nothing usable was recorded" >"$dir/process.log"
+    say "stopped $dir (nothing usable was recorded)"
+  fi
+}
+
+# ---------- transcription + notes ----------
+media_of() {
+  local d="$1" f
+  for f in screen.mp4 audio.opus; do
+    if [[ -s "$d/$f" ]]; then echo "$d/$f"; return 0; fi
+  done
+  return 0
+}
+meta() { sed -n "s/^$2=//p" "$1/meta" 2>/dev/null | tail -1; }
+
+PROC_DIR=""
+on_exit() { local rc=$?; [[ $rc -ne 0 && -n "$PROC_DIR" ]] && echo failed >"$PROC_DIR/.status"; return $rc; }
+trap on_exit EXIT
+
+cmd_process() {
+  local dir; dir=$(realpath "$1"); PROC_DIR="$dir"
+  local media; media=$(media_of "$dir"); [[ -n "$media" ]] || die "no media in $dir"
+  local whisper; whisper=$(find_whisper); [[ -n "$whisper" ]] || die "whisper-cli not found (install whisper-cpp)"
+  local model; model=$(find_model "$MODEL_NAME"); [[ -n "$model" ]] || die "speech model missing (run: forge-notes-rec setup)"
+  local vad; vad=$(find_model "$VAD_NAME")
+  local lang; lang=$(meta "$dir" lang); lang=${lang:-$(conf lang en)}
+
+  echo preparing >"$dir/.status"
+  ffmpeg -hide_banner -loglevel error -nostdin -y -i "$media" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$dir/.audio16k.wav"
+
+  echo transcribing >"$dir/.status"
+  local extra=(); [[ -n "$vad" ]] && extra=(--vad -vm "$vad")
+  local wargs=(-m "$model" -f "$dir/.audio16k.wav" -l "$lang" -t "$(nproc)" "${extra[@]}"
+               -ml 160 -sow -otxt -osrt -of "$dir/transcript" -pp)
+  if ! "$whisper" "${wargs[@]}" >/dev/null 2>"$dir/whisper.log" \
+     && ! { ollama_unload && "$whisper" "${wargs[@]}" >/dev/null 2>"$dir/whisper.log"; }; then
+    # The GPU is still full (a game?): do it on the CPU instead.
+    say "GPU transcription failed; retrying on the CPU (slower)"
+    "$whisper" "${wargs[@]}" --no-gpu >/dev/null 2>"$dir/whisper.log" \
+      || { tail -5 "$dir/whisper.log" >&2; die "transcription failed"; }
+  fi
+  rm -f "$dir/.audio16k.wav"
+  sed -i 's/^ *//' "$dir/transcript.txt"
+  say "transcript: $(wc -w <"$dir/transcript.txt") words"
+
+  summarize "$dir"
+  echo done >"$dir/.status"
+  local note; note=$(dirname "$(dirname "$dir")")
+  notify "Notes ready" "$(note_title "$note")"
+}
+
+note_title() {
+  local t; t=$(grep -m1 '^# ' "$1/note.md" 2>/dev/null | sed 's/^# *//')
+  echo "${t:-$(basename "$1")}"
+}
+
+summary_prompt() {
+  cat <<'EOF'
+Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+I did not watch live. It may contain transcription errors; fix obvious ones from context.
+Write my notes in Markdown, using exactly these sections (use ### headings, the note
+already has a title):
+
+### Summary
+3–5 bullets.
+### Action items & deadlines
+Assignments, exams, due dates, tasks, decisions, anything someone said to do. "None mentioned" if none.
+### Detailed notes
+In order, grouped by topic with bold sub-topics, bullets, definitions, formulas, examples and steps. Be thorough: I'm relying on this instead of the recording.
+### Key terms
+term: one-line definition
+### Questions & answers
+Questions asked and the answers given.
+### To review
+Anything unclear in the transcript, or flagged as important.
+
+Output only the Markdown, nothing before or after it.
+EOF
+}
+
+# Free the GPU memory an idle local model holds (Forge Mind reloads on demand).
+# Fails if nothing was loaded, so the caller doesn't retry for nothing.
+ollama_unload() {
+  local models; models=$(curl -sf -m 3 "$OLLAMA/api/ps" | jq -r '.models[]?.name' 2>/dev/null) || return 1
+  [[ -n "$models" ]] || return 1
+  say "GPU busy; unloading the local AI model ($models) and retrying"
+  local m
+  for m in $models; do
+    curl -sf -m 20 "$OLLAMA/api/generate" -d "{\"model\":\"$m\",\"keep_alive\":0}" >/dev/null || true
+  done
+  sleep 2
+}
+
+ollama_gen() {  # stdin = prompt; prints response
+  local model; model=$(conf ollama_model "")
+  # Default to the model Forge Mind uses.
+  if [[ -z "$model" ]]; then
+    for f in "${XDG_CONFIG_HOME:-$HOME/.config}/forge/mind.conf" /etc/forge/mind.conf; do
+      [[ -f "$f" ]] && model=$(sed -n "s/^model=//p" "$f" | tail -1) && [[ -n "$model" ]] && break
+    done
+  fi
+  model=${FORGE_MIND_MODEL:-${model:-qwen3:4b}}
+  local prompt; prompt=$(cat)
+  # Thinking models (qwen3 2507) must think; others reject the flag.
+  local think=false
+  curl -sf -m 10 "$OLLAMA/api/show" -d "{\"model\":\"$model\"}" | jq -e ".capabilities | index(\"thinking\")" >/dev/null 2>&1 && think=true
+  # Context just big enough for this prompt + the answer, so the model stays on the GPU.
+  local room=3000; [[ $think == true ]] && room=9000
+  local ctx=$(( (${#prompt} / 3 + room + 2047) / 2048 * 2048 )); (( ctx > 16384 )) && ctx=16384
+  jq -n --arg m "$model" --arg p "$prompt" --argjson c "$ctx" --argjson t "$think" \
+    "{model:\$m, stream:false, think:\$t, messages:[{role:\"user\", content:\$p}], options:{num_ctx:\$c, temperature:0.3}}" \
+    | curl -sf -m 1800 "$OLLAMA/api/chat" -d @- \
+    | jq -r ".message.content" | sed "/<think>/,/<\\/think>/d"  # thinking comes back separately
+}
+
+summarize() {
+  local dir="$1" ai; ai=$(ai_backend)
+  [[ $ai == none ]] && { say "AI notes off"; return 0; }
+  [[ -s "$dir/transcript.txt" ]] || return 0
+  echo summarizing >"$dir/.status"
+  local out="$dir/summary.md.part" ok=0
+  case "$ai" in
+    claude)
+      { summary_prompt; echo; echo "TRANSCRIPT:"; cat "$dir/transcript.txt"; } \
+        | claude -p >"$out" 2>>"$dir/process.log" && ok=1 ;;
+    ollama)
+      local words; words=$(wc -w <"$dir/transcript.txt")
+      if (( words <= 3000 )); then
+        { summary_prompt; echo; echo "TRANSCRIPT:"; cat "$dir/transcript.txt"; } | ollama_gen >"$out" && ok=1
+      else
+        # Too long for a small local model: notes per chunk, then merge.
+        local parts="$dir/.parts"; : >"$parts"
+        split -l 100 -d "$dir/transcript.txt" "$dir/.chunk-"
+        for c in "$dir"/.chunk-*; do
+          { echo "Write detailed Markdown bullet notes (topics, definitions, examples, deadlines, questions) of this part of a lecture transcript. Output only the notes."; echo; cat "$c"; } \
+            | ollama_gen >>"$parts" && echo >>"$parts"
+        done
+        rm -f "$dir"/.chunk-*
+        { summary_prompt; echo; echo "These are notes taken from consecutive parts of the recording, merge them:"; cat "$parts"; } \
+          | ollama_gen >"$out" && ok=1
+        rm -f "$parts"
+      fi ;;
+  esac
+  if ((ok)) && [[ -s "$out" ]]; then
+    { echo "<!-- forge-notes ai=$ai -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"
+    rm -f "$dir/.merged"   # new notes: the app adds them to the note again
+    say "summary written ($ai)"
+  else
+    rm -f "$out"; say "AI notes failed ($ai); transcript is still there"
+  fi
+}
+
+cmd_import() {
+  local note="" file="" lang; lang=$(conf lang en)
+  while (($#)); do
+    case "$1" in --lang) lang="$2"; shift ;; *) [[ -z "$note" ]] && note="$1" || file="$1" ;; esac; shift
+  done
+  [[ -d "$note" && -f "$file" ]] || die "usage: import <note-dir> <file>"
+  local dir; dir="$(realpath "$note")/recordings/$(date +%Y-%m-%d_%H%M%S)"
+  mkdir -p "$dir"; PROC_DIR="$dir"
+  echo converting >"$dir/.status"
+  printf 'mode=import\nlang=%s\nsource=%s\n' "$lang" "$(basename "$file")" >"$dir/meta"
+  if ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 "$file" | grep -q video; then
+    ffmpeg -hide_banner -loglevel error -nostdin -i "$file" -c:v libx264 -preset veryfast -crf 28 -c:a aac -b:a 96k "$dir/screen.mp4" \
+      || ffmpeg -hide_banner -loglevel error -nostdin -i "$file" -c copy "$dir/screen.mp4"
+  else
+    ffmpeg -hide_banner -loglevel error -nostdin -i "$file" -vn -ac 1 -ar 16000 -c:a libopus -b:a 32k "$dir/audio.opus"
+  fi
+  local secs; secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$(media_of "$dir")" | cut -d. -f1)
+  printf 'length=%s\n' "${secs:-0}" >>"$dir/meta"
+  cmd_process "$dir"
+}
+
+case "${1:-}" in
+  start) shift; cmd_start "$@" ;;
+  pause) cmd_pause ;;
+  resume) cmd_resume ;;
+  toggle-pause) [[ $(st state) == paused ]] && cmd_resume || cmd_pause ;;
+  stop) cmd_stop ;;
+  quick) shift; cmd_quick "$@" ;;
+  toggle) # launcher / keybinding: stop if recording, else record into a new note
+    if active || stale; then cmd_stop; else cmd_quick; fi ;;
+  recover) stale && finalize_stale; true ;;  # the app calls this when a recorder died
+  status) cmd_status ;;
+  process) shift; cmd_process "$1" ;;
+  summarize) shift; PROC_DIR=$(realpath "$1"); summarize "$PROC_DIR"; echo done >"$PROC_DIR/.status" ;;
+  import) shift; cmd_import "$@" ;;
+  doctor) cmd_doctor ;;
+  setup) cmd_setup ;;
+  *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

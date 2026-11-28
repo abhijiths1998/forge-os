@@ -30,6 +30,10 @@ bind("Apps", "CTRL + SHIFT + Escape", "Open system monitor", exec("forge-open mo
 if has("forge-arcade") then
     bind("Apps", "SUPER + G", "Open Forge Arcade", exec("forge-arcade"))
 end
+if has("forge-notes") then
+    bind("Apps", "SUPER + ALT + N", "Open Forge Notes", exec("forge-notes"))
+    bind("Apps", "SUPER + ALT + SHIFT + N", "Pause or resume the Forge Notes recording", exec("forge-notes-rec toggle-pause"))
+end
 if has("forge-terminal") and SHELL then
     bind("Apps", "SUPER + grave", "Drop-down terminal", exec("forge-terminal --dropdown"))
 end
