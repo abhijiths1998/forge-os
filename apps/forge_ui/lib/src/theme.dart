@@ -25,7 +25,9 @@ class ForgeTheme {
     this.windowOpacity = 41,
     this.menuOpacity = 58,
     this.terminalOpacity = 64,
+    this.terminalPalette = 'accent',
     this.cornerRadius = 14,
+    this.extra = const {},
   });
 
   /// The hue Forge Glass's own colours sit at; tinting rotates them away
@@ -62,8 +64,17 @@ class ForgeTheme {
   final int menuOpacity; // the shell's panels and popups
   final int terminalOpacity; // Forge Terminal
 
+  /// Forge Terminal's 16 colours (and the prompt's and Forge Code's):
+  /// 'accent' makes them from the accent (docs/terminal-palette.md),
+  /// 'classic' keeps the earlier fixed sets.
+  final String terminalPalette;
+
   // --- Shape
   final int cornerRadius; // window corners, px
+
+  /// theme.json fields this version doesn't know (written by newer tools,
+  /// such as the wallpaper palette), kept as they were when it's saved.
+  final Map<String, Object?> extra;
 
   ForgeTheme copyWith({
     String? id,
@@ -83,6 +94,7 @@ class ForgeTheme {
     int? windowOpacity,
     int? menuOpacity,
     int? terminalOpacity,
+    String? terminalPalette,
     int? cornerRadius,
   }) =>
       ForgeTheme(
@@ -103,10 +115,13 @@ class ForgeTheme {
         windowOpacity: windowOpacity ?? this.windowOpacity,
         menuOpacity: menuOpacity ?? this.menuOpacity,
         terminalOpacity: terminalOpacity ?? this.terminalOpacity,
+        terminalPalette: terminalPalette ?? this.terminalPalette,
         cornerRadius: cornerRadius ?? this.cornerRadius,
+        extra: extra,
       );
 
-  Map<String, Object> toJson() => {
+  Map<String, Object?> toJson() => {
+        ...extra,
         'id': id,
         'name': name,
         'dark': dark,
@@ -124,8 +139,16 @@ class ForgeTheme {
         'windowOpacity': windowOpacity,
         'menuOpacity': menuOpacity,
         'terminalOpacity': terminalOpacity,
+        'terminalPalette': terminalPalette,
         'cornerRadius': cornerRadius,
       };
+
+  /// The fields [toJson] writes itself; everything else goes to [extra].
+  static const knownFields = {
+    'id', 'name', 'dark', 'accent', 'tintHue', 'tintStrength', 'blur', 'saturation', 'lensWidth',
+    'lensStrength', 'bevel', 'innerBend', 'colourSplit', 'grain', 'windowOpacity', 'menuOpacity',
+    'terminalOpacity', 'terminalPalette', 'cornerRadius',
+  };
 
   /// Missing or malformed fields fall back to Forge Glass's.
   factory ForgeTheme.fromJson(Map<String, dynamic> j) {
@@ -149,7 +172,12 @@ class ForgeTheme {
       windowOpacity: n('windowOpacity', d.windowOpacity).round(),
       menuOpacity: n('menuOpacity', d.menuOpacity).round(),
       terminalOpacity: n('terminalOpacity', d.terminalOpacity).round(),
+      terminalPalette: j['terminalPalette'] == 'classic' ? 'classic' : 'accent',
       cornerRadius: n('cornerRadius', d.cornerRadius).round(),
+      extra: {
+        for (final e in j.entries)
+          if (!knownFields.contains(e.key)) e.key: e.value,
+      },
     );
   }
 

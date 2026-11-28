@@ -8,10 +8,11 @@ layer = dependency('gtk4-layer-shell-0')
 gtk = dependency('gtk4')
 vte = dependency('vte-2.91-gtk4')
 json = dependency('json-glib-1.0')
+m = meson.get_compiler('c').find_library('m', required: false)
 
 add_project_arguments('-DFORGE_VERSION="@0@"'.format(meson.project_version()), language: 'c')
 
-theme = static_library('forge-theme', 'src/theme.c', dependencies: [gtk, json])
+theme = static_library('forge-theme', 'src/theme.c', dependencies: [gtk, json, m])
 
 executable('forge-terminal', 'src/main.c',
   link_with: theme,
@@ -20,5 +21,8 @@ executable('forge-terminal', 'src/main.c',
 
 install_data('data/org.forgeos.terminal.desktop', install_dir: get_option('datadir') / 'applications')
 
-test_theme = executable('test-theme', 'tests/test-theme.c', link_with: theme, dependencies: [gtk, json])
-test('theme and settings', test_theme)
+test_theme = executable('test-theme', 'tests/test-theme.c', link_with: theme, dependencies: [gtk, json, m])
+# The palette vectors are shared with forge-theme-sync and Forge Code
+# (docs/terminal-palette.md).
+test('theme and settings', test_theme,
+  env: ['FORGE_PALETTE_VECTORS=' + meson.current_source_dir() / 'tests' / 'palette-vectors.json'])

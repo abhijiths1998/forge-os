@@ -121,11 +121,18 @@ for name, spec in pairs(hl) do
   vim.api.nvim_set_hl(0, name, spec)
 end
 
-vim.g.terminal_color_0 = p.bg_hl
-vim.g.terminal_color_1 = p.red
-vim.g.terminal_color_2 = p.green
-vim.g.terminal_color_3 = p.yellow
-vim.g.terminal_color_4 = p.accent
-vim.g.terminal_color_5 = p.magenta
-vim.g.terminal_color_6 = p.cyan
-vim.g.terminal_color_7 = p.fg
+if p.ansi then
+  -- The same 16 as Forge Terminal, so :terminal looks like it.
+  for i = 0, 15 do
+    vim.g["terminal_color_" .. i] = p.ansi[i + 1]
+  end
+else
+  vim.g.terminal_color_0 = p.bg_hl
+  vim.g.terminal_color_1 = p.red
+  vim.g.terminal_color_2 = p.green
+  vim.g.terminal_color_3 = p.yellow
+  vim.g.terminal_color_4 = p.accent
+  vim.g.terminal_color_5 = p.magenta
+  vim.g.terminal_color_6 = p.cyan
+  vim.g.terminal_color_7 = p.fg
+end

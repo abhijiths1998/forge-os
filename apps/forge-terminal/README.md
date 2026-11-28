@@ -12,8 +12,16 @@ Version 2 replaced the Flutter terminal of 1.x.
   own application id, so ordinary windows are left alone. Super+` opens it
   in both sessions (Hyprland and ForgeDE).
 - **The theme, live.** `~/.config/forge/theme.json` is watched: dark/light,
-  the accent (cursor and selection) and `terminalOpacity` restyle open
-  windows at once. Missing fields fall back to Forge Glass.
+  the accent and `terminalOpacity` restyle open windows at once. Missing
+  fields fall back to Forge Glass.
+- **Colours from the accent.** The 16 ANSI colours, background and
+  foreground are made from the accent (`docs/terminal-palette.md`): red,
+  green and yellow keep their meaning, while the background, blue, magenta
+  and cyan lean toward the accent's hue, and every colour stays readable
+  (4.5:1 against the background, 3:1 for bright black). The zsh prompt and
+  Forge Code use the same colours. `"terminalPalette": "classic"` in
+  theme.json (or the Theming Kit's Terminal colours switch) brings back the
+  fixed navy and light sets.
 - **Search** in the scrollback, Ctrl+click on links, no audible bell.
 - **Font:** fontconfig's `monospace` when it's a real monospace family,
   else JetBrainsMono Nerd Font; `font` in terminal.json overrides both.
@@ -41,10 +49,13 @@ forge-terminal --help | --version
 `forge-terminal --help` prints the same as a man-style page.
 
 ## Settings
-- `~/.config/forge/theme.json`: `dark`, `accent`, `terminalOpacity`
-  (shared with every Forge app; the Theming Kit writes it).
-- `~/.config/forge/terminal.json` (optional): `fontSize` (11),
-  `scrollback` (10000 lines), `font` (a family name).
+- `~/.config/forge/theme.json`: `dark`, `accent`, `terminalOpacity`,
+  `terminalPalette` (`accent` or `classic`), shared with every Forge app;
+  the Theming Kit writes it.
+- `~/.config/forge/terminal.json` (optional, watched): `fontSize` (11),
+  `scrollback` (10000 lines), `font` (a family name), `padding` (10 px
+  around the text), `fetchOnStart` (true: the fetch screen in new tabs,
+  once forge-fetch exists).
 
 ## Images (sixel)
 VTE 0.84 removed its sixel support: `vte_terminal_set_enable_sixel` is
@@ -64,8 +75,11 @@ build). `PKGBUILD` builds the same during the ISO build
 try on the dev machine: `utils/dev-install-app.sh forge-terminal`.
 
 ## Tested (28 Nov 2026, Arch, VTE 0.84.1)
-- `meson test` (theme and settings parsing, the palette) and `makepkg`
-  (build, check, package).
+- `meson test`: theme and settings parsing, the classic palette, the
+  accent palette against the shared vectors, and contrast for 24 hues in
+  both modes; `makepkg` (build, check, package).
+- In nested ForgeDE: changing the accent in theme.json recolours an open
+  terminal (indigo, green, red).
 - In nested ForgeDE: Super+Return opens it, the glass shows through at the
   theme's opacity, Super+` slides the drop-down in (on its own glass) and
   out again, clear of the bar.

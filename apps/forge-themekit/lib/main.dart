@@ -316,6 +316,21 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
               onChanged: (v) => _edit(t.copyWith(terminalOpacity: v.round())),
               onChangeEnd: (_) => _applyColours(),
             ),
+            // Forge Terminal's 16 colours, the prompt's and Forge Code's
+            // (docs/terminal-palette.md).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 2, 24, 10),
+              child: Row(children: [
+                Text('Terminal colours', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                const Spacer(),
+                Segmented<String>(
+                  palette: p,
+                  options: const {'accent': 'From the accent', 'classic': 'Classic'},
+                  value: t.terminalPalette,
+                  onChanged: (v) => _edit(t.copyWith(terminalPalette: v), colours: true),
+                ),
+              ]),
+            ),
             _section(p, 'Shape'),
             ForgeSlider(
               palette: p, label: 'Corner radius', value: t.cornerRadius.toDouble(), min: 0, max: 24,

@@ -5,6 +5,7 @@
   forge-theme-sync --status   what each place has now
   forge-theme-sync --session  at login: everything but the login screen
   forge-theme-sync --no-login skip the login screen (it asks polkit)
+  forge-theme-sync --palette-vectors  the terminal palette test vectors (JSON)
 
 The theme is ~/.config/forge/theme.json: the Theming Kit, `forge theme`,
 `forge glass` and the Control Center's dark switch write it, and forged runs
@@ -17,13 +18,15 @@ Code read theme.json themselves. This takes it to the rest:
             and GNOME's settings that apps and the appearance portal read
             (light/dark and accent for Firefox, Chromium, Electron, Flatpak)
   qt        Qt 5 and 6 apps: a Forge Glass palette through qt5ct/qt6ct
-  shell     ~/.config/forge/theme.sh: the zsh prompt's and `forge`'s colours
+  shell     ~/.config/forge/theme.sh: the zsh prompt's and `forge`'s colours, and
+            the terminal's 16 (FORGE_ANSI_*, docs/terminal-palette.md)
   flatpak   sandboxed apps may read the GTK colours
   login     the login screen's accent, light/dark (forge-theme-login, pkexec)
 """
 import colorsys
 import configparser
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -62,7 +65,124 @@ def theme():
             t["dark"] = data["dark"]
         if isinstance(data.get("accent"), str) and len(data["accent"].lstrip("#")) == 6:
             t["accent"] = "#" + data["accent"].lstrip("#").upper()
+        if data.get("terminalPalette") == "classic":
+            t["terminalPalette"] = "classic"
     return t
+
+
+# --- the terminal palette (docs/terminal-palette.md) -------------------------
+# Also in Forge Terminal (theme.c) and Forge Code (palette.lua); the three are
+# kept in step by apps/forge-terminal/tests/palette-vectors.json.
+def _hue_sat(hex_colour):
+    """HSL hue (degrees) and saturation (percent) of a colour."""
+    r, g, b = (c / 255 for c in rgb(hex_colour))
+    hi, lo = max(r, g, b), min(r, g, b)
+    if hi == lo:
+        return 0.0, 0.0
+    d, light = hi - lo, (hi + lo) / 2
+    s = d / (2 - hi - lo) if light > 0.5 else d / (hi + lo)
+    if hi == r:
+        h = (g - b) / d + (6 if g < b else 0)
+    elif hi == g:
+        h = (b - r) / d + 2
+    else:
+        h = (r - g) / d + 4
+    return h * 60, s * 100
+
+
+def _hsl_bytes(h, s, light):
+    """HSL (degrees, percent, percent) to 8-bit RGB, as CSS does it."""
+    s, light = s / 100, light / 100
+    if s == 0:
+        v = (light,) * 3
+    else:
+        q = light * (1 + s) if light < 0.5 else light + s - light * s
+        p = 2 * light - q
+
+        def channel(t):
+            if t < 0:
+                t += 1
+            if t > 1:
+                t -= 1
+            if t < 1 / 6:
+                return p + (q - p) * 6 * t
+            if t < 1 / 2:
+                return q
+            if t < 2 / 3:
+                return p + (q - p) * (2 / 3 - t) * 6
+            return p
+
+        k = h / 360
+        v = (channel(k + 1 / 3), channel(k), channel(k - 1 / 3))
+    return tuple(min(255, max(0, math.floor(c * 255 + 0.5))) for c in v)
+
+
+def _luminance(c):
+    def lin(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+
+
+def contrast(a, b):
+    """WCAG contrast ratio of two 8-bit RGB colours."""
+    la, lb = _luminance(a), _luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def terminal_palette(accent, dark):
+    """The 16 ANSI colours, background and foreground for an accent."""
+    h, s = _hue_sat(accent)
+    k = 0 if s < 10 else 1
+
+    def toward(base):
+        if not k:
+            return base
+        d = (h - base + 540) % 360 - 180
+        return (base + max(-25.0, min(25.0, d / 2))) % 360
+
+    if dark:
+        bg, fg = (h, 23 * k, 13.7), (h, 30 * k, 93)
+        start = [(h, 20 * k, 22), (355, 80, 70), (140, 50, 66), (40, 80, 70),
+                 (toward(222), 85, 74), (toward(295), 65, 76), (toward(185), 60, 68), (h, 18 * k, 82),
+                 (h, 14 * k, 46)]
+        white = (h, 30 * k, 97)
+    else:
+        bg, fg = (h, 30 * k, 96), (h, 25 * k, 18)
+        start = [(h, 25 * k, 20), (355, 70, 44), (140, 55, 30), (38, 85, 34),
+                 (toward(222), 70, 46), (toward(295), 50, 44), (toward(185), 75, 30), (h, 15 * k, 40),
+                 (h, 12 * k, 56)]
+        white = (h, 30 * k, 99)
+    exempt = 0 if dark else 15
+    back = _hsl_bytes(*bg)
+
+    def readable(i, ch, cs, cl):
+        """Moves the lightness away from the background until it reads."""
+        target = 0 if i == exempt else (3.0 if i == 8 else 4.5)
+        steps = 0
+        while contrast(_hsl_bytes(ch, cs, cl), back) < target and steps < 100:
+            cl = min(100, cl + 1) if dark else max(0, cl - 1)
+            steps += 1
+        return ch, cs, cl
+
+    hsl = [readable(i, *c) for i, c in enumerate(start)]
+    # The bright colours start from the normal ones' final lightness, so the
+    # two never come out the same.
+    for i, (ch, cs, cl) in enumerate(hsl[1:7], start=9):
+        hsl.append(readable(i, ch, cs, min(95, cl + 8) if dark else max(5, cl - 6)))
+    hsl.append(readable(15, *white))
+    out = [_hsl_bytes(*c) for c in hsl]
+    hexed = lambda c: "#{:02x}{:02x}{:02x}".format(*c)  # noqa: E731
+    return {"background": hexed(back), "foreground": hexed(_hsl_bytes(*fg)), "ansi": [hexed(c) for c in out]}
+
+
+# The accents the shared test vectors are made for: Forge's, a red, a green
+# and a grey (neutral surfaces).
+VECTOR_ACCENTS = ["#7F8EF5", "#E5484D", "#30A46C", "#888888"]
+
+
+def palette_vectors():
+    return [{"accent": a, "dark": d, **terminal_palette(a, d)} for a in VECTOR_ACCENTS for d in (True, False)]
 
 
 def rgb(hex_colour):
@@ -259,6 +379,14 @@ def shell(t):
         "FORGE_ERROR": "#F28B9B" if dark else "#D9576E",
         "FORGE_OK": "#8FD3A8" if dark else "#3E9E6C",
     }
+    if t.get("terminalPalette") != "classic":
+        # The terminal's own colours, so the prompt matches it.
+        p = terminal_palette(accent, dark)
+        colours["FORGE_DIM"] = mix(p["foreground"], p["background"], 0.35).lower()
+        colours["FORGE_ERROR"], colours["FORGE_OK"] = p["ansi"][1], p["ansi"][2]
+        colours["FORGE_TERM_BG"], colours["FORGE_TERM_FG"] = p["background"], p["foreground"]
+        for i, c in enumerate(p["ansi"]):
+            colours[f"FORGE_ANSI_{i}"] = c
     lines = ["# Written by forge-theme-sync from ~/.config/forge/theme.json."]
     for k, v in colours.items():
         lines.append(f"{k}='{v}'")
@@ -322,6 +450,10 @@ def status(t):
 
 
 def main(argv):
+    if "--palette-vectors" in argv:
+        # For apps/forge-terminal/tests/palette-vectors.json.
+        print(json.dumps(palette_vectors(), indent=2))
+        return True
     t = theme()
     if "--status" in argv:
         status(t)

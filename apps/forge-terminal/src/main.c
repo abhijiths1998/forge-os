@@ -56,7 +56,8 @@ static const char HELP[] =
     "\n"
     "FILES\n"
     "    ~/.config/forge/theme.json     dark, accent, terminalOpacity (watched)\n"
-    "    ~/.config/forge/terminal.json  fontSize, scrollback, font (optional)\n";
+    "    ~/.config/forge/terminal.json  fontSize, scrollback, font, padding,\n"
+    "                                   fetchOnStart (all optional)\n";
 
 typedef struct _Win Win;
 typedef struct {
@@ -128,7 +129,7 @@ static void apply_css(void)
         "window.forge-term { background: transparent; box-shadow: none; color: %s; }\n"
         /* The GTK theme gives the terminal widget an opaque view colour; VTE
          * draws its own (translucent) background, so the theme's goes. */
-        "vte-terminal { background-color: transparent; }\n"
+        "vte-terminal { background-color: transparent; padding: %dpx; }\n"
         "window.forge-term.dropdown { border-radius: 0 0 14px 14px; }\n"
         ".forge-strip { background-color: %s; padding: 5px 8px; border-bottom: 1px solid %s; }\n"
         ".forge-tab { padding: 3px 4px 3px 10px; border-radius: 8px; color: %s; }\n"
@@ -141,7 +142,7 @@ static void apply_css(void)
         ".forge-search { background-color: %s; padding: 5px 8px; border-top: 1px solid %s; }\n"
         "paned > separator { min-width: 1px; min-height: 1px; background-color: %s; }\n"
         "paned > separator { background-clip: border-box; }\n",
-        fg, bg, acc_line, fg_dim, acc_hover, acc_bg, fg, fg_dim, acc_hover, acc, bg_solid, acc_line,
+        fg, the_settings.padding, bg, acc_line, fg_dim, acc_hover, acc_bg, fg, fg_dim, acc_hover, acc, bg_solid, acc_line,
         acc_line);
     gtk_css_provider_load_from_string(css, text);
 

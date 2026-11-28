@@ -54,6 +54,20 @@ pub fn find_program(program: &str) -> Option<PathBuf> {
     std::env::split_paths(search_path()).map(|d| d.join(program)).find(|p| executable(p))
 }
 
+/// The program a command line runs: its first word after any leading
+/// `NAME=value` settings (`GSK_RENDERER=cairo forge-terminal` runs
+/// forge-terminal).
+pub fn program_of(command: &str) -> Option<&str> {
+    command.split_whitespace().find(|w| {
+        let assignment = w.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty()
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+        !assignment
+    })
+}
+
 /// `s` as one word for /bin/sh.
 pub fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
@@ -82,6 +96,14 @@ mod tests {
         assert!(find_program("sh").is_some());
         assert!(find_program("/bin/sh").is_some());
         assert!(find_program("forge-surely-not-a-program").is_none());
+    }
+
+    #[test]
+    fn program_after_settings() {
+        assert_eq!(program_of("forge-terminal --dropdown"), Some("forge-terminal"));
+        assert_eq!(program_of("GSK_RENDERER=cairo XDG_CONFIG_HOME=/tmp/x forge-terminal -e a=b"), Some("forge-terminal"));
+        assert_eq!(program_of("  "), None);
+        assert_eq!(program_of("=x foo"), Some("=x"));
     }
 
     #[test]

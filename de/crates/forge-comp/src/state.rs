@@ -346,7 +346,7 @@ impl Forge {
     pub fn spawn(&self, command: &str) {
         let name = command.trim();
         let configured = self.config.default_apps.resolve(name).to_string();
-        let installed = |c: &str| c.split_whitespace().next().is_some_and(|p| crate::apps::find_program(p).is_some());
+        let installed = |c: &str| crate::apps::program_of(c).is_some_and(|p| crate::apps::find_program(p).is_some());
         let chosen = if installed(&configured) {
             Some(configured.clone())
         } else {
@@ -364,7 +364,7 @@ impl Forge {
                 self.spawn_child(&configured);
             }
             None => {
-                let program = configured.split_whitespace().next().unwrap_or("").to_string();
+                let program = crate::apps::program_of(&configured).unwrap_or("").to_string();
                 tracing::warn!("{program}: not installed");
                 self.spawn_child(&format!(
                     "notify-send -a ForgeDE -i dialog-warning {} {}",
