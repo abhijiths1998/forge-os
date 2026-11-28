@@ -130,11 +130,23 @@ pub enum Request {
     NotificationAction { id: u32, action: String },
     NotificationClearAll,
     Power { action: PowerAction },
+    /// Wallpapers (forge-daemon's wallpaper service; also run by forgectl
+    /// itself when there's no daemon). `target`: a file or a cast id.
+    WallpaperSet { target: String },
+    WallpaperNext,
+    WallpaperPrev,
+    WallpaperList { folder: Option<String> },
+    WallpaperCurrent,
+    WallpaperFavourite { path: String, favourite: bool },
+    WallpaperPalette { path: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Reply {
     Ok,
+    Wallpapers(Vec<WallpaperItem>),
+    Wallpaper(WallpaperInfo),
+    Palette(WallpaperPalette),
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),
@@ -182,6 +194,8 @@ pub enum Event {
     NotificationClosed { id: u32 },
     /// Show the on-screen display for a change the user made.
     Osd { kind: OsdKind, value: u32, muted: bool, label: String },
+    /// A new wallpaper, and its colours when they were worked out.
+    WallpaperChanged { path: String, palette: Option<WallpaperPalette> },
 }
 
 // ---------------------------------------------------------------------------
@@ -405,3 +419,48 @@ pub struct Notification {
 /// TestKey flags: press only, release only.
 pub const TEST_KEY_PRESS: u32 = 1 << 16;
 pub const TEST_KEY_RELEASE: u32 = 1 << 17;
+
+// ---------------------------------------------------------------------------
+// Wallpapers
+
+/// One picture in the library.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct WallpaperItem {
+    pub path: String,
+    pub name: String,
+    /// The folder it was found in.
+    pub folder: String,
+    /// A Forge wallpaper (its id is `name`).
+    pub cast: bool,
+    pub favourite: bool,
+    /// A 512 px thumbnail, once it's been made.
+    pub thumbnail: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct WallpaperInfo {
+    pub path: Option<String>,
+    pub palette: Option<WallpaperPalette>,
+}
+
+/// A few Material 3 roles, "#rrggbb".
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct WallpaperScheme {
+    pub primary: String,
+    pub secondary: String,
+    pub tertiary: String,
+    pub surface: String,
+    pub on_surface: String,
+    pub outline: String,
+}
+
+/// A wallpaper's colours (forge-palette): the source colour, its hue,
+/// whether the picture is mostly dark, and light and dark schemes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct WallpaperPalette {
+    pub source: String,
+    pub hue: f64,
+    pub mostly_dark: bool,
+    pub light: WallpaperScheme,
+    pub dark: WallpaperScheme,
+}

@@ -133,6 +133,10 @@ impl Ctx {
     }
 
     pub async fn handle(self: &Arc<Self>, req: Request) -> Result<Reply, String> {
+        let req = match crate::wallpaper::handle(&self.hub, req.clone()).await {
+            Some(result) => return result,
+            None => req,
+        };
         match req {
             Request::DaemonState => return Ok(Reply::Daemon(self.hub.snapshot())),
             Request::SetVolume { percent } => {

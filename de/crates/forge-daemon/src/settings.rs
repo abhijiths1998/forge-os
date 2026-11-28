@@ -97,6 +97,18 @@ pub async fn run(ctx: Arc<Ctx>) {
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 refresh_files(&ctx);
+                if name == "theme.json" {
+                    // "Colour from wallpaper" just turned on (or the picture's
+                    // colours were never applied): take them now. Writes
+                    // theme.json only if something changes, so no loop.
+                    tokio::task::spawn_blocking(|| {
+                        if let Some(p) = forge_wallpaper::current() {
+                            if let Err(e) = forge_wallpaper::follow_wallpaper(&p) {
+                                tracing::warn!("colour from wallpaper: {e}");
+                            }
+                        }
+                    });
+                }
                 if name == "theme.json" && ctx.sync_theme {
                     // The new theme goes everywhere once the writes settle.
                     sync_at = Some(tokio::time::Instant::now() + Duration::from_secs(2));

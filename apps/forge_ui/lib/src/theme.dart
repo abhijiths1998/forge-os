@@ -27,6 +27,8 @@ class ForgeTheme {
     this.terminalOpacity = 64,
     this.terminalPalette = 'accent',
     this.cornerRadius = 14,
+    this.accentFromWallpaper = false,
+    this.followWallpaperBrightness = false,
     this.extra = const {},
   });
 
@@ -72,6 +74,13 @@ class ForgeTheme {
   // --- Shape
   final int cornerRadius; // window corners, px
 
+  /// The accent (and tint) follow the wallpaper's colours; forge-daemon or
+  /// forgectl writes them, with the read-only "wallpaperPalette" (in [extra]).
+  final bool accentFromWallpaper;
+
+  /// Dark or light follows how dark the wallpaper is.
+  final bool followWallpaperBrightness;
+
   /// theme.json fields this version doesn't know (written by newer tools,
   /// such as the wallpaper palette), kept as they were when it's saved.
   final Map<String, Object?> extra;
@@ -96,6 +105,8 @@ class ForgeTheme {
     int? terminalOpacity,
     String? terminalPalette,
     int? cornerRadius,
+    bool? accentFromWallpaper,
+    bool? followWallpaperBrightness,
   }) =>
       ForgeTheme(
         id: id ?? this.id,
@@ -117,6 +128,8 @@ class ForgeTheme {
         terminalOpacity: terminalOpacity ?? this.terminalOpacity,
         terminalPalette: terminalPalette ?? this.terminalPalette,
         cornerRadius: cornerRadius ?? this.cornerRadius,
+        accentFromWallpaper: accentFromWallpaper ?? this.accentFromWallpaper,
+        followWallpaperBrightness: followWallpaperBrightness ?? this.followWallpaperBrightness,
         extra: extra,
       );
 
@@ -141,13 +154,15 @@ class ForgeTheme {
         'terminalOpacity': terminalOpacity,
         'terminalPalette': terminalPalette,
         'cornerRadius': cornerRadius,
+        'accentFromWallpaper': accentFromWallpaper,
+        'followWallpaperBrightness': followWallpaperBrightness,
       };
 
   /// The fields [toJson] writes itself; everything else goes to [extra].
   static const knownFields = {
     'id', 'name', 'dark', 'accent', 'tintHue', 'tintStrength', 'blur', 'saturation', 'lensWidth',
     'lensStrength', 'bevel', 'innerBend', 'colourSplit', 'grain', 'windowOpacity', 'menuOpacity',
-    'terminalOpacity', 'terminalPalette', 'cornerRadius',
+    'terminalOpacity', 'terminalPalette', 'cornerRadius', 'accentFromWallpaper', 'followWallpaperBrightness',
   };
 
   /// Missing or malformed fields fall back to Forge Glass's.
@@ -174,6 +189,8 @@ class ForgeTheme {
       terminalOpacity: n('terminalOpacity', d.terminalOpacity).round(),
       terminalPalette: j['terminalPalette'] == 'classic' ? 'classic' : 'accent',
       cornerRadius: n('cornerRadius', d.cornerRadius).round(),
+      accentFromWallpaper: j['accentFromWallpaper'] == true,
+      followWallpaperBrightness: j['followWallpaperBrightness'] == true,
       extra: {
         for (final e in j.entries)
           if (!knownFields.contains(e.key)) e.key: e.value,
@@ -187,6 +204,14 @@ class ForgeTheme {
     final home = Platform.environment['HOME'] ?? '';
     final config = Platform.environment['XDG_CONFIG_HOME'] ?? '$home/.config';
     return '$config/forge';
+  }
+
+  /// Whether a change in theme.json's folder is theme.json itself. Tools
+  /// that write it atomically (a temporary file renamed over it, as the
+  /// wallpaper engine does) show up as a move whose destination is it.
+  static bool isThemeChange(FileSystemEvent e) {
+    bool named(String p) => p.endsWith('/theme.json') || p == 'theme.json';
+    return named(e.path) || (e is FileSystemMoveEvent && named(e.destination ?? ''));
   }
 
   /// The desktop's theme, as last applied by the Theming Kit.

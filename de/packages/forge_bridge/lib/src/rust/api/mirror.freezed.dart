@@ -55,7 +55,7 @@ extension EventPatterns on Event {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Event_Workspaces value)?  workspaces,TResult Function( Event_Toplevels value)?  toplevels,TResult Function( Event_Outputs value)?  outputs,TResult Function( Event_Shell value)?  shell,TResult Function( Event_Locked value)?  locked,TResult Function( Event_ConfigReloaded value)?  configReloaded,TResult Function( Event_Daemon value)?  daemon,TResult Function( Event_Notification value)?  notification,TResult Function( Event_NotificationClosed value)?  notificationClosed,TResult Function( Event_Osd value)?  osd,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Event_Workspaces value)?  workspaces,TResult Function( Event_Toplevels value)?  toplevels,TResult Function( Event_Outputs value)?  outputs,TResult Function( Event_Shell value)?  shell,TResult Function( Event_Locked value)?  locked,TResult Function( Event_ConfigReloaded value)?  configReloaded,TResult Function( Event_Daemon value)?  daemon,TResult Function( Event_Notification value)?  notification,TResult Function( Event_NotificationClosed value)?  notificationClosed,TResult Function( Event_Osd value)?  osd,TResult Function( Event_WallpaperChanged value)?  wallpaperChanged,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
@@ -68,7 +68,8 @@ return configReloaded(_that);case Event_Daemon() when daemon != null:
 return daemon(_that);case Event_Notification() when notification != null:
 return notification(_that);case Event_NotificationClosed() when notificationClosed != null:
 return notificationClosed(_that);case Event_Osd() when osd != null:
-return osd(_that);case _:
+return osd(_that);case Event_WallpaperChanged() when wallpaperChanged != null:
+return wallpaperChanged(_that);case _:
   return orElse();
 
 }
@@ -86,7 +87,7 @@ return osd(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Event_Workspaces value)  workspaces,required TResult Function( Event_Toplevels value)  toplevels,required TResult Function( Event_Outputs value)  outputs,required TResult Function( Event_Shell value)  shell,required TResult Function( Event_Locked value)  locked,required TResult Function( Event_ConfigReloaded value)  configReloaded,required TResult Function( Event_Daemon value)  daemon,required TResult Function( Event_Notification value)  notification,required TResult Function( Event_NotificationClosed value)  notificationClosed,required TResult Function( Event_Osd value)  osd,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Event_Workspaces value)  workspaces,required TResult Function( Event_Toplevels value)  toplevels,required TResult Function( Event_Outputs value)  outputs,required TResult Function( Event_Shell value)  shell,required TResult Function( Event_Locked value)  locked,required TResult Function( Event_ConfigReloaded value)  configReloaded,required TResult Function( Event_Daemon value)  daemon,required TResult Function( Event_Notification value)  notification,required TResult Function( Event_NotificationClosed value)  notificationClosed,required TResult Function( Event_Osd value)  osd,required TResult Function( Event_WallpaperChanged value)  wallpaperChanged,}){
 final _that = this;
 switch (_that) {
 case Event_Workspaces():
@@ -99,7 +100,8 @@ return configReloaded(_that);case Event_Daemon():
 return daemon(_that);case Event_Notification():
 return notification(_that);case Event_NotificationClosed():
 return notificationClosed(_that);case Event_Osd():
-return osd(_that);}
+return osd(_that);case Event_WallpaperChanged():
+return wallpaperChanged(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -113,7 +115,7 @@ return osd(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Event_Workspaces value)?  workspaces,TResult? Function( Event_Toplevels value)?  toplevels,TResult? Function( Event_Outputs value)?  outputs,TResult? Function( Event_Shell value)?  shell,TResult? Function( Event_Locked value)?  locked,TResult? Function( Event_ConfigReloaded value)?  configReloaded,TResult? Function( Event_Daemon value)?  daemon,TResult? Function( Event_Notification value)?  notification,TResult? Function( Event_NotificationClosed value)?  notificationClosed,TResult? Function( Event_Osd value)?  osd,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Event_Workspaces value)?  workspaces,TResult? Function( Event_Toplevels value)?  toplevels,TResult? Function( Event_Outputs value)?  outputs,TResult? Function( Event_Shell value)?  shell,TResult? Function( Event_Locked value)?  locked,TResult? Function( Event_ConfigReloaded value)?  configReloaded,TResult? Function( Event_Daemon value)?  daemon,TResult? Function( Event_Notification value)?  notification,TResult? Function( Event_NotificationClosed value)?  notificationClosed,TResult? Function( Event_Osd value)?  osd,TResult? Function( Event_WallpaperChanged value)?  wallpaperChanged,}){
 final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
@@ -126,7 +128,8 @@ return configReloaded(_that);case Event_Daemon() when daemon != null:
 return daemon(_that);case Event_Notification() when notification != null:
 return notification(_that);case Event_NotificationClosed() when notificationClosed != null:
 return notificationClosed(_that);case Event_Osd() when osd != null:
-return osd(_that);case _:
+return osd(_that);case Event_WallpaperChanged() when wallpaperChanged != null:
+return wallpaperChanged(_that);case _:
   return null;
 
 }
@@ -143,7 +146,7 @@ return osd(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int active,  List<Workspace> workspaces)?  workspaces,TResult Function( List<Toplevel> toplevels)?  toplevels,TResult Function( List<OutputInfo> outputs)?  outputs,TResult Function( ShellAction action)?  shell,TResult Function( bool locked)?  locked,TResult Function()?  configReloaded,TResult Function( DaemonState state)?  daemon,TResult Function( Notification notification)?  notification,TResult Function( int id)?  notificationClosed,TResult Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int active,  List<Workspace> workspaces)?  workspaces,TResult Function( List<Toplevel> toplevels)?  toplevels,TResult Function( List<OutputInfo> outputs)?  outputs,TResult Function( ShellAction action)?  shell,TResult Function( bool locked)?  locked,TResult Function()?  configReloaded,TResult Function( DaemonState state)?  daemon,TResult Function( Notification notification)?  notification,TResult Function( int id)?  notificationClosed,TResult Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,TResult Function( String path,  WallpaperPalette? palette)?  wallpaperChanged,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
 return workspaces(_that.active,_that.workspaces);case Event_Toplevels() when toplevels != null:
@@ -155,7 +158,8 @@ return configReloaded();case Event_Daemon() when daemon != null:
 return daemon(_that.state);case Event_Notification() when notification != null:
 return notification(_that.notification);case Event_NotificationClosed() when notificationClosed != null:
 return notificationClosed(_that.id);case Event_Osd() when osd != null:
-return osd(_that.kind,_that.value,_that.muted,_that.label);case _:
+return osd(_that.kind,_that.value,_that.muted,_that.label);case Event_WallpaperChanged() when wallpaperChanged != null:
+return wallpaperChanged(_that.path,_that.palette);case _:
   return orElse();
 
 }
@@ -173,7 +177,7 @@ return osd(_that.kind,_that.value,_that.muted,_that.label);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int active,  List<Workspace> workspaces)  workspaces,required TResult Function( List<Toplevel> toplevels)  toplevels,required TResult Function( List<OutputInfo> outputs)  outputs,required TResult Function( ShellAction action)  shell,required TResult Function( bool locked)  locked,required TResult Function()  configReloaded,required TResult Function( DaemonState state)  daemon,required TResult Function( Notification notification)  notification,required TResult Function( int id)  notificationClosed,required TResult Function( OsdKind kind,  int value,  bool muted,  String label)  osd,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int active,  List<Workspace> workspaces)  workspaces,required TResult Function( List<Toplevel> toplevels)  toplevels,required TResult Function( List<OutputInfo> outputs)  outputs,required TResult Function( ShellAction action)  shell,required TResult Function( bool locked)  locked,required TResult Function()  configReloaded,required TResult Function( DaemonState state)  daemon,required TResult Function( Notification notification)  notification,required TResult Function( int id)  notificationClosed,required TResult Function( OsdKind kind,  int value,  bool muted,  String label)  osd,required TResult Function( String path,  WallpaperPalette? palette)  wallpaperChanged,}) {final _that = this;
 switch (_that) {
 case Event_Workspaces():
 return workspaces(_that.active,_that.workspaces);case Event_Toplevels():
@@ -185,7 +189,8 @@ return configReloaded();case Event_Daemon():
 return daemon(_that.state);case Event_Notification():
 return notification(_that.notification);case Event_NotificationClosed():
 return notificationClosed(_that.id);case Event_Osd():
-return osd(_that.kind,_that.value,_that.muted,_that.label);}
+return osd(_that.kind,_that.value,_that.muted,_that.label);case Event_WallpaperChanged():
+return wallpaperChanged(_that.path,_that.palette);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -199,7 +204,7 @@ return osd(_that.kind,_that.value,_that.muted,_that.label);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int active,  List<Workspace> workspaces)?  workspaces,TResult? Function( List<Toplevel> toplevels)?  toplevels,TResult? Function( List<OutputInfo> outputs)?  outputs,TResult? Function( ShellAction action)?  shell,TResult? Function( bool locked)?  locked,TResult? Function()?  configReloaded,TResult? Function( DaemonState state)?  daemon,TResult? Function( Notification notification)?  notification,TResult? Function( int id)?  notificationClosed,TResult? Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int active,  List<Workspace> workspaces)?  workspaces,TResult? Function( List<Toplevel> toplevels)?  toplevels,TResult? Function( List<OutputInfo> outputs)?  outputs,TResult? Function( ShellAction action)?  shell,TResult? Function( bool locked)?  locked,TResult? Function()?  configReloaded,TResult? Function( DaemonState state)?  daemon,TResult? Function( Notification notification)?  notification,TResult? Function( int id)?  notificationClosed,TResult? Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,TResult? Function( String path,  WallpaperPalette? palette)?  wallpaperChanged,}) {final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
 return workspaces(_that.active,_that.workspaces);case Event_Toplevels() when toplevels != null:
@@ -211,7 +216,8 @@ return configReloaded();case Event_Daemon() when daemon != null:
 return daemon(_that.state);case Event_Notification() when notification != null:
 return notification(_that.notification);case Event_NotificationClosed() when notificationClosed != null:
 return notificationClosed(_that.id);case Event_Osd() when osd != null:
-return osd(_that.kind,_that.value,_that.muted,_that.label);case _:
+return osd(_that.kind,_that.value,_that.muted,_that.label);case Event_WallpaperChanged() when wallpaperChanged != null:
+return wallpaperChanged(_that.path,_that.palette);case _:
   return null;
 
 }
@@ -872,6 +878,74 @@ as String,
 }
 
 /// @nodoc
+
+
+class Event_WallpaperChanged extends Event {
+  const Event_WallpaperChanged({required this.path, this.palette}): super._();
+  
+
+ final  String path;
+ final  WallpaperPalette? palette;
+
+/// Create a copy of Event
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Event_WallpaperChangedCopyWith<Event_WallpaperChanged> get copyWith => _$Event_WallpaperChangedCopyWithImpl<Event_WallpaperChanged>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Event_WallpaperChanged&&(identical(other.path, path) || other.path == path)&&(identical(other.palette, palette) || other.palette == palette));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,path,palette);
+
+@override
+String toString() {
+  return 'Event.wallpaperChanged(path: $path, palette: $palette)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Event_WallpaperChangedCopyWith<$Res> implements $EventCopyWith<$Res> {
+  factory $Event_WallpaperChangedCopyWith(Event_WallpaperChanged value, $Res Function(Event_WallpaperChanged) _then) = _$Event_WallpaperChangedCopyWithImpl;
+@useResult
+$Res call({
+ String path, WallpaperPalette? palette
+});
+
+
+
+
+}
+/// @nodoc
+class _$Event_WallpaperChangedCopyWithImpl<$Res>
+    implements $Event_WallpaperChangedCopyWith<$Res> {
+  _$Event_WallpaperChangedCopyWithImpl(this._self, this._then);
+
+  final Event_WallpaperChanged _self;
+  final $Res Function(Event_WallpaperChanged) _then;
+
+/// Create a copy of Event
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? path = null,Object? palette = freezed,}) {
+  return _then(Event_WallpaperChanged(
+path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
+as String,palette: freezed == palette ? _self.palette : palette // ignore: cast_nullable_to_non_nullable
+as WallpaperPalette?,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$Reply {
 
 
@@ -915,11 +989,14 @@ extension ReplyPatterns on Reply {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Reply_Ok value)?  ok,TResult Function( Reply_Path value)?  path,TResult Function( Reply_Comp value)?  comp,TResult Function( Reply_Daemon value)?  daemon,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Reply_Ok value)?  ok,TResult Function( Reply_Wallpapers value)?  wallpapers,TResult Function( Reply_Wallpaper value)?  wallpaper,TResult Function( Reply_Palette value)?  palette,TResult Function( Reply_Path value)?  path,TResult Function( Reply_Comp value)?  comp,TResult Function( Reply_Daemon value)?  daemon,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Reply_Ok() when ok != null:
-return ok(_that);case Reply_Path() when path != null:
+return ok(_that);case Reply_Wallpapers() when wallpapers != null:
+return wallpapers(_that);case Reply_Wallpaper() when wallpaper != null:
+return wallpaper(_that);case Reply_Palette() when palette != null:
+return palette(_that);case Reply_Path() when path != null:
 return path(_that);case Reply_Comp() when comp != null:
 return comp(_that);case Reply_Daemon() when daemon != null:
 return daemon(_that);case _:
@@ -940,11 +1017,14 @@ return daemon(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Reply_Ok value)  ok,required TResult Function( Reply_Path value)  path,required TResult Function( Reply_Comp value)  comp,required TResult Function( Reply_Daemon value)  daemon,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Reply_Ok value)  ok,required TResult Function( Reply_Wallpapers value)  wallpapers,required TResult Function( Reply_Wallpaper value)  wallpaper,required TResult Function( Reply_Palette value)  palette,required TResult Function( Reply_Path value)  path,required TResult Function( Reply_Comp value)  comp,required TResult Function( Reply_Daemon value)  daemon,}){
 final _that = this;
 switch (_that) {
 case Reply_Ok():
-return ok(_that);case Reply_Path():
+return ok(_that);case Reply_Wallpapers():
+return wallpapers(_that);case Reply_Wallpaper():
+return wallpaper(_that);case Reply_Palette():
+return palette(_that);case Reply_Path():
 return path(_that);case Reply_Comp():
 return comp(_that);case Reply_Daemon():
 return daemon(_that);}
@@ -961,11 +1041,14 @@ return daemon(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Reply_Ok value)?  ok,TResult? Function( Reply_Path value)?  path,TResult? Function( Reply_Comp value)?  comp,TResult? Function( Reply_Daemon value)?  daemon,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Reply_Ok value)?  ok,TResult? Function( Reply_Wallpapers value)?  wallpapers,TResult? Function( Reply_Wallpaper value)?  wallpaper,TResult? Function( Reply_Palette value)?  palette,TResult? Function( Reply_Path value)?  path,TResult? Function( Reply_Comp value)?  comp,TResult? Function( Reply_Daemon value)?  daemon,}){
 final _that = this;
 switch (_that) {
 case Reply_Ok() when ok != null:
-return ok(_that);case Reply_Path() when path != null:
+return ok(_that);case Reply_Wallpapers() when wallpapers != null:
+return wallpapers(_that);case Reply_Wallpaper() when wallpaper != null:
+return wallpaper(_that);case Reply_Palette() when palette != null:
+return palette(_that);case Reply_Path() when path != null:
 return path(_that);case Reply_Comp() when comp != null:
 return comp(_that);case Reply_Daemon() when daemon != null:
 return daemon(_that);case _:
@@ -985,10 +1068,13 @@ return daemon(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  ok,TResult Function( String field0)?  path,TResult Function( CompState field0)?  comp,TResult Function( DaemonState field0)?  daemon,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  ok,TResult Function( List<WallpaperItem> field0)?  wallpapers,TResult Function( WallpaperInfo field0)?  wallpaper,TResult Function( WallpaperPalette field0)?  palette,TResult Function( String field0)?  path,TResult Function( CompState field0)?  comp,TResult Function( DaemonState field0)?  daemon,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Reply_Ok() when ok != null:
-return ok();case Reply_Path() when path != null:
+return ok();case Reply_Wallpapers() when wallpapers != null:
+return wallpapers(_that.field0);case Reply_Wallpaper() when wallpaper != null:
+return wallpaper(_that.field0);case Reply_Palette() when palette != null:
+return palette(_that.field0);case Reply_Path() when path != null:
 return path(_that.field0);case Reply_Comp() when comp != null:
 return comp(_that.field0);case Reply_Daemon() when daemon != null:
 return daemon(_that.field0);case _:
@@ -1009,10 +1095,13 @@ return daemon(_that.field0);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  ok,required TResult Function( String field0)  path,required TResult Function( CompState field0)  comp,required TResult Function( DaemonState field0)  daemon,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  ok,required TResult Function( List<WallpaperItem> field0)  wallpapers,required TResult Function( WallpaperInfo field0)  wallpaper,required TResult Function( WallpaperPalette field0)  palette,required TResult Function( String field0)  path,required TResult Function( CompState field0)  comp,required TResult Function( DaemonState field0)  daemon,}) {final _that = this;
 switch (_that) {
 case Reply_Ok():
-return ok();case Reply_Path():
+return ok();case Reply_Wallpapers():
+return wallpapers(_that.field0);case Reply_Wallpaper():
+return wallpaper(_that.field0);case Reply_Palette():
+return palette(_that.field0);case Reply_Path():
 return path(_that.field0);case Reply_Comp():
 return comp(_that.field0);case Reply_Daemon():
 return daemon(_that.field0);}
@@ -1029,10 +1118,13 @@ return daemon(_that.field0);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  ok,TResult? Function( String field0)?  path,TResult? Function( CompState field0)?  comp,TResult? Function( DaemonState field0)?  daemon,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  ok,TResult? Function( List<WallpaperItem> field0)?  wallpapers,TResult? Function( WallpaperInfo field0)?  wallpaper,TResult? Function( WallpaperPalette field0)?  palette,TResult? Function( String field0)?  path,TResult? Function( CompState field0)?  comp,TResult? Function( DaemonState field0)?  daemon,}) {final _that = this;
 switch (_that) {
 case Reply_Ok() when ok != null:
-return ok();case Reply_Path() when path != null:
+return ok();case Reply_Wallpapers() when wallpapers != null:
+return wallpapers(_that.field0);case Reply_Wallpaper() when wallpaper != null:
+return wallpaper(_that.field0);case Reply_Palette() when palette != null:
+return palette(_that.field0);case Reply_Path() when path != null:
 return path(_that.field0);case Reply_Comp() when comp != null:
 return comp(_that.field0);case Reply_Daemon() when daemon != null:
 return daemon(_that.field0);case _:
@@ -1074,6 +1166,210 @@ String toString() {
 
 
 
+
+/// @nodoc
+
+
+class Reply_Wallpapers extends Reply {
+  const Reply_Wallpapers(final  List<WallpaperItem> field0): _field0 = field0,super._();
+  
+
+ final  List<WallpaperItem> _field0;
+ List<WallpaperItem> get field0 {
+  if (_field0 is EqualUnmodifiableListView) return _field0;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_field0);
+}
+
+
+/// Create a copy of Reply
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Reply_WallpapersCopyWith<Reply_Wallpapers> get copyWith => _$Reply_WallpapersCopyWithImpl<Reply_Wallpapers>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Reply_Wallpapers&&const DeepCollectionEquality().equals(other._field0, _field0));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_field0));
+
+@override
+String toString() {
+  return 'Reply.wallpapers(field0: $field0)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Reply_WallpapersCopyWith<$Res> implements $ReplyCopyWith<$Res> {
+  factory $Reply_WallpapersCopyWith(Reply_Wallpapers value, $Res Function(Reply_Wallpapers) _then) = _$Reply_WallpapersCopyWithImpl;
+@useResult
+$Res call({
+ List<WallpaperItem> field0
+});
+
+
+
+
+}
+/// @nodoc
+class _$Reply_WallpapersCopyWithImpl<$Res>
+    implements $Reply_WallpapersCopyWith<$Res> {
+  _$Reply_WallpapersCopyWithImpl(this._self, this._then);
+
+  final Reply_Wallpapers _self;
+  final $Res Function(Reply_Wallpapers) _then;
+
+/// Create a copy of Reply
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? field0 = null,}) {
+  return _then(Reply_Wallpapers(
+null == field0 ? _self._field0 : field0 // ignore: cast_nullable_to_non_nullable
+as List<WallpaperItem>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Reply_Wallpaper extends Reply {
+  const Reply_Wallpaper(this.field0): super._();
+  
+
+ final  WallpaperInfo field0;
+
+/// Create a copy of Reply
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Reply_WallpaperCopyWith<Reply_Wallpaper> get copyWith => _$Reply_WallpaperCopyWithImpl<Reply_Wallpaper>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Reply_Wallpaper&&(identical(other.field0, field0) || other.field0 == field0));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,field0);
+
+@override
+String toString() {
+  return 'Reply.wallpaper(field0: $field0)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Reply_WallpaperCopyWith<$Res> implements $ReplyCopyWith<$Res> {
+  factory $Reply_WallpaperCopyWith(Reply_Wallpaper value, $Res Function(Reply_Wallpaper) _then) = _$Reply_WallpaperCopyWithImpl;
+@useResult
+$Res call({
+ WallpaperInfo field0
+});
+
+
+
+
+}
+/// @nodoc
+class _$Reply_WallpaperCopyWithImpl<$Res>
+    implements $Reply_WallpaperCopyWith<$Res> {
+  _$Reply_WallpaperCopyWithImpl(this._self, this._then);
+
+  final Reply_Wallpaper _self;
+  final $Res Function(Reply_Wallpaper) _then;
+
+/// Create a copy of Reply
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? field0 = null,}) {
+  return _then(Reply_Wallpaper(
+null == field0 ? _self.field0 : field0 // ignore: cast_nullable_to_non_nullable
+as WallpaperInfo,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Reply_Palette extends Reply {
+  const Reply_Palette(this.field0): super._();
+  
+
+ final  WallpaperPalette field0;
+
+/// Create a copy of Reply
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Reply_PaletteCopyWith<Reply_Palette> get copyWith => _$Reply_PaletteCopyWithImpl<Reply_Palette>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Reply_Palette&&(identical(other.field0, field0) || other.field0 == field0));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,field0);
+
+@override
+String toString() {
+  return 'Reply.palette(field0: $field0)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Reply_PaletteCopyWith<$Res> implements $ReplyCopyWith<$Res> {
+  factory $Reply_PaletteCopyWith(Reply_Palette value, $Res Function(Reply_Palette) _then) = _$Reply_PaletteCopyWithImpl;
+@useResult
+$Res call({
+ WallpaperPalette field0
+});
+
+
+
+
+}
+/// @nodoc
+class _$Reply_PaletteCopyWithImpl<$Res>
+    implements $Reply_PaletteCopyWith<$Res> {
+  _$Reply_PaletteCopyWithImpl(this._self, this._then);
+
+  final Reply_Palette _self;
+  final $Res Function(Reply_Palette) _then;
+
+/// Create a copy of Reply
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? field0 = null,}) {
+  return _then(Reply_Palette(
+null == field0 ? _self.field0 : field0 // ignore: cast_nullable_to_non_nullable
+as WallpaperPalette,
+  ));
+}
+
+
+}
 
 /// @nodoc
 
@@ -1317,7 +1613,7 @@ extension RequestPatterns on Request {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Request_CompState value)?  compState,TResult Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult Function( Request_FocusWindow value)?  focusWindow,TResult Function( Request_CloseWindow value)?  closeWindow,TResult Function( Request_MinimizeWindow value)?  minimizeWindow,TResult Function( Request_ToggleMaximize value)?  toggleMaximize,TResult Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult Function( Request_Snap value)?  snap,TResult Function( Request_ToggleTiling value)?  toggleTiling,TResult Function( Request_Launch value)?  launch,TResult Function( Request_Screenshot value)?  screenshot,TResult Function( Request_SetWallpaper value)?  setWallpaper,TResult Function( Request_WindowSwitcher value)?  windowSwitcher,TResult Function( Request_Lock value)?  lock,TResult Function( Request_ReloadConfig value)?  reloadConfig,TResult Function( Request_Quit value)?  quit,TResult Function( Request_TestPointer value)?  testPointer,TResult Function( Request_TestButton value)?  testButton,TResult Function( Request_TestKey value)?  testKey,TResult Function( Request_DaemonState value)?  daemonState,TResult Function( Request_SetVolume value)?  setVolume,TResult Function( Request_SetMuted value)?  setMuted,TResult Function( Request_ChangeVolume value)?  changeVolume,TResult Function( Request_ToggleMute value)?  toggleMute,TResult Function( Request_ToggleMicMute value)?  toggleMicMute,TResult Function( Request_ChangeBrightness value)?  changeBrightness,TResult Function( Request_SetMicMuted value)?  setMicMuted,TResult Function( Request_SetDefaultSink value)?  setDefaultSink,TResult Function( Request_SetBrightness value)?  setBrightness,TResult Function( Request_SetPowerProfile value)?  setPowerProfile,TResult Function( Request_SetThermalProfile value)?  setThermalProfile,TResult Function( Request_SetWifi value)?  setWifi,TResult Function( Request_WifiConnect value)?  wifiConnect,TResult Function( Request_WifiScan value)?  wifiScan,TResult Function( Request_SetBluetooth value)?  setBluetooth,TResult Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult Function( Request_SetDnd value)?  setDnd,TResult Function( Request_SetDark value)?  setDark,TResult Function( Request_Media value)?  media,TResult Function( Request_NotificationDismiss value)?  notificationDismiss,TResult Function( Request_NotificationAction value)?  notificationAction,TResult Function( Request_NotificationClearAll value)?  notificationClearAll,TResult Function( Request_Power value)?  power,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Request_CompState value)?  compState,TResult Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult Function( Request_FocusWindow value)?  focusWindow,TResult Function( Request_CloseWindow value)?  closeWindow,TResult Function( Request_MinimizeWindow value)?  minimizeWindow,TResult Function( Request_ToggleMaximize value)?  toggleMaximize,TResult Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult Function( Request_Snap value)?  snap,TResult Function( Request_ToggleTiling value)?  toggleTiling,TResult Function( Request_Launch value)?  launch,TResult Function( Request_Screenshot value)?  screenshot,TResult Function( Request_SetWallpaper value)?  setWallpaper,TResult Function( Request_WindowSwitcher value)?  windowSwitcher,TResult Function( Request_Lock value)?  lock,TResult Function( Request_ReloadConfig value)?  reloadConfig,TResult Function( Request_Quit value)?  quit,TResult Function( Request_TestPointer value)?  testPointer,TResult Function( Request_TestButton value)?  testButton,TResult Function( Request_TestKey value)?  testKey,TResult Function( Request_DaemonState value)?  daemonState,TResult Function( Request_SetVolume value)?  setVolume,TResult Function( Request_SetMuted value)?  setMuted,TResult Function( Request_ChangeVolume value)?  changeVolume,TResult Function( Request_ToggleMute value)?  toggleMute,TResult Function( Request_ToggleMicMute value)?  toggleMicMute,TResult Function( Request_ChangeBrightness value)?  changeBrightness,TResult Function( Request_SetMicMuted value)?  setMicMuted,TResult Function( Request_SetDefaultSink value)?  setDefaultSink,TResult Function( Request_SetBrightness value)?  setBrightness,TResult Function( Request_SetPowerProfile value)?  setPowerProfile,TResult Function( Request_SetThermalProfile value)?  setThermalProfile,TResult Function( Request_SetWifi value)?  setWifi,TResult Function( Request_WifiConnect value)?  wifiConnect,TResult Function( Request_WifiScan value)?  wifiScan,TResult Function( Request_SetBluetooth value)?  setBluetooth,TResult Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult Function( Request_SetDnd value)?  setDnd,TResult Function( Request_SetDark value)?  setDark,TResult Function( Request_Media value)?  media,TResult Function( Request_NotificationDismiss value)?  notificationDismiss,TResult Function( Request_NotificationAction value)?  notificationAction,TResult Function( Request_NotificationClearAll value)?  notificationClearAll,TResult Function( Request_Power value)?  power,TResult Function( Request_WallpaperSet value)?  wallpaperSet,TResult Function( Request_WallpaperNext value)?  wallpaperNext,TResult Function( Request_WallpaperPrev value)?  wallpaperPrev,TResult Function( Request_WallpaperList value)?  wallpaperList,TResult Function( Request_WallpaperCurrent value)?  wallpaperCurrent,TResult Function( Request_WallpaperFavourite value)?  wallpaperFavourite,TResult Function( Request_WallpaperPalette value)?  wallpaperPalette,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
@@ -1365,7 +1661,14 @@ return media(_that);case Request_NotificationDismiss() when notificationDismiss 
 return notificationDismiss(_that);case Request_NotificationAction() when notificationAction != null:
 return notificationAction(_that);case Request_NotificationClearAll() when notificationClearAll != null:
 return notificationClearAll(_that);case Request_Power() when power != null:
-return power(_that);case _:
+return power(_that);case Request_WallpaperSet() when wallpaperSet != null:
+return wallpaperSet(_that);case Request_WallpaperNext() when wallpaperNext != null:
+return wallpaperNext(_that);case Request_WallpaperPrev() when wallpaperPrev != null:
+return wallpaperPrev(_that);case Request_WallpaperList() when wallpaperList != null:
+return wallpaperList(_that);case Request_WallpaperCurrent() when wallpaperCurrent != null:
+return wallpaperCurrent(_that);case Request_WallpaperFavourite() when wallpaperFavourite != null:
+return wallpaperFavourite(_that);case Request_WallpaperPalette() when wallpaperPalette != null:
+return wallpaperPalette(_that);case _:
   return orElse();
 
 }
@@ -1383,7 +1686,7 @@ return power(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Request_CompState value)  compState,required TResult Function( Request_SwitchWorkspace value)  switchWorkspace,required TResult Function( Request_CycleWorkspace value)  cycleWorkspace,required TResult Function( Request_MoveToWorkspace value)  moveToWorkspace,required TResult Function( Request_FocusWindow value)  focusWindow,required TResult Function( Request_CloseWindow value)  closeWindow,required TResult Function( Request_MinimizeWindow value)  minimizeWindow,required TResult Function( Request_ToggleMaximize value)  toggleMaximize,required TResult Function( Request_ToggleFullscreen value)  toggleFullscreen,required TResult Function( Request_Snap value)  snap,required TResult Function( Request_ToggleTiling value)  toggleTiling,required TResult Function( Request_Launch value)  launch,required TResult Function( Request_Screenshot value)  screenshot,required TResult Function( Request_SetWallpaper value)  setWallpaper,required TResult Function( Request_WindowSwitcher value)  windowSwitcher,required TResult Function( Request_Lock value)  lock,required TResult Function( Request_ReloadConfig value)  reloadConfig,required TResult Function( Request_Quit value)  quit,required TResult Function( Request_TestPointer value)  testPointer,required TResult Function( Request_TestButton value)  testButton,required TResult Function( Request_TestKey value)  testKey,required TResult Function( Request_DaemonState value)  daemonState,required TResult Function( Request_SetVolume value)  setVolume,required TResult Function( Request_SetMuted value)  setMuted,required TResult Function( Request_ChangeVolume value)  changeVolume,required TResult Function( Request_ToggleMute value)  toggleMute,required TResult Function( Request_ToggleMicMute value)  toggleMicMute,required TResult Function( Request_ChangeBrightness value)  changeBrightness,required TResult Function( Request_SetMicMuted value)  setMicMuted,required TResult Function( Request_SetDefaultSink value)  setDefaultSink,required TResult Function( Request_SetBrightness value)  setBrightness,required TResult Function( Request_SetPowerProfile value)  setPowerProfile,required TResult Function( Request_SetThermalProfile value)  setThermalProfile,required TResult Function( Request_SetWifi value)  setWifi,required TResult Function( Request_WifiConnect value)  wifiConnect,required TResult Function( Request_WifiScan value)  wifiScan,required TResult Function( Request_SetBluetooth value)  setBluetooth,required TResult Function( Request_BluetoothConnect value)  bluetoothConnect,required TResult Function( Request_SetDnd value)  setDnd,required TResult Function( Request_SetDark value)  setDark,required TResult Function( Request_Media value)  media,required TResult Function( Request_NotificationDismiss value)  notificationDismiss,required TResult Function( Request_NotificationAction value)  notificationAction,required TResult Function( Request_NotificationClearAll value)  notificationClearAll,required TResult Function( Request_Power value)  power,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Request_CompState value)  compState,required TResult Function( Request_SwitchWorkspace value)  switchWorkspace,required TResult Function( Request_CycleWorkspace value)  cycleWorkspace,required TResult Function( Request_MoveToWorkspace value)  moveToWorkspace,required TResult Function( Request_FocusWindow value)  focusWindow,required TResult Function( Request_CloseWindow value)  closeWindow,required TResult Function( Request_MinimizeWindow value)  minimizeWindow,required TResult Function( Request_ToggleMaximize value)  toggleMaximize,required TResult Function( Request_ToggleFullscreen value)  toggleFullscreen,required TResult Function( Request_Snap value)  snap,required TResult Function( Request_ToggleTiling value)  toggleTiling,required TResult Function( Request_Launch value)  launch,required TResult Function( Request_Screenshot value)  screenshot,required TResult Function( Request_SetWallpaper value)  setWallpaper,required TResult Function( Request_WindowSwitcher value)  windowSwitcher,required TResult Function( Request_Lock value)  lock,required TResult Function( Request_ReloadConfig value)  reloadConfig,required TResult Function( Request_Quit value)  quit,required TResult Function( Request_TestPointer value)  testPointer,required TResult Function( Request_TestButton value)  testButton,required TResult Function( Request_TestKey value)  testKey,required TResult Function( Request_DaemonState value)  daemonState,required TResult Function( Request_SetVolume value)  setVolume,required TResult Function( Request_SetMuted value)  setMuted,required TResult Function( Request_ChangeVolume value)  changeVolume,required TResult Function( Request_ToggleMute value)  toggleMute,required TResult Function( Request_ToggleMicMute value)  toggleMicMute,required TResult Function( Request_ChangeBrightness value)  changeBrightness,required TResult Function( Request_SetMicMuted value)  setMicMuted,required TResult Function( Request_SetDefaultSink value)  setDefaultSink,required TResult Function( Request_SetBrightness value)  setBrightness,required TResult Function( Request_SetPowerProfile value)  setPowerProfile,required TResult Function( Request_SetThermalProfile value)  setThermalProfile,required TResult Function( Request_SetWifi value)  setWifi,required TResult Function( Request_WifiConnect value)  wifiConnect,required TResult Function( Request_WifiScan value)  wifiScan,required TResult Function( Request_SetBluetooth value)  setBluetooth,required TResult Function( Request_BluetoothConnect value)  bluetoothConnect,required TResult Function( Request_SetDnd value)  setDnd,required TResult Function( Request_SetDark value)  setDark,required TResult Function( Request_Media value)  media,required TResult Function( Request_NotificationDismiss value)  notificationDismiss,required TResult Function( Request_NotificationAction value)  notificationAction,required TResult Function( Request_NotificationClearAll value)  notificationClearAll,required TResult Function( Request_Power value)  power,required TResult Function( Request_WallpaperSet value)  wallpaperSet,required TResult Function( Request_WallpaperNext value)  wallpaperNext,required TResult Function( Request_WallpaperPrev value)  wallpaperPrev,required TResult Function( Request_WallpaperList value)  wallpaperList,required TResult Function( Request_WallpaperCurrent value)  wallpaperCurrent,required TResult Function( Request_WallpaperFavourite value)  wallpaperFavourite,required TResult Function( Request_WallpaperPalette value)  wallpaperPalette,}){
 final _that = this;
 switch (_that) {
 case Request_CompState():
@@ -1431,7 +1734,14 @@ return media(_that);case Request_NotificationDismiss():
 return notificationDismiss(_that);case Request_NotificationAction():
 return notificationAction(_that);case Request_NotificationClearAll():
 return notificationClearAll(_that);case Request_Power():
-return power(_that);}
+return power(_that);case Request_WallpaperSet():
+return wallpaperSet(_that);case Request_WallpaperNext():
+return wallpaperNext(_that);case Request_WallpaperPrev():
+return wallpaperPrev(_that);case Request_WallpaperList():
+return wallpaperList(_that);case Request_WallpaperCurrent():
+return wallpaperCurrent(_that);case Request_WallpaperFavourite():
+return wallpaperFavourite(_that);case Request_WallpaperPalette():
+return wallpaperPalette(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -1445,7 +1755,7 @@ return power(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Request_CompState value)?  compState,TResult? Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult? Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult? Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult? Function( Request_FocusWindow value)?  focusWindow,TResult? Function( Request_CloseWindow value)?  closeWindow,TResult? Function( Request_MinimizeWindow value)?  minimizeWindow,TResult? Function( Request_ToggleMaximize value)?  toggleMaximize,TResult? Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult? Function( Request_Snap value)?  snap,TResult? Function( Request_ToggleTiling value)?  toggleTiling,TResult? Function( Request_Launch value)?  launch,TResult? Function( Request_Screenshot value)?  screenshot,TResult? Function( Request_SetWallpaper value)?  setWallpaper,TResult? Function( Request_WindowSwitcher value)?  windowSwitcher,TResult? Function( Request_Lock value)?  lock,TResult? Function( Request_ReloadConfig value)?  reloadConfig,TResult? Function( Request_Quit value)?  quit,TResult? Function( Request_TestPointer value)?  testPointer,TResult? Function( Request_TestButton value)?  testButton,TResult? Function( Request_TestKey value)?  testKey,TResult? Function( Request_DaemonState value)?  daemonState,TResult? Function( Request_SetVolume value)?  setVolume,TResult? Function( Request_SetMuted value)?  setMuted,TResult? Function( Request_ChangeVolume value)?  changeVolume,TResult? Function( Request_ToggleMute value)?  toggleMute,TResult? Function( Request_ToggleMicMute value)?  toggleMicMute,TResult? Function( Request_ChangeBrightness value)?  changeBrightness,TResult? Function( Request_SetMicMuted value)?  setMicMuted,TResult? Function( Request_SetDefaultSink value)?  setDefaultSink,TResult? Function( Request_SetBrightness value)?  setBrightness,TResult? Function( Request_SetPowerProfile value)?  setPowerProfile,TResult? Function( Request_SetThermalProfile value)?  setThermalProfile,TResult? Function( Request_SetWifi value)?  setWifi,TResult? Function( Request_WifiConnect value)?  wifiConnect,TResult? Function( Request_WifiScan value)?  wifiScan,TResult? Function( Request_SetBluetooth value)?  setBluetooth,TResult? Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult? Function( Request_SetDnd value)?  setDnd,TResult? Function( Request_SetDark value)?  setDark,TResult? Function( Request_Media value)?  media,TResult? Function( Request_NotificationDismiss value)?  notificationDismiss,TResult? Function( Request_NotificationAction value)?  notificationAction,TResult? Function( Request_NotificationClearAll value)?  notificationClearAll,TResult? Function( Request_Power value)?  power,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Request_CompState value)?  compState,TResult? Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult? Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult? Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult? Function( Request_FocusWindow value)?  focusWindow,TResult? Function( Request_CloseWindow value)?  closeWindow,TResult? Function( Request_MinimizeWindow value)?  minimizeWindow,TResult? Function( Request_ToggleMaximize value)?  toggleMaximize,TResult? Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult? Function( Request_Snap value)?  snap,TResult? Function( Request_ToggleTiling value)?  toggleTiling,TResult? Function( Request_Launch value)?  launch,TResult? Function( Request_Screenshot value)?  screenshot,TResult? Function( Request_SetWallpaper value)?  setWallpaper,TResult? Function( Request_WindowSwitcher value)?  windowSwitcher,TResult? Function( Request_Lock value)?  lock,TResult? Function( Request_ReloadConfig value)?  reloadConfig,TResult? Function( Request_Quit value)?  quit,TResult? Function( Request_TestPointer value)?  testPointer,TResult? Function( Request_TestButton value)?  testButton,TResult? Function( Request_TestKey value)?  testKey,TResult? Function( Request_DaemonState value)?  daemonState,TResult? Function( Request_SetVolume value)?  setVolume,TResult? Function( Request_SetMuted value)?  setMuted,TResult? Function( Request_ChangeVolume value)?  changeVolume,TResult? Function( Request_ToggleMute value)?  toggleMute,TResult? Function( Request_ToggleMicMute value)?  toggleMicMute,TResult? Function( Request_ChangeBrightness value)?  changeBrightness,TResult? Function( Request_SetMicMuted value)?  setMicMuted,TResult? Function( Request_SetDefaultSink value)?  setDefaultSink,TResult? Function( Request_SetBrightness value)?  setBrightness,TResult? Function( Request_SetPowerProfile value)?  setPowerProfile,TResult? Function( Request_SetThermalProfile value)?  setThermalProfile,TResult? Function( Request_SetWifi value)?  setWifi,TResult? Function( Request_WifiConnect value)?  wifiConnect,TResult? Function( Request_WifiScan value)?  wifiScan,TResult? Function( Request_SetBluetooth value)?  setBluetooth,TResult? Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult? Function( Request_SetDnd value)?  setDnd,TResult? Function( Request_SetDark value)?  setDark,TResult? Function( Request_Media value)?  media,TResult? Function( Request_NotificationDismiss value)?  notificationDismiss,TResult? Function( Request_NotificationAction value)?  notificationAction,TResult? Function( Request_NotificationClearAll value)?  notificationClearAll,TResult? Function( Request_Power value)?  power,TResult? Function( Request_WallpaperSet value)?  wallpaperSet,TResult? Function( Request_WallpaperNext value)?  wallpaperNext,TResult? Function( Request_WallpaperPrev value)?  wallpaperPrev,TResult? Function( Request_WallpaperList value)?  wallpaperList,TResult? Function( Request_WallpaperCurrent value)?  wallpaperCurrent,TResult? Function( Request_WallpaperFavourite value)?  wallpaperFavourite,TResult? Function( Request_WallpaperPalette value)?  wallpaperPalette,}){
 final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
@@ -1493,7 +1803,14 @@ return media(_that);case Request_NotificationDismiss() when notificationDismiss 
 return notificationDismiss(_that);case Request_NotificationAction() when notificationAction != null:
 return notificationAction(_that);case Request_NotificationClearAll() when notificationClearAll != null:
 return notificationClearAll(_that);case Request_Power() when power != null:
-return power(_that);case _:
+return power(_that);case Request_WallpaperSet() when wallpaperSet != null:
+return wallpaperSet(_that);case Request_WallpaperNext() when wallpaperNext != null:
+return wallpaperNext(_that);case Request_WallpaperPrev() when wallpaperPrev != null:
+return wallpaperPrev(_that);case Request_WallpaperList() when wallpaperList != null:
+return wallpaperList(_that);case Request_WallpaperCurrent() when wallpaperCurrent != null:
+return wallpaperCurrent(_that);case Request_WallpaperFavourite() when wallpaperFavourite != null:
+return wallpaperFavourite(_that);case Request_WallpaperPalette() when wallpaperPalette != null:
+return wallpaperPalette(_that);case _:
   return null;
 
 }
@@ -1510,7 +1827,7 @@ return power(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  compState,TResult Function( int workspace)?  switchWorkspace,TResult Function( int delta)?  cycleWorkspace,TResult Function( int? window,  int workspace)?  moveToWorkspace,TResult Function( int window)?  focusWindow,TResult Function( int? window)?  closeWindow,TResult Function( int? window)?  minimizeWindow,TResult Function( int? window)?  toggleMaximize,TResult Function( int? window)?  toggleFullscreen,TResult Function( int? window,  SnapEdge edge)?  snap,TResult Function( int? workspace)?  toggleTiling,TResult Function( String command)?  launch,TResult Function( String? path,  Rect? region,  int? window)?  screenshot,TResult Function( String path)?  setWallpaper,TResult Function( bool show_)?  windowSwitcher,TResult Function()?  lock,TResult Function()?  reloadConfig,TResult Function()?  quit,TResult Function( double x,  double y)?  testPointer,TResult Function( bool press,  bool right)?  testButton,TResult Function( int code)?  testKey,TResult Function()?  daemonState,TResult Function( int percent)?  setVolume,TResult Function( bool muted)?  setMuted,TResult Function( int delta)?  changeVolume,TResult Function()?  toggleMute,TResult Function()?  toggleMicMute,TResult Function( int delta)?  changeBrightness,TResult Function( bool muted)?  setMicMuted,TResult Function( String name)?  setDefaultSink,TResult Function( int percent)?  setBrightness,TResult Function( String profile)?  setPowerProfile,TResult Function( String profile)?  setThermalProfile,TResult Function( bool enabled)?  setWifi,TResult Function( String ssid,  String? password)?  wifiConnect,TResult Function()?  wifiScan,TResult Function( bool enabled)?  setBluetooth,TResult Function( String address,  bool connect)?  bluetoothConnect,TResult Function( bool enabled)?  setDnd,TResult Function( bool enabled)?  setDark,TResult Function( MediaAction action)?  media,TResult Function( int id)?  notificationDismiss,TResult Function( int id,  String action)?  notificationAction,TResult Function()?  notificationClearAll,TResult Function( PowerAction action)?  power,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  compState,TResult Function( int workspace)?  switchWorkspace,TResult Function( int delta)?  cycleWorkspace,TResult Function( int? window,  int workspace)?  moveToWorkspace,TResult Function( int window)?  focusWindow,TResult Function( int? window)?  closeWindow,TResult Function( int? window)?  minimizeWindow,TResult Function( int? window)?  toggleMaximize,TResult Function( int? window)?  toggleFullscreen,TResult Function( int? window,  SnapEdge edge)?  snap,TResult Function( int? workspace)?  toggleTiling,TResult Function( String command)?  launch,TResult Function( String? path,  Rect? region,  int? window)?  screenshot,TResult Function( String path)?  setWallpaper,TResult Function( bool show_)?  windowSwitcher,TResult Function()?  lock,TResult Function()?  reloadConfig,TResult Function()?  quit,TResult Function( double x,  double y)?  testPointer,TResult Function( bool press,  bool right)?  testButton,TResult Function( int code)?  testKey,TResult Function()?  daemonState,TResult Function( int percent)?  setVolume,TResult Function( bool muted)?  setMuted,TResult Function( int delta)?  changeVolume,TResult Function()?  toggleMute,TResult Function()?  toggleMicMute,TResult Function( int delta)?  changeBrightness,TResult Function( bool muted)?  setMicMuted,TResult Function( String name)?  setDefaultSink,TResult Function( int percent)?  setBrightness,TResult Function( String profile)?  setPowerProfile,TResult Function( String profile)?  setThermalProfile,TResult Function( bool enabled)?  setWifi,TResult Function( String ssid,  String? password)?  wifiConnect,TResult Function()?  wifiScan,TResult Function( bool enabled)?  setBluetooth,TResult Function( String address,  bool connect)?  bluetoothConnect,TResult Function( bool enabled)?  setDnd,TResult Function( bool enabled)?  setDark,TResult Function( MediaAction action)?  media,TResult Function( int id)?  notificationDismiss,TResult Function( int id,  String action)?  notificationAction,TResult Function()?  notificationClearAll,TResult Function( PowerAction action)?  power,TResult Function( String target)?  wallpaperSet,TResult Function()?  wallpaperNext,TResult Function()?  wallpaperPrev,TResult Function( String? folder)?  wallpaperList,TResult Function()?  wallpaperCurrent,TResult Function( String path,  bool favourite)?  wallpaperFavourite,TResult Function( String path)?  wallpaperPalette,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
 return compState();case Request_SwitchWorkspace() when switchWorkspace != null:
@@ -1557,7 +1874,14 @@ return media(_that.action);case Request_NotificationDismiss() when notificationD
 return notificationDismiss(_that.id);case Request_NotificationAction() when notificationAction != null:
 return notificationAction(_that.id,_that.action);case Request_NotificationClearAll() when notificationClearAll != null:
 return notificationClearAll();case Request_Power() when power != null:
-return power(_that.action);case _:
+return power(_that.action);case Request_WallpaperSet() when wallpaperSet != null:
+return wallpaperSet(_that.target);case Request_WallpaperNext() when wallpaperNext != null:
+return wallpaperNext();case Request_WallpaperPrev() when wallpaperPrev != null:
+return wallpaperPrev();case Request_WallpaperList() when wallpaperList != null:
+return wallpaperList(_that.folder);case Request_WallpaperCurrent() when wallpaperCurrent != null:
+return wallpaperCurrent();case Request_WallpaperFavourite() when wallpaperFavourite != null:
+return wallpaperFavourite(_that.path,_that.favourite);case Request_WallpaperPalette() when wallpaperPalette != null:
+return wallpaperPalette(_that.path);case _:
   return orElse();
 
 }
@@ -1575,7 +1899,7 @@ return power(_that.action);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  compState,required TResult Function( int workspace)  switchWorkspace,required TResult Function( int delta)  cycleWorkspace,required TResult Function( int? window,  int workspace)  moveToWorkspace,required TResult Function( int window)  focusWindow,required TResult Function( int? window)  closeWindow,required TResult Function( int? window)  minimizeWindow,required TResult Function( int? window)  toggleMaximize,required TResult Function( int? window)  toggleFullscreen,required TResult Function( int? window,  SnapEdge edge)  snap,required TResult Function( int? workspace)  toggleTiling,required TResult Function( String command)  launch,required TResult Function( String? path,  Rect? region,  int? window)  screenshot,required TResult Function( String path)  setWallpaper,required TResult Function( bool show_)  windowSwitcher,required TResult Function()  lock,required TResult Function()  reloadConfig,required TResult Function()  quit,required TResult Function( double x,  double y)  testPointer,required TResult Function( bool press,  bool right)  testButton,required TResult Function( int code)  testKey,required TResult Function()  daemonState,required TResult Function( int percent)  setVolume,required TResult Function( bool muted)  setMuted,required TResult Function( int delta)  changeVolume,required TResult Function()  toggleMute,required TResult Function()  toggleMicMute,required TResult Function( int delta)  changeBrightness,required TResult Function( bool muted)  setMicMuted,required TResult Function( String name)  setDefaultSink,required TResult Function( int percent)  setBrightness,required TResult Function( String profile)  setPowerProfile,required TResult Function( String profile)  setThermalProfile,required TResult Function( bool enabled)  setWifi,required TResult Function( String ssid,  String? password)  wifiConnect,required TResult Function()  wifiScan,required TResult Function( bool enabled)  setBluetooth,required TResult Function( String address,  bool connect)  bluetoothConnect,required TResult Function( bool enabled)  setDnd,required TResult Function( bool enabled)  setDark,required TResult Function( MediaAction action)  media,required TResult Function( int id)  notificationDismiss,required TResult Function( int id,  String action)  notificationAction,required TResult Function()  notificationClearAll,required TResult Function( PowerAction action)  power,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  compState,required TResult Function( int workspace)  switchWorkspace,required TResult Function( int delta)  cycleWorkspace,required TResult Function( int? window,  int workspace)  moveToWorkspace,required TResult Function( int window)  focusWindow,required TResult Function( int? window)  closeWindow,required TResult Function( int? window)  minimizeWindow,required TResult Function( int? window)  toggleMaximize,required TResult Function( int? window)  toggleFullscreen,required TResult Function( int? window,  SnapEdge edge)  snap,required TResult Function( int? workspace)  toggleTiling,required TResult Function( String command)  launch,required TResult Function( String? path,  Rect? region,  int? window)  screenshot,required TResult Function( String path)  setWallpaper,required TResult Function( bool show_)  windowSwitcher,required TResult Function()  lock,required TResult Function()  reloadConfig,required TResult Function()  quit,required TResult Function( double x,  double y)  testPointer,required TResult Function( bool press,  bool right)  testButton,required TResult Function( int code)  testKey,required TResult Function()  daemonState,required TResult Function( int percent)  setVolume,required TResult Function( bool muted)  setMuted,required TResult Function( int delta)  changeVolume,required TResult Function()  toggleMute,required TResult Function()  toggleMicMute,required TResult Function( int delta)  changeBrightness,required TResult Function( bool muted)  setMicMuted,required TResult Function( String name)  setDefaultSink,required TResult Function( int percent)  setBrightness,required TResult Function( String profile)  setPowerProfile,required TResult Function( String profile)  setThermalProfile,required TResult Function( bool enabled)  setWifi,required TResult Function( String ssid,  String? password)  wifiConnect,required TResult Function()  wifiScan,required TResult Function( bool enabled)  setBluetooth,required TResult Function( String address,  bool connect)  bluetoothConnect,required TResult Function( bool enabled)  setDnd,required TResult Function( bool enabled)  setDark,required TResult Function( MediaAction action)  media,required TResult Function( int id)  notificationDismiss,required TResult Function( int id,  String action)  notificationAction,required TResult Function()  notificationClearAll,required TResult Function( PowerAction action)  power,required TResult Function( String target)  wallpaperSet,required TResult Function()  wallpaperNext,required TResult Function()  wallpaperPrev,required TResult Function( String? folder)  wallpaperList,required TResult Function()  wallpaperCurrent,required TResult Function( String path,  bool favourite)  wallpaperFavourite,required TResult Function( String path)  wallpaperPalette,}) {final _that = this;
 switch (_that) {
 case Request_CompState():
 return compState();case Request_SwitchWorkspace():
@@ -1622,7 +1946,14 @@ return media(_that.action);case Request_NotificationDismiss():
 return notificationDismiss(_that.id);case Request_NotificationAction():
 return notificationAction(_that.id,_that.action);case Request_NotificationClearAll():
 return notificationClearAll();case Request_Power():
-return power(_that.action);}
+return power(_that.action);case Request_WallpaperSet():
+return wallpaperSet(_that.target);case Request_WallpaperNext():
+return wallpaperNext();case Request_WallpaperPrev():
+return wallpaperPrev();case Request_WallpaperList():
+return wallpaperList(_that.folder);case Request_WallpaperCurrent():
+return wallpaperCurrent();case Request_WallpaperFavourite():
+return wallpaperFavourite(_that.path,_that.favourite);case Request_WallpaperPalette():
+return wallpaperPalette(_that.path);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -1636,7 +1967,7 @@ return power(_that.action);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  compState,TResult? Function( int workspace)?  switchWorkspace,TResult? Function( int delta)?  cycleWorkspace,TResult? Function( int? window,  int workspace)?  moveToWorkspace,TResult? Function( int window)?  focusWindow,TResult? Function( int? window)?  closeWindow,TResult? Function( int? window)?  minimizeWindow,TResult? Function( int? window)?  toggleMaximize,TResult? Function( int? window)?  toggleFullscreen,TResult? Function( int? window,  SnapEdge edge)?  snap,TResult? Function( int? workspace)?  toggleTiling,TResult? Function( String command)?  launch,TResult? Function( String? path,  Rect? region,  int? window)?  screenshot,TResult? Function( String path)?  setWallpaper,TResult? Function( bool show_)?  windowSwitcher,TResult? Function()?  lock,TResult? Function()?  reloadConfig,TResult? Function()?  quit,TResult? Function( double x,  double y)?  testPointer,TResult? Function( bool press,  bool right)?  testButton,TResult? Function( int code)?  testKey,TResult? Function()?  daemonState,TResult? Function( int percent)?  setVolume,TResult? Function( bool muted)?  setMuted,TResult? Function( int delta)?  changeVolume,TResult? Function()?  toggleMute,TResult? Function()?  toggleMicMute,TResult? Function( int delta)?  changeBrightness,TResult? Function( bool muted)?  setMicMuted,TResult? Function( String name)?  setDefaultSink,TResult? Function( int percent)?  setBrightness,TResult? Function( String profile)?  setPowerProfile,TResult? Function( String profile)?  setThermalProfile,TResult? Function( bool enabled)?  setWifi,TResult? Function( String ssid,  String? password)?  wifiConnect,TResult? Function()?  wifiScan,TResult? Function( bool enabled)?  setBluetooth,TResult? Function( String address,  bool connect)?  bluetoothConnect,TResult? Function( bool enabled)?  setDnd,TResult? Function( bool enabled)?  setDark,TResult? Function( MediaAction action)?  media,TResult? Function( int id)?  notificationDismiss,TResult? Function( int id,  String action)?  notificationAction,TResult? Function()?  notificationClearAll,TResult? Function( PowerAction action)?  power,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  compState,TResult? Function( int workspace)?  switchWorkspace,TResult? Function( int delta)?  cycleWorkspace,TResult? Function( int? window,  int workspace)?  moveToWorkspace,TResult? Function( int window)?  focusWindow,TResult? Function( int? window)?  closeWindow,TResult? Function( int? window)?  minimizeWindow,TResult? Function( int? window)?  toggleMaximize,TResult? Function( int? window)?  toggleFullscreen,TResult? Function( int? window,  SnapEdge edge)?  snap,TResult? Function( int? workspace)?  toggleTiling,TResult? Function( String command)?  launch,TResult? Function( String? path,  Rect? region,  int? window)?  screenshot,TResult? Function( String path)?  setWallpaper,TResult? Function( bool show_)?  windowSwitcher,TResult? Function()?  lock,TResult? Function()?  reloadConfig,TResult? Function()?  quit,TResult? Function( double x,  double y)?  testPointer,TResult? Function( bool press,  bool right)?  testButton,TResult? Function( int code)?  testKey,TResult? Function()?  daemonState,TResult? Function( int percent)?  setVolume,TResult? Function( bool muted)?  setMuted,TResult? Function( int delta)?  changeVolume,TResult? Function()?  toggleMute,TResult? Function()?  toggleMicMute,TResult? Function( int delta)?  changeBrightness,TResult? Function( bool muted)?  setMicMuted,TResult? Function( String name)?  setDefaultSink,TResult? Function( int percent)?  setBrightness,TResult? Function( String profile)?  setPowerProfile,TResult? Function( String profile)?  setThermalProfile,TResult? Function( bool enabled)?  setWifi,TResult? Function( String ssid,  String? password)?  wifiConnect,TResult? Function()?  wifiScan,TResult? Function( bool enabled)?  setBluetooth,TResult? Function( String address,  bool connect)?  bluetoothConnect,TResult? Function( bool enabled)?  setDnd,TResult? Function( bool enabled)?  setDark,TResult? Function( MediaAction action)?  media,TResult? Function( int id)?  notificationDismiss,TResult? Function( int id,  String action)?  notificationAction,TResult? Function()?  notificationClearAll,TResult? Function( PowerAction action)?  power,TResult? Function( String target)?  wallpaperSet,TResult? Function()?  wallpaperNext,TResult? Function()?  wallpaperPrev,TResult? Function( String? folder)?  wallpaperList,TResult? Function()?  wallpaperCurrent,TResult? Function( String path,  bool favourite)?  wallpaperFavourite,TResult? Function( String path)?  wallpaperPalette,}) {final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
 return compState();case Request_SwitchWorkspace() when switchWorkspace != null:
@@ -1683,7 +2014,14 @@ return media(_that.action);case Request_NotificationDismiss() when notificationD
 return notificationDismiss(_that.id);case Request_NotificationAction() when notificationAction != null:
 return notificationAction(_that.id,_that.action);case Request_NotificationClearAll() when notificationClearAll != null:
 return notificationClearAll();case Request_Power() when power != null:
-return power(_that.action);case _:
+return power(_that.action);case Request_WallpaperSet() when wallpaperSet != null:
+return wallpaperSet(_that.target);case Request_WallpaperNext() when wallpaperNext != null:
+return wallpaperNext();case Request_WallpaperPrev() when wallpaperPrev != null:
+return wallpaperPrev();case Request_WallpaperList() when wallpaperList != null:
+return wallpaperList(_that.folder);case Request_WallpaperCurrent() when wallpaperCurrent != null:
+return wallpaperCurrent();case Request_WallpaperFavourite() when wallpaperFavourite != null:
+return wallpaperFavourite(_that.path,_that.favourite);case Request_WallpaperPalette() when wallpaperPalette != null:
+return wallpaperPalette(_that.path);case _:
   return null;
 
 }
@@ -4367,6 +4705,368 @@ class _$Request_PowerCopyWithImpl<$Res>
   return _then(Request_Power(
 action: null == action ? _self.action : action // ignore: cast_nullable_to_non_nullable
 as PowerAction,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_WallpaperSet extends Request {
+  const Request_WallpaperSet({required this.target}): super._();
+  
+
+ final  String target;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_WallpaperSetCopyWith<Request_WallpaperSet> get copyWith => _$Request_WallpaperSetCopyWithImpl<Request_WallpaperSet>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperSet&&(identical(other.target, target) || other.target == target));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,target);
+
+@override
+String toString() {
+  return 'Request.wallpaperSet(target: $target)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_WallpaperSetCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_WallpaperSetCopyWith(Request_WallpaperSet value, $Res Function(Request_WallpaperSet) _then) = _$Request_WallpaperSetCopyWithImpl;
+@useResult
+$Res call({
+ String target
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_WallpaperSetCopyWithImpl<$Res>
+    implements $Request_WallpaperSetCopyWith<$Res> {
+  _$Request_WallpaperSetCopyWithImpl(this._self, this._then);
+
+  final Request_WallpaperSet _self;
+  final $Res Function(Request_WallpaperSet) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? target = null,}) {
+  return _then(Request_WallpaperSet(
+target: null == target ? _self.target : target // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_WallpaperNext extends Request {
+  const Request_WallpaperNext(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperNext);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+  return 'Request.wallpaperNext()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class Request_WallpaperPrev extends Request {
+  const Request_WallpaperPrev(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperPrev);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+  return 'Request.wallpaperPrev()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class Request_WallpaperList extends Request {
+  const Request_WallpaperList({this.folder}): super._();
+  
+
+ final  String? folder;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_WallpaperListCopyWith<Request_WallpaperList> get copyWith => _$Request_WallpaperListCopyWithImpl<Request_WallpaperList>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperList&&(identical(other.folder, folder) || other.folder == folder));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,folder);
+
+@override
+String toString() {
+  return 'Request.wallpaperList(folder: $folder)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_WallpaperListCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_WallpaperListCopyWith(Request_WallpaperList value, $Res Function(Request_WallpaperList) _then) = _$Request_WallpaperListCopyWithImpl;
+@useResult
+$Res call({
+ String? folder
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_WallpaperListCopyWithImpl<$Res>
+    implements $Request_WallpaperListCopyWith<$Res> {
+  _$Request_WallpaperListCopyWithImpl(this._self, this._then);
+
+  final Request_WallpaperList _self;
+  final $Res Function(Request_WallpaperList) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? folder = freezed,}) {
+  return _then(Request_WallpaperList(
+folder: freezed == folder ? _self.folder : folder // ignore: cast_nullable_to_non_nullable
+as String?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_WallpaperCurrent extends Request {
+  const Request_WallpaperCurrent(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperCurrent);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+  return 'Request.wallpaperCurrent()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class Request_WallpaperFavourite extends Request {
+  const Request_WallpaperFavourite({required this.path, required this.favourite}): super._();
+  
+
+ final  String path;
+ final  bool favourite;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_WallpaperFavouriteCopyWith<Request_WallpaperFavourite> get copyWith => _$Request_WallpaperFavouriteCopyWithImpl<Request_WallpaperFavourite>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperFavourite&&(identical(other.path, path) || other.path == path)&&(identical(other.favourite, favourite) || other.favourite == favourite));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,path,favourite);
+
+@override
+String toString() {
+  return 'Request.wallpaperFavourite(path: $path, favourite: $favourite)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_WallpaperFavouriteCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_WallpaperFavouriteCopyWith(Request_WallpaperFavourite value, $Res Function(Request_WallpaperFavourite) _then) = _$Request_WallpaperFavouriteCopyWithImpl;
+@useResult
+$Res call({
+ String path, bool favourite
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_WallpaperFavouriteCopyWithImpl<$Res>
+    implements $Request_WallpaperFavouriteCopyWith<$Res> {
+  _$Request_WallpaperFavouriteCopyWithImpl(this._self, this._then);
+
+  final Request_WallpaperFavourite _self;
+  final $Res Function(Request_WallpaperFavourite) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? path = null,Object? favourite = null,}) {
+  return _then(Request_WallpaperFavourite(
+path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
+as String,favourite: null == favourite ? _self.favourite : favourite // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_WallpaperPalette extends Request {
+  const Request_WallpaperPalette({required this.path}): super._();
+  
+
+ final  String path;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_WallpaperPaletteCopyWith<Request_WallpaperPalette> get copyWith => _$Request_WallpaperPaletteCopyWithImpl<Request_WallpaperPalette>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_WallpaperPalette&&(identical(other.path, path) || other.path == path));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,path);
+
+@override
+String toString() {
+  return 'Request.wallpaperPalette(path: $path)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_WallpaperPaletteCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_WallpaperPaletteCopyWith(Request_WallpaperPalette value, $Res Function(Request_WallpaperPalette) _then) = _$Request_WallpaperPaletteCopyWithImpl;
+@useResult
+$Res call({
+ String path
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_WallpaperPaletteCopyWithImpl<$Res>
+    implements $Request_WallpaperPaletteCopyWith<$Res> {
+  _$Request_WallpaperPaletteCopyWithImpl(this._self, this._then);
+
+  final Request_WallpaperPalette _self;
+  final $Res Function(Request_WallpaperPalette) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? path = null,}) {
+  return _then(Request_WallpaperPalette(
+path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

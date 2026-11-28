@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1904392077;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1426807923;
 
 // Section: executor
 
@@ -898,6 +898,134 @@ fn wire__forge_ipc__msg__thermal_default_impl(
         },
     )
 }
+fn wire__forge_ipc__msg__wallpaper_info_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallpaper_info_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(forge_ipc::msg::WallpaperInfo::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__forge_ipc__msg__wallpaper_item_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallpaper_item_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(forge_ipc::msg::WallpaperItem::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__forge_ipc__msg__wallpaper_palette_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallpaper_palette_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(forge_ipc::msg::WallpaperPalette::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__forge_ipc__msg__wallpaper_scheme_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wallpaper_scheme_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(forge_ipc::msg::WallpaperScheme::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 
 // Section: static_checks
 
@@ -1065,6 +1193,10 @@ const _: fn() = || {
             let _: bool = muted;
             let _: String = label;
         }
+        crate::api::mirror::Event::WallpaperChanged { path, palette } => {
+            let _: String = path;
+            let _: Option<forge_ipc::msg::WallpaperPalette> = palette;
+        }
     }
     {
         let General = None::<crate::api::config_mirror::General>.unwrap();
@@ -1188,6 +1320,15 @@ const _: fn() = || {
     }
     match None::<crate::api::mirror::Reply>.unwrap() {
         crate::api::mirror::Reply::Ok => {}
+        crate::api::mirror::Reply::Wallpapers(field0) => {
+            let _: Vec<forge_ipc::msg::WallpaperItem> = field0;
+        }
+        crate::api::mirror::Reply::Wallpaper(field0) => {
+            let _: forge_ipc::msg::WallpaperInfo = field0;
+        }
+        crate::api::mirror::Reply::Palette(field0) => {
+            let _: forge_ipc::msg::WallpaperPalette = field0;
+        }
         crate::api::mirror::Reply::Path(field0) => {
             let _: String = field0;
         }
@@ -1329,6 +1470,22 @@ const _: fn() = || {
         crate::api::mirror::Request::Power { action } => {
             let _: crate::api::mirror::PowerAction = action;
         }
+        crate::api::mirror::Request::WallpaperSet { target } => {
+            let _: String = target;
+        }
+        crate::api::mirror::Request::WallpaperNext => {}
+        crate::api::mirror::Request::WallpaperPrev => {}
+        crate::api::mirror::Request::WallpaperList { folder } => {
+            let _: Option<String> = folder;
+        }
+        crate::api::mirror::Request::WallpaperCurrent => {}
+        crate::api::mirror::Request::WallpaperFavourite { path, favourite } => {
+            let _: String = path;
+            let _: bool = favourite;
+        }
+        crate::api::mirror::Request::WallpaperPalette { path } => {
+            let _: String = path;
+        }
     }
     {
         let SystemStats = None::<forge_ipc::msg::SystemStats>.unwrap();
@@ -1365,6 +1522,37 @@ const _: fn() = || {
         let _: bool = Toplevel.maximized;
         let _: bool = Toplevel.fullscreen;
         let _: bool = Toplevel.xwayland;
+    }
+    {
+        let WallpaperInfo = None::<forge_ipc::msg::WallpaperInfo>.unwrap();
+        let _: Option<String> = WallpaperInfo.path;
+        let _: Option<forge_ipc::msg::WallpaperPalette> = WallpaperInfo.palette;
+    }
+    {
+        let WallpaperItem = None::<forge_ipc::msg::WallpaperItem>.unwrap();
+        let _: String = WallpaperItem.path;
+        let _: String = WallpaperItem.name;
+        let _: String = WallpaperItem.folder;
+        let _: bool = WallpaperItem.cast;
+        let _: bool = WallpaperItem.favourite;
+        let _: Option<String> = WallpaperItem.thumbnail;
+    }
+    {
+        let WallpaperPalette = None::<forge_ipc::msg::WallpaperPalette>.unwrap();
+        let _: String = WallpaperPalette.source;
+        let _: f64 = WallpaperPalette.hue;
+        let _: bool = WallpaperPalette.mostly_dark;
+        let _: forge_ipc::msg::WallpaperScheme = WallpaperPalette.light;
+        let _: forge_ipc::msg::WallpaperScheme = WallpaperPalette.dark;
+    }
+    {
+        let WallpaperScheme = None::<forge_ipc::msg::WallpaperScheme>.unwrap();
+        let _: String = WallpaperScheme.primary;
+        let _: String = WallpaperScheme.secondary;
+        let _: String = WallpaperScheme.tertiary;
+        let _: String = WallpaperScheme.surface;
+        let _: String = WallpaperScheme.on_surface;
+        let _: String = WallpaperScheme.outline;
     }
     {
         let WifiNetwork = None::<forge_ipc::msg::WifiNetwork>.unwrap();
@@ -1802,6 +1990,15 @@ impl SseDecode for crate::api::mirror::Event {
                     label: var_label,
                 };
             }
+            10 => {
+                let mut var_path = <String>::sse_decode(deserializer);
+                let mut var_palette =
+                    <Option<forge_ipc::msg::WallpaperPalette>>::sse_decode(deserializer);
+                return crate::api::mirror::Event::WallpaperChanged {
+                    path: var_path,
+                    palette: var_palette,
+                };
+            }
             _ => {
                 unimplemented!("");
             }
@@ -2094,6 +2291,18 @@ impl SseDecode for Vec<forge_ipc::msg::Toplevel> {
     }
 }
 
+impl SseDecode for Vec<forge_ipc::msg::WallpaperItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<forge_ipc::msg::WallpaperItem>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<forge_ipc::msg::WifiNetwork> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2309,6 +2518,17 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for Option<forge_ipc::msg::WallpaperPalette> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<forge_ipc::msg::WallpaperPalette>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::mirror::OsdKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2462,14 +2682,26 @@ impl SseDecode for crate::api::mirror::Reply {
                 return crate::api::mirror::Reply::Ok;
             }
             1 => {
+                let mut var_field0 = <Vec<forge_ipc::msg::WallpaperItem>>::sse_decode(deserializer);
+                return crate::api::mirror::Reply::Wallpapers(var_field0);
+            }
+            2 => {
+                let mut var_field0 = <forge_ipc::msg::WallpaperInfo>::sse_decode(deserializer);
+                return crate::api::mirror::Reply::Wallpaper(var_field0);
+            }
+            3 => {
+                let mut var_field0 = <forge_ipc::msg::WallpaperPalette>::sse_decode(deserializer);
+                return crate::api::mirror::Reply::Palette(var_field0);
+            }
+            4 => {
                 let mut var_field0 = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Reply::Path(var_field0);
             }
-            2 => {
+            5 => {
                 let mut var_field0 = <forge_ipc::msg::CompState>::sse_decode(deserializer);
                 return crate::api::mirror::Reply::Comp(var_field0);
             }
-            3 => {
+            6 => {
                 let mut var_field0 = <forge_ipc::msg::DaemonState>::sse_decode(deserializer);
                 return crate::api::mirror::Reply::Daemon(var_field0);
             }
@@ -2709,6 +2941,35 @@ impl SseDecode for crate::api::mirror::Request {
                 let mut var_action = <crate::api::mirror::PowerAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Power { action: var_action };
             }
+            45 => {
+                let mut var_target = <String>::sse_decode(deserializer);
+                return crate::api::mirror::Request::WallpaperSet { target: var_target };
+            }
+            46 => {
+                return crate::api::mirror::Request::WallpaperNext;
+            }
+            47 => {
+                return crate::api::mirror::Request::WallpaperPrev;
+            }
+            48 => {
+                let mut var_folder = <Option<String>>::sse_decode(deserializer);
+                return crate::api::mirror::Request::WallpaperList { folder: var_folder };
+            }
+            49 => {
+                return crate::api::mirror::Request::WallpaperCurrent;
+            }
+            50 => {
+                let mut var_path = <String>::sse_decode(deserializer);
+                let mut var_favourite = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::WallpaperFavourite {
+                    path: var_path,
+                    favourite: var_favourite,
+                };
+            }
+            51 => {
+                let mut var_path = <String>::sse_decode(deserializer);
+                return crate::api::mirror::Request::WallpaperPalette { path: var_path };
+            }
             _ => {
                 unimplemented!("");
             }
@@ -2848,6 +3109,76 @@ impl SseDecode for () {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {}
 }
 
+impl SseDecode for forge_ipc::msg::WallpaperInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <Option<String>>::sse_decode(deserializer);
+        let mut var_palette = <Option<forge_ipc::msg::WallpaperPalette>>::sse_decode(deserializer);
+        return forge_ipc::msg::WallpaperInfo {
+            path: var_path,
+            palette: var_palette,
+        };
+    }
+}
+
+impl SseDecode for forge_ipc::msg::WallpaperItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_cast = <bool>::sse_decode(deserializer);
+        let mut var_favourite = <bool>::sse_decode(deserializer);
+        let mut var_thumbnail = <Option<String>>::sse_decode(deserializer);
+        return forge_ipc::msg::WallpaperItem {
+            path: var_path,
+            name: var_name,
+            folder: var_folder,
+            cast: var_cast,
+            favourite: var_favourite,
+            thumbnail: var_thumbnail,
+        };
+    }
+}
+
+impl SseDecode for forge_ipc::msg::WallpaperPalette {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_hue = <f64>::sse_decode(deserializer);
+        let mut var_mostlyDark = <bool>::sse_decode(deserializer);
+        let mut var_light = <forge_ipc::msg::WallpaperScheme>::sse_decode(deserializer);
+        let mut var_dark = <forge_ipc::msg::WallpaperScheme>::sse_decode(deserializer);
+        return forge_ipc::msg::WallpaperPalette {
+            source: var_source,
+            hue: var_hue,
+            mostly_dark: var_mostlyDark,
+            light: var_light,
+            dark: var_dark,
+        };
+    }
+}
+
+impl SseDecode for forge_ipc::msg::WallpaperScheme {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_primary = <String>::sse_decode(deserializer);
+        let mut var_secondary = <String>::sse_decode(deserializer);
+        let mut var_tertiary = <String>::sse_decode(deserializer);
+        let mut var_surface = <String>::sse_decode(deserializer);
+        let mut var_onSurface = <String>::sse_decode(deserializer);
+        let mut var_outline = <String>::sse_decode(deserializer);
+        return forge_ipc::msg::WallpaperScheme {
+            primary: var_primary,
+            secondary: var_secondary,
+            tertiary: var_tertiary,
+            surface: var_surface,
+            on_surface: var_onSurface,
+            outline: var_outline,
+        };
+    }
+}
+
 impl SseDecode for forge_ipc::msg::WifiNetwork {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2956,6 +3287,14 @@ fn pde_ffi_dispatcher_primary_impl(
         24 => wire__crate__api__apps__search_files_impl(port, ptr, rust_vec_len, data_len),
         25 => wire__forge_ipc__msg__system_stats_default_impl(port, ptr, rust_vec_len, data_len),
         26 => wire__forge_ipc__msg__thermal_default_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__forge_ipc__msg__wallpaper_info_default_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__forge_ipc__msg__wallpaper_item_default_impl(port, ptr, rust_vec_len, data_len),
+        29 => {
+            wire__forge_ipc__msg__wallpaper_palette_default_impl(port, ptr, rust_vec_len, data_len)
+        }
+        30 => {
+            wire__forge_ipc__msg__wallpaper_scheme_default_impl(port, ptr, rust_vec_len, data_len)
+        }
         _ => unreachable!(),
     }
 }
@@ -3362,6 +3701,12 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
                 value.into_into_dart().into_dart(),
                 muted.into_into_dart().into_dart(),
                 label.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::mirror::Event::WallpaperChanged { path, palette } => [
+                10.into_dart(),
+                path.into_into_dart().into_dart(),
+                palette.into_into_dart().into_dart(),
             ]
             .into_dart(),
             _ => {
@@ -3801,14 +4146,23 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Reply> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
             crate::api::mirror::Reply::Ok => [0.into_dart()].into_dart(),
-            crate::api::mirror::Reply::Path(field0) => {
+            crate::api::mirror::Reply::Wallpapers(field0) => {
                 [1.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Reply::Comp(field0) => {
+            crate::api::mirror::Reply::Wallpaper(field0) => {
                 [2.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Reply::Daemon(field0) => {
+            crate::api::mirror::Reply::Palette(field0) => {
                 [3.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Reply::Path(field0) => {
+                [4.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Reply::Comp(field0) => {
+                [5.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Reply::Daemon(field0) => {
+                [6.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -3977,6 +4331,24 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
             crate::api::mirror::Request::Power { action } => {
                 [44.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::mirror::Request::WallpaperSet { target } => {
+                [45.into_dart(), target.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::WallpaperNext => [46.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperPrev => [47.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperList { folder } => {
+                [48.into_dart(), folder.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::WallpaperCurrent => [49.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperFavourite { path, favourite } => [
+                50.into_dart(),
+                path.into_into_dart().into_dart(),
+                favourite.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::mirror::Request::WallpaperPalette { path } => {
+                [51.into_dart(), path.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -4128,6 +4500,101 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::Toplevel>>
     for forge_ipc::msg::Toplevel
 {
     fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::Toplevel> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::WallpaperInfo> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.path.into_into_dart().into_dart(),
+            self.0.palette.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<forge_ipc::msg::WallpaperInfo>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::WallpaperInfo>>
+    for forge_ipc::msg::WallpaperInfo
+{
+    fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::WallpaperInfo> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::WallpaperItem> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.path.into_into_dart().into_dart(),
+            self.0.name.into_into_dart().into_dart(),
+            self.0.folder.into_into_dart().into_dart(),
+            self.0.cast.into_into_dart().into_dart(),
+            self.0.favourite.into_into_dart().into_dart(),
+            self.0.thumbnail.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<forge_ipc::msg::WallpaperItem>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::WallpaperItem>>
+    for forge_ipc::msg::WallpaperItem
+{
+    fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::WallpaperItem> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::WallpaperPalette> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.source.into_into_dart().into_dart(),
+            self.0.hue.into_into_dart().into_dart(),
+            self.0.mostly_dark.into_into_dart().into_dart(),
+            self.0.light.into_into_dart().into_dart(),
+            self.0.dark.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<forge_ipc::msg::WallpaperPalette>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::WallpaperPalette>>
+    for forge_ipc::msg::WallpaperPalette
+{
+    fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::WallpaperPalette> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::WallpaperScheme> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.primary.into_into_dart().into_dart(),
+            self.0.secondary.into_into_dart().into_dart(),
+            self.0.tertiary.into_into_dart().into_dart(),
+            self.0.surface.into_into_dart().into_dart(),
+            self.0.on_surface.into_into_dart().into_dart(),
+            self.0.outline.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<forge_ipc::msg::WallpaperScheme>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::WallpaperScheme>>
+    for forge_ipc::msg::WallpaperScheme
+{
+    fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::WallpaperScheme> {
         self.into()
     }
 }
@@ -4488,6 +4955,11 @@ impl SseEncode for crate::api::mirror::Event {
                 <bool>::sse_encode(muted, serializer);
                 <String>::sse_encode(label, serializer);
             }
+            crate::api::mirror::Event::WallpaperChanged { path, palette } => {
+                <i32>::sse_encode(10, serializer);
+                <String>::sse_encode(path, serializer);
+                <Option<forge_ipc::msg::WallpaperPalette>>::sse_encode(palette, serializer);
+            }
             _ => {
                 unimplemented!("");
             }
@@ -4711,6 +5183,16 @@ impl SseEncode for Vec<forge_ipc::msg::Toplevel> {
     }
 }
 
+impl SseEncode for Vec<forge_ipc::msg::WallpaperItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <forge_ipc::msg::WallpaperItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<forge_ipc::msg::WifiNetwork> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4880,6 +5362,16 @@ impl SseEncode for Option<u32> {
     }
 }
 
+impl SseEncode for Option<forge_ipc::msg::WallpaperPalette> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <forge_ipc::msg::WallpaperPalette>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::mirror::OsdKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4996,16 +5488,28 @@ impl SseEncode for crate::api::mirror::Reply {
             crate::api::mirror::Reply::Ok => {
                 <i32>::sse_encode(0, serializer);
             }
-            crate::api::mirror::Reply::Path(field0) => {
+            crate::api::mirror::Reply::Wallpapers(field0) => {
                 <i32>::sse_encode(1, serializer);
+                <Vec<forge_ipc::msg::WallpaperItem>>::sse_encode(field0, serializer);
+            }
+            crate::api::mirror::Reply::Wallpaper(field0) => {
+                <i32>::sse_encode(2, serializer);
+                <forge_ipc::msg::WallpaperInfo>::sse_encode(field0, serializer);
+            }
+            crate::api::mirror::Reply::Palette(field0) => {
+                <i32>::sse_encode(3, serializer);
+                <forge_ipc::msg::WallpaperPalette>::sse_encode(field0, serializer);
+            }
+            crate::api::mirror::Reply::Path(field0) => {
+                <i32>::sse_encode(4, serializer);
                 <String>::sse_encode(field0, serializer);
             }
             crate::api::mirror::Reply::Comp(field0) => {
-                <i32>::sse_encode(2, serializer);
+                <i32>::sse_encode(5, serializer);
                 <forge_ipc::msg::CompState>::sse_encode(field0, serializer);
             }
             crate::api::mirror::Reply::Daemon(field0) => {
-                <i32>::sse_encode(3, serializer);
+                <i32>::sse_encode(6, serializer);
                 <forge_ipc::msg::DaemonState>::sse_encode(field0, serializer);
             }
             _ => {
@@ -5203,6 +5707,32 @@ impl SseEncode for crate::api::mirror::Request {
                 <i32>::sse_encode(44, serializer);
                 <crate::api::mirror::PowerAction>::sse_encode(action, serializer);
             }
+            crate::api::mirror::Request::WallpaperSet { target } => {
+                <i32>::sse_encode(45, serializer);
+                <String>::sse_encode(target, serializer);
+            }
+            crate::api::mirror::Request::WallpaperNext => {
+                <i32>::sse_encode(46, serializer);
+            }
+            crate::api::mirror::Request::WallpaperPrev => {
+                <i32>::sse_encode(47, serializer);
+            }
+            crate::api::mirror::Request::WallpaperList { folder } => {
+                <i32>::sse_encode(48, serializer);
+                <Option<String>>::sse_encode(folder, serializer);
+            }
+            crate::api::mirror::Request::WallpaperCurrent => {
+                <i32>::sse_encode(49, serializer);
+            }
+            crate::api::mirror::Request::WallpaperFavourite { path, favourite } => {
+                <i32>::sse_encode(50, serializer);
+                <String>::sse_encode(path, serializer);
+                <bool>::sse_encode(favourite, serializer);
+            }
+            crate::api::mirror::Request::WallpaperPalette { path } => {
+                <i32>::sse_encode(51, serializer);
+                <String>::sse_encode(path, serializer);
+            }
             _ => {
                 unimplemented!("");
             }
@@ -5315,6 +5845,49 @@ impl SseEncode for u8 {
 impl SseEncode for () {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {}
+}
+
+impl SseEncode for forge_ipc::msg::WallpaperInfo {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.path, serializer);
+        <Option<forge_ipc::msg::WallpaperPalette>>::sse_encode(self.palette, serializer);
+    }
+}
+
+impl SseEncode for forge_ipc::msg::WallpaperItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.path, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.folder, serializer);
+        <bool>::sse_encode(self.cast, serializer);
+        <bool>::sse_encode(self.favourite, serializer);
+        <Option<String>>::sse_encode(self.thumbnail, serializer);
+    }
+}
+
+impl SseEncode for forge_ipc::msg::WallpaperPalette {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.source, serializer);
+        <f64>::sse_encode(self.hue, serializer);
+        <bool>::sse_encode(self.mostly_dark, serializer);
+        <forge_ipc::msg::WallpaperScheme>::sse_encode(self.light, serializer);
+        <forge_ipc::msg::WallpaperScheme>::sse_encode(self.dark, serializer);
+    }
+}
+
+impl SseEncode for forge_ipc::msg::WallpaperScheme {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.primary, serializer);
+        <String>::sse_encode(self.secondary, serializer);
+        <String>::sse_encode(self.tertiary, serializer);
+        <String>::sse_encode(self.surface, serializer);
+        <String>::sse_encode(self.on_surface, serializer);
+        <String>::sse_encode(self.outline, serializer);
+    }
 }
 
 impl SseEncode for forge_ipc::msg::WifiNetwork {

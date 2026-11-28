@@ -331,9 +331,15 @@ impl Forge {
                 return Ok(Reply::Path(path.to_string_lossy().into_owned()));
             }
             R::SetWallpaper { path } => {
-                self.config.appearance.wallpaper = path.clone();
-                self.wallpaper.set_path(&path);
-                self.persist_config_change(|c| c.appearance.wallpaper = path);
+                // The picture lives in ~/.local/state/forge/wallpaper (the
+                // wallpaper engine's, shared with the other session); a path
+                // in forge.toml would win over it, so it's cleared once.
+                crate::wallpaper::remember(&path);
+                if !self.config.appearance.wallpaper.is_empty() {
+                    self.config.appearance.wallpaper.clear();
+                    self.persist_config_change(|c| c.appearance.wallpaper.clear());
+                }
+                self.wallpaper.set_path("");
                 self.request_redraw_all();
             }
             R::WindowSwitcher { show } => {

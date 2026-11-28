@@ -1,11 +1,18 @@
 // The theme.json model: missing fields fall back to Forge Glass, and fields
 // this version doesn't know survive a save (newer tools write them).
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 void main() {
+  test('a renamed-over theme.json counts as a change', () {
+    expect(ForgeTheme.isThemeChange(FileSystemModifyEvent('/c/forge/theme.json', false, true)), isTrue);
+    expect(ForgeTheme.isThemeChange(FileSystemMoveEvent('/c/forge/theme.tmp12', false, '/c/forge/theme.json')), isTrue);
+    expect(ForgeTheme.isThemeChange(FileSystemModifyEvent('/c/forge/forge.toml', false, true)), isFalse);
+  });
+
   test('terminalPalette defaults to the accent and reads classic', () {
     expect(ForgeTheme.fromJson({}).terminalPalette, 'accent');
     expect(ForgeTheme.fromJson({'terminalPalette': 'classic'}).terminalPalette, 'classic');
@@ -19,12 +26,14 @@ void main() {
       'wallpaperPalette': {'primary': '#123456'},
       'accentFromWallpaper': true,
     };
+    expect(ForgeTheme.fromJson(json).followWallpaperBrightness, isFalse);
     final t = ForgeTheme.fromJson(json).copyWith(terminalOpacity: 80);
     final out = jsonDecode(jsonEncode(t.toJson())) as Map<String, dynamic>;
     expect(out['wallpaperPalette'], {'primary': '#123456'});
     expect(out['accentFromWallpaper'], true);
     expect(out['terminalPalette'], 'classic');
     expect(out['terminalOpacity'], 80);
+    expect(out['accentFromWallpaper'], isTrue);
     // A known field is never shadowed by a stale copy in extra.
     expect(t.extra.containsKey('terminalOpacity'), isFalse);
   });

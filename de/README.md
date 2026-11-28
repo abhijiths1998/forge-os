@@ -12,6 +12,7 @@ window frame or lag the mouse.
 | `forge-de-settings` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
 | `forgectl` | everything from the command line | Rust |
 | `forge-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |
+| `forge-wallpaper`, `forge-palette` | the wallpaper engine (library, set, next/prev, favourites) and colours from the wallpaper; served by forge-daemon, or run by forgectl | Rust |
 | `forge-fetch` | the fetch screen (fastfetch presets, logo, theme colours) Forge Terminal shows in new tabs | Rust |
 
 They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
@@ -37,6 +38,7 @@ forgectl state                 # windows, workspaces, screens
 forgectl snap left             # the focused window
 forgectl workspace 2
 forgectl screenshot ~/shot.png
+forgectl wallpaper set ~/Pictures/x.jpg   # next, prev, list, fav, palette
 forgectl volume +5 ; forgectl thermal cool ; forgectl system
 ```
 
@@ -59,6 +61,7 @@ crates/forge-bridge   Rust side of the Dart bindings
 crates/forge-portal   portal backend
 crates/forgectl       CLI
 crates/forge-fetch    the fetch screen; presets and logo in data/
+crates/forge-wallpaper  the wallpaper engine; crates/forge-palette its colours
 packages/forge_bridge Dart bindings (generated) + cargokit plugin
 shell/  settings/     Flutter apps
 session/              login entry, forgede-session, systemd units, PAM, portals

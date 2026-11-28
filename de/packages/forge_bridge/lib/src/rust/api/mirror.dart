@@ -35,6 +35,10 @@ sealed class Event with _$Event {
     required bool muted,
     required String label,
   }) = Event_Osd;
+  const factory Event.wallpaperChanged({
+    required String path,
+    WallpaperPalette? palette,
+  }) = Event_WallpaperChanged;
 }
 
 enum MediaAction { playPause, next, previous, stop }
@@ -48,6 +52,9 @@ sealed class Reply with _$Reply {
   const Reply._();
 
   const factory Reply.ok() = Reply_Ok;
+  const factory Reply.wallpapers(List<WallpaperItem> field0) = Reply_Wallpapers;
+  const factory Reply.wallpaper(WallpaperInfo field0) = Reply_Wallpaper;
+  const factory Reply.palette(WallpaperPalette field0) = Reply_Palette;
   const factory Reply.path(String field0) = Reply_Path;
   const factory Reply.comp(CompState field0) = Reply_Comp;
   const factory Reply.daemon(DaemonState field0) = Reply_Daemon;
@@ -129,6 +136,18 @@ sealed class Request with _$Request {
   }) = Request_NotificationAction;
   const factory Request.notificationClearAll() = Request_NotificationClearAll;
   const factory Request.power({required PowerAction action}) = Request_Power;
+  const factory Request.wallpaperSet({required String target}) =
+      Request_WallpaperSet;
+  const factory Request.wallpaperNext() = Request_WallpaperNext;
+  const factory Request.wallpaperPrev() = Request_WallpaperPrev;
+  const factory Request.wallpaperList({String? folder}) = Request_WallpaperList;
+  const factory Request.wallpaperCurrent() = Request_WallpaperCurrent;
+  const factory Request.wallpaperFavourite({
+    required String path,
+    required bool favourite,
+  }) = Request_WallpaperFavourite;
+  const factory Request.wallpaperPalette({required String path}) =
+      Request_WallpaperPalette;
 }
 
 enum ShellAction {

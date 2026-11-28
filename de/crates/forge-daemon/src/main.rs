@@ -15,6 +15,7 @@ mod state;
 mod stats;
 mod thermal;
 mod util;
+mod wallpaper;
 
 use std::sync::Arc;
 

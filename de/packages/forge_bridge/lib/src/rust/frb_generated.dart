@@ -71,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1904392077;
+  int get rustContentHash => -1426807923;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -143,6 +143,14 @@ abstract class RustLibApi extends BaseApi {
   Future<SystemStats> forgeIpcMsgSystemStatsDefault();
 
   Future<Thermal> forgeIpcMsgThermalDefault();
+
+  Future<WallpaperInfo> forgeIpcMsgWallpaperInfoDefault();
+
+  Future<WallpaperItem> forgeIpcMsgWallpaperItemDefault();
+
+  Future<WallpaperPalette> forgeIpcMsgWallpaperPaletteDefault();
+
+  Future<WallpaperScheme> forgeIpcMsgWallpaperSchemeDefault();
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -879,6 +887,114 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kForgeIpcMsgThermalDefaultConstMeta =>
       const TaskConstMeta(debugName: "thermal_default", argNames: []);
 
+  @override
+  Future<WallpaperInfo> forgeIpcMsgWallpaperInfoDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_wallpaper_info,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgWallpaperInfoDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgWallpaperInfoDefaultConstMeta =>
+      const TaskConstMeta(debugName: "wallpaper_info_default", argNames: []);
+
+  @override
+  Future<WallpaperItem> forgeIpcMsgWallpaperItemDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_wallpaper_item,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgWallpaperItemDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgWallpaperItemDefaultConstMeta =>
+      const TaskConstMeta(debugName: "wallpaper_item_default", argNames: []);
+
+  @override
+  Future<WallpaperPalette> forgeIpcMsgWallpaperPaletteDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_wallpaper_palette,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgWallpaperPaletteDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgWallpaperPaletteDefaultConstMeta =>
+      const TaskConstMeta(debugName: "wallpaper_palette_default", argNames: []);
+
+  @override
+  Future<WallpaperScheme> forgeIpcMsgWallpaperSchemeDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_wallpaper_scheme,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgWallpaperSchemeDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgWallpaperSchemeDefaultConstMeta =>
+      const TaskConstMeta(debugName: "wallpaper_scheme_default", argNames: []);
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -1054,6 +1170,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  WallpaperInfo dco_decode_box_autoadd_wallpaper_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_wallpaper_info(raw);
+  }
+
+  @protected
+  WallpaperPalette dco_decode_box_autoadd_wallpaper_palette(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_wallpaper_palette(raw);
   }
 
   @protected
@@ -1236,6 +1364,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           value: dco_decode_u_32(raw[2]),
           muted: dco_decode_bool(raw[3]),
           label: dco_decode_String(raw[4]),
+        );
+      case 10:
+        return Event_WallpaperChanged(
+          path: dco_decode_String(raw[1]),
+          palette: dco_decode_opt_box_autoadd_wallpaper_palette(raw[2]),
         );
       default:
         throw Exception("unreachable");
@@ -1420,6 +1553,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<WallpaperItem> dco_decode_list_wallpaper_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_wallpaper_item).toList();
+  }
+
+  @protected
   List<WifiNetwork> dco_decode_list_wifi_network(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_wifi_network).toList();
@@ -1553,6 +1692,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WallpaperPalette? dco_decode_opt_box_autoadd_wallpaper_palette(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_wallpaper_palette(raw);
+  }
+
+  @protected
   OsdKind dco_decode_osd_kind(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return OsdKind.values[raw as int];
@@ -1663,10 +1808,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return Reply_Ok();
       case 1:
-        return Reply_Path(dco_decode_String(raw[1]));
+        return Reply_Wallpapers(dco_decode_list_wallpaper_item(raw[1]));
       case 2:
-        return Reply_Comp(dco_decode_box_autoadd_comp_state(raw[1]));
+        return Reply_Wallpaper(dco_decode_box_autoadd_wallpaper_info(raw[1]));
       case 3:
+        return Reply_Palette(dco_decode_box_autoadd_wallpaper_palette(raw[1]));
+      case 4:
+        return Reply_Path(dco_decode_String(raw[1]));
+      case 5:
+        return Reply_Comp(dco_decode_box_autoadd_comp_state(raw[1]));
+      case 6:
         return Reply_Daemon(dco_decode_box_autoadd_daemon_state(raw[1]));
       default:
         throw Exception("unreachable");
@@ -1802,6 +1953,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return Request_NotificationClearAll();
       case 44:
         return Request_Power(action: dco_decode_power_action(raw[1]));
+      case 45:
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
+      case 46:
+        return Request_WallpaperNext();
+      case 47:
+        return Request_WallpaperPrev();
+      case 48:
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+      case 49:
+        return Request_WallpaperCurrent();
+      case 50:
+        return Request_WallpaperFavourite(
+          path: dco_decode_String(raw[1]),
+          favourite: dco_decode_bool(raw[2]),
+        );
+      case 51:
+        return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
       default:
         throw Exception("unreachable");
     }
@@ -1892,6 +2060,65 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void dco_decode_unit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return;
+  }
+
+  @protected
+  WallpaperInfo dco_decode_wallpaper_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return WallpaperInfo(
+      path: dco_decode_opt_String(arr[0]),
+      palette: dco_decode_opt_box_autoadd_wallpaper_palette(arr[1]),
+    );
+  }
+
+  @protected
+  WallpaperItem dco_decode_wallpaper_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return WallpaperItem(
+      path: dco_decode_String(arr[0]),
+      name: dco_decode_String(arr[1]),
+      folder: dco_decode_String(arr[2]),
+      cast: dco_decode_bool(arr[3]),
+      favourite: dco_decode_bool(arr[4]),
+      thumbnail: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  WallpaperPalette dco_decode_wallpaper_palette(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return WallpaperPalette(
+      source: dco_decode_String(arr[0]),
+      hue: dco_decode_f_64(arr[1]),
+      mostlyDark: dco_decode_bool(arr[2]),
+      light: dco_decode_wallpaper_scheme(arr[3]),
+      dark: dco_decode_wallpaper_scheme(arr[4]),
+    );
+  }
+
+  @protected
+  WallpaperScheme dco_decode_wallpaper_scheme(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return WallpaperScheme(
+      primary: dco_decode_String(arr[0]),
+      secondary: dco_decode_String(arr[1]),
+      tertiary: dco_decode_String(arr[2]),
+      surface: dco_decode_String(arr[3]),
+      onSurface: dco_decode_String(arr[4]),
+      outline: dco_decode_String(arr[5]),
+    );
   }
 
   @protected
@@ -2160,6 +2387,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WallpaperInfo sse_decode_box_autoadd_wallpaper_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_wallpaper_info(deserializer));
+  }
+
+  @protected
+  WallpaperPalette sse_decode_box_autoadd_wallpaper_palette(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_wallpaper_palette(deserializer));
+  }
+
+  @protected
   Brightness sse_decode_brightness(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_available = sse_decode_bool(deserializer);
@@ -2395,6 +2638,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           muted: var_muted,
           label: var_label,
         );
+      case 10:
+        var var_path = sse_decode_String(deserializer);
+        var var_palette = sse_decode_opt_box_autoadd_wallpaper_palette(
+          deserializer,
+        );
+        return Event_WallpaperChanged(path: var_path, palette: var_palette);
       default:
         throw UnimplementedError('');
     }
@@ -2656,6 +2905,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<WallpaperItem> sse_decode_list_wallpaper_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <WallpaperItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_wallpaper_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<WifiNetwork> sse_decode_list_wifi_network(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -2859,6 +3122,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  WallpaperPalette? sse_decode_opt_box_autoadd_wallpaper_palette(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_wallpaper_palette(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   OsdKind sse_decode_osd_kind(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -2985,12 +3261,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return Reply_Ok();
       case 1:
+        var var_field0 = sse_decode_list_wallpaper_item(deserializer);
+        return Reply_Wallpapers(var_field0);
+      case 2:
+        var var_field0 = sse_decode_box_autoadd_wallpaper_info(deserializer);
+        return Reply_Wallpaper(var_field0);
+      case 3:
+        var var_field0 = sse_decode_box_autoadd_wallpaper_palette(deserializer);
+        return Reply_Palette(var_field0);
+      case 4:
         var var_field0 = sse_decode_String(deserializer);
         return Reply_Path(var_field0);
-      case 2:
+      case 5:
         var var_field0 = sse_decode_box_autoadd_comp_state(deserializer);
         return Reply_Comp(var_field0);
-      case 3:
+      case 6:
         var var_field0 = sse_decode_box_autoadd_daemon_state(deserializer);
         return Reply_Daemon(var_field0);
       default:
@@ -3149,6 +3434,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 44:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
+      case 45:
+        var var_target = sse_decode_String(deserializer);
+        return Request_WallpaperSet(target: var_target);
+      case 46:
+        return Request_WallpaperNext();
+      case 47:
+        return Request_WallpaperPrev();
+      case 48:
+        var var_folder = sse_decode_opt_String(deserializer);
+        return Request_WallpaperList(folder: var_folder);
+      case 49:
+        return Request_WallpaperCurrent();
+      case 50:
+        var var_path = sse_decode_String(deserializer);
+        var var_favourite = sse_decode_bool(deserializer);
+        return Request_WallpaperFavourite(
+          path: var_path,
+          favourite: var_favourite,
+        );
+      case 51:
+        var var_path = sse_decode_String(deserializer);
+        return Request_WallpaperPalette(path: var_path);
       default:
         throw UnimplementedError('');
     }
@@ -3258,6 +3565,71 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_decode_unit(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+  }
+
+  @protected
+  WallpaperInfo sse_decode_wallpaper_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_opt_String(deserializer);
+    var var_palette = sse_decode_opt_box_autoadd_wallpaper_palette(
+      deserializer,
+    );
+    return WallpaperInfo(path: var_path, palette: var_palette);
+  }
+
+  @protected
+  WallpaperItem sse_decode_wallpaper_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_folder = sse_decode_String(deserializer);
+    var var_cast = sse_decode_bool(deserializer);
+    var var_favourite = sse_decode_bool(deserializer);
+    var var_thumbnail = sse_decode_opt_String(deserializer);
+    return WallpaperItem(
+      path: var_path,
+      name: var_name,
+      folder: var_folder,
+      cast: var_cast,
+      favourite: var_favourite,
+      thumbnail: var_thumbnail,
+    );
+  }
+
+  @protected
+  WallpaperPalette sse_decode_wallpaper_palette(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_source = sse_decode_String(deserializer);
+    var var_hue = sse_decode_f_64(deserializer);
+    var var_mostlyDark = sse_decode_bool(deserializer);
+    var var_light = sse_decode_wallpaper_scheme(deserializer);
+    var var_dark = sse_decode_wallpaper_scheme(deserializer);
+    return WallpaperPalette(
+      source: var_source,
+      hue: var_hue,
+      mostlyDark: var_mostlyDark,
+      light: var_light,
+      dark: var_dark,
+    );
+  }
+
+  @protected
+  WallpaperScheme sse_decode_wallpaper_scheme(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_primary = sse_decode_String(deserializer);
+    var var_secondary = sse_decode_String(deserializer);
+    var var_tertiary = sse_decode_String(deserializer);
+    var var_surface = sse_decode_String(deserializer);
+    var var_onSurface = sse_decode_String(deserializer);
+    var var_outline = sse_decode_String(deserializer);
+    return WallpaperScheme(
+      primary: var_primary,
+      secondary: var_secondary,
+      tertiary: var_tertiary,
+      surface: var_surface,
+      onSurface: var_onSurface,
+      outline: var_outline,
+    );
   }
 
   @protected
@@ -3514,6 +3886,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_wallpaper_info(
+    WallpaperInfo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_wallpaper_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_wallpaper_palette(
+    WallpaperPalette self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_wallpaper_palette(self, serializer);
+  }
+
+  @protected
   void sse_encode_brightness(Brightness self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.available, serializer);
@@ -3662,6 +4052,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_u_32(value, serializer);
         sse_encode_bool(muted, serializer);
         sse_encode_String(label, serializer);
+      case Event_WallpaperChanged(path: final path, palette: final palette):
+        sse_encode_i_32(10, serializer);
+        sse_encode_String(path, serializer);
+        sse_encode_opt_box_autoadd_wallpaper_palette(palette, serializer);
     }
   }
 
@@ -3884,6 +4278,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_wallpaper_item(
+    List<WallpaperItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_wallpaper_item(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_wifi_network(
     List<WifiNetwork> self,
     SseSerializer serializer,
@@ -4049,6 +4455,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_wallpaper_palette(
+    WallpaperPalette? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_wallpaper_palette(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_osd_kind(OsdKind self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -4130,14 +4549,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     switch (self) {
       case Reply_Ok():
         sse_encode_i_32(0, serializer);
-      case Reply_Path(field0: final field0):
+      case Reply_Wallpapers(field0: final field0):
         sse_encode_i_32(1, serializer);
+        sse_encode_list_wallpaper_item(field0, serializer);
+      case Reply_Wallpaper(field0: final field0):
+        sse_encode_i_32(2, serializer);
+        sse_encode_box_autoadd_wallpaper_info(field0, serializer);
+      case Reply_Palette(field0: final field0):
+        sse_encode_i_32(3, serializer);
+        sse_encode_box_autoadd_wallpaper_palette(field0, serializer);
+      case Reply_Path(field0: final field0):
+        sse_encode_i_32(4, serializer);
         sse_encode_String(field0, serializer);
       case Reply_Comp(field0: final field0):
-        sse_encode_i_32(2, serializer);
+        sse_encode_i_32(5, serializer);
         sse_encode_box_autoadd_comp_state(field0, serializer);
       case Reply_Daemon(field0: final field0):
-        sse_encode_i_32(3, serializer);
+        sse_encode_i_32(6, serializer);
         sse_encode_box_autoadd_daemon_state(field0, serializer);
     }
   }
@@ -4291,6 +4719,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Request_Power(action: final action):
         sse_encode_i_32(44, serializer);
         sse_encode_power_action(action, serializer);
+      case Request_WallpaperSet(target: final target):
+        sse_encode_i_32(45, serializer);
+        sse_encode_String(target, serializer);
+      case Request_WallpaperNext():
+        sse_encode_i_32(46, serializer);
+      case Request_WallpaperPrev():
+        sse_encode_i_32(47, serializer);
+      case Request_WallpaperList(folder: final folder):
+        sse_encode_i_32(48, serializer);
+        sse_encode_opt_String(folder, serializer);
+      case Request_WallpaperCurrent():
+        sse_encode_i_32(49, serializer);
+      case Request_WallpaperFavourite(
+        path: final path,
+        favourite: final favourite,
+      ):
+        sse_encode_i_32(50, serializer);
+        sse_encode_String(path, serializer);
+        sse_encode_bool(favourite, serializer);
+      case Request_WallpaperPalette(path: final path):
+        sse_encode_i_32(51, serializer);
+        sse_encode_String(path, serializer);
     }
   }
 
@@ -4363,6 +4813,51 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_unit(void self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+  }
+
+  @protected
+  void sse_encode_wallpaper_info(WallpaperInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.path, serializer);
+    sse_encode_opt_box_autoadd_wallpaper_palette(self.palette, serializer);
+  }
+
+  @protected
+  void sse_encode_wallpaper_item(WallpaperItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.folder, serializer);
+    sse_encode_bool(self.cast, serializer);
+    sse_encode_bool(self.favourite, serializer);
+    sse_encode_opt_String(self.thumbnail, serializer);
+  }
+
+  @protected
+  void sse_encode_wallpaper_palette(
+    WallpaperPalette self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.source, serializer);
+    sse_encode_f_64(self.hue, serializer);
+    sse_encode_bool(self.mostlyDark, serializer);
+    sse_encode_wallpaper_scheme(self.light, serializer);
+    sse_encode_wallpaper_scheme(self.dark, serializer);
+  }
+
+  @protected
+  void sse_encode_wallpaper_scheme(
+    WallpaperScheme self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.primary, serializer);
+    sse_encode_String(self.secondary, serializer);
+    sse_encode_String(self.tertiary, serializer);
+    sse_encode_String(self.surface, serializer);
+    sse_encode_String(self.onSurface, serializer);
+    sse_encode_String(self.outline, serializer);
   }
 
   @protected

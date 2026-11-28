@@ -90,7 +90,7 @@ class ShellState extends ChangeNotifier {
     if (!dir.existsSync()) return;
     dir.watch().listen((e) async {
       final name = e.path.split('/').last;
-      if (name == 'theme.json') {
+      if (ForgeTheme.isThemeChange(e)) {
         palette = ForgePalette.current();
         notifyListeners();
       } else if (name == 'forge.toml') {
@@ -124,6 +124,10 @@ class ShellState extends ChangeNotifier {
       case Event_Locked(locked: final l):
         locked = l;
         if (l) closePopup();
+      // Nothing in the shell shows the wallpaper yet; the accent it may
+      // bring arrives through theme.json.
+      case Event_WallpaperChanged():
+        return;
       case Event_ConfigReloaded():
         loadConfig().then((c) {
           config = c;

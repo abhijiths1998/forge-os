@@ -11,7 +11,8 @@
 //!   forgectl tiling [workspace]         toggle tiling
 //!   forgectl launch <command…>
 //!   forgectl screenshot [path] [--window id] [--region x,y,w,h]
-//!   forgectl wallpaper <path>
+//!   forgectl wallpaper set <file|id> | next | prev | current | list [folder] [--json]
+//!   forgectl wallpaper fav [file] [--off] | palette <file>
 //!   forgectl lock | reload | quit
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
@@ -129,10 +130,7 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             (Target::Comp, R::Screenshot { path, region, window })
         }
-        "wallpaper" => (
-            Target::Comp,
-            R::SetWallpaper { path: std::path::absolute(a(1).ok_or("wallpaper path")?).map_err(|e| e.to_string())?.to_string_lossy().into_owned() },
-        ),
+        "wallpaper" => return wallpaper(&args[1..]),
         "lock" => (Target::Comp, R::Lock),
         "reload" => (Target::Comp, R::ReloadConfig),
         "quit" => (Target::Comp, R::Quit),
@@ -238,8 +236,93 @@ fn run(args: &[String]) -> Result<(), String> {
         Reply::Path(p) => println!("{p}"),
         Reply::Comp(s) => print_comp(&s),
         Reply::Daemon(s) => println!("{s:#?}"),
+        other => print_wallpaper_reply(&other, false),
     }
     Ok(())
+}
+
+/// `forgectl wallpaper …`: through forge-daemon when it runs (ForgeDE),
+/// else the same engine here (the Hyprland session has no forge-daemon).
+fn wallpaper(args: &[String]) -> Result<(), String> {
+    let a = |i: usize| args.get(i).map(String::as_str);
+    let json = args.iter().any(|x| x == "--json");
+    let abs = |p: &str| std::path::absolute(p).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string());
+    let req = match a(0) {
+        Some("set") => Request::WallpaperSet { target: a(1).map(|t| if std::path::Path::new(t).exists() { abs(t) } else { t.to_string() }).ok_or("forgectl wallpaper set <file|id>")? },
+        Some("next") => Request::WallpaperNext,
+        Some("prev") => Request::WallpaperPrev,
+        Some("current") | None => Request::WallpaperCurrent,
+        Some("list") => Request::WallpaperList { folder: a(1).filter(|f| !f.starts_with("--")).map(abs) },
+        Some("fav") => {
+            let path = match a(1).filter(|f| !f.starts_with("--")) {
+                Some(p) => abs(p),
+                None => forge_wallpaper::current().ok_or("no wallpaper set yet")?.display().to_string(),
+            };
+            Request::WallpaperFavourite { path, favourite: !args.iter().any(|x| x == "--off") }
+        }
+        Some("palette") => Request::WallpaperPalette { path: abs(a(1).ok_or("forgectl wallpaper palette <file>")?) },
+        // An older form: forgectl wallpaper <file>.
+        Some(p) if std::path::Path::new(p).is_file() => Request::WallpaperSet { target: abs(p) },
+        Some(other) => return Err(format!("wallpaper {other}? set, next, prev, current, list, fav, palette")),
+    };
+    let sock = daemon_socket();
+    let reply = match Client::connect(&sock, "forgectl") {
+        Ok(mut c) => c.request(req).map_err(|e| e.to_string())?,
+        Err(_) => local_wallpaper(req)?,
+    };
+    print_wallpaper_reply(&reply, json);
+    Ok(())
+}
+
+fn local_wallpaper(req: Request) -> Result<Reply, String> {
+    let set = |o: forge_wallpaper::Outcome| Reply::Wallpaper(forge_ipc::WallpaperInfo { path: Some(o.path.display().to_string()), palette: o.palette });
+    Ok(match req {
+        Request::WallpaperSet { target } => set(forge_wallpaper::set(&target)?),
+        Request::WallpaperNext => set(forge_wallpaper::step(1)?),
+        Request::WallpaperPrev => set(forge_wallpaper::step(-1)?),
+        Request::WallpaperCurrent => Reply::Wallpaper(forge_wallpaper::info()),
+        Request::WallpaperList { folder } => {
+            let items = forge_wallpaper::list(folder.as_deref().map(std::path::Path::new));
+            forge_wallpaper::make_thumbnails(&items);
+            Reply::Wallpapers(forge_wallpaper::list(folder.as_deref().map(std::path::Path::new)))
+        }
+        Request::WallpaperFavourite { path, favourite } => {
+            forge_wallpaper::favourite(&path, favourite)?;
+            Reply::Ok
+        }
+        Request::WallpaperPalette { path } => Reply::Palette(forge_wallpaper::palette(std::path::Path::new(&path))?),
+        _ => Reply::Ok,
+    })
+}
+
+fn print_palette(p: &forge_ipc::WallpaperPalette) {
+    println!("source {}  hue {:.0}  {}", p.source, p.hue, if p.mostly_dark { "mostly dark" } else { "mostly light" });
+    for (name, s) in [("light", &p.light), ("dark", &p.dark)] {
+        println!("  {name:<5} primary {} secondary {} tertiary {} surface {}", s.primary, s.secondary, s.tertiary, s.surface);
+    }
+}
+
+fn print_wallpaper_reply(reply: &Reply, json: bool) {
+    match reply {
+        Reply::Wallpapers(items) if json => {
+            for i in items {
+                println!("{{\"path\":{:?},\"name\":{:?},\"cast\":{},\"favourite\":{},\"thumbnail\":{:?}}}", i.path, i.name, i.cast, i.favourite, i.thumbnail);
+            }
+        }
+        Reply::Wallpapers(items) => {
+            for i in items {
+                println!("{}{} {:<28} {}", if i.favourite { "*" } else { " " }, if i.cast { "F" } else { " " }, i.name, i.path);
+            }
+        }
+        Reply::Wallpaper(w) => {
+            println!("{}", w.path.as_deref().unwrap_or("no wallpaper set"));
+            if let Some(p) = &w.palette {
+                print_palette(p);
+            }
+        }
+        Reply::Palette(p) => print_palette(p),
+        _ => {}
+    }
 }
 
 fn print_comp(s: &forge_ipc::CompState) {

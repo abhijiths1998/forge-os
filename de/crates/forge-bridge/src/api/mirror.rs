@@ -81,10 +81,20 @@ pub enum _Request {
     NotificationAction { id: u32, action: String },
     NotificationClearAll,
     Power { action: PowerAction },
+    WallpaperSet { target: String },
+    WallpaperNext,
+    WallpaperPrev,
+    WallpaperList { folder: Option<String> },
+    WallpaperCurrent,
+    WallpaperFavourite { path: String, favourite: bool },
+    WallpaperPalette { path: String },
 }
 #[frb(mirror(Reply))]
 pub enum _Reply {
     Ok,
+    Wallpapers(Vec<WallpaperItem>),
+    Wallpaper(WallpaperInfo),
+    Palette(WallpaperPalette),
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),
@@ -118,4 +128,5 @@ pub enum _Event {
     Notification { notification: Notification },
     NotificationClosed { id: u32 },
     Osd { kind: OsdKind, value: u32, muted: bool, label: String },
+    WallpaperChanged { path: String, palette: Option<WallpaperPalette> },
 }
