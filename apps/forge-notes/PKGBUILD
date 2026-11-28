@@ -4,7 +4,7 @@
 # Built from this directory, next to ../forge_ui, by apps/build-packages.sh
 # during the ISO build.
 pkgname=forge-notes
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Forge OS Notes: Markdown notes that can record a class, meeting or the screen, transcribe it and add AI notes"
 arch=('x86_64')

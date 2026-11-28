@@ -1,7 +1,7 @@
 name: forge_notes
 description: "Forge Notes: notes that can listen. Record a class, meeting or your screen; get a transcript and AI notes."
 publish_to: 'none'
-version: 1.0.0
+version: 1.1.0
 
 environment:
   sdk: ^3.13.5

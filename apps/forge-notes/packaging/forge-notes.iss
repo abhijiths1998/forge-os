@@ -7,7 +7,7 @@
 ; without Claude Code): forge-notes-rec local-ai picks the one that fits, and
 ; local-ai install sets up Ollama and the model at the end of the install.
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef Source
   #define Source "..\build\windows\x64\runner\Release"
