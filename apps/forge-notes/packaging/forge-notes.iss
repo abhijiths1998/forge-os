@@ -27,6 +27,8 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; The app holds this while it runs (windows/runner/main.cpp).
+AppMutex=ForgeNotesSingleInstance
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

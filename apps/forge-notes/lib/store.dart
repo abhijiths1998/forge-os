@@ -199,7 +199,7 @@ class Recording {
   }
 
   File? get media {
-    for (final n in ['screen.mp4', 'audio.opus']) {
+    for (final n in ['screen.mp4', 'screen.mkv', 'audio.opus']) {
       final f = File(p.join(dir, n));
       if (f.existsSync() && f.lengthSync() > 0) return f;
     }

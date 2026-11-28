@@ -6,6 +6,7 @@
 // settings        ~/.config/forge-notes/config       %APPDATA%\Forge Notes\config
 // models, tools   ~/.local/share/forge-notes         %LOCALAPPDATA%\Forge Notes
 // live state      $XDG_RUNTIME_DIR/forge-notes       %LOCALAPPDATA%\Forge Notes\run
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -19,15 +20,14 @@ String _documents() {
   if (isWin) {
     // The real Documents folder, which OneDrive or the user may have moved.
     try {
-      final r = Process.runSync('reg', [
-        'query',
-        r'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders',
-        '/v',
-        'Personal',
-      ]);
-      final m = RegExp(r'Personal\s+REG_\w+\s+(.+)').firstMatch('${r.stdout}');
-      final d = m?.group(1)?.trim();
-      if (d != null && d.isNotEmpty && Directory(d).existsSync()) return d;
+      // PowerShell prints it as UTF-8, so non-English folder names survive.
+      final r = Process.runSync('powershell', [
+        '-NoProfile',
+        '-Command',
+        '[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath("MyDocuments")',
+      ], stdoutEncoding: utf8);
+      final d = '${r.stdout}'.trim();
+      if (d.isNotEmpty && Directory(d).existsSync()) return d;
     } catch (_) {}
     return p.join(home, 'Documents');
   }

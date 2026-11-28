@@ -139,8 +139,8 @@ jobs:
           $bin = Get-ChildItem -Recurse whisper-build -Filter whisper-cli.exe | Select-Object -First 1
           Copy-Item $bin.FullName whisper-dist/
           Get-ChildItem -Recurse whisper-build -Filter *.dll | Where-Object FullName -match '\\Release\\' | Copy-Item -Destination whisper-dist/
-          Get-ChildItem whisper-dist
-
+          if (!(Test-Path whisper-dist/ggml-vulkan.dll)) { Write-Error "ggml-vulkan.dll was not built"; exit 1 }
+$1
       - name: Bundle ffmpeg and whisper
         run: |
           $rel = "build/windows/x64/runner/Release"
@@ -207,8 +207,11 @@ jobs:
           $out = "$env:RUNNER_TEMP/dist"
           New-Item -ItemType Directory -Force $out | Out-Null
           Compress-Archive -Path "$rel/*" -DestinationPath "$out/ForgeNotes-$ver-windows-x64-portable.zip"
-          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
-          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          function Find-Iscc { (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source ?? (@("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe", "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1) }
+          $iscc = Find-Iscc
+          if (!$iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Find-Iscc }
+          if (!$iscc) { Write-Error "Inno Setup not found"; exit 1 }
+| Out-Null }
           & $iscc /Q "/DAppVersion=$ver" "/DSource=$rel" "/O$out" packaging/forge-notes.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem $out | Select-Object Name, Length
