@@ -314,7 +314,7 @@ static void ask(Win *w, const char *message, void (*yes)(gpointer), gpointer dat
 /* ---- tabs and panes ------------------------------------------------------ */
 
 static void tab_select(Win *w, Tab *tab);
-static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command);
+static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command, gboolean fetch);
 static void tab_close_now(Tab *tab);
 
 static void update_title(Tab *tab)
@@ -440,7 +440,125 @@ static void on_click(GtkGestureClick *g, int n, double x, double y, gpointer dat
     }
 }
 
-static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command)
+/* --- Starting a pane's shell, after the fetch screen ------------------
+ * A new tab can show forge-fetch's screen first (terminal.json
+ * fetchOnStart): forge-fetch runs on a pipe, its output goes into the
+ * terminal, then the shell starts below it. Done here rather than in the
+ * shell's rc file, so it works with any shell and never runs for
+ * non-interactive ones. If forge-fetch is missing, fails or is slow, the
+ * shell starts anyway. */
+
+#define FETCH_WAIT_MS 1500
+
+typedef struct {
+    VteTerminal *t;
+    char **argv, **env, *dir;
+    GSubprocess *fetch;
+    guint timeout;
+    gboolean waiting_for_map; /* the fetch hasn't started yet */
+    gboolean started;         /* the shell */
+    int refs;                 /* the timeout's and the fetch's */
+} Start;
+
+static void start_unref(Start *st)
+{
+    if (--st->refs > 0)
+        return;
+    g_clear_object(&st->fetch);
+    g_object_unref(st->t);
+    g_strfreev(st->argv);
+    g_strfreev(st->env);
+    g_free(st->dir);
+    g_free(st);
+}
+
+static void start_shell(Start *st)
+{
+    if (st->started)
+        return;
+    st->started = TRUE;
+    vte_terminal_spawn_async(st->t, VTE_PTY_DEFAULT, st->dir, st->argv, st->env, G_SPAWN_SEARCH_PATH, NULL,
+                             NULL, NULL, -1, NULL, on_spawned, NULL);
+}
+
+static void fetch_on_map(GtkWidget *widget, gpointer data);
+
+/* The fetch is over (or never ran): the timeout isn't needed any more. */
+static void drop_timeout(Start *st)
+{
+    if (st->timeout) {
+        g_source_remove(st->timeout);
+        st->timeout = 0;
+        start_unref(st);
+    }
+}
+
+/* A shell started after waiting: not if the tab was closed meanwhile. */
+static void start_shell_later(Start *st)
+{
+    if (gtk_widget_get_root(GTK_WIDGET(st->t)))
+        start_shell(st);
+    else
+        st->started = TRUE;
+}
+
+static gboolean fetch_timed_out(gpointer data)
+{
+    Start *st = data;
+    st->timeout = 0;
+    start_shell_later(st);
+    if (st->waiting_for_map) {
+        /* Never shown: the fetch won't run, so its share goes too. */
+        st->waiting_for_map = FALSE;
+        g_signal_handlers_disconnect_by_func(st->t, fetch_on_map, st);
+        start_unref(st);
+    } else if (st->fetch) {
+        g_subprocess_force_exit(st->fetch); /* fetch_done lets go of it */
+    }
+    start_unref(st);
+    return G_SOURCE_REMOVE;
+}
+
+static void fetch_done(GObject *src, GAsyncResult *res, gpointer data)
+{
+    Start *st = data;
+    g_autofree char *out = NULL;
+    g_autoptr(GError) err = NULL;
+    if (g_subprocess_communicate_utf8_finish(G_SUBPROCESS(src), res, &out, NULL, &err) && out && !st->started
+        && g_subprocess_get_successful(G_SUBPROCESS(src))) {
+        /* The terminal wants CR LF; the fetch writes LF. */
+        g_auto(GStrv) lines = g_strsplit(out, "\n", -1);
+        g_autofree char *crlf = g_strjoinv("\r\n", lines);
+        vte_terminal_feed(st->t, crlf, -1);
+    }
+    start_shell_later(st);
+    drop_timeout(st);
+    start_unref(st);
+}
+
+static void fetch_on_map(GtkWidget *widget, gpointer data)
+{
+    Start *st = data;
+    g_signal_handlers_disconnect_by_func(widget, fetch_on_map, data);
+    st->waiting_for_map = FALSE;
+    g_autofree char *cols = g_strdup_printf("%ld", vte_terminal_get_column_count(st->t));
+    g_autoptr(GSubprocessLauncher) l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE
+                                                                 | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+    g_subprocess_launcher_set_environ(l, st->env);
+    g_subprocess_launcher_setenv(l, "COLUMNS", cols, TRUE);
+    g_subprocess_launcher_set_cwd(l, st->dir);
+    const char *argv[] = { "forge-fetch", "--columns", cols, NULL };
+    st->fetch = g_subprocess_launcher_spawnv(l, argv, NULL);
+    if (!st->fetch) {
+        start_shell(st);
+        drop_timeout(st);
+        start_unref(st);
+        return;
+    }
+    g_subprocess_communicate_utf8_async(st->fetch, NULL, NULL, fetch_done, st);
+}
+
+static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command, gboolean fetch)
 {
     GtkWidget *w_t = vte_terminal_new();
     VteTerminal *t = VTE_TERMINAL(w_t);
@@ -479,9 +597,33 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     env = g_environ_setenv(env, "TERM", "xterm-256color", TRUE);
     env = g_environ_setenv(env, "COLORTERM", "truecolor", TRUE);
     env = g_environ_unsetenv(env, "TERM_PROGRAM");
+    /* So forge-fetch (and anything else) can tell it's in Forge Terminal. */
+    env = g_environ_setenv(env, "FORGE_TERMINAL", FORGE_VERSION, TRUE);
+    PangoFontDescription *fdesc = pango_font_description_from_string(font_name);
+    const char *family = pango_font_description_get_family(fdesc);
+    if (family)
+        env = g_environ_setenv(env, "FORGE_TERMINAL_FONT", family, TRUE);
+    pango_font_description_free(fdesc);
     const char *dir = (workdir && g_file_test(workdir, G_FILE_TEST_IS_DIR)) ? workdir : g_get_home_dir();
-    vte_terminal_spawn_async(t, VTE_PTY_DEFAULT, dir, argv, env, G_SPAWN_SEARCH_PATH, NULL, NULL,
-                             NULL, -1, NULL, on_spawned, NULL);
+
+    Start *st = g_new0(Start, 1);
+    st->t = g_object_ref(t);
+    st->argv = g_strdupv(argv);
+    st->env = g_strdupv(env);
+    st->dir = g_strdup(dir);
+    g_autofree char *fetch_path = fetch ? g_find_program_in_path("forge-fetch") : NULL;
+    if (fetch_path) {
+        /* Once the tab is on screen (so its width is known); and never
+         * longer than FETCH_WAIT_MS before the shell starts. */
+        st->waiting_for_map = TRUE;
+        g_signal_connect_data(t, "map", G_CALLBACK(fetch_on_map), st, NULL, G_CONNECT_AFTER);
+        st->timeout = g_timeout_add(FETCH_WAIT_MS, fetch_timed_out, st);
+        st->refs = 2; /* the timeout and the fetch */
+    } else {
+        st->refs = 1;
+        start_shell(st);
+        start_unref(st);
+    }
     return t;
 }
 
@@ -506,7 +648,7 @@ static void split(Win *w, GtkOrientation o)
     replace_child(old, paned);
     gtk_paned_set_start_child(GTK_PANED(paned), old);
     g_object_unref(old);
-    VteTerminal *nt = new_pane(w, tab, dir, NULL);
+    VteTerminal *nt = new_pane(w, tab, dir, NULL, FALSE);
     gtk_paned_set_end_child(GTK_PANED(paned), GTK_WIDGET(nt));
     gtk_widget_grab_focus(GTK_WIDGET(nt));
 }
@@ -623,7 +765,9 @@ static Tab *new_tab(Win *w, const char *workdir, char **command)
         gtk_box_reorder_child_after(GTK_BOX(w->tabbox), tab->button, NULL);
     gtk_stack_add_child(GTK_STACK(w->stack), tab->page);
 
-    VteTerminal *t = new_pane(w, tab, workdir, command);
+    /* The fetch screen in an ordinary new tab: not the drop-down, nor a
+     * command given with -e. */
+    VteTerminal *t = new_pane(w, tab, workdir, command, !command && !w->dropdown && the_settings.fetch_on_start);
     tab->focus = t;
     gtk_box_append(GTK_BOX(tab->page), GTK_WIDGET(t));
     tab_select(w, tab);

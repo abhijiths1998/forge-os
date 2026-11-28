@@ -12,6 +12,7 @@ window frame or lag the mouse.
 | `forge-de-settings` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
 | `forgectl` | everything from the command line | Rust |
 | `forge-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |
+| `forge-fetch` | the fetch screen (fastfetch presets, logo, theme colours) Forge Terminal shows in new tabs | Rust |
 
 They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
 `forge-daemon.sock`), length-prefixed MessagePack, types in
@@ -57,6 +58,7 @@ crates/forge-daemon   system services
 crates/forge-bridge   Rust side of the Dart bindings
 crates/forge-portal   portal backend
 crates/forgectl       CLI
+crates/forge-fetch    the fetch screen; presets and logo in data/
 packages/forge_bridge Dart bindings (generated) + cargokit plugin
 shell/  settings/     Flutter apps
 session/              login entry, forgede-session, systemd units, PAM, portals

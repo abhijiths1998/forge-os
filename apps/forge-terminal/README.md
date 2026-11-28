@@ -22,6 +22,11 @@ Version 2 replaced the Flutter terminal of 1.x.
   Forge Code use the same colours. `"terminalPalette": "classic"` in
   theme.json (or the Theming Kit's Terminal colours switch) brings back the
   fixed navy and light sets.
+- **The fetch screen** at the top of each new tab (`forge-fetch`, from
+  ForgeDE's `de/crates/forge-fetch`): run on a pipe before the shell starts,
+  so it works with any shell and never for non-interactive ones. Not in the
+  drop-down, splits or `-e` commands; if forge-fetch is missing, fails or
+  takes over 1.5 s, the shell starts anyway.
 - **Search** in the scrollback, Ctrl+click on links, no audible bell.
 - **Font:** fontconfig's `monospace` when it's a real monospace family,
   else JetBrainsMono Nerd Font; `font` in terminal.json overrides both.
@@ -54,8 +59,7 @@ forge-terminal --help | --version
   the Theming Kit writes it.
 - `~/.config/forge/terminal.json` (optional, watched): `fontSize` (11),
   `scrollback` (10000 lines), `font` (a family name), `padding` (10 px
-  around the text), `fetchOnStart` (true: the fetch screen in new tabs,
-  once forge-fetch exists).
+  around the text), `fetchOnStart` (true: the fetch screen in new tabs).
 
 ## Images (sixel)
 VTE 0.84 removed its sixel support: `vte_terminal_set_enable_sixel` is

@@ -103,3 +103,14 @@ def test_shell_gets_the_terminal_colours(sync, tmp_path):
     sync.shell(sync.theme())
     text = sync.SHELL.read_text()
     assert "FORGE_ANSI_" not in text and "FORGE_ERROR='#F28B9B'" in text
+
+
+def test_fastfetch_colours(sync):
+    sync.THEME.parent.mkdir(parents=True, exist_ok=True)
+    sync.THEME.write_text(json.dumps({"dark": True, "accent": "#30A46C"}))
+    assert sync.fastfetch(sync.theme()).startswith("accent")
+    text = sync.FASTFETCH.read_text()
+    body = json.loads("\n".join(line for line in text.splitlines() if not line.startswith("//")))
+    p = sync.terminal_palette("#30A46C", True)
+    assert body["accent"] == "#30A46C" and body["text"] == p["foreground"] and body["ansi"] == p["ansi"]
+    assert sync.fastfetch(sync.theme()) == "already in step"

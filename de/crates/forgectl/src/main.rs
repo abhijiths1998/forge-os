@@ -1,6 +1,7 @@
 //! forgectl: ForgeDE from the command line.
 //!
 //!   forgectl state                      compositor state (windows, workspaces, outputs)
+//!   forgectl fetch [options]          the fetch screen (forge-fetch --help)
 //!   forgectl system                     daemon state (network, audio, battery, thermal, stats)
 //!   forgectl watch [comp|daemon]        print events as they happen
 //!   forgectl workspace <n> | next | prev
@@ -63,6 +64,11 @@ fn run(args: &[String]) -> Result<(), String> {
     let (target, req) = match cmd {
         "state" => (Target::Comp, R::CompState),
         "system" => (Target::Daemon, R::DaemonState),
+        // The fetch screen (forge-fetch), with the rest of the line.
+        "fetch" => {
+            let status = std::process::Command::new("forge-fetch").args(&args[1..]).status().map_err(|e| format!("forge-fetch: {e}"))?;
+            std::process::exit(status.code().unwrap_or(1));
+        }
         "watch" => return watch(a(1).map(String::as_str).unwrap_or("comp")),
         "workspace" => match a(1).map(String::as_str) {
             Some("next") => (Target::Comp, R::CycleWorkspace { delta: 1 }),

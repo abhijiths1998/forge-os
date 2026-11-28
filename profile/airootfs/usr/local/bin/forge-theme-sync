@@ -20,6 +20,7 @@ Code read theme.json themselves. This takes it to the rest:
   qt        Qt 5 and 6 apps: a Forge Glass palette through qt5ct/qt6ct
   shell     ~/.config/forge/theme.sh: the zsh prompt's and `forge`'s colours, and
             the terminal's 16 (FORGE_ANSI_*, docs/terminal-palette.md)
+  fastfetch ~/.config/forge/fastfetch/colors.jsonc: forge-fetch's colours
   flatpak   sandboxed apps may read the GTK colours
   login     the login screen's accent, light/dark (forge-theme-login, pkexec)
 """
@@ -37,6 +38,7 @@ HOME = Path.home()
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 THEME = CONFIG / "forge/theme.json"
 SHELL = CONFIG / "forge/theme.sh"
+FASTFETCH = CONFIG / "forge/fastfetch/colors.jsonc"
 LOGIN = Path("/usr/share/sddm/themes/forge-glass/theme.conf.user")
 DEFAULTS = {"dark": True, "accent": "#7F8EF5"}
 # GNOME's named accents, by hue (slate is for greys).
@@ -400,6 +402,25 @@ def shell(t):
     return f"accent {accent}"
 
 
+def fastfetch(t):
+    """The fetch screen's colours (forge-fetch reads them): titles in the accent,
+    keys and box edges dim, values in the terminal's text colour."""
+    dark, accent = t["dark"], t["accent"]
+    if t.get("terminalPalette") == "classic":
+        colours = {"accent": accent, "dim": "#8B90B0" if dark else "#6E7391",
+                   "text": "#E4E6F4" if dark else "#23263A", "ansi": []}
+    else:
+        p = terminal_palette(accent, dark)
+        colours = {"accent": accent, "dim": mix(p["foreground"], p["background"], 0.35).lower(),
+                   "text": p["foreground"], "ansi": p["ansi"]}
+    text = ("// Written by forge-theme-sync from ~/.config/forge/theme.json for\n"
+            "// forge-fetch (accent: box titles, dim: keys and edges, text: values).\n"
+            + json.dumps(colours, indent=2) + "\n")
+    if not write_if_changed(FASTFETCH, text):
+        return "already in step"
+    return f"accent {accent}"
+
+
 def flatpak(t):
     if not shutil.which("flatpak"):
         return "no flatpak"
@@ -428,7 +449,8 @@ def login(t):
     return f"{mode}, accent {t['accent']}"
 
 
-TARGETS = {"hyprland": hyprland, "gtk": gtk, "qt": qt, "shell": shell, "flatpak": flatpak, "login": login}
+TARGETS = {"hyprland": hyprland, "gtk": gtk, "qt": qt, "shell": shell, "fastfetch": fastfetch, "flatpak": flatpak,
+           "login": login}
 
 
 def status(t):
