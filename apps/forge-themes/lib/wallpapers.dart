@@ -67,6 +67,18 @@ class _WallpapersPageState extends State<WallpapersPage> {
     _load();
   }
 
+  /// The theme changed (often a wallpaper set elsewhere bringing its
+  /// colours): the current wallpaper may have too.
+  @override
+  void didUpdateWidget(WallpapersPage old) {
+    super.didUpdateWidget(old);
+    if (old.theme.accent != widget.theme.accent) {
+      Engine.current().then((c) {
+        if (mounted && c != _current) setState(() => _current = c);
+      });
+    }
+  }
+
   @override
   void dispose() {
     _focus.dispose();
