@@ -140,7 +140,7 @@ jobs:
           Copy-Item $bin.FullName whisper-dist/
           Get-ChildItem -Recurse whisper-build -Filter *.dll | Where-Object FullName -match '\\Release\\' | Copy-Item -Destination whisper-dist/
           if (!(Test-Path whisper-dist/ggml-vulkan.dll)) { Write-Error "ggml-vulkan.dll was not built"; exit 1 }
-$1
+          Get-ChildItem whisper-dist
       - name: Bundle ffmpeg and whisper
         run: |
           $rel = "build/windows/x64/runner/Release"
@@ -211,7 +211,6 @@ $1
           $iscc = Find-Iscc
           if (!$iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Find-Iscc }
           if (!$iscc) { Write-Error "Inno Setup not found"; exit 1 }
-| Out-Null }
           & $iscc /Q "/DAppVersion=$ver" "/DSource=$rel" "/O$out" packaging/forge-notes.iss
           if ($LASTEXITCODE) { exit 1 }
           Get-ChildItem $out | Select-Object Name, Length
