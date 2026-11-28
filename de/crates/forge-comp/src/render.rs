@@ -57,13 +57,16 @@ render_elements! {
     Shadow=smithay::backend::renderer::gles::element::PixelShaderElement,
 }
 
-/// The shell's surfaces that sit on glass, and their corner radius (as
-/// Forge Shell and Forge Control draw them).
-fn shell_glass(namespace: &str, theme_radius: f32) -> Option<f32> {
+/// The shell's surfaces that sit on glass, and their corner radii
+/// (top-left, top-right, bottom-right, bottom-left), as Forge Shell, Forge
+/// Control and Forge Terminal's drop-down draw them.
+fn shell_glass(namespace: &str, theme_radius: f32) -> Option<[f32; 4]> {
     match namespace {
-        "forge-bar" => Some(theme_radius.clamp(6.0, 17.0)),
-        "forge-dock" => Some(22.0),
-        "forge-control" => Some(20.0),
+        "forge-bar" => Some([theme_radius.clamp(6.0, 17.0); 4]),
+        "forge-dock" => Some([22.0; 4]),
+        "forge-control" => Some([20.0; 4]),
+        // Square where it meets the top, round at the bottom.
+        "forge-terminal" => Some([0.0, 0.0, 14.0, 14.0]),
         _ => None,
     }
 }
@@ -237,9 +240,10 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             let rect_global = Rectangle::new(look.rect.loc + out_loc.to_f64(), look.rect.size);
             let warp = Warp::new(global, rect_global, scale, out_loc);
             v.extend(elems.into_iter().map(|e| warp.wrap(e)));
-            if let (Some(glass), Some(r)) = (glass, shell_glass(layer.namespace(), radius)) {
+            if let (Some(glass), Some(radii)) = (glass, shell_glass(layer.namespace(), radius)) {
                 let rect = warp.rect_px(global);
-                v.extend(glass.pane(renderer, &layer.wl_surface().id(), rect, [warp.radius(r) * scale as f32; 4], &theme, 0.22, look.alpha).map(ForgeElement::Glass));
+                let radii = radii.map(|r| warp.radius(r) * scale as f32);
+                v.extend(glass.pane(renderer, &layer.wl_surface().id(), rect, radii, &theme, 0.22, look.alpha).map(ForgeElement::Glass));
             }
         }
         v
@@ -579,7 +583,7 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
         origin: global.loc,
         bar: None,
         key: layer.wl_surface().id(),
-        radius: glass.unwrap_or(0.0),
+        radius: glass.map(|r| r[2]).unwrap_or(0.0),
         glass: glass.is_some(),
         to,
         anim,

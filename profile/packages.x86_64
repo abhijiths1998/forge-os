@@ -330,6 +330,17 @@ forge-calendar
 ffmpeg
 poppler
 
+# Forge Terminal 2 (GTK4 + VTE, apps/forge-terminal): its libraries, and the
+# fetch screen it shows in new tabs. fastfetch draws its logo through
+# ImageMagick (sixel/kitty, for terminals that have them) or chafa's
+# coloured text blocks (Forge Terminal: VTE 0.84 has no sixel).
+vte4
+gtk4-layer-shell
+json-glib
+fastfetch
+chafa
+imagemagick
+
 # Forge Notes (apps/forge-notes): notes that can record a class, meeting or
 # the screen (gpu-screen-recorder, above), transcribe it on this computer
 # with whisper.cpp, and add AI notes (Claude Code or Ollama, if installed).

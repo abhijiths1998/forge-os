@@ -126,6 +126,9 @@ static void apply_css(void)
 
     g_autofree char *text = g_strdup_printf(
         "window.forge-term { background: transparent; box-shadow: none; color: %s; }\n"
+        /* The GTK theme gives the terminal widget an opaque view colour; VTE
+         * draws its own (translucent) background, so the theme's goes. */
+        "vte-terminal { background-color: transparent; }\n"
         "window.forge-term.dropdown { border-radius: 0 0 14px 14px; }\n"
         ".forge-strip { background-color: %s; padding: 5px 8px; border-bottom: 1px solid %s; }\n"
         ".forge-tab { padding: 3px 4px 3px 10px; border-radius: 8px; color: %s; }\n"
@@ -1010,10 +1013,14 @@ static gboolean dd_tick(gpointer data)
         w->dd_tick = 0;
         if (!w->dd_showing) {
             /* A layer surface stays mapped, just off screen: unmapping it and
-             * mapping it again leaves it blank on some compositors. */
-            if (gtk_layer_is_layer_window(w->window))
+             * mapping it again leaves it blank on some compositors. The top
+             * margin counts from below the bar's exclusive zone, so -height
+             * would leave the bottom edge over the bar: it parks a whole
+             * height further up. */
+            if (gtk_layer_is_layer_window(w->window)) {
+                gtk_layer_set_margin(w->window, GTK_LAYER_SHELL_EDGE_TOP, -2 * w->dd_height);
                 gtk_layer_set_keyboard_mode(w->window, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-            else
+            } else
                 gtk_widget_set_visible(GTK_WIDGET(w->window), FALSE);
         }
         return G_SOURCE_REMOVE;

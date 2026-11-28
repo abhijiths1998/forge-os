@@ -94,7 +94,7 @@ RUN cd /var/cache/forge-os-local-repo \
 # Shot, libpamac for the store, Qt WebEngine for the browser; SDL2 and Mesa
 # for Forge's games (packages/forge-games); Neovim, git and tree-sitter for
 # Forge Code's parsers (packages/forge-code); GTK4, VTE and
-# gtk4-layer-shell for Forge Terminal. A layer of its own so a Flutter or Qt
+# gtk4-layer-shell and json-glib for Forge Terminal. A layer of its own so a Flutter or Qt
 # update only redoes this.
 # flutter-bin and pamac are Chaotic-AUR packages, so this container's own
 # pacman.conf gets that repo too (the keyring and mirrorlist are set up above).
@@ -105,7 +105,7 @@ RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         flutter-bin cmake ninja clang pkgconf gtk3 gtk-layer-shell pamac \
         qt6-base qt6-webengine glycin libjxl \
         sdl2 mesa imagemagick jq git make gcc neovim tree-sitter-cli \
-        gtk4 vte4 gtk4-layer-shell meson \
+        gtk4 vte4 gtk4-layer-shell json-glib meson \
         rust seatd libinput libxkbcommon libpulse pam \
     && pacman -Scc --noconfirm
 

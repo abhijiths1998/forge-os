@@ -42,6 +42,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
         ("Super+Shift+S", "screenshot-region"),
         ("Super+G", "spawn arcade"),
         ("Super+Shift+G", "spawn games"),
+        ("Super+grave", "spawn forge-terminal --dropdown"),
         ("Ctrl+Alt+Delete", "power-menu"),
         ("Super+Shift+E", "quit"),
     ]

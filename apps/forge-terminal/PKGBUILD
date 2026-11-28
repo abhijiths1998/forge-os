@@ -1,29 +1,31 @@
-# Forge Terminal: Forge OS's terminal (Flutter, forge_ui, xterm; our own
-# pseudo-terminals in linux/runner/pty.cc). Built from this directory, next
-# to ../forge_ui, by apps/build-packages.sh during the ISO build.
+# Forge Terminal: Forge OS's terminal (GTK4 + VTE, C). Tabs, splits, search,
+# a drop-down mode on layer shell and the theme from theme.json, live.
+# Built from this directory by apps/build-packages.sh during the ISO build.
 pkgname=forge-terminal
-pkgver=1.0.0
+pkgver=2.0.0
 pkgrel=1
-pkgdesc="Forge OS Terminal: tabs, find and the desktop's own colours"
+pkgdesc="Forge OS Terminal: tabs, splits, a drop-down mode and the desktop's own colours"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('gtk3' 'fontconfig')
-optdepends=('ttf-jetbrains-mono-nerd: the default font')
+depends=('gtk4' 'vte4' 'gtk4-layer-shell' 'json-glib' 'glib2')
+makedepends=('meson' 'ninja' 'pkgconf' 'gcc')
+optdepends=('ttf-jetbrains-mono-nerd: the default font'
+            'fastfetch: the fetch screen in new tabs')
 provides=('terminal-emulator')
-makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
-options=('!strip' '!debug')
+options=('!debug')
 
 build() {
-    cd "${startdir}"
-    flutter build linux --release --no-tree-shake-icons
+    # makepkg runs this from a copy of the app (build-packages.sh), so the
+    # sources are ${startdir}; meson builds out of tree in ${srcdir}.
+    arch-meson "${startdir}" "${srcdir}/build"
+    meson compile -C "${srcdir}/build"
+}
+
+check() {
+    meson test -C "${srcdir}/build" --print-errorlogs
 }
 
 package() {
-    cd "${startdir}"
-    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
-    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
-    ln -s "/usr/lib/${pkgname}/forge-terminal" "${pkgdir}/usr/bin/forge-terminal"
-    install -Dm644 data/org.forgeos.terminal.desktop \
-        "${pkgdir}/usr/share/applications/org.forgeos.terminal.desktop"
+    meson install -C "${srcdir}/build" --destdir "${pkgdir}"
 }

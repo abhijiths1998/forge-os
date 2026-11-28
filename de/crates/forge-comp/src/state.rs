@@ -375,8 +375,8 @@ impl Forge {
         }
     }
 
-    /// Starts a program in Forge's environment, handing back its process.
-    pub fn spawn_child(&self, command: &str) -> Option<std::process::Child> {
+    /// Starts a program in Forge's environment; false if it couldn't.
+    pub fn spawn_child(&self, command: &str) -> bool {
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c")
             .arg(command)
@@ -404,7 +404,21 @@ impl Forge {
         // so a shell crash doesn't take them along.
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
-        cmd.spawn().inspect_err(|e| tracing::warn!("couldn't start {command}: {e}")).ok()
+        match cmd.spawn() {
+            Ok(mut child) => {
+                // A small thread waits for it, so a program that exits
+                // doesn't stay behind as a zombie.
+                let reaper = std::thread::Builder::new().name("reaper".into()).stack_size(64 * 1024);
+                if reaper.spawn(move || drop(child.wait())).is_err() {
+                    tracing::warn!("no thread to wait for {command}");
+                }
+                true
+            }
+            Err(e) => {
+                tracing::warn!("couldn't start {command}: {e}");
+                false
+            }
+        }
     }
 
     pub fn quit(&mut self) {

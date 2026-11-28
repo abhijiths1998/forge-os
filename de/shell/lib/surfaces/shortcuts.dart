@@ -53,6 +53,7 @@ class ShortcutPanel extends StatelessWidget {
       (Icons.screenshot_monitor_rounded, 'Screenshot', 'screenshot', () => comp(const Request.screenshot())),
       (Icons.crop_rounded, 'Screenshot area', 'screenshot-region', () => s.run('forge-shot region || grim -g "\$(slurp)" - | wl-copy')),
       (Icons.terminal_rounded, 'Terminal', 'spawn terminal', () => s.runRole('terminal')),
+      (Icons.vertical_align_bottom_rounded, 'Drop-down terminal', 'spawn forge-terminal --dropdown', () => s.run('forge-terminal --dropdown')),
       (Icons.folder_rounded, 'Files', 'spawn files', () => s.runRole('files')),
       (Icons.monitor_heart_rounded, 'System monitor', 'spawn monitor', () => s.runRole('monitor')),
       (Icons.lock_rounded, 'Lock', 'lock', () => comp(const Request.lock())),
