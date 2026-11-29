@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
+import 'stats_history.dart';
+
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power }
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets }
 
 class Toast {
   Toast(this.notification);
@@ -74,6 +76,7 @@ class ShellState extends ChangeNotifier {
     unawaited(daemonRequest(req: const Request.daemonState()).then((r) {
       if (r case Reply_Daemon(field0: final s)) {
         system = s;
+        StatsHistory.instance.add(s);
         daemonConnected = true;
         notifyListeners();
       }
@@ -136,6 +139,7 @@ class ShellState extends ChangeNotifier {
       case Event_Shell(:final action):
         _shellAction(action);
       case Event_Daemon(:final state):
+        StatsHistory.instance.add(state);
         final quiet = popup == Popup.none && _sameAtAGlance(system, state);
         system = state;
         daemonConnected = true;
@@ -162,6 +166,8 @@ class ShellState extends ChangeNotifier {
         toggle(Popup.quickSettings);
       case ShellAction.toggleNotifications:
         toggle(Popup.notifications);
+      case ShellAction.toggleWidgets:
+        toggle(Popup.widgets);
       case ShellAction.togglePowerMenu:
         toggle(Popup.power);
     }
@@ -259,6 +265,22 @@ class ShellState extends ChangeNotifier {
     if (key == _lastPanelParts) return;
     _lastPanelParts = key;
     _surfaces.invokeMethod('panel', {'regions': regions}).catchError((_) {});
+  }
+
+  String _lastWidgets = '';
+
+  /// The desktop widget layer: shown while there are widgets, over the
+  /// windows in edit mode (`front`), and only `rects` (its cards, logical
+  /// px) take clicks; forge-comp draws a glass card behind each. In edit
+  /// mode `rects` also holds one rect over the whole layer (input only).
+  void setWidgetsSurface({required bool visible, required bool front, required List<Rect> rects}) {
+    final regions = [
+      for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
+    ];
+    final key = '$visible $front $regions';
+    if (key == _lastWidgets) return;
+    _lastWidgets = key;
+    _surfaces.invokeMethod('widgets', {'visible': visible, 'front': front, 'regions': regions}).catchError((_) {});
   }
 
   // ---- actions ----

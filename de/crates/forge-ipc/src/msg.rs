@@ -167,6 +167,8 @@ pub enum ShellAction {
     ToggleQuickSettings,
     ToggleNotifications,
     TogglePowerMenu,
+    /// The widget board (Super+D).
+    ToggleWidgets,
     /// Super tapped on its own.
     SuperTap,
 }

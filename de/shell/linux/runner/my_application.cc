@@ -6,11 +6,16 @@
 //            something opens (launcher, shortcut panel, quick settings,
 //            notifications, OSD, toasts); while shown, only the rectangles
 //            Dart reports take clicks, the rest goes to the windows below.
+//   widgets  Bottom layer (over the wallpaper, under windows), the usable
+//            area. The desktop widgets: only their cards take clicks (and
+//            forge-comp draws glass behind each), the whole of it in edit
+//            mode. A 1x1 corner while there are no widgets.
 //
 // Dart steers it over the "forge/surfaces" method channel:
-//   roles                       -> {viewId: "panel" | "overlay"}
+//   roles                       -> {viewId: "panel" | "overlay" | "widgets"}
 //   overlay {visible, keyboard: "none"|"on_demand"|"exclusive", regions: [[x,y,w,h],…]}
 //   panel   {height?, regions?: [[x,y,w,h],…] or [] for the whole bar}
+//   widgets {visible, front, regions: [[x,y,w,h],…]}   front: over the windows (edit mode)
 
 #include "my_application.h"
 
@@ -29,6 +34,9 @@ struct _MyApplication {
   GtkWindow* overlay;
   FlView* panel_view;
   FlView* overlay_view;
+  GtkWindow* widgets;
+  FlView* widgets_view;
+  gboolean widgets_visible;
   FlMethodChannel* channel;
   int panel_height;
   gboolean overlay_visible;
@@ -85,6 +93,37 @@ static void place_overlay(MyApplication* self) {
   gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
 }
 
+static void place_widgets(MyApplication* self) {
+  GtkWindow* w = self->widgets;
+  if (!gtk_layer_is_supported()) {
+    gtk_window_set_default_size(w, 1280, 760);
+    return;
+  }
+  gtk_layer_init_for_window(w);
+  // "forge-widgets": forge-comp draws a glass card behind each input rect,
+  // and leaves this layer out of the wallpaper it blurs.
+  gtk_layer_set_namespace(w, "forge-widgets");
+  gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_BOTTOM);
+  // Exclusive zone 0: the area the panel leaves free.
+  gtk_layer_set_exclusive_zone(w, 0);
+  // On demand: sticky notes and to-dos take typing once clicked.
+  gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+}
+
+// Like the overlay, the widget layer is never unmapped (a hidden view would
+// stall the shared engine): without widgets it's a 1x1 corner.
+static void set_widgets_full(MyApplication* self, gboolean full) {
+  GtkWindow* w = self->widgets;
+  if (gtk_layer_is_supported()) {
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_TOP, TRUE);
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_BOTTOM, full);
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_RIGHT, full);
+  }
+  gtk_widget_set_size_request(GTK_WIDGET(w), full ? -1 : 1, full ? -1 : 1);
+  if (!full) gtk_window_resize(w, 1, 1);
+}
+
 // The overlay is never unmapped: a hidden view gets no frame callbacks,
 // which would stall the engine's shared raster thread (and so the panel).
 // At rest it's a 1x1 transparent, click-through surface in the corner.
@@ -136,6 +175,8 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     g_autoptr(FlValue) roles = fl_value_new_map();
     fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->panel_view)), fl_value_new_string("panel"));
     fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->overlay_view)), fl_value_new_string("overlay"));
+    if (self->widgets_view != nullptr)
+      fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->widgets_view)), fl_value_new_string("widgets"));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(roles));
   } else if (strcmp(method, "overlay") == 0) {
     FlValue* visible = lookup(args, "visible");
@@ -152,6 +193,18 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     self->overlay_visible = show;
     set_input_regions(self->overlay, show ? lookup(args, "regions") : nullptr);
     if (show) gtk_widget_grab_focus(GTK_WIDGET(self->overlay_view));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "widgets") == 0) {
+    FlValue* visible = lookup(args, "visible");
+    gboolean show = visible != nullptr && fl_value_get_bool(visible);
+    if (show != self->widgets_visible) set_widgets_full(self, show);
+    self->widgets_visible = show;
+    // Edit mode lifts the layer over the windows (still under the panel).
+    FlValue* front = lookup(args, "front");
+    if (front != nullptr && gtk_layer_is_supported()) {
+      gtk_layer_set_layer(self->widgets, fl_value_get_bool(front) ? GTK_LAYER_SHELL_LAYER_TOP : GTK_LAYER_SHELL_LAYER_BOTTOM);
+    }
+    set_input_regions(self->widgets, show ? lookup(args, "regions") : nullptr);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "panel") == 0) {
     FlValue* h = lookup(args, "height");
@@ -218,6 +271,13 @@ static void my_application_activate(GApplication* application) {
   set_overlay_full(self, FALSE);
   gtk_widget_show(GTK_WIDGET(self->overlay));
   set_input_regions(self->overlay, nullptr);
+
+  self->widgets = make_window(self, "forge-widgets");
+  place_widgets(self);
+  self->widgets_view = add_view(self->widgets, fl_view_new_for_engine(engine));
+  set_widgets_full(self, FALSE);
+  gtk_widget_show(GTK_WIDGET(self->widgets));
+  set_input_regions(self->widgets, nullptr);
 }
 
 static gboolean my_application_local_command_line(GApplication* application, gchar*** arguments,

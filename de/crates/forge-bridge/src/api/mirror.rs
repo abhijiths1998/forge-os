@@ -109,6 +109,7 @@ pub enum _ShellAction {
     ToggleQuickSettings,
     ToggleNotifications,
     TogglePowerMenu,
+    ToggleWidgets,
     SuperTap,
 }
 #[frb(mirror(OsdKind))]

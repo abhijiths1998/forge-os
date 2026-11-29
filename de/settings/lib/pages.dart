@@ -308,6 +308,7 @@ const _actions = <String, String>{
   'quick-settings': 'Open quick settings',
   'notifications': 'Open notifications',
   'power-menu': 'Power menu',
+  'widgets': 'Open the widget board',
   'close': 'Close window',
   'maximize': 'Maximise window',
   'minimize': 'Minimise window',

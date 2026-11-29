@@ -19,6 +19,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
         ("Super+A", "quick-settings"),
         ("Super+N", "notifications"),
         ("Super+K", "shortcut-panel"),
+        ("Super+D", "widgets"),
         ("Super+Q", "close"),
         ("Alt+F4", "close"),
         ("Super+Up", "maximize"),
@@ -112,6 +113,7 @@ impl Binding {
             "quick-settings" => Binding::Shell(S::ToggleQuickSettings),
             "notifications" => Binding::Shell(S::ToggleNotifications),
             "power-menu" => Binding::Shell(S::TogglePowerMenu),
+            "widgets" => Binding::Shell(S::ToggleWidgets),
             _ => return None,
         })
     }

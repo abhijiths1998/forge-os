@@ -3118,7 +3118,8 @@ impl SseDecode for crate::api::mirror::ShellAction {
             2 => crate::api::mirror::ShellAction::ToggleQuickSettings,
             3 => crate::api::mirror::ShellAction::ToggleNotifications,
             4 => crate::api::mirror::ShellAction::TogglePowerMenu,
-            5 => crate::api::mirror::ShellAction::SuperTap,
+            5 => crate::api::mirror::ShellAction::ToggleWidgets,
+            6 => crate::api::mirror::ShellAction::SuperTap,
             _ => unreachable!("Invalid variant for ShellAction: {}", inner),
         };
     }
@@ -4558,7 +4559,8 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::ShellActio
             crate::api::mirror::ShellAction::ToggleQuickSettings => 2.into_dart(),
             crate::api::mirror::ShellAction::ToggleNotifications => 3.into_dart(),
             crate::api::mirror::ShellAction::TogglePowerMenu => 4.into_dart(),
-            crate::api::mirror::ShellAction::SuperTap => 5.into_dart(),
+            crate::api::mirror::ShellAction::ToggleWidgets => 5.into_dart(),
+            crate::api::mirror::ShellAction::SuperTap => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -5982,7 +5984,8 @@ impl SseEncode for crate::api::mirror::ShellAction {
                 crate::api::mirror::ShellAction::ToggleQuickSettings => 2,
                 crate::api::mirror::ShellAction::ToggleNotifications => 3,
                 crate::api::mirror::ShellAction::TogglePowerMenu => 4,
-                crate::api::mirror::ShellAction::SuperTap => 5,
+                crate::api::mirror::ShellAction::ToggleWidgets => 5,
+                crate::api::mirror::ShellAction::SuperTap => 6,
                 _ => {
                     unimplemented!("");
                 }

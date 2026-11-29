@@ -165,6 +165,7 @@ enum ShellAction {
   toggleQuickSettings,
   toggleNotifications,
   togglePowerMenu,
+  toggleWidgets,
   superTap,
 }
 
