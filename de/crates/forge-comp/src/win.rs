@@ -9,6 +9,15 @@ use smithay::{
     wayland::{compositor::with_states, seat::WaylandFocus, shell::xdg::XdgToplevelSurfaceData},
 };
 
+/// What gets the keyboard when this window is focused: an X11 window as
+/// itself (so X gets its input focus too), a Wayland one as its surface.
+pub fn focus(w: &Window) -> Option<crate::focus::KbFocus> {
+    match w.x11_surface() {
+        Some(x) => Some(crate::focus::KbFocus::X11(x.clone())),
+        None => surface(w).map(Into::into),
+    }
+}
+
 pub fn surface(w: &Window) -> Option<WlSurface> {
     w.wl_surface().map(|s| s.into_owned())
 }

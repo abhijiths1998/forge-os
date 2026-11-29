@@ -153,9 +153,8 @@ impl Forge {
         }
         let id = win_data(window, |d| d.id);
         self.switcher.focused(id);
-        let surface = win::surface(window);
         let keyboard = self.seat.get_keyboard().unwrap();
-        keyboard.set_focus(self, surface, SERIAL_COUNTER.next_serial());
+        keyboard.set_focus(self, win::focus(window), SERIAL_COUNTER.next_serial());
         for w in self.space.elements() {
             win::send(w);
         }
@@ -174,8 +173,10 @@ impl Forge {
 
     /// The focused window, if a window has the keyboard.
     pub fn focused_window(&self) -> Option<Window> {
-        let focus = self.seat.get_keyboard()?.current_focus()?;
-        self.window_for(&focus)
+        match self.seat.get_keyboard()?.current_focus()? {
+            crate::focus::KbFocus::X11(x) => self.all_windows().find(|w| w.x11_surface() == Some(&x)).cloned(),
+            crate::focus::KbFocus::Surface(s) => self.window_for(&s),
+        }
     }
 
     /// The window on top that can take focus.
@@ -334,7 +335,7 @@ impl Forge {
                 })
                 .map(|l| l.wl_surface().clone())
         };
-        if let Some(surface) = surface {
+        if let Some(surface) = surface.map(crate::focus::KbFocus::from) {
             let keyboard = self.seat.get_keyboard().unwrap();
             if keyboard.current_focus().as_ref() != Some(&surface) {
                 keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
@@ -348,7 +349,7 @@ impl Forge {
     /// so Super+Q and friends act on that window again.
     pub fn release_layer_focus(&mut self) {
         let keyboard = self.seat.get_keyboard().unwrap();
-        let Some(focus) = keyboard.current_focus() else { return };
+        let Some(crate::focus::KbFocus::Surface(focus)) = keyboard.current_focus() else { return };
         let released = self.space.outputs().any(|output| {
             layer_map_for_output(output)
                 .layer_for_surface(&focus, WindowSurfaceType::TOPLEVEL)

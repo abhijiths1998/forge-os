@@ -241,7 +241,7 @@ delegate_keyboard_shortcuts_inhibit!(Forge);
 impl Forge {
     /// The focused surface asked for every key (and still has focus).
     pub fn shortcuts_inhibited(&self) -> bool {
-        let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) else { return false };
+        let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return false };
         smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat::keyboard_shortcuts_inhibitor_for_surface(&self.seat, &focus)
             .is_some_and(|i| i.is_active())
     }

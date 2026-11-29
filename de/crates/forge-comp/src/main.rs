@@ -10,6 +10,7 @@ mod apps;
 mod capture;
 mod cursor;
 mod deco;
+mod focus;
 mod glass;
 mod grabs;
 mod handlers;

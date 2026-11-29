@@ -330,7 +330,7 @@ impl SessionLockHandler for Forge {
             surface.send_configure();
         }
         let keyboard = self.seat.get_keyboard().unwrap();
-        keyboard.set_focus(self, Some(surface.wl_surface().clone()), SERIAL_COUNTER.next_serial());
+        keyboard.set_focus(self, Some(surface.wl_surface().clone().into()), SERIAL_COUNTER.next_serial());
         self.lock.surfaces.retain(|(o, _)| o != &output);
         self.lock.surfaces.push((output, surface));
         self.request_redraw_all();

@@ -443,7 +443,7 @@ impl Forge {
                 if let Some(w) = self.window_for(&root) {
                     if self.focused_window().as_ref() != Some(&w) {
                         let keyboard = self.seat.get_keyboard().unwrap();
-                        keyboard.set_focus(self, crate::win::surface(&w), SERIAL_COUNTER.next_serial());
+                        keyboard.set_focus(self, crate::win::focus(&w), SERIAL_COUNTER.next_serial());
                         self.ipc_changed();
                     }
                 }
@@ -565,7 +565,7 @@ impl Forge {
         });
         if takes_keyboard {
             let keyboard = self.seat.get_keyboard().unwrap();
-            keyboard.set_focus(self, Some(root), SERIAL_COUNTER.next_serial());
+            keyboard.set_focus(self, Some(root.into()), SERIAL_COUNTER.next_serial());
         }
     }
 
