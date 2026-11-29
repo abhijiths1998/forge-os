@@ -45,6 +45,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Battery dco_decode_battery(dynamic raw);
 
   @protected
+  BatteryIdle dco_decode_battery_idle(dynamic raw);
+
+  @protected
   Bluetooth dco_decode_bluetooth(dynamic raw);
 
   @protected
@@ -258,7 +261,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Panel dco_decode_panel(dynamic raw);
 
   @protected
+  Power dco_decode_power(dynamic raw);
+
+  @protected
   PowerAction dco_decode_power_action(dynamic raw);
+
+  @protected
+  PowerChoice dco_decode_power_choice(dynamic raw);
 
   @protected
   PowerProfiles dco_decode_power_profiles(dynamic raw);
@@ -345,6 +354,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Battery sse_decode_battery(SseDeserializer deserializer);
+
+  @protected
+  BatteryIdle sse_decode_battery_idle(SseDeserializer deserializer);
 
   @protected
   Bluetooth sse_decode_bluetooth(SseDeserializer deserializer);
@@ -580,7 +592,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Panel sse_decode_panel(SseDeserializer deserializer);
 
   @protected
+  Power sse_decode_power(SseDeserializer deserializer);
+
+  @protected
   PowerAction sse_decode_power_action(SseDeserializer deserializer);
+
+  @protected
+  PowerChoice sse_decode_power_choice(SseDeserializer deserializer);
 
   @protected
   PowerProfiles sse_decode_power_profiles(SseDeserializer deserializer);
@@ -671,6 +689,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_battery(Battery self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_battery_idle(BatteryIdle self, SseSerializer serializer);
 
   @protected
   void sse_encode_bluetooth(Bluetooth self, SseSerializer serializer);
@@ -961,7 +982,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_panel(Panel self, SseSerializer serializer);
 
   @protected
+  void sse_encode_power(Power self, SseSerializer serializer);
+
+  @protected
   void sse_encode_power_action(PowerAction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_power_choice(PowerChoice self, SseSerializer serializer);
 
   @protected
   void sse_encode_power_profiles(PowerProfiles self, SseSerializer serializer);

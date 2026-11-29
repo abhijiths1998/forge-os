@@ -77,6 +77,8 @@ pub struct Udev {
     /// Input devices, to apply forge.toml's settings when they change.
     devices: Vec<smithay::reexports::input::Device>,
     screens_off: bool,
+    /// The laptop panel is dark behind a closed lid (other screens on).
+    internal_blank: bool,
 }
 
 struct Screen {
@@ -207,6 +209,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
         wake: true,
         devices: Vec::new(),
         screens_off: false,
+        internal_blank: false,
     });
     state.scan_screens();
     if state.output.is_none() {
@@ -240,6 +243,7 @@ impl Forge {
                 _ => {}
             }
         }
+        self.screens_changed();
     }
 
     fn screen_connected(&mut self, connector: connector::Info, crtc: crtc::Handle) {
@@ -368,7 +372,8 @@ impl Forge {
     /// timers: an idle desktop draws nothing and wakes for nothing.
     pub fn render_screen(&mut self, crtc: crtc::Handle) {
         let Some(mut udev) = self.udev.take() else { return };
-        let ready = udev.screens.get(&crtc).is_some_and(|s| s.dirty && !s.queued) && !udev.screens_off;
+        let ready = udev.screens.get(&crtc).is_some_and(|s| s.dirty && !s.queued && !(udev.internal_blank && crate::idle::is_internal(&s.output.name())))
+            && !udev.screens_off;
         if !ready {
             self.udev = Some(udev);
             return;
@@ -545,6 +550,9 @@ impl Udev {
         self.screens_off = !on;
         for s in self.screens.values_mut() {
             if on {
+                if self.internal_blank && crate::idle::is_internal(&s.output.name()) {
+                    continue;
+                }
                 let _ = s.drm.with_compositor(|c| c.reset_state());
                 s.dirty = true;
             } else {
@@ -553,5 +561,28 @@ impl Udev {
             }
         }
         self.wake = on;
+    }
+}
+
+impl Udev {
+    /// Dark (or back on) just the laptop's own panel: the lid closed while
+    /// another screen carries on.
+    pub fn set_internal_blank(&mut self, blank: bool) {
+        self.internal_blank = blank;
+        for s in self.screens.values_mut() {
+            if !crate::idle::is_internal(&s.output.name()) {
+                continue;
+            }
+            if blank {
+                let _ = s.drm.with_compositor(|c| c.clear());
+                s.queued = false;
+            } else if !self.screens_off {
+                let _ = s.drm.with_compositor(|c| c.reset_state());
+                s.dirty = true;
+            }
+        }
+        if !blank {
+            self.wake = true;
+        }
     }
 }

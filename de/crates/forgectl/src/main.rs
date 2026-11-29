@@ -18,6 +18,7 @@
 //!   forgectl wallpaper rotate [--timer|--login|--now] | rotation [key=value…]
 //!   forgectl wallpaper live [list] | <shader|file> | off | set key=value…
 //!   forgectl lock | reload | quit
+//!   forgectl keep-awake on|off       forgectl lid open|closed   forgectl on-battery on|off
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
 //!   forgectl power-profile <name>    forgectl thermal <profile>
@@ -136,6 +137,10 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         "wallpaper" => return wallpaper(&args[1..]),
         "lock" => (Target::Comp, R::Lock),
+        "keep-awake" => (Target::Comp, R::SetKeepAwake { enabled: on_off(a(1))? }),
+        // What forge-daemon reports; by hand for testing the power settings.
+        "lid" => (Target::Comp, R::Lid { closed: matches!(a(1).map(String::as_str), Some("closed" | "close")) }),
+        "on-battery" => (Target::Comp, R::OnBattery { on_battery: on_off(a(1))? }),
         "reload" => (Target::Comp, R::ReloadConfig),
         "quit" => (Target::Comp, R::Quit),
         "volume" => {

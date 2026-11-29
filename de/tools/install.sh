@@ -41,6 +41,7 @@ done
 install -d "$r/lib/systemd/user/timers.target.wants"
 ln -sf ../forge-wallpaper-rotate.timer "$r/lib/systemd/user/timers.target.wants/forge-wallpaper-rotate.timer"
 install -Dm644 "$D/session/pam/forge-lock" "${dest}/etc/pam.d/forge-lock"
+install -Dm644 "$D/session/udev/70-forge-battery-care.rules" "$r/lib/udev/rules.d/70-forge-battery-care.rules"
 install -Dm644 "$D/session/portals/forge.portal" "$r/share/xdg-desktop-portal/portals/forge.portal"
 install -Dm644 "$D/session/portals/forge-portals.conf" "$r/share/xdg-desktop-portal/forge-portals.conf"
 install -Dm644 "$D/session/portals/org.freedesktop.impl.portal.desktop.forge.service" \

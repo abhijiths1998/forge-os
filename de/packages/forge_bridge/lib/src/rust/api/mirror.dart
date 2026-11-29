@@ -23,6 +23,7 @@ sealed class Event with _$Event {
       Event_Outputs;
   const factory Event.shell({required ShellAction action}) = Event_Shell;
   const factory Event.locked({required bool locked}) = Event_Locked;
+  const factory Event.keepAwake({required bool enabled}) = Event_KeepAwake;
   const factory Event.configReloaded() = Event_ConfigReloaded;
   const factory Event.daemon({required DaemonState state}) = Event_Daemon;
   const factory Event.notification({required Notification notification}) =
@@ -90,6 +91,11 @@ sealed class Request with _$Request {
   const factory Request.windowSwitcher({required bool show_}) =
       Request_WindowSwitcher;
   const factory Request.lock() = Request_Lock;
+  const factory Request.lid({required bool closed}) = Request_Lid;
+  const factory Request.onBattery({required bool onBattery}) =
+      Request_OnBattery;
+  const factory Request.setKeepAwake({required bool enabled}) =
+      Request_SetKeepAwake;
   const factory Request.reloadConfig() = Request_ReloadConfig;
   const factory Request.quit() = Request_Quit;
   const factory Request.testPointer({required double x, required double y}) =

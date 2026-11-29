@@ -77,6 +77,28 @@ fn hint_image(id: u32, hints: &HashMap<String, OwnedValue>) -> Option<String> {
     None
 }
 
+/// A notification from the desktop itself (low battery and the like).
+pub fn post(hub: &Hub, summary: &str, body: &str, urgency: u32) -> u32 {
+    let id = hub.next_notification_id.fetch_add(1, Ordering::Relaxed);
+    let n = Notification {
+        id,
+        app_name: "Forge".into(),
+        app_icon: String::new(),
+        summary: summary.into(),
+        body: body.into(),
+        actions: vec![],
+        urgency,
+        time_ms: now_ms(),
+        timeout_ms: -1,
+        image: None,
+    };
+    let (n, popup) = store(hub, n, false);
+    if popup {
+        hub.emit(Event::Notification { notification: n });
+    }
+    id
+}
+
 /// Add or replace a notification in the history; returns it and whether it
 /// should pop up.
 pub fn store(hub: &Hub, mut n: Notification, transient: bool) -> (Notification, bool) {

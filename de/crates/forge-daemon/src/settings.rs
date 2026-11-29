@@ -92,10 +92,14 @@ pub async fn run(ctx: Arc<Ctx>) {
             ev = events.next() => {
                 let Some(Ok(ev)) = ev else { return };
                 let name = ev.name.map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                if !matches!(name.as_str(), "dnd.json" | "theme.json" | "current" | "thermal-held-by-game") {
+                if !matches!(name.as_str(), "dnd.json" | "theme.json" | "current" | "thermal-held-by-game" | "forge.toml") {
                     continue;
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
+                if name == "forge.toml" {
+                    tokio::task::spawn_blocking(crate::power_policy::apply_battery_care);
+                    continue;
+                }
                 refresh_files(&ctx);
                 if name == "theme.json" {
                     // "Colour from wallpaper" just turned on (or the picture's

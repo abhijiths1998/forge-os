@@ -81,6 +81,14 @@ class _QuickSettingsState extends State<QuickSettings> {
                 ),
                 _Tile(
                   p: p,
+                  icon: Icons.coffee_rounded,
+                  label: 'Keep awake',
+                  detail: s.keepAwake ? 'No lock or sleep' : 'Off',
+                  on: s.keepAwake,
+                  onTap: () => s.comp(Request.setKeepAwake(enabled: !s.keepAwake)),
+                ),
+                _Tile(
+                  p: p,
                   icon: Icons.do_not_disturb_on_rounded,
                   label: 'Do not disturb',
                   detail: sys.dnd ? 'On' : 'Off',

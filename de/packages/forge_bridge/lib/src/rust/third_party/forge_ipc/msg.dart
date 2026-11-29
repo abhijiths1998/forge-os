@@ -224,6 +224,7 @@ class CompState {
   final List<Toplevel> toplevels;
   final List<OutputInfo> outputs;
   final bool locked;
+  final bool keepAwake;
 
   const CompState({
     required this.activeWorkspace,
@@ -231,6 +232,7 @@ class CompState {
     required this.toplevels,
     required this.outputs,
     required this.locked,
+    required this.keepAwake,
   });
 
   static Future<CompState> default_() =>
@@ -242,7 +244,8 @@ class CompState {
       workspaces.hashCode ^
       toplevels.hashCode ^
       outputs.hashCode ^
-      locked.hashCode;
+      locked.hashCode ^
+      keepAwake.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -253,7 +256,8 @@ class CompState {
           workspaces == other.workspaces &&
           toplevels == other.toplevels &&
           outputs == other.outputs &&
-          locked == other.locked;
+          locked == other.locked &&
+          keepAwake == other.keepAwake;
 }
 
 class DaemonState {

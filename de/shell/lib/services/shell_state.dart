@@ -40,6 +40,8 @@ class ShellState extends ChangeNotifier {
   List<Toplevel> toplevels = const [];
   List<OutputInfo> outputs = const [];
   bool locked = false;
+  /// Keep awake: no lock, screen off or sleep until turned off.
+  bool keepAwake = false;
   bool compConnected = false;
 
   // ---- daemon ----
@@ -109,6 +111,7 @@ class ShellState extends ChangeNotifier {
     toplevels = s.toplevels;
     outputs = s.outputs;
     locked = s.locked;
+    keepAwake = s.keepAwake;
     compConnected = true;
     notifyListeners();
   }
@@ -127,6 +130,8 @@ class ShellState extends ChangeNotifier {
       case Event_Locked(locked: final l):
         locked = l;
         if (l) closePopup();
+      case Event_KeepAwake(:final enabled):
+        keepAwake = enabled;
       // Nothing in the shell shows the wallpaper yet; the accent it may
       // bring arrives through theme.json.
       case Event_WallpaperChanged():

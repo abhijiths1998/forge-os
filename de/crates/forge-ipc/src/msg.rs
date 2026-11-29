@@ -93,6 +93,12 @@ pub enum Request {
     /// Show or hide the compositor's alt-tab switcher.
     WindowSwitcher { show: bool },
     Lock,
+    /// forge-daemon: the lid closed or opened (logind leaves it to the desktop).
+    Lid { closed: bool },
+    /// forge-daemon: plugged in or unplugged (picks the idle timers).
+    OnBattery { on_battery: bool },
+    /// Hold off locking, screen off and sleep until turned off again.
+    SetKeepAwake { enabled: bool },
     ReloadConfig,
     /// End the session.
     Quit,
@@ -190,6 +196,8 @@ pub enum Event {
     Outputs { outputs: Vec<OutputInfo> },
     Shell { action: ShellAction },
     Locked { locked: bool },
+    /// Keep awake (no lock, screen off or sleep) turned on or off.
+    KeepAwake { enabled: bool },
     ConfigReloaded,
 
     // ---- daemon ----
@@ -214,6 +222,7 @@ pub struct CompState {
     pub toplevels: Vec<Toplevel>,
     pub outputs: Vec<OutputInfo>,
     pub locked: bool,
+    pub keep_awake: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

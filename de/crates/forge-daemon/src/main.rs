@@ -10,6 +10,7 @@ mod media;
 mod network;
 mod notifications;
 mod power;
+mod power_policy;
 mod settings;
 mod state;
 mod stats;
@@ -26,22 +27,25 @@ struct Args {
     replace: bool,
     notifications: bool,
     forged_compat: bool,
+    /// Off for nested test runs: the real session keeps the lid.
+    power_policy: bool,
     forged_name: String,
     notif_name: String,
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { replace: false, notifications: true, forged_compat: true, forged_name: forged_compat::NAME.into(), notif_name: notifications::NAME.into() };
+    let mut a = Args { replace: false, notifications: true, forged_compat: true, power_policy: true, forged_name: forged_compat::NAME.into(), notif_name: notifications::NAME.into() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--replace" => a.replace = true,
             "--no-notifications" => a.notifications = false,
             "--no-forged-compat" => a.forged_compat = false,
+            "--no-power-policy" => a.power_policy = false,
             "--forged-name" => a.forged_name = it.next().unwrap_or_default(),
             "--notifications-name" => a.notif_name = it.next().unwrap_or_default(),
             "-h" | "--help" => {
-                println!("forge-daemon [--replace] [--no-notifications] [--no-forged-compat] [--forged-name NAME] [--notifications-name NAME]\n\nSystem services for ForgeDE; socket: $FORGE_DAEMON_SOCK or $XDG_RUNTIME_DIR/forge-daemon.sock");
+                println!("forge-daemon [--replace] [--no-notifications] [--no-forged-compat] [--no-power-policy] [--forged-name NAME] [--notifications-name NAME]\n\nSystem services for ForgeDE; socket: $FORGE_DAEMON_SOCK or $XDG_RUNTIME_DIR/forge-daemon.sock");
                 std::process::exit(0);
             }
             other => {
@@ -129,6 +133,9 @@ async fn run(args: Args) -> Result<(), String> {
     tokio::spawn(power::run_battery(ctx.clone()));
     tokio::spawn(power::run_profiles(ctx.clone()));
     tokio::spawn(power::run_logind(ctx.clone()));
+    if args.power_policy {
+        tokio::spawn(power_policy::run(ctx.clone()));
+    }
     tokio::spawn(brightness::run(ctx.clone()));
     tokio::spawn(media::run(ctx.clone()));
     tokio::spawn(settings::run(ctx.clone()));

@@ -1104,6 +1104,12 @@ const _: fn() = || {
         let _: Option<u32> = Battery.minutes_left;
     }
     {
+        let BatteryIdle = None::<crate::api::config_mirror::BatteryIdle>.unwrap();
+        let _: u32 = BatteryIdle.lock_after_secs;
+        let _: u32 = BatteryIdle.screen_off_after_secs;
+        let _: u32 = BatteryIdle.suspend_after_secs;
+    }
+    {
         let Bluetooth = None::<forge_ipc::msg::Bluetooth>.unwrap();
         let _: bool = Bluetooth.available;
         let _: bool = Bluetooth.enabled;
@@ -1131,6 +1137,7 @@ const _: fn() = || {
         let _: Vec<forge_ipc::msg::Toplevel> = CompState.toplevels;
         let _: Vec<forge_ipc::msg::OutputInfo> = CompState.outputs;
         let _: bool = CompState.locked;
+        let _: bool = CompState.keep_awake;
     }
     {
         let Config = None::<crate::api::config_mirror::Config>.unwrap();
@@ -1140,6 +1147,7 @@ const _: fn() = || {
         let _: crate::api::config_mirror::Input = Config.input;
         let _: crate::api::config_mirror::Workspaces = Config.workspaces;
         let _: crate::api::config_mirror::Idle = Config.idle;
+        let _: crate::api::config_mirror::Power = Config.power;
         let _: Vec<crate::api::config_mirror::OutputConfig> = Config.outputs;
         let _: crate::api::config_mirror::DefaultApps = Config.default_apps;
         let _: crate::api::config_mirror::Panel = Config.panel;
@@ -1203,6 +1211,9 @@ const _: fn() = || {
         }
         crate::api::mirror::Event::Locked { locked } => {
             let _: bool = locked;
+        }
+        crate::api::mirror::Event::KeepAwake { enabled } => {
+            let _: bool = enabled;
         }
         crate::api::mirror::Event::ConfigReloaded => {}
         crate::api::mirror::Event::Daemon { state } => {
@@ -1354,6 +1365,22 @@ const _: fn() = || {
         let _: bool = Panel.shortcut_dock;
     }
     {
+        let Power = None::<crate::api::config_mirror::Power>.unwrap();
+        let _: crate::api::config_mirror::BatteryIdle = Power.battery_idle;
+        let _: crate::api::config_mirror::PowerChoice = Power.lid_plugged;
+        let _: crate::api::config_mirror::PowerChoice = Power.lid_battery;
+        let _: crate::api::config_mirror::PowerChoice = Power.lid_external_screen;
+        let _: crate::api::config_mirror::PowerChoice = Power.power_button;
+        let _: bool = Power.auto_profile;
+        let _: String = Power.battery_profile;
+        let _: bool = Power.dim_on_battery;
+        let _: u32 = Power.battery_brightness;
+        let _: u32 = Power.low_battery_percent;
+        let _: u32 = Power.critical_battery_percent;
+        let _: crate::api::config_mirror::PowerChoice = Power.critical_action;
+        let _: bool = Power.battery_care;
+    }
+    {
         let PowerProfiles = None::<forge_ipc::msg::PowerProfiles>.unwrap();
         let _: bool = PowerProfiles.available;
         let _: String = PowerProfiles.active;
@@ -1443,6 +1470,15 @@ const _: fn() = || {
             let _: bool = show;
         }
         crate::api::mirror::Request::Lock => {}
+        crate::api::mirror::Request::Lid { closed } => {
+            let _: bool = closed;
+        }
+        crate::api::mirror::Request::OnBattery { on_battery } => {
+            let _: bool = on_battery;
+        }
+        crate::api::mirror::Request::SetKeepAwake { enabled } => {
+            let _: bool = enabled;
+        }
         crate::api::mirror::Request::ReloadConfig => {}
         crate::api::mirror::Request::Quit => {}
         crate::api::mirror::Request::TestPointer { x, y } => {
@@ -1771,6 +1807,20 @@ impl SseDecode for forge_ipc::msg::Battery {
     }
 }
 
+impl SseDecode for crate::api::config_mirror::BatteryIdle {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_lockAfterSecs = <u32>::sse_decode(deserializer);
+        let mut var_screenOffAfterSecs = <u32>::sse_decode(deserializer);
+        let mut var_suspendAfterSecs = <u32>::sse_decode(deserializer);
+        return crate::api::config_mirror::BatteryIdle {
+            lock_after_secs: var_lockAfterSecs,
+            screen_off_after_secs: var_screenOffAfterSecs,
+            suspend_after_secs: var_suspendAfterSecs,
+        };
+    }
+}
+
 impl SseDecode for forge_ipc::msg::Bluetooth {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1834,12 +1884,14 @@ impl SseDecode for forge_ipc::msg::CompState {
         let mut var_toplevels = <Vec<forge_ipc::msg::Toplevel>>::sse_decode(deserializer);
         let mut var_outputs = <Vec<forge_ipc::msg::OutputInfo>>::sse_decode(deserializer);
         let mut var_locked = <bool>::sse_decode(deserializer);
+        let mut var_keepAwake = <bool>::sse_decode(deserializer);
         return forge_ipc::msg::CompState {
             active_workspace: var_activeWorkspace,
             workspaces: var_workspaces,
             toplevels: var_toplevels,
             outputs: var_outputs,
             locked: var_locked,
+            keep_awake: var_keepAwake,
         };
     }
 }
@@ -1853,6 +1905,7 @@ impl SseDecode for crate::api::config_mirror::Config {
         let mut var_input = <crate::api::config_mirror::Input>::sse_decode(deserializer);
         let mut var_workspaces = <crate::api::config_mirror::Workspaces>::sse_decode(deserializer);
         let mut var_idle = <crate::api::config_mirror::Idle>::sse_decode(deserializer);
+        let mut var_power = <crate::api::config_mirror::Power>::sse_decode(deserializer);
         let mut var_outputs =
             <Vec<crate::api::config_mirror::OutputConfig>>::sse_decode(deserializer);
         let mut var_defaultApps =
@@ -1869,6 +1922,7 @@ impl SseDecode for crate::api::config_mirror::Config {
             input: var_input,
             workspaces: var_workspaces,
             idle: var_idle,
+            power: var_power,
             outputs: var_outputs,
             default_apps: var_defaultApps,
             panel: var_panel,
@@ -2027,23 +2081,29 @@ impl SseDecode for crate::api::mirror::Event {
                 return crate::api::mirror::Event::Locked { locked: var_locked };
             }
             5 => {
-                return crate::api::mirror::Event::ConfigReloaded;
+                let mut var_enabled = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Event::KeepAwake {
+                    enabled: var_enabled,
+                };
             }
             6 => {
+                return crate::api::mirror::Event::ConfigReloaded;
+            }
+            7 => {
                 let mut var_state = <forge_ipc::msg::DaemonState>::sse_decode(deserializer);
                 return crate::api::mirror::Event::Daemon { state: var_state };
             }
-            7 => {
+            8 => {
                 let mut var_notification = <forge_ipc::msg::Notification>::sse_decode(deserializer);
                 return crate::api::mirror::Event::Notification {
                     notification: var_notification,
                 };
             }
-            8 => {
+            9 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Event::NotificationClosed { id: var_id };
             }
-            9 => {
+            10 => {
                 let mut var_kind = <crate::api::mirror::OsdKind>::sse_decode(deserializer);
                 let mut var_value = <u32>::sse_decode(deserializer);
                 let mut var_muted = <bool>::sse_decode(deserializer);
@@ -2055,7 +2115,7 @@ impl SseDecode for crate::api::mirror::Event {
                     label: var_label,
                 };
             }
-            10 => {
+            11 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 let mut var_palette =
                     <Option<forge_ipc::msg::WallpaperPalette>>::sse_decode(deserializer);
@@ -2729,6 +2789,44 @@ impl SseDecode for crate::api::config_mirror::Panel {
     }
 }
 
+impl SseDecode for crate::api::config_mirror::Power {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_batteryIdle =
+            <crate::api::config_mirror::BatteryIdle>::sse_decode(deserializer);
+        let mut var_lidPlugged = <crate::api::config_mirror::PowerChoice>::sse_decode(deserializer);
+        let mut var_lidBattery = <crate::api::config_mirror::PowerChoice>::sse_decode(deserializer);
+        let mut var_lidExternalScreen =
+            <crate::api::config_mirror::PowerChoice>::sse_decode(deserializer);
+        let mut var_powerButton =
+            <crate::api::config_mirror::PowerChoice>::sse_decode(deserializer);
+        let mut var_autoProfile = <bool>::sse_decode(deserializer);
+        let mut var_batteryProfile = <String>::sse_decode(deserializer);
+        let mut var_dimOnBattery = <bool>::sse_decode(deserializer);
+        let mut var_batteryBrightness = <u32>::sse_decode(deserializer);
+        let mut var_lowBatteryPercent = <u32>::sse_decode(deserializer);
+        let mut var_criticalBatteryPercent = <u32>::sse_decode(deserializer);
+        let mut var_criticalAction =
+            <crate::api::config_mirror::PowerChoice>::sse_decode(deserializer);
+        let mut var_batteryCare = <bool>::sse_decode(deserializer);
+        return crate::api::config_mirror::Power {
+            battery_idle: var_batteryIdle,
+            lid_plugged: var_lidPlugged,
+            lid_battery: var_lidBattery,
+            lid_external_screen: var_lidExternalScreen,
+            power_button: var_powerButton,
+            auto_profile: var_autoProfile,
+            battery_profile: var_batteryProfile,
+            dim_on_battery: var_dimOnBattery,
+            battery_brightness: var_batteryBrightness,
+            low_battery_percent: var_lowBatteryPercent,
+            critical_battery_percent: var_criticalBatteryPercent,
+            critical_action: var_criticalAction,
+            battery_care: var_batteryCare,
+        };
+    }
+}
+
 impl SseDecode for crate::api::mirror::PowerAction {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2741,6 +2839,22 @@ impl SseDecode for crate::api::mirror::PowerAction {
             4 => crate::api::mirror::PowerAction::Reboot,
             5 => crate::api::mirror::PowerAction::Shutdown,
             _ => unreachable!("Invalid variant for PowerAction: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::config_mirror::PowerChoice {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::config_mirror::PowerChoice::Nothing,
+            1 => crate::api::config_mirror::PowerChoice::Lock,
+            2 => crate::api::config_mirror::PowerChoice::ScreenOff,
+            3 => crate::api::config_mirror::PowerChoice::Suspend,
+            4 => crate::api::config_mirror::PowerChoice::Shutdown,
+            5 => crate::api::config_mirror::PowerChoice::Menu,
+            _ => unreachable!("Invalid variant for PowerChoice: {}", inner),
         };
     }
 }
@@ -2915,17 +3029,33 @@ impl SseDecode for crate::api::mirror::Request {
                 return crate::api::mirror::Request::Lock;
             }
             16 => {
-                return crate::api::mirror::Request::ReloadConfig;
+                let mut var_closed = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::Lid { closed: var_closed };
             }
             17 => {
-                return crate::api::mirror::Request::Quit;
+                let mut var_onBattery = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::OnBattery {
+                    on_battery: var_onBattery,
+                };
             }
             18 => {
+                let mut var_enabled = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::SetKeepAwake {
+                    enabled: var_enabled,
+                };
+            }
+            19 => {
+                return crate::api::mirror::Request::ReloadConfig;
+            }
+            20 => {
+                return crate::api::mirror::Request::Quit;
+            }
+            21 => {
                 let mut var_x = <f64>::sse_decode(deserializer);
                 let mut var_y = <f64>::sse_decode(deserializer);
                 return crate::api::mirror::Request::TestPointer { x: var_x, y: var_y };
             }
-            19 => {
+            22 => {
                 let mut var_press = <bool>::sse_decode(deserializer);
                 let mut var_right = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::TestButton {
@@ -2933,70 +3063,70 @@ impl SseDecode for crate::api::mirror::Request {
                     right: var_right,
                 };
             }
-            20 => {
+            23 => {
                 let mut var_code = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::TestKey { code: var_code };
             }
-            21 => {
+            24 => {
                 return crate::api::mirror::Request::DaemonState;
             }
-            22 => {
+            25 => {
                 let mut var_percent = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetVolume {
                     percent: var_percent,
                 };
             }
-            23 => {
+            26 => {
                 let mut var_muted = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetMuted { muted: var_muted };
             }
-            24 => {
+            27 => {
                 let mut var_delta = <i32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::ChangeVolume { delta: var_delta };
             }
-            25 => {
+            28 => {
                 return crate::api::mirror::Request::ToggleMute;
             }
-            26 => {
+            29 => {
                 return crate::api::mirror::Request::ToggleMicMute;
             }
-            27 => {
+            30 => {
                 let mut var_delta = <i32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::ChangeBrightness { delta: var_delta };
             }
-            28 => {
+            31 => {
                 let mut var_muted = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetMicMuted { muted: var_muted };
             }
-            29 => {
+            32 => {
                 let mut var_name = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetDefaultSink { name: var_name };
             }
-            30 => {
+            33 => {
                 let mut var_percent = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetBrightness {
                     percent: var_percent,
                 };
             }
-            31 => {
+            34 => {
                 let mut var_profile = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetPowerProfile {
                     profile: var_profile,
                 };
             }
-            32 => {
+            35 => {
                 let mut var_profile = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetThermalProfile {
                     profile: var_profile,
                 };
             }
-            33 => {
+            36 => {
                 let mut var_enabled = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetWifi {
                     enabled: var_enabled,
                 };
             }
-            34 => {
+            37 => {
                 let mut var_ssid = <String>::sse_decode(deserializer);
                 let mut var_password = <Option<String>>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WifiConnect {
@@ -3004,16 +3134,16 @@ impl SseDecode for crate::api::mirror::Request {
                     password: var_password,
                 };
             }
-            35 => {
+            38 => {
                 return crate::api::mirror::Request::WifiScan;
             }
-            36 => {
+            39 => {
                 let mut var_enabled = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetBluetooth {
                     enabled: var_enabled,
                 };
             }
-            37 => {
+            40 => {
                 let mut var_address = <String>::sse_decode(deserializer);
                 let mut var_connect = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::BluetoothConnect {
@@ -3021,27 +3151,27 @@ impl SseDecode for crate::api::mirror::Request {
                     connect: var_connect,
                 };
             }
-            38 => {
+            41 => {
                 let mut var_enabled = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetDnd {
                     enabled: var_enabled,
                 };
             }
-            39 => {
+            42 => {
                 let mut var_enabled = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetDark {
                     enabled: var_enabled,
                 };
             }
-            40 => {
+            43 => {
                 let mut var_action = <crate::api::mirror::MediaAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Media { action: var_action };
             }
-            41 => {
+            44 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::NotificationDismiss { id: var_id };
             }
-            42 => {
+            45 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 let mut var_action = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::NotificationAction {
@@ -3049,31 +3179,31 @@ impl SseDecode for crate::api::mirror::Request {
                     action: var_action,
                 };
             }
-            43 => {
+            46 => {
                 return crate::api::mirror::Request::NotificationClearAll;
             }
-            44 => {
+            47 => {
                 let mut var_action = <crate::api::mirror::PowerAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Power { action: var_action };
             }
-            45 => {
+            48 => {
                 let mut var_target = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperSet { target: var_target };
             }
-            46 => {
+            49 => {
                 return crate::api::mirror::Request::WallpaperNext;
             }
-            47 => {
+            50 => {
                 return crate::api::mirror::Request::WallpaperPrev;
             }
-            48 => {
+            51 => {
                 let mut var_folder = <Option<String>>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperList { folder: var_folder };
             }
-            49 => {
+            52 => {
                 return crate::api::mirror::Request::WallpaperCurrent;
             }
-            50 => {
+            53 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 let mut var_favourite = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperFavourite {
@@ -3081,11 +3211,11 @@ impl SseDecode for crate::api::mirror::Request {
                     favourite: var_favourite,
                 };
             }
-            51 => {
+            54 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperPalette { path: var_path };
             }
-            52 => {
+            55 => {
                 let mut var_source = <String>::sse_decode(deserializer);
                 let mut var_query = <String>::sse_decode(deserializer);
                 let mut var_anime = <bool>::sse_decode(deserializer);
@@ -3097,7 +3227,7 @@ impl SseDecode for crate::api::mirror::Request {
                     page: var_page,
                 };
             }
-            53 => {
+            56 => {
                 let mut var_item = <forge_ipc::msg::OnlineItem>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperDownload { item: var_item };
             }
@@ -3554,6 +3684,28 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::Battery>>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::BatteryIdle> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.lock_after_secs.into_into_dart().into_dart(),
+            self.0.screen_off_after_secs.into_into_dart().into_dart(),
+            self.0.suspend_after_secs.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::config_mirror::BatteryIdle>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::config_mirror::BatteryIdle>>
+    for crate::api::config_mirror::BatteryIdle
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::config_mirror::BatteryIdle> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::Bluetooth> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3631,6 +3783,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::CompState> {
             self.0.toplevels.into_into_dart().into_dart(),
             self.0.outputs.into_into_dart().into_dart(),
             self.0.locked.into_into_dart().into_dart(),
+            self.0.keep_awake.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3656,6 +3809,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::Con
             self.0.input.into_into_dart().into_dart(),
             self.0.workspaces.into_into_dart().into_dart(),
             self.0.idle.into_into_dart().into_dart(),
+            self.0.power.into_into_dart().into_dart(),
             self.0.outputs.into_into_dart().into_dart(),
             self.0.default_apps.into_into_dart().into_dart(),
             self.0.panel.into_into_dart().into_dart(),
@@ -3813,15 +3967,18 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
             crate::api::mirror::Event::Locked { locked } => {
                 [4.into_dart(), locked.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Event::ConfigReloaded => [5.into_dart()].into_dart(),
+            crate::api::mirror::Event::KeepAwake { enabled } => {
+                [5.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Event::ConfigReloaded => [6.into_dart()].into_dart(),
             crate::api::mirror::Event::Daemon { state } => {
-                [6.into_dart(), state.into_into_dart().into_dart()].into_dart()
+                [7.into_dart(), state.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::Notification { notification } => {
-                [7.into_dart(), notification.into_into_dart().into_dart()].into_dart()
+                [8.into_dart(), notification.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::NotificationClosed { id } => {
-                [8.into_dart(), id.into_into_dart().into_dart()].into_dart()
+                [9.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::Osd {
                 kind,
@@ -3829,7 +3986,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
                 muted,
                 label,
             } => [
-                9.into_dart(),
+                10.into_dart(),
                 kind.into_into_dart().into_dart(),
                 value.into_into_dart().into_dart(),
                 muted.into_into_dart().into_dart(),
@@ -3837,7 +3994,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
             ]
             .into_dart(),
             crate::api::mirror::Event::WallpaperChanged { path, palette } => [
-                10.into_dart(),
+                11.into_dart(),
                 path.into_into_dart().into_dart(),
                 palette.into_into_dart().into_dart(),
             ]
@@ -4239,6 +4396,38 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::config_mirror::Pan
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::Power> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.battery_idle.into_into_dart().into_dart(),
+            self.0.lid_plugged.into_into_dart().into_dart(),
+            self.0.lid_battery.into_into_dart().into_dart(),
+            self.0.lid_external_screen.into_into_dart().into_dart(),
+            self.0.power_button.into_into_dart().into_dart(),
+            self.0.auto_profile.into_into_dart().into_dart(),
+            self.0.battery_profile.into_into_dart().into_dart(),
+            self.0.dim_on_battery.into_into_dart().into_dart(),
+            self.0.battery_brightness.into_into_dart().into_dart(),
+            self.0.low_battery_percent.into_into_dart().into_dart(),
+            self.0.critical_battery_percent.into_into_dart().into_dart(),
+            self.0.critical_action.into_into_dart().into_dart(),
+            self.0.battery_care.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::config_mirror::Power>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::config_mirror::Power>>
+    for crate::api::config_mirror::Power
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::config_mirror::Power> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::PowerAction> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -4260,6 +4449,31 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirror::PowerActio
     for crate::api::mirror::PowerAction
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirror::PowerAction> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::PowerChoice> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::config_mirror::PowerChoice::Nothing => 0.into_dart(),
+            crate::api::config_mirror::PowerChoice::Lock => 1.into_dart(),
+            crate::api::config_mirror::PowerChoice::ScreenOff => 2.into_dart(),
+            crate::api::config_mirror::PowerChoice::Suspend => 3.into_dart(),
+            crate::api::config_mirror::PowerChoice::Shutdown => 4.into_dart(),
+            crate::api::config_mirror::PowerChoice::Menu => 5.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::config_mirror::PowerChoice>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::config_mirror::PowerChoice>>
+    for crate::api::config_mirror::PowerChoice
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::config_mirror::PowerChoice> {
         self.into()
     }
 }
@@ -4411,111 +4625,120 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
                 [14.into_dart(), show.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::Lock => [15.into_dart()].into_dart(),
-            crate::api::mirror::Request::ReloadConfig => [16.into_dart()].into_dart(),
-            crate::api::mirror::Request::Quit => [17.into_dart()].into_dart(),
+            crate::api::mirror::Request::Lid { closed } => {
+                [16.into_dart(), closed.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::OnBattery { on_battery } => {
+                [17.into_dart(), on_battery.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::SetKeepAwake { enabled } => {
+                [18.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::ReloadConfig => [19.into_dart()].into_dart(),
+            crate::api::mirror::Request::Quit => [20.into_dart()].into_dart(),
             crate::api::mirror::Request::TestPointer { x, y } => [
-                18.into_dart(),
+                21.into_dart(),
                 x.into_into_dart().into_dart(),
                 y.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::mirror::Request::TestButton { press, right } => [
-                19.into_dart(),
+                22.into_dart(),
                 press.into_into_dart().into_dart(),
                 right.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::mirror::Request::TestKey { code } => {
-                [20.into_dart(), code.into_into_dart().into_dart()].into_dart()
+                [23.into_dart(), code.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::DaemonState => [21.into_dart()].into_dart(),
+            crate::api::mirror::Request::DaemonState => [24.into_dart()].into_dart(),
             crate::api::mirror::Request::SetVolume { percent } => {
-                [22.into_dart(), percent.into_into_dart().into_dart()].into_dart()
+                [25.into_dart(), percent.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetMuted { muted } => {
-                [23.into_dart(), muted.into_into_dart().into_dart()].into_dart()
+                [26.into_dart(), muted.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::ChangeVolume { delta } => {
-                [24.into_dart(), delta.into_into_dart().into_dart()].into_dart()
-            }
-            crate::api::mirror::Request::ToggleMute => [25.into_dart()].into_dart(),
-            crate::api::mirror::Request::ToggleMicMute => [26.into_dart()].into_dart(),
-            crate::api::mirror::Request::ChangeBrightness { delta } => {
                 [27.into_dart(), delta.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::mirror::Request::ToggleMute => [28.into_dart()].into_dart(),
+            crate::api::mirror::Request::ToggleMicMute => [29.into_dart()].into_dart(),
+            crate::api::mirror::Request::ChangeBrightness { delta } => {
+                [30.into_dart(), delta.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::mirror::Request::SetMicMuted { muted } => {
-                [28.into_dart(), muted.into_into_dart().into_dart()].into_dart()
+                [31.into_dart(), muted.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetDefaultSink { name } => {
-                [29.into_dart(), name.into_into_dart().into_dart()].into_dart()
+                [32.into_dart(), name.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetBrightness { percent } => {
-                [30.into_dart(), percent.into_into_dart().into_dart()].into_dart()
+                [33.into_dart(), percent.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetPowerProfile { profile } => {
-                [31.into_dart(), profile.into_into_dart().into_dart()].into_dart()
+                [34.into_dart(), profile.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetThermalProfile { profile } => {
-                [32.into_dart(), profile.into_into_dart().into_dart()].into_dart()
+                [35.into_dart(), profile.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetWifi { enabled } => {
-                [33.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+                [36.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WifiConnect { ssid, password } => [
-                34.into_dart(),
+                37.into_dart(),
                 ssid.into_into_dart().into_dart(),
                 password.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::mirror::Request::WifiScan => [35.into_dart()].into_dart(),
+            crate::api::mirror::Request::WifiScan => [38.into_dart()].into_dart(),
             crate::api::mirror::Request::SetBluetooth { enabled } => {
-                [36.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+                [39.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::BluetoothConnect { address, connect } => [
-                37.into_dart(),
+                40.into_dart(),
                 address.into_into_dart().into_dart(),
                 connect.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::mirror::Request::SetDnd { enabled } => {
-                [38.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+                [41.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::SetDark { enabled } => {
-                [39.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+                [42.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::Media { action } => {
-                [40.into_dart(), action.into_into_dart().into_dart()].into_dart()
+                [43.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::NotificationDismiss { id } => {
-                [41.into_dart(), id.into_into_dart().into_dart()].into_dart()
+                [44.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::NotificationAction { id, action } => [
-                42.into_dart(),
+                45.into_dart(),
                 id.into_into_dart().into_dart(),
                 action.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::mirror::Request::NotificationClearAll => [43.into_dart()].into_dart(),
+            crate::api::mirror::Request::NotificationClearAll => [46.into_dart()].into_dart(),
             crate::api::mirror::Request::Power { action } => {
-                [44.into_dart(), action.into_into_dart().into_dart()].into_dart()
+                [47.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WallpaperSet { target } => {
-                [45.into_dart(), target.into_into_dart().into_dart()].into_dart()
+                [48.into_dart(), target.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::WallpaperNext => [46.into_dart()].into_dart(),
-            crate::api::mirror::Request::WallpaperPrev => [47.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperNext => [49.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperPrev => [50.into_dart()].into_dart(),
             crate::api::mirror::Request::WallpaperList { folder } => {
-                [48.into_dart(), folder.into_into_dart().into_dart()].into_dart()
+                [51.into_dart(), folder.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::WallpaperCurrent => [49.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperCurrent => [52.into_dart()].into_dart(),
             crate::api::mirror::Request::WallpaperFavourite { path, favourite } => [
-                50.into_dart(),
+                53.into_dart(),
                 path.into_into_dart().into_dart(),
                 favourite.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::mirror::Request::WallpaperPalette { path } => {
-                [51.into_dart(), path.into_into_dart().into_dart()].into_dart()
+                [54.into_dart(), path.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WallpaperSearch {
                 source,
@@ -4523,7 +4746,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
                 anime,
                 page,
             } => [
-                52.into_dart(),
+                55.into_dart(),
                 source.into_into_dart().into_dart(),
                 query.into_into_dart().into_dart(),
                 anime.into_into_dart().into_dart(),
@@ -4531,7 +4754,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
             ]
             .into_dart(),
             crate::api::mirror::Request::WallpaperDownload { item } => {
-                [53.into_dart(), item.into_into_dart().into_dart()].into_dart()
+                [56.into_dart(), item.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -4957,6 +5180,15 @@ impl SseEncode for forge_ipc::msg::Battery {
     }
 }
 
+impl SseEncode for crate::api::config_mirror::BatteryIdle {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.lock_after_secs, serializer);
+        <u32>::sse_encode(self.screen_off_after_secs, serializer);
+        <u32>::sse_encode(self.suspend_after_secs, serializer);
+    }
+}
+
 impl SseEncode for forge_ipc::msg::Bluetooth {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5002,6 +5234,7 @@ impl SseEncode for forge_ipc::msg::CompState {
         <Vec<forge_ipc::msg::Toplevel>>::sse_encode(self.toplevels, serializer);
         <Vec<forge_ipc::msg::OutputInfo>>::sse_encode(self.outputs, serializer);
         <bool>::sse_encode(self.locked, serializer);
+        <bool>::sse_encode(self.keep_awake, serializer);
     }
 }
 
@@ -5014,6 +5247,7 @@ impl SseEncode for crate::api::config_mirror::Config {
         <crate::api::config_mirror::Input>::sse_encode(self.input, serializer);
         <crate::api::config_mirror::Workspaces>::sse_encode(self.workspaces, serializer);
         <crate::api::config_mirror::Idle>::sse_encode(self.idle, serializer);
+        <crate::api::config_mirror::Power>::sse_encode(self.power, serializer);
         <Vec<crate::api::config_mirror::OutputConfig>>::sse_encode(self.outputs, serializer);
         <crate::api::config_mirror::DefaultApps>::sse_encode(self.default_apps, serializer);
         <crate::api::config_mirror::Panel>::sse_encode(self.panel, serializer);
@@ -5113,19 +5347,23 @@ impl SseEncode for crate::api::mirror::Event {
                 <i32>::sse_encode(4, serializer);
                 <bool>::sse_encode(locked, serializer);
             }
-            crate::api::mirror::Event::ConfigReloaded => {
+            crate::api::mirror::Event::KeepAwake { enabled } => {
                 <i32>::sse_encode(5, serializer);
+                <bool>::sse_encode(enabled, serializer);
+            }
+            crate::api::mirror::Event::ConfigReloaded => {
+                <i32>::sse_encode(6, serializer);
             }
             crate::api::mirror::Event::Daemon { state } => {
-                <i32>::sse_encode(6, serializer);
+                <i32>::sse_encode(7, serializer);
                 <forge_ipc::msg::DaemonState>::sse_encode(state, serializer);
             }
             crate::api::mirror::Event::Notification { notification } => {
-                <i32>::sse_encode(7, serializer);
+                <i32>::sse_encode(8, serializer);
                 <forge_ipc::msg::Notification>::sse_encode(notification, serializer);
             }
             crate::api::mirror::Event::NotificationClosed { id } => {
-                <i32>::sse_encode(8, serializer);
+                <i32>::sse_encode(9, serializer);
                 <u32>::sse_encode(id, serializer);
             }
             crate::api::mirror::Event::Osd {
@@ -5134,14 +5372,14 @@ impl SseEncode for crate::api::mirror::Event {
                 muted,
                 label,
             } => {
-                <i32>::sse_encode(9, serializer);
+                <i32>::sse_encode(10, serializer);
                 <crate::api::mirror::OsdKind>::sse_encode(kind, serializer);
                 <u32>::sse_encode(value, serializer);
                 <bool>::sse_encode(muted, serializer);
                 <String>::sse_encode(label, serializer);
             }
             crate::api::mirror::Event::WallpaperChanged { path, palette } => {
-                <i32>::sse_encode(10, serializer);
+                <i32>::sse_encode(11, serializer);
                 <String>::sse_encode(path, serializer);
                 <Option<forge_ipc::msg::WallpaperPalette>>::sse_encode(palette, serializer);
             }
@@ -5648,6 +5886,25 @@ impl SseEncode for crate::api::config_mirror::Panel {
     }
 }
 
+impl SseEncode for crate::api::config_mirror::Power {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::config_mirror::BatteryIdle>::sse_encode(self.battery_idle, serializer);
+        <crate::api::config_mirror::PowerChoice>::sse_encode(self.lid_plugged, serializer);
+        <crate::api::config_mirror::PowerChoice>::sse_encode(self.lid_battery, serializer);
+        <crate::api::config_mirror::PowerChoice>::sse_encode(self.lid_external_screen, serializer);
+        <crate::api::config_mirror::PowerChoice>::sse_encode(self.power_button, serializer);
+        <bool>::sse_encode(self.auto_profile, serializer);
+        <String>::sse_encode(self.battery_profile, serializer);
+        <bool>::sse_encode(self.dim_on_battery, serializer);
+        <u32>::sse_encode(self.battery_brightness, serializer);
+        <u32>::sse_encode(self.low_battery_percent, serializer);
+        <u32>::sse_encode(self.critical_battery_percent, serializer);
+        <crate::api::config_mirror::PowerChoice>::sse_encode(self.critical_action, serializer);
+        <bool>::sse_encode(self.battery_care, serializer);
+    }
+}
+
 impl SseEncode for crate::api::mirror::PowerAction {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5659,6 +5916,26 @@ impl SseEncode for crate::api::mirror::PowerAction {
                 crate::api::mirror::PowerAction::Hibernate => 3,
                 crate::api::mirror::PowerAction::Reboot => 4,
                 crate::api::mirror::PowerAction::Shutdown => 5,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::config_mirror::PowerChoice {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::config_mirror::PowerChoice::Nothing => 0,
+                crate::api::config_mirror::PowerChoice::Lock => 1,
+                crate::api::config_mirror::PowerChoice::ScreenOff => 2,
+                crate::api::config_mirror::PowerChoice::Suspend => 3,
+                crate::api::config_mirror::PowerChoice::Shutdown => 4,
+                crate::api::config_mirror::PowerChoice::Menu => 5,
                 _ => {
                     unimplemented!("");
                 }
@@ -5811,144 +6088,156 @@ impl SseEncode for crate::api::mirror::Request {
             crate::api::mirror::Request::Lock => {
                 <i32>::sse_encode(15, serializer);
             }
-            crate::api::mirror::Request::ReloadConfig => {
+            crate::api::mirror::Request::Lid { closed } => {
                 <i32>::sse_encode(16, serializer);
+                <bool>::sse_encode(closed, serializer);
+            }
+            crate::api::mirror::Request::OnBattery { on_battery } => {
+                <i32>::sse_encode(17, serializer);
+                <bool>::sse_encode(on_battery, serializer);
+            }
+            crate::api::mirror::Request::SetKeepAwake { enabled } => {
+                <i32>::sse_encode(18, serializer);
+                <bool>::sse_encode(enabled, serializer);
+            }
+            crate::api::mirror::Request::ReloadConfig => {
+                <i32>::sse_encode(19, serializer);
             }
             crate::api::mirror::Request::Quit => {
-                <i32>::sse_encode(17, serializer);
+                <i32>::sse_encode(20, serializer);
             }
             crate::api::mirror::Request::TestPointer { x, y } => {
-                <i32>::sse_encode(18, serializer);
+                <i32>::sse_encode(21, serializer);
                 <f64>::sse_encode(x, serializer);
                 <f64>::sse_encode(y, serializer);
             }
             crate::api::mirror::Request::TestButton { press, right } => {
-                <i32>::sse_encode(19, serializer);
+                <i32>::sse_encode(22, serializer);
                 <bool>::sse_encode(press, serializer);
                 <bool>::sse_encode(right, serializer);
             }
             crate::api::mirror::Request::TestKey { code } => {
-                <i32>::sse_encode(20, serializer);
+                <i32>::sse_encode(23, serializer);
                 <u32>::sse_encode(code, serializer);
             }
             crate::api::mirror::Request::DaemonState => {
-                <i32>::sse_encode(21, serializer);
+                <i32>::sse_encode(24, serializer);
             }
             crate::api::mirror::Request::SetVolume { percent } => {
-                <i32>::sse_encode(22, serializer);
+                <i32>::sse_encode(25, serializer);
                 <u32>::sse_encode(percent, serializer);
             }
             crate::api::mirror::Request::SetMuted { muted } => {
-                <i32>::sse_encode(23, serializer);
+                <i32>::sse_encode(26, serializer);
                 <bool>::sse_encode(muted, serializer);
             }
             crate::api::mirror::Request::ChangeVolume { delta } => {
-                <i32>::sse_encode(24, serializer);
-                <i32>::sse_encode(delta, serializer);
-            }
-            crate::api::mirror::Request::ToggleMute => {
-                <i32>::sse_encode(25, serializer);
-            }
-            crate::api::mirror::Request::ToggleMicMute => {
-                <i32>::sse_encode(26, serializer);
-            }
-            crate::api::mirror::Request::ChangeBrightness { delta } => {
                 <i32>::sse_encode(27, serializer);
                 <i32>::sse_encode(delta, serializer);
             }
-            crate::api::mirror::Request::SetMicMuted { muted } => {
+            crate::api::mirror::Request::ToggleMute => {
                 <i32>::sse_encode(28, serializer);
+            }
+            crate::api::mirror::Request::ToggleMicMute => {
+                <i32>::sse_encode(29, serializer);
+            }
+            crate::api::mirror::Request::ChangeBrightness { delta } => {
+                <i32>::sse_encode(30, serializer);
+                <i32>::sse_encode(delta, serializer);
+            }
+            crate::api::mirror::Request::SetMicMuted { muted } => {
+                <i32>::sse_encode(31, serializer);
                 <bool>::sse_encode(muted, serializer);
             }
             crate::api::mirror::Request::SetDefaultSink { name } => {
-                <i32>::sse_encode(29, serializer);
+                <i32>::sse_encode(32, serializer);
                 <String>::sse_encode(name, serializer);
             }
             crate::api::mirror::Request::SetBrightness { percent } => {
-                <i32>::sse_encode(30, serializer);
+                <i32>::sse_encode(33, serializer);
                 <u32>::sse_encode(percent, serializer);
             }
             crate::api::mirror::Request::SetPowerProfile { profile } => {
-                <i32>::sse_encode(31, serializer);
+                <i32>::sse_encode(34, serializer);
                 <String>::sse_encode(profile, serializer);
             }
             crate::api::mirror::Request::SetThermalProfile { profile } => {
-                <i32>::sse_encode(32, serializer);
+                <i32>::sse_encode(35, serializer);
                 <String>::sse_encode(profile, serializer);
             }
             crate::api::mirror::Request::SetWifi { enabled } => {
-                <i32>::sse_encode(33, serializer);
+                <i32>::sse_encode(36, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
             crate::api::mirror::Request::WifiConnect { ssid, password } => {
-                <i32>::sse_encode(34, serializer);
+                <i32>::sse_encode(37, serializer);
                 <String>::sse_encode(ssid, serializer);
                 <Option<String>>::sse_encode(password, serializer);
             }
             crate::api::mirror::Request::WifiScan => {
-                <i32>::sse_encode(35, serializer);
+                <i32>::sse_encode(38, serializer);
             }
             crate::api::mirror::Request::SetBluetooth { enabled } => {
-                <i32>::sse_encode(36, serializer);
+                <i32>::sse_encode(39, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
             crate::api::mirror::Request::BluetoothConnect { address, connect } => {
-                <i32>::sse_encode(37, serializer);
+                <i32>::sse_encode(40, serializer);
                 <String>::sse_encode(address, serializer);
                 <bool>::sse_encode(connect, serializer);
             }
             crate::api::mirror::Request::SetDnd { enabled } => {
-                <i32>::sse_encode(38, serializer);
+                <i32>::sse_encode(41, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
             crate::api::mirror::Request::SetDark { enabled } => {
-                <i32>::sse_encode(39, serializer);
+                <i32>::sse_encode(42, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
             crate::api::mirror::Request::Media { action } => {
-                <i32>::sse_encode(40, serializer);
+                <i32>::sse_encode(43, serializer);
                 <crate::api::mirror::MediaAction>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::NotificationDismiss { id } => {
-                <i32>::sse_encode(41, serializer);
+                <i32>::sse_encode(44, serializer);
                 <u32>::sse_encode(id, serializer);
             }
             crate::api::mirror::Request::NotificationAction { id, action } => {
-                <i32>::sse_encode(42, serializer);
+                <i32>::sse_encode(45, serializer);
                 <u32>::sse_encode(id, serializer);
                 <String>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::NotificationClearAll => {
-                <i32>::sse_encode(43, serializer);
+                <i32>::sse_encode(46, serializer);
             }
             crate::api::mirror::Request::Power { action } => {
-                <i32>::sse_encode(44, serializer);
+                <i32>::sse_encode(47, serializer);
                 <crate::api::mirror::PowerAction>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::WallpaperSet { target } => {
-                <i32>::sse_encode(45, serializer);
+                <i32>::sse_encode(48, serializer);
                 <String>::sse_encode(target, serializer);
             }
             crate::api::mirror::Request::WallpaperNext => {
-                <i32>::sse_encode(46, serializer);
+                <i32>::sse_encode(49, serializer);
             }
             crate::api::mirror::Request::WallpaperPrev => {
-                <i32>::sse_encode(47, serializer);
+                <i32>::sse_encode(50, serializer);
             }
             crate::api::mirror::Request::WallpaperList { folder } => {
-                <i32>::sse_encode(48, serializer);
+                <i32>::sse_encode(51, serializer);
                 <Option<String>>::sse_encode(folder, serializer);
             }
             crate::api::mirror::Request::WallpaperCurrent => {
-                <i32>::sse_encode(49, serializer);
+                <i32>::sse_encode(52, serializer);
             }
             crate::api::mirror::Request::WallpaperFavourite { path, favourite } => {
-                <i32>::sse_encode(50, serializer);
+                <i32>::sse_encode(53, serializer);
                 <String>::sse_encode(path, serializer);
                 <bool>::sse_encode(favourite, serializer);
             }
             crate::api::mirror::Request::WallpaperPalette { path } => {
-                <i32>::sse_encode(51, serializer);
+                <i32>::sse_encode(54, serializer);
                 <String>::sse_encode(path, serializer);
             }
             crate::api::mirror::Request::WallpaperSearch {
@@ -5957,14 +6246,14 @@ impl SseEncode for crate::api::mirror::Request {
                 anime,
                 page,
             } => {
-                <i32>::sse_encode(52, serializer);
+                <i32>::sse_encode(55, serializer);
                 <String>::sse_encode(source, serializer);
                 <String>::sse_encode(query, serializer);
                 <bool>::sse_encode(anime, serializer);
                 <u32>::sse_encode(page, serializer);
             }
             crate::api::mirror::Request::WallpaperDownload { item } => {
-                <i32>::sse_encode(53, serializer);
+                <i32>::sse_encode(56, serializer);
                 <forge_ipc::msg::OnlineItem>::sse_encode(item, serializer);
             }
             _ => {

@@ -91,6 +91,7 @@ enum Act {
     Daemon(Request),
     Switcher { reverse: bool },
     Lock(Keysym, Option<char>),
+    PowerButton,
 }
 
 impl Forge {
@@ -241,6 +242,10 @@ impl Forge {
                     return FilterResult::Intercept(Act::Quit);
                 }
             }
+            // logind leaves the power key to us (forge-daemon holds the inhibitor).
+            if sym == Keysym::XF86_PowerOff {
+                return FilterResult::Intercept(if state == KeyState::Pressed { Act::PowerButton } else { Act::Lock(Keysym::NoSymbol, None) });
+            }
             if locked_internal {
                 if state == KeyState::Pressed {
                     return FilterResult::Intercept(Act::Lock(sym, handle.modified_sym().key_char()));
@@ -308,6 +313,7 @@ impl Forge {
                     self.lock_key(sym, ch);
                 }
             }
+            Act::PowerButton => self.power_button(),
         }
     }
 
@@ -579,7 +585,7 @@ impl Forge {
 
 /// Hands a request to forge-daemon off the event loop; if the daemon isn't
 /// running, the classic tools do it.
-fn send_to_daemon(req: Request) {
+pub(crate) fn send_to_daemon(req: Request) {
     std::thread::spawn(move || {
         let ok = forge_ipc::Client::connect(&forge_ipc::daemon_socket(), "forge-comp")
             .and_then(|mut c| c.request(req.clone()))

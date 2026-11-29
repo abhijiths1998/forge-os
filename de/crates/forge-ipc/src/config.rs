@@ -20,6 +20,8 @@ pub struct Config {
     pub input: Input,
     pub workspaces: Workspaces,
     pub idle: Idle,
+    /// On battery vs plugged in, the lid, the power button, low battery.
+    pub power: Power,
     pub outputs: Vec<OutputConfig>,
     pub default_apps: DefaultApps,
     pub panel: Panel,
@@ -114,6 +116,83 @@ pub struct Idle {
     pub screen_off_after_secs: u32,
     pub suspend_after_secs: u32,
     pub lock_on_suspend: bool,
+}
+
+/// What the laptop does when something happens: the lid closes, the power
+/// button is pressed, the battery runs out. Not every choice fits every
+/// event; the settings page offers the ones that make sense.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerChoice {
+    /// Keep running (a closed lid still turns the laptop's screen off).
+    Nothing,
+    Lock,
+    ScreenOff,
+    Suspend,
+    Shutdown,
+    /// The power menu (power button only).
+    Menu,
+}
+
+/// Idle timers while on battery; `[idle]` holds the plugged-in ones.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct BatteryIdle {
+    /// 0: never.
+    pub lock_after_secs: u32,
+    pub screen_off_after_secs: u32,
+    pub suspend_after_secs: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Power {
+    pub battery_idle: BatteryIdle,
+    /// Lid closed while plugged in / on battery / with another screen
+    /// connected. Nothing, Lock, Suspend or Shutdown.
+    pub lid_plugged: PowerChoice,
+    pub lid_battery: PowerChoice,
+    pub lid_external_screen: PowerChoice,
+    /// Menu, Lock, ScreenOff, Suspend, Shutdown or Nothing.
+    pub power_button: PowerChoice,
+    /// Switch to `battery_profile` when unplugged, and back when plugged in.
+    pub auto_profile: bool,
+    pub battery_profile: String,
+    /// Lower the screen to `battery_brightness` % when unplugged (never
+    /// raises it), and put it back when plugged in.
+    pub dim_on_battery: bool,
+    pub battery_brightness: u32,
+    /// Warn at this battery level (0: never).
+    pub low_battery_percent: u32,
+    /// At this level, do `critical_action` (Suspend, Shutdown or Nothing).
+    pub critical_battery_percent: u32,
+    pub critical_action: PowerChoice,
+    /// Stop charging at about 80% to make the battery last longer
+    /// (Lenovo conservation mode / the kernel's Long_Life charge type).
+    pub battery_care: bool,
+}
+
+impl Power {
+    /// What closing the lid does right now.
+    pub fn lid_action(&self, on_battery: bool, external_screen: bool) -> PowerChoice {
+        if external_screen {
+            self.lid_external_screen
+        } else if on_battery {
+            self.lid_battery
+        } else {
+            self.lid_plugged
+        }
+    }
+
+    /// The idle timers that apply right now: (lock, screen off, suspend).
+    pub fn idle_timers(&self, idle: &Idle, on_battery: bool) -> (u32, u32, u32) {
+        if on_battery {
+            let b = &self.battery_idle;
+            (b.lock_after_secs, b.screen_off_after_secs, b.suspend_after_secs)
+        } else {
+            (idle.lock_after_secs, idle.screen_off_after_secs, idle.suspend_after_secs)
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -255,6 +334,32 @@ impl Default for Idle {
     }
 }
 
+impl Default for BatteryIdle {
+    fn default() -> Self {
+        BatteryIdle { lock_after_secs: 300, screen_off_after_secs: 300, suspend_after_secs: 900 }
+    }
+}
+
+impl Default for Power {
+    fn default() -> Self {
+        Power {
+            battery_idle: BatteryIdle::default(),
+            lid_plugged: PowerChoice::Suspend,
+            lid_battery: PowerChoice::Suspend,
+            lid_external_screen: PowerChoice::Nothing,
+            power_button: PowerChoice::Menu,
+            auto_profile: true,
+            battery_profile: "power-saver".into(),
+            dim_on_battery: true,
+            battery_brightness: 50,
+            low_battery_percent: 15,
+            critical_battery_percent: 5,
+            critical_action: PowerChoice::Suspend,
+            battery_care: false,
+        }
+    }
+}
+
 impl Default for DefaultApps {
     fn default() -> Self {
         DefaultApps {
@@ -305,6 +410,7 @@ impl Default for Config {
             input: Input::default(),
             workspaces: Workspaces::default(),
             idle: Idle::default(),
+            power: Power::default(),
             outputs: Vec::new(),
             default_apps: DefaultApps::default(),
             panel: Panel::default(),

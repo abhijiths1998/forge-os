@@ -273,3 +273,34 @@ pub mod keybind_table {
         d.deserialize_map(V)
     }
 }
+
+#[cfg(test)]
+mod power_tests {
+    use crate::config::*;
+
+    #[test]
+    fn lid_picks_by_situation() {
+        let p = Power { lid_plugged: PowerChoice::Nothing, lid_battery: PowerChoice::Suspend, lid_external_screen: PowerChoice::Lock, ..Power::default() };
+        assert_eq!(p.lid_action(false, false), PowerChoice::Nothing);
+        assert_eq!(p.lid_action(true, false), PowerChoice::Suspend);
+        // Another screen wins over the power source.
+        assert_eq!(p.lid_action(true, true), PowerChoice::Lock);
+    }
+
+    #[test]
+    fn idle_timers_follow_power_source() {
+        let c = Config::default();
+        assert_eq!(c.power.idle_timers(&c.idle, false), (600, 900, 0));
+        assert_eq!(c.power.idle_timers(&c.idle, true), (300, 300, 900));
+    }
+
+    #[test]
+    fn choices_are_kebab_case_in_the_file() {
+        let c = Config::parse("[power]\nlid_plugged = \"screen-off\"\npower_button = \"shutdown\"\n").unwrap();
+        assert_eq!(c.power.lid_plugged, PowerChoice::ScreenOff);
+        assert_eq!(c.power.power_button, PowerChoice::Shutdown);
+        // Untouched keys keep their defaults; an old file without [power] still loads.
+        assert_eq!(c.power.lid_battery, PowerChoice::Suspend);
+        assert_eq!(Config::parse("[idle]\nlock_after_secs = 60\n").unwrap().power, Power::default());
+    }
+}

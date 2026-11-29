@@ -1111,6 +1111,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BatteryIdle dco_decode_battery_idle(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BatteryIdle(
+      lockAfterSecs: dco_decode_u_32(arr[0]),
+      screenOffAfterSecs: dco_decode_u_32(arr[1]),
+      suspendAfterSecs: dco_decode_u_32(arr[2]),
+    );
+  }
+
+  @protected
   Bluetooth dco_decode_bluetooth(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1252,14 +1265,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CompState dco_decode_comp_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return CompState(
       activeWorkspace: dco_decode_u_32(arr[0]),
       workspaces: dco_decode_list_workspace(arr[1]),
       toplevels: dco_decode_list_toplevel(arr[2]),
       outputs: dco_decode_list_output_info(arr[3]),
       locked: dco_decode_bool(arr[4]),
+      keepAwake: dco_decode_bool(arr[5]),
     );
   }
 
@@ -1267,8 +1281,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Config dco_decode_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return Config(
       general: dco_decode_general(arr[0]),
       appearance: dco_decode_appearance(arr[1]),
@@ -1276,12 +1290,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       input: dco_decode_input(arr[3]),
       workspaces: dco_decode_workspaces(arr[4]),
       idle: dco_decode_idle(arr[5]),
-      outputs: dco_decode_list_output_config(arr[6]),
-      defaultApps: dco_decode_default_apps(arr[7]),
-      panel: dco_decode_panel(arr[8]),
-      keybinds: dco_decode_list_keybind(arr[9]),
-      autostart: dco_decode_list_String(arr[10]),
-      windowRules: dco_decode_list_window_rule(arr[11]),
+      power: dco_decode_power(arr[6]),
+      outputs: dco_decode_list_output_config(arr[7]),
+      defaultApps: dco_decode_default_apps(arr[8]),
+      panel: dco_decode_panel(arr[9]),
+      keybinds: dco_decode_list_keybind(arr[10]),
+      autostart: dco_decode_list_String(arr[11]),
+      windowRules: dco_decode_list_window_rule(arr[12]),
     );
   }
 
@@ -1384,23 +1399,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 4:
         return Event_Locked(locked: dco_decode_bool(raw[1]));
       case 5:
-        return Event_ConfigReloaded();
+        return Event_KeepAwake(enabled: dco_decode_bool(raw[1]));
       case 6:
-        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+        return Event_ConfigReloaded();
       case 7:
+        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+      case 8:
         return Event_Notification(
           notification: dco_decode_box_autoadd_notification(raw[1]),
         );
-      case 8:
-        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
       case 9:
+        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
+      case 10:
         return Event_Osd(
           kind: dco_decode_osd_kind(raw[1]),
           value: dco_decode_u_32(raw[2]),
           muted: dco_decode_bool(raw[3]),
           label: dco_decode_String(raw[4]),
         );
-      case 10:
+      case 11:
         return Event_WallpaperChanged(
           path: dco_decode_String(raw[1]),
           palette: dco_decode_opt_box_autoadd_wallpaper_palette(raw[2]),
@@ -1823,9 +1840,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Power dco_decode_power(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    return Power(
+      batteryIdle: dco_decode_battery_idle(arr[0]),
+      lidPlugged: dco_decode_power_choice(arr[1]),
+      lidBattery: dco_decode_power_choice(arr[2]),
+      lidExternalScreen: dco_decode_power_choice(arr[3]),
+      powerButton: dco_decode_power_choice(arr[4]),
+      autoProfile: dco_decode_bool(arr[5]),
+      batteryProfile: dco_decode_String(arr[6]),
+      dimOnBattery: dco_decode_bool(arr[7]),
+      batteryBrightness: dco_decode_u_32(arr[8]),
+      lowBatteryPercent: dco_decode_u_32(arr[9]),
+      criticalBatteryPercent: dco_decode_u_32(arr[10]),
+      criticalAction: dco_decode_power_choice(arr[11]),
+      batteryCare: dco_decode_bool(arr[12]),
+    );
+  }
+
+  @protected
   PowerAction dco_decode_power_action(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PowerAction.values[raw as int];
+  }
+
+  @protected
+  PowerChoice dco_decode_power_choice(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PowerChoice.values[raw as int];
   }
 
   @protected
@@ -1947,103 +1993,109 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 15:
         return Request_Lock();
       case 16:
-        return Request_ReloadConfig();
+        return Request_Lid(closed: dco_decode_bool(raw[1]));
       case 17:
-        return Request_Quit();
+        return Request_OnBattery(onBattery: dco_decode_bool(raw[1]));
       case 18:
+        return Request_SetKeepAwake(enabled: dco_decode_bool(raw[1]));
+      case 19:
+        return Request_ReloadConfig();
+      case 20:
+        return Request_Quit();
+      case 21:
         return Request_TestPointer(
           x: dco_decode_f_64(raw[1]),
           y: dco_decode_f_64(raw[2]),
         );
-      case 19:
+      case 22:
         return Request_TestButton(
           press: dco_decode_bool(raw[1]),
           right: dco_decode_bool(raw[2]),
         );
-      case 20:
-        return Request_TestKey(code: dco_decode_u_32(raw[1]));
-      case 21:
-        return Request_DaemonState();
-      case 22:
-        return Request_SetVolume(percent: dco_decode_u_32(raw[1]));
       case 23:
-        return Request_SetMuted(muted: dco_decode_bool(raw[1]));
+        return Request_TestKey(code: dco_decode_u_32(raw[1]));
       case 24:
-        return Request_ChangeVolume(delta: dco_decode_i_32(raw[1]));
+        return Request_DaemonState();
       case 25:
-        return Request_ToggleMute();
+        return Request_SetVolume(percent: dco_decode_u_32(raw[1]));
       case 26:
-        return Request_ToggleMicMute();
+        return Request_SetMuted(muted: dco_decode_bool(raw[1]));
       case 27:
-        return Request_ChangeBrightness(delta: dco_decode_i_32(raw[1]));
+        return Request_ChangeVolume(delta: dco_decode_i_32(raw[1]));
       case 28:
-        return Request_SetMicMuted(muted: dco_decode_bool(raw[1]));
+        return Request_ToggleMute();
       case 29:
-        return Request_SetDefaultSink(name: dco_decode_String(raw[1]));
+        return Request_ToggleMicMute();
       case 30:
-        return Request_SetBrightness(percent: dco_decode_u_32(raw[1]));
+        return Request_ChangeBrightness(delta: dco_decode_i_32(raw[1]));
       case 31:
-        return Request_SetPowerProfile(profile: dco_decode_String(raw[1]));
+        return Request_SetMicMuted(muted: dco_decode_bool(raw[1]));
       case 32:
-        return Request_SetThermalProfile(profile: dco_decode_String(raw[1]));
+        return Request_SetDefaultSink(name: dco_decode_String(raw[1]));
       case 33:
-        return Request_SetWifi(enabled: dco_decode_bool(raw[1]));
+        return Request_SetBrightness(percent: dco_decode_u_32(raw[1]));
       case 34:
+        return Request_SetPowerProfile(profile: dco_decode_String(raw[1]));
+      case 35:
+        return Request_SetThermalProfile(profile: dco_decode_String(raw[1]));
+      case 36:
+        return Request_SetWifi(enabled: dco_decode_bool(raw[1]));
+      case 37:
         return Request_WifiConnect(
           ssid: dco_decode_String(raw[1]),
           password: dco_decode_opt_String(raw[2]),
         );
-      case 35:
+      case 38:
         return Request_WifiScan();
-      case 36:
+      case 39:
         return Request_SetBluetooth(enabled: dco_decode_bool(raw[1]));
-      case 37:
+      case 40:
         return Request_BluetoothConnect(
           address: dco_decode_String(raw[1]),
           connect: dco_decode_bool(raw[2]),
         );
-      case 38:
-        return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
-      case 39:
-        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
-      case 40:
-        return Request_Media(action: dco_decode_media_action(raw[1]));
       case 41:
-        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+        return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
       case 42:
+        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+      case 43:
+        return Request_Media(action: dco_decode_media_action(raw[1]));
+      case 44:
+        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+      case 45:
         return Request_NotificationAction(
           id: dco_decode_u_32(raw[1]),
           action: dco_decode_String(raw[2]),
         );
-      case 43:
-        return Request_NotificationClearAll();
-      case 44:
-        return Request_Power(action: dco_decode_power_action(raw[1]));
-      case 45:
-        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 46:
-        return Request_WallpaperNext();
+        return Request_NotificationClearAll();
       case 47:
-        return Request_WallpaperPrev();
+        return Request_Power(action: dco_decode_power_action(raw[1]));
       case 48:
-        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 49:
-        return Request_WallpaperCurrent();
+        return Request_WallpaperNext();
       case 50:
+        return Request_WallpaperPrev();
+      case 51:
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+      case 52:
+        return Request_WallpaperCurrent();
+      case 53:
         return Request_WallpaperFavourite(
           path: dco_decode_String(raw[1]),
           favourite: dco_decode_bool(raw[2]),
         );
-      case 51:
+      case 54:
         return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
-      case 52:
+      case 55:
         return Request_WallpaperSearch(
           source: dco_decode_String(raw[1]),
           query: dco_decode_String(raw[2]),
           anime: dco_decode_bool(raw[3]),
           page: dco_decode_u_32(raw[4]),
         );
-      case 53:
+      case 56:
         return Request_WallpaperDownload(
           item: dco_decode_box_autoadd_online_item(raw[1]),
         );
@@ -2367,6 +2419,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BatteryIdle sse_decode_battery_idle(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_lockAfterSecs = sse_decode_u_32(deserializer);
+    var var_screenOffAfterSecs = sse_decode_u_32(deserializer);
+    var var_suspendAfterSecs = sse_decode_u_32(deserializer);
+    return BatteryIdle(
+      lockAfterSecs: var_lockAfterSecs,
+      screenOffAfterSecs: var_screenOffAfterSecs,
+      suspendAfterSecs: var_suspendAfterSecs,
+    );
+  }
+
+  @protected
   Bluetooth sse_decode_bluetooth(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_available = sse_decode_bool(deserializer);
@@ -2525,12 +2590,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_toplevels = sse_decode_list_toplevel(deserializer);
     var var_outputs = sse_decode_list_output_info(deserializer);
     var var_locked = sse_decode_bool(deserializer);
+    var var_keepAwake = sse_decode_bool(deserializer);
     return CompState(
       activeWorkspace: var_activeWorkspace,
       workspaces: var_workspaces,
       toplevels: var_toplevels,
       outputs: var_outputs,
       locked: var_locked,
+      keepAwake: var_keepAwake,
     );
   }
 
@@ -2543,6 +2610,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_input = sse_decode_input(deserializer);
     var var_workspaces = sse_decode_workspaces(deserializer);
     var var_idle = sse_decode_idle(deserializer);
+    var var_power = sse_decode_power(deserializer);
     var var_outputs = sse_decode_list_output_config(deserializer);
     var var_defaultApps = sse_decode_default_apps(deserializer);
     var var_panel = sse_decode_panel(deserializer);
@@ -2556,6 +2624,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       input: var_input,
       workspaces: var_workspaces,
       idle: var_idle,
+      power: var_power,
       outputs: var_outputs,
       defaultApps: var_defaultApps,
       panel: var_panel,
@@ -2698,19 +2767,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_locked = sse_decode_bool(deserializer);
         return Event_Locked(locked: var_locked);
       case 5:
-        return Event_ConfigReloaded();
+        var var_enabled = sse_decode_bool(deserializer);
+        return Event_KeepAwake(enabled: var_enabled);
       case 6:
+        return Event_ConfigReloaded();
+      case 7:
         var var_state = sse_decode_box_autoadd_daemon_state(deserializer);
         return Event_Daemon(state: var_state);
-      case 7:
+      case 8:
         var var_notification = sse_decode_box_autoadd_notification(
           deserializer,
         );
         return Event_Notification(notification: var_notification);
-      case 8:
+      case 9:
         var var_id = sse_decode_u_32(deserializer);
         return Event_NotificationClosed(id: var_id);
-      case 9:
+      case 10:
         var var_kind = sse_decode_osd_kind(deserializer);
         var var_value = sse_decode_u_32(deserializer);
         var var_muted = sse_decode_bool(deserializer);
@@ -2721,7 +2793,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           muted: var_muted,
           label: var_label,
         );
-      case 10:
+      case 11:
         var var_path = sse_decode_String(deserializer);
         var var_palette = sse_decode_opt_box_autoadd_wallpaper_palette(
           deserializer,
@@ -3343,10 +3415,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Power sse_decode_power(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_batteryIdle = sse_decode_battery_idle(deserializer);
+    var var_lidPlugged = sse_decode_power_choice(deserializer);
+    var var_lidBattery = sse_decode_power_choice(deserializer);
+    var var_lidExternalScreen = sse_decode_power_choice(deserializer);
+    var var_powerButton = sse_decode_power_choice(deserializer);
+    var var_autoProfile = sse_decode_bool(deserializer);
+    var var_batteryProfile = sse_decode_String(deserializer);
+    var var_dimOnBattery = sse_decode_bool(deserializer);
+    var var_batteryBrightness = sse_decode_u_32(deserializer);
+    var var_lowBatteryPercent = sse_decode_u_32(deserializer);
+    var var_criticalBatteryPercent = sse_decode_u_32(deserializer);
+    var var_criticalAction = sse_decode_power_choice(deserializer);
+    var var_batteryCare = sse_decode_bool(deserializer);
+    return Power(
+      batteryIdle: var_batteryIdle,
+      lidPlugged: var_lidPlugged,
+      lidBattery: var_lidBattery,
+      lidExternalScreen: var_lidExternalScreen,
+      powerButton: var_powerButton,
+      autoProfile: var_autoProfile,
+      batteryProfile: var_batteryProfile,
+      dimOnBattery: var_dimOnBattery,
+      batteryBrightness: var_batteryBrightness,
+      lowBatteryPercent: var_lowBatteryPercent,
+      criticalBatteryPercent: var_criticalBatteryPercent,
+      criticalAction: var_criticalAction,
+      batteryCare: var_batteryCare,
+    );
+  }
+
+  @protected
   PowerAction sse_decode_power_action(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return PowerAction.values[inner];
+  }
+
+  @protected
+  PowerChoice sse_decode_power_choice(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PowerChoice.values[inner];
   }
 
   @protected
@@ -3478,116 +3590,125 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 15:
         return Request_Lock();
       case 16:
-        return Request_ReloadConfig();
+        var var_closed = sse_decode_bool(deserializer);
+        return Request_Lid(closed: var_closed);
       case 17:
-        return Request_Quit();
+        var var_onBattery = sse_decode_bool(deserializer);
+        return Request_OnBattery(onBattery: var_onBattery);
       case 18:
+        var var_enabled = sse_decode_bool(deserializer);
+        return Request_SetKeepAwake(enabled: var_enabled);
+      case 19:
+        return Request_ReloadConfig();
+      case 20:
+        return Request_Quit();
+      case 21:
         var var_x = sse_decode_f_64(deserializer);
         var var_y = sse_decode_f_64(deserializer);
         return Request_TestPointer(x: var_x, y: var_y);
-      case 19:
+      case 22:
         var var_press = sse_decode_bool(deserializer);
         var var_right = sse_decode_bool(deserializer);
         return Request_TestButton(press: var_press, right: var_right);
-      case 20:
+      case 23:
         var var_code = sse_decode_u_32(deserializer);
         return Request_TestKey(code: var_code);
-      case 21:
+      case 24:
         return Request_DaemonState();
-      case 22:
+      case 25:
         var var_percent = sse_decode_u_32(deserializer);
         return Request_SetVolume(percent: var_percent);
-      case 23:
+      case 26:
         var var_muted = sse_decode_bool(deserializer);
         return Request_SetMuted(muted: var_muted);
-      case 24:
-        var var_delta = sse_decode_i_32(deserializer);
-        return Request_ChangeVolume(delta: var_delta);
-      case 25:
-        return Request_ToggleMute();
-      case 26:
-        return Request_ToggleMicMute();
       case 27:
         var var_delta = sse_decode_i_32(deserializer);
-        return Request_ChangeBrightness(delta: var_delta);
+        return Request_ChangeVolume(delta: var_delta);
       case 28:
+        return Request_ToggleMute();
+      case 29:
+        return Request_ToggleMicMute();
+      case 30:
+        var var_delta = sse_decode_i_32(deserializer);
+        return Request_ChangeBrightness(delta: var_delta);
+      case 31:
         var var_muted = sse_decode_bool(deserializer);
         return Request_SetMicMuted(muted: var_muted);
-      case 29:
+      case 32:
         var var_name = sse_decode_String(deserializer);
         return Request_SetDefaultSink(name: var_name);
-      case 30:
+      case 33:
         var var_percent = sse_decode_u_32(deserializer);
         return Request_SetBrightness(percent: var_percent);
-      case 31:
+      case 34:
         var var_profile = sse_decode_String(deserializer);
         return Request_SetPowerProfile(profile: var_profile);
-      case 32:
+      case 35:
         var var_profile = sse_decode_String(deserializer);
         return Request_SetThermalProfile(profile: var_profile);
-      case 33:
+      case 36:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetWifi(enabled: var_enabled);
-      case 34:
+      case 37:
         var var_ssid = sse_decode_String(deserializer);
         var var_password = sse_decode_opt_String(deserializer);
         return Request_WifiConnect(ssid: var_ssid, password: var_password);
-      case 35:
+      case 38:
         return Request_WifiScan();
-      case 36:
+      case 39:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetBluetooth(enabled: var_enabled);
-      case 37:
+      case 40:
         var var_address = sse_decode_String(deserializer);
         var var_connect = sse_decode_bool(deserializer);
         return Request_BluetoothConnect(
           address: var_address,
           connect: var_connect,
         );
-      case 38:
+      case 41:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetDnd(enabled: var_enabled);
-      case 39:
+      case 42:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetDark(enabled: var_enabled);
-      case 40:
+      case 43:
         var var_action = sse_decode_media_action(deserializer);
         return Request_Media(action: var_action);
-      case 41:
+      case 44:
         var var_id = sse_decode_u_32(deserializer);
         return Request_NotificationDismiss(id: var_id);
-      case 42:
+      case 45:
         var var_id = sse_decode_u_32(deserializer);
         var var_action = sse_decode_String(deserializer);
         return Request_NotificationAction(id: var_id, action: var_action);
-      case 43:
+      case 46:
         return Request_NotificationClearAll();
-      case 44:
+      case 47:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
-      case 45:
+      case 48:
         var var_target = sse_decode_String(deserializer);
         return Request_WallpaperSet(target: var_target);
-      case 46:
+      case 49:
         return Request_WallpaperNext();
-      case 47:
+      case 50:
         return Request_WallpaperPrev();
-      case 48:
+      case 51:
         var var_folder = sse_decode_opt_String(deserializer);
         return Request_WallpaperList(folder: var_folder);
-      case 49:
+      case 52:
         return Request_WallpaperCurrent();
-      case 50:
+      case 53:
         var var_path = sse_decode_String(deserializer);
         var var_favourite = sse_decode_bool(deserializer);
         return Request_WallpaperFavourite(
           path: var_path,
           favourite: var_favourite,
         );
-      case 51:
+      case 54:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
-      case 52:
+      case 55:
         var var_source = sse_decode_String(deserializer);
         var var_query = sse_decode_String(deserializer);
         var var_anime = sse_decode_bool(deserializer);
@@ -3598,7 +3719,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           anime: var_anime,
           page: var_page,
         );
-      case 53:
+      case 56:
         var var_item = sse_decode_box_autoadd_online_item(deserializer);
         return Request_WallpaperDownload(item: var_item);
       default:
@@ -3930,6 +4051,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_battery_idle(BatteryIdle self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.lockAfterSecs, serializer);
+    sse_encode_u_32(self.screenOffAfterSecs, serializer);
+    sse_encode_u_32(self.suspendAfterSecs, serializer);
+  }
+
+  @protected
   void sse_encode_bluetooth(Bluetooth self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.available, serializer);
@@ -4084,6 +4213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_toplevel(self.toplevels, serializer);
     sse_encode_list_output_info(self.outputs, serializer);
     sse_encode_bool(self.locked, serializer);
+    sse_encode_bool(self.keepAwake, serializer);
   }
 
   @protected
@@ -4095,6 +4225,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_input(self.input, serializer);
     sse_encode_workspaces(self.workspaces, serializer);
     sse_encode_idle(self.idle, serializer);
+    sse_encode_power(self.power, serializer);
     sse_encode_list_output_config(self.outputs, serializer);
     sse_encode_default_apps(self.defaultApps, serializer);
     sse_encode_panel(self.panel, serializer);
@@ -4184,16 +4315,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Event_Locked(locked: final locked):
         sse_encode_i_32(4, serializer);
         sse_encode_bool(locked, serializer);
-      case Event_ConfigReloaded():
+      case Event_KeepAwake(enabled: final enabled):
         sse_encode_i_32(5, serializer);
-      case Event_Daemon(state: final state):
+        sse_encode_bool(enabled, serializer);
+      case Event_ConfigReloaded():
         sse_encode_i_32(6, serializer);
+      case Event_Daemon(state: final state):
+        sse_encode_i_32(7, serializer);
         sse_encode_box_autoadd_daemon_state(state, serializer);
       case Event_Notification(notification: final notification):
-        sse_encode_i_32(7, serializer);
+        sse_encode_i_32(8, serializer);
         sse_encode_box_autoadd_notification(notification, serializer);
       case Event_NotificationClosed(id: final id):
-        sse_encode_i_32(8, serializer);
+        sse_encode_i_32(9, serializer);
         sse_encode_u_32(id, serializer);
       case Event_Osd(
         kind: final kind,
@@ -4201,13 +4335,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         muted: final muted,
         label: final label,
       ):
-        sse_encode_i_32(9, serializer);
+        sse_encode_i_32(10, serializer);
         sse_encode_osd_kind(kind, serializer);
         sse_encode_u_32(value, serializer);
         sse_encode_bool(muted, serializer);
         sse_encode_String(label, serializer);
       case Event_WallpaperChanged(path: final path, palette: final palette):
-        sse_encode_i_32(10, serializer);
+        sse_encode_i_32(11, serializer);
         sse_encode_String(path, serializer);
         sse_encode_opt_box_autoadd_wallpaper_palette(palette, serializer);
     }
@@ -4698,7 +4832,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_power(Power self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_battery_idle(self.batteryIdle, serializer);
+    sse_encode_power_choice(self.lidPlugged, serializer);
+    sse_encode_power_choice(self.lidBattery, serializer);
+    sse_encode_power_choice(self.lidExternalScreen, serializer);
+    sse_encode_power_choice(self.powerButton, serializer);
+    sse_encode_bool(self.autoProfile, serializer);
+    sse_encode_String(self.batteryProfile, serializer);
+    sse_encode_bool(self.dimOnBattery, serializer);
+    sse_encode_u_32(self.batteryBrightness, serializer);
+    sse_encode_u_32(self.lowBatteryPercent, serializer);
+    sse_encode_u_32(self.criticalBatteryPercent, serializer);
+    sse_encode_power_choice(self.criticalAction, serializer);
+    sse_encode_bool(self.batteryCare, serializer);
+  }
+
+  @protected
   void sse_encode_power_action(PowerAction self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_power_choice(PowerChoice self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
   }
@@ -4818,115 +4976,124 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_bool(show_, serializer);
       case Request_Lock():
         sse_encode_i_32(15, serializer);
-      case Request_ReloadConfig():
+      case Request_Lid(closed: final closed):
         sse_encode_i_32(16, serializer);
-      case Request_Quit():
+        sse_encode_bool(closed, serializer);
+      case Request_OnBattery(onBattery: final onBattery):
         sse_encode_i_32(17, serializer);
-      case Request_TestPointer(x: final x, y: final y):
+        sse_encode_bool(onBattery, serializer);
+      case Request_SetKeepAwake(enabled: final enabled):
         sse_encode_i_32(18, serializer);
+        sse_encode_bool(enabled, serializer);
+      case Request_ReloadConfig():
+        sse_encode_i_32(19, serializer);
+      case Request_Quit():
+        sse_encode_i_32(20, serializer);
+      case Request_TestPointer(x: final x, y: final y):
+        sse_encode_i_32(21, serializer);
         sse_encode_f_64(x, serializer);
         sse_encode_f_64(y, serializer);
       case Request_TestButton(press: final press, right: final right):
-        sse_encode_i_32(19, serializer);
+        sse_encode_i_32(22, serializer);
         sse_encode_bool(press, serializer);
         sse_encode_bool(right, serializer);
       case Request_TestKey(code: final code):
-        sse_encode_i_32(20, serializer);
+        sse_encode_i_32(23, serializer);
         sse_encode_u_32(code, serializer);
       case Request_DaemonState():
-        sse_encode_i_32(21, serializer);
+        sse_encode_i_32(24, serializer);
       case Request_SetVolume(percent: final percent):
-        sse_encode_i_32(22, serializer);
+        sse_encode_i_32(25, serializer);
         sse_encode_u_32(percent, serializer);
       case Request_SetMuted(muted: final muted):
-        sse_encode_i_32(23, serializer);
+        sse_encode_i_32(26, serializer);
         sse_encode_bool(muted, serializer);
       case Request_ChangeVolume(delta: final delta):
-        sse_encode_i_32(24, serializer);
-        sse_encode_i_32(delta, serializer);
-      case Request_ToggleMute():
-        sse_encode_i_32(25, serializer);
-      case Request_ToggleMicMute():
-        sse_encode_i_32(26, serializer);
-      case Request_ChangeBrightness(delta: final delta):
         sse_encode_i_32(27, serializer);
         sse_encode_i_32(delta, serializer);
-      case Request_SetMicMuted(muted: final muted):
+      case Request_ToggleMute():
         sse_encode_i_32(28, serializer);
+      case Request_ToggleMicMute():
+        sse_encode_i_32(29, serializer);
+      case Request_ChangeBrightness(delta: final delta):
+        sse_encode_i_32(30, serializer);
+        sse_encode_i_32(delta, serializer);
+      case Request_SetMicMuted(muted: final muted):
+        sse_encode_i_32(31, serializer);
         sse_encode_bool(muted, serializer);
       case Request_SetDefaultSink(name: final name):
-        sse_encode_i_32(29, serializer);
+        sse_encode_i_32(32, serializer);
         sse_encode_String(name, serializer);
       case Request_SetBrightness(percent: final percent):
-        sse_encode_i_32(30, serializer);
+        sse_encode_i_32(33, serializer);
         sse_encode_u_32(percent, serializer);
       case Request_SetPowerProfile(profile: final profile):
-        sse_encode_i_32(31, serializer);
+        sse_encode_i_32(34, serializer);
         sse_encode_String(profile, serializer);
       case Request_SetThermalProfile(profile: final profile):
-        sse_encode_i_32(32, serializer);
+        sse_encode_i_32(35, serializer);
         sse_encode_String(profile, serializer);
       case Request_SetWifi(enabled: final enabled):
-        sse_encode_i_32(33, serializer);
+        sse_encode_i_32(36, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_WifiConnect(ssid: final ssid, password: final password):
-        sse_encode_i_32(34, serializer);
+        sse_encode_i_32(37, serializer);
         sse_encode_String(ssid, serializer);
         sse_encode_opt_String(password, serializer);
       case Request_WifiScan():
-        sse_encode_i_32(35, serializer);
+        sse_encode_i_32(38, serializer);
       case Request_SetBluetooth(enabled: final enabled):
-        sse_encode_i_32(36, serializer);
+        sse_encode_i_32(39, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_BluetoothConnect(
         address: final address,
         connect: final connect,
       ):
-        sse_encode_i_32(37, serializer);
+        sse_encode_i_32(40, serializer);
         sse_encode_String(address, serializer);
         sse_encode_bool(connect, serializer);
       case Request_SetDnd(enabled: final enabled):
-        sse_encode_i_32(38, serializer);
+        sse_encode_i_32(41, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_SetDark(enabled: final enabled):
-        sse_encode_i_32(39, serializer);
+        sse_encode_i_32(42, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_Media(action: final action):
-        sse_encode_i_32(40, serializer);
+        sse_encode_i_32(43, serializer);
         sse_encode_media_action(action, serializer);
       case Request_NotificationDismiss(id: final id):
-        sse_encode_i_32(41, serializer);
+        sse_encode_i_32(44, serializer);
         sse_encode_u_32(id, serializer);
       case Request_NotificationAction(id: final id, action: final action):
-        sse_encode_i_32(42, serializer);
+        sse_encode_i_32(45, serializer);
         sse_encode_u_32(id, serializer);
         sse_encode_String(action, serializer);
       case Request_NotificationClearAll():
-        sse_encode_i_32(43, serializer);
+        sse_encode_i_32(46, serializer);
       case Request_Power(action: final action):
-        sse_encode_i_32(44, serializer);
+        sse_encode_i_32(47, serializer);
         sse_encode_power_action(action, serializer);
       case Request_WallpaperSet(target: final target):
-        sse_encode_i_32(45, serializer);
+        sse_encode_i_32(48, serializer);
         sse_encode_String(target, serializer);
       case Request_WallpaperNext():
-        sse_encode_i_32(46, serializer);
+        sse_encode_i_32(49, serializer);
       case Request_WallpaperPrev():
-        sse_encode_i_32(47, serializer);
+        sse_encode_i_32(50, serializer);
       case Request_WallpaperList(folder: final folder):
-        sse_encode_i_32(48, serializer);
+        sse_encode_i_32(51, serializer);
         sse_encode_opt_String(folder, serializer);
       case Request_WallpaperCurrent():
-        sse_encode_i_32(49, serializer);
+        sse_encode_i_32(52, serializer);
       case Request_WallpaperFavourite(
         path: final path,
         favourite: final favourite,
       ):
-        sse_encode_i_32(50, serializer);
+        sse_encode_i_32(53, serializer);
         sse_encode_String(path, serializer);
         sse_encode_bool(favourite, serializer);
       case Request_WallpaperPalette(path: final path):
-        sse_encode_i_32(51, serializer);
+        sse_encode_i_32(54, serializer);
         sse_encode_String(path, serializer);
       case Request_WallpaperSearch(
         source: final source,
@@ -4934,13 +5101,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         anime: final anime,
         page: final page,
       ):
-        sse_encode_i_32(52, serializer);
+        sse_encode_i_32(55, serializer);
         sse_encode_String(source, serializer);
         sse_encode_String(query, serializer);
         sse_encode_bool(anime, serializer);
         sse_encode_u_32(page, serializer);
       case Request_WallpaperDownload(item: final item):
-        sse_encode_i_32(53, serializer);
+        sse_encode_i_32(56, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
   }
