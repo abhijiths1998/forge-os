@@ -426,6 +426,7 @@ class OutputConfig {
 
 class Panel {
   int height;
+  String style;
   String position;
   bool showSystemStats;
   bool showTemperature;
@@ -436,6 +437,7 @@ class Panel {
 
   Panel({
     required this.height,
+    required this.style,
     required this.position,
     required this.showSystemStats,
     required this.showTemperature,
@@ -448,6 +450,7 @@ class Panel {
   @override
   int get hashCode =>
       height.hashCode ^
+      style.hashCode ^
       position.hashCode ^
       showSystemStats.hashCode ^
       showTemperature.hashCode ^
@@ -462,6 +465,7 @@ class Panel {
       other is Panel &&
           runtimeType == other.runtimeType &&
           height == other.height &&
+          style == other.style &&
           position == other.position &&
           showSystemStats == other.showSystemStats &&
           showTemperature == other.showTemperature &&

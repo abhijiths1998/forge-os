@@ -151,6 +151,11 @@ pub struct DefaultApps {
 #[serde(default)]
 pub struct Panel {
     pub height: u32,
+    /// The look: "classic" (full width), "floating" (one detached bar),
+    /// "islands" (left, centre and right groups), "pills" (every module on
+    /// its own) or "minimal" (a slim centred strip). Colours always follow
+    /// the Forge theme.
+    pub style: String,
     /// "top" or "bottom".
     pub position: String,
     pub show_system_stats: bool,
@@ -273,6 +278,7 @@ impl Default for Panel {
     fn default() -> Self {
         Panel {
             height: 36,
+            style: "classic".into(),
             position: "top".into(),
             show_system_stats: true,
             show_temperature: true,

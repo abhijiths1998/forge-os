@@ -526,6 +526,13 @@ class PanelPage extends StatelessWidget {
     final p = m.config.panel;
     return Column(children: [
       Section(m: m, title: 'Panel', children: [
+        choice(m, 'Style', p.style, const {
+          'classic': 'Classic: full width',
+          'floating': 'Floating: one capsule',
+          'islands': 'Islands: left, clock, right',
+          'pills': 'Pills: a capsule per module',
+          'minimal': 'Minimal: slim centred strip',
+        }, (v) => p.style = v),
         slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
         toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Forge Thermal', p.showSystemStats, (v) => p.showSystemStats = v),
         toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),

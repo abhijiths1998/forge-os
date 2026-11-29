@@ -1807,17 +1807,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Panel dco_decode_panel(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return Panel(
       height: dco_decode_u_32(arr[0]),
-      position: dco_decode_String(arr[1]),
-      showSystemStats: dco_decode_bool(arr[2]),
-      showTemperature: dco_decode_bool(arr[3]),
-      clock24H: dco_decode_bool(arr[4]),
-      clockSeconds: dco_decode_bool(arr[5]),
-      pinned: dco_decode_list_String(arr[6]),
-      shortcutDock: dco_decode_bool(arr[7]),
+      style: dco_decode_String(arr[1]),
+      position: dco_decode_String(arr[2]),
+      showSystemStats: dco_decode_bool(arr[3]),
+      showTemperature: dco_decode_bool(arr[4]),
+      clock24H: dco_decode_bool(arr[5]),
+      clockSeconds: dco_decode_bool(arr[6]),
+      pinned: dco_decode_list_String(arr[7]),
+      shortcutDock: dco_decode_bool(arr[8]),
     );
   }
 
@@ -3320,6 +3321,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Panel sse_decode_panel(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_height = sse_decode_u_32(deserializer);
+    var var_style = sse_decode_String(deserializer);
     var var_position = sse_decode_String(deserializer);
     var var_showSystemStats = sse_decode_bool(deserializer);
     var var_showTemperature = sse_decode_bool(deserializer);
@@ -3329,6 +3331,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_shortcutDock = sse_decode_bool(deserializer);
     return Panel(
       height: var_height,
+      style: var_style,
       position: var_position,
       showSystemStats: var_showSystemStats,
       showTemperature: var_showTemperature,
@@ -4684,6 +4687,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_panel(Panel self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.height, serializer);
+    sse_encode_String(self.style, serializer);
     sse_encode_String(self.position, serializer);
     sse_encode_bool(self.showSystemStats, serializer);
     sse_encode_bool(self.showTemperature, serializer);

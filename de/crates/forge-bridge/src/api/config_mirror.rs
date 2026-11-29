@@ -187,6 +187,8 @@ pub struct _Panel {
     #[frb(non_final)]
     pub height: u32,
     #[frb(non_final)]
+    pub style: String,
+    #[frb(non_final)]
     pub position: String,
     #[frb(non_final)]
     pub show_system_stats: bool,

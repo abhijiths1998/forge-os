@@ -246,6 +246,21 @@ class ShellState extends ChangeNotifier {
     syncOverlay();
   }
 
+  String _lastPanelParts = '';
+
+  /// The panel's pills (logical px, panel coordinates), set by the panel
+  /// after each frame. Only they take clicks, and forge-comp draws a glass
+  /// capsule behind each. Empty: the whole bar (the classic style).
+  void setPanelParts(List<Rect> rects) {
+    final regions = [
+      for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
+    ];
+    final key = '$regions';
+    if (key == _lastPanelParts) return;
+    _lastPanelParts = key;
+    _surfaces.invokeMethod('panel', {'regions': regions}).catchError((_) {});
+  }
+
   // ---- actions ----
 
   Future<void> comp(Request r) async {

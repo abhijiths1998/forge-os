@@ -1344,6 +1344,7 @@ const _: fn() = || {
     {
         let Panel = None::<crate::api::config_mirror::Panel>.unwrap();
         let _: u32 = Panel.height;
+        let _: String = Panel.style;
         let _: String = Panel.position;
         let _: bool = Panel.show_system_stats;
         let _: bool = Panel.show_temperature;
@@ -2706,6 +2707,7 @@ impl SseDecode for crate::api::config_mirror::Panel {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_style = <String>::sse_decode(deserializer);
         let mut var_position = <String>::sse_decode(deserializer);
         let mut var_showSystemStats = <bool>::sse_decode(deserializer);
         let mut var_showTemperature = <bool>::sse_decode(deserializer);
@@ -2715,6 +2717,7 @@ impl SseDecode for crate::api::config_mirror::Panel {
         let mut var_shortcutDock = <bool>::sse_decode(deserializer);
         return crate::api::config_mirror::Panel {
             height: var_height,
+            style: var_style,
             position: var_position,
             show_system_stats: var_showSystemStats,
             show_temperature: var_showTemperature,
@@ -4211,6 +4214,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::Pan
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.0.height.into_into_dart().into_dart(),
+            self.0.style.into_into_dart().into_dart(),
             self.0.position.into_into_dart().into_dart(),
             self.0.show_system_stats.into_into_dart().into_dart(),
             self.0.show_temperature.into_into_dart().into_dart(),
@@ -5631,6 +5635,7 @@ impl SseEncode for crate::api::config_mirror::Panel {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.height, serializer);
+        <String>::sse_encode(self.style, serializer);
         <String>::sse_encode(self.position, serializer);
         <bool>::sse_encode(self.show_system_stats, serializer);
         <bool>::sse_encode(self.show_temperature, serializer);

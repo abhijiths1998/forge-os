@@ -10,7 +10,7 @@
 // Dart steers it over the "forge/surfaces" method channel:
 //   roles                       -> {viewId: "panel" | "overlay"}
 //   overlay {visible, keyboard: "none"|"on_demand"|"exclusive", regions: [[x,y,w,h],…]}
-//   panel   {height}
+//   panel   {height?, regions?: [[x,y,w,h],…] or [] for the whole bar}
 
 #include "my_application.h"
 
@@ -99,9 +99,9 @@ static void set_overlay_full(MyApplication* self, gboolean full) {
   if (!full) gtk_window_resize(w, 1, 1);
 }
 
-// Only the given rectangles take input; an empty list means none.
-static void set_input_regions(MyApplication* self, FlValue* regions) {
-  GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(self->overlay));
+// Only the given rectangles of `window` take input; an empty list means none.
+static void set_input_regions(GtkWindow* window, FlValue* regions) {
+  GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(window));
   if (gw == nullptr) return;
   cairo_region_t* region = cairo_region_create();
   if (regions != nullptr && fl_value_get_type(regions) == FL_VALUE_TYPE_LIST) {
@@ -150,7 +150,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     }
     if (show != self->overlay_visible) set_overlay_full(self, show);
     self->overlay_visible = show;
-    set_input_regions(self, show ? lookup(args, "regions") : nullptr);
+    set_input_regions(self->overlay, show ? lookup(args, "regions") : nullptr);
     if (show) gtk_widget_grab_focus(GTK_WIDGET(self->overlay_view));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "panel") == 0) {
@@ -159,6 +159,18 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       self->panel_height = (int)fl_value_get_int(h);
       if (gtk_layer_is_supported()) gtk_layer_set_exclusive_zone(self->panel, self->panel_height);
       gtk_widget_set_size_request(GTK_WIDGET(self->panel), -1, self->panel_height);
+    }
+    // The floating styles: only the pills take input (clicks in the gaps
+    // reach the desktop), and forge-comp draws glass behind each one.
+    // An empty list puts the whole bar back; no "regions" leaves it.
+    FlValue* regions = lookup(args, "regions");
+    if (regions != nullptr) {
+      GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(self->panel));
+      if (fl_value_get_type(regions) == FL_VALUE_TYPE_LIST && fl_value_get_length(regions) > 0) {
+        set_input_regions(self->panel, regions);
+      } else if (gw != nullptr) {
+        gdk_window_input_shape_combine_region(gw, nullptr, 0, 0);
+      }
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
@@ -205,7 +217,7 @@ static void my_application_activate(GApplication* application) {
   self->overlay_view = add_view(self->overlay, fl_view_new_for_engine(engine));
   set_overlay_full(self, FALSE);
   gtk_widget_show(GTK_WIDGET(self->overlay));
-  set_input_regions(self, nullptr);
+  set_input_regions(self->overlay, nullptr);
 }
 
 static gboolean my_application_local_command_line(GApplication* application, gchar*** arguments,

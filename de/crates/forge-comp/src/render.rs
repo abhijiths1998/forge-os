@@ -71,6 +71,19 @@ fn shell_glass(namespace: &str, theme_radius: f32) -> Option<[f32; 4]> {
     }
 }
 
+/// The parts of the panel (surface-local), from its input region: forge-shell
+/// sets one rectangle per pill for the styles that float. Empty when the
+/// whole surface takes input (the classic full-width bar).
+fn bar_parts(layer: &LayerSurface) -> Vec<Rectangle<i32, Logical>> {
+    use smithay::wayland::compositor::{RectangleKind, SurfaceAttributes, with_states};
+    with_states(layer.wl_surface(), |s| {
+        let mut attrs = s.cached_state.get::<SurfaceAttributes>();
+        attrs.current().input_region.as_ref().map_or_else(Vec::new, |r| {
+            r.rects.iter().filter(|(k, r)| matches!(k, RectangleKind::Add) && r.size.w > 0 && r.size.h > 0).map(|(_, r)| *r).take(16).collect()
+        })
+    })
+}
+
 /// Draws elements made for the rect `from` (logical, global) at `to`
 /// instead: scaled from `from`'s corner, then moved.
 #[derive(Clone, Copy)]
@@ -243,7 +256,17 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             let rect_global = Rectangle::new(look.rect.loc + out_loc.to_f64(), look.rect.size);
             let warp = Warp::new(global, rect_global, scale, out_loc);
             v.extend(elems.into_iter().map(|e| warp.wrap(e)));
-            if let (Some(glass), Some(radii)) = (glass, shell_glass(layer.namespace(), radius)) {
+            let parts = if layer.namespace() == "forge-bar" { bar_parts(layer) } else { Vec::new() };
+            if let (Some(glass), false) = (glass, parts.is_empty()) {
+                // A panel in floating/islands/pills/minimal: a capsule of
+                // glass behind each part, nothing in the gaps.
+                for (i, r) in parts.iter().enumerate() {
+                    let part = Rectangle::new(r.loc + global.loc, r.size);
+                    let rect = warp.rect_px(part);
+                    let rs = warp.radius(r.size.h as f32 / 2.0) * scale as f32;
+                    v.extend(glass.pane_part(renderer, &layer.wl_surface().id(), i, rect, [rs; 4], &theme, 0.22, look.alpha).map(ForgeElement::Glass));
+                }
+            } else if let (Some(glass), Some(radii)) = (glass, shell_glass(layer.namespace(), radius)) {
                 let rect = warp.rect_px(global);
                 let radii = radii.map(|r| warp.radius(r) * scale as f32);
                 v.extend(glass.pane(renderer, &layer.wl_surface().id(), rect, radii, &theme, 0.22, look.alpha).map(ForgeElement::Glass));

@@ -192,7 +192,8 @@ pub struct Glass {
     /// it was made for. Panes need ids of their own: the damage tracker
     /// follows each id's position, so a shared id leaves stale glass
     /// behind when a window moves.
-    ids: RefCell<HashMap<ObjectId, (u64, Id)>>,
+    /// Keyed by surface and part (a panel in pills has one pane per pill).
+    ids: RefCell<HashMap<(ObjectId, usize), (u64, Id)>>,
     size: Size<i32, Physical>,
     /// Frosted panes behind windows and the panel (effects.blur); the
     /// rounded-corner clip works either way.
@@ -288,7 +289,7 @@ impl Glass {
 
     /// Forgets the panes of surfaces that are gone.
     pub fn retain_panes(&self, alive: impl Fn(&ObjectId) -> bool) {
-        self.ids.borrow_mut().retain(|k, _| alive(k));
+        self.ids.borrow_mut().retain(|k, _| alive(&k.0));
     }
 
     /// Saves the wallpaper texture and each blur step as PNGs in `dir`
@@ -316,6 +317,12 @@ impl Glass {
     /// (top-left, top-right, bottom-right, bottom-left), behind the surface
     /// `key`.
     pub fn pane(&self, renderer: &GlesRenderer, key: &ObjectId, rect: Rectangle<i32, Physical>, radii: [f32; 4], theme: &Theme, strength: f32, alpha: f32) -> Option<TextureShaderElement> {
+        self.pane_part(renderer, key, 0, rect, radii, theme, strength, alpha)
+    }
+
+    /// Pane number `part` behind `key` (each part keeps its own element id).
+    #[allow(clippy::too_many_arguments)]
+    pub fn pane_part(&self, renderer: &GlesRenderer, key: &ObjectId, part: usize, rect: Rectangle<i32, Physical>, radii: [f32; 4], theme: &Theme, strength: f32, alpha: f32) -> Option<TextureShaderElement> {
         if !self.panes_on {
             return None;
         }
@@ -335,7 +342,7 @@ impl Glass {
         let tint: Rgba = theme.window();
         let id = {
             let mut ids = self.ids.borrow_mut();
-            let entry = ids.entry(key.clone()).or_insert_with(|| (self.generation, Id::new()));
+            let entry = ids.entry((key.clone(), part)).or_insert_with(|| (self.generation, Id::new()));
             if entry.0 != self.generation {
                 *entry = (self.generation, Id::new());
             }
