@@ -1,0 +1,22 @@
+#!/bin/sh
+# Forge Emacs: Emacs with Forge's own configuration. It never reads
+# ~/.emacs.d or ~/.config/emacs; its state lives in
+# ~/.local/share/forge-emacs and your own settings in
+# ~/.config/forge/emacs/user.el. `forge-emacs -nw` runs in the terminal.
+
+root=${FORGE_EMACS_ROOT:-/usr/share/forge/emacs}
+data=${XDG_DATA_HOME:-$HOME/.local/share}/forge-emacs
+mkdir -p "$data"
+
+# Emacs reads its init files from --init-directory and keeps its state
+# there; two small files hand over to the real ones in $root.
+for f in early-init init; do
+    stub=";; -*- lexical-binding: t -*-
+;; Written by forge-emacs on every start; your own settings go in
+;; ~/.config/forge/emacs/user.el.
+(load (expand-file-name \"$f\" (getenv \"FORGE_EMACS_ROOT\")) nil t)"
+    [ "$(cat "$data/$f.el" 2>/dev/null)" = "$stub" ] || printf '%s\n' "$stub" >"$data/$f.el"
+done
+
+export FORGE_EMACS_ROOT="$root"
+exec emacs --init-directory="$data" "$@"

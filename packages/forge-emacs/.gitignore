@@ -1,0 +1,7 @@
+pkg/
+src/
+*.pkg.tar.*
+*.log
+# tools/build.sh output, for running from the checkout (tools/dev.sh)
+emacs/elpa/
+emacs/tree-sitter/

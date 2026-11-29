@@ -93,7 +93,8 @@ RUN cd /var/cache/forge-os-local-repo \
 # GTK for the launcher and store, gtk-layer-shell for the launcher and Forge
 # Shot, libpamac for the store, Qt WebEngine for the browser; SDL2 and Mesa
 # for Forge's games (packages/forge-games); Neovim, git and tree-sitter for
-# Forge Code's parsers (packages/forge-code); GTK4, VTE and
+# Forge Code's parsers (packages/forge-code); Emacs and enchant for Forge
+# Emacs (packages/forge-emacs: byte-compiling, jinx's module); GTK4, VTE and
 # gtk4-layer-shell and json-glib for Forge Terminal. A layer of its own so a Flutter or Qt
 # update only redoes this.
 # flutter-bin and pamac are Chaotic-AUR packages, so this container's own
@@ -107,6 +108,7 @@ RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         sdl2 mesa imagemagick jq git make gcc neovim tree-sitter-cli \
         gtk4 vte4 gtk4-layer-shell json-glib meson \
         rust seatd libinput libxkbcommon libpulse pam \
+        emacs-nox enchant \
     && pacman -Scc --noconfirm
 
 WORKDIR /build

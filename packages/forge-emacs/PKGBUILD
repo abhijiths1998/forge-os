@@ -1,0 +1,74 @@
+# Forge Emacs: Emacs set up for Forge OS (Evil, Eglot language servers,
+# Flymake lint with ruff and sqlfluff, Corfu/Cape word prediction, Vertico
+# and Consult, Dirvish file manager, Magit, eat terminal, gptel and Minuet
+# on the local Ollama model). Offline by design, like Forge Code: every
+# package is cloned here at the commit pinned in deps.lock, byte-compiled in
+# build(), and installed under /usr/share/forge/emacs. Tree-sitter grammars
+# (at the commits Emacs 31's own modes ask for) and jinx's spell-check
+# module are compiled too. Language servers are Arch packages.
+# Built from this directory by apps/build-packages.sh during the ISO build.
+pkgname=forge-emacs
+pkgver=1.0.0
+pkgrel=1
+pkgdesc='Forge OS Emacs: Vim keys, language servers, lint, word prediction, file manager, git and the local model, offline'
+arch=(x86_64)
+url="https://github.com/abhijiths1998/forge-os"
+license=(GPL-3.0-or-later)
+depends=(emacs-wayland
+         enchant
+         hunspell-en_us
+         git
+         ripgrep
+         fd
+         ttf-jetbrains-mono-nerd)
+makedepends=(git gcc pkgconf)
+optdepends=('rust-analyzer: Rust'
+            'clang: C and C++ (clangd, clang-format)'
+            'basedpyright: Python types (or pyright)'
+            'ruff: Python lint and format'
+            'bash-language-server: Bash'
+            'shellcheck: Bash lint'
+            'shfmt: Bash format'
+            'lua-language-server: Lua'
+            'stylua: Lua format'
+            'sqlfluff: SQL lint and format'
+            'dart: Dart and Flutter (or flutter)'
+            'ollama: the local model (SPC a)'
+            'wl-clipboard: the Wayland clipboard in forge-emacs -nw')
+options=(!strip)
+
+# The sources, from deps.lock (one line per package or grammar).
+source=()
+while read -r _kind _name _url _commit _; do
+  case $_kind in
+    el) source+=("$_name::git+$_url#commit=$_commit") ;;
+    grammar) source+=("ts-$_name::git+$_url#commit=$_commit") ;;
+  esac
+done < <(grep -E '^(el|grammar) ' "${startdir:-.}/deps.lock")
+sha256sums=($(for _ in "${source[@]}"; do echo SKIP; done))
+
+build() {
+  "$startdir/tools/build.sh" "$srcdir" "$srcdir/out"
+}
+
+check() {
+  local f
+  for f in jinx/jinx-mod.so; do
+    [ -f "$srcdir/out/elpa/$f" ] || { echo "missing: $f"; return 1; }
+  done
+  [ "$(ls "$srcdir/out/tree-sitter" | wc -l)" -ge 14 ] || { echo "grammars missing"; return 1; }
+  emacs --batch -L "$startdir/emacs/lisp" -l "$startdir/tests/forge-palette-test.el" \
+    -f ert-run-tests-batch-and-exit
+}
+
+package() {
+  local dest="$pkgdir/usr/share/forge/emacs"
+  install -dm755 "$dest"
+  install -m644 "$startdir/emacs/early-init.el" "$startdir/emacs/init.el" "$dest/"
+  cp -r "$startdir/emacs/lisp" "$dest/lisp"
+  cp -r "$srcdir/out/elpa" "$dest/elpa"
+  cp -r "$srcdir/out/tree-sitter" "$dest/tree-sitter"
+  install -Dm755 "$startdir/forge-emacs" "$pkgdir/usr/bin/forge-emacs"
+  install -Dm644 "$startdir/org.forgeos.emacs.desktop" \
+    "$pkgdir/usr/share/applications/org.forgeos.emacs.desktop"
+}

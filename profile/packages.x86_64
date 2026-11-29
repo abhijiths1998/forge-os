@@ -283,6 +283,16 @@ forge-settings
 neovim
 forge-code
 
+# Forge Emacs (packages/forge-emacs): Emacs with Forge's offline config:
+# Evil, language servers, lint, word prediction, Dirvish, Magit, the local
+# model. Its language servers and linters are the optional ones below.
+emacs-wayland
+forge-emacs
+ruff
+shellcheck
+shfmt
+stylua
+
 # Forge Welcome (apps/forge-welcome): first-boot choices + Keyboard Dojo.
 forge-welcome
 
