@@ -16,6 +16,7 @@
 //!   (Hyprland) then runs forge-theme-sync, as for any theme change.
 //! - Thumbnails: 512 px PNGs in ~/.cache/forge/wallpapers/, made on request.
 
+pub mod live;
 pub mod rotation;
 pub mod sources;
 
@@ -27,7 +28,7 @@ use serde_json::Value;
 
 const IMAGES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
-fn home() -> PathBuf {
+pub(crate) fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
 }
 
@@ -63,6 +64,7 @@ pub struct Settings {
     pub download_cap_mb: u64,
     pub rotation: rotation::Rotation,
     pub times: rotation::Times,
+    pub live: live::Live,
 }
 
 impl Default for Settings {
@@ -75,6 +77,7 @@ impl Default for Settings {
             download_cap_mb: 2048,
             rotation: rotation::Rotation::default(),
             times: rotation::Times::default(),
+            live: live::Live::default(),
         }
     }
 }

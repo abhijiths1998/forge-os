@@ -16,6 +16,7 @@
 //!   forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
 //!   forgectl wallpaper download <source> <id> [--set] | key [<source> <key|--clear>]
 //!   forgectl wallpaper rotate [--timer|--login|--now] | rotation [key=value…]
+//!   forgectl wallpaper live [list] | <shader|file> | off | set key=value…
 //!   forgectl lock | reload | quit
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
@@ -368,6 +369,54 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
             }
             if t.dark_follows {
                 println!("dark follows the time of day");
+            }
+            return Ok(());
+        }
+        // Live wallpapers: forge-livewall, started and stopped through systemd.
+        Some("live") => {
+            use forge_wallpaper::live;
+            match a(1) {
+                None | Some("list") => {
+                    let l = forge_wallpaper::Settings::load().live;
+                    println!("now: {}  ({} fps, scale {})", if l.source.is_empty() { "off" } else { &l.source }, l.fps, l.scale);
+                    let yes = |b: bool| if b { "on" } else { "off" };
+                    println!(
+                        "pause: fullscreen={} games={} battery={} battery_below={} low_power={}",
+                        yes(l.pause_fullscreen), yes(l.pause_games), yes(l.pause_on_battery), l.battery_below, yes(l.pause_low_power)
+                    );
+                    for (name, path) in live::shaders() {
+                        println!("  {name:<14} {}", path.display());
+                    }
+                }
+                Some("off") => live::stop()?,
+                Some("set") => {
+                    let mut st = forge_wallpaper::Settings::load();
+                    let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1");
+                    for kv in &args[2..] {
+                        let (k, v) = kv.split_once('=').ok_or(format!("{kv}: key=value"))?;
+                        let l = &mut st.live;
+                        match k {
+                            "fps" => l.fps = v.parse().map_err(|_| "fps: a number")?,
+                            "scale" => l.scale = v.parse().map_err(|_| "scale: 0.1-1")?,
+                            "fullscreen" => l.pause_fullscreen = on(v),
+                            "games" => l.pause_games = on(v),
+                            "battery" => l.pause_on_battery = on(v),
+                            "battery_below" => l.battery_below = v.parse().map_err(|_| "battery_below: a percent")?,
+                            "low_power" => l.pause_low_power = on(v),
+                            _ => return Err(format!("{k}? fps, scale, fullscreen, games, battery, battery_below, low_power")),
+                        }
+                    }
+                    st.save()?;
+                    // A running one picks the new settings up when restarted.
+                    if !st.live.source.is_empty() {
+                        live::start(&st.live.source)?;
+                    }
+                }
+                Some(source) => {
+                    let source = if std::path::Path::new(source).is_file() { abs(source) } else { source.to_string() };
+                    live::start(&source)?;
+                    println!("live: {source}");
+                }
             }
             return Ok(());
         }

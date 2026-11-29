@@ -132,7 +132,10 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
     let size = output.current_mode().map(|m| m.size).unwrap_or_default();
     let map = layer_map_for_output(output);
     let mut wallpaper: Vec<ForgeElement> = Vec::new();
-    for layer in map.layers().rev().filter(|l| matches!(l.layer(), Layer::Bottom | Layer::Background)) {
+    // A live wallpaper (forge-livewall) is left out: the glass blurs its
+    // still poster (the compositor's own wallpaper, under it), so moving
+    // pictures cost no blur every frame.
+    for layer in map.layers().rev().filter(|l| matches!(l.layer(), Layer::Bottom | Layer::Background) && l.namespace() != "forge-livewall") {
         let geo = map.layer_geometry(layer).unwrap_or_default();
         wallpaper.extend(layer.render_elements::<ForgeElement>(renderer, geo.loc.to_physical_precise_round(scale), scale.into(), 1.0));
     }

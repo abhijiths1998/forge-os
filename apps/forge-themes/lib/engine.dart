@@ -139,6 +139,36 @@ class Engine {
   static Future<void> setRotation(Map<String, String> kv) =>
       _run(_forgectl, ['wallpaper', 'rotation', for (final e in kv.entries) '${e.key}=${e.value}']);
 
+  // --- Live wallpapers (forge-livewall) ---
+
+  /// What's on, its settings, and the shaders.
+  static Future<(String, Map<String, String>, List<String>)> live() async {
+    final r = await _run(_forgectl, ['wallpaper', 'live', 'list']);
+    if (r == null || r.exitCode != 0) return ('off', <String, String>{}, <String>[]);
+    final lines = (r.stdout as String).split('\n');
+    final now = RegExp(r'^now: (\S+)\s+\((\d+) fps, scale ([\d.]+)\)').firstMatch(lines.first);
+    final settings = <String, String>{
+      if (now != null) 'fps': now.group(2)!,
+      if (now != null) 'scale': now.group(3)!,
+      for (final m in RegExp(r'(\w+)=(\S+)').allMatches(lines.length > 1 ? lines[1] : '')) m.group(1)!: m.group(2)!,
+    };
+    final shaders = [
+      for (final l in lines.skip(2))
+        if (l.trim().isNotEmpty) l.trim().split(RegExp(r'\s+')).first,
+    ];
+    return (now?.group(1) ?? 'off', settings, shaders);
+  }
+
+  /// Turns it on with a shader or video (or "off"); the error, if any.
+  static Future<String?> setLive(String source) async {
+    final r = await _run(_forgectl, ['wallpaper', 'live', source]);
+    if (r == null) return 'forgectl is not installed';
+    return r.exitCode == 0 ? null : (r.stderr as String).trim().replaceFirst('forgectl: ', '');
+  }
+
+  static Future<void> liveSettings(Map<String, String> kv) =>
+      _run(_forgectl, ['wallpaper', 'live', 'set', for (final e in kv.entries) '${e.key}=${e.value}']);
+
   // --- Online sources (fetched by the engine, not by this app) ---
 
   /// A page of results; the error text if the source said no.

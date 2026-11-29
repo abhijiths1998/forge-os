@@ -6,7 +6,7 @@
 //                     move, colours on release
 //   Terminal & Fetch  Forge Terminal's fetch screen (fetch.dart)
 //
-//   forge-themes [--page themes|wallpapers|colours|fetch]
+//   forge-themes [--page themes|wallpapers|live|colours|fetch]
 //   forge-themes --apply <theme>  apply a built-in or saved theme (by id) or a
 //                                 theme .json file (and its wallpaper), and exit
 //   forge-themes --list           the themes, one "id<TAB>name" per line
@@ -21,9 +21,10 @@ import 'package:forge_ui/forge_ui.dart';
 import 'apply.dart';
 import 'engine.dart';
 import 'fetch.dart';
+import 'live.dart';
 import 'wallpapers.dart';
 
-enum Page { themes, wallpapers, colours, fetch }
+enum Page { themes, wallpapers, live, colours, fetch }
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -214,6 +215,7 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
                   Expanded(child: _themeDetail(p)),
                 ]),
               Page.wallpapers => WallpapersPage(theme: _theme, onColourFromWallpaper: _colourFromWallpaper),
+              Page.live => LivePage(palette: p),
               Page.colours => _controls(p),
               Page.fetch => FetchPage(palette: p),
             },
@@ -759,6 +761,7 @@ class _Rail extends StatelessWidget {
   static const _items = {
     Page.themes: (Icons.palette_rounded, 'Themes'),
     Page.wallpapers: (Icons.wallpaper_rounded, 'Wallpapers'),
+    Page.live: (Icons.motion_photos_on_rounded, 'Live'),
     Page.colours: (Icons.tune_rounded, 'Colours\n& Glass'),
     Page.fetch: (Icons.terminal_rounded, 'Terminal\n& Fetch'),
   };

@@ -14,7 +14,8 @@ depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-s
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
          'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch')
 makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
-optdepends=('chafa: the fetch screen's picture logo (else the text emblem)'
+optdepends=('mpv: video live wallpapers (libmpv)'
+            'chafa: the fetch screen's picture logo (else the text emblem)'
             'grim: area screenshots'
             'slurp: area screenshots'
             'forge-gaming: games library (forge-gamed runs in the session)')
@@ -31,7 +32,7 @@ build() {
     local de; de="$(_de)"
     cd "${de}"
     export CARGO_TARGET_DIR="${de}/target"
-    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal -p forge-fetch
+    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal -p forge-fetch -p forge-livewall
     (cd shell && flutter build linux --release --no-tree-shake-icons)
     (cd settings && flutter build linux --release --no-tree-shake-icons)
 }

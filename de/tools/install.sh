@@ -9,7 +9,7 @@ dest=${2:-}
 r="${dest}${prefix}"
 t="${CARGO_TARGET_DIR:-$D/target}/release"
 
-for b in forge-comp forge-daemon forgectl forge-portal forge-fetch; do
+for b in forge-comp forge-daemon forgectl forge-portal forge-fetch forge-livewall; do
     install -Dm755 "$t/$b" "$r/bin/$b"
 done
 # forge-fetch's presets and logos (Forge Terminal shows them in new tabs).
@@ -18,6 +18,10 @@ for f in "$D"/crates/forge-fetch/data/fastfetch/*.jsonc; do
 done
 for f in "$D"/crates/forge-fetch/data/logos/*; do
     install -Dm644 "$f" "$r/share/forge/logos/$(basename "$f")"
+done
+# Live wallpaper shaders (forge-livewall).
+for f in "$D"/crates/forge-livewall/shaders/*.frag; do
+    install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
 install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
 
