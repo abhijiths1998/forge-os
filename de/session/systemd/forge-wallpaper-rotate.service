@@ -1,0 +1,8 @@
+[Unit]
+Description=Forge wallpaper rotation (wallpapers.toml [rotation], [times])
+# Any graphical session: ForgeDE draws it, the other session's awww shows it.
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/forgectl wallpaper rotate --timer

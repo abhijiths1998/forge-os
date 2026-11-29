@@ -16,6 +16,7 @@
 //!   (Hyprland) then runs forge-theme-sync, as for any theme change.
 //! - Thumbnails: 512 px PNGs in ~/.cache/forge/wallpapers/, made on request.
 
+pub mod rotation;
 pub mod sources;
 
 use std::path::{Path, PathBuf};
@@ -60,11 +61,21 @@ pub struct Settings {
     pub wallhaven_nsfw: bool,
     /// The most the downloads folder may hold, in MB.
     pub download_cap_mb: u64,
+    pub rotation: rotation::Rotation,
+    pub times: rotation::Times,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { folders: vec![], favourites: vec![], keys: Keys::default(), wallhaven_nsfw: false, download_cap_mb: 2048 }
+        Settings {
+            folders: vec![],
+            favourites: vec![],
+            keys: Keys::default(),
+            wallhaven_nsfw: false,
+            download_cap_mb: 2048,
+            rotation: rotation::Rotation::default(),
+            times: rotation::Times::default(),
+        }
     }
 }
 

@@ -15,6 +15,7 @@
 //!   forgectl wallpaper fav [file] [--off] | palette <file> | folders [add|remove <dir>]   (--json)
 //!   forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
 //!   forgectl wallpaper download <source> <id> [--set] | key [<source> <key|--clear>]
+//!   forgectl wallpaper rotate [--timer|--login|--now] | rotation [key=value…]
 //!   forgectl lock | reload | quit
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
@@ -310,6 +311,64 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
                 println!("{name:<10} {}", if v.as_deref().is_some_and(|x| !x.is_empty()) { "key set" } else { "no key" });
             }
             println!("wallhaven beyond SFW: {}", if st.wallhaven_nsfw && k.wallhaven.is_some() { "on" } else { "off" });
+            return Ok(());
+        }
+        // The timer and login run this; it decides, then sets as `set` does.
+        Some("rotate") => {
+            use forge_wallpaper::rotation::{Decision, Trigger, decide};
+            let trigger = if args.iter().any(|x| x == "--login") {
+                Trigger::Login
+            } else if args.iter().any(|x| x == "--now") {
+                Trigger::Now
+            } else {
+                Trigger::Timer
+            };
+            match decide(trigger)? {
+                Decision::Skip(why) => {
+                    println!("{why}");
+                    return Ok(());
+                }
+                Decision::Set(path) => Request::WallpaperSet { target: path },
+            }
+        }
+        Some("rotation") => {
+            let mut st = forge_wallpaper::Settings::load();
+            let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1");
+            for kv in &args[1..] {
+                let (k, v) = kv.split_once('=').ok_or(format!("{kv}: key=value (forgectl wallpaper rotation)"))?;
+                let (r, t) = (&mut st.rotation, &mut st.times);
+                let opt = |v: &str| (!v.is_empty()).then(|| v.to_string());
+                match k {
+                    "source" => r.source = v.into(),
+                    "order" if matches!(v, "shuffle" | "order") => r.order = v.into(),
+                    "interval" if matches!(v, "off" | "15m" | "30m" | "hourly") || v.starts_with("daily@") => r.interval = v.into(),
+                    "login" => r.on_login = on(v),
+                    "fullscreen" => r.pause_fullscreen = on(v),
+                    "games" => r.pause_games = on(v),
+                    "dnd" => r.pause_dnd = on(v),
+                    "morning" => t.morning = opt(v),
+                    "day" => t.day = opt(v),
+                    "evening" => t.evening = opt(v),
+                    "night" => t.night = opt(v),
+                    "dark" => t.dark_follows = on(v),
+                    _ => return Err(format!("{kv}? source, order=shuffle|order, interval=off|15m|30m|hourly|daily@HH:MM, login, fullscreen, games, dnd (=on|off), morning/day/evening/night=<file|id>, dark=on|off")),
+                }
+            }
+            if args.len() > 1 {
+                st.save()?;
+            }
+            let (r, t) = (&st.rotation, &st.times);
+            let yes = |b: bool| if b { "on" } else { "off" };
+            println!("source={} order={} interval={} login={}", r.source, r.order, r.interval, yes(r.on_login));
+            println!("pause: fullscreen={} games={} dnd={}", yes(r.pause_fullscreen), yes(r.pause_games), yes(r.pause_dnd));
+            for (name, v) in [("morning", &t.morning), ("day", &t.day), ("evening", &t.evening), ("night", &t.night)] {
+                if let Some(v) = v {
+                    println!("{name}={v}");
+                }
+            }
+            if t.dark_follows {
+                println!("dark follows the time of day");
+            }
             return Ok(());
         }
         // Folders live in wallpapers.toml: no daemon needed.

@@ -2,6 +2,8 @@
 // Thermal profile, dark mode, do-not-disturb, tiling, media, and the live
 // CPU/GPU/RAM readout. Everything comes from forge-daemon's state.
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
@@ -92,6 +94,26 @@ class _QuickSettingsState extends State<QuickSettings> {
                   detail: tiled ? 'This workspace' : 'Floating',
                   on: tiled,
                   onTap: () => s.comp(const Request.toggleTiling()),
+                ),
+                _Tile(
+                  p: p,
+                  icon: Icons.wallpaper_rounded,
+                  label: 'Wallpaper',
+                  detail: _wallpaperName() ?? 'Next picture',
+                  on: false,
+                  onTap: () => s.daemon(const Request.wallpaperNext()),
+                  onMore: () => s.run('forge-themes --page wallpapers'),
+                ),
+                _Tile(
+                  p: p,
+                  icon: Icons.palette_rounded,
+                  label: 'Colour from wallpaper',
+                  detail: p.theme.accentFromWallpaper ? 'On' : 'Off',
+                  on: p.theme.accentFromWallpaper,
+                  onTap: () {
+                    final t = ForgeTheme.current() ?? p.theme;
+                    t.copyWith(accentFromWallpaper: !t.accentFromWallpaper).writeTo(ForgeTheme.currentFile);
+                  },
                 ),
                 _Tile(
                   p: p,
@@ -190,6 +212,19 @@ class _QuickSettingsState extends State<QuickSettings> {
   }
 
   static String _nice(String x) => x.isEmpty ? x : x.replaceAll('-', ' ').replaceFirst(x[0], x[0].toUpperCase());
+}
+
+/// The current wallpaper's file name (the engine's state file).
+String? _wallpaperName() {
+  final home = Platform.environment['HOME'] ?? '';
+  final state = Platform.environment['XDG_STATE_HOME'] ?? '$home/.local/state';
+  try {
+    final path = File('$state/forge/wallpaper').readAsStringSync().trim();
+    final name = path.split('/').last;
+    return name.isEmpty ? null : name.replaceFirst(RegExp(r'\.[^.]+$'), '');
+  } catch (_) {
+    return null;
+  }
 }
 
 class _Tile extends StatelessWidget {

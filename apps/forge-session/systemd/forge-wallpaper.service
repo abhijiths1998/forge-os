@@ -7,6 +7,8 @@ ConditionEnvironment=WAYLAND_DISPLAY
 [Service]
 ExecStart=/usr/bin/awww-daemon
 ExecStartPost=/usr/bin/forge-wallpaper restore
+# A new one at login, if the rotation (wallpapers.toml) says so.
+ExecStartPost=-/usr/bin/forgectl wallpaper rotate --login
 Restart=on-failure
 Slice=background-graphical.slice
 

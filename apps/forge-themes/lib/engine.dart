@@ -125,6 +125,20 @@ class Engine {
     return (r.stdout as String).split('\n').where((l) => l.trim().isNotEmpty).toList();
   }
 
+  // --- Rotation (wallpapers.toml [rotation]) ---
+
+  /// source, order, interval, login as key → value.
+  static Future<Map<String, String>> rotation() async {
+    final r = await _run(_forgectl, ['wallpaper', 'rotation']);
+    if (r == null || r.exitCode != 0) return {};
+    return {
+      for (final m in RegExp(r'(\w+)=(\S+)').allMatches((r.stdout as String).split('\n').first)) m.group(1)!: m.group(2)!,
+    };
+  }
+
+  static Future<void> setRotation(Map<String, String> kv) =>
+      _run(_forgectl, ['wallpaper', 'rotation', for (final e in kv.entries) '${e.key}=${e.value}']);
+
   // --- Online sources (fetched by the engine, not by this app) ---
 
   /// A page of results; the error text if the source said no.

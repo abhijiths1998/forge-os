@@ -30,9 +30,28 @@ the details.
   Keys live in `wallpapers.toml` (mode 600) and are never printed or
   logged (errors have them cut out).
 
+- **Rotation** (`src/rotation.rs`, wallpapers.toml `[rotation]`, `[times]`):
+  a source (library, favourites, forge, folder:/path, wallhaven[-anime]:words,
+  nasa), shuffle without repeats or in order, an interval (off, 15m, 30m,
+  hourly, daily@HH:MM) and a change at login; paused while the screen is
+  locked and, optionally, while a window is full screen, a game runs
+  (forge-gamed's thermal-held-by-game) or do-not-disturb is on. `[times]`
+  gives a picture per part of the day (and can switch dark mode). The
+  `forge-wallpaper-rotate.timer` user timer (every 15 min, persistent,
+  enabled for everyone; it does nothing until a rotation is set) runs
+  `forgectl wallpaper rotate --timer`; ForgeDE's
+  `forgede-wallpaper-login.service` and the Hyprland session's
+  `forge-wallpaper.service` run `--login`.
+- **Quick access** (ForgeDE shell): a Wallpaper tile (tap: next; arrow:
+  Forge Themes) and a Colour from wallpaper tile in quick settings; Next
+  wallpaper and Favourite wallpaper on the shortcut panel; `wallpaper
+  <words>` in the launcher. The Hyprland session's shell has none of these
+  yet (`forgectl wallpaper next` can be bound to a key there).
+
 ```
 forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
 forgectl wallpaper download <source> <id> [--set]
+forgectl wallpaper rotate [--timer|--login|--now]   rotation [key=value…]
 forgectl wallpaper key [<source> <key|--clear>]   key wallhaven-nsfw on|off
 forgectl wallpaper set <file|id>     next | prev | current
 forgectl wallpaper list [folder] [--json]
@@ -44,6 +63,14 @@ Online, tested 29 Nov 2026: a real Wallhaven anime search (24 results,
 with credit, set from Forge Themes; a NASA APOD page; Unsplash without a
 key says so; the keys file at 600. Not tried: Unsplash and Pexels with
 real keys, Wallhaven beyond SFW, the download cap being reached.
+
+Rotation, tested 29 Nov 2026 (scratch config, no daemon): off by default,
+first run sets one, "not due yet" right after, due after an hour, shuffle
+doesn't repeat back to back, paused by a game and by do-not-disturb; the
+time of day wins; quick-settings tiles shown in nested ForgeDE. Not tried:
+the timer across a real reboot, the lock and full-screen pauses, the
+launcher's `wallpaper` search (typing into the launcher didn't work with
+synthetic keys in nested testing; see the shell), NASA as a rotation source.
 
 Tested: `cargo test -p forge-wallpaper` (library, set, colour on/off with
 other fields kept, next/prev wrapping, by id, favourites, thumbnails);

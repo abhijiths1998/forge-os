@@ -32,6 +32,10 @@ install -Dm644 "$D/session/forgede.desktop" "$r/share/wayland-sessions/forgede.d
 for u in "$D"/session/systemd/*; do
     install -Dm644 "$u" "$r/lib/systemd/user/$(basename "$u")"
 done
+# The wallpaper rotation timer runs for every user (it does nothing until
+# wallpapers.toml asks for a rotation).
+install -d "$r/lib/systemd/user/timers.target.wants"
+ln -sf ../forge-wallpaper-rotate.timer "$r/lib/systemd/user/timers.target.wants/forge-wallpaper-rotate.timer"
 install -Dm644 "$D/session/pam/forge-lock" "${dest}/etc/pam.d/forge-lock"
 install -Dm644 "$D/session/portals/forge.portal" "$r/share/xdg-desktop-portal/portals/forge.portal"
 install -Dm644 "$D/session/portals/forge-portals.conf" "$r/share/xdg-desktop-portal/forge-portals.conf"

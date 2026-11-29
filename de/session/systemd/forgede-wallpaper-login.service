@@ -1,0 +1,11 @@
+[Unit]
+Description=ForgeDE: a new wallpaper at login, if the rotation says so
+PartOf=forgede-session.target
+After=forgede-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/forgectl wallpaper rotate --login
+
+[Install]
+WantedBy=forgede-session.target

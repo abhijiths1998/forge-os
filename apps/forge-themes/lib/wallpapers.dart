@@ -47,6 +47,7 @@ class _WallpapersPageState extends State<WallpapersPage> {
   WallPalette? _palette;
   String? _paletteFor;
   String _status = '';
+  Map<String, String> _rotation = {};
   bool _loading = true;
   final _focus = FocusNode();
 
@@ -89,6 +90,9 @@ class _WallpapersPageState extends State<WallpapersPage> {
   }
 
   Future<void> _load() async {
+    Engine.rotation().then((r) {
+      if (mounted) setState(() => _rotation = r);
+    });
     final results = await Future.wait([Engine.list(), Engine.folders(), Engine.current()]);
     if (!mounted) return;
     setState(() {
@@ -388,6 +392,8 @@ class _WallpapersPageState extends State<WallpapersPage> {
             ],
           ),
           const Spacer(),
+          if (_rotation.isNotEmpty) _rotationCard(p),
+          const SizedBox(height: 10),
           Text(_status, style: TextStyle(fontSize: 12, color: p.dimText)),
           Text(
             'Arrows move · Enter sets · F favourites · Delete removes a download · Esc closes',
@@ -396,6 +402,40 @@ class _WallpapersPageState extends State<WallpapersPage> {
         ],
       ),
     );
+  }
+}
+
+extension on _WallpapersPageState {
+  /// Change by itself: how often, from where, and at login (the full set,
+  /// with pauses and times of day, is `forgectl wallpaper rotation`).
+  Widget _rotationCard(ForgePalette p) {
+    void set(String k, String v) {
+      // ignore: invalid_use_of_protected_member
+      setState(() => _rotation = {..._rotation, k: v});
+      Engine.setRotation({k: v});
+    }
+
+    final interval = _rotation['interval'] ?? 'off';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SectionLabel('Change by itself', palette: p),
+      Segmented<String>(
+        palette: p,
+        options: const {'off': 'Off', '15m': '15 min', 'hourly': 'Hourly', 'daily@09:00': 'Daily'},
+        value: interval.startsWith('daily@') ? 'daily@09:00' : interval,
+        onChanged: (v) => set('interval', v),
+      ),
+      const SizedBox(height: 8),
+      Segmented<String>(
+        palette: p,
+        options: const {'library': 'All', 'favourites': 'Favourites', 'forge': 'Forge', 'nasa': 'NASA daily'},
+        value: const {'library', 'favourites', 'forge', 'nasa'}.contains(_rotation['source']) ? _rotation['source']! : 'library',
+        onChanged: (v) => set('source', v),
+      ),
+      Row(children: [
+        Expanded(child: Text('A new one at login', style: TextStyle(fontSize: 12.5, color: p.text))),
+        Switch(value: _rotation['login'] == 'on', onChanged: (v) => set('login', v ? 'on' : 'off')),
+      ]),
+    ]);
   }
 }
 

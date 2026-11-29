@@ -57,6 +57,17 @@ class ShortcutPanel extends StatelessWidget {
       (Icons.folder_rounded, 'Files', 'spawn files', () => s.runRole('files')),
       (Icons.monitor_heart_rounded, 'System monitor', 'spawn monitor', () => s.runRole('monitor')),
       (Icons.lock_rounded, 'Lock', 'lock', () => comp(const Request.lock())),
+      (Icons.wallpaper_rounded, 'Next wallpaper', null, () {
+        s.closePopup();
+        s.daemon(const Request.wallpaperNext());
+      }),
+      (Icons.star_rounded, 'Favourite wallpaper', null, () async {
+        s.closePopup();
+        final r = await daemonRequest(req: const Request.wallpaperCurrent());
+        if (r is Reply_Wallpaper && r.field0.path != null) {
+          s.daemon(Request.wallpaperFavourite(path: r.field0.path!, favourite: true));
+        }
+      }),
       (Icons.settings_rounded, 'Settings', 'spawn settings', () => s.runRole('settings')),
     ];
 

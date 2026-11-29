@@ -2,6 +2,7 @@
 // calculator, file search, and the Forge apps one click away.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -55,6 +56,34 @@ class _LauncherState extends State<Launcher> {
   final _query = TextEditingController();
   int _selected = 0;
   List<FileHit> _files = const [];
+
+  /// "wallpaper <words>": matching pictures from the wallpaper library.
+  List<WallpaperItem> _walls = const [];
+  List<WallpaperItem>? _library;
+
+  static String? _wallpaperWords(String q) {
+    final t = q.trimLeft();
+    if (t == 'wallpaper' || t.startsWith('wallpaper ')) return t.substring(9).trim().toLowerCase();
+    return null;
+  }
+
+  Future<void> _searchWallpapers(String words) async {
+    if (_library == null) {
+      try {
+        final r = await daemonRequest(req: const Request.wallpaperList());
+        _library = r is Reply_Wallpapers ? r.field0 : const [];
+      } catch (_) {
+        _library = const [];
+      }
+    }
+    if (!mounted || _wallpaperWords(_query.text) != words) return;
+    setState(() => _walls = _library!.where((w) => w.name.toLowerCase().contains(words)).take(8).toList());
+  }
+
+  void _setWallpaper(WallpaperItem w) {
+    ShellState.instance.daemon(Request.wallpaperSet(target: w.path));
+    ShellState.instance.closePopup();
+  }
   Timer? _fileTimer;
 
   @override
@@ -81,6 +110,13 @@ class _LauncherState extends State<Launcher> {
     setState(() => _selected = 0);
     _fileTimer?.cancel();
     final q = _query.text.trim();
+    final words = _wallpaperWords(_query.text);
+    if (words != null) {
+      setState(() => _files = const []);
+      _searchWallpapers(words);
+      return;
+    }
+    if (_walls.isNotEmpty) setState(() => _walls = const []);
     if (q.length < 3) {
       setState(() => _files = const []);
       return;
@@ -96,6 +132,10 @@ class _LauncherState extends State<Launcher> {
     if (calc != null && _selected == 0) {
       Clipboard.setData(ClipboardData(text: calc));
       s.closePopup();
+      return;
+    }
+    if (_walls.isNotEmpty && _wallpaperWords(_query.text) != null) {
+      _setWallpaper(_walls.first);
       return;
     }
     final i = _selected - (calc != null ? 1 : 0);
@@ -167,6 +207,23 @@ class _LauncherState extends State<Launcher> {
                       subtitle: a.comment.isNotEmpty ? a.comment : a.genericName,
                       onTap: () => s.launch(a),
                     ),
+                  if (_walls.isNotEmpty) ...[
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+                        child: Text('Wallpapers (Enter sets the first)', style: TextStyle(color: p.dimText, fontSize: 12))),
+                    for (final w in _walls)
+                      _Row(
+                        selected: false,
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image.file(File(w.thumbnail ?? w.path), width: 48, height: 30, fit: BoxFit.cover, cacheWidth: 120,
+                              errorBuilder: (_, _, _) => Icon(Icons.wallpaper_rounded, color: p.accent)),
+                        ),
+                        title: w.name,
+                        subtitle: w.cast ? 'Forge wallpaper' : w.folder,
+                        onTap: () => _setWallpaper(w),
+                      ),
+                  ],
                   if (_files.isNotEmpty) ...[
                     Padding(padding: const EdgeInsets.fromLTRB(8, 10, 8, 4), child: Text('Files', style: TextStyle(color: p.dimText, fontSize: 12))),
                     for (final f in _files)
