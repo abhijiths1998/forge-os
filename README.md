@@ -7,8 +7,8 @@ first-class NVIDIA support. It cherry-picks ideas from CachyOS, Nobara,
 Garuda, Bazzite and EndeavourOS instead of copying any one of them. See
 `docs/ROADMAP.md` for the feature rationale and what's still ahead.
 
-**Forge OS 3** moves the desktop from KDE Plasma to Hyprland, with Forge's
-own shell in Quickshell; Plasma is gone. It arrives in steps (3.0 the
+**Forge OS 3** is Forge's own desktop: Hyprland with Forge's shell in
+Quickshell, and ForgeDE, Forge's own compositor and shell; no KDE. It arrives in steps (3.0 the
 Hyprland desktop, then Forge Arcade and Forge Terminal, the Forge cast and
 wallpapers, Forge Settings, Forge Code, onboarding). The plan is in
 `docs/RELEASES.md`, the move itself in `docs/HYPRLAND.md`; the version is
@@ -68,9 +68,9 @@ theme set in the Theming Kit:
 | **Forge Launcher**: Super+Space / Alt+Space command bar for apps, files, Forge actions, power, maths, `> command` and `? web search` | KRunner | Flutter + GTK runner (layer shell) |
 | **Forge Store**: Discover, categories, search (repos, Chaotic-AUR, AUR), installed, updates | Pamac GUI | Flutter + libpamac (C++) |
 | **Forge Browser**: tabs (across the top or vertical), bookmarks, history, downloads, built-in ad and tracker blocking (EasyList, EasyPrivacy, Peter Lowe) | Brave as the default | C++ / Qt WebEngine |
-| **Forge Shell**: the bar, the Control Center (Wi-Fi, Bluetooth, quiet, dark mode, tiling, night light, brightness, volume, power and cooling profiles, now playing), notifications, OSDs, the desktop shortcut panel, the cheat sheet, overview, Alt+Tab, clipboard and emoji pickers; state from `forged` | Plasma's panels and tray | Quickshell (QML) + `forged` (Python, D-Bus) |
+| **Forge Shell**: the bar, the Control Center (Wi-Fi, Bluetooth, quiet, dark mode, tiling, night light, brightness, volume, power and cooling profiles, now playing), notifications, OSDs, the desktop shortcut panel, the cheat sheet, overview, Alt+Tab, clipboard and emoji pickers; state from `forged` | A panel, Control Center and notifications | Quickshell (QML) + `forged` (Python, D-Bus) |
 | **Forge Shot**: screenshots on the Print keys: an area on the frozen screen (loupe, handles), a window (click it) or the whole screen; a thumbnail after; an editor (arrows, boxes, text, highlighter, pixelate, numbered steps, crop); copy, save, copy the text in it. Super+Alt+R records the screen (gpu-screen-recorder, NVENC) | Spectacle | Flutter (forge_ui) + grim |
-| **Forge Theming Kit**: themes (Forge Glass, Frost, Midnight, Ember, Aurora, Mint...) and sliders for colour (accent, glass tint, light/dark) and glass (blur, vibrancy, lit edge, grain), opacities and corners; `forge theme <name>` | Plasma's colour and effect settings, for the Forge look | Flutter (forge_ui) |
+| **Forge Themes**: themes with their wallpapers (Forge Glass, Frost, Midnight, Ember, Aurora, Mint...), wallpapers (your folders, Forge's, online: Wallhaven, NASA, Unsplash, Pexels; rotation; colour from the wallpaper), live wallpapers (shaders, video), colour and glass sliders, the terminal's fetch screen; `forge theme <name>`, `forgectl wallpaper` | Appearance and wallpaper settings | Flutter (forge_ui) |
 | **Forge Settings**: displays, keyboard, mouse, shortcuts with conflict detection, default apps, startup, sound, network/VPN, Bluetooth, users, about; writes `keybinds.user.lua` and `monitors.lua` | System Settings on Hyprland (which has none) | Flutter (forge_ui) |
 
 Each is translucent, so Hyprland's blur frosts it like the rest of the
@@ -228,8 +228,7 @@ takes about 40 minutes; the ISO lands in `out/forge-os-<version>-<date>-x86_64.i
   hard freezes, switch the default kernel, pin the NVIDIA driver (see
   `utils/README.md`).
 - `packages/` — Forge's builds of other packages, built the same way:
-  `packages/konsole` is Konsole with a fix (open terminals kept turning
-  opaque when the desktop switched between light and dark), until KDE has it.
+  Forge Code (Neovim) and Forge's games.
 - `branding-source/` — the logo source and the Forge Glass generators.
 - `docs/ROADMAP.md` — what's built, what's deferred, and why.
 

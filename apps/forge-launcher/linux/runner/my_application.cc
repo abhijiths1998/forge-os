@@ -105,7 +105,7 @@ static FlValue* list_apps() {
 }
 
 // PNG bytes for an app's icon (or a themed icon name), at `size` px, from the
-// current GTK icon theme (KDE keeps it in sync with the Plasma one).
+// current GTK icon theme (forge-theme-sync sets it).
 static FlValue* icon_png(const char* app_id, const char* icon_name, int size,
                          int scale) {
   GtkIconTheme* theme = gtk_icon_theme_get_default();

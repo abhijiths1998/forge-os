@@ -10,8 +10,6 @@ What every Forge app shares, so they look and behave alike:
 - `ForgePalette` (`src/palette.dart`): a theme's colours for Flutter UI,
   from Forge Glass's base palette (`branding-source/glass/colors.py`)
   tinted and accented. `ForgePalette.current()` follows the desktop.
-- `kdeColourScheme` / `konsoleColourScheme` (`src/scheme.dart`): the
-  theme as KDE and Konsole colour scheme files, in colors.py's format.
 - Widgets (`src/widgets.dart`): `GlassCard`, `PillButton`, `ForgeSlider`,
   `Segmented`, `SectionLabel`.
 

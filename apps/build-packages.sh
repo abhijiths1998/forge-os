@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Forge apps (every apps/*/PKGBUILD) and Forge's builds of other
-# packages (every packages/*/PKGBUILD: Konsole with a fix) into the build
+# packages (every packages/*/PKGBUILD: Forge Code, Forge's games) into the build
 # container's local repo, so mkarchiso installs them like any other package
 # (profile/pacman.conf lists that repo first).
 #

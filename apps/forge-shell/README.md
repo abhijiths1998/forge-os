@@ -5,7 +5,7 @@ Forge OS's desktop shell, written in [Quickshell](https://quickshell.org)
 Center and the bar's popups, notifications, on-screen displays, the desktop
 shortcut panel, and the overlays (the shortcut cheat sheet, the hold-Super
 popup, the overview, the window switcher, the clipboard and emoji pickers,
-and the power menu). It replaces Plasma's panels, and the Control Center
+and the power menu). It is the Hyprland session's shell (ForgeDE has its own, de/shell), and the Control Center
 replaces the Flutter Forge Control panel.
 
 The system's state comes from `forged`, the same D-Bus service the rest of
