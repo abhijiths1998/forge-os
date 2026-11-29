@@ -88,6 +88,8 @@ pub enum _Request {
     WallpaperCurrent,
     WallpaperFavourite { path: String, favourite: bool },
     WallpaperPalette { path: String },
+    WallpaperSearch { source: String, query: String, anime: bool, page: u32 },
+    WallpaperDownload { item: OnlineItem },
 }
 #[frb(mirror(Reply))]
 pub enum _Reply {
@@ -95,6 +97,7 @@ pub enum _Reply {
     Wallpapers(Vec<WallpaperItem>),
     Wallpaper(WallpaperInfo),
     Palette(WallpaperPalette),
+    Online(Vec<OnlineItem>),
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),

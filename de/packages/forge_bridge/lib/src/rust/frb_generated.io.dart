@@ -75,6 +75,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Notification dco_decode_box_autoadd_notification(dynamic raw);
 
   @protected
+  OnlineItem dco_decode_box_autoadd_online_item(dynamic raw);
+
+  @protected
   (int, int) dco_decode_box_autoadd_record_i_32_i_32(dynamic raw);
 
   @protected
@@ -168,6 +171,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NotificationAction> dco_decode_list_notification_action(dynamic raw);
 
   @protected
+  List<OnlineItem> dco_decode_list_online_item(dynamic raw);
+
+  @protected
   List<OutputConfig> dco_decode_list_output_config(dynamic raw);
 
   @protected
@@ -211,6 +217,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NotificationAction dco_decode_notification_action(dynamic raw);
+
+  @protected
+  OnlineItem dco_decode_online_item(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -370,6 +379,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OnlineItem sse_decode_box_autoadd_online_item(SseDeserializer deserializer);
+
+  @protected
   (int, int) sse_decode_box_autoadd_record_i_32_i_32(
     SseDeserializer deserializer,
   );
@@ -471,6 +483,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<OnlineItem> sse_decode_list_online_item(SseDeserializer deserializer);
+
+  @protected
   List<OutputConfig> sse_decode_list_output_config(
     SseDeserializer deserializer,
   );
@@ -520,6 +535,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NotificationAction sse_decode_notification_action(
     SseDeserializer deserializer,
   );
+
+  @protected
+  OnlineItem sse_decode_online_item(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -697,6 +715,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_online_item(
+    OnlineItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_record_i_32_i_32(
     (int, int) self,
     SseSerializer serializer,
@@ -811,6 +835,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_online_item(
+    List<OnlineItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_output_config(
     List<OutputConfig> self,
     SseSerializer serializer,
@@ -884,6 +914,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     NotificationAction self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_online_item(OnlineItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);

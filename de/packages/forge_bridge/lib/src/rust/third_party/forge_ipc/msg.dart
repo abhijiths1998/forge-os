@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ClientMsg`, `ServerMsg`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
 
 class Audio {
   final bool available;
@@ -498,6 +498,75 @@ class NotificationAction {
           runtimeType == other.runtimeType &&
           key == other.key &&
           label == other.label;
+}
+
+/// A picture from an online source, with its credit.
+class OnlineItem {
+  final String source;
+  final String id;
+  final String title;
+  final String thumbUrl;
+  final String fullUrl;
+  final String pageUrl;
+  final String author;
+  final String authorUrl;
+  final String licence;
+  final int width;
+  final int height;
+
+  /// The thumbnail, fetched into the cache.
+  final String? thumbnail;
+
+  const OnlineItem({
+    required this.source,
+    required this.id,
+    required this.title,
+    required this.thumbUrl,
+    required this.fullUrl,
+    required this.pageUrl,
+    required this.author,
+    required this.authorUrl,
+    required this.licence,
+    required this.width,
+    required this.height,
+    this.thumbnail,
+  });
+
+  static Future<OnlineItem> default_() =>
+      RustLib.instance.api.forgeIpcMsgOnlineItemDefault();
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      id.hashCode ^
+      title.hashCode ^
+      thumbUrl.hashCode ^
+      fullUrl.hashCode ^
+      pageUrl.hashCode ^
+      author.hashCode ^
+      authorUrl.hashCode ^
+      licence.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      thumbnail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OnlineItem &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          id == other.id &&
+          title == other.title &&
+          thumbUrl == other.thumbUrl &&
+          fullUrl == other.fullUrl &&
+          pageUrl == other.pageUrl &&
+          author == other.author &&
+          authorUrl == other.authorUrl &&
+          licence == other.licence &&
+          width == other.width &&
+          height == other.height &&
+          thumbnail == other.thumbnail;
 }
 
 class OutputInfo {

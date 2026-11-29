@@ -13,6 +13,8 @@
 //!   forgectl screenshot [path] [--window id] [--region x,y,w,h]
 //!   forgectl wallpaper set <file|id> | next | prev | current | list [folder] [--json]
 //!   forgectl wallpaper fav [file] [--off] | palette <file> | folders [add|remove <dir>]   (--json)
+//!   forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
+//!   forgectl wallpaper download <source> <id> [--set] | key [<source> <key|--clear>]
 //!   forgectl lock | reload | quit
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
@@ -261,6 +263,55 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
             Request::WallpaperFavourite { path, favourite: !args.iter().any(|x| x == "--off") }
         }
         Some("palette") => Request::WallpaperPalette { path: abs(a(1).ok_or("forgectl wallpaper palette <file>")?) },
+        Some("search") => {
+            let source = a(1).ok_or("forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]")?.to_string();
+            let mut words = Vec::new();
+            let mut page = 1;
+            let mut i = 2;
+            while let Some(w) = a(i) {
+                match w {
+                    "--anime" | "--json" => {}
+                    "--page" => {
+                        page = a(i + 1).and_then(|p| p.parse().ok()).ok_or("--page needs a number")?;
+                        i += 1;
+                    }
+                    w => words.push(w.to_string()),
+                }
+                i += 1;
+            }
+            Request::WallpaperSearch { source, query: words.join(" "), anime: args.iter().any(|x| x == "--anime"), page }
+        }
+        Some("download") => {
+            let (source, id) = (a(1).ok_or("forgectl wallpaper download <source> <id> [--set]")?, a(2).ok_or("which id?")?);
+            let item = forge_wallpaper::sources::find_cached(source, id).ok_or(format!("{source} {id}: search for it first"))?;
+            Request::WallpaperDownload { item }
+        }
+        // Keys live in wallpapers.toml (mode 600) and are never shown.
+        Some("key") => {
+            let mut st = forge_wallpaper::Settings::load();
+            match (a(1), a(2)) {
+                (Some(src), Some(v)) => {
+                    let value = (v != "--clear").then(|| v.to_string());
+                    match src {
+                        "wallhaven" => st.keys.wallhaven = value,
+                        "nasa" => st.keys.nasa = value,
+                        "unsplash" => st.keys.unsplash = value,
+                        "pexels" => st.keys.pexels = value,
+                        "wallhaven-nsfw" => st.wallhaven_nsfw = v == "on",
+                        other => return Err(format!("no source called {other}")),
+                    }
+                    st.save()?;
+                }
+                (None, _) => {}
+                _ => return Err("forgectl wallpaper key [<source> <key|--clear>] | key wallhaven-nsfw on|off".into()),
+            }
+            let k = &st.keys;
+            for (name, v) in [("wallhaven", &k.wallhaven), ("nasa", &k.nasa), ("unsplash", &k.unsplash), ("pexels", &k.pexels)] {
+                println!("{name:<10} {}", if v.as_deref().is_some_and(|x| !x.is_empty()) { "key set" } else { "no key" });
+            }
+            println!("wallhaven beyond SFW: {}", if st.wallhaven_nsfw && k.wallhaven.is_some() { "on" } else { "off" });
+            return Ok(());
+        }
         // Folders live in wallpapers.toml: no daemon needed.
         Some("folders") => {
             let folders = match (a(1), a(2)) {
@@ -282,6 +333,11 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
         Ok(mut c) => c.request(req).map_err(|e| e.to_string())?,
         Err(_) => local_wallpaper(req)?,
     };
+    // download --set: show it straight away.
+    if let (Reply::Path(p), Some("download"), true) = (&reply, a(0), args.iter().any(|x| x == "--set")) {
+        println!("{p}");
+        return wallpaper(&["set".into(), p.clone()]);
+    }
     print_wallpaper_reply(&reply, json);
     Ok(())
 }
@@ -303,6 +359,11 @@ fn local_wallpaper(req: Request) -> Result<Reply, String> {
             Reply::Ok
         }
         Request::WallpaperPalette { path } => Reply::Palette(forge_wallpaper::palette(std::path::Path::new(&path))?),
+        Request::WallpaperSearch { source, query, anime, page } => {
+            let q = forge_wallpaper::sources::Query { text: query, anime, page, at_least: None };
+            Reply::Online(forge_wallpaper::sources::search(&source, &q)?)
+        }
+        Request::WallpaperDownload { item } => Reply::Path(forge_wallpaper::sources::download(&item)?.display().to_string()),
         _ => Reply::Ok,
     })
 }
@@ -314,30 +375,47 @@ fn print_palette(p: &forge_ipc::WallpaperPalette) {
     }
 }
 
+/// println! that stops quietly when the reader has gone (`… | head`).
+macro_rules! out {
+    ($($t:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
 fn print_wallpaper_reply(reply: &Reply, json: bool) {
     if json {
         let text = match reply {
             Reply::Wallpapers(items) => serde_json::to_string(items),
             Reply::Wallpaper(w) => serde_json::to_string(w),
             Reply::Palette(p) => serde_json::to_string(p),
+            Reply::Online(items) => serde_json::to_string(items),
+            Reply::Path(p) => serde_json::to_string(p),
             _ => return,
         };
-        println!("{}", text.unwrap_or_default());
+        out!("{}", text.unwrap_or_default());
         return;
     }
     match reply {
         Reply::Wallpapers(items) => {
             for i in items {
-                println!("{}{} {:<28} {}", if i.favourite { "*" } else { " " }, if i.cast { "F" } else { " " }, i.name, i.path);
+                out!("{}{} {:<28} {}", if i.favourite { "*" } else { " " }, if i.cast { "F" } else { " " }, i.name, i.path);
             }
         }
         Reply::Wallpaper(w) => {
-            println!("{}", w.path.as_deref().unwrap_or("no wallpaper set"));
+            out!("{}", w.path.as_deref().unwrap_or("no wallpaper set"));
             if let Some(p) = &w.palette {
                 print_palette(p);
             }
         }
         Reply::Palette(p) => print_palette(p),
+        Reply::Online(items) => {
+            for i in items {
+                let by = if i.author.is_empty() { String::new() } else { format!(" by {}", i.author) };
+                out!("{:<14} {:<40} {}x{}{by}  {}", i.id, i.title.chars().take(40).collect::<String>(), i.width, i.height, i.page_url);
+            }
+        }
+        Reply::Path(p) => out!("{p}"),
         _ => {}
     }
 }

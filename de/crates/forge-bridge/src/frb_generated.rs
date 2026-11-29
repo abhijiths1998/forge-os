@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1426807923;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1879333239;
 
 // Section: executor
 
@@ -704,6 +704,38 @@ fn wire__forge_ipc__msg__network_default_impl(
         },
     )
 }
+fn wire__forge_ipc__msg__online_item_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "online_item_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(forge_ipc::msg::OnlineItem::default())?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__apps__open_path_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1272,6 +1304,21 @@ const _: fn() = || {
         let _: String = NotificationAction.label;
     }
     {
+        let OnlineItem = None::<forge_ipc::msg::OnlineItem>.unwrap();
+        let _: String = OnlineItem.source;
+        let _: String = OnlineItem.id;
+        let _: String = OnlineItem.title;
+        let _: String = OnlineItem.thumb_url;
+        let _: String = OnlineItem.full_url;
+        let _: String = OnlineItem.page_url;
+        let _: String = OnlineItem.author;
+        let _: String = OnlineItem.author_url;
+        let _: String = OnlineItem.licence;
+        let _: u32 = OnlineItem.width;
+        let _: u32 = OnlineItem.height;
+        let _: Option<String> = OnlineItem.thumbnail;
+    }
+    {
         let OutputConfig = None::<crate::api::config_mirror::OutputConfig>.unwrap();
         let _: String = OutputConfig.name;
         let _: Option<bool> = OutputConfig.enabled;
@@ -1328,6 +1375,9 @@ const _: fn() = || {
         }
         crate::api::mirror::Reply::Palette(field0) => {
             let _: forge_ipc::msg::WallpaperPalette = field0;
+        }
+        crate::api::mirror::Reply::Online(field0) => {
+            let _: Vec<forge_ipc::msg::OnlineItem> = field0;
         }
         crate::api::mirror::Reply::Path(field0) => {
             let _: String = field0;
@@ -1485,6 +1535,20 @@ const _: fn() = || {
         }
         crate::api::mirror::Request::WallpaperPalette { path } => {
             let _: String = path;
+        }
+        crate::api::mirror::Request::WallpaperSearch {
+            source,
+            query,
+            anime,
+            page,
+        } => {
+            let _: String = source;
+            let _: String = query;
+            let _: bool = anime;
+            let _: u32 = page;
+        }
+        crate::api::mirror::Request::WallpaperDownload { item } => {
+            let _: forge_ipc::msg::OnlineItem = item;
         }
     }
     {
@@ -2217,6 +2281,18 @@ impl SseDecode for Vec<forge_ipc::msg::NotificationAction> {
     }
 }
 
+impl SseDecode for Vec<forge_ipc::msg::OnlineItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<forge_ipc::msg::OnlineItem>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::config_mirror::OutputConfig> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2437,6 +2513,38 @@ impl SseDecode for forge_ipc::msg::NotificationAction {
         return forge_ipc::msg::NotificationAction {
             key: var_key,
             label: var_label,
+        };
+    }
+}
+
+impl SseDecode for forge_ipc::msg::OnlineItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_thumbUrl = <String>::sse_decode(deserializer);
+        let mut var_fullUrl = <String>::sse_decode(deserializer);
+        let mut var_pageUrl = <String>::sse_decode(deserializer);
+        let mut var_author = <String>::sse_decode(deserializer);
+        let mut var_authorUrl = <String>::sse_decode(deserializer);
+        let mut var_licence = <String>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_thumbnail = <Option<String>>::sse_decode(deserializer);
+        return forge_ipc::msg::OnlineItem {
+            source: var_source,
+            id: var_id,
+            title: var_title,
+            thumb_url: var_thumbUrl,
+            full_url: var_fullUrl,
+            page_url: var_pageUrl,
+            author: var_author,
+            author_url: var_authorUrl,
+            licence: var_licence,
+            width: var_width,
+            height: var_height,
+            thumbnail: var_thumbnail,
         };
     }
 }
@@ -2694,14 +2802,18 @@ impl SseDecode for crate::api::mirror::Reply {
                 return crate::api::mirror::Reply::Palette(var_field0);
             }
             4 => {
+                let mut var_field0 = <Vec<forge_ipc::msg::OnlineItem>>::sse_decode(deserializer);
+                return crate::api::mirror::Reply::Online(var_field0);
+            }
+            5 => {
                 let mut var_field0 = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Reply::Path(var_field0);
             }
-            5 => {
+            6 => {
                 let mut var_field0 = <forge_ipc::msg::CompState>::sse_decode(deserializer);
                 return crate::api::mirror::Reply::Comp(var_field0);
             }
-            6 => {
+            7 => {
                 let mut var_field0 = <forge_ipc::msg::DaemonState>::sse_decode(deserializer);
                 return crate::api::mirror::Reply::Daemon(var_field0);
             }
@@ -2969,6 +3081,22 @@ impl SseDecode for crate::api::mirror::Request {
             51 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperPalette { path: var_path };
+            }
+            52 => {
+                let mut var_source = <String>::sse_decode(deserializer);
+                let mut var_query = <String>::sse_decode(deserializer);
+                let mut var_anime = <bool>::sse_decode(deserializer);
+                let mut var_page = <u32>::sse_decode(deserializer);
+                return crate::api::mirror::Request::WallpaperSearch {
+                    source: var_source,
+                    query: var_query,
+                    anime: var_anime,
+                    page: var_page,
+                };
+            }
+            53 => {
+                let mut var_item = <forge_ipc::msg::OnlineItem>::sse_decode(deserializer);
+                return crate::api::mirror::Request::WallpaperDownload { item: var_item };
             }
             _ => {
                 unimplemented!("");
@@ -3282,17 +3410,18 @@ fn pde_ffi_dispatcher_primary_impl(
         18 => wire__crate__api__apps__launch_app_impl(port, ptr, rust_vec_len, data_len),
         19 => wire__crate__api__ipc__load_config_impl(port, ptr, rust_vec_len, data_len),
         20 => wire__forge_ipc__msg__network_default_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__forge_ipc__msg__power_profiles_default_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__ipc__save_config_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__apps__search_files_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__forge_ipc__msg__system_stats_default_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__forge_ipc__msg__thermal_default_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__forge_ipc__msg__wallpaper_info_default_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__forge_ipc__msg__wallpaper_item_default_impl(port, ptr, rust_vec_len, data_len),
-        29 => {
+        21 => wire__forge_ipc__msg__online_item_default_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__forge_ipc__msg__power_profiles_default_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__ipc__save_config_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__apps__search_files_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__forge_ipc__msg__system_stats_default_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__forge_ipc__msg__thermal_default_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__forge_ipc__msg__wallpaper_info_default_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__forge_ipc__msg__wallpaper_item_default_impl(port, ptr, rust_vec_len, data_len),
+        30 => {
             wire__forge_ipc__msg__wallpaper_palette_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        30 => {
+        31 => {
             wire__forge_ipc__msg__wallpaper_scheme_default_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -3309,7 +3438,7 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         5 => wire__crate__api__calc__calculate_impl(ptr, rust_vec_len, data_len),
         10 => wire__crate__api__ipc__config_path_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__apps__open_path_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__apps__open_path_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3968,6 +4097,37 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::NotificationAc
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::OnlineItem> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.source.into_into_dart().into_dart(),
+            self.0.id.into_into_dart().into_dart(),
+            self.0.title.into_into_dart().into_dart(),
+            self.0.thumb_url.into_into_dart().into_dart(),
+            self.0.full_url.into_into_dart().into_dart(),
+            self.0.page_url.into_into_dart().into_dart(),
+            self.0.author.into_into_dart().into_dart(),
+            self.0.author_url.into_into_dart().into_dart(),
+            self.0.licence.into_into_dart().into_dart(),
+            self.0.width.into_into_dart().into_dart(),
+            self.0.height.into_into_dart().into_dart(),
+            self.0.thumbnail.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<forge_ipc::msg::OnlineItem>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::OnlineItem>>
+    for forge_ipc::msg::OnlineItem
+{
+    fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::OnlineItem> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::OsdKind> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self.0 {
@@ -4155,14 +4315,17 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Reply> {
             crate::api::mirror::Reply::Palette(field0) => {
                 [3.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Reply::Path(field0) => {
+            crate::api::mirror::Reply::Online(field0) => {
                 [4.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Reply::Comp(field0) => {
+            crate::api::mirror::Reply::Path(field0) => {
                 [5.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Reply::Daemon(field0) => {
+            crate::api::mirror::Reply::Comp(field0) => {
                 [6.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Reply::Daemon(field0) => {
+                [7.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -4348,6 +4511,22 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
             .into_dart(),
             crate::api::mirror::Request::WallpaperPalette { path } => {
                 [51.into_dart(), path.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::WallpaperSearch {
+                source,
+                query,
+                anime,
+                page,
+            } => [
+                52.into_dart(),
+                source.into_into_dart().into_dart(),
+                query.into_into_dart().into_dart(),
+                anime.into_into_dart().into_dart(),
+                page.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::mirror::Request::WallpaperDownload { item } => {
+                [53.into_dart(), item.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -5123,6 +5302,16 @@ impl SseEncode for Vec<forge_ipc::msg::NotificationAction> {
     }
 }
 
+impl SseEncode for Vec<forge_ipc::msg::OnlineItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <forge_ipc::msg::OnlineItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::config_mirror::OutputConfig> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5289,6 +5478,24 @@ impl SseEncode for forge_ipc::msg::NotificationAction {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.key, serializer);
         <String>::sse_encode(self.label, serializer);
+    }
+}
+
+impl SseEncode for forge_ipc::msg::OnlineItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.source, serializer);
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.title, serializer);
+        <String>::sse_encode(self.thumb_url, serializer);
+        <String>::sse_encode(self.full_url, serializer);
+        <String>::sse_encode(self.page_url, serializer);
+        <String>::sse_encode(self.author, serializer);
+        <String>::sse_encode(self.author_url, serializer);
+        <String>::sse_encode(self.licence, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <Option<String>>::sse_encode(self.thumbnail, serializer);
     }
 }
 
@@ -5500,16 +5707,20 @@ impl SseEncode for crate::api::mirror::Reply {
                 <i32>::sse_encode(3, serializer);
                 <forge_ipc::msg::WallpaperPalette>::sse_encode(field0, serializer);
             }
-            crate::api::mirror::Reply::Path(field0) => {
+            crate::api::mirror::Reply::Online(field0) => {
                 <i32>::sse_encode(4, serializer);
+                <Vec<forge_ipc::msg::OnlineItem>>::sse_encode(field0, serializer);
+            }
+            crate::api::mirror::Reply::Path(field0) => {
+                <i32>::sse_encode(5, serializer);
                 <String>::sse_encode(field0, serializer);
             }
             crate::api::mirror::Reply::Comp(field0) => {
-                <i32>::sse_encode(5, serializer);
+                <i32>::sse_encode(6, serializer);
                 <forge_ipc::msg::CompState>::sse_encode(field0, serializer);
             }
             crate::api::mirror::Reply::Daemon(field0) => {
-                <i32>::sse_encode(6, serializer);
+                <i32>::sse_encode(7, serializer);
                 <forge_ipc::msg::DaemonState>::sse_encode(field0, serializer);
             }
             _ => {
@@ -5732,6 +5943,22 @@ impl SseEncode for crate::api::mirror::Request {
             crate::api::mirror::Request::WallpaperPalette { path } => {
                 <i32>::sse_encode(51, serializer);
                 <String>::sse_encode(path, serializer);
+            }
+            crate::api::mirror::Request::WallpaperSearch {
+                source,
+                query,
+                anime,
+                page,
+            } => {
+                <i32>::sse_encode(52, serializer);
+                <String>::sse_encode(source, serializer);
+                <String>::sse_encode(query, serializer);
+                <bool>::sse_encode(anime, serializer);
+                <u32>::sse_encode(page, serializer);
+            }
+            crate::api::mirror::Request::WallpaperDownload { item } => {
+                <i32>::sse_encode(53, serializer);
+                <forge_ipc::msg::OnlineItem>::sse_encode(item, serializer);
             }
             _ => {
                 unimplemented!("");

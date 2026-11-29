@@ -55,6 +55,7 @@ sealed class Reply with _$Reply {
   const factory Reply.wallpapers(List<WallpaperItem> field0) = Reply_Wallpapers;
   const factory Reply.wallpaper(WallpaperInfo field0) = Reply_Wallpaper;
   const factory Reply.palette(WallpaperPalette field0) = Reply_Palette;
+  const factory Reply.online(List<OnlineItem> field0) = Reply_Online;
   const factory Reply.path(String field0) = Reply_Path;
   const factory Reply.comp(CompState field0) = Reply_Comp;
   const factory Reply.daemon(DaemonState field0) = Reply_Daemon;
@@ -148,6 +149,14 @@ sealed class Request with _$Request {
   }) = Request_WallpaperFavourite;
   const factory Request.wallpaperPalette({required String path}) =
       Request_WallpaperPalette;
+  const factory Request.wallpaperSearch({
+    required String source,
+    required String query,
+    required bool anime,
+    required int page,
+  }) = Request_WallpaperSearch;
+  const factory Request.wallpaperDownload({required OnlineItem item}) =
+      Request_WallpaperDownload;
 }
 
 enum ShellAction {

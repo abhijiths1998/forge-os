@@ -45,6 +45,13 @@ pub async fn handle(hub: &Arc<Hub>, req: Request) -> Option<Result<Reply, String
             }
             items.map(Reply::Wallpapers)
         }
+        Request::WallpaperSearch { source, query, anime, page } => {
+            let q = forge_wallpaper::sources::Query { text: query, anime, page, at_least: None };
+            blocking(move || forge_wallpaper::sources::search(&source, &q)).await.map(Reply::Online)
+        }
+        Request::WallpaperDownload { item } => {
+            blocking(move || forge_wallpaper::sources::download(&item).map(|p| p.display().to_string())).await.map(Reply::Path)
+        }
         _ => return None,
     })
 }

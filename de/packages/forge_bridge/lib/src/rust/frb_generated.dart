@@ -71,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1426807923;
+  int get rustContentHash => 1879333239;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -128,6 +128,8 @@ abstract class RustLibApi extends BaseApi {
   Future<Config> crateApiIpcLoadConfig();
 
   Future<Network> forgeIpcMsgNetworkDefault();
+
+  Future<OnlineItem> forgeIpcMsgOnlineItemDefault();
 
   void crateApiAppsOpenPath({required String path});
 
@@ -722,13 +724,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "network_default", argNames: []);
 
   @override
+  Future<OnlineItem> forgeIpcMsgOnlineItemDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_online_item,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgOnlineItemDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgOnlineItemDefaultConstMeta =>
+      const TaskConstMeta(debugName: "online_item_default", argNames: []);
+
+  @override
   void crateApiAppsOpenPath({required String path}) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -753,7 +782,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 23,
             port: port_,
           );
         },
@@ -781,7 +810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 24,
             port: port_,
           );
         },
@@ -813,7 +842,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 25,
             port: port_,
           );
         },
@@ -842,7 +871,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 26,
             port: port_,
           );
         },
@@ -869,7 +898,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 27,
             port: port_,
           );
         },
@@ -896,7 +925,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 28,
             port: port_,
           );
         },
@@ -923,7 +952,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 29,
             port: port_,
           );
         },
@@ -950,7 +979,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 30,
             port: port_,
           );
         },
@@ -977,7 +1006,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1146,6 +1175,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Notification dco_decode_box_autoadd_notification(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_notification(raw);
+  }
+
+  @protected
+  OnlineItem dco_decode_box_autoadd_online_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_online_item(raw);
   }
 
   @protected
@@ -1517,6 +1552,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<OnlineItem> dco_decode_list_online_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_online_item).toList();
+  }
+
+  @protected
   List<OutputConfig> dco_decode_list_output_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_output_config).toList();
@@ -1646,6 +1687,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return NotificationAction(
       key: dco_decode_String(arr[0]),
       label: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  OnlineItem dco_decode_online_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    return OnlineItem(
+      source: dco_decode_String(arr[0]),
+      id: dco_decode_String(arr[1]),
+      title: dco_decode_String(arr[2]),
+      thumbUrl: dco_decode_String(arr[3]),
+      fullUrl: dco_decode_String(arr[4]),
+      pageUrl: dco_decode_String(arr[5]),
+      author: dco_decode_String(arr[6]),
+      authorUrl: dco_decode_String(arr[7]),
+      licence: dco_decode_String(arr[8]),
+      width: dco_decode_u_32(arr[9]),
+      height: dco_decode_u_32(arr[10]),
+      thumbnail: dco_decode_opt_String(arr[11]),
     );
   }
 
@@ -1814,10 +1877,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 3:
         return Reply_Palette(dco_decode_box_autoadd_wallpaper_palette(raw[1]));
       case 4:
-        return Reply_Path(dco_decode_String(raw[1]));
+        return Reply_Online(dco_decode_list_online_item(raw[1]));
       case 5:
-        return Reply_Comp(dco_decode_box_autoadd_comp_state(raw[1]));
+        return Reply_Path(dco_decode_String(raw[1]));
       case 6:
+        return Reply_Comp(dco_decode_box_autoadd_comp_state(raw[1]));
+      case 7:
         return Reply_Daemon(dco_decode_box_autoadd_daemon_state(raw[1]));
       default:
         throw Exception("unreachable");
@@ -1970,6 +2035,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 51:
         return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
+      case 52:
+        return Request_WallpaperSearch(
+          source: dco_decode_String(raw[1]),
+          query: dco_decode_String(raw[2]),
+          anime: dco_decode_bool(raw[3]),
+          page: dco_decode_u_32(raw[4]),
+        );
+      case 53:
+        return Request_WallpaperDownload(
+          item: dco_decode_box_autoadd_online_item(raw[1]),
+        );
       default:
         throw Exception("unreachable");
     }
@@ -2358,6 +2434,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_notification(deserializer));
+  }
+
+  @protected
+  OnlineItem sse_decode_box_autoadd_online_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_online_item(deserializer));
   }
 
   @protected
@@ -2846,6 +2928,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<OnlineItem> sse_decode_list_online_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <OnlineItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_online_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<OutputConfig> sse_decode_list_output_config(
     SseDeserializer deserializer,
   ) {
@@ -3040,6 +3134,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_key = sse_decode_String(deserializer);
     var var_label = sse_decode_String(deserializer);
     return NotificationAction(key: var_key, label: var_label);
+  }
+
+  @protected
+  OnlineItem sse_decode_online_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_source = sse_decode_String(deserializer);
+    var var_id = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_thumbUrl = sse_decode_String(deserializer);
+    var var_fullUrl = sse_decode_String(deserializer);
+    var var_pageUrl = sse_decode_String(deserializer);
+    var var_author = sse_decode_String(deserializer);
+    var var_authorUrl = sse_decode_String(deserializer);
+    var var_licence = sse_decode_String(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_thumbnail = sse_decode_opt_String(deserializer);
+    return OnlineItem(
+      source: var_source,
+      id: var_id,
+      title: var_title,
+      thumbUrl: var_thumbUrl,
+      fullUrl: var_fullUrl,
+      pageUrl: var_pageUrl,
+      author: var_author,
+      authorUrl: var_authorUrl,
+      licence: var_licence,
+      width: var_width,
+      height: var_height,
+      thumbnail: var_thumbnail,
+    );
   }
 
   @protected
@@ -3270,12 +3395,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_field0 = sse_decode_box_autoadd_wallpaper_palette(deserializer);
         return Reply_Palette(var_field0);
       case 4:
+        var var_field0 = sse_decode_list_online_item(deserializer);
+        return Reply_Online(var_field0);
+      case 5:
         var var_field0 = sse_decode_String(deserializer);
         return Reply_Path(var_field0);
-      case 5:
+      case 6:
         var var_field0 = sse_decode_box_autoadd_comp_state(deserializer);
         return Reply_Comp(var_field0);
-      case 6:
+      case 7:
         var var_field0 = sse_decode_box_autoadd_daemon_state(deserializer);
         return Reply_Daemon(var_field0);
       default:
@@ -3456,6 +3584,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 51:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
+      case 52:
+        var var_source = sse_decode_String(deserializer);
+        var var_query = sse_decode_String(deserializer);
+        var var_anime = sse_decode_bool(deserializer);
+        var var_page = sse_decode_u_32(deserializer);
+        return Request_WallpaperSearch(
+          source: var_source,
+          query: var_query,
+          anime: var_anime,
+          page: var_page,
+        );
+      case 53:
+        var var_item = sse_decode_box_autoadd_online_item(deserializer);
+        return Request_WallpaperDownload(item: var_item);
       default:
         throw UnimplementedError('');
     }
@@ -3859,6 +4001,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_online_item(
+    OnlineItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_online_item(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_record_i_32_i_32(
     (int, int) self,
     SseSerializer serializer,
@@ -4215,6 +4366,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_online_item(
+    List<OnlineItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_online_item(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_output_config(
     List<OutputConfig> self,
     SseSerializer serializer,
@@ -4379,6 +4542,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.key, serializer);
     sse_encode_String(self.label, serializer);
+  }
+
+  @protected
+  void sse_encode_online_item(OnlineItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.source, serializer);
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.thumbUrl, serializer);
+    sse_encode_String(self.fullUrl, serializer);
+    sse_encode_String(self.pageUrl, serializer);
+    sse_encode_String(self.author, serializer);
+    sse_encode_String(self.authorUrl, serializer);
+    sse_encode_String(self.licence, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_opt_String(self.thumbnail, serializer);
   }
 
   @protected
@@ -4558,14 +4738,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Reply_Palette(field0: final field0):
         sse_encode_i_32(3, serializer);
         sse_encode_box_autoadd_wallpaper_palette(field0, serializer);
-      case Reply_Path(field0: final field0):
+      case Reply_Online(field0: final field0):
         sse_encode_i_32(4, serializer);
+        sse_encode_list_online_item(field0, serializer);
+      case Reply_Path(field0: final field0):
+        sse_encode_i_32(5, serializer);
         sse_encode_String(field0, serializer);
       case Reply_Comp(field0: final field0):
-        sse_encode_i_32(5, serializer);
+        sse_encode_i_32(6, serializer);
         sse_encode_box_autoadd_comp_state(field0, serializer);
       case Reply_Daemon(field0: final field0):
-        sse_encode_i_32(6, serializer);
+        sse_encode_i_32(7, serializer);
         sse_encode_box_autoadd_daemon_state(field0, serializer);
     }
   }
@@ -4741,6 +4924,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Request_WallpaperPalette(path: final path):
         sse_encode_i_32(51, serializer);
         sse_encode_String(path, serializer);
+      case Request_WallpaperSearch(
+        source: final source,
+        query: final query,
+        anime: final anime,
+        page: final page,
+      ):
+        sse_encode_i_32(52, serializer);
+        sse_encode_String(source, serializer);
+        sse_encode_String(query, serializer);
+        sse_encode_bool(anime, serializer);
+        sse_encode_u_32(page, serializer);
+      case Request_WallpaperDownload(item: final item):
+        sse_encode_i_32(53, serializer);
+        sse_encode_box_autoadd_online_item(item, serializer);
     }
   }
 

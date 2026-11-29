@@ -7,6 +7,7 @@ Kit and the Forge Wallpapers stub. `forge-themekit` is a link to it.
 |---|---|
 | Themes | built-in and saved themes; a theme can bring a wallpaper ("Keep my wallpaper" stops that); Save as theme stores the current one |
 | Wallpapers | the wallpaper engine's library (Forge, your folders, downloads, favourites), folder chips, a preview with the colours the picture would give, Set / Set + colour; keys: arrows, Enter, F, Delete (downloads only), Esc |
+| Wallpapers → Online | Wallhaven (Anime filter), NASA, Unsplash, Pexels through the engine: search, more as you scroll, Download then Set, the credit under each; Keys for your API keys |
 | Colours & Glass | dark/light, accent, colour from wallpaper (and light/dark from it), glass, surfaces, shape |
 | Terminal & Fetch | fetch on new tabs, forge-fetch's layout and logo rotation |
 

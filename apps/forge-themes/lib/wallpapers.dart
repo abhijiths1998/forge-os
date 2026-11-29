@@ -11,8 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'engine.dart';
+import 'online.dart';
 
-enum _Section { all, forge, folders, downloads, favourites }
+enum _Section { all, forge, folders, downloads, favourites, online }
 
 const _sectionNames = {
   _Section.all: 'All',
@@ -20,6 +21,7 @@ const _sectionNames = {
   _Section.folders: 'My folders',
   _Section.downloads: 'Downloaded',
   _Section.favourites: 'Favourites',
+  _Section.online: 'Online',
 };
 
 class WallpapersPage extends StatefulWidget {
@@ -49,12 +51,13 @@ class _WallpapersPageState extends State<WallpapersPage> {
   final _focus = FocusNode();
 
   List<Wallpaper> get _shown => switch (_section) {
-        _Section.all => _all,
-        _Section.forge => _all.where((w) => w.cast).toList(),
-        _Section.folders => _all.where((w) => !w.cast && !w.downloaded).toList(),
-        _Section.downloads => _all.where((w) => w.downloaded).toList(),
-        _Section.favourites => _all.where((w) => w.favourite).toList(),
-      };
+    _Section.all => _all,
+    _Section.forge => _all.where((w) => w.cast).toList(),
+    _Section.folders => _all.where((w) => !w.cast && !w.downloaded).toList(),
+    _Section.downloads => _all.where((w) => w.downloaded).toList(),
+    _Section.favourites => _all.where((w) => w.favourite).toList(),
+    _Section.online => const <Wallpaper>[],
+  };
 
   Wallpaper? get _selected {
     final s = _shown;
@@ -149,7 +152,10 @@ class _WallpapersPageState extends State<WallpapersPage> {
   }
 
   Future<void> _addFolder() async {
-    final dir = await showDialog<String>(context: context, builder: (c) => _FolderDialog(palette: ForgePalette.of(widget.theme)));
+    final dir = await showDialog<String>(
+      context: context,
+      builder: (c) => _FolderDialog(palette: ForgePalette.of(widget.theme)),
+    );
     if (dir == null || dir.trim().isEmpty) return;
     _folders = await Engine.folders('add', dir.trim());
     _load();
@@ -192,73 +198,123 @@ class _WallpapersPageState extends State<WallpapersPage> {
       focusNode: _focus,
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Row(children: [
-        Expanded(child: _library(p)),
-        SizedBox(width: 380, child: _previewPane(p)),
-      ]),
+      child: Row(
+        children: [
+          Expanded(child: _library(p)),
+          SizedBox(width: 380, child: _previewPane(p)),
+        ],
+      ),
     );
   }
 
   Widget _library(ForgePalette p) {
     final shown = _shown;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(28, 22, 28, 6),
-        child: Text('Wallpapers', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: p.text)),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final s in _Section.values)
-            _Chip(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 22, 28, 6),
+          child: Text(
+            'Wallpapers',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: p.text),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final s in _Section.values)
+                _Chip(
+                  palette: p,
+                  label: _sectionNames[s]!,
+                  selected: s == _section,
+                  onTap: () {
+                    setState(() {
+                      _section = s;
+                      _index = 0;
+                    });
+                    _loadPalette();
+                  },
+                ),
+            ],
+          ),
+        ),
+        if (_section == _Section.online)
+          Expanded(
+            child: OnlinePane(
               palette: p,
-              label: _sectionNames[s]!,
-              selected: s == _section,
-              onTap: () {
+              onSet: (path) async {
+                final err = await Engine.set(path);
+                if (!mounted) return;
                 setState(() {
-                  _section = s;
-                  _index = 0;
+                  _status = err ?? 'Set';
+                  if (err == null) _current = path;
                 });
-                _loadPalette();
+                _load();
               },
             ),
-        ]),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
-        child: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          for (final f in _folders)
-            _Chip(palette: p, label: f.split('/').last, icon: Icons.close_rounded, onTap: () => _removeFolder(f), tooltip: 'Stop showing $f'),
-          _Chip(palette: p, label: 'Add a folder', icon: Icons.create_new_folder_rounded, onTap: _addFolder),
-        ]),
-      ),
-      Expanded(
-        child: _loading
-            ? Center(child: Text('Looking for pictures…', style: TextStyle(color: p.dimText)))
-            : shown.isEmpty
-                ? Center(child: Text('Nothing here yet', style: TextStyle(color: p.dimText)))
-                : LayoutBuilder(builder: (context, c) {
-                    _cols = math.max(2, (c.maxWidth / 210).floor());
-                    return GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: _cols, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 16 / 10),
-                      itemCount: shown.length,
-                      itemBuilder: (context, i) => _Tile(
-                        wallpaper: shown[i],
-                        palette: p,
-                        selected: i == _index,
-                        current: shown[i].path == _current,
-                        onTap: () {
-                          _select(i);
-                          _focus.requestFocus();
-                        },
-                        onDoubleTap: _set,
-                      ),
-                    );
-                  }),
-      ),
-    ]);
+          ),
+        if (_section != _Section.online)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final f in _folders)
+                  _Chip(
+                    palette: p,
+                    label: f.split('/').last,
+                    icon: Icons.close_rounded,
+                    onTap: () => _removeFolder(f),
+                    tooltip: 'Stop showing $f',
+                  ),
+                _Chip(palette: p, label: 'Add a folder', icon: Icons.create_new_folder_rounded, onTap: _addFolder),
+              ],
+            ),
+          ),
+        if (_section != _Section.online)
+          Expanded(
+            child: _loading
+                ? Center(
+                    child: Text('Looking for pictures…', style: TextStyle(color: p.dimText)),
+                  )
+                : shown.isEmpty
+                ? Center(
+                    child: Text('Nothing here yet', style: TextStyle(color: p.dimText)),
+                  )
+                : LayoutBuilder(
+                    builder: (context, c) {
+                      _cols = math.max(2, (c.maxWidth / 210).floor());
+                      return GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: _cols,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 16 / 10,
+                        ),
+                        itemCount: shown.length,
+                        itemBuilder: (context, i) => _Tile(
+                          wallpaper: shown[i],
+                          palette: p,
+                          selected: i == _index,
+                          current: shown[i].path == _current,
+                          onTap: () {
+                            _select(i);
+                            _focus.requestFocus();
+                          },
+                          onDoubleTap: _set,
+                        ),
+                      );
+                    },
+                  ),
+          ),
+      ],
+    );
   }
 
   Widget _previewPane(ForgePalette p) {
@@ -272,46 +328,73 @@ class _WallpapersPageState extends State<WallpapersPage> {
     return Container(
       color: p.sidebar,
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _MockDesktop(image: w?.path, theme: t),
-        const SizedBox(height: 14),
-        Text(w?.name ?? '', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text)),
-        Text(w == null ? '' : (w.cast ? 'Forge wallpaper' : w.folder), style: TextStyle(fontSize: 12, color: p.dimText)),
-        const SizedBox(height: 12),
-        if (pal != null)
-          Row(children: [
-            for (final c in [pal.source, pal.darkPrimary, pal.lightPrimary])
-              Container(
-                width: 26,
-                height: 26,
-                margin: const EdgeInsets.only(right: 8),
-                decoration: BoxDecoration(color: parseHex(c), shape: BoxShape.circle),
-              ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Text('Its colours: the accent would be ${t.dark ? pal.darkPrimary : pal.lightPrimary}',
-                  style: TextStyle(fontSize: 12, color: p.dimText)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _MockDesktop(image: w?.path, theme: t),
+          const SizedBox(height: 14),
+          Text(
+            w?.name ?? '',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
+          ),
+          Text(
+            w == null ? '' : (w.cast ? 'Forge wallpaper' : w.folder),
+            style: TextStyle(fontSize: 12, color: p.dimText),
+          ),
+          const SizedBox(height: 12),
+          if (pal != null)
+            Row(
+              children: [
+                for (final c in [pal.source, pal.darkPrimary, pal.lightPrimary])
+                  Container(
+                    width: 26,
+                    height: 26,
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(color: parseHex(c), shape: BoxShape.circle),
+                  ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Its colours: the accent would be ${t.dark ? pal.darkPrimary : pal.lightPrimary}',
+                    style: TextStyle(fontSize: 12, color: p.dimText),
+                  ),
+                ),
+              ],
             ),
-          ]),
-        const SizedBox(height: 16),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          PillButton(palette: p, label: 'Set', icon: Icons.wallpaper_rounded, filled: true, onTap: w == null ? null : () => _set()),
-          PillButton(
-              palette: p,
-              label: 'Set + colour',
-              icon: Icons.palette_rounded,
-              onTap: w == null ? null : () => _set(colour: true)),
-          PillButton(
-              palette: p,
-              label: w?.favourite == true ? 'Favourite' : 'Add to favourites',
-              icon: w?.favourite == true ? Icons.star_rounded : Icons.star_outline_rounded,
-              onTap: w == null ? null : _favourite),
-        ]),
-        const Spacer(),
-        Text(_status, style: TextStyle(fontSize: 12, color: p.dimText)),
-        Text('Arrows move · Enter sets · F favourites · Delete removes a download · Esc closes',
-            style: TextStyle(fontSize: 11, color: p.dimText)),
-      ]),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              PillButton(
+                palette: p,
+                label: 'Set',
+                icon: Icons.wallpaper_rounded,
+                filled: true,
+                onTap: w == null ? null : () => _set(),
+              ),
+              PillButton(
+                palette: p,
+                label: 'Set + colour',
+                icon: Icons.palette_rounded,
+                onTap: w == null ? null : () => _set(colour: true),
+              ),
+              PillButton(
+                palette: p,
+                label: w?.favourite == true ? 'Favourite' : 'Add to favourites',
+                icon: w?.favourite == true ? Icons.star_rounded : Icons.star_outline_rounded,
+                onTap: w == null ? null : _favourite,
+              ),
+            ],
+          ),
+          const Spacer(),
+          Text(_status, style: TextStyle(fontSize: 12, color: p.dimText)),
+          Text(
+            'Arrows move · Enter sets · F favourites · Delete removes a download · Esc closes',
+            style: TextStyle(fontSize: 11, color: p.dimText),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -332,46 +415,75 @@ class _MockDesktop extends StatelessWidget {
       aspectRatio: 16 / 10,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(14),
-        child: Stack(fit: StackFit.expand, children: [
-          if (image != null)
-            Image.file(File(image!), fit: BoxFit.cover, cacheWidth: 760, errorBuilder: (_, _, _) => Container(color: p.window))
-          else
-            Container(color: p.window),
-          Align(
-            alignment: Alignment.topCenter,
-            child: Container(
-              height: 18,
-              color: c.tint(c.base.window.$1).withAlpha(c.windowAlpha + 40),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(children: [
-                Container(width: 22, height: 7, decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(4))),
-                const Spacer(),
-                Container(width: 30, height: 5, decoration: BoxDecoration(color: p.dimText, borderRadius: BorderRadius.circular(3))),
-              ]),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(46, 40, 46, 26),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(r),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (image != null)
+              Image.file(
+                File(image!),
+                fit: BoxFit.cover,
+                cacheWidth: 760,
+                errorBuilder: (_, _, _) => Container(color: p.window),
+              )
+            else
+              Container(color: p.window),
+            Align(
+              alignment: Alignment.topCenter,
               child: Container(
+                height: 18,
                 color: c.tint(c.base.window.$1).withAlpha(c.windowAlpha + 40),
-                padding: const EdgeInsets.all(12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Container(width: 90, height: 8, decoration: BoxDecoration(color: p.text, borderRadius: BorderRadius.circular(4))),
-                  const SizedBox(height: 8),
-                  Container(width: 140, height: 6, decoration: BoxDecoration(color: p.dimText, borderRadius: BorderRadius.circular(3))),
-                  const Spacer(),
-                  Container(
-                    width: 64,
-                    height: 20,
-                    decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(10)),
-                  ),
-                ]),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 7,
+                      decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(4)),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 30,
+                      height: 5,
+                      decoration: BoxDecoration(color: p.dimText, borderRadius: BorderRadius.circular(3)),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(46, 40, 46, 26),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(r),
+                child: Container(
+                  color: c.tint(c.base.window.$1).withAlpha(c.windowAlpha + 40),
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 90,
+                        height: 8,
+                        decoration: BoxDecoration(color: p.text, borderRadius: BorderRadius.circular(4)),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 140,
+                        height: 6,
+                        decoration: BoxDecoration(color: p.dimText, borderRadius: BorderRadius.circular(3)),
+                      ),
+                      const Spacer(),
+                      Container(
+                        width: 64,
+                        height: 20,
+                        decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -407,28 +519,49 @@ class _Tile extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(9),
-          child: Stack(fit: StackFit.expand, children: [
-            Image.file(File(src), fit: BoxFit.cover, cacheWidth: 400,
-                errorBuilder: (_, _, _) => Container(color: p.sidebar, child: Icon(Icons.broken_image_rounded, color: p.dimText))),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
-                decoration: const BoxDecoration(
-                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xAA000000)])),
-                child: Row(children: [
-                  Expanded(
-                    child: Text(wallpaper.name,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
-                  ),
-                  if (current) const Icon(Icons.check_circle_rounded, color: Colors.white, size: 15),
-                  if (wallpaper.favourite) const Icon(Icons.star_rounded, color: Colors.white, size: 15),
-                ]),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.file(
+                File(src),
+                fit: BoxFit.cover,
+                cacheWidth: 400,
+                errorBuilder: (_, _, _) => Container(
+                  color: p.sidebar,
+                  child: Icon(Icons.broken_image_rounded, color: p.dimText),
+                ),
               ),
-            ),
-          ]),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xAA000000)],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          wallpaper.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                        ),
+                      ),
+                      if (current) const Icon(Icons.check_circle_rounded, color: Colors.white, size: 15),
+                      if (wallpaper.favourite) const Icon(Icons.star_rounded, color: Colors.white, size: 15),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -436,7 +569,14 @@ class _Tile extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.palette, required this.label, this.selected = false, this.icon, required this.onTap, this.tooltip});
+  const _Chip({
+    required this.palette,
+    required this.label,
+    this.selected = false,
+    this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
 
   final ForgePalette palette;
   final String label;
@@ -458,10 +598,13 @@ class _Chip extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: selected ? p.accent : Colors.transparent),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(label, style: TextStyle(fontSize: 12.5, color: p.text)),
-          if (icon != null) ...[const SizedBox(width: 6), Icon(icon, size: 14, color: p.dimText)],
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: TextStyle(fontSize: 12.5, color: p.text)),
+            if (icon != null) ...[const SizedBox(width: 6), Icon(icon, size: 14, color: p.dimText)],
+          ],
+        ),
       ),
     );
     return tooltip == null ? chip : Tooltip(message: tooltip!, child: chip);

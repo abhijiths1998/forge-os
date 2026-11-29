@@ -16,6 +16,8 @@
 //!   (Hyprland) then runs forge-theme-sync, as for any theme change.
 //! - Thumbnails: 512 px PNGs in ~/.cache/forge/wallpapers/, made on request.
 
+pub mod sources;
+
 use std::path::{Path, PathBuf};
 
 use forge_ipc::{WallpaperInfo, WallpaperItem, WallpaperPalette};
@@ -46,12 +48,33 @@ fn system_dir() -> PathBuf {
 }
 
 /// ~/.config/forge/wallpapers.toml.
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     /// More folders to show (besides ~/Pictures/Wallpapers and downloads).
     pub folders: Vec<String>,
     pub favourites: Vec<String>,
+    /// Online sources' API keys (yours; this file is kept at mode 600).
+    pub keys: Keys,
+    /// Wallhaven beyond SFW: only with your own key, and only if you say so.
+    pub wallhaven_nsfw: bool,
+    /// The most the downloads folder may hold, in MB.
+    pub download_cap_mb: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { folders: vec![], favourites: vec![], keys: Keys::default(), wallhaven_nsfw: false, download_cap_mb: 2048 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
+pub struct Keys {
+    pub wallhaven: Option<String>,
+    pub nasa: Option<String>,
+    pub unsplash: Option<String>,
+    pub pexels: Option<String>,
 }
 
 impl Settings {
@@ -65,11 +88,14 @@ impl Settings {
 
     pub fn save(&self) -> Result<(), String> {
         let text = format!("# Forge's wallpapers (forgectl wallpaper, Forge Themes).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
-        write_atomic(&Self::path(), text.as_bytes())
+        write_atomic(&Self::path(), text.as_bytes())?;
+        // API keys are in here: for the user only.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(Self::path(), std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

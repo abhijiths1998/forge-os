@@ -47,6 +47,28 @@ class WallPalette {
   final String lightPrimary, darkPrimary;
 }
 
+/// A picture from an online source, with its credit.
+class OnlineItem {
+  OnlineItem(this.json);
+
+  final Map<String, dynamic> json;
+  String get source => json['source'] as String;
+  String get id => json['id'] as String;
+  String get title => json['title'] as String;
+  String get author => json['author'] as String;
+  String get pageUrl => json['page_url'] as String;
+  String get licence => (json['licence'] as String).split('|').first;
+  String? get thumbnail => json['thumbnail'] as String?;
+  int get width => (json['width'] as num).toInt();
+  int get height => (json['height'] as num).toInt();
+
+  /// The credit line under it.
+  String get credit {
+    final by = author.isEmpty ? '' : '$author · ';
+    return '$by${const {'wallhaven': 'Wallhaven', 'nasa': 'NASA APOD', 'unsplash': 'Unsplash', 'pexels': 'Pexels'}[source] ?? source}';
+  }
+}
+
 class Engine {
   static String get downloadsDir {
     final home = Platform.environment['HOME'] ?? '';
@@ -102,6 +124,48 @@ class Engine {
     if (r == null || r.exitCode != 0) return [];
     return (r.stdout as String).split('\n').where((l) => l.trim().isNotEmpty).toList();
   }
+
+  // --- Online sources (fetched by the engine, not by this app) ---
+
+  /// A page of results; the error text if the source said no.
+  static Future<(List<OnlineItem>, String?)> search(String source, String query, {bool anime = false, int page = 1}) async {
+    final r = await _run(_forgectl, [
+      'wallpaper', 'search', source, ...query.split(' ').where((w) => w.isNotEmpty),
+      if (anime) '--anime', '--page', '$page', '--json',
+    ]);
+    if (r == null) return (<OnlineItem>[], 'forgectl is not installed');
+    if (r.exitCode != 0) return (<OnlineItem>[], (r.stderr as String).trim().replaceFirst('forgectl: ', ''));
+    try {
+      final j = jsonDecode((r.stdout as String).trim()) as List;
+      return ([for (final i in j) OnlineItem(i as Map<String, dynamic>)], null);
+    } catch (_) {
+      return (<OnlineItem>[], 'unexpected answer from forgectl');
+    }
+  }
+
+  /// Downloads a result (with its credit); the file, or null and the error.
+  static Future<(String?, String?)> download(OnlineItem item) async {
+    final r = await _run(_forgectl, ['wallpaper', 'download', item.source, item.id, '--json']);
+    if (r == null) return (null, 'forgectl is not installed');
+    if (r.exitCode != 0) return (null, (r.stderr as String).trim().replaceFirst('forgectl: ', ''));
+    return (jsonDecode((r.stdout as String).trim()) as String, null);
+  }
+
+  /// Which sources have keys ("key set"/"no key"), and the Wallhaven opt-in.
+  static Future<Map<String, bool>> keys() async {
+    final r = await _run(_forgectl, ['wallpaper', 'key']);
+    final out = <String, bool>{};
+    if (r == null || r.exitCode != 0) return out;
+    for (final l in (r.stdout as String).split('\n')) {
+      final m = RegExp(r'^(\w+)\s+(key set|no key)').firstMatch(l);
+      if (m != null) out[m.group(1)!] = m.group(2) == 'key set';
+      if (l.startsWith('wallhaven beyond SFW:')) out['wallhaven-nsfw'] = l.endsWith('on');
+    }
+    return out;
+  }
+
+  static Future<void> setKey(String source, String value) =>
+      _run(_forgectl, ['wallpaper', 'key', source, value.isEmpty ? '--clear' : value]);
 
   // --- forge-fetch ---
 

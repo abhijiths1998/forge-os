@@ -139,6 +139,9 @@ pub enum Request {
     WallpaperCurrent,
     WallpaperFavourite { path: String, favourite: bool },
     WallpaperPalette { path: String },
+    /// Online sources: a page of results, and downloading one.
+    WallpaperSearch { source: String, query: String, anime: bool, page: u32 },
+    WallpaperDownload { item: OnlineItem },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -147,6 +150,7 @@ pub enum Reply {
     Wallpapers(Vec<WallpaperItem>),
     Wallpaper(WallpaperInfo),
     Palette(WallpaperPalette),
+    Online(Vec<OnlineItem>),
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),
@@ -441,6 +445,24 @@ pub struct WallpaperItem {
 pub struct WallpaperInfo {
     pub path: Option<String>,
     pub palette: Option<WallpaperPalette>,
+}
+
+/// A picture from an online source, with its credit.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct OnlineItem {
+    pub source: String,
+    pub id: String,
+    pub title: String,
+    pub thumb_url: String,
+    pub full_url: String,
+    pub page_url: String,
+    pub author: String,
+    pub author_url: String,
+    pub licence: String,
+    pub width: u32,
+    pub height: u32,
+    /// The thumbnail, fetched into the cache.
+    pub thumbnail: Option<String>,
 }
 
 /// A few Material 3 roles, "#rrggbb".
