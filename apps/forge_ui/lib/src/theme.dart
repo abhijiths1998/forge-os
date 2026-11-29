@@ -278,7 +278,7 @@ Color? parseHex(Object? v) {
 
 const forgeGlass = ForgeTheme(id: 'forge-glass', name: 'Forge Glass', wallpaper: 'ForgeGlass');
 
-const builtInThemes = <ForgeTheme>[
+final builtInThemes = <ForgeTheme>[
   forgeGlass,
   ForgeTheme(
     id: 'forge-glass-light',
@@ -346,4 +346,57 @@ const builtInThemes = <ForgeTheme>[
     tintHue: 335,
     tintStrength: 0.9,
   ),
+  // The Hydra family, after the look of the Hydra Hyprland setup: deep
+  // crust surfaces at about 75 %, a plain soft blur (no lens), 12 px
+  // corners and one pastel accent. ForgeDE's "islands" panel style gives
+  // its pill bar. Each varies only the accent and how far the glass leans
+  // toward it.
+  ...hydraThemes,
+];
+
+const _hydraGlass = (
+  blur: 6,
+  saturation: 1.4,
+  lensWidth: 1.0,
+  lensStrength: 3,
+  bevel: 5,
+  windowOpacity: 62,
+  menuOpacity: 75,
+  terminalOpacity: 82,
+  cornerRadius: 12,
+);
+
+ForgeTheme _hydra(String id, String name, Color accent, double hue, double strength,
+        {bool dark = true, int? blur, int? windowOpacity, int? menuOpacity}) =>
+    ForgeTheme(
+      id: id,
+      name: name,
+      dark: dark,
+      accent: accent,
+      tintHue: hue,
+      tintStrength: strength,
+      blur: blur ?? _hydraGlass.blur,
+      saturation: _hydraGlass.saturation,
+      lensWidth: _hydraGlass.lensWidth,
+      lensStrength: _hydraGlass.lensStrength,
+      bevel: _hydraGlass.bevel,
+      windowOpacity: windowOpacity ?? _hydraGlass.windowOpacity,
+      menuOpacity: menuOpacity ?? _hydraGlass.menuOpacity,
+      terminalOpacity: _hydraGlass.terminalOpacity,
+      cornerRadius: _hydraGlass.cornerRadius,
+    );
+
+final hydraThemes = <ForgeTheme>[
+  // Mauve on crust: the original.
+  _hydra('hydra', 'Hydra', const Color(0xFFCBA6F7), 262, 0.7),
+  // Pink, like the warm side of its moonlit wallpapers.
+  _hydra('hydra-rosewater', 'Hydra Rosewater', const Color(0xFFF5C2E7), 318, 0.6),
+  // Its network-speed blue.
+  _hydra('hydra-sapphire', 'Hydra Sapphire', const Color(0xFF89B4FA), 220, 0.7),
+  // Teal for a calmer, cooler desk.
+  _hydra('hydra-teal', 'Hydra Teal', const Color(0xFF94E2D5), 178, 0.5),
+  // Lavender with more, lighter glass: the lock screen's moonlight.
+  _hydra('hydra-moonlit', 'Hydra Moonlit', const Color(0xFFB4BEFE), 245, 1.0, blur: 9, windowOpacity: 48, menuOpacity: 62),
+  // A light take on the same family.
+  _hydra('hydra-latte', 'Hydra Latte', const Color(0xFF8839EF), 268, 0.6, dark: false, windowOpacity: 70, menuOpacity: 80),
 ];

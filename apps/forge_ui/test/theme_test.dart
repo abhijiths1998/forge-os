@@ -37,4 +37,17 @@ void main() {
     // A known field is never shadowed by a stale copy in extra.
     expect(t.extra.containsKey('terminalOpacity'), isFalse);
   });
+
+  test('built-in themes have unique ids and the Hydra family round-trips', () {
+    final ids = builtInThemes.map((t) => t.id).toList();
+    expect(ids.toSet().length, ids.length);
+    final hydra = builtInThemes.where((t) => t.id.startsWith('hydra')).toList();
+    expect(hydra.length, 6);
+    expect(hydra.map((t) => hex(t.accent)).toSet().length, 6);
+    for (final t in hydra) {
+      final back = ForgeTheme.fromJson(jsonDecode(jsonEncode(t.toJson())) as Map<String, dynamic>);
+      expect(back.toJson(), t.toJson(), reason: t.id);
+      expect(back.cornerRadius, 12);
+    }
+  });
 }
