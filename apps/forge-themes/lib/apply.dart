@@ -5,7 +5,7 @@
 // Flatpak and the login screen (forge-daemon or forged also run it when the
 // file changes).
 //   glass   - blur, edge and corners: cheap, so sliders apply them as they
-//             move (`hyprctl reload` for Hyprland; forge-comp watches);
+//             move (forge-comp watches the file);
 //   colours - everything else too: apps repaint, so this waits for a
 //             slider's release.
 // With "colour from wallpaper" on, the accent and tint in the file are the
@@ -59,7 +59,6 @@ class Applier {
 
   Future<void> glass(ForgeTheme t) async {
     _write(t);
-    await _run('hyprctl', ['reload']);
   }
 
   Future<void> colours(ForgeTheme t) async {

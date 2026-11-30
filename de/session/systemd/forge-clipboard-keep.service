@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep copied text after the app it came from closes
+PartOf=forgede-session.target
+After=forgede-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+ExecStart=/usr/bin/wl-clip-persist --clipboard regular
+Restart=on-failure
+Slice=background.slice
+
+[Install]
+WantedBy=forgede-session.target

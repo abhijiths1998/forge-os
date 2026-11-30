@@ -212,6 +212,16 @@ impl Config {
 mod tests {
     use super::*;
 
+    /// The live ISO's forge.toml (profile/airootfs/root/customize_airootfs.sh)
+    /// is only an autostart line: everything else must stay the default.
+    #[test]
+    fn autostart_only_file_keeps_defaults() {
+        let c = Config::parse("autostart = [\"forge-live-installer\"]\n").unwrap();
+        assert_eq!(c.autostart, vec!["forge-live-installer".to_string()]);
+        assert_eq!(c.keybinds, Config::default().keybinds);
+        assert!(!c.keybinds.is_empty());
+    }
+
     #[test]
     fn defaults_roundtrip() {
         let c = Config::default();

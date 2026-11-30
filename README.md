@@ -2,17 +2,16 @@
 
 *Built hot. Runs cool.*
 
-Forge OS is an Arch-based Linux distro for gaming on Hyprland, with
+Forge OS is an Arch-based Linux distro for gaming on ForgeDE, with
 first-class NVIDIA support. It cherry-picks ideas from CachyOS, Nobara,
 Garuda, Bazzite and EndeavourOS instead of copying any one of them. See
 `docs/ROADMAP.md` for the feature rationale and what's still ahead.
 
-**Forge OS 3** is Forge's own desktop: Hyprland with Forge's shell in
-Quickshell, and ForgeDE, Forge's own compositor and shell; no KDE. It arrives in steps (3.0 the
-Hyprland desktop, then Forge Arcade and Forge Terminal, the Forge cast and
-wallpapers, Forge Settings, Forge Code, onboarding). The plan is in
-`docs/RELEASES.md`, the move itself in `docs/HYPRLAND.md`; the version is
-set in `forge-os-release` (`forge about` shows it).
+**Forge OS 3** is Forge's own desktop: ForgeDE (`de/`), a Rust compositor
+and daemon with a Flutter shell; no KDE and, since 30 Nov 2026, no
+Hyprland. The plan is in `docs/RELEASES.md`; `docs/HYPRLAND.md` is the
+history of the KDE → Hyprland → ForgeDE move. The version is set in
+`forge-os-release` (`forge about` shows it).
 
 ## What you get
 
@@ -32,20 +31,23 @@ set in `forge-os-release` (`forge about` shows it).
   (grub-btrfs).
 - **Installer:** Calamares, for UEFI and legacy BIOS machines.
 
-## The desktop: Forge Glass on Hyprland
+## The desktop: ForgeDE
 
-A calm pastel "liquid glass" desktop: Hyprland frosts translucent windows,
-menus and panels, with rounded squircle corners, a soft lit edge and a deep
-shadow (`apps/forge-session`). Forge's shell (`apps/forge-shell`, Quickshell)
-draws a slim floating glass bar with workspaces, the clock and what's
-playing, the Control Center, notifications with do not disturb, volume and
-brightness displays, and a shortcut panel on the desktop that teaches the
-keys (Super+/ shows them all, holding Super shows what each next key does).
-Shortcuts follow Windows and macOS habits: Super+Q closes, Super+E opens
-files, Super+L locks, Super+arrows snap, Super+1 to 9 switch workspaces,
-Alt+Tab switches windows, Super+Space opens the command bar, Print takes a
-screenshot. Tiling is a per-workspace switch (Super+Shift+T), off to begin
-with. Plus Jakarta Sans type, light and dark. In a terminal:
+Forge's own Wayland desktop (`de/`, see `de/README.md`): `forge-comp` (Rust,
+Smithay) draws the windows, their glass title bars, workspaces, snapping,
+per-workspace tiling, Alt+Tab, the lock screen and the wallpaper;
+`forge-daemon` (Rust) serves notifications, network, Bluetooth, sound,
+battery, power and Forge Thermal; the Flutter shell draws the panel, the
+launcher, quick settings and the shortcut panel. A calm pastel "liquid
+glass" look, Plus Jakarta Sans type, light and dark. Nothing to memorise:
+Super opens the launcher and Super+K the shortcut panel, whose buttons do
+everything a key would. Shortcuts follow Windows and macOS habits: Super+Q
+closes, Super+E opens files, Super+L locks, Super+arrows snap, Super+1 to 4
+switch workspaces, Alt+Tab switches windows, Super+Space opens the
+launcher, Super+Shift+S takes a screenshot. Tiling is a per-workspace
+switch (Super+W), off to begin with. Settings: ForgeDE Settings
+(`forge-de-settings`, Super+I), which writes `~/.config/forge/forge.toml`.
+In a terminal:
 
 ```sh
 forge install obs-studio   # repos, Chaotic-AUR, AUR (via pamac)
@@ -68,13 +70,11 @@ theme set in the Theming Kit:
 | **Forge Launcher**: Super+Space / Alt+Space command bar for apps, files, Forge actions, power, maths, `> command` and `? web search` | KRunner | Flutter + GTK runner (layer shell) |
 | **Forge Store**: Discover, categories, search (repos, Chaotic-AUR, AUR), installed, updates | Pamac GUI | Flutter + libpamac (C++) |
 | **Forge Browser**: tabs (across the top or vertical), bookmarks, history, downloads, built-in ad and tracker blocking (EasyList, EasyPrivacy, Peter Lowe) | Brave as the default | C++ / Qt WebEngine |
-| **Forge Shell**: the bar, the Control Center (Wi-Fi, Bluetooth, quiet, dark mode, tiling, night light, brightness, volume, power and cooling profiles, now playing), notifications, OSDs, the desktop shortcut panel, the cheat sheet, overview, Alt+Tab, clipboard and emoji pickers; state from `forged` | A panel, Control Center and notifications | Quickshell (QML) + `forged` (Python, D-Bus) |
 | **Forge Shot**: screenshots on the Print keys: an area on the frozen screen (loupe, handles), a window (click it) or the whole screen; a thumbnail after; an editor (arrows, boxes, text, highlighter, pixelate, numbered steps, crop); copy, save, copy the text in it. Super+Alt+R records the screen (gpu-screen-recorder, NVENC) | Spectacle | Flutter (forge_ui) + grim |
 | **Forge Themes**: themes with their wallpapers (Forge Glass, Frost, Midnight, Ember, Aurora, Mint...), wallpapers (your folders, Forge's, online: Wallhaven, NASA, Unsplash, Pexels; rotation; colour from the wallpaper), live wallpapers (shaders, video), colour and glass sliders, the terminal's fetch screen; `forge theme <name>`, `forgectl wallpaper` | Appearance and wallpaper settings | Flutter (forge_ui) |
-| **Forge Settings**: displays, keyboard, mouse, shortcuts with conflict detection, default apps, startup, sound, network/VPN, Bluetooth, users, about; writes `keybinds.user.lua` and `monitors.lua` | System Settings on Hyprland (which has none) | Flutter (forge_ui) |
 
-Each is translucent, so Hyprland's blur frosts it like the rest of the
-desktop, and each draws a glass title bar of its own (Hyprland draws none). Brave stays installed for sites that need Widevine DRM.
+Each is translucent, so forge-comp's blur frosts it like the rest of the
+desktop. Brave stays installed for sites that need Widevine DRM.
 
 ## One theme everywhere
 
@@ -84,7 +84,7 @@ reaches as much of the system as can take one:
 
 | Where | How |
 |---|---|
-| Hyprland: blur, the lit edge, corners, shadows | forge-session's `theme.lua` reads theme.json; `hyprctl reload` |
+| ForgeDE: blur, the lit edge, corners, shadows | forge-comp watches theme.json |
 | Forge's shell (bar, Control Center, panels) | reads theme.json live |
 | Forge apps (Launcher, Store, Files, Terminal...) and Forge Code | read theme.json |
 | GTK 3 and 4 apps | `forge.css` (libadwaita's named colours, which adw-gtk3 follows), light/dark, icons, fonts, cursor |

@@ -160,9 +160,9 @@ gst-plugins-bad
 gst-plugins-ugly
 gst-libav
 
-# The desktop is Hyprland with Forge's shell (forge-session, forge-shell,
-# below; docs/HYPRLAND.md), and ForgeDE (de/). No KDE: Forge's own apps
-# and these stopgaps cover the rest, until Forge versions exist.
+# The desktop is ForgeDE (de/, packages/forgede). Hyprland and KDE are gone
+# (docs/HYPRLAND.md is the history): Forge's own apps and these stopgaps
+# cover the rest, until Forge versions exist.
 gnome-text-editor
 file-roller
 loupe
@@ -197,8 +197,8 @@ bluez-utils
 # terminal's fetch screen. Replaces the Theming Kit and Forge Wallpapers.
 forge-themes
 
-# Forge Glass (pastel liquid glass; Hyprland draws the glass itself, see
-# forge-session's look.lua). The pieces it builds on:
+# Forge Glass (pastel liquid glass; forge-comp draws the glass itself). The
+# pieces it builds on:
 # - whitesur-icon-theme: the rounded-square app icons (built from AUR, see
 #   build/Containerfile; its Apple start-here icons get replaced in
 #   customize_airootfs.sh)
@@ -208,32 +208,18 @@ forge-themes
 whitesur-icon-theme
 ttf-jetbrains-mono-nerd
 
-# Forge's Hyprland session (forge-session, apps/forge-session): Hyprland
-# started through uwsm, Forge's defaults in /usr/share/forge/hypr, the
-# portals, polkit agent, idle/lock, clipboard history, auto-mount and the
-# wallpaper. See docs/HYPRLAND.md.
-forge-session
 # ForgeDE (packages/forgede, built from de/): Forge's own desktop, a Rust
-# compositor and daemon with a Flutter shell. An extra login-screen session;
-# autologin stays on Hyprland until ForgeDE has been tried on hardware.
+# compositor and daemon with a Flutter shell; the only session, and the one
+# SDDM logs into. It brings the portals, polkit agent, idle/lock, clipboard
+# history (cliphist), auto-mount (udiskie) and the wallpaper.
 forgede
-hyprland
-uwsm
-xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
-hyprpolkitagent
-hypridle
-hyprlock
-hyprpicker
-hyprsunset
-hyprland-guiutils
 qt6-wayland
 qt5-wayland
 qt6ct
 kvantum
 adw-gtk-theme
 adwaita-cursors
-awww
 grim
 slurp
 wl-clipboard
@@ -254,7 +240,6 @@ btop
 nm-connection-editor
 network-manager-applet
 blueman
-nwg-displays
 gpu-screen-recorder
 noto-fonts
 noto-fonts-emoji
@@ -263,21 +248,6 @@ noto-fonts-cjk
 # Forge Launcher (apps/forge-launcher, built into the local repo by
 # apps/build-packages.sh): the Meta+Space command bar, in place of KRunner.
 forge-launcher
-
-# Forge shell (apps/forge-shell, Quickshell): the bar, Control Center,
-# notifications, OSDs, the desktop shortcut panel and the overlays.
-forge-shell
-quickshell
-qt6-5compat
-wtype
-unicode-emoji
-
-# Forge Settings (apps/forge-settings, Flutter on forge_ui): displays,
-# keyboard, mouse, shortcuts with conflict detection, default apps, startup,
-# sound, network/VPN, Bluetooth, users, about. Writes keybinds.user.lua and
-# monitors.lua under ~/.config/hypr/.
-forge-settings
-
 
 # Forge Code (packages/forge-code): Neovim with Forge's offline config.
 neovim

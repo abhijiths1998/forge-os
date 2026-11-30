@@ -64,7 +64,7 @@ pkg() { # pamac verb, pacman fallback args...
 
 # A change to the Forge theme file (~/.config/forge/theme.json): keys and
 # values as JSON, merged in. forged sees the file change and runs
-# forge-theme-sync, which reloads Hyprland and themes GTK and Qt.
+# forge-theme-sync, which themes GTK and Qt (forge-comp watches the file).
 THEME_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/forge/theme.json"
 theme_set() {
     python3 - "${THEME_JSON}" "$1" <<'PY'
@@ -84,8 +84,8 @@ PY
     have forge-theme-sync && forge-theme-sync --no-login >/dev/null 2>&1
 }
 
-# Glass looks, in the Theming Kit's terms (theme.json). Hyprland has no
-# refraction, so the lens shows as a lit edge (forge-session's theme.lua):
+# Glass looks, in the Theming Kit's terms (theme.json), as forge-comp draws
+# them (glass.rs):
 # calm is plain frosted glass with the faintest edge, liquid (the default)
 # a gentle one, bold a brighter one and a stronger blur.
 declare -A GLASS=(
@@ -106,7 +106,7 @@ ${BOLD}forge${OFF} ${GREY}— one command for forge-os${OFF}
   ${PERI}tile${OFF} [on|off|all ..] tiling for this workspace ${GREY}(all on|off: every one)${OFF}
   ${PERI}glass${OFF} [preset]      glass look ${GREY}(calm, liquid, bold)${OFF}
   ${PERI}thermal${OFF} [profile]   CPU/GPU clock limits ${GREY}(silent, cool, balanced, performance)${OFF}
-  ${PERI}keys${OFF} [list|set <cat> <desc> <key>]  list or rebind shortcuts ${GREY}(writes ~/.config/hypr/keybinds.user.lua)${OFF}
+  ${PERI}keys${OFF} [list|set]      list shortcuts, or change them in ForgeDE Settings
   ${PERI}find${OFF} <request>       find files ${GREY}("the pdf from march", "big videos")${OFF}
   ${PERI}space${OFF} [cleanup]     what's using the disk, and what could go
   ${PERI}about${OFF}               this system, briefly
@@ -195,23 +195,29 @@ case "${cmd}" in
         fi
         ;;
     tile)
-        have forged || fail "forged is missing"
+        # ForgeDE keeps tiling per workspace; `forgectl state` marks the
+        # active one with * and tiled ones with T, e.g. "*1T(2) 2(0)".
+        have forgectl || fail "forgectl is missing (ForgeDE)"
+        ws="$(forgectl state 2>/dev/null | sed -n 's/^workspaces: //p' | sed 's/   \[locked\]$//')"
+        [[ -n "${ws}" ]] || fail "ForgeDE isn't running"
+        read -r -a tokens <<<"${ws}"
+        is_tiled() { [[ "$1" =~ T\([0-9]+\)$ ]]; }
         case "${1:-toggle}" in
             on|off|toggle)
-                forged set tiling "${1:-toggle}" || exit 1
-                state="$(forged state | python3 -c 'import json,sys; t=json.load(sys.stdin)["tiling"]; print(("on" if t["enabled"] else "off") + " for workspace " + str(t["workspace"]))')"
-                ok "tiling ${state}" ;;
+                for t in "${tokens[@]}"; do [[ "${t}" == \** ]] && active="${t}"; done
+                [[ -n "${active:-}" ]] || fail "no active workspace"
+                if [[ "${1:-toggle}" == toggle ]] || { [[ "$1" == on ]] && ! is_tiled "${active}"; } \
+                    || { [[ "$1" == off ]] && is_tiled "${active}"; }; then
+                    forgectl tiling >/dev/null || exit 1
+                fi
+                ok "tiling ${1:-toggled} for this workspace" ;;
             all)
                 [[ "${2:-}" == on || "${2:-}" == off ]] || fail "forge tile all ${PERI}on${OFF}|${PERI}off${OFF}"
-                state_file="${XDG_STATE_HOME:-$HOME/.local/state}/forge/tiling.json"
-                python3 - "${state_file}" "$2" <<'PY'
-import json, sys
-from pathlib import Path
-path = Path(sys.argv[1])
-path.parent.mkdir(parents=True, exist_ok=True)
-path.write_text(json.dumps({"default": sys.argv[2] == "on", "workspaces": {}}, indent=2) + "\n")
-PY
-                hyprctl eval 'forge.tiling.reload()' >/dev/null 2>&1
+                for i in "${!tokens[@]}"; do
+                    if { [[ "$2" == on ]] && ! is_tiled "${tokens[$i]}"; } || { [[ "$2" == off ]] && is_tiled "${tokens[$i]}"; }; then
+                        forgectl tiling "$((i + 1))" >/dev/null || exit 1   # workspaces count from 1
+                    fi
+                done
                 ok "tiling ${2} on every workspace" ;;
             *) fail "tile is ${PERI}on${OFF}, ${PERI}off${OFF} or ${PERI}all on|off${OFF}" ;;
         esac
@@ -232,97 +238,21 @@ PY
         forge-mind ask --deep "$@"
         ;;
     keys)
-        # List and rebind keybinds from hyprctl binds -j. A rebind writes
-        # ~/.config/hypr/keybinds.user.lua (loaded after keybinds.lua, so the
-        # user's overrides win) and reloads Hyprland's config. A key already
-        # in use is a conflict and is rejected.
-        case "${1:-}" in
-            list|'')
-                have hyprctl || fail "hyprctl isn't running"
-                hyprctl binds -j | python3 - <<'PY'
-import json, re, sys
-try:
-    binds = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-by_cat = {}
-for b in binds:
-    if not isinstance(b, dict): continue
-    desc = b.get('description') or ''
-    cat, text = 'Other', desc
-    m = re.match(r'^\[([^\]]+)\]\s*(.*)$', desc)
-    if m:
-        cat, text = m.group(1), m.group(2)
-    by_cat.setdefault(cat, []).append((text, b.get('keys') or ''))
-for cat in sorted(by_cat):
-    print(f'== {cat}')
-    for text, keys in by_cat[cat]:
-        print(f'  {keys:24}  {text}')
-    print()
-PY
-                ;;
-            set|rebind)
-                [[ $# -eq 3 ]] || fail "usage: forge keys set <category> <description> <new-key>"
-                want_cat="$1"; want_desc="$2"; newkey="$3"
-                have hyprctl || fail "hyprctl isn't running"
-                # Ask python to find the bind, check conflicts, and print
-                #   oldkey OK
-                # or
-                #   oldkey CONFLICT <owner-description>
-                # or exit 1 when there's no such bind.
-                result="$(hyprctl binds -j | python3 - "$want_cat" "$want_desc" "$newkey" <<'PY'
-import json, re, sys
-cat, desc, newkey = sys.argv[1], sys.argv[2], sys.argv[3]
-try:
-    binds = json.load(sys.stdin)
-except Exception:
-    sys.exit(1)
-for b in binds:
-    if not isinstance(b, dict): continue
-    d = b.get('description') or ''
-    m = re.match(r'^\[([^\]]+)\]\s*(.*)$', d)
-    if m and m.group(1) == cat and m.group(2) == desc:
-        old = b.get('keys') or ''
-        for b2 in binds:
-            if not isinstance(b2, dict): continue
-            k2 = b2.get('keys') or ''
-            if k2 == newkey and k2 != old:
-                d2 = b2.get('description') or ''
-                print(f'{old} CONFLICT {d2}')
-                sys.exit(0)
-        print(f'{old} OK')
-        sys.exit(0)
-sys.exit(1)
-PY
-)"
-                status="${result##* }"
-                oldkey="${result%% *}"
-                case "${status}" in
-                    CONFLICT)
-                        owner="${result#* }"; owner="${owner#* }"
-                        fail "keybind conflict: $newkey is already used by ${owner}"
-                        ;;
-                    OK)
-                        ;;
-                    *)
-                        fail "no such bind: [$want_cat] $want_desc"
-                        ;;
-                esac
-                hyprctl keyword unbind "${oldkey}" >/dev/null 2>&1 || true
-                hyprctl keyword bind "${newkey}" exec "${want_desc}" >/dev/null 2>&1 || true
-                mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
-                cat > "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/keybinds.user.lua" <<LUA
--- Keybinds rewritten by Forge Settings (\`forge keys\`).
--- Loaded after keybinds.lua, so these overrides win.
-hl.unbind("${oldkey}")
-hl.bind("${newkey}", hl.dsp.exec_cmd("${want_desc}"),
-    { description = "[${want_cat}] ${want_desc}" })
-LUA
-                hyprctl reload >/dev/null 2>&1 || true
-                ok "keybind [$want_cat] $want_desc is now $newkey"
-                ;;
-            *)
-                usage; exit 1 ;;
+        # ForgeDE's shortcuts live in ~/.config/forge/forge.toml ([keybinds]);
+        # ForgeDE Settings (Shortcuts) edits them with conflict checks.
+        case "${1:-list}" in
+            list)
+                f="${XDG_CONFIG_HOME:-$HOME/.config}/forge/forge.toml"
+                if [[ -f "${f}" ]] && grep -q '^\[keybinds\]' "${f}"; then
+                    sed -n '/^\[keybinds\]/,/^\[/{/^\[/d;/^$/d;p}' "${f}"
+                else
+                    say "the defaults: Super+K shows them all ${GREY}(the shortcut panel)${OFF}"
+                fi ;;
+            set|edit)
+                have forge-de-settings || fail "ForgeDE Settings is missing"
+                say "opening ForgeDE Settings: change shortcuts there"
+                setsid -f forge-de-settings >/dev/null 2>&1 ;;
+            *) fail "keys is ${PERI}list${OFF} or ${PERI}set${OFF}" ;;
         esac
         ;;
     space|disk)

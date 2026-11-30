@@ -24,6 +24,11 @@ for f in "$D"/crates/forge-livewall/shaders/*.frag; do
     install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
 install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
+# Session helpers: the GPU environment, screen recording, log out.
+for f in "$D"/session/bin/*; do
+    install -Dm755 "$f" "$r/bin/$(basename "$f")"
+done
+install -Dm644 "$D/session/data/gamemode.ini" "${dest}/etc/gamemode.ini"
 
 # The Flutter bundles keep their lib/ and data/ beside the binary.
 # Refuse a bundle older than its Dart sources (a stale build once hid the

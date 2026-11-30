@@ -22,8 +22,8 @@ They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
 `packages/forge_bridge`).
 
 ## Using it
-- Log in: pick **ForgeDE** on the login screen (Hyprland stays the
-  default and the fallback).
+- Log in: ForgeDE is Forge OS's only session (Hyprland left the ISO on
+  30 Nov 2026); SDDM logs into it.
 - Nothing to memorise: **Super** opens the launcher; the grid button on the
   panel, **Super+K**, the top-left hot corner, or a right-click on any title
   bar opens the shortcut panel, whose big buttons do everything a key would
@@ -74,5 +74,5 @@ Built and tested nested inside KDE on the RTX 3050: windows, snapping,
 tiling, workspaces, lock screen (PAM), alt-tab, panel with live stats,
 launcher, quick settings, shortcut panel, settings, portal screenshots.
 Memory 242 MB PSS for all three processes, idle CPU 0.7 %.
-**Not yet tried on a real TTY session** since the port: that's the next
-step before it can replace Hyprland day to day.
+First real SDDM runs on the dev laptop from 28 Nov 2026; it became the
+ISO's only desktop on 30 Nov 2026.

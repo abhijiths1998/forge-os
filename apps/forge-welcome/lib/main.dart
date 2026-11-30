@@ -1,4 +1,4 @@
-// Forge Welcome: first-boot onboarding for Forge OS on Hyprland.
+// Forge Welcome: first-boot onboarding for Forge OS (ForgeDE).
 //
 // Shows first-boot choices (Flathub opt-in, NVIDIA re-check, codecs,
 // optional extra apps) plus the Keyboard Dojo tutorial that teaches the 10
@@ -185,14 +185,14 @@ class _DojoPageState extends State<DojoPage> {
   static final _lessons = <(String, String, String)>[
     ('Super + Space', 'Open the Forge Launcher', 'Press Super + Space to open the command bar.'),
     ('Super + Q', 'Close a window', 'Press Super + Q to close the focused window.'),
-    ('Super + E', 'Open Files', 'Press Super + E to open Forge Files.'),
+    ('Super + E', 'Open Files', 'Press Super + E to open Files.'),
     ('Super + Left / Right', 'Snap windows', 'Press Super + Left or Right to snap the window to a half.'),
-    ('Super + 1..9', 'Switch workspaces', 'Press Super + 1 through 9 to switch workspaces.'),
+    ('Super + 1..4', 'Switch workspaces', 'Press Super + 1 through 4 to switch workspaces.'),
     ('Alt + Tab', 'Switch windows', 'Hold Alt and press Tab to cycle windows.'),
-    ('Super + /', 'Cheat sheet', 'Press Super + / to see every shortcut.'),
+    ('Super + K', 'Cheat sheet', 'Press Super + K to see every shortcut.'),
     ('Super + L', 'Lock', 'Press Super + L to lock the screen.'),
-    ('Super + A', 'Control Center', 'Press Super + A to open the Control Center.'),
-    ('Super + Shift + T', 'Toggle tiling', 'Press Super + Shift + T to turn tiling on or off for this workspace.'),
+    ('Super + A', 'Quick settings', 'Press Super + A to open quick settings.'),
+    ('Super + W', 'Toggle tiling', 'Press Super + W to turn tiling on or off for this workspace.'),
   ];
 
   @override

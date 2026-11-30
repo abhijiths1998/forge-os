@@ -7,7 +7,7 @@ pkgdesc="Forge OS Welcome: first-boot choices and Keyboard Dojo shortcut tutoria
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('gtk3' 'glib2' 'hyprland')
+depends=('gtk3' 'glib2')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# forge-logout: end the ForgeDE session cleanly (forge-comp stops its
+# services on the way out), else the login session this runs in.
+if command -v forgectl >/dev/null 2>&1 && forgectl quit >/dev/null 2>&1; then
+    exit 0
+fi
+exec loginctl terminate-session "${XDG_SESSION_ID:-}"

@@ -11,13 +11,13 @@ set -e -u
 # gets a user to the desktop, so no one is ever prompted for this password.
 useradd -m -G wheel,users,storage,power,network,video,audio,disk,input,uucp -s /bin/zsh liveuser
 passwd -d liveuser
-# The live session opens the installer once Hyprland is up (the installed
-# system's users get the plain user.lua from /etc/skel instead).
-install -Dm644 -o liveuser -g liveuser /dev/stdin /home/liveuser/.config/hypr/user.lua <<'EOF'
--- Live session only: open the installer when the desktop is up.
-hl.on("hyprland.start", function()
-    hl.exec_cmd("forge-live-installer")
-end)
+# The live session opens the installer once ForgeDE is up: forge-comp runs
+# forge.toml's autostart list (every other setting keeps its default). The
+# installed system's users start with no forge.toml.
+install -d -o liveuser -g liveuser /home/liveuser/.config /home/liveuser/.config/forge
+install -Dm644 -o liveuser -g liveuser /dev/stdin /home/liveuser/.config/forge/forge.toml <<'EOF'
+# Live session only: open the installer when the desktop is up.
+autostart = ["forge-live-installer"]
 EOF
 
 # --- Version ---
