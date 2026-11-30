@@ -87,6 +87,7 @@ class _NotesAppState extends State<NotesApp> {
     if (_n % 2 == 0) {
       _mergeFinished();
       if (_n % 10 == 0) _recoverStale();
+      if (isWin && _n % 4 == 0) _checkTeamsCall();
       _editorKey.currentState?.reloadIfChangedOnDisk();
       _reload();
     }
@@ -126,6 +127,40 @@ class _NotesAppState extends State<NotesApp> {
     _recovering = false;
   }
 
+  /// Windows: when a Teams call starts, offer to record it; when it ends,
+  /// offer to stop a recording made for it. Off with teams_detect=0.
+  bool _inCall = false, _checkingCall = false;
+  String? _callRecording; // the recording started for a Teams call
+  Future<void> _checkTeamsCall() async {
+    if (_checkingCall || readConfig()['teams_detect'] == '0') return;
+    _checkingCall = true;
+    final now = await teamsInCall();
+    _checkingCall = false;
+    if (!mounted || now == _inCall) return;
+    _inCall = now;
+    if (now && live == null) {
+      _offer('Teams call started. Record it with who said what?', 'Record', () => _quickRecord(teamsCall: true));
+    } else if (!now && live != null && live!.dir == _callRecording) {
+      _callRecording = null;
+      _offer('The Teams call ended.', 'Stop recording', () async {
+        final e = await stopRecording();
+        if (e != null) _toast(e);
+      });
+    }
+  }
+
+  void _offer(String msg, String action, VoidCallback onTap) => _messenger.currentState
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(msg, style: TextStyle(color: _p.text)),
+      action: SnackBarAction(label: action, textColor: _p.accent, onPressed: onTap),
+      duration: const Duration(seconds: 30),
+      backgroundColor: _p.surface,
+      behavior: SnackBarBehavior.floating,
+      width: 460,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ));
+
   Note? get _open => notes.where((n) => n.dir == openDir).firstOrNull;
 
   void _toast(String msg) => _messenger.currentState
@@ -156,18 +191,21 @@ class _NotesAppState extends State<NotesApp> {
     });
   }
 
-  Future<void> _quickRecord() async {
+  /// [teamsCall]: a note "Teams call · (date)", with the microphone (your
+  /// own voice isn't in what the speakers play).
+  Future<void> _quickRecord({bool teamsCall = false}) async {
     if (live != null) {
       _select(live!.note);
       return;
     }
     // The engine makes the note and starts, or cleans up if it can't.
     _editorKey.currentState?.flush();
-    final err = await quickRecording();
+    final err = teamsCall ? await quickRecording(title: 'Teams call', mic: true) : await quickRecording();
     if (err != null) {
       _toast(err);
       return;
     }
+    if (teamsCall) _callRecording = liveRecording()?.dir;
     _search.clear();
     setState(() {
       panel = true;
@@ -509,6 +547,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final Map<String, String> c = readConfig();
   late String ai = c['ai'] ?? 'auto';
   late final model = TextEditingController(text: c['ollama_model'] ?? '');
+  late bool teamsCaptions = c['teams_captions'] != '0';
+  late bool teamsDetect = c['teams_detect'] != '0';
   ModelChoice? fits;
 
   @override
@@ -527,6 +567,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return AlertDialog(
       backgroundColor: p.surface,
       title: const Text('Settings'),
+      scrollable: true,
       content: SizedBox(
         width: 460,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -563,6 +604,26 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
             ),
           ],
+          if (isWin) ...[
+            const SizedBox(height: 20),
+            SectionLabel('MICROSOFT TEAMS', palette: p),
+            const SizedBox(height: 4),
+            Row(children: [
+              Expanded(child: Text('Who said what, from Teams live captions', style: TextStyle(color: p.text, fontSize: 13))),
+              Switch(value: teamsCaptions, activeThumbColor: p.accent, onChanged: (v) => setState(() => teamsCaptions = v)),
+            ]),
+            Text(
+              d != null && !d.teamsCaptions
+                  ? 'Missing from this install. Reinstall Forge Notes.'
+                  : 'Turn on live captions in the meeting (More > Language and speech). The transcript then '
+                      'comes from Teams, with each speaker’s name, instead of from the sound.',
+              style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
+            ),
+            Row(children: [
+              Expanded(child: Text('Offer to record when a Teams call starts', style: TextStyle(color: p.text, fontSize: 13))),
+              Switch(value: teamsDetect, activeThumbColor: p.accent, onChanged: (v) => setState(() => teamsDetect = v)),
+            ]),
+          ],
           const SizedBox(height: 20),
           SectionLabel('WHERE NOTES LIVE', palette: p),
           const SizedBox(height: 6),
@@ -582,6 +643,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
           onPressed: () {
             c['ai'] = ai;
             c['ollama_model'] = model.text.trim();
+            if (isWin) {
+              c['teams_captions'] = teamsCaptions ? '1' : '0';
+              c['teams_detect'] = teamsDetect ? '1' : '0';
+            }
             writeConfig(c);
             Navigator.pop(context);
           },

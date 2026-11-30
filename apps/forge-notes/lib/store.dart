@@ -12,11 +12,13 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import 'captions.dart';
 import 'local_ai.dart';
 import 'paths.dart';
 
 export 'local_ai.dart' show ModelChoice, detectDevice, recommendModel;
 export 'paths.dart' show home, isWin, notesRoot, configFile, stateDir;
+export 'captions.dart' show teamsInCall;
 
 String _findEngine() {
   final env = Platform.environment['FORGE_NOTES_REC'];
@@ -213,6 +215,15 @@ class Recording {
   File get summary => File(p.join(dir, 'summary.md'));
   File get mergedMark => File(p.join(dir, '.merged'));
 
+  /// Teams live captions were read during the recording (captions.jsonl).
+  bool get hasCaptions {
+    final f = File(p.join(dir, 'captions.jsonl'));
+    return f.existsSync() && f.lengthSync() > 0;
+  }
+
+  /// The transcript came from Teams' captions: lines are "Speaker: text".
+  bool get fromTeams => meta['transcript'] == 'teams';
+
   String? get summaryText {
     if (!summary.existsSync()) return null;
     return summary.readAsStringSync().replaceFirst(RegExp(r'^<!--.*?-->\s*\n'), '').trim();
@@ -245,12 +256,14 @@ List<Recording> recordingsOf(Note n) {
 }
 
 class Segment {
-  Segment(this.start, this.text);
+  Segment(this.start, this.text, [this.speaker]);
   final Duration start;
   final String text;
+  final String? speaker; // Teams captions only
 }
 
-List<Segment> readSrt(File f) {
+/// [speakers]: lines are "Speaker: text" (a transcript from Teams' captions).
+List<Segment> readSrt(File f, {bool speakers = false}) {
   if (!f.existsSync()) return [];
   final out = <Segment>[];
   final ts = RegExp(r'(\d+):(\d+):(\d+)[,.](\d+)\s*-->');
@@ -259,8 +272,14 @@ List<Segment> readSrt(File f) {
     if (lines.length < 3) continue;
     final m = ts.firstMatch(lines[1]);
     if (m == null) continue;
-    out.add(Segment(Duration(hours: int.parse(m[1]!), minutes: int.parse(m[2]!), seconds: int.parse(m[3]!)),
-        lines.sublist(2).join(' ').trim()));
+    final at = Duration(hours: int.parse(m[1]!), minutes: int.parse(m[2]!), seconds: int.parse(m[3]!));
+    final text = lines.sublist(2).join(' ').trim();
+    if (speakers) {
+      final (who, said) = splitSpeaker(text);
+      out.add(Segment(at, said, who));
+    } else {
+      out.add(Segment(at, text));
+    }
   }
   return out;
 }
@@ -368,7 +387,8 @@ Future<String?> _run(List<String> args) async {
 
 Future<String?> startRecording(Note n, {required bool screen, required bool mic, required String lang}) =>
     _run(['start', n.dir, if (screen) '--screen', mic ? '--mic' : '--no-mic', '--lang', lang]);
-Future<String?> quickRecording() => _run(['quick']);
+Future<String?> quickRecording({String? title, bool mic = false}) =>
+    _run(['quick', if (title != null) ...['--title', title], if (mic) '--mic']);
 Future<String?> recoverRecording() => _run(['recover']);
 Future<String?> pauseRecording() => _run(['pause']);
 Future<String?> resumeRecording() => _run(['resume']);
@@ -377,7 +397,9 @@ Future<String?> stopRecording() => _run(['stop']);
 Future<void> _detached(List<String> args) => Process.start(engine, args, mode: ProcessStartMode.detached);
 Future<void> importFile(Note n, String file, String lang) => _detached(['import', n.dir, file, '--lang', lang]);
 Future<void> redoSummary(Recording r) => _detached(['summarize', r.dir]);
-Future<void> retranscribe(Recording r) => _detached(['process', r.dir]);
+/// [whisper]: from the sound, even if Teams' captions were read.
+Future<void> retranscribe(Recording r, {bool whisper = false}) =>
+    _detached(['process', r.dir, if (whisper) '--whisper']);
 
 class Doctor {
   Doctor(this.m);
@@ -392,6 +414,9 @@ class Doctor {
 
   /// Ollama runs and has the model AI notes use (only checked without Claude).
   bool get localReady => m['local_ready'] != 'no';
+
+  /// fn-captions.exe is installed (Windows): speaker names from Teams calls.
+  bool get teamsCaptions => m['teams_captions'] == 'yes';
 }
 
 Future<Doctor> doctor() async {

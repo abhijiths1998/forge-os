@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'captions.dart';
 import 'local_ai.dart';
 import 'paths.dart';
 
@@ -66,12 +67,12 @@ void put(String k, Object v) => File(p.join(stateDir, k)).writeAsStringSync('$v\
 /// Whether the recorder process is really running. On Windows the PID must
 /// still be fn-capture.exe (a PID can be reused after a crash or reboot); the
 /// app only looks at run\alive, which is cheaper but can't tell a hang.
-Future<bool> running(String pid) async {
+Future<bool> running(String pid, {String exe = 'fn-capture.exe'}) async {
   if (pid.isEmpty) return false;
   if (!isWin) return recorderAlive(pid);
   try {
     final r = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/FO', 'CSV', '/NH']);
-    return '${r.stdout}'.toLowerCase().contains('"fn-capture.exe"');
+    return '${r.stdout}'.toLowerCase().contains('"$exe"');
   } catch (_) {
     return false;
   }
@@ -134,6 +135,7 @@ String? findTool(String name, {String? envVar}) {
 String? get ffmpeg => findTool('ffmpeg', envVar: 'FORGE_NOTES_FFMPEG');
 String? get ffprobe => findTool('ffprobe', envVar: 'FORGE_NOTES_FFPROBE');
 String? get capture => isWin ? findTool('fn-capture') : null;
+String? get captionsTool => isWin ? findTool('fn-captions') : null;
 
 String? findWhisper() {
   for (final c in [
@@ -259,6 +261,7 @@ Future<void> cmdDoctor() async {
   out('claude=${claudeExe() != null ? 'yes' : 'no'}');
   out('ollama=${await ollamaUp() ? 'yes' : 'no'}');
   out('ai=${await aiBackend()}');
+  out('teams_captions=${captionsTool != null ? 'yes' : 'no'}');
 }
 
 Future<void> _download(String url, File to) async {
@@ -454,7 +457,8 @@ Future<void> cmdStart(List<String> args) async {
   final dir = p.join(noteDir, 'recordings', _stamp());
   Directory(dir).createSync(recursive: true);
   final mode = screen ? 'screen' : 'audio';
-  File(p.join(dir, 'meta')).writeAsStringSync('mode=$mode\nlang=$lang\nmic=${mic ? 1 : 0}\n');
+  File(p.join(dir, 'meta')).writeAsStringSync('mode=$mode\nlang=$lang\nmic=${mic ? 1 : 0}\n'
+      'started_ms=${DateTime.now().millisecondsSinceEpoch}\n');
   final sd = Directory(stateDir)..createSync(recursive: true);
   for (final f in sd.listSync().whereType<File>()) {
     f.deleteSync();
@@ -491,15 +495,24 @@ Future<void> cmdStart(List<String> args) async {
     Directory(dir).deleteSync(recursive: true);
     _die('recording did not start${why.isEmpty ? '' : ': $why'}');
   }
+  await _startCaptions(dir);
   say('recording $dir');
 }
 
 /// A new note "Recording · (date)", recording right away.
-Future<void> cmdQuick(List<String> args) async {
+/// `--title <t>`: "<t> · (date)" instead.
+Future<void> cmdQuick(List<String> args0) async {
+  final args = [...args0];
+  final at = args.indexOf('--title');
+  var title = 'Recording';
+  if (at >= 0 && at + 1 < args.length) {
+    title = args[at + 1].replaceAll(RegExp(r'[\r\n]'), ' ').trim();
+    args.removeRange(at, at + 2);
+  }
   final screen = args.contains('--screen');
   await checkCanStart(screen); // before making a note that would stay empty
   final note = Directory(p.join(notesRoot, '${_stamp()}-recording'))..createSync(recursive: true);
-  File(p.join(note.path, 'note.md')).writeAsStringSync('# Recording · ${_when(DateTime.now())}\n\n');
+  File(p.join(note.path, 'note.md')).writeAsStringSync('# $title · ${_when(DateTime.now())}\n\n');
   try {
     await cmdStart([note.path, ...args]);
   } catch (_) {
@@ -524,6 +537,7 @@ Future<void> cmdPause() async {
   if (st('state') != 'recording') _die('not recording');
   await stopPid();
   put('paused_at', _now());
+  put('paused_at_ms', DateTime.now().millisecondsSinceEpoch);
   put('state', 'paused');
   File(p.join(st('dir'), '.status')).writeAsStringSync('paused\n');
   say('paused');
@@ -538,6 +552,7 @@ Future<void> cmdResume() async {
   final pausedAt = int.tryParse(st('paused_at')) ?? _now();
   put('paused_total', (int.tryParse(st('paused_total')) ?? 0) + _now() - pausedAt);
   put('paused_at', '');
+  _endPause(st('dir'));
   put('state', 'recording');
   File(p.join(st('dir'), '.status')).writeAsStringSync('recording\n');
   say('resumed');
@@ -592,6 +607,8 @@ Future<double?> _duration(File f) async {
 /// Joins the segments, resets the state, and processes in the background.
 /// Never stops half-way: the state always ends idle.
 Future<void> finishRecording(String dir) async {
+  _endPause(dir); // stopped while paused
+  await _stopCaptions(dir);
   var ok = true;
   try {
     final files = Directory(dir).listSync().whereType<File>().map((f) => p.basename(f.path)).toList()..sort();
@@ -641,6 +658,92 @@ Future<void> finishRecording(String dir) async {
   }
 }
 
+// ---------------- Teams captions (Windows) ----------------
+
+/// Starts fn-captions for the whole recording (pauses included) when Teams is
+/// running and the teams_captions setting isn't off. Never stops a recording
+/// from starting.
+Future<void> _startCaptions(String dir) async {
+  final tool = captionsTool;
+  if (tool == null || conf('teams_captions', '1') != '1') return;
+  try {
+    final procs = '${(await Process.run('tasklist', ['/FO', 'CSV', '/NH'])).stdout}'.toLowerCase();
+    if (!procs.contains('"ms-teams.exe"') && !procs.contains('"teams.exe"')) return;
+    final stop = File(p.join(stateDir, 'captions.stop'));
+    if (stop.existsSync()) stop.deleteSync();
+    final spec = File(p.join(stateDir, 'captions.spec'))
+      ..writeAsStringSync('out=${p.join(dir, 'captions.jsonl')}\nstop=${stop.path}\nlog=${p.join(dir, 'record.log')}\n');
+    final proc = await Process.start(tool, [spec.path], mode: ProcessStartMode.detached);
+    put('captions_pid', proc.pid);
+  } catch (e) {
+    File(p.join(dir, 'record.log')).writeAsStringSync('Teams captions did not start: $e\n', mode: FileMode.append);
+  }
+}
+
+Future<void> _stopCaptions(String dir) async {
+  final pid = st('captions_pid');
+  if (pid.isEmpty) return;
+  try {
+    File(p.join(stateDir, 'captions.stop')).writeAsStringSync('');
+    for (var i = 0; i < 20 && await running(pid, exe: 'fn-captions.exe'); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    if (await running(pid, exe: 'fn-captions.exe')) await Process.run('taskkill', ['/PID', pid, '/F']);
+  } catch (_) {}
+  put('captions_pid', '');
+  File(p.join(dir, 'meta')).writeAsStringSync('ended_ms=${DateTime.now().millisecondsSinceEpoch}\n', mode: FileMode.append);
+}
+
+/// Ends the pause in progress: "<from> <to>" (ms) in the recording's `pauses`,
+/// so captions said while paused are left out.
+void _endPause(String dir) {
+  final a = st('paused_at_ms');
+  if (a.isEmpty || dir.isEmpty) return;
+  try {
+    File(p.join(dir, 'pauses')).writeAsStringSync('$a ${DateTime.now().millisecondsSinceEpoch}\n', mode: FileMode.append);
+  } catch (_) {}
+  put('paused_at_ms', '');
+}
+
+/// Sets (or with null removes) a key in the recording's meta file.
+void _setMeta(String dir, String key, String? value) {
+  final f = File(p.join(dir, 'meta'));
+  final lines = f.existsSync() ? f.readAsLinesSync().where((l) => !l.startsWith('$key=')).toList() : <String>[];
+  if (value != null) lines.add('$key=$value');
+  f.writeAsStringSync('${lines.join('\n')}\n');
+}
+
+/// transcript.srt/.txt from Teams' captions, if the recording has any.
+bool _transcriptFromCaptions(String dir) {
+  final f = File(p.join(dir, 'captions.jsonl'));
+  if (!f.existsSync() || f.lengthSync() == 0) return false;
+  final meta = readKv(File(p.join(dir, 'meta')));
+  final start = int.tryParse(meta['started_ms'] ?? '');
+  if (start == null) return false;
+  final pauses = File(p.join(dir, 'pauses'));
+  final lines = captionsFrom(f.readAsStringSync(),
+      startMs: start,
+      endMs: int.tryParse(meta['ended_ms'] ?? ''),
+      pauses: pauses.existsSync() ? parsePauses(pauses.readAsStringSync()) : const []);
+  if (lines.isEmpty) return false;
+  File(p.join(dir, 'transcript.srt')).writeAsStringSync(captionsToSrt(lines));
+  File(p.join(dir, 'transcript.txt')).writeAsStringSync(captionsToText(lines));
+  _setMeta(dir, 'transcript', 'teams');
+  final people = {for (final l in lines) if (l.speaker.isNotEmpty) l.speaker};
+  say('transcript from Teams captions: ${lines.length} captions, ${people.length} speakers');
+  return true;
+}
+
+/// `captions-dump [file]`: how Teams' window looks to UI Automation, to see
+/// why captions aren't found (or fix fn-captions after a Teams update).
+Future<void> cmdCaptionsDump(List<String> args) async {
+  final tool = captionsTool ?? _die('fn-captions.exe is missing (Windows only)');
+  final file = args.isNotEmpty ? args.first : p.join(notesRoot, 'teams-captions-dump.txt');
+  final r = await Process.run(tool, ['--dump', file]);
+  if (r.exitCode != 0) _die('could not read Teams: ${r.stderr}');
+  out('${'${r.stdout}'.trim()}\nwritten to $file');
+}
+
 // ---------------- transcription + notes ----------------
 
 File? mediaOf(String dir) {
@@ -666,10 +769,17 @@ Future<int> _whisper(String exe, List<String> args, File log) async {
   return proc.exitCode;
 }
 
-Future<void> cmdProcess(String dir0) async {
+/// [forceWhisper]: transcribe the sound even if there are Teams captions.
+Future<void> cmdProcess(String dir0, {bool forceWhisper = false}) async {
   final dir = _abs(dir0);
   _procDir = dir;
   final media = mediaOf(dir) ?? _die('no media in $dir');
+  // A Teams call with live captions on: Teams' own words, with who said them.
+  if (!forceWhisper && _transcriptFromCaptions(dir)) {
+    await summarize(dir);
+    _status(dir, 'done');
+    return;
+  }
   final whisper = findWhisper() ?? _die('whisper-cli not found (reinstall Forge Notes)');
   final model = findModel(modelName) ?? _die('speech model missing (download it in Forge Notes)');
   final vad = findModel(vadName);
@@ -696,6 +806,7 @@ Future<void> cmdProcess(String dir0) async {
     }
   }
   File(wav).deleteSync();
+  _setMeta(dir, 'transcript', null); // whisper's now, even if Teams' captions were used before
   final t = File(p.join(dir, 'transcript.txt'));
   final text = t.readAsStringSync().split('\n').map((l) => l.trimLeft()).join('\n');
   t.writeAsStringSync(text);
@@ -711,7 +822,13 @@ Future<void> cmdProcess(String dir0) async {
   }
 }
 
-const summaryPrompt = '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+const _teamsPrompt = '''This transcript is from the live captions of a Microsoft Teams call. Each line starts with
+the speaker's name. Say who said what where it matters, and name the person for each action
+item and decision.
+
+''';
+
+const _summaryPrompt = '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
 I did not watch live. It may contain transcription errors; fix obvious ones from context.
 Write my notes in Markdown, using exactly these sections (use ### headings, the note
 already has a title):
@@ -791,6 +908,8 @@ Future<void> summarize(String dir) async {
   if (!t.existsSync() || t.lengthSync() == 0) return;
   _status(dir, 'summarizing');
   final transcript = t.readAsStringSync();
+  final teams = readKv(File(p.join(dir, 'meta')))['transcript'] == 'teams';
+  final summaryPrompt = teams ? '$_teamsPrompt$_summaryPrompt' : _summaryPrompt;
   String? out;
   if (ai == 'claude') {
     out = await _claude('$summaryPrompt\nTRANSCRIPT:\n$transcript');
@@ -864,7 +983,11 @@ const usage = '''forge-notes-rec — the recording/transcription engine behind F
   forge-notes-rec pause | resume | toggle-pause | stop
   forge-notes-rec toggle                 stop if recording, else quick
   forge-notes-rec status                 key=value lines (state=idle|recording|paused ...)
-  forge-notes-rec process <rec-dir>      transcribe + AI notes (run by stop)
+  forge-notes-rec process <rec-dir> [--whisper]
+                                         transcribe + AI notes (run by stop); Teams
+                                         captions are used if the recording has them,
+                                         unless --whisper
+  forge-notes-rec captions-dump [file]   Windows: how Teams looks to UI Automation
   forge-notes-rec summarize <rec-dir>    redo only the AI notes
   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
   forge-notes-rec doctor                 what is available (key=value)
@@ -902,7 +1025,7 @@ Future<int> runEngine(List<String> argv) async {
         if (rest.isEmpty) _die('usage: process <rec-dir>');
         quiet = true; // started detached, without a console
         _openLog(_abs(rest.first));
-        await cmdProcess(rest.first);
+        await cmdProcess(rest.first, forceWhisper: rest.contains('--whisper'));
       case 'summarize':
         if (rest.isEmpty) _die('usage: summarize <rec-dir>');
         final d = _abs(rest.first);
@@ -915,6 +1038,8 @@ Future<int> runEngine(List<String> argv) async {
         await cmdDoctor();
       case 'setup':
         await cmdSetup();
+      case 'captions-dump':
+        await cmdCaptionsDump(rest);
       case 'local-ai':
         await cmdLocalAi(rest);
       default:

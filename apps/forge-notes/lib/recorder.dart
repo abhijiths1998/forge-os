@@ -475,6 +475,7 @@ class RecordingCard extends StatelessWidget {
                 [
                   if (len != null) fmtDur(len),
                   if (rec.mode == 'import') rec.meta['source'] ?? 'file',
+                  if (rec.fromTeams) 'Teams captions',
                   st.label + (prog != null ? ' $prog%' : ''),
                 ].join(' · '),
                 style: TextStyle(
@@ -496,6 +497,9 @@ class RecordingCard extends StatelessWidget {
                 case 'again':
                   await retranscribe(rec);
                   onToast('Transcribing again…');
+                case 'whisper':
+                  await retranscribe(rec, whisper: true);
+                  onToast('Transcribing from the sound…');
                 case 'copy':
                   await Clipboard.setData(ClipboardData(text: rec.transcript.readAsStringSync()));
                   onToast('Transcript copied');
@@ -509,7 +513,15 @@ class RecordingCard extends StatelessWidget {
             itemBuilder: (_) => [
               if (hasTranscript) const PopupMenuItem(value: 'copy', child: Text('Copy transcript')),
               if (hasTranscript && !st.busy) const PopupMenuItem(value: 'redo', child: Text('Rewrite AI notes')),
-              if (rec.media != null && !st.busy) const PopupMenuItem(value: 'again', child: Text('Transcribe again')),
+              if (rec.media != null && !st.busy)
+                PopupMenuItem(
+                  value: rec.fromTeams ? 'whisper' : 'again',
+                  child: Text(rec.fromTeams
+                      ? 'Transcribe from the sound instead'
+                      : rec.hasCaptions
+                          ? 'Use the Teams captions (who said what)'
+                          : 'Transcribe again'),
+                ),
               const PopupMenuItem(value: 'folder', child: Text('Show files')),
               const PopupMenuItem(value: 'delete', child: Text('Delete recording…')),
             ],
@@ -563,14 +575,17 @@ class TranscriptDialog extends StatefulWidget {
 }
 
 class _TranscriptDialogState extends State<TranscriptDialog> {
-  late final List<Segment> segs = readSrt(widget.rec.srt);
+  late final List<Segment> segs = readSrt(widget.rec.srt, speakers: widget.rec.fromTeams);
   late final String plain = widget.rec.transcript.existsSync() ? widget.rec.transcript.readAsStringSync() : '';
   String q = '';
 
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final shown = q.isEmpty ? segs : segs.where((s) => s.text.toLowerCase().contains(q.toLowerCase())).toList();
+    final ql = q.toLowerCase();
+    final shown = q.isEmpty
+        ? segs
+        : segs.where((s) => s.text.toLowerCase().contains(ql) || (s.speaker ?? '').toLowerCase().contains(ql)).toList();
     return Dialog(
       backgroundColor: p.surface,
       insetPadding: const EdgeInsets.all(40),
@@ -637,7 +652,19 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
                                       fontFeatures: const [FontFeature.tabularFigures()])),
                             ),
                           ),
-                          Expanded(child: Text(shown[i].text, style: TextStyle(color: p.text, height: 1.5))),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(children: [
+                                if (shown[i].speaker != null)
+                                  TextSpan(
+                                    text: '${shown[i].speaker}  ',
+                                    style: TextStyle(color: _speakerColor(shown[i].speaker!, p), fontWeight: FontWeight.w700),
+                                  ),
+                                TextSpan(text: shown[i].text),
+                              ]),
+                              style: TextStyle(color: p.text, height: 1.5),
+                            ),
+                          ),
                         ]),
                       ),
                     ),
@@ -647,4 +674,15 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
       ),
     );
   }
+}
+
+/// A steady colour per speaker (same name, same colour), readable on the
+/// theme's background.
+Color _speakerColor(String name, ForgePalette p) {
+  var h = 0;
+  for (final c in name.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  final dark = p.text.computeLuminance() > 0.5; // light text: dark theme
+  return HSLColor.fromAHSL(1, (h % 360).toDouble(), 0.6, dark ? 0.72 : 0.38).toColor();
 }

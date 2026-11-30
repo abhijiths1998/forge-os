@@ -35,6 +35,26 @@ and questions and answers.
   Ollama and Forge Mind's model; Settings shows what fits.
 - **Transcripts:** searchable, with timestamps. Click a time to play the
   recording from there (mpv or VLC).
+- **Microsoft Teams calls (Windows): who said what.**
+  - When a Teams call starts, the app offers to record it into a new note
+    ("Teams call · <date>", with the microphone). When the call ends, it offers
+    to stop. It knows Teams is in a call from the per-app microphone record that
+    Windows keeps for its privacy indicator (`teamsInCall` in `lib/captions.dart`).
+  - While anything records and Teams is running, `fn-captions.exe` reads
+    Teams' live captions panel through UI Automation into
+    `<recording>/captions.jsonl`. Live captions must be on in the meeting
+    (More > Language and speech > Show live captions).
+  - If captions were read, the transcript comes from them, as
+    `Speaker: text` lines, instead of from whisper. The transcript view
+    shows each speaker's name in its own colour, and the AI notes say who
+    owns each action item. "Transcribe from the sound instead" in the
+    recording's menu runs whisper (`process <dir> --whisper`).
+  - Settings > Microsoft Teams turns either part off (`teams_captions=0`,
+    `teams_detect=0`).
+  - If a Teams update breaks it, run `forge-notes-rec captions-dump` during a
+    call with captions on. It writes how Teams' window looks to UI Automation
+    to `Documents\Forge Notes\teams-captions-dump.txt`, marking possible
+    captions panels.
 
 ## Pieces
 
@@ -95,6 +115,7 @@ don't apply there; everything else does.
 | Piece | Windows |
 |---|---|
 | Engine | `lib/engine.dart` compiled to `forge-notes-rec.exe`: the same commands and files as the bash engine |
+| Teams captions | `windows/captions/fn_captions.cpp` (`tools\fn-captions.exe`): Teams' live captions panel through UI Automation, with speaker names; see above |
 | Recording | `windows/capture/fn_capture.cpp` (`tools\fn-capture.exe`): the speakers' sound (WASAPI loopback) plus the microphone if asked, piped to ffmpeg; screen with ffmpeg `ddagrab` (GDI as fallback) |
 | Pause | Segments for audio and screen, joined on stop |
 | Transcription | Bundled whisper.cpp built with Vulkan (falls back to the CPU); the model is downloaded on first use |

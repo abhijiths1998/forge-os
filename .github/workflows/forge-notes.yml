@@ -13,6 +13,7 @@
 #   forge-notes.exe            the app (Flutter)
 #   forge-notes-rec.exe        the engine (lib/engine.dart, compiled)
 #   tools\fn-capture.exe       speakers/microphone capture (windows/capture)
+#   tools\fn-captions.exe      Teams live captions with speaker names (windows/captions)
 #   tools\ffmpeg.exe, ffprobe.exe
 #   tools\whisper\             whisper.cpp built with Vulkan (any GPU) + CPU
 name: Forge Notes
@@ -103,7 +104,7 @@ jobs:
           flutter pub get
           flutter test
 
-      - name: Build the app (and fn-capture)
+      - name: Build the app (and fn-capture, fn-captions)
         run: flutter build windows --release
 
       - name: Build the engine
@@ -179,6 +180,26 @@ jobs:
           "transcript: $txt"
           if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
           Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter whisper.log | Select-Object -First 1).FullName | Select-String -Pattern 'backend|Vulkan|CPU|ggml' | Select-Object -First 12
+
+      # Teams captions: the helper runs (no Teams here, so no panel), and the
+      # engine turns a captions file into a transcript with speaker names.
+      - name: Smoke test Teams captions
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          if (!(Test-Path "$rel/tools/fn-captions.exe")) { Write-Error "fn-captions.exe was not built"; exit 1 }
+          & "$rel/tools/fn-captions.exe" --dump "$env:RUNNER_TEMP/teams-dump.txt"
+          if ($LASTEXITCODE) { Write-Error "fn-captions --dump failed"; exit 1 }
+          $t = "$env:RUNNER_TEMP/fn-test"
+          $r = "$t/notes/A note/recordings/teams"
+          New-Item -ItemType Directory -Force $r | Out-Null
+          Copy-Item "$t/jfk.wav" "$r/audio.opus"
+          "mode=audio`nlang=en`nstarted_ms=1700000000000`nended_ms=1700000100000" | Set-Content "$r/meta"
+          '{"id":"1","t":1700000002000,"u":0,"speaker":"Asha Rao","text":"We ship on Friday."}' | Set-Content "$r/captions.jsonl"
+          $env:FORGE_NOTES_DIR = "$t/notes"
+          & "$rel/forge-notes-rec.exe" process $r
+          $txt = Get-Content "$r/transcript.txt" -Raw
+          "transcript: $txt"
+          if ($txt -notmatch 'Asha Rao: We ship on Friday') { Write-Error "captions were not used"; exit 1 }
 
       # CI machines have no sound card, so this shows how a failed start is
       # reported rather than recording anything.
