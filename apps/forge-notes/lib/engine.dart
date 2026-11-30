@@ -500,7 +500,7 @@ Future<void> cmdStart(List<String> args) async {
 }
 
 /// A new note "Recording · (date)", recording right away.
-/// `--title <t>`: "<t> · (date)" instead.
+/// `--title <t>`: `<t> · (date)` instead.
 Future<void> cmdQuick(List<String> args0) async {
   final args = [...args0];
   final at = args.indexOf('--title');
@@ -694,7 +694,7 @@ Future<void> _stopCaptions(String dir) async {
   File(p.join(dir, 'meta')).writeAsStringSync('ended_ms=${DateTime.now().millisecondsSinceEpoch}\n', mode: FileMode.append);
 }
 
-/// Ends the pause in progress: "<from> <to>" (ms) in the recording's `pauses`,
+/// Ends the pause in progress: `<from> <to>` (ms) in the recording's `pauses`,
 /// so captions said while paused are left out.
 void _endPause(String dir) {
   final a = st('paused_at_ms');

@@ -18,7 +18,7 @@ class CaptionLine {
   String text;
 }
 
-/// Pauses in a recording, wall clock ms: "<from> <to>" lines (the
+/// Pauses in a recording, wall clock ms: `<from> <to>` lines (the
 /// recording's `pauses` file).
 List<(int, int)> parsePauses(String s) => [
       for (final l in s.split('\n'))
