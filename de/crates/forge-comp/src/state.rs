@@ -339,16 +339,48 @@ impl Forge {
     }
 
     /// Starts a program in this session, with this compositor's display.
+    /// A role ("terminal", "files", …) runs the configured program, or the
+    /// first installed fallback when that one isn't there; a program
+    /// that's missing altogether says so in a notification instead of
+    /// failing silently.
     pub fn spawn(&self, command: &str) {
-        let command = self.config.default_apps.resolve(command.trim()).to_string();
-        self.spawn_child(&command);
+        let name = command.trim();
+        let configured = self.config.default_apps.resolve(name).to_string();
+        let installed = |c: &str| crate::apps::program_of(c).is_some_and(|p| crate::apps::find_program(p).is_some());
+        let chosen = if installed(&configured) {
+            Some(configured.clone())
+        } else {
+            forge_ipc::config::DefaultApps::fallbacks(name).iter().find(|c| installed(c)).map(|c| c.to_string())
+        };
+        match chosen {
+            Some(c) => {
+                if c != configured {
+                    tracing::info!("{configured} isn't installed; using {c}");
+                }
+                self.spawn_child(&c);
+            }
+            // Shell snippets (pipes, ||) are left to the shell.
+            None if configured.contains(['|', '&', ';', '$', '(']) => {
+                self.spawn_child(&configured);
+            }
+            None => {
+                let program = crate::apps::program_of(&configured).unwrap_or("").to_string();
+                tracing::warn!("{program}: not installed");
+                self.spawn_child(&format!(
+                    "notify-send -a ForgeDE -i dialog-warning {} {}",
+                    crate::apps::shell_quote(&format!("{program} isn't installed")),
+                    crate::apps::shell_quote("Set another program in Settings → Default apps, or install it."),
+                ));
+            }
+        }
     }
 
-    /// Starts a program in Forge's environment, handing back its process.
-    pub fn spawn_child(&self, command: &str) -> Option<std::process::Child> {
+    /// Starts a program in Forge's environment; false if it couldn't.
+    pub fn spawn_child(&self, command: &str) -> bool {
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c")
             .arg(command)
+            .env("PATH", crate::apps::search_path())
             .env("WAYLAND_DISPLAY", &self.socket_name)
             .env("FORGE_SOCK", self.ipc.path())
             .env("XDG_CURRENT_DESKTOP", "Forge")
@@ -372,7 +404,21 @@ impl Forge {
         // so a shell crash doesn't take them along.
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
-        cmd.spawn().inspect_err(|e| tracing::warn!("couldn't start {command}: {e}")).ok()
+        match cmd.spawn() {
+            Ok(mut child) => {
+                // A small thread waits for it, so a program that exits
+                // doesn't stay behind as a zombie.
+                let reaper = std::thread::Builder::new().name("reaper".into()).stack_size(64 * 1024);
+                if reaper.spawn(move || drop(child.wait())).is_err() {
+                    tracing::warn!("no thread to wait for {command}");
+                }
+                true
+            }
+            Err(e) => {
+                tracing::warn!("couldn't start {command}: {e}");
+                false
+            }
+        }
     }
 
     pub fn quit(&mut self) {

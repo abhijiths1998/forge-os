@@ -1,0 +1,15 @@
+[package]
+name = "forge-wallpaper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Forge's wallpaper engine: library, setting, rotation steps, colour from the wallpaper"
+
+[dependencies]
+forge-ipc.workspace = true
+forge-palette = { path = "../forge-palette" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+serde.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
+toml.workspace = true
+ureq = "3"

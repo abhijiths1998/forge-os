@@ -45,6 +45,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Battery dco_decode_battery(dynamic raw);
 
   @protected
+  BatteryIdle dco_decode_battery_idle(dynamic raw);
+
+  @protected
   Bluetooth dco_decode_bluetooth(dynamic raw);
 
   @protected
@@ -75,6 +78,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Notification dco_decode_box_autoadd_notification(dynamic raw);
 
   @protected
+  OnlineItem dco_decode_box_autoadd_online_item(dynamic raw);
+
+  @protected
   (int, int) dco_decode_box_autoadd_record_i_32_i_32(dynamic raw);
 
   @protected
@@ -85,6 +91,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  WallpaperInfo dco_decode_box_autoadd_wallpaper_info(dynamic raw);
+
+  @protected
+  WallpaperPalette dco_decode_box_autoadd_wallpaper_palette(dynamic raw);
 
   @protected
   Brightness dco_decode_brightness(dynamic raw);
@@ -162,6 +174,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NotificationAction> dco_decode_list_notification_action(dynamic raw);
 
   @protected
+  List<OnlineItem> dco_decode_list_online_item(dynamic raw);
+
+  @protected
   List<OutputConfig> dco_decode_list_output_config(dynamic raw);
 
   @protected
@@ -178,6 +193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Toplevel> dco_decode_list_toplevel(dynamic raw);
+
+  @protected
+  List<WallpaperItem> dco_decode_list_wallpaper_item(dynamic raw);
 
   @protected
   List<WifiNetwork> dco_decode_list_wifi_network(dynamic raw);
@@ -204,6 +222,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NotificationAction dco_decode_notification_action(dynamic raw);
 
   @protected
+  OnlineItem dco_decode_online_item(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -225,6 +246,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  WallpaperPalette? dco_decode_opt_box_autoadd_wallpaper_palette(dynamic raw);
+
+  @protected
   OsdKind dco_decode_osd_kind(dynamic raw);
 
   @protected
@@ -237,7 +261,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Panel dco_decode_panel(dynamic raw);
 
   @protected
+  Power dco_decode_power(dynamic raw);
+
+  @protected
   PowerAction dco_decode_power_action(dynamic raw);
+
+  @protected
+  PowerChoice dco_decode_power_choice(dynamic raw);
 
   @protected
   PowerProfiles dco_decode_power_profiles(dynamic raw);
@@ -279,6 +309,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  WallpaperInfo dco_decode_wallpaper_info(dynamic raw);
+
+  @protected
+  WallpaperItem dco_decode_wallpaper_item(dynamic raw);
+
+  @protected
+  WallpaperPalette dco_decode_wallpaper_palette(dynamic raw);
+
+  @protected
+  WallpaperScheme dco_decode_wallpaper_scheme(dynamic raw);
+
+  @protected
   WifiNetwork dco_decode_wifi_network(dynamic raw);
 
   @protected
@@ -314,6 +356,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Battery sse_decode_battery(SseDeserializer deserializer);
 
   @protected
+  BatteryIdle sse_decode_battery_idle(SseDeserializer deserializer);
+
+  @protected
   Bluetooth sse_decode_bluetooth(SseDeserializer deserializer);
 
   @protected
@@ -346,6 +391,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OnlineItem sse_decode_box_autoadd_online_item(SseDeserializer deserializer);
+
+  @protected
   (int, int) sse_decode_box_autoadd_record_i_32_i_32(
     SseDeserializer deserializer,
   );
@@ -358,6 +406,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  WallpaperInfo sse_decode_box_autoadd_wallpaper_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  WallpaperPalette sse_decode_box_autoadd_wallpaper_palette(
+    SseDeserializer deserializer,
+  );
 
   @protected
   Brightness sse_decode_brightness(SseDeserializer deserializer);
@@ -437,6 +495,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<OnlineItem> sse_decode_list_online_item(SseDeserializer deserializer);
+
+  @protected
   List<OutputConfig> sse_decode_list_output_config(
     SseDeserializer deserializer,
   );
@@ -455,6 +516,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Toplevel> sse_decode_list_toplevel(SseDeserializer deserializer);
+
+  @protected
+  List<WallpaperItem> sse_decode_list_wallpaper_item(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<WifiNetwork> sse_decode_list_wifi_network(SseDeserializer deserializer);
@@ -483,6 +549,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  OnlineItem sse_decode_online_item(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -506,6 +575,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  WallpaperPalette? sse_decode_opt_box_autoadd_wallpaper_palette(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   OsdKind sse_decode_osd_kind(SseDeserializer deserializer);
 
   @protected
@@ -518,7 +592,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Panel sse_decode_panel(SseDeserializer deserializer);
 
   @protected
+  Power sse_decode_power(SseDeserializer deserializer);
+
+  @protected
   PowerAction sse_decode_power_action(SseDeserializer deserializer);
+
+  @protected
+  PowerChoice sse_decode_power_choice(SseDeserializer deserializer);
 
   @protected
   PowerProfiles sse_decode_power_profiles(SseDeserializer deserializer);
@@ -560,6 +640,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  WallpaperInfo sse_decode_wallpaper_info(SseDeserializer deserializer);
+
+  @protected
+  WallpaperItem sse_decode_wallpaper_item(SseDeserializer deserializer);
+
+  @protected
+  WallpaperPalette sse_decode_wallpaper_palette(SseDeserializer deserializer);
+
+  @protected
+  WallpaperScheme sse_decode_wallpaper_scheme(SseDeserializer deserializer);
+
+  @protected
   WifiNetwork sse_decode_wifi_network(SseDeserializer deserializer);
 
   @protected
@@ -597,6 +689,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_battery(Battery self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_battery_idle(BatteryIdle self, SseSerializer serializer);
 
   @protected
   void sse_encode_bluetooth(Bluetooth self, SseSerializer serializer);
@@ -641,6 +736,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_online_item(
+    OnlineItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_record_i_32_i_32(
     (int, int) self,
     SseSerializer serializer,
@@ -654,6 +755,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_wallpaper_info(
+    WallpaperInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_wallpaper_palette(
+    WallpaperPalette self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_brightness(Brightness self, SseSerializer serializer);
@@ -743,6 +856,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_online_item(
+    List<OnlineItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_output_config(
     List<OutputConfig> self,
     SseSerializer serializer,
@@ -774,6 +893,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_toplevel(List<Toplevel> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_wallpaper_item(
+    List<WallpaperItem> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_wifi_network(
@@ -812,6 +937,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_online_item(OnlineItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -836,6 +964,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_wallpaper_palette(
+    WallpaperPalette? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_osd_kind(OsdKind self, SseSerializer serializer);
 
   @protected
@@ -848,7 +982,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_panel(Panel self, SseSerializer serializer);
 
   @protected
+  void sse_encode_power(Power self, SseSerializer serializer);
+
+  @protected
   void sse_encode_power_action(PowerAction self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_power_choice(PowerChoice self, SseSerializer serializer);
 
   @protected
   void sse_encode_power_profiles(PowerProfiles self, SseSerializer serializer);
@@ -888,6 +1028,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_wallpaper_info(WallpaperInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_wallpaper_item(WallpaperItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_wallpaper_palette(
+    WallpaperPalette self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_wallpaper_scheme(
+    WallpaperScheme self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_wifi_network(WifiNetwork self, SseSerializer serializer);

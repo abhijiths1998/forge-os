@@ -52,6 +52,9 @@ pub enum _Request {
     SetWallpaper { path: String },
     WindowSwitcher { show: bool },
     Lock,
+    Lid { closed: bool },
+    OnBattery { on_battery: bool },
+    SetKeepAwake { enabled: bool },
     ReloadConfig,
     Quit,
     TestPointer { x: f64, y: f64 },
@@ -81,10 +84,23 @@ pub enum _Request {
     NotificationAction { id: u32, action: String },
     NotificationClearAll,
     Power { action: PowerAction },
+    WallpaperSet { target: String },
+    WallpaperNext,
+    WallpaperPrev,
+    WallpaperList { folder: Option<String> },
+    WallpaperCurrent,
+    WallpaperFavourite { path: String, favourite: bool },
+    WallpaperPalette { path: String },
+    WallpaperSearch { source: String, query: String, anime: bool, page: u32 },
+    WallpaperDownload { item: OnlineItem },
 }
 #[frb(mirror(Reply))]
 pub enum _Reply {
     Ok,
+    Wallpapers(Vec<WallpaperItem>),
+    Wallpaper(WallpaperInfo),
+    Palette(WallpaperPalette),
+    Online(Vec<OnlineItem>),
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),
@@ -96,6 +112,7 @@ pub enum _ShellAction {
     ToggleQuickSettings,
     ToggleNotifications,
     TogglePowerMenu,
+    ToggleWidgets,
     SuperTap,
 }
 #[frb(mirror(OsdKind))]
@@ -113,9 +130,11 @@ pub enum _Event {
     Outputs { outputs: Vec<OutputInfo> },
     Shell { action: ShellAction },
     Locked { locked: bool },
+    KeepAwake { enabled: bool },
     ConfigReloaded,
     Daemon { state: DaemonState },
     Notification { notification: Notification },
     NotificationClosed { id: u32 },
     Osd { kind: OsdKind, value: u32, muted: bool, label: String },
+    WallpaperChanged { path: String, palette: Option<WallpaperPalette> },
 }

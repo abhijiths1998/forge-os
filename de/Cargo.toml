@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/forge-ipc", "crates/forge-comp", "crates/forge-daemon", "crates/forgectl", "crates/forge-bridge", "crates/forge-portal"]
+members = ["crates/forge-ipc", "crates/forge-comp", "crates/forge-daemon", "crates/forgectl", "crates/forge-bridge", "crates/forge-portal", "crates/forge-fetch", "crates/forge-palette", "crates/forge-wallpaper", "crates/forge-livewall"]
 
 [workspace.package]
 version = "0.1.0"

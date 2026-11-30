@@ -109,7 +109,7 @@ if [[ -z "$(getent shadow root | cut -d: -f2)" ]]; then
 fi
 
 # Volatile journal: logs vanished on every reboot, which is why a crashing
-# Plasma session left nothing behind to diagnose. And lid-close / suspend
+# session left nothing behind to diagnose. And lid-close / suspend
 # key handling was disabled, which on a laptop means it never sleeps.
 rm -f /etc/systemd/journald.conf.d/volatile-storage.conf
 rm -f /etc/systemd/logind.conf.d/do-not-suspend.conf

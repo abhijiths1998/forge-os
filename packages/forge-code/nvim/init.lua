@@ -35,3 +35,4 @@ require("forge.lsp")
 require("forge.tutorial")
 
 vim.cmd.colorscheme("forge")
+require("forge.themewatch").start()

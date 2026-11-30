@@ -76,6 +76,13 @@ impl XWaylandShellHandler for Forge {
         }
         if let Some(window) = self.x11_window(&surface) {
             if self.top_window().as_ref() == Some(&window) {
+                // It may already hold the keyboard from when it was mapped,
+                // with no surface to enter then: hand it over afresh so
+                // XWayland gets the wl_keyboard enter.
+                let keyboard = self.seat.get_keyboard().unwrap();
+                if keyboard.current_focus() == crate::win::focus(&window) {
+                    keyboard.set_focus(self, None, smithay::utils::SERIAL_COUNTER.next_serial());
+                }
                 self.focus_window(&window);
             }
         }

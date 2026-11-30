@@ -1,4 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#00ccff"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Mecha Pilot</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Mecha Pilot</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #f3d2bf; --hair: #34406e; --outfit: #2b2f45; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <path class="hair" d="M66 118 C58 60 92 40 128 40 C164 40 198 60 190 118 L176 150 L80 150 Z"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path class="outfit" d="M88 240 C88 196 102 168 128 168 C154 168 168 196 168 240 Z"/>
+  <path class="accent" d="M128 168 L128 240 M128 168" />
+  <rect class="accent" x="125" y="172" width="6" height="68"/>
+  <path class="accent" d="M96 196 L112 196 L112 202 L94 202 Z M160 196 L144 196 L144 202 L162 202 Z"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M70 104 C70 60 100 46 128 46 C156 46 186 60 186 104 C170 82 150 74 128 74 C106 74 86 82 70 104 Z"/>
+  <rect class="ink" x="62" y="96" width="14" height="30" rx="6"/>
+  <rect class="ink" x="180" y="96" width="14" height="30" rx="6"/>
+  <path class="accent" d="M66 98 L52 62 L74 90 Z M190 98 L204 62 L182 90 Z"/>
+  <circle class="accent" cx="69" cy="111" r="3.5"/>
+  <circle class="accent" cx="187" cy="111" r="3.5"/>
+  <ellipse class="ink" cx="106" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="108.5" cy="109.5" r="3.2"/>
+  <ellipse class="ink" cx="150" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="152.5" cy="109.5" r="3.2"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M120 136 Q128 142 136 136"/>
+  <circle class="outfit" cx="196" cy="206" r="30"/>
+  <path class="accent" d="M174 200 Q196 182 218 200 L214 210 Q196 196 178 210 Z"/>
+  <path class="shade" d="M172 216 Q196 240 220 216 Q214 236 196 236 Q178 236 172 216 Z"/>
+  <path class="outfit" d="M160 186 L182 210 L174 220 L152 198 Z"/>
 </svg>

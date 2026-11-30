@@ -1,4 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#66ccff"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Sky Pirate</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Sky Pirate</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #efcfb8; --hair: #a4513a; --outfit: #2f3a5e; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <path class="hair" d="M70 110 C62 150 70 176 82 186 L174 186 C186 176 194 150 186 110 Z"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path class="outfit" d="M88 240 C88 196 102 168 128 168 C154 168 168 196 168 240 Z"/>
+  <path class="line" d="M116 172 L128 192 L140 172"/>
+  <circle fill="#d9a441" cx="114" cy="210" r="4"/>
+  <circle fill="#d9a441" cx="114" cy="226" r="4"/>
+  <circle fill="#d9a441" cx="142" cy="210" r="4"/>
+  <circle fill="#d9a441" cx="142" cy="226" r="4"/>
+  <path class="outfit" d="M158 190 L186 172 L192 182 L164 200 Z"/>
+  <rect fill="#d9a441" x="178" y="150" width="50" height="16" rx="5" transform="rotate(-24 203 158)"/>
+  <rect fill="#8c6522" x="216" y="134" width="16" height="20" rx="4" transform="rotate(-24 224 144)"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M72 104 C74 76 98 64 128 64 C158 64 182 76 184 104 L168 92 L156 102 L140 88 L124 102 L110 88 L96 100 L84 90 Z"/>
+  <ellipse class="ink" cx="106" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="108.5" cy="109.5" r="3.2"/>
+  <ellipse class="ink" cx="150" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="152.5" cy="109.5" r="3.2"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M118 134 Q130 142 138 132"/>
+  <path fill="#3b2a2a" d="M40 82 Q128 18 216 82 Q190 74 176 86 Q128 66 80 86 Q66 74 40 82 Z"/>
+  <path fill="#3b2a2a" d="M70 84 Q128 40 186 84 Q128 76 70 84 Z"/>
+  <rect class="ink" x="84" y="66" width="88" height="9" rx="4"/>
+  <circle fill="#9fd2e6" stroke="#d9a441" stroke-width="4" cx="112" cy="68" r="10"/>
+  <circle fill="#9fd2e6" stroke="#d9a441" stroke-width="4" cx="144" cy="68" r="10"/>
+  <path class="accent" d="M182 64 C200 34 226 28 236 30 C222 44 206 58 186 70 Z"/>
 </svg>

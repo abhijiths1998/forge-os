@@ -1,0 +1,15 @@
+[Unit]
+Description=Forge live wallpaper (wallpapers.toml [live]; forgectl wallpaper live)
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+# Exits at once when no live wallpaper is set.
+ExecStart=/usr/bin/forge-livewall
+Restart=on-failure
+RestartSec=3
+Slice=background-graphical.slice
+
+[Install]
+WantedBy=graphical-session.target

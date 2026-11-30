@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpapers
+GenericName=Desktop Background
+Comment=Choose the desktop's wallpaper (Forge Themes)
+Exec=forge-themes --page wallpapers
+Icon=preferences-desktop-wallpaper
+Categories=Settings;DesktopSettings;
+Keywords=wallpaper;background;picture;desktop;
+StartupNotify=true
+StartupWMClass=org.forgeos.themes

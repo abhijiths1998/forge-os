@@ -1,4 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#cc99ff"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Yokai Guardian</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Yokai Guardian</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #f4d9c6; --hair: #d8dbe8; --outfit: #f4f2ee; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <path class="hair" d="M70 110 C60 160 70 200 84 226 L172 226 C186 200 196 160 186 110 Z"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path fill="#c8424e" d="M90 240 L96 206 L160 206 L166 240 Z"/>
+  <path class="outfit" d="M92 210 C92 186 104 168 128 168 C152 168 164 186 164 210 Z"/>
+  <path class="line" d="M112 172 L128 198 L144 172"/>
+  <path fill="none" stroke="#8a6b4a" stroke-width="4" stroke-linecap="round" d="M160 196 L206 140"/>
+  <path fill="none" stroke="#2a2438" stroke-width="2" d="M206 140 L206 156"/>
+  <circle class="glow" cx="206" cy="180" r="30"/>
+  <rect fill="#fff4dc" x="190" y="156" width="32" height="46" rx="14"/>
+  <rect class="accent" x="192" y="168" width="28" height="22" rx="8" opacity="0.6"/>
+  <rect fill="#c8424e" x="194" y="154" width="24" height="5" rx="2"/>
+  <rect fill="#c8424e" x="194" y="199" width="24" height="5" rx="2"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M70 108 C70 66 98 50 128 50 C158 50 186 66 186 108 L172 90 L164 104 L150 84 L136 100 L126 82 L114 100 L100 84 L90 102 L80 92 Z"/>
+  <path class="white" d="M58 70 C54 46 66 36 72 34 L84 54 L100 52 L108 34 C116 40 120 56 114 74 C110 96 98 106 84 106 C70 106 60 92 58 70 Z"/>
+  <path fill="#c8424e" d="M70 66 L80 72 L70 74 Z M106 66 L96 72 L106 74 Z M84 90 Q88 94 92 90"/>
+  <path class="accent" d="M86 60 l2 -6 l2 6 z"/>
+  <ellipse class="ink" cx="106" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="108.5" cy="109.5" r="3.2"/>
+  <ellipse class="ink" cx="150" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="152.5" cy="109.5" r="3.2"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M120 136 Q128 142 136 136"/>
 </svg>

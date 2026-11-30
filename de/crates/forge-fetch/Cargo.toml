@@ -1,0 +1,13 @@
+[package]
+name = "forge-fetch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Forge's fetch screen: fastfetch with Forge's presets, logos and colours"
+
+[dependencies]
+forge-ipc.workspace = true
+serde.workspace = true
+serde_json = "1"
+toml.workspace = true
+unicode-width = "0.2"

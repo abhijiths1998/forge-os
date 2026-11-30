@@ -179,6 +179,7 @@ impl Forge {
             Event::Workspaces { active: s.active_workspace, workspaces: s.workspaces },
             Event::Toplevels { toplevels: s.toplevels },
             Event::Locked { locked: s.locked },
+            Event::KeepAwake { enabled: s.keep_awake },
         ]
     }
 
@@ -267,7 +268,7 @@ impl Forge {
                 }
             })
             .collect();
-        CompState { active_workspace: self.active_workspace, workspaces, toplevels, outputs, locked: self.lock.is_locked() }
+        CompState { active_workspace: self.active_workspace, workspaces, toplevels, outputs, locked: self.lock.is_locked(), keep_awake: self.idle.keep_awake }
     }
 
     pub fn window_by_id(&self, id: u32) -> Option<Window> {
@@ -331,9 +332,15 @@ impl Forge {
                 return Ok(Reply::Path(path.to_string_lossy().into_owned()));
             }
             R::SetWallpaper { path } => {
-                self.config.appearance.wallpaper = path.clone();
-                self.wallpaper.set_path(&path);
-                self.persist_config_change(|c| c.appearance.wallpaper = path);
+                // The picture lives in ~/.local/state/forge/wallpaper (the
+                // wallpaper engine's, shared with the other session); a path
+                // in forge.toml would win over it, so it's cleared once.
+                crate::wallpaper::remember(&path);
+                if !self.config.appearance.wallpaper.is_empty() {
+                    self.config.appearance.wallpaper.clear();
+                    self.persist_config_change(|c| c.appearance.wallpaper.clear());
+                }
+                self.wallpaper.set_path("");
                 self.request_redraw_all();
             }
             R::WindowSwitcher { show } => {
@@ -344,6 +351,9 @@ impl Forge {
                 }
             }
             R::Lock => self.lock_screen(),
+            R::Lid { closed } => self.lid_switch(closed),
+            R::OnBattery { on_battery } => self.set_on_battery(on_battery),
+            R::SetKeepAwake { enabled } => self.set_keep_awake(enabled),
             R::ReloadConfig => self.reload_config(),
             R::Quit => self.quit(),
             R::TestPointer { x, y } if test_input => self.test_pointer((x, y).into()),

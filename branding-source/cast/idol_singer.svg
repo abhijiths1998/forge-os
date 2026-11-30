@@ -1,4 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#ff9966"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Idol Singer</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Idol Singer</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #f9dfcf; --hair: #b9a3f0; --outfit: #ffffff; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <path class="hair" d="M176 90 C214 96 226 140 210 190 C202 160 192 134 180 120 Z"/>
+  <path class="hair" d="M74 112 C68 150 76 172 86 182 L170 182 C180 172 188 150 182 112 Z"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path class="outfit" d="M88 240 C88 196 102 168 128 168 C154 168 168 196 168 240 Z"/>
+  <path class="accent" d="M90 216 Q100 226 110 216 Q120 226 128 216 Q138 226 146 216 Q156 226 166 216 L168 230 L88 230 Z"/>
+  <path class="accent" d="M112 170 L128 184 L144 170 L140 166 L128 176 L116 166 Z"/>
+  <path class="skin" d="M98 190 L74 170 L68 178 L92 198 Z"/>
+  <rect fill="#c9cbe0" x="60" y="150" width="9" height="36" rx="4" transform="rotate(-38 64 168)"/>
+  <circle fill="#6c6f8a" cx="58" cy="146" r="11"/>
+  <rect class="accent" x="49" y="150" width="18" height="5" rx="2" transform="rotate(-38 58 152)"/>
+  <path class="accent" d="M30 112 l3 -8 l3 8 l8 3 l-8 3 l-3 8 l-3 -8 l-8 -3 z"/>
+  <path class="accent" d="M214 220 l2 -6 l2 6 l6 2 l-6 2 l-2 6 l-2 -6 l-6 -2 z"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M70 108 C70 66 98 50 128 50 C158 50 186 66 186 108 C176 92 168 86 156 84 C150 96 132 100 116 90 C104 96 86 98 70 108 Z"/>
+  <path class="accent" d="M180 74 l5 10.5 l11.5 1.7 l-8.3 8 l2 11.5 l-10.2 -5.4 l-10.2 5.4 l2 -11.5 l-8.3 -8 l11.5 -1.7 z"/>
+  <ellipse class="ink" cx="106" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="108.5" cy="109.5" r="3.2"/>
+  <ellipse class="ink" cx="150" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="152.5" cy="109.5" r="3.2"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M118 132 Q128 146 138 132 Z"/>
 </svg>

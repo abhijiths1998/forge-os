@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ClientMsg`, `ServerMsg`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
 
 class Audio {
   final bool available;
@@ -224,6 +224,7 @@ class CompState {
   final List<Toplevel> toplevels;
   final List<OutputInfo> outputs;
   final bool locked;
+  final bool keepAwake;
 
   const CompState({
     required this.activeWorkspace,
@@ -231,6 +232,7 @@ class CompState {
     required this.toplevels,
     required this.outputs,
     required this.locked,
+    required this.keepAwake,
   });
 
   static Future<CompState> default_() =>
@@ -242,7 +244,8 @@ class CompState {
       workspaces.hashCode ^
       toplevels.hashCode ^
       outputs.hashCode ^
-      locked.hashCode;
+      locked.hashCode ^
+      keepAwake.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -253,7 +256,8 @@ class CompState {
           workspaces == other.workspaces &&
           toplevels == other.toplevels &&
           outputs == other.outputs &&
-          locked == other.locked;
+          locked == other.locked &&
+          keepAwake == other.keepAwake;
 }
 
 class DaemonState {
@@ -498,6 +502,75 @@ class NotificationAction {
           runtimeType == other.runtimeType &&
           key == other.key &&
           label == other.label;
+}
+
+/// A picture from an online source, with its credit.
+class OnlineItem {
+  final String source;
+  final String id;
+  final String title;
+  final String thumbUrl;
+  final String fullUrl;
+  final String pageUrl;
+  final String author;
+  final String authorUrl;
+  final String licence;
+  final int width;
+  final int height;
+
+  /// The thumbnail, fetched into the cache.
+  final String? thumbnail;
+
+  const OnlineItem({
+    required this.source,
+    required this.id,
+    required this.title,
+    required this.thumbUrl,
+    required this.fullUrl,
+    required this.pageUrl,
+    required this.author,
+    required this.authorUrl,
+    required this.licence,
+    required this.width,
+    required this.height,
+    this.thumbnail,
+  });
+
+  static Future<OnlineItem> default_() =>
+      RustLib.instance.api.forgeIpcMsgOnlineItemDefault();
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      id.hashCode ^
+      title.hashCode ^
+      thumbUrl.hashCode ^
+      fullUrl.hashCode ^
+      pageUrl.hashCode ^
+      author.hashCode ^
+      authorUrl.hashCode ^
+      licence.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      thumbnail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OnlineItem &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          id == other.id &&
+          title == other.title &&
+          thumbUrl == other.thumbUrl &&
+          fullUrl == other.fullUrl &&
+          pageUrl == other.pageUrl &&
+          author == other.author &&
+          authorUrl == other.authorUrl &&
+          licence == other.licence &&
+          width == other.width &&
+          height == other.height &&
+          thumbnail == other.thumbnail;
 }
 
 class OutputInfo {
@@ -774,6 +847,159 @@ class Toplevel {
           maximized == other.maximized &&
           fullscreen == other.fullscreen &&
           xwayland == other.xwayland;
+}
+
+class WallpaperInfo {
+  final String? path;
+  final WallpaperPalette? palette;
+
+  const WallpaperInfo({this.path, this.palette});
+
+  static Future<WallpaperInfo> default_() =>
+      RustLib.instance.api.forgeIpcMsgWallpaperInfoDefault();
+
+  @override
+  int get hashCode => path.hashCode ^ palette.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WallpaperInfo &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          palette == other.palette;
+}
+
+/// One picture in the library.
+class WallpaperItem {
+  final String path;
+  final String name;
+
+  /// The folder it was found in.
+  final String folder;
+
+  /// A Forge wallpaper (its id is `name`).
+  final bool cast;
+  final bool favourite;
+
+  /// A 512 px thumbnail, once it's been made.
+  final String? thumbnail;
+
+  const WallpaperItem({
+    required this.path,
+    required this.name,
+    required this.folder,
+    required this.cast,
+    required this.favourite,
+    this.thumbnail,
+  });
+
+  static Future<WallpaperItem> default_() =>
+      RustLib.instance.api.forgeIpcMsgWallpaperItemDefault();
+
+  @override
+  int get hashCode =>
+      path.hashCode ^
+      name.hashCode ^
+      folder.hashCode ^
+      cast.hashCode ^
+      favourite.hashCode ^
+      thumbnail.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WallpaperItem &&
+          runtimeType == other.runtimeType &&
+          path == other.path &&
+          name == other.name &&
+          folder == other.folder &&
+          cast == other.cast &&
+          favourite == other.favourite &&
+          thumbnail == other.thumbnail;
+}
+
+/// A wallpaper's colours (forge-palette): the source colour, its hue,
+/// whether the picture is mostly dark, and light and dark schemes.
+class WallpaperPalette {
+  final String source;
+  final double hue;
+  final bool mostlyDark;
+  final WallpaperScheme light;
+  final WallpaperScheme dark;
+
+  const WallpaperPalette({
+    required this.source,
+    required this.hue,
+    required this.mostlyDark,
+    required this.light,
+    required this.dark,
+  });
+
+  static Future<WallpaperPalette> default_() =>
+      RustLib.instance.api.forgeIpcMsgWallpaperPaletteDefault();
+
+  @override
+  int get hashCode =>
+      source.hashCode ^
+      hue.hashCode ^
+      mostlyDark.hashCode ^
+      light.hashCode ^
+      dark.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WallpaperPalette &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          hue == other.hue &&
+          mostlyDark == other.mostlyDark &&
+          light == other.light &&
+          dark == other.dark;
+}
+
+/// A few Material 3 roles, "#rrggbb".
+class WallpaperScheme {
+  final String primary;
+  final String secondary;
+  final String tertiary;
+  final String surface;
+  final String onSurface;
+  final String outline;
+
+  const WallpaperScheme({
+    required this.primary,
+    required this.secondary,
+    required this.tertiary,
+    required this.surface,
+    required this.onSurface,
+    required this.outline,
+  });
+
+  static Future<WallpaperScheme> default_() =>
+      RustLib.instance.api.forgeIpcMsgWallpaperSchemeDefault();
+
+  @override
+  int get hashCode =>
+      primary.hashCode ^
+      secondary.hashCode ^
+      tertiary.hashCode ^
+      surface.hashCode ^
+      onSurface.hashCode ^
+      outline.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WallpaperScheme &&
+          runtimeType == other.runtimeType &&
+          primary == other.primary &&
+          secondary == other.secondary &&
+          tertiary == other.tertiary &&
+          surface == other.surface &&
+          onSurface == other.onSurface &&
+          outline == other.outline;
 }
 
 class WifiNetwork {

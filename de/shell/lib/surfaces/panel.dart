@@ -1,15 +1,29 @@
 // The top panel: Forge button (launcher), workspaces, the taskbar, the
 // clock (notifications), live CPU/RAM/temperature (Forge Thermal opens on
 // click), status icons (quick settings) and the shortcut-panel button.
+//
+// panel.style picks the layout, in the spirit of Waybar themes; colours
+// always come from the Forge theme (theme.json), so every style follows
+// the accent and the wallpaper:
+//   classic   full width, glass edge to edge
+//   floating  one capsule, detached from the screen edges
+//   islands   three capsules: launcher+workspaces+windows | clock | status
+//   pills     a capsule per module
+//   minimal   one slim centred capsule: workspaces, clock, status
+// Outside classic, the panel reports each capsule to the runner (input
+// region), and forge-comp draws a glass capsule behind each one.
 
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:forge_bridge/forge_bridge.dart';
+import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+
+/// The layouts Forge Settings offers, in its order.
+const panelStyles = ['classic', 'floating', 'islands', 'pills', 'minimal'];
 
 class PanelSurface extends StatelessWidget {
   const PanelSurface({super.key});
@@ -21,49 +35,231 @@ class PanelSurface extends StatelessWidget {
       stderr.writeln('panel build: ws=${s.workspaces.length} top=${s.toplevels.length} sys=${s.system != null}');
     }
     final p = s.palette;
+    final style = panelStyles.contains(s.config?.panel.style) ? s.config!.panel.style : 'classic';
+    _Capsule.used.clear();
+    final body = switch (style) {
+      'floating' => _floating(),
+      'islands' => _islands(),
+      'pills' => _pills(),
+      'minimal' => _minimal(),
+      _ => _classic(),
+    };
+    WidgetsBinding.instance.addPostFrameCallback((_) => _Capsule.report());
     return Material(
-      // Transparent: the compositor draws frosted glass behind "forge-bar".
-      color: p.window.withValues(alpha: 0.55),
+      // Transparent: the compositor draws frosted glass behind "forge-bar"
+      // (the whole bar in classic, each capsule otherwise).
+      color: style == 'classic' ? p.window.withValues(alpha: 0.55) : Colors.transparent,
       child: DefaultTextStyle(
         style: TextStyle(color: p.text, fontSize: 13),
-        child: IconTheme(
-          data: IconThemeData(color: p.text, size: 18),
-          child: Row(
-            children: [
-              const SizedBox(width: 6),
-              HoverButton(
-                tooltip: 'Apps (Super)',
-                selected: s.popup == Popup.launcher,
-                onTap: () => s.toggle(Popup.launcher),
-                child: Row(children: [
-                  Icon(Icons.local_fire_department_rounded, color: p.accent, size: 20),
-                  const SizedBox(width: 6),
-                  const Text('Forge', style: TextStyle(fontWeight: FontWeight.w600)),
-                ]),
-              ),
-              const SizedBox(width: 4),
+        child: IconTheme(data: IconThemeData(color: p.text, size: 18), child: body),
+      ),
+    );
+  }
+
+  Widget _classic() => Row(children: [
+        const SizedBox(width: 6),
+        _forgeButton(),
+        const SizedBox(width: 4),
+        _Workspaces(),
+        const SizedBox(width: 8),
+        Expanded(child: _Taskbar()),
+        if (ShellState.instance.config?.panel.showSystemStats ?? true) _Stats(),
+        _StatusIcons(),
+        _Clock(),
+        _shortcutsButton(),
+        _powerButton(),
+        const SizedBox(width: 6),
+      ]);
+
+  Widget _floating() => _Edge(
+        child: _Capsule(
+          name: 'bar',
+          expand: true,
+          child: Row(children: [
+            _forgeButton(),
+            _Workspaces(),
+            const SizedBox(width: 8),
+            Expanded(child: _Taskbar()),
+            if (ShellState.instance.config?.panel.showSystemStats ?? true) _Stats(),
+            _StatusIcons(),
+            _Clock(),
+            _shortcutsButton(),
+            _powerButton(),
+          ]),
+        ),
+      );
+
+  Widget _islands() => _Edge(
+        child: _ThreeWay(
+          left: _Capsule(
+            name: 'left',
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              _forgeButton(),
               _Workspaces(),
-              const SizedBox(width: 8),
-              Expanded(child: _Taskbar()),
-              if (s.config?.panel.showSystemStats ?? true) _Stats(),
-              _StatusIcons(),
-              _Clock(),
-              HoverButton(
-                tooltip: 'Shortcut panel (Super+K)',
-                selected: s.popup == Popup.shortcuts,
-                onTap: () => s.toggle(Popup.shortcuts),
-                child: const Icon(Icons.apps_rounded),
-              ),
-              HoverButton(
-                tooltip: 'Power',
-                onTap: () => s.toggle(Popup.power),
-                child: const Icon(Icons.power_settings_new_rounded),
-              ),
               const SizedBox(width: 6),
-            ],
+              Flexible(child: _Taskbar(compact: true)),
+            ]),
+          ),
+          centre: _Capsule(name: 'centre', child: _Clock()),
+          right: _Capsule(
+            name: 'right',
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (ShellState.instance.config?.panel.showSystemStats ?? true) _Stats(),
+              _StatusIcons(),
+              _shortcutsButton(),
+              _powerButton(),
+            ]),
           ),
         ),
+      );
+
+  Widget _pills() {
+    final stats = ShellState.instance.config?.panel.showSystemStats ?? true;
+    final windows = ShellState.instance.toplevels.any((t) => t.workspace == ShellState.instance.activeWorkspace);
+    return _Edge(
+      child: _ThreeWay(
+        left: Row(mainAxisSize: MainAxisSize.min, children: [
+          _Capsule(name: 'forge', child: _forgeButton(label: false)),
+          const _Gap(),
+          _Capsule(name: 'workspaces', child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: _Workspaces())),
+          if (windows) ...[
+            const _Gap(),
+            Flexible(child: _Capsule(name: 'windows', child: _Taskbar(compact: true))),
+          ],
+        ]),
+        centre: _Capsule(name: 'clock', child: _Clock()),
+        right: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (stats) ...[_Capsule(name: 'stats', child: _Stats()), const _Gap()],
+          _Capsule(name: 'status', child: _StatusIcons()),
+          const _Gap(),
+          _Capsule(name: 'power', child: Row(mainAxisSize: MainAxisSize.min, children: [_shortcutsButton(), _powerButton()])),
+        ]),
       ),
+    );
+  }
+
+  Widget _minimal() => _Edge(
+        child: Center(
+          child: _Capsule(
+            name: 'strip',
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              _forgeButton(label: false),
+              _Workspaces(),
+              const SizedBox(width: 4),
+              _Clock(compact: true),
+              _StatusIcons(),
+            ]),
+          ),
+        ),
+      );
+}
+
+Widget _forgeButton({bool label = true}) {
+  final s = ShellState.instance;
+  return HoverButton(
+    tooltip: 'Apps (Super)',
+    selected: s.popup == Popup.launcher,
+    onTap: () => s.toggle(Popup.launcher),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.local_fire_department_rounded, color: s.palette.accent, size: 20),
+      if (label) ...[
+        const SizedBox(width: 6),
+        const Text('Forge', style: TextStyle(fontWeight: FontWeight.w600)),
+      ],
+    ]),
+  );
+}
+
+Widget _shortcutsButton() {
+  final s = ShellState.instance;
+  return HoverButton(
+    tooltip: 'Shortcut panel (Super+K)',
+    selected: s.popup == Popup.shortcuts,
+    onTap: () => s.toggle(Popup.shortcuts),
+    child: const Icon(Icons.apps_rounded),
+  );
+}
+
+Widget _powerButton() => HoverButton(
+      tooltip: 'Power',
+      onTap: () => ShellState.instance.toggle(Popup.power),
+      child: const Icon(Icons.power_settings_new_rounded),
+    );
+
+/// The space the floating styles keep from the screen edges.
+class _Edge extends StatelessWidget {
+  const _Edge({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = MediaQuery.sizeOf(context).height;
+    // Room for the 26 px buttons, up to 5 px above and below.
+    final v = ((h - 26) / 2).clamp(1.0, 5.0);
+    return Padding(padding: EdgeInsets.fromLTRB(8, v, 8, v), child: child);
+  }
+}
+
+/// Left, a truly centred middle, right (Waybar's modules-left/center/right).
+class _ThreeWay extends StatelessWidget {
+  const _ThreeWay({required this.left, required this.centre, required this.right});
+  final Widget left, centre, right;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(child: Align(alignment: Alignment.centerLeft, child: left)),
+        const SizedBox(width: 8),
+        centre,
+        const SizedBox(width: 8),
+        Expanded(child: Align(alignment: Alignment.centerRight, child: right)),
+      ]);
+}
+
+class _Gap extends StatelessWidget {
+  const _Gap();
+  @override
+  Widget build(BuildContext context) => const SizedBox(width: 6);
+}
+
+/// One capsule of the panel. Its shape matches the glass forge-comp draws
+/// behind it (radius = half its height); the fill only tints that glass.
+class _Capsule extends StatelessWidget {
+  _Capsule({required this.name, required this.child, this.expand = false}) : super(key: keys.putIfAbsent(name, GlobalKey.new));
+  final String name;
+  final Widget child;
+  final bool expand;
+
+  static final keys = <String, GlobalKey>{};
+
+  /// The capsules this frame built (classic builds none).
+  static final used = <String>{};
+
+  /// Tells the runner (and so forge-comp) where this frame's capsules are.
+  static void report() {
+    final rects = <Rect>[];
+    for (final n in used) {
+      final box = keys[n]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      rects.add(box.localToGlobal(Offset.zero) & box.size);
+    }
+    ShellState.instance.setPanelParts(rects);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    used.add(name);
+    final p = ShellState.instance.palette;
+    return Container(
+      height: double.infinity,
+      width: expand ? double.infinity : null,
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      decoration: ShapeDecoration(
+        color: p.window.withValues(alpha: 0.55),
+        shape: StadiumBorder(side: BorderSide(color: p.rim)),
+      ),
+      // widthFactor 1: as wide as the modules (a Container's own alignment
+      // would fill the whole Expanded side of islands/pills).
+      child: Center(widthFactor: expand ? null : 1, child: child),
     );
   }
 }
@@ -104,46 +300,56 @@ class _Workspaces extends StatelessWidget {
 }
 
 class _Taskbar extends StatelessWidget {
-  const _Taskbar();
+  /// compact: icons only, as wide as they need (the capsule styles).
+  const _Taskbar({this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
     final p = s.palette;
+    final classic = (s.config?.panel.style ?? 'classic') == 'classic';
     final here = s.toplevels.where((t) => t.workspace == s.activeWorkspace).toList()..sort((a, b) => a.id.compareTo(b.id));
-    return ListView(
-      scrollDirection: Axis.horizontal,
-      children: [
-        for (final t in here)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-            child: HoverButton(
-              selected: t.focused,
-              tooltip: t.title,
-              onTap: () {
-                if (t.focused) {
-                  s.comp(Request.minimizeWindow(window: t.id));
-                } else {
-                  s.comp(Request.focusWindow(window: t.id));
-                }
-              },
-              onSecondaryTap: () => s.comp(Request.closeWindow(window: t.id)),
-              child: Row(children: [
+    final items = [
+      for (final t in here)
+        Padding(
+          // In a capsule the bar is shorter by its margins.
+          padding: EdgeInsets.symmetric(horizontal: 2, vertical: classic ? 4 : 0),
+          child: HoverButton(
+            selected: t.focused,
+            tooltip: t.title,
+            onTap: () {
+              if (t.focused) {
+                s.comp(Request.minimizeWindow(window: t.id));
+              } else {
+                s.comp(Request.focusWindow(window: t.id));
+              }
+            },
+            onSecondaryTap: () => s.comp(Request.closeWindow(window: t.id)),
+            child: Opacity(
+              opacity: compact && t.minimized ? 0.5 : 1,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
                 AppIcon(path: s.appFor(t)?.iconPath ?? '', name: s.appFor(t)?.name ?? t.appId, size: 18),
-                const SizedBox(width: 6),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
-                  child: Text(
-                    t.title.isEmpty ? t.appId : t.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: t.minimized ? p.dimText : p.text),
+                if (!compact) ...[
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      t.title.isEmpty ? t.appId : t.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: t.minimized ? p.dimText : p.text),
+                    ),
                   ),
-                ),
+                ],
               ]),
             ),
           ),
-      ],
-    );
+        ),
+    ];
+    if (compact) {
+      return SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(mainAxisSize: MainAxisSize.min, children: items));
+    }
+    return ListView(scrollDirection: Axis.horizontal, children: items);
   }
 }
 
@@ -161,7 +367,7 @@ class _Stats extends StatelessWidget {
     final hot = (t ?? 0) >= 85;
     return HoverButton(
       tooltip: 'Open Forge Thermal · profile ${sys.thermal.profile}${sys.thermal.heldByGame ? ' (held by a game)' : ''}',
-      onTap: () => s.run(s.defaultApp('thermal')),
+      onTap: () => s.runRole('thermal'),
       child: Row(children: [
         const Icon(Icons.memory_rounded, size: 16),
         const SizedBox(width: 4),
@@ -237,7 +443,9 @@ class _StatusIcons extends StatelessWidget {
 }
 
 class _Clock extends StatefulWidget {
-  const _Clock();
+  /// compact: the time only (the minimal style).
+  const _Clock({this.compact = false});
+  final bool compact;
 
   @override
   State<_Clock> createState() => _ClockState();
@@ -288,7 +496,8 @@ class _ClockState extends State<_Clock> {
       selected: s.popup == Popup.notifications,
       onTap: () => s.toggle(Popup.notifications),
       child: Row(children: [
-        Text('${days[_now.weekday - 1]} ${_now.day} ${months[_now.month - 1]}  ', style: TextStyle(color: s.palette.dimText)),
+        if (!widget.compact)
+          Text('${days[_now.weekday - 1]} ${_now.day} ${months[_now.month - 1]}  ', style: TextStyle(color: s.palette.dimText)),
         Text('$hour:$mm$ss$ampm', style: const TextStyle(fontWeight: FontWeight.w600)),
         if (unread > 0) ...[
           const SizedBox(width: 6),

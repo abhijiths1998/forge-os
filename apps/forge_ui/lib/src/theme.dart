@@ -25,7 +25,12 @@ class ForgeTheme {
     this.windowOpacity = 41,
     this.menuOpacity = 58,
     this.terminalOpacity = 64,
+    this.terminalPalette = 'accent',
     this.cornerRadius = 14,
+    this.accentFromWallpaper = false,
+    this.followWallpaperBrightness = false,
+    this.wallpaper,
+    this.extra = const {},
   });
 
   /// The hue Forge Glass's own colours sit at; tinting rotates them away
@@ -62,8 +67,28 @@ class ForgeTheme {
   final int menuOpacity; // the shell's panels and popups
   final int terminalOpacity; // Forge Terminal
 
+  /// Forge Terminal's 16 colours (and the prompt's and Forge Code's):
+  /// 'accent' makes them from the accent (docs/terminal-palette.md),
+  /// 'classic' keeps the earlier fixed sets.
+  final String terminalPalette;
+
   // --- Shape
   final int cornerRadius; // window corners, px
+
+  /// The accent (and tint) follow the wallpaper's colours; forge-daemon or
+  /// forgectl writes them, with the read-only "wallpaperPalette" (in [extra]).
+  final bool accentFromWallpaper;
+
+  /// Dark or light follows how dark the wallpaper is.
+  final bool followWallpaperBrightness;
+
+  /// The wallpaper a saved theme brings (a file, or a Forge wallpaper's
+  /// id); null leaves the wallpaper alone.
+  final String? wallpaper;
+
+  /// theme.json fields this version doesn't know (written by newer tools,
+  /// such as the wallpaper palette), kept as they were when it's saved.
+  final Map<String, Object?> extra;
 
   ForgeTheme copyWith({
     String? id,
@@ -83,7 +108,12 @@ class ForgeTheme {
     int? windowOpacity,
     int? menuOpacity,
     int? terminalOpacity,
+    String? terminalPalette,
     int? cornerRadius,
+    bool? accentFromWallpaper,
+    bool? followWallpaperBrightness,
+    String? wallpaper,
+    Map<String, Object?>? extra,
   }) =>
       ForgeTheme(
         id: id ?? this.id,
@@ -103,10 +133,16 @@ class ForgeTheme {
         windowOpacity: windowOpacity ?? this.windowOpacity,
         menuOpacity: menuOpacity ?? this.menuOpacity,
         terminalOpacity: terminalOpacity ?? this.terminalOpacity,
+        terminalPalette: terminalPalette ?? this.terminalPalette,
         cornerRadius: cornerRadius ?? this.cornerRadius,
+        accentFromWallpaper: accentFromWallpaper ?? this.accentFromWallpaper,
+        followWallpaperBrightness: followWallpaperBrightness ?? this.followWallpaperBrightness,
+        wallpaper: wallpaper ?? this.wallpaper,
+        extra: extra ?? this.extra,
       );
 
-  Map<String, Object> toJson() => {
+  Map<String, Object?> toJson() => {
+        ...extra,
         'id': id,
         'name': name,
         'dark': dark,
@@ -124,8 +160,19 @@ class ForgeTheme {
         'windowOpacity': windowOpacity,
         'menuOpacity': menuOpacity,
         'terminalOpacity': terminalOpacity,
+        'terminalPalette': terminalPalette,
         'cornerRadius': cornerRadius,
+        'accentFromWallpaper': accentFromWallpaper,
+        'followWallpaperBrightness': followWallpaperBrightness,
+        if (wallpaper != null) 'wallpaper': wallpaper,
       };
+
+  /// The fields [toJson] writes itself; everything else goes to [extra].
+  static const knownFields = {
+    'id', 'name', 'dark', 'accent', 'tintHue', 'tintStrength', 'blur', 'saturation', 'lensWidth',
+    'lensStrength', 'bevel', 'innerBend', 'colourSplit', 'grain', 'windowOpacity', 'menuOpacity',
+    'terminalOpacity', 'terminalPalette', 'cornerRadius', 'accentFromWallpaper', 'followWallpaperBrightness', 'wallpaper',
+  };
 
   /// Missing or malformed fields fall back to Forge Glass's.
   factory ForgeTheme.fromJson(Map<String, dynamic> j) {
@@ -149,7 +196,15 @@ class ForgeTheme {
       windowOpacity: n('windowOpacity', d.windowOpacity).round(),
       menuOpacity: n('menuOpacity', d.menuOpacity).round(),
       terminalOpacity: n('terminalOpacity', d.terminalOpacity).round(),
+      terminalPalette: j['terminalPalette'] == 'classic' ? 'classic' : 'accent',
       cornerRadius: n('cornerRadius', d.cornerRadius).round(),
+      accentFromWallpaper: j['accentFromWallpaper'] == true,
+      followWallpaperBrightness: j['followWallpaperBrightness'] == true,
+      wallpaper: j['wallpaper'] is String && (j['wallpaper'] as String).isNotEmpty ? j['wallpaper'] as String : null,
+      extra: {
+        for (final e in j.entries)
+          if (!knownFields.contains(e.key)) e.key: e.value,
+      },
     );
   }
 
@@ -159,6 +214,14 @@ class ForgeTheme {
     final home = Platform.environment['HOME'] ?? '';
     final config = Platform.environment['XDG_CONFIG_HOME'] ?? '$home/.config';
     return '$config/forge';
+  }
+
+  /// Whether a change in theme.json's folder is theme.json itself. Tools
+  /// that write it atomically (a temporary file renamed over it, as the
+  /// wallpaper engine does) show up as a move whose destination is it.
+  static bool isThemeChange(FileSystemEvent e) {
+    bool named(String p) => p.endsWith('/theme.json') || p == 'theme.json';
+    return named(e.path) || (e is FileSystemMoveEvent && named(e.destination ?? ''));
   }
 
   /// The desktop's theme, as last applied by the Theming Kit.
@@ -213,12 +276,13 @@ Color? parseHex(Object? v) {
 // Forge Glass is the desktop as shipped (forge-session's theme.lua
 // defaults); the rest vary colour and glass.
 
-const forgeGlass = ForgeTheme(id: 'forge-glass', name: 'Forge Glass');
+const forgeGlass = ForgeTheme(id: 'forge-glass', name: 'Forge Glass', wallpaper: 'ForgeGlass');
 
-const builtInThemes = <ForgeTheme>[
+final builtInThemes = <ForgeTheme>[
   forgeGlass,
   ForgeTheme(
     id: 'forge-glass-light',
+    wallpaper: 'ForgeGlass',
     name: 'Forge Glass Light',
     dark: false,
     accent: Color(0xFF6C7CF0),
@@ -282,4 +346,57 @@ const builtInThemes = <ForgeTheme>[
     tintHue: 335,
     tintStrength: 0.9,
   ),
+  // The Hydra family, after the look of the Hydra Hyprland setup: deep
+  // crust surfaces at about 75 %, a plain soft blur (no lens), 12 px
+  // corners and one pastel accent. ForgeDE's "islands" panel style gives
+  // its pill bar. Each varies only the accent and how far the glass leans
+  // toward it.
+  ...hydraThemes,
+];
+
+const _hydraGlass = (
+  blur: 6,
+  saturation: 1.4,
+  lensWidth: 1.0,
+  lensStrength: 3,
+  bevel: 5,
+  windowOpacity: 62,
+  menuOpacity: 75,
+  terminalOpacity: 82,
+  cornerRadius: 12,
+);
+
+ForgeTheme _hydra(String id, String name, Color accent, double hue, double strength,
+        {bool dark = true, int? blur, int? windowOpacity, int? menuOpacity}) =>
+    ForgeTheme(
+      id: id,
+      name: name,
+      dark: dark,
+      accent: accent,
+      tintHue: hue,
+      tintStrength: strength,
+      blur: blur ?? _hydraGlass.blur,
+      saturation: _hydraGlass.saturation,
+      lensWidth: _hydraGlass.lensWidth,
+      lensStrength: _hydraGlass.lensStrength,
+      bevel: _hydraGlass.bevel,
+      windowOpacity: windowOpacity ?? _hydraGlass.windowOpacity,
+      menuOpacity: menuOpacity ?? _hydraGlass.menuOpacity,
+      terminalOpacity: _hydraGlass.terminalOpacity,
+      cornerRadius: _hydraGlass.cornerRadius,
+    );
+
+final hydraThemes = <ForgeTheme>[
+  // Mauve on crust: the original.
+  _hydra('hydra', 'Hydra', const Color(0xFFCBA6F7), 262, 0.7),
+  // Pink, like the warm side of its moonlit wallpapers.
+  _hydra('hydra-rosewater', 'Hydra Rosewater', const Color(0xFFF5C2E7), 318, 0.6),
+  // Its network-speed blue.
+  _hydra('hydra-sapphire', 'Hydra Sapphire', const Color(0xFF89B4FA), 220, 0.7),
+  // Teal for a calmer, cooler desk.
+  _hydra('hydra-teal', 'Hydra Teal', const Color(0xFF94E2D5), 178, 0.5),
+  // Lavender with more, lighter glass: the lock screen's moonlight.
+  _hydra('hydra-moonlit', 'Hydra Moonlit', const Color(0xFFB4BEFE), 245, 1.0, blur: 9, windowOpacity: 48, menuOpacity: 62),
+  // A light take on the same family.
+  _hydra('hydra-latte', 'Hydra Latte', const Color(0xFF8839EF), 268, 0.6, dark: false, windowOpacity: 70, menuOpacity: 80),
 ];

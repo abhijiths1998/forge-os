@@ -1,4 +1,34 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#00ff00"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Cyberpunk Hacker</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Cyberpunk Hacker</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #e9c7b2; --hair: #47c3b5; --outfit: #2d3142; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <rect class="glow" x="12" y="150" width="62" height="46" rx="8"/>
+  <path fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" d="M22 162 L44 162 M22 172 L56 172 M22 182 L38 182 M46 182 L62 182"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path class="outfit" d="M88 240 C88 196 102 168 128 168 C154 168 168 196 168 240 Z"/>
+  <path class="shade" d="M104 240 L108 206 L148 206 L152 240 Z"/>
+  <path fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" d="M118 176 L116 204 M138 176 L140 204"/>
+  <path class="outfit" d="M58 124 C52 60 92 34 128 34 C164 34 204 60 198 124 C196 150 182 166 168 172 L88 172 C74 166 60 150 58 124 Z"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M74 98 C80 72 100 62 128 62 C150 62 170 70 180 90 L160 84 L156 96 L140 82 L132 96 L118 80 L108 96 L96 84 Z"/>
+  <rect class="ink" x="84" y="100" width="88" height="26" rx="12"/>
+  <rect class="accent" x="88" y="104" width="80" height="18" rx="9"/>
+  <rect class="white" x="96" y="107" width="22" height="4" rx="2" opacity="0.7"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M120 140 Q130 144 138 136"/>
 </svg>

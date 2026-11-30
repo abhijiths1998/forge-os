@@ -91,6 +91,7 @@ enum Act {
     Daemon(Request),
     Switcher { reverse: bool },
     Lock(Keysym, Option<char>),
+    PowerButton,
 }
 
 impl Forge {
@@ -241,6 +242,10 @@ impl Forge {
                     return FilterResult::Intercept(Act::Quit);
                 }
             }
+            // logind leaves the power key to us (forge-daemon holds the inhibitor).
+            if sym == Keysym::XF86_PowerOff {
+                return FilterResult::Intercept(if state == KeyState::Pressed { Act::PowerButton } else { Act::Lock(Keysym::NoSymbol, None) });
+            }
             if locked_internal {
                 if state == KeyState::Pressed {
                     return FilterResult::Intercept(Act::Lock(sym, handle.modified_sym().key_char()));
@@ -308,6 +313,7 @@ impl Forge {
                     self.lock_key(sym, ch);
                 }
             }
+            Act::PowerButton => self.power_button(),
         }
     }
 
@@ -383,10 +389,19 @@ impl Forge {
 
     pub fn test_key(&mut self, evdev: u32) {
         let time = self.start_time.elapsed().as_millis() as u32;
-        let code = smithay::backend::input::Keycode::new(evdev + 8);
+        let (press, release) = match evdev & (forge_ipc::TEST_KEY_PRESS | forge_ipc::TEST_KEY_RELEASE) {
+            f if f == forge_ipc::TEST_KEY_PRESS => (true, false),
+            f if f == forge_ipc::TEST_KEY_RELEASE => (false, true),
+            _ => (true, true),
+        };
+        let code = smithay::backend::input::Keycode::new((evdev & 0xffff) + 8);
         self.notify_activity();
-        self.on_key(code, KeyState::Pressed, time);
-        self.on_key(code, KeyState::Released, time + 1);
+        if press {
+            self.on_key(code, KeyState::Pressed, time);
+        }
+        if release {
+            self.on_key(code, KeyState::Released, time + 1);
+        }
     }
 
     pub fn test_button(&mut self, press: bool, right: bool) {
@@ -434,7 +449,7 @@ impl Forge {
                 if let Some(w) = self.window_for(&root) {
                     if self.focused_window().as_ref() != Some(&w) {
                         let keyboard = self.seat.get_keyboard().unwrap();
-                        keyboard.set_focus(self, crate::win::surface(&w), SERIAL_COUNTER.next_serial());
+                        keyboard.set_focus(self, crate::win::focus(&w), SERIAL_COUNTER.next_serial());
                         self.ipc_changed();
                     }
                 }
@@ -556,7 +571,7 @@ impl Forge {
         });
         if takes_keyboard {
             let keyboard = self.seat.get_keyboard().unwrap();
-            keyboard.set_focus(self, Some(root), SERIAL_COUNTER.next_serial());
+            keyboard.set_focus(self, Some(root.into()), SERIAL_COUNTER.next_serial());
         }
     }
 
@@ -570,7 +585,7 @@ impl Forge {
 
 /// Hands a request to forge-daemon off the event loop; if the daemon isn't
 /// running, the classic tools do it.
-fn send_to_daemon(req: Request) {
+pub(crate) fn send_to_daemon(req: Request) {
     std::thread::spawn(move || {
         let ok = forge_ipc::Client::connect(&forge_ipc::daemon_socket(), "forge-comp")
             .and_then(|mut c| c.request(req.clone()))

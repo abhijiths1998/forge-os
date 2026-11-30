@@ -2,6 +2,8 @@
 // Thermal profile, dark mode, do-not-disturb, tiling, media, and the live
 // CPU/GPU/RAM readout. Everything comes from forge-daemon's state.
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
@@ -79,6 +81,14 @@ class _QuickSettingsState extends State<QuickSettings> {
                 ),
                 _Tile(
                   p: p,
+                  icon: Icons.coffee_rounded,
+                  label: 'Keep awake',
+                  detail: s.keepAwake ? 'No lock or sleep' : 'Off',
+                  on: s.keepAwake,
+                  onTap: () => s.comp(Request.setKeepAwake(enabled: !s.keepAwake)),
+                ),
+                _Tile(
+                  p: p,
                   icon: Icons.do_not_disturb_on_rounded,
                   label: 'Do not disturb',
                   detail: sys.dnd ? 'On' : 'Off',
@@ -92,6 +102,26 @@ class _QuickSettingsState extends State<QuickSettings> {
                   detail: tiled ? 'This workspace' : 'Floating',
                   on: tiled,
                   onTap: () => s.comp(const Request.toggleTiling()),
+                ),
+                _Tile(
+                  p: p,
+                  icon: Icons.wallpaper_rounded,
+                  label: 'Wallpaper',
+                  detail: _wallpaperName() ?? 'Next picture',
+                  on: false,
+                  onTap: () => s.daemon(const Request.wallpaperNext()),
+                  onMore: () => s.run('forge-themes --page wallpapers'),
+                ),
+                _Tile(
+                  p: p,
+                  icon: Icons.palette_rounded,
+                  label: 'Colour from wallpaper',
+                  detail: p.theme.accentFromWallpaper ? 'On' : 'Off',
+                  on: p.theme.accentFromWallpaper,
+                  onTap: () {
+                    final t = ForgeTheme.current() ?? p.theme;
+                    t.copyWith(accentFromWallpaper: !t.accentFromWallpaper).writeTo(ForgeTheme.currentFile);
+                  },
                 ),
                 _Tile(
                   p: p,
@@ -179,7 +209,7 @@ class _QuickSettingsState extends State<QuickSettings> {
                 Text('Battery ${sys.battery.percent}%${sys.battery.charging ? ' · charging' : sys.battery.minutesLeft != null ? ' · ${sys.battery.minutesLeft! ~/ 60}h ${sys.battery.minutesLeft! % 60}m left' : ''}',
                     style: TextStyle(color: p.dimText, fontSize: 12)),
               const Spacer(),
-              IconButton(tooltip: 'Settings', onPressed: () => s.run(s.defaultApp('settings')), icon: const Icon(Icons.settings_rounded)),
+              IconButton(tooltip: 'Settings', onPressed: () => s.runRole('settings'), icon: const Icon(Icons.settings_rounded)),
               IconButton(tooltip: 'Lock', onPressed: () => s.comp(const Request.lock()), icon: const Icon(Icons.lock_rounded)),
               IconButton(tooltip: 'Power', onPressed: () => s.toggle(Popup.power), icon: const Icon(Icons.power_settings_new_rounded)),
             ]),
@@ -190,6 +220,19 @@ class _QuickSettingsState extends State<QuickSettings> {
   }
 
   static String _nice(String x) => x.isEmpty ? x : x.replaceAll('-', ' ').replaceFirst(x[0], x[0].toUpperCase());
+}
+
+/// The current wallpaper's file name (the engine's state file).
+String? _wallpaperName() {
+  final home = Platform.environment['HOME'] ?? '';
+  final state = Platform.environment['XDG_STATE_HOME'] ?? '$home/.local/state';
+  try {
+    final path = File('$state/forge/wallpaper').readAsStringSync().trim();
+    final name = path.split('/').last;
+    return name.isEmpty ? null : name.replaceFirst(RegExp(r'\.[^.]+$'), '');
+  } catch (_) {
+    return null;
+  }
 }
 
 class _Tile extends StatelessWidget {
@@ -322,7 +365,7 @@ class _SystemReadout extends StatelessWidget {
           ]),
         );
     return GestureDetector(
-      onTap: () => ShellState.instance.run(ShellState.instance.defaultApp('monitor')),
+      onTap: () => ShellState.instance.runRole('monitor'),
       child: GlassCard(
         palette: p,
         padding: const EdgeInsets.all(10),

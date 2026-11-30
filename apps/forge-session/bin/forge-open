@@ -26,7 +26,7 @@ case "${1:-}" in
     launcher)
         run forge-launcher ;;
     settings)
-        run "$(first forge-settings forge-themekit)" ;;
+        run "$(first forge-settings forge-themes forge-themekit)" ;;
     control)
         run forge-shell control ;;
     monitor)

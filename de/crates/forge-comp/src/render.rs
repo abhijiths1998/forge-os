@@ -26,7 +26,7 @@ use smithay::{
     desktop::{LayerSurface, PopupManager, Window, layer_map_for_output},
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Physical, Point, Rectangle, Scale},
+    utils::{Logical, Physical, Point, Rectangle, Scale, Size},
     wayland::shell::wlr_layer::Layer,
 };
 
@@ -57,16 +57,48 @@ render_elements! {
     Shadow=smithay::backend::renderer::gles::element::PixelShaderElement,
 }
 
-/// The shell's surfaces that sit on glass, and their corner radius (as
-/// Forge Shell and Forge Control draw them).
-fn shell_glass(namespace: &str, theme_radius: f32) -> Option<f32> {
+/// The shell's surfaces that sit on glass, and their corner radii
+/// (top-left, top-right, bottom-right, bottom-left), as Forge Shell, Forge
+/// Control and Forge Terminal's drop-down draw them.
+fn shell_glass(namespace: &str, theme_radius: f32) -> Option<[f32; 4]> {
     match namespace {
-        "forge-bar" => Some(theme_radius.clamp(6.0, 17.0)),
-        "forge-dock" => Some(22.0),
-        "forge-control" => Some(20.0),
+        "forge-bar" => Some([theme_radius.clamp(6.0, 17.0); 4]),
+        "forge-dock" => Some([22.0; 4]),
+        "forge-control" => Some([20.0; 4]),
+        // Square where it meets the top, round at the bottom.
+        "forge-terminal" => Some([0.0, 0.0, 14.0, 14.0]),
         _ => None,
     }
 }
+
+/// Shell layers drawn as separate glass pieces, read from their input
+/// region: forge-shell sets one rectangle per piece. "forge-bar": a pill
+/// per module in the floating styles (none in classic: the whole bar takes
+/// input). "forge-widgets": a card per desktop widget. A rectangle covering
+/// the whole surface (the widget layer in edit mode) only takes input and
+/// gets no glass. Surface-local, with each piece's corner radius.
+fn glass_parts(layer: &LayerSurface, size: Size<i32, Logical>) -> Vec<(Rectangle<i32, Logical>, f32)> {
+    use smithay::wayland::compositor::{RectangleKind, SurfaceAttributes, with_states};
+    let (max, round): (usize, fn(Rectangle<i32, Logical>) -> f32) = match layer.namespace() {
+        "forge-bar" => (16, |r| r.size.h as f32 / 2.0),
+        "forge-widgets" => (64, |r| (r.size.w.min(r.size.h) as f32 / 2.0).min(WIDGET_RADIUS)),
+        _ => return Vec::new(),
+    };
+    with_states(layer.wl_surface(), |s| {
+        let mut attrs = s.cached_state.get::<SurfaceAttributes>();
+        attrs.current().input_region.as_ref().map_or_else(Vec::new, |r| {
+            r.rects
+                .iter()
+                .filter(|(k, r)| matches!(k, RectangleKind::Add) && r.size.w > 0 && r.size.h > 0 && !(r.size.w >= size.w && r.size.h >= size.h))
+                .take(max)
+                .map(|(_, r)| (*r, round(*r)))
+                .collect()
+        })
+    })
+}
+
+/// The corner radius of forge-shell's widget cards (widgets/card.dart).
+const WIDGET_RADIUS: f32 = 22.0;
 
 /// Draws elements made for the rect `from` (logical, global) at `to`
 /// instead: scaled from `from`'s corner, then moved.
@@ -129,7 +161,11 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
     let size = output.current_mode().map(|m| m.size).unwrap_or_default();
     let map = layer_map_for_output(output);
     let mut wallpaper: Vec<ForgeElement> = Vec::new();
-    for layer in map.layers().rev().filter(|l| matches!(l.layer(), Layer::Bottom | Layer::Background)) {
+    // A live wallpaper (forge-livewall) is left out: the glass blurs its
+    // still poster (the compositor's own wallpaper, under it), so moving
+    // pictures cost no blur every frame. The desktop widgets are left out
+    // too: a ticking clock would blur the wallpaper again every second.
+    for layer in map.layers().rev().filter(|l| matches!(l.layer(), Layer::Bottom | Layer::Background) && !matches!(l.namespace(), "forge-livewall" | "forge-widgets")) {
         let geo = map.layer_geometry(layer).unwrap_or_default();
         wallpaper.extend(layer.render_elements::<ForgeElement>(renderer, geo.loc.to_physical_precise_round(scale), scale.into(), 1.0));
     }
@@ -237,15 +273,27 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             let rect_global = Rectangle::new(look.rect.loc + out_loc.to_f64(), look.rect.size);
             let warp = Warp::new(global, rect_global, scale, out_loc);
             v.extend(elems.into_iter().map(|e| warp.wrap(e)));
-            if let (Some(glass), Some(r)) = (glass, shell_glass(layer.namespace(), radius)) {
+            let parts = glass_parts(layer, geo.size);
+            if let (Some(glass), false) = (glass, parts.is_empty()) {
+                // A floating panel's pills, the desktop widgets: a piece of
+                // glass behind each, nothing in the gaps.
+                for (i, (r, round)) in parts.iter().enumerate() {
+                    let part = Rectangle::new(r.loc + global.loc, r.size);
+                    let rect = warp.rect_px(part);
+                    let rs = warp.radius(*round) * scale as f32;
+                    v.extend(glass.pane_part(renderer, &layer.wl_surface().id(), i, rect, [rs; 4], &theme, 0.22, look.alpha).map(ForgeElement::Glass));
+                }
+            } else if let (Some(glass), Some(radii)) = (glass, shell_glass(layer.namespace(), radius)) {
                 let rect = warp.rect_px(global);
-                v.extend(glass.pane(renderer, &layer.wl_surface().id(), rect, [warp.radius(r) * scale as f32; 4], &theme, 0.22, look.alpha).map(ForgeElement::Glass));
+                let radii = radii.map(|r| warp.radius(r) * scale as f32);
+                v.extend(glass.pane(renderer, &layer.wl_surface().id(), rect, radii, &theme, 0.22, look.alpha).map(ForgeElement::Glass));
             }
         }
         v
     };
 
-    let wallpaper = layer_elements(renderer, &[Layer::Bottom, Layer::Background], None);
+    // Glass only for the layers that ask (the widget cards).
+    let wallpaper = layer_elements(renderer, &[Layer::Bottom, Layer::Background], glass);
     let overlays = overlay_elements(state, renderer, output);
     out.extend(overlays);
 
@@ -579,7 +627,7 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
         origin: global.loc,
         bar: None,
         key: layer.wl_surface().id(),
-        radius: glass.unwrap_or(0.0),
+        radius: glass.map(|r| r[2]).unwrap_or(0.0),
         glass: glass.is_some(),
         to,
         anim,

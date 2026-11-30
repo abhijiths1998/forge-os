@@ -1,0 +1,21 @@
+[package]
+name = "forge-livewall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Forge's live wallpapers: GLSL shaders and looping video on the background layer"
+
+[dependencies]
+forge-ipc.workspace = true
+forge-wallpaper = { path = "../forge-wallpaper" }
+smithay-client-toolkit = { version = "0.19", default-features = false, features = ["calloop"] }
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-egl = "0.32"
+khronos-egl = { version = "6", features = ["dynamic"] }
+libloading = "0.8"
+glow = "0.16"
+image = { version = "0.25", default-features = false, features = ["png"] }
+forge-palette = { path = "../forge-palette" }
+serde.workspace = true
+toml.workspace = true

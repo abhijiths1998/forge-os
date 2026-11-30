@@ -153,7 +153,7 @@ lib32-vulkan-radeon
 vulkan-intel
 lib32-vulkan-intel
 intel-media-driver
-# Codecs, as Nobara ships them: gstreamer is what KDE apps, Lutris/Wine
+# Codecs, as Nobara ships them: gstreamer is what Qt apps, Lutris/Wine
 # games' cutscenes and web video in Qt apps play through.
 gst-plugins-good
 gst-plugins-bad
@@ -161,10 +161,8 @@ gst-plugins-ugly
 gst-libav
 
 # The desktop is Hyprland with Forge's shell (forge-session, forge-shell,
-# below; docs/HYPRLAND.md). KDE Plasma and its apps are gone: Forge's own
-# apps and these stopgaps cover what they did, until Forge versions exist.
-# Konsole stays until Forge Terminal's rewrite (milestone 5).
-konsole
+# below; docs/HYPRLAND.md), and ForgeDE (de/). No KDE: Forge's own apps
+# and these stopgaps cover the rest, until Forge versions exist.
 gnome-text-editor
 file-roller
 loupe
@@ -194,9 +192,10 @@ wireguard-tools
 bluez
 bluez-utils
 
-# Forge Theming Kit (apps/forge-themekit, built into the local repo by
-# apps/build-packages.sh): themes and sliders for colour and liquid glass.
-forge-themekit
+# Forge Themes (apps/forge-themes, built into the local repo by
+# apps/build-packages.sh): themes, wallpapers, colour and liquid glass, the
+# terminal's fetch screen. Replaces the Theming Kit and Forge Wallpapers.
+forge-themes
 
 # Forge Glass (pastel liquid glass; Hyprland draws the glass itself, see
 # forge-session's look.lua). The pieces it builds on:
@@ -279,14 +278,20 @@ unicode-emoji
 # monitors.lua under ~/.config/hypr/.
 forge-settings
 
-# Forge Wallpapers (apps/forge-wallpapers, Flutter on forge_ui): the Forge
-# cast wallpaper grid and online source stubs; swww/awww integration.
-forge-wallpapers
-awww
 
 # Forge Code (packages/forge-code): Neovim with Forge's offline config.
 neovim
 forge-code
+
+# Forge Emacs (packages/forge-emacs): Emacs with Forge's offline config:
+# Evil, language servers, lint, word prediction, Dirvish, Magit, the local
+# model. Its language servers and linters are the optional ones below.
+emacs-wayland
+forge-emacs
+ruff
+shellcheck
+shfmt
+stylua
 
 # Forge Welcome (apps/forge-welcome): first-boot choices + Keyboard Dojo.
 forge-welcome
@@ -295,8 +300,8 @@ forge-welcome
 # profiles and firmware limits.
 forge-thermal
 
-# Forge Shot (apps/forge-shot): screenshots, in place of Spectacle on the
-# Print keys (Spectacle stays, for screen recording).
+# Forge Shot (apps/forge-shot): screenshots and screen recording on the
+# Print keys.
 forge-shot
 
 # Default shell: zsh + Oh My Zsh (for its plugins; the prompt is our own,
@@ -308,8 +313,7 @@ zsh-syntax-highlighting
 
 # App store: Forge Store (apps/forge-store), in place of the Pamac GUI. It
 # runs on libpamac and the pamac CLI, which `forge install` uses too (native
-# repo browsing across core/extra/multilib/Chaotic-AUR, rather than KDE's
-# more limited Flatpak/pacman-only Discover).
+# repo browsing across core/extra/multilib/Chaotic-AUR).
 forge-store
 pamac
 
@@ -321,14 +325,25 @@ chromium-widevine
 brave-bin
 
 # Forge's everyday apps (apps/forge-terminal, forge-files, forge-calendar):
-# Forge's terminal, file manager and calendar on Plasma, opening by default
-# in place of Konsole and Dolphin (which stay installed). Videos and PDFs get
+# Forge's terminal, file manager and calendar, the defaults in both
+# sessions. Videos and PDFs get
 # thumbnails from ffmpeg and poppler.
 forge-terminal
 forge-files
 forge-calendar
 ffmpeg
 poppler
+
+# Forge Terminal 2 (GTK4 + VTE, apps/forge-terminal): its libraries, and the
+# fetch screen it shows in new tabs. fastfetch draws its logo through
+# ImageMagick (sixel/kitty, for terminals that have them) or chafa's
+# coloured text blocks (Forge Terminal: VTE 0.84 has no sixel).
+vte4
+gtk4-layer-shell
+json-glib
+fastfetch
+chafa
+imagemagick
 
 # Forge Notes (apps/forge-notes): notes that can record a class, meeting or
 # the screen (gpu-screen-recorder, above), transcribe it on this computer
@@ -360,7 +375,7 @@ xpadneo-dkms
 protonup-qt
 
 # SteamOS-style Big Picture session, selectable from the SDDM login screen
-# (Session dropdown) alongside the normal Plasma session.
+# (Session dropdown) alongside the default session.
 gamescope-session-git
 gamescope-session-steam-git
 
@@ -376,7 +391,7 @@ ananicy-cpp
 # ananicy-cpp ships no rules of its own: without these it runs and does
 # nothing. CachyOS's set covers games, launchers, compilers and desktops.
 cachyos-ananicy-rules-git
-# Power Saver / Balanced / Performance in Plasma's battery applet
+# Power Saver / Balanced / Performance in the shell's quick settings
 power-profiles-daemon
 irqbalance
 fwupd

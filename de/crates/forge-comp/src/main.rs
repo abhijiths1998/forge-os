@@ -6,9 +6,11 @@
 //!   forge-comp --nested [...]          in a window (auto when WAYLAND_DISPLAY/DISPLAY is set)
 
 mod anim;
+mod apps;
 mod capture;
 mod cursor;
 mod deco;
+mod focus;
 mod glass;
 mod grabs;
 mod handlers;

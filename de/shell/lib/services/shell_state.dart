@@ -9,8 +9,10 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
+import 'stats_history.dart';
+
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power }
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets }
 
 class Toast {
   Toast(this.notification);
@@ -38,6 +40,8 @@ class ShellState extends ChangeNotifier {
   List<Toplevel> toplevels = const [];
   List<OutputInfo> outputs = const [];
   bool locked = false;
+  /// Keep awake: no lock, screen off or sleep until turned off.
+  bool keepAwake = false;
   bool compConnected = false;
 
   // ---- daemon ----
@@ -74,6 +78,7 @@ class ShellState extends ChangeNotifier {
     unawaited(daemonRequest(req: const Request.daemonState()).then((r) {
       if (r case Reply_Daemon(field0: final s)) {
         system = s;
+        StatsHistory.instance.add(s);
         daemonConnected = true;
         notifyListeners();
       }
@@ -90,7 +95,7 @@ class ShellState extends ChangeNotifier {
     if (!dir.existsSync()) return;
     dir.watch().listen((e) async {
       final name = e.path.split('/').last;
-      if (name == 'theme.json') {
+      if (ForgeTheme.isThemeChange(e)) {
         palette = ForgePalette.current();
         notifyListeners();
       } else if (name == 'forge.toml') {
@@ -106,6 +111,7 @@ class ShellState extends ChangeNotifier {
     toplevels = s.toplevels;
     outputs = s.outputs;
     locked = s.locked;
+    keepAwake = s.keepAwake;
     compConnected = true;
     notifyListeners();
   }
@@ -124,6 +130,12 @@ class ShellState extends ChangeNotifier {
       case Event_Locked(locked: final l):
         locked = l;
         if (l) closePopup();
+      case Event_KeepAwake(:final enabled):
+        keepAwake = enabled;
+      // Nothing in the shell shows the wallpaper yet; the accent it may
+      // bring arrives through theme.json.
+      case Event_WallpaperChanged():
+        return;
       case Event_ConfigReloaded():
         loadConfig().then((c) {
           config = c;
@@ -132,6 +144,7 @@ class ShellState extends ChangeNotifier {
       case Event_Shell(:final action):
         _shellAction(action);
       case Event_Daemon(:final state):
+        StatsHistory.instance.add(state);
         final quiet = popup == Popup.none && _sameAtAGlance(system, state);
         system = state;
         daemonConnected = true;
@@ -158,6 +171,8 @@ class ShellState extends ChangeNotifier {
         toggle(Popup.quickSettings);
       case ShellAction.toggleNotifications:
         toggle(Popup.notifications);
+      case ShellAction.toggleWidgets:
+        toggle(Popup.widgets);
       case ShellAction.togglePowerMenu:
         toggle(Popup.power);
     }
@@ -242,6 +257,37 @@ class ShellState extends ChangeNotifier {
     syncOverlay();
   }
 
+  String _lastPanelParts = '';
+
+  /// The panel's pills (logical px, panel coordinates), set by the panel
+  /// after each frame. Only they take clicks, and forge-comp draws a glass
+  /// capsule behind each. Empty: the whole bar (the classic style).
+  void setPanelParts(List<Rect> rects) {
+    final regions = [
+      for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
+    ];
+    final key = '$regions';
+    if (key == _lastPanelParts) return;
+    _lastPanelParts = key;
+    _surfaces.invokeMethod('panel', {'regions': regions}).catchError((_) {});
+  }
+
+  String _lastWidgets = '';
+
+  /// The desktop widget layer: shown while there are widgets, over the
+  /// windows in edit mode (`front`), and only `rects` (its cards, logical
+  /// px) take clicks; forge-comp draws a glass card behind each. In edit
+  /// mode `rects` also holds one rect over the whole layer (input only).
+  void setWidgetsSurface({required bool visible, required bool front, required List<Rect> rects}) {
+    final regions = [
+      for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
+    ];
+    final key = '$visible $front $regions';
+    if (key == _lastWidgets) return;
+    _lastWidgets = key;
+    _surfaces.invokeMethod('widgets', {'visible': visible, 'front': front, 'regions': regions}).catchError((_) {});
+  }
+
   // ---- actions ----
 
   Future<void> comp(Request r) async {
@@ -272,6 +318,13 @@ class ShellState extends ChangeNotifier {
   Future<void> run(String command) async {
     closePopup();
     await comp(Request.launch(command: '$command >/dev/null 2>&1'));
+  }
+
+  /// Opens the app for a role ("terminal", "files"…): the compositor runs
+  /// the configured one, or an installed fallback when it's missing.
+  Future<void> runRole(String role) async {
+    closePopup();
+    await comp(Request.launch(command: role));
   }
 
   /// The configured app for a role ("terminal", "files", "thermal"…).

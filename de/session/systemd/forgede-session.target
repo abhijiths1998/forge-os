@@ -3,5 +3,5 @@ Description=ForgeDE session (daemon + shell, started by forge-comp)
 # Deliberately not bound to graphical-session.target: the Hyprland session's
 # helpers (Quickshell forge-shell, forge-idle, forge-wallpaper) hang off that
 # and must not start inside ForgeDE. ForgeDE's own services are listed here.
-Wants=forgede-daemon.service forgede-shell.service forge-gamed.service
+Wants=forgede-daemon.service forgede-shell.service forge-gamed.service forgede-wallpaper-login.service forge-livewall.service forgede-polkit.service
 StopWhenUnneeded=no

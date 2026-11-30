@@ -1,6 +1,7 @@
 //! forgectl: ForgeDE from the command line.
 //!
 //!   forgectl state                      compositor state (windows, workspaces, outputs)
+//!   forgectl fetch [options]          the fetch screen (forge-fetch --help)
 //!   forgectl system                     daemon state (network, audio, battery, thermal, stats)
 //!   forgectl watch [comp|daemon]        print events as they happen
 //!   forgectl workspace <n> | next | prev
@@ -10,8 +11,14 @@
 //!   forgectl tiling [workspace]         toggle tiling
 //!   forgectl launch <command…>
 //!   forgectl screenshot [path] [--window id] [--region x,y,w,h]
-//!   forgectl wallpaper <path>
+//!   forgectl wallpaper set <file|id> | next | prev | current | list [folder] [--json]
+//!   forgectl wallpaper fav [file] [--off] | palette <file> | folders [add|remove <dir>]   (--json)
+//!   forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
+//!   forgectl wallpaper download <source> <id> [--set] | key [<source> <key|--clear>]
+//!   forgectl wallpaper rotate [--timer|--login|--now] | rotation [key=value…]
+//!   forgectl wallpaper live [list] | <shader|file> | off | set key=value…
 //!   forgectl lock | reload | quit
+//!   forgectl keep-awake on|off       forgectl lid open|closed   forgectl on-battery on|off
 //!   forgectl volume <0-150|+N|-N|mute|unmute|toggle>
 //!   forgectl brightness <0-100|+N|-N>
 //!   forgectl power-profile <name>    forgectl thermal <profile>
@@ -20,12 +27,12 @@
 //!   forgectl media play-pause|next|previous|stop
 //!   forgectl power suspend|hibernate|reboot|shutdown|logout|lock
 //!   forgectl config path|print|defaults
-//!   forgectl test pointer x y | button press|release [right] | key <evdev>
+//!   forgectl test pointer x y | button press|release [right] | key <evdev>[+<evdev>…]
 //!
 //! Output is human-readable; `--json` is not offered (use the forge-ipc
 //! crate for programs).
 
-use forge_ipc::{Client, Config, MediaAction, PowerAction, Reply, Request, SnapEdge, comp_socket, daemon_socket};
+use forge_ipc::{Client, Config, MediaAction, PowerAction, Reply, Request, SnapEdge, TEST_KEY_PRESS, TEST_KEY_RELEASE, comp_socket, daemon_socket};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -63,6 +70,11 @@ fn run(args: &[String]) -> Result<(), String> {
     let (target, req) = match cmd {
         "state" => (Target::Comp, R::CompState),
         "system" => (Target::Daemon, R::DaemonState),
+        // The fetch screen (forge-fetch), with the rest of the line.
+        "fetch" => {
+            let status = std::process::Command::new("forge-fetch").args(&args[1..]).status().map_err(|e| format!("forge-fetch: {e}"))?;
+            std::process::exit(status.code().unwrap_or(1));
+        }
         "watch" => return watch(a(1).map(String::as_str).unwrap_or("comp")),
         "workspace" => match a(1).map(String::as_str) {
             Some("next") => (Target::Comp, R::CycleWorkspace { delta: 1 }),
@@ -123,11 +135,12 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             (Target::Comp, R::Screenshot { path, region, window })
         }
-        "wallpaper" => (
-            Target::Comp,
-            R::SetWallpaper { path: std::path::absolute(a(1).ok_or("wallpaper path")?).map_err(|e| e.to_string())?.to_string_lossy().into_owned() },
-        ),
+        "wallpaper" => return wallpaper(&args[1..]),
         "lock" => (Target::Comp, R::Lock),
+        "keep-awake" => (Target::Comp, R::SetKeepAwake { enabled: on_off(a(1))? }),
+        // What forge-daemon reports; by hand for testing the power settings.
+        "lid" => (Target::Comp, R::Lid { closed: matches!(a(1).map(String::as_str), Some("closed" | "close")) }),
+        "on-battery" => (Target::Comp, R::OnBattery { on_battery: on_off(a(1))? }),
         "reload" => (Target::Comp, R::ReloadConfig),
         "quit" => (Target::Comp, R::Quit),
         "volume" => {
@@ -199,7 +212,22 @@ fn run(args: &[String]) -> Result<(), String> {
                 Target::Comp,
                 R::TestButton { press: a(2).map(String::as_str) != Some("release"), right: a(3).map(String::as_str) == Some("right") },
             ),
-            Some("key") => (Target::Comp, R::TestKey { code: num(a(2), "an evdev key code")? }),
+            Some("key") => {
+                // "125+28" (Super+Return): the first keys are held while the last
+                // is tapped, then let go in reverse.
+                let codes: Vec<u32> = a(2).ok_or("expected an evdev key code")?.split('+').map(|c| c.parse().map_err(|_| format!("bad key code {c}"))).collect::<Result<_, _>>()?;
+                let (last, held) = codes.split_last().ok_or("expected an evdev key code")?;
+                let mut client = Client::connect(&comp_socket(), "forgectl").map_err(|e| e.to_string())?;
+                let mut send = |code: u32| client.request(R::TestKey { code }).map(|_| ()).map_err(|e| e.to_string());
+                for c in held {
+                    send(c | TEST_KEY_PRESS)?;
+                }
+                send(*last)?;
+                for c in held.iter().rev() {
+                    send(c | TEST_KEY_RELEASE)?;
+                }
+                return Ok(());
+            }
             _ => return Err("test pointer|button|key".into()),
         },
         _ => {
@@ -217,8 +245,292 @@ fn run(args: &[String]) -> Result<(), String> {
         Reply::Path(p) => println!("{p}"),
         Reply::Comp(s) => print_comp(&s),
         Reply::Daemon(s) => println!("{s:#?}"),
+        other => print_wallpaper_reply(&other, false),
     }
     Ok(())
+}
+
+/// `forgectl wallpaper …`: through forge-daemon when it runs (ForgeDE),
+/// else the same engine here (the Hyprland session has no forge-daemon).
+fn wallpaper(args: &[String]) -> Result<(), String> {
+    let a = |i: usize| args.get(i).map(String::as_str);
+    let json = args.iter().any(|x| x == "--json");
+    let abs = |p: &str| std::path::absolute(p).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| p.to_string());
+    let req = match a(0) {
+        Some("set") => Request::WallpaperSet { target: a(1).map(|t| if std::path::Path::new(t).exists() { abs(t) } else { t.to_string() }).ok_or("forgectl wallpaper set <file|id>")? },
+        Some("next") => Request::WallpaperNext,
+        Some("prev") => Request::WallpaperPrev,
+        Some("current") | None => Request::WallpaperCurrent,
+        Some("list") => Request::WallpaperList { folder: a(1).filter(|f| !f.starts_with("--")).map(abs) },
+        Some("fav") => {
+            let path = match a(1).filter(|f| !f.starts_with("--")) {
+                Some(p) => abs(p),
+                None => forge_wallpaper::current().ok_or("no wallpaper set yet")?.display().to_string(),
+            };
+            Request::WallpaperFavourite { path, favourite: !args.iter().any(|x| x == "--off") }
+        }
+        Some("palette") => Request::WallpaperPalette { path: abs(a(1).ok_or("forgectl wallpaper palette <file>")?) },
+        Some("search") => {
+            let source = a(1).ok_or("forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]")?.to_string();
+            let mut words = Vec::new();
+            let mut page = 1;
+            let mut i = 2;
+            while let Some(w) = a(i) {
+                match w {
+                    "--anime" | "--json" => {}
+                    "--page" => {
+                        page = a(i + 1).and_then(|p| p.parse().ok()).ok_or("--page needs a number")?;
+                        i += 1;
+                    }
+                    w => words.push(w.to_string()),
+                }
+                i += 1;
+            }
+            Request::WallpaperSearch { source, query: words.join(" "), anime: args.iter().any(|x| x == "--anime"), page }
+        }
+        Some("download") => {
+            let (source, id) = (a(1).ok_or("forgectl wallpaper download <source> <id> [--set]")?, a(2).ok_or("which id?")?);
+            let item = forge_wallpaper::sources::find_cached(source, id).ok_or(format!("{source} {id}: search for it first"))?;
+            Request::WallpaperDownload { item }
+        }
+        // Keys live in wallpapers.toml (mode 600) and are never shown.
+        Some("key") => {
+            let mut st = forge_wallpaper::Settings::load();
+            match (a(1), a(2)) {
+                (Some(src), Some(v)) => {
+                    let value = (v != "--clear").then(|| v.to_string());
+                    match src {
+                        "wallhaven" => st.keys.wallhaven = value,
+                        "nasa" => st.keys.nasa = value,
+                        "unsplash" => st.keys.unsplash = value,
+                        "pexels" => st.keys.pexels = value,
+                        "wallhaven-nsfw" => st.wallhaven_nsfw = v == "on",
+                        other => return Err(format!("no source called {other}")),
+                    }
+                    st.save()?;
+                }
+                (None, _) => {}
+                _ => return Err("forgectl wallpaper key [<source> <key|--clear>] | key wallhaven-nsfw on|off".into()),
+            }
+            let k = &st.keys;
+            for (name, v) in [("wallhaven", &k.wallhaven), ("nasa", &k.nasa), ("unsplash", &k.unsplash), ("pexels", &k.pexels)] {
+                println!("{name:<10} {}", if v.as_deref().is_some_and(|x| !x.is_empty()) { "key set" } else { "no key" });
+            }
+            println!("wallhaven beyond SFW: {}", if st.wallhaven_nsfw && k.wallhaven.is_some() { "on" } else { "off" });
+            return Ok(());
+        }
+        // The timer and login run this; it decides, then sets as `set` does.
+        Some("rotate") => {
+            use forge_wallpaper::rotation::{Decision, Trigger, decide};
+            let trigger = if args.iter().any(|x| x == "--login") {
+                Trigger::Login
+            } else if args.iter().any(|x| x == "--now") {
+                Trigger::Now
+            } else {
+                Trigger::Timer
+            };
+            match decide(trigger)? {
+                Decision::Skip(why) => {
+                    println!("{why}");
+                    return Ok(());
+                }
+                Decision::Set(path) => Request::WallpaperSet { target: path },
+            }
+        }
+        Some("rotation") => {
+            let mut st = forge_wallpaper::Settings::load();
+            let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1");
+            for kv in &args[1..] {
+                let (k, v) = kv.split_once('=').ok_or(format!("{kv}: key=value (forgectl wallpaper rotation)"))?;
+                let (r, t) = (&mut st.rotation, &mut st.times);
+                let opt = |v: &str| (!v.is_empty()).then(|| v.to_string());
+                match k {
+                    "source" => r.source = v.into(),
+                    "order" if matches!(v, "shuffle" | "order") => r.order = v.into(),
+                    "interval" if matches!(v, "off" | "15m" | "30m" | "hourly") || v.starts_with("daily@") => r.interval = v.into(),
+                    "login" => r.on_login = on(v),
+                    "fullscreen" => r.pause_fullscreen = on(v),
+                    "games" => r.pause_games = on(v),
+                    "dnd" => r.pause_dnd = on(v),
+                    "morning" => t.morning = opt(v),
+                    "day" => t.day = opt(v),
+                    "evening" => t.evening = opt(v),
+                    "night" => t.night = opt(v),
+                    "dark" => t.dark_follows = on(v),
+                    _ => return Err(format!("{kv}? source, order=shuffle|order, interval=off|15m|30m|hourly|daily@HH:MM, login, fullscreen, games, dnd (=on|off), morning/day/evening/night=<file|id>, dark=on|off")),
+                }
+            }
+            if args.len() > 1 {
+                st.save()?;
+            }
+            let (r, t) = (&st.rotation, &st.times);
+            let yes = |b: bool| if b { "on" } else { "off" };
+            println!("source={} order={} interval={} login={}", r.source, r.order, r.interval, yes(r.on_login));
+            println!("pause: fullscreen={} games={} dnd={}", yes(r.pause_fullscreen), yes(r.pause_games), yes(r.pause_dnd));
+            for (name, v) in [("morning", &t.morning), ("day", &t.day), ("evening", &t.evening), ("night", &t.night)] {
+                if let Some(v) = v {
+                    println!("{name}={v}");
+                }
+            }
+            if t.dark_follows {
+                println!("dark follows the time of day");
+            }
+            return Ok(());
+        }
+        // Live wallpapers: forge-livewall, started and stopped through systemd.
+        Some("live") => {
+            use forge_wallpaper::live;
+            match a(1) {
+                None | Some("list") => {
+                    let l = forge_wallpaper::Settings::load().live;
+                    println!("now: {}  ({} fps, scale {})", if l.source.is_empty() { "off" } else { &l.source }, l.fps, l.scale);
+                    let yes = |b: bool| if b { "on" } else { "off" };
+                    println!(
+                        "pause: fullscreen={} games={} battery={} battery_below={} low_power={}",
+                        yes(l.pause_fullscreen), yes(l.pause_games), yes(l.pause_on_battery), l.battery_below, yes(l.pause_low_power)
+                    );
+                    for (name, path) in live::shaders() {
+                        println!("  {name:<14} {}", path.display());
+                    }
+                }
+                Some("off") => live::stop()?,
+                Some("set") => {
+                    let mut st = forge_wallpaper::Settings::load();
+                    let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1");
+                    for kv in &args[2..] {
+                        let (k, v) = kv.split_once('=').ok_or(format!("{kv}: key=value"))?;
+                        let l = &mut st.live;
+                        match k {
+                            "fps" => l.fps = v.parse().map_err(|_| "fps: a number")?,
+                            "scale" => l.scale = v.parse().map_err(|_| "scale: 0.1-1")?,
+                            "fullscreen" => l.pause_fullscreen = on(v),
+                            "games" => l.pause_games = on(v),
+                            "battery" => l.pause_on_battery = on(v),
+                            "battery_below" => l.battery_below = v.parse().map_err(|_| "battery_below: a percent")?,
+                            "low_power" => l.pause_low_power = on(v),
+                            _ => return Err(format!("{k}? fps, scale, fullscreen, games, battery, battery_below, low_power")),
+                        }
+                    }
+                    st.save()?;
+                    // A running one picks the new settings up when restarted.
+                    if !st.live.source.is_empty() {
+                        live::start(&st.live.source)?;
+                    }
+                }
+                Some(source) => {
+                    let source = if std::path::Path::new(source).is_file() { abs(source) } else { source.to_string() };
+                    live::start(&source)?;
+                    println!("live: {source}");
+                }
+            }
+            return Ok(());
+        }
+        // Folders live in wallpapers.toml: no daemon needed.
+        Some("folders") => {
+            let folders = match (a(1), a(2)) {
+                (Some(op @ ("add" | "remove")), Some(dir)) => forge_wallpaper::folder(&abs(dir), op == "add")?,
+                (None, _) => forge_wallpaper::Settings::load().folders,
+                _ => return Err("forgectl wallpaper folders [add|remove <dir>]".into()),
+            };
+            for f in folders {
+                println!("{f}");
+            }
+            return Ok(());
+        }
+        // An older form: forgectl wallpaper <file>.
+        Some(p) if std::path::Path::new(p).is_file() => Request::WallpaperSet { target: abs(p) },
+        Some(other) => return Err(format!("wallpaper {other}? set, next, prev, current, list, fav, palette, folders")),
+    };
+    let sock = daemon_socket();
+    let reply = match Client::connect(&sock, "forgectl") {
+        Ok(mut c) => c.request(req).map_err(|e| e.to_string())?,
+        Err(_) => local_wallpaper(req)?,
+    };
+    // download --set: show it straight away.
+    if let (Reply::Path(p), Some("download"), true) = (&reply, a(0), args.iter().any(|x| x == "--set")) {
+        println!("{p}");
+        return wallpaper(&["set".into(), p.clone()]);
+    }
+    print_wallpaper_reply(&reply, json);
+    Ok(())
+}
+
+fn local_wallpaper(req: Request) -> Result<Reply, String> {
+    let set = |o: forge_wallpaper::Outcome| Reply::Wallpaper(forge_ipc::WallpaperInfo { path: Some(o.path.display().to_string()), palette: o.palette });
+    Ok(match req {
+        Request::WallpaperSet { target } => set(forge_wallpaper::set(&target)?),
+        Request::WallpaperNext => set(forge_wallpaper::step(1)?),
+        Request::WallpaperPrev => set(forge_wallpaper::step(-1)?),
+        Request::WallpaperCurrent => Reply::Wallpaper(forge_wallpaper::info()),
+        Request::WallpaperList { folder } => {
+            let items = forge_wallpaper::list(folder.as_deref().map(std::path::Path::new));
+            forge_wallpaper::make_thumbnails(&items);
+            Reply::Wallpapers(forge_wallpaper::list(folder.as_deref().map(std::path::Path::new)))
+        }
+        Request::WallpaperFavourite { path, favourite } => {
+            forge_wallpaper::favourite(&path, favourite)?;
+            Reply::Ok
+        }
+        Request::WallpaperPalette { path } => Reply::Palette(forge_wallpaper::palette(std::path::Path::new(&path))?),
+        Request::WallpaperSearch { source, query, anime, page } => {
+            let q = forge_wallpaper::sources::Query { text: query, anime, page, at_least: None };
+            Reply::Online(forge_wallpaper::sources::search(&source, &q)?)
+        }
+        Request::WallpaperDownload { item } => Reply::Path(forge_wallpaper::sources::download(&item)?.display().to_string()),
+        _ => Reply::Ok,
+    })
+}
+
+fn print_palette(p: &forge_ipc::WallpaperPalette) {
+    println!("source {}  hue {:.0}  {}", p.source, p.hue, if p.mostly_dark { "mostly dark" } else { "mostly light" });
+    for (name, s) in [("light", &p.light), ("dark", &p.dark)] {
+        println!("  {name:<5} primary {} secondary {} tertiary {} surface {}", s.primary, s.secondary, s.tertiary, s.surface);
+    }
+}
+
+/// println! that stops quietly when the reader has gone (`… | head`).
+macro_rules! out {
+    ($($t:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
+fn print_wallpaper_reply(reply: &Reply, json: bool) {
+    if json {
+        let text = match reply {
+            Reply::Wallpapers(items) => serde_json::to_string(items),
+            Reply::Wallpaper(w) => serde_json::to_string(w),
+            Reply::Palette(p) => serde_json::to_string(p),
+            Reply::Online(items) => serde_json::to_string(items),
+            Reply::Path(p) => serde_json::to_string(p),
+            _ => return,
+        };
+        out!("{}", text.unwrap_or_default());
+        return;
+    }
+    match reply {
+        Reply::Wallpapers(items) => {
+            for i in items {
+                out!("{}{} {:<28} {}", if i.favourite { "*" } else { " " }, if i.cast { "F" } else { " " }, i.name, i.path);
+            }
+        }
+        Reply::Wallpaper(w) => {
+            out!("{}", w.path.as_deref().unwrap_or("no wallpaper set"));
+            if let Some(p) = &w.palette {
+                print_palette(p);
+            }
+        }
+        Reply::Palette(p) => print_palette(p),
+        Reply::Online(items) => {
+            for i in items {
+                let by = if i.author.is_empty() { String::new() } else { format!(" by {}", i.author) };
+                out!("{:<14} {:<40} {}x{}{by}  {}", i.id, i.title.chars().take(40).collect::<String>(), i.width, i.height, i.page_url);
+            }
+        }
+        Reply::Path(p) => out!("{p}"),
+        _ => {}
+    }
 }
 
 fn print_comp(s: &forge_ipc::CompState) {

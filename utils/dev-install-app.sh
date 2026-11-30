@@ -5,6 +5,7 @@
 #   utils/dev-install-app.sh forge-thermal
 #   utils/dev-install-app.sh forge-control forge-shot   (several at once)
 #
+# Flutter apps (pubspec.yaml) and meson ones (Forge Terminal) both work.
 # Goes to ~/.local: the bundle in ~/.local/lib/<app>, a command in
 # ~/.local/bin (the desktop file's Exec name), and the desktop files in
 # ~/.local/share/applications pointing at the bundle, which win over the
@@ -18,17 +19,34 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 for app in "$@"; do
     src="${ROOT}/apps/${app}"
-    [[ -f "${src}/pubspec.yaml" ]] || { echo "no Flutter app at apps/${app}" >&2; exit 1; }
-    bin="$(sed -n 's/^set(BINARY_NAME "\(.*\)")/\1/p' "${src}/linux/CMakeLists.txt")"
     lib="${HOME}/.local/lib/${app}"
     echo "==> ${app}"
-
-    (cd "${src}" && flutter build linux --release --no-tree-shake-icons | tail -n1)
-
     running=0
-    pgrep -x "${bin}" >/dev/null && running=1 && pkill -x "${bin}" || true
-    rm -rf "${lib}.new"
-    cp -r "${src}/build/linux/x64/release/bundle" "${lib}.new"
+
+    if [[ -f "${src}/meson.build" ]]; then
+        # A C app (Forge Terminal): meson, built out of tree, installed with
+        # ~/.local/lib/<app> as its prefix. Running copies are left alone (a
+        # terminal would take its shells with it); new windows use the new one
+        # once the old process has exited.
+        bin="bin/${app}"
+        build="${XDG_CACHE_HOME:-${HOME}/.cache}/forge-dev/${app}"
+        meson setup --reconfigure --buildtype=release --prefix "${lib}.new" "${build}" "${src}" >/dev/null \
+            || meson setup --wipe --buildtype=release --prefix "${lib}.new" "${build}" "${src}"
+        meson compile -C "${build}" | tail -n1
+        meson test -C "${build}" | grep -E '^(Ok|Fail):' || true
+        rm -rf "${lib}.new"
+        meson install -C "${build}" --quiet
+        pgrep -x "${app}" >/dev/null && echo "    ${app} is running: close it to use the new build"
+    elif [[ -f "${src}/pubspec.yaml" ]]; then
+        bin="$(sed -n 's/^set(BINARY_NAME "\(.*\)")/\1/p' "${src}/linux/CMakeLists.txt")"
+        (cd "${src}" && flutter build linux --release --no-tree-shake-icons | tail -n1)
+        pgrep -x "${bin}" >/dev/null && running=1 && pkill -x "${bin}" || true
+        rm -rf "${lib}.new"
+        cp -r "${src}/build/linux/x64/release/bundle" "${lib}.new"
+    else
+        echo "no Flutter or meson app at apps/${app}" >&2
+        exit 1
+    fi
     rm -rf "${lib}"
     mv "${lib}.new" "${lib}"
 

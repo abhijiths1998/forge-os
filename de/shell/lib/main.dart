@@ -1,6 +1,7 @@
-// forge-shell: ForgeDE's desktop chrome, all in one Flutter engine with two
-// views (see linux/runner/my_application.cc): the panel along the top, and
-// the overlay for everything that pops up. Talks to forge-comp and
+// forge-shell: ForgeDE's desktop chrome, all in one Flutter engine with three
+// views (see linux/runner/my_application.cc): the panel along the top,
+// the overlay for everything that pops up, and the desktop widgets (on the
+// wallpaper, under the windows). Talks to forge-comp and
 // forge-daemon through forge_bridge (Rust).
 
 import 'dart:ui' as ui;
@@ -9,6 +10,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 
+import 'forge_widgets/desktop.dart';
+import 'forge_widgets/gate.dart';
+import 'forge_widgets/kinds/all.dart';
+import 'forge_widgets/store.dart';
 import 'services/shell_state.dart';
 import 'surfaces/overlay.dart';
 import 'surfaces/panel.dart';
@@ -26,6 +31,8 @@ Future<void> main() async {
     // Not under the ForgeDE runner (flutter test, a plain window): the one
     // view is the panel.
   }
+  registerWidgets();
+  await WidgetsStore.instance.load();
   await ShellState.instance.start();
   runWidget(ShellViews(roles: roles));
 }
@@ -58,7 +65,7 @@ class _ShellViewsState extends State<ShellViews> with WidgetsBindingObserver {
   Widget _surface(ui.FlutterView view) {
     final role = widget.roles[view.viewId] ?? 'panel';
     return ListenableBuilder(
-      listenable: ShellState.instance,
+      listenable: _listenable(role),
       builder: (context, _) {
         final s = ShellState.instance;
         return MaterialApp(
@@ -87,9 +94,17 @@ class _Live extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: ShellState.instance,
+      listenable: _listenable(role),
       // ignore: prefer_const_constructors
-      builder: (context, _) => role == 'overlay' ? OverlaySurface() : PanelSurface(),
+      builder: (context, _) => switch (role) {
+        'overlay' => OverlaySurface(),
+        'widgets' => DesktopWidgets(),
+        _ => PanelSurface(),
+      },
     );
   }
 }
+
+/// What a surface rebuilds on: the shell's state, or for the desktop
+/// widgets the same held back while they're covered (forge_widgets/gate.dart).
+Listenable _listenable(String role) => role == 'widgets' ? DesktopGate.instance : ShellState.instance;

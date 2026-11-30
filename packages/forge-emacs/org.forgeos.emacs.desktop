@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Forge Emacs
+GenericName=Text Editor
+Comment=Emacs set up for Forge OS: Vim keys, language servers, lint, file manager, git and the local model
+Exec=forge-emacs %F
+Icon=emacs
+Terminal=false
+Categories=Development;TextEditor;
+MimeType=text/plain;text/x-c;text/x-c++;text/x-python;text/x-shellscript;text/x-lua;application/sql;text/rust;text/markdown;
+StartupWMClass=Emacs
+Keywords=editor;code;emacs;

@@ -1,5 +1,5 @@
-//! The pointer on a real screen: the cursor theme's images (Breeze, as the
-//! rest of Forge), by the name a client or the compositor asks for
+//! The pointer on a real screen: the cursor theme's images (Adwaita, as
+//! the rest of Forge; $XCURSOR_THEME), by the name a client or the compositor asks for
 //! ("default", "text", "pointer", "ew-resize"...), cached.
 
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ pub struct Cursors {
 
 impl Cursors {
     pub fn new() -> Self {
-        let name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "breeze_cursors".into());
+        let name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "Adwaita".into());
         let size = std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(24);
         Cursors { theme: CursorTheme::load(&name), size, cache: HashMap::new() }
     }

@@ -1,7 +1,7 @@
 // Colours from a ForgeTheme: the Forge Glass base palette (light or dark,
 // as in branding-source/glass/colors.py) tinted and accented by the theme.
-// The same values feed the KDE colour scheme (scheme.dart) and the Forge
-// apps' own UI (ForgePalette), so they always match.
+// The Forge apps' own UI (ForgePalette) and forge-theme-sync's GTK/Qt
+// colours come from the same values, so they always match.
 import 'dart:io';
 
 import 'package:flutter/material.dart';

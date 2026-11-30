@@ -1,4 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
-  <rect width="256" height="256" fill="#ff99cc"/>
-  <text x="128" y="140" font-size="24" text-anchor="middle" fill="#000">Wandering Ronin</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Forge cast: Wandering Ronin</title>
+  <!-- An original Forge character (flat vector, chibi proportions). The
+       colours are CSS variables: generate.py sets them (the accent follows
+       the theme) and renders the fetch logos and wallpapers. -->
+  <style>
+    :root { --accent: #7f8ef5; --skin: #efcdb6; --hair: #26223a; --outfit: #3a3f6e; }
+    .accent { fill: var(--accent); }
+    .skin { fill: var(--skin); }
+    .hair { fill: var(--hair); }
+    .outfit { fill: var(--outfit); }
+    .ink { fill: #2a2438; }
+    .white { fill: #ffffff; }
+    .line { fill: none; stroke: #2a2438; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+    .blush { fill: #f2909c; opacity: 0.55; }
+    .shade { fill: #000000; opacity: 0.14; }
+    .glow { fill: var(--accent); opacity: 0.32; }
+  </style>
+  <path class="hair" d="M74 110 C64 160 76 196 92 214 L164 214 C180 196 192 160 182 110 Z"/>
+  <path class="ink" d="M58 236 L196 96 L204 104 L66 244 Z"/>
+  <rect class="accent" x="186" y="72" width="12" height="40" rx="4" transform="rotate(45 192 92)"/>
+  <rect class="ink" x="176" y="100" width="28" height="7" rx="3" transform="rotate(45 190 104)"/>
+  <rect class="skin" x="118" y="156" width="20" height="16" rx="6"/>
+  <path class="outfit" d="M88 240 C88 196 102 168 128 168 C154 168 168 196 168 240 Z"/>
+  <path class="shade" d="M128 168 L104 240 L96 240 C96 200 108 176 128 168 Z"/>
+  <path class="line" d="M112 172 L128 200 L144 172"/>
+  <circle class="accent" cx="150" cy="208" r="7"/>
+  <circle class="skin" cx="128" cy="106" r="58"/>
+  <path class="hair" d="M72 108 C72 70 98 54 128 54 C158 54 184 70 184 108 C172 92 158 86 146 92 C138 80 118 80 110 92 C98 86 84 92 72 108 Z"/>
+  <ellipse class="ink" cx="106" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="108.5" cy="109.5" r="3.2"/>
+  <ellipse class="ink" cx="150" cy="114" rx="7.5" ry="10.5"/>
+  <circle class="white" cx="152.5" cy="109.5" r="3.2"/>
+  <ellipse class="blush" cx="92" cy="130" rx="9" ry="4.5"/>
+  <ellipse class="blush" cx="164" cy="130" rx="9" ry="4.5"/>
+  <path class="line" d="M121 136 L135 136"/>
+  <path fill="#d9b56c" d="M30 96 Q128 22 226 96 Q128 112 30 96 Z"/>
+  <path fill="none" stroke="#a9843f" stroke-width="2.5" stroke-linecap="round" d="M128 40 L128 104 M128 40 L80 100 M128 40 L176 100 M128 40 L54 98 M128 40 L202 98"/>
+  <path fill="none" stroke="#2a2438" stroke-width="2" d="M92 104 Q100 150 96 168 M164 104 Q156 150 160 168"/>
 </svg>

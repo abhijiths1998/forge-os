@@ -5,7 +5,7 @@
 #include <gtk/gtk.h>
 
 // The "forge/store" method channel: package queries straight from libpamac,
-// transactions through the pamac CLI (so polkit and Plasma's auth dialog
+// transactions through the pamac CLI (so polkit and the session's auth agent
 // work as they do for `forge install`), and icons from the GTK icon theme.
 void pamac_channel_register(FlBinaryMessenger* messenger, GtkWindow* window);
 

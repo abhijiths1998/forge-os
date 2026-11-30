@@ -4,6 +4,5 @@
 library;
 
 export 'src/palette.dart';
-export 'src/scheme.dart';
 export 'src/theme.dart';
 export 'src/widgets.dart';

@@ -12,9 +12,11 @@ url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
 depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-shell'
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
-         'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs')
+         'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome')
 makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
-optdepends=('grim: area screenshots'
+optdepends=('mpv: video live wallpapers (libmpv)'
+            'chafa: the fetch screen's picture logo (else the text emblem)'
+            'grim: area screenshots'
             'slurp: area screenshots'
             'forge-gaming: games library (forge-gamed runs in the session)')
 
@@ -30,7 +32,7 @@ build() {
     local de; de="$(_de)"
     cd "${de}"
     export CARGO_TARGET_DIR="${de}/target"
-    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal
+    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal -p forge-fetch -p forge-livewall
     (cd shell && flutter build linux --release --no-tree-shake-icons)
     (cd settings && flutter build linux --release --no-tree-shake-icons)
 }

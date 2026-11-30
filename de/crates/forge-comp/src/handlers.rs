@@ -195,8 +195,10 @@ impl Forge {
             }
         }
         drop(map);
-        // A layer that wants the keyboard when it appears (a launcher) gets it.
+        // A layer that wants the keyboard when it appears (a launcher) gets
+        // it; one that stops wanting it gives it back.
         self.focus_exclusive_layer();
+        self.release_layer_focus();
     }
 }
 
@@ -216,7 +218,7 @@ delegate_shm!(Forge);
 // --- Seat and clipboard -----------------------------------------------------------
 
 impl SeatHandler for Forge {
-    type KeyboardFocus = WlSurface;
+    type KeyboardFocus = crate::focus::KbFocus;
     type PointerFocus = WlSurface;
     type TouchFocus = WlSurface;
 
@@ -228,9 +230,9 @@ impl SeatHandler for Forge {
         self.cursor_status = image;
     }
 
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&crate::focus::KbFocus>) {
         let dh = &self.display_handle;
-        let client = focused.and_then(|s| dh.get_client(s.id()).ok());
+        let client = focused.and_then(|f| f.wl()).and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
     }

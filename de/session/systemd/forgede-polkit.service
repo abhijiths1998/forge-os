@@ -1,0 +1,14 @@
+[Unit]
+Description=ForgeDE: the password prompt for admin actions (polkit agent)
+PartOf=forgede-session.target
+After=forgede-session.target
+
+[Service]
+# polkit-gnome's agent: GTK, so it runs on any Wayland compositor. Without
+# an agent, pkexec, the Store and the login-screen theme sync can't ask.
+ExecStart=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=forgede-session.target

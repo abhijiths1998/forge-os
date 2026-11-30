@@ -36,6 +36,18 @@ pub struct Wallpaper {
     textures: HashMap<Key, TextureBuffer<GlesTexture>>,
 }
 
+/// Writes the state file (atomically), as forge-wallpaper does.
+pub fn remember(path: &str) {
+    let file = state_file();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&tmp, format!("{path}\n")).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+}
+
 fn state_file() -> PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)

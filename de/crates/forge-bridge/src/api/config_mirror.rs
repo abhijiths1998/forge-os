@@ -22,6 +22,8 @@ pub struct _Config {
     #[frb(non_final)]
     pub idle: Idle,
     #[frb(non_final)]
+    pub power: Power,
+    #[frb(non_final)]
     pub outputs: Vec<OutputConfig>,
     #[frb(non_final)]
     pub default_apps: DefaultApps,
@@ -187,6 +189,8 @@ pub struct _Panel {
     #[frb(non_final)]
     pub height: u32,
     #[frb(non_final)]
+    pub style: String,
+    #[frb(non_final)]
     pub position: String,
     #[frb(non_final)]
     pub show_system_stats: bool,
@@ -224,4 +228,51 @@ pub struct _Keybind {
     pub combo: String,
     #[frb(non_final)]
     pub action: String,
+}
+#[frb(mirror(PowerChoice))]
+pub enum _PowerChoice {
+    Nothing,
+    Lock,
+    ScreenOff,
+    Suspend,
+    Shutdown,
+    Menu,
+}
+#[frb(mirror(BatteryIdle))]
+pub struct _BatteryIdle {
+    #[frb(non_final)]
+    pub lock_after_secs: u32,
+    #[frb(non_final)]
+    pub screen_off_after_secs: u32,
+    #[frb(non_final)]
+    pub suspend_after_secs: u32,
+}
+#[frb(mirror(Power))]
+pub struct _Power {
+    #[frb(non_final)]
+    pub battery_idle: BatteryIdle,
+    #[frb(non_final)]
+    pub lid_plugged: PowerChoice,
+    #[frb(non_final)]
+    pub lid_battery: PowerChoice,
+    #[frb(non_final)]
+    pub lid_external_screen: PowerChoice,
+    #[frb(non_final)]
+    pub power_button: PowerChoice,
+    #[frb(non_final)]
+    pub auto_profile: bool,
+    #[frb(non_final)]
+    pub battery_profile: String,
+    #[frb(non_final)]
+    pub dim_on_battery: bool,
+    #[frb(non_final)]
+    pub battery_brightness: u32,
+    #[frb(non_final)]
+    pub low_battery_percent: u32,
+    #[frb(non_final)]
+    pub critical_battery_percent: u32,
+    #[frb(non_final)]
+    pub critical_action: PowerChoice,
+    #[frb(non_final)]
+    pub battery_care: bool,
 }

@@ -53,7 +53,7 @@ class SettingsModel extends ChangeNotifier {
     final themeFile = ForgeTheme.currentFile;
     if (themeFile.parent.existsSync()) {
       themeFile.parent.watch().listen((ev) {
-        if (ev.path.endsWith('theme.json')) {
+        if (ForgeTheme.isThemeChange(ev)) {
           palette = ForgePalette.current();
           notifyListeners();
         }

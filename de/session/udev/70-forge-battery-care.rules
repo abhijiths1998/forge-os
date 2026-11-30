@@ -1,0 +1,7 @@
+# ForgeDE "Battery care" (Settings > Power & battery): let the people at the
+# desk (group wheel) switch the battery to stop charging at about 80%,
+# without root. Only the charge type / conservation mode becomes writable.
+ACTION=="add|change", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TEST=="charge_types", \
+  RUN+="/usr/bin/chgrp wheel /sys%p/charge_types", RUN+="/usr/bin/chmod g+w /sys%p/charge_types"
+ACTION=="add|bind", SUBSYSTEM=="platform", DRIVER=="ideapad_acpi", TEST=="conservation_mode", \
+  RUN+="/usr/bin/chgrp wheel /sys%p/conservation_mode", RUN+="/usr/bin/chmod g+w /sys%p/conservation_mode"

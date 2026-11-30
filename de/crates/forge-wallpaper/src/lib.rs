@@ -1,0 +1,452 @@
+//! Forge's wallpaper engine, shared by forge-daemon (ForgeDE) and forgectl
+//! (which runs it itself when there's no daemon, as in the Hyprland session).
+//!
+//! - The library: the Forge wallpapers (/usr/share/wallpapers/Forge*, one
+//!   item each, the id being the folder's name), ~/Pictures/Wallpapers,
+//!   ~/.local/share/forge/wallpapers and the folders in
+//!   ~/.config/forge/wallpapers.toml (two levels deep). Scanned when asked:
+//!   a folder listing is cheaper than keeping watches.
+//! - Setting: ~/.local/state/forge/wallpaper is written (atomically), then the
+//!   picture is shown: forge-comp over forge.sock in ForgeDE, else
+//!   forge-wallpaper (awww) with a transition.
+//! - Colour from the wallpaper: when theme.json has "accentFromWallpaper",
+//!   the palette (forge-palette) sets "accent", "tintHue" and the read-only
+//!   "wallpaperPalette" (and "dark", with "followWallpaperBrightness"); the
+//!   rest of theme.json is kept as it was. forge-daemon (ForgeDE) or forged
+//!   (Hyprland) then runs forge-theme-sync, as for any theme change.
+//! - Thumbnails: 512 px PNGs in ~/.cache/forge/wallpapers/, made on request.
+
+pub mod live;
+pub mod rotation;
+pub mod sources;
+
+use std::path::{Path, PathBuf};
+
+use forge_ipc::{WallpaperInfo, WallpaperItem, WallpaperPalette};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+const IMAGES: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+
+pub(crate) fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default()
+}
+
+fn xdg(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| home().join(fallback))
+}
+
+pub fn state_file() -> PathBuf {
+    xdg("XDG_STATE_HOME", ".local/state").join("forge/wallpaper")
+}
+
+pub fn theme_file() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("forge/theme.json")
+}
+
+/// Where the Forge wallpapers are (a folder per wallpaper).
+fn system_dir() -> PathBuf {
+    std::env::var_os("FORGE_SYSTEM_WALLPAPERS").map(PathBuf::from).unwrap_or_else(|| "/usr/share/wallpapers".into())
+}
+
+/// ~/.config/forge/wallpapers.toml.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct Settings {
+    /// More folders to show (besides ~/Pictures/Wallpapers and downloads).
+    pub folders: Vec<String>,
+    pub favourites: Vec<String>,
+    /// Online sources' API keys (yours; this file is kept at mode 600).
+    pub keys: Keys,
+    /// Wallhaven beyond SFW: only with your own key, and only if you say so.
+    pub wallhaven_nsfw: bool,
+    /// The most the downloads folder may hold, in MB.
+    pub download_cap_mb: u64,
+    pub rotation: rotation::Rotation,
+    pub times: rotation::Times,
+    pub live: live::Live,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            folders: vec![],
+            favourites: vec![],
+            keys: Keys::default(),
+            wallhaven_nsfw: false,
+            download_cap_mb: 2048,
+            rotation: rotation::Rotation::default(),
+            times: rotation::Times::default(),
+            live: live::Live::default(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
+pub struct Keys {
+    pub wallhaven: Option<String>,
+    pub nasa: Option<String>,
+    pub unsplash: Option<String>,
+    pub pexels: Option<String>,
+}
+
+impl Settings {
+    pub fn path() -> PathBuf {
+        xdg("XDG_CONFIG_HOME", ".config").join("forge/wallpapers.toml")
+    }
+
+    pub fn load() -> Settings {
+        std::fs::read_to_string(Self::path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let text = format!("# Forge's wallpapers (forgectl wallpaper, Forge Themes).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
+        write_atomic(&Self::path(), text.as_bytes())?;
+        // API keys are in here: for the user only.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(Self::path(), std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())
+    }
+}
+
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn is_image(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGES.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Images in `dir`, two levels deep, by name.
+fn images_in(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Ok(inner) = std::fs::read_dir(&p) {
+                out.extend(inner.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_image(p)));
+            }
+        } else if is_image(&p) {
+            out.push(p);
+        }
+    }
+    out.sort();
+    out
+}
+
+fn theme_dark() -> bool {
+    read_theme().get("dark").and_then(Value::as_bool).unwrap_or(true)
+}
+
+/// A Forge wallpaper's picture: the dark or light set to match the theme,
+/// the largest size in it (files are named WxH).
+pub fn cast_picture(dir: &Path, dark: bool) -> Option<PathBuf> {
+    let sets = if dark { ["contents/images_dark", "contents/images", ""] } else { ["contents/images", "contents/images_dark", ""] };
+    for set in sets {
+        let folder = dir.join(set);
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&folder).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_file() && is_image(p)).collect();
+        let area = |p: &PathBuf| {
+            let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            stem.split_once('x').and_then(|(w, h)| Some(w.parse::<u64>().ok()? * h.parse::<u64>().ok()?)).unwrap_or(0)
+        };
+        files.sort_by_key(area);
+        if let Some(best) = files.pop() {
+            return Some(best);
+        }
+    }
+    None
+}
+
+/// The library: the Forge wallpapers, then each folder's pictures.
+pub fn list(folder: Option<&Path>) -> Vec<WallpaperItem> {
+    let settings = Settings::load();
+    let fav = |p: &Path| settings.favourites.iter().any(|f| Path::new(f) == p);
+    let mut out = Vec::new();
+    let dark = theme_dark();
+    if folder.is_none() {
+        if let Ok(entries) = std::fs::read_dir(system_dir()) {
+            let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| {
+                p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("Forge"))
+            }).collect();
+            dirs.sort();
+            for d in dirs {
+                let Some(pic) = cast_picture(&d, dark) else { continue };
+                out.push(item(&pic, &d.file_name().unwrap().to_string_lossy(), &system_dir(), true, fav(&pic)));
+            }
+        }
+    }
+    let folders: Vec<PathBuf> = match folder {
+        Some(f) => vec![f.to_path_buf()],
+        None => {
+            let mut v = vec![home().join("Pictures/Wallpapers"), downloads_dir()];
+            v.extend(settings.folders.iter().map(PathBuf::from));
+            v
+        }
+    };
+    for dir in folders {
+        for pic in images_in(&dir) {
+            let name = pic.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            out.push(item(&pic, &name, &dir, false, fav(&pic)));
+        }
+    }
+    out
+}
+
+fn item(path: &Path, name: &str, folder: &Path, cast: bool, favourite: bool) -> WallpaperItem {
+    let thumb = thumbnail_path(path).filter(|t| t.is_file()).map(|t| t.display().to_string());
+    WallpaperItem { path: path.display().to_string(), name: name.into(), folder: folder.display().to_string(), cast, favourite, thumbnail: thumb }
+}
+
+/// A file, or a Forge wallpaper's id ("ForgeGlass").
+pub fn resolve(target: &str) -> Result<PathBuf, String> {
+    let p = Path::new(target);
+    if p.is_file() {
+        return std::fs::canonicalize(p).map_err(|e| e.to_string());
+    }
+    let dir = system_dir().join(target);
+    if dir.is_dir() {
+        return cast_picture(&dir, theme_dark()).ok_or(format!("{target} has no pictures"));
+    }
+    Err(format!("{target}: no such file or Forge wallpaper (forgectl wallpaper list)"))
+}
+
+pub fn current() -> Option<PathBuf> {
+    let p = PathBuf::from(std::fs::read_to_string(state_file()).ok()?.trim());
+    p.is_file().then_some(p)
+}
+
+/// What setting a wallpaper did.
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub path: PathBuf,
+    pub palette: Option<WallpaperPalette>,
+    /// theme.json was changed (accent from the wallpaper).
+    pub theme_changed: bool,
+}
+
+/// Shows `target` and remembers it; the accent follows if theme.json says so.
+pub fn set(target: &str) -> Result<Outcome, String> {
+    let path = resolve(target)?;
+    write_atomic(&state_file(), format!("{}\n", path.display()).as_bytes())?;
+    show(&path)?;
+    let (palette, theme_changed) = follow_wallpaper(&path)?;
+    Ok(Outcome { path, palette, theme_changed })
+}
+
+/// The picture `delta` places on from the current one in the library (all
+/// of it, or the favourites if there are any marked).
+pub fn step(delta: i32) -> Result<Outcome, String> {
+    let all = list(None);
+    let favs: Vec<&WallpaperItem> = all.iter().filter(|i| i.favourite).collect();
+    let pool: Vec<&WallpaperItem> = if favs.len() >= 2 { favs } else { all.iter().collect() };
+    if pool.is_empty() {
+        return Err("no wallpapers found (forgectl wallpaper list)".into());
+    }
+    let cur = current().map(|p| p.display().to_string());
+    let at = cur.and_then(|c| pool.iter().position(|i| i.path == c));
+    let n = pool.len() as i32;
+    let next = match at {
+        Some(i) => (i as i32 + delta).rem_euclid(n) as usize,
+        None => if delta >= 0 { 0 } else { pool.len() - 1 },
+    };
+    set(&pool[next].path)
+}
+
+pub fn favourite(path: &str, on: bool) -> Result<(), String> {
+    let path = resolve(path)?.display().to_string();
+    let mut s = Settings::load();
+    s.favourites.retain(|f| *f != path);
+    if on {
+        s.favourites.push(path);
+    }
+    s.save()
+}
+
+/// Adds or removes a folder in wallpapers.toml.
+pub fn folder(dir: &str, add: bool) -> Result<Vec<String>, String> {
+    let dir = std::fs::canonicalize(dir).map(|p| p.display().to_string()).unwrap_or_else(|_| dir.to_string());
+    let mut s = Settings::load();
+    s.folders.retain(|f| *f != dir);
+    if add {
+        if !Path::new(&dir).is_dir() {
+            return Err(format!("{dir}: not a folder"));
+        }
+        s.folders.push(dir);
+    }
+    s.save()?;
+    Ok(s.folders)
+}
+
+/// Where downloaded wallpapers go.
+pub fn downloads_dir() -> PathBuf {
+    xdg("XDG_DATA_HOME", ".local/share").join("forge/wallpapers")
+}
+
+pub fn palette(path: &Path) -> Result<WallpaperPalette, String> {
+    let p = forge_palette::for_file(path)?;
+    serde_json::from_value(serde_json::to_value(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+pub fn info() -> WallpaperInfo {
+    let path = current();
+    let palette = path.as_deref().and_then(|p| palette(p).ok());
+    WallpaperInfo { path: path.map(|p| p.display().to_string()), palette }
+}
+
+/// Puts the picture on screen.
+fn show(path: &Path) -> Result<(), String> {
+    // ForgeDE: the compositor draws it.
+    let sock = forge_ipc::comp_socket();
+    if sock.exists() {
+        if let Ok(mut c) = forge_ipc::Client::connect(&sock, "forge-wallpaper") {
+            return c.request(forge_ipc::Request::SetWallpaper { path: path.display().to_string() }).map(|_| ()).map_err(|e| e.to_string());
+        }
+    }
+    // Elsewhere: awww through forge-wallpaper (told not to come back here).
+    match std::process::Command::new("forge-wallpaper").arg("set").arg(path).env("FORGE_WALLPAPER_DIRECT", "1").status() {
+        Ok(s) if s.success() => Ok(()),
+        Ok(_) => Err("forge-wallpaper couldn't show it".into()),
+        // No way to show it: it's remembered for the next login.
+        Err(_) => Ok(()),
+    }
+}
+
+pub fn read_theme() -> serde_json::Map<String, Value> {
+    std::fs::read_to_string(theme_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// The accent (and tint, and light/dark if asked) from the wallpaper, when
+/// theme.json's "accentFromWallpaper" is on. Other fields are kept.
+pub fn follow_wallpaper(path: &Path) -> Result<(Option<WallpaperPalette>, bool), String> {
+    let mut theme = read_theme();
+    if theme.get("accentFromWallpaper").and_then(Value::as_bool) != Some(true) {
+        return Ok((None, false));
+    }
+    let p = palette(path)?;
+    let before = theme.clone();
+    let follow = theme.get("followWallpaperBrightness").and_then(Value::as_bool) == Some(true);
+    if follow {
+        theme.insert("dark".into(), Value::Bool(p.mostly_dark));
+    }
+    let dark = theme.get("dark").and_then(Value::as_bool).unwrap_or(true);
+    let primary = if dark { &p.dark.primary } else { &p.light.primary };
+    theme.insert("accent".into(), Value::String(primary.to_uppercase()));
+    theme.insert("tintHue".into(), serde_json::json!((p.hue * 10.0).round() / 10.0));
+    theme.insert("wallpaperPalette".into(), serde_json::to_value(&p).map_err(|e| e.to_string())?);
+    let changed = theme != before;
+    if changed {
+        let text = serde_json::to_string_pretty(&Value::Object(theme)).map_err(|e| e.to_string())? + "\n";
+        write_atomic(&theme_file(), text.as_bytes())?;
+    }
+    Ok((Some(p), changed))
+}
+
+pub fn thumbnail_path(path: &Path) -> Option<PathBuf> {
+    Some(forge_palette::cache_dir().join(format!("thumb-{}.png", forge_palette::file_key(path)?)))
+}
+
+/// Makes the 512 px thumbnails that are missing (slow: run off the main thread).
+pub fn make_thumbnails(items: &[WallpaperItem]) {
+    for i in items {
+        let src = Path::new(&i.path);
+        let Some(thumb) = thumbnail_path(src) else { continue };
+        if thumb.is_file() {
+            continue;
+        }
+        let Ok(img) = image::open(src) else { continue };
+        let _ = std::fs::create_dir_all(forge_palette::cache_dir());
+        let tmp = thumb.with_extension(format!("tmp{}.png", std::process::id()));
+        if img.thumbnail(512, 512).save(&tmp).is_ok() {
+            let _ = std::fs::rename(&tmp, &thumb);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One test, as the engine reads HOME and XDG_* from the environment.
+    #[test]
+    fn library_set_step_and_colour() {
+        let root = std::env::temp_dir().join(format!("forge-wallpaper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // SAFETY: this crate's only test that touches the environment.
+        unsafe {
+            std::env::set_var("HOME", &root);
+            std::env::set_var("XDG_CONFIG_HOME", root.join("cfg"));
+            std::env::set_var("XDG_STATE_HOME", root.join("state"));
+            std::env::set_var("XDG_DATA_HOME", root.join("data"));
+            std::env::set_var("XDG_CACHE_HOME", root.join("cache"));
+            std::env::set_var("FORGE_SYSTEM_WALLPAPERS", root.join("sys"));
+            std::env::set_var("FORGE_SOCK", root.join("no-comp.sock"));
+            std::env::set_var("PATH", root.join("no-bin"));
+        }
+        let pics = root.join("Pictures/Wallpapers");
+        std::fs::create_dir_all(&pics).unwrap();
+        let save = |p: &Path, rgb: [u8; 3]| image::RgbImage::from_pixel(32, 32, image::Rgb(rgb)).save(p).unwrap();
+        save(&pics.join("a-green.png"), [40, 170, 90]);
+        save(&pics.join("b-red.png"), [230, 70, 70]);
+        std::fs::write(pics.join("notes.txt"), "x").unwrap();
+        let glass = root.join("sys/ForgeGlass/contents");
+        std::fs::create_dir_all(glass.join("images")).unwrap();
+        std::fs::create_dir_all(glass.join("images_dark")).unwrap();
+        save(&glass.join("images/1920x1080.png"), [230, 230, 240]);
+        save(&glass.join("images_dark/1920x1080.png"), [20, 22, 40]);
+        save(&glass.join("images_dark/3840x2160.png"), [20, 22, 40]);
+        std::fs::create_dir_all(root.join("sys/Other")).unwrap();
+
+        // The library: the Forge wallpaper (dark, largest), then the folder.
+        let all = list(None);
+        let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["ForgeGlass", "a-green", "b-red"]);
+        assert!(all[0].cast && all[0].path.ends_with("images_dark/3840x2160.png"));
+
+        // Setting one remembers it; without accentFromWallpaper the theme stays.
+        std::fs::create_dir_all(root.join("cfg/forge")).unwrap();
+        std::fs::write(theme_file(), r##"{"name": "Mine", "accent": "#7F8EF5", "dark": true, "custom": [1, 2]}"##).unwrap();
+        let out = set(&pics.join("a-green.png").display().to_string()).unwrap();
+        assert!(!out.theme_changed && out.palette.is_none());
+        assert_eq!(current().unwrap(), std::fs::canonicalize(pics.join("a-green.png")).unwrap());
+
+        // With it on, the accent follows and other fields stay.
+        std::fs::write(theme_file(), r##"{"name": "Mine", "accent": "#7F8EF5", "dark": true, "accentFromWallpaper": true, "custom": [1, 2]}"##).unwrap();
+        let out = step(1).unwrap();
+        assert!(out.path.ends_with("b-red.png") && out.theme_changed);
+        let theme = read_theme();
+        let accent = theme["accent"].as_str().unwrap();
+        let r = u8::from_str_radix(&accent[1..3], 16).unwrap();
+        let g = u8::from_str_radix(&accent[3..5], 16).unwrap();
+        assert!(r > g, "a red wallpaper gives a reddish accent: {accent}");
+        assert_eq!(theme["custom"], serde_json::json!([1, 2]));
+        assert_eq!(theme["name"], "Mine");
+        assert!(theme["wallpaperPalette"]["source"].is_string());
+        // Keys keep their order.
+        assert_eq!(theme.keys().next().map(String::as_str), Some("name"));
+
+        // Round the end, back to the start; and by id.
+        assert!(step(1).unwrap().path.ends_with("3840x2160.png"));
+        assert!(step(-1).unwrap().path.ends_with("b-red.png"));
+        assert!(set("ForgeGlass").unwrap().path.ends_with("3840x2160.png"));
+        assert!(set("Nope").is_err());
+
+        // Favourites, and stepping among them.
+        favourite(&pics.join("a-green.png").display().to_string(), true).unwrap();
+        favourite("ForgeGlass", true).unwrap();
+        assert_eq!(list(None).iter().filter(|i| i.favourite).count(), 2);
+        assert!(step(1).unwrap().path.ends_with("a-green.png"));
+        favourite("ForgeGlass", false).unwrap();
+        assert_eq!(Settings::load().favourites.len(), 1);
+
+        // Thumbnails.
+        make_thumbnails(&list(None));
+        assert!(list(None).iter().all(|i| i.thumbnail.is_some()));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

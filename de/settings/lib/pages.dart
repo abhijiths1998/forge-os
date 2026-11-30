@@ -29,7 +29,7 @@ final pages = <PageDef>[
   PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
   PageDef('network', 'Network & Bluetooth', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
   PageDef('sound', 'Sound', Icons.volume_up_rounded, (m) => SoundPage(m: m)),
-  PageDef('power', 'Power & thermals', Icons.bolt_rounded, (m) => PowerPage(m: m)),
+  PageDef('power', 'Power & battery', Icons.bolt_rounded, (m) => PowerPage(m: m)),
   PageDef('about', 'About', Icons.info_rounded, (m) => AboutPage(m: m)),
 ];
 
@@ -215,7 +215,7 @@ class AppearancePage extends StatelessWidget {
         ListTile(
           title: const Text('Theming Kit'),
           subtitle: Text('Presets, accent, glass and fonts for every Forge app', style: TextStyle(color: p.dimText, fontSize: 12)),
-          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.theming)), child: const Text('Open')),
+          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'theming')), child: const Text('Open')),
         ),
       ]),
       Section(m: m, title: 'Wallpaper', children: [
@@ -223,7 +223,7 @@ class AppearancePage extends StatelessWidget {
         ListTile(
           title: const Text('Forge Wallpapers'),
           subtitle: Text('Live and online wallpapers', style: TextStyle(color: p.dimText, fontSize: 12)),
-          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.wallpapers)), child: const Text('Open')),
+          trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'wallpapers')), child: const Text('Open')),
         ),
       ]),
       Section(m: m, title: 'Windows', children: [
@@ -260,7 +260,6 @@ class WindowsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final g = m.config.general;
     final w = m.config.workspaces;
-    final idle = m.config.idle;
     final tiled = w.tiled.toSet();
     return Column(children: [
       Section(m: m, title: 'Behaviour', children: [
@@ -290,11 +289,8 @@ class WindowsPage extends StatelessWidget {
         slider(m, 'Main window share (tiling)', w.masterRatio * 100, 20, 80, (v) => w.masterRatio = v / 100, divisions: 12, label: (v) => '${v.round()}%'),
       ]),
       Section(m: m, title: 'Screen lock', children: [
-        choice<int>(m, 'Lock after', idle.lockAfterSecs, {for (final s in [0, 120, 300, 600, 900, 1800, 3600]) s: _minutes(s)}, (v) => idle.lockAfterSecs = v),
-        choice<int>(m, 'Screen off after', idle.screenOffAfterSecs, {for (final s in [0, 300, 600, 900, 1800, 3600]) s: _minutes(s)}, (v) => idle.screenOffAfterSecs = v),
-        choice<int>(m, 'Sleep after', idle.suspendAfterSecs, {for (final s in [0, 900, 1800, 3600, 7200]) s: _minutes(s)}, (v) => idle.suspendAfterSecs = v),
-        toggle(m, 'Lock when going to sleep', null, idle.lockOnSuspend, (v) => idle.lockOnSuspend = v),
         ListTile(title: const Text('Lock now'), trailing: FilledButton.tonal(onPressed: () => m.comp(const Request.lock()), child: const Text('Lock'))),
+        ListTile(title: const Text('Lock, screen-off and sleep timers'), subtitle: Text('In Power & battery', style: TextStyle(color: m.palette.dimText, fontSize: 12))),
       ]),
     ]);
   }
@@ -308,6 +304,7 @@ const _actions = <String, String>{
   'quick-settings': 'Open quick settings',
   'notifications': 'Open notifications',
   'power-menu': 'Power menu',
+  'widgets': 'Open the widget board',
   'close': 'Close window',
   'maximize': 'Maximise window',
   'minimize': 'Minimise window',
@@ -526,6 +523,13 @@ class PanelPage extends StatelessWidget {
     final p = m.config.panel;
     return Column(children: [
       Section(m: m, title: 'Panel', children: [
+        choice(m, 'Style', p.style, const {
+          'classic': 'Classic: full width',
+          'floating': 'Floating: one capsule',
+          'islands': 'Islands: left, clock, right',
+          'pills': 'Pills: a capsule per module',
+          'minimal': 'Minimal: slim centred strip',
+        }, (v) => p.style = v),
         slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
         toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Forge Thermal', p.showSystemStats, (v) => p.showSystemStats = v),
         toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),
@@ -681,10 +685,102 @@ class PowerPage extends StatelessWidget {
   const PowerPage({super.key, required this.m});
   final SettingsModel m;
 
+  static const _lidChoices = {
+    PowerChoice.suspend: 'Sleep',
+    PowerChoice.lock: 'Lock and turn the screen off',
+    PowerChoice.nothing: 'Keep running (screen off)',
+    PowerChoice.shutdown: 'Shut down',
+  };
+
+  /// One idle timer with a dropdown for plugged in and one for battery.
+  Widget _timer(String title, List<int> steps, int plugged, int battery, void Function(int) setPlugged, void Function(int) setBattery) {
+    DropdownButton<int> drop(int value, void Function(int) set) => DropdownButton<int>(
+          value: steps.contains(value) ? value : steps.first,
+          underline: const SizedBox(),
+          items: [for (final s in steps) DropdownMenuItem(value: s, child: Text(_minutes(s)))],
+          onChanged: (v) {
+            if (v == null) return;
+            set(v);
+            m.changed();
+          },
+        );
+    return ListTile(
+      title: Text(title),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(width: 110, child: drop(plugged, setPlugged)),
+        const SizedBox(width: 16),
+        SizedBox(width: 110, child: drop(battery, setBattery)),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sys = m.system;
-    if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    final idle = m.config.idle;
+    final pw = m.config.power;
+    final bi = pw.batteryIdle;
+    final hasBattery = sys?.battery.available ?? true;
+    final dim = TextStyle(color: m.palette.dimText, fontSize: 12);
+    final config = [
+      Section(m: m, title: 'When idle', children: [
+        ListTile(
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 110, child: Text('Plugged in', style: dim)),
+            const SizedBox(width: 16),
+            SizedBox(width: 110, child: Text('On battery', style: dim)),
+          ]),
+        ),
+        _timer('Lock after', const [0, 60, 120, 300, 600, 900, 1800, 3600], idle.lockAfterSecs, bi.lockAfterSecs,
+            (v) => idle.lockAfterSecs = v, (v) => bi.lockAfterSecs = v),
+        _timer('Screen off after', const [0, 60, 120, 300, 600, 900, 1800, 3600], idle.screenOffAfterSecs, bi.screenOffAfterSecs,
+            (v) => idle.screenOffAfterSecs = v, (v) => bi.screenOffAfterSecs = v),
+        _timer('Sleep after', const [0, 300, 600, 900, 1800, 3600, 7200], idle.suspendAfterSecs, bi.suspendAfterSecs,
+            (v) => idle.suspendAfterSecs = v, (v) => bi.suspendAfterSecs = v),
+        toggle(m, 'Lock when going to sleep', null, idle.lockOnSuspend, (v) => idle.lockOnSuspend = v),
+        ListTile(
+          title: const Text('Keep awake'),
+          subtitle: Text('Quick settings has a Keep awake switch that holds all of this off for a while. Videos and full-screen games do it on their own.', style: dim),
+        ),
+      ]),
+      Section(m: m, title: 'Lid and power button', children: [
+        if (hasBattery) ...[
+          choice<PowerChoice>(m, 'Closing the lid, plugged in', pw.lidPlugged, _lidChoices, (v) => pw.lidPlugged = v),
+          choice<PowerChoice>(m, 'Closing the lid, on battery', pw.lidBattery, _lidChoices, (v) => pw.lidBattery = v),
+          choice<PowerChoice>(m, 'Closing the lid, with a monitor connected', pw.lidExternalScreen, _lidChoices, (v) => pw.lidExternalScreen = v),
+        ],
+        choice<PowerChoice>(m, 'Pressing the power button', pw.powerButton, const {
+          PowerChoice.menu: 'Show the power menu',
+          PowerChoice.suspend: 'Sleep',
+          PowerChoice.lock: 'Lock',
+          PowerChoice.screenOff: 'Turn the screen off',
+          PowerChoice.shutdown: 'Shut down',
+          PowerChoice.nothing: 'Nothing',
+        }, (v) => pw.powerButton = v),
+      ]),
+      if (hasBattery)
+        Section(m: m, title: 'On battery', children: [
+          toggle(m, 'Save power when unplugged', 'Switch the power profile, and switch back when plugged in', pw.autoProfile, (v) => pw.autoProfile = v),
+          if (pw.autoProfile && (sys?.power.profiles.isNotEmpty ?? false))
+            choice<String>(m, 'Profile on battery', pw.batteryProfile, {for (final p in sys!.power.profiles) p: p}, (v) => pw.batteryProfile = v),
+          toggle(m, 'Dim the screen when unplugged', 'Never brightens it; plugging in puts it back', pw.dimOnBattery, (v) => pw.dimOnBattery = v),
+          if (pw.dimOnBattery)
+            slider(m, 'Brightness on battery', pw.batteryBrightness.toDouble(), 10, 100, (v) => pw.batteryBrightness = v.round(),
+                divisions: 18, label: (v) => '${v.round()}%'),
+          choice<int>(m, 'Warn at', pw.lowBatteryPercent, {for (final s in [0, 10, 15, 20, 25, 30]) s: s == 0 ? 'Never' : '$s%'},
+              (v) => pw.lowBatteryPercent = v),
+          choice<int>(m, 'Battery critical at', pw.criticalBatteryPercent, {for (final s in [0, 3, 5, 8, 10]) s: s == 0 ? 'Never' : '$s%'},
+              (v) => pw.criticalBatteryPercent = v),
+          choice<PowerChoice>(m, 'When critical (after a 1 minute warning)', pw.criticalAction, const {
+            PowerChoice.suspend: 'Sleep',
+            PowerChoice.shutdown: 'Shut down',
+            PowerChoice.nothing: 'Just warn',
+          }, (v) => pw.criticalAction = v),
+          toggle(m, 'Battery care', 'Stop charging at about 80% so the battery lasts more years. Good when the laptop is mostly plugged in.',
+              pw.batteryCare, (v) => pw.batteryCare = v),
+        ]),
+    ];
+    if (sys == null) return Column(children: [...config, Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText))]);
     final b = sys.battery;
     final th = sys.thermal;
     final st = sys.system;
@@ -697,6 +793,7 @@ class PowerPage extends StatelessWidget {
             subtitle: b.minutesLeft == null ? null : Text('${b.minutesLeft! ~/ 60} h ${b.minutesLeft! % 60} min left'),
           ),
         ]),
+      ...config,
       if (sys.power.available)
         Section(m: m, title: 'Power profile', children: [
           for (final p in sys.power.profiles)

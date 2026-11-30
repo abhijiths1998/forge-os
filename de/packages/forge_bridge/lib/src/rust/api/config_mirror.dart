@@ -69,6 +69,33 @@ class Appearance {
           iconTheme == other.iconTheme;
 }
 
+class BatteryIdle {
+  int lockAfterSecs;
+  int screenOffAfterSecs;
+  int suspendAfterSecs;
+
+  BatteryIdle({
+    required this.lockAfterSecs,
+    required this.screenOffAfterSecs,
+    required this.suspendAfterSecs,
+  });
+
+  @override
+  int get hashCode =>
+      lockAfterSecs.hashCode ^
+      screenOffAfterSecs.hashCode ^
+      suspendAfterSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BatteryIdle &&
+          runtimeType == other.runtimeType &&
+          lockAfterSecs == other.lockAfterSecs &&
+          screenOffAfterSecs == other.screenOffAfterSecs &&
+          suspendAfterSecs == other.suspendAfterSecs;
+}
+
 class Config {
   General general;
   Appearance appearance;
@@ -76,6 +103,7 @@ class Config {
   Input input;
   Workspaces workspaces;
   Idle idle;
+  Power power;
   List<OutputConfig> outputs;
   DefaultApps defaultApps;
   Panel panel;
@@ -90,6 +118,7 @@ class Config {
     required this.input,
     required this.workspaces,
     required this.idle,
+    required this.power,
     required this.outputs,
     required this.defaultApps,
     required this.panel,
@@ -106,6 +135,7 @@ class Config {
       input.hashCode ^
       workspaces.hashCode ^
       idle.hashCode ^
+      power.hashCode ^
       outputs.hashCode ^
       defaultApps.hashCode ^
       panel.hashCode ^
@@ -124,6 +154,7 @@ class Config {
           input == other.input &&
           workspaces == other.workspaces &&
           idle == other.idle &&
+          power == other.power &&
           outputs == other.outputs &&
           defaultApps == other.defaultApps &&
           panel == other.panel &&
@@ -426,6 +457,7 @@ class OutputConfig {
 
 class Panel {
   int height;
+  String style;
   String position;
   bool showSystemStats;
   bool showTemperature;
@@ -436,6 +468,7 @@ class Panel {
 
   Panel({
     required this.height,
+    required this.style,
     required this.position,
     required this.showSystemStats,
     required this.showTemperature,
@@ -448,6 +481,7 @@ class Panel {
   @override
   int get hashCode =>
       height.hashCode ^
+      style.hashCode ^
       position.hashCode ^
       showSystemStats.hashCode ^
       showTemperature.hashCode ^
@@ -462,6 +496,7 @@ class Panel {
       other is Panel &&
           runtimeType == other.runtimeType &&
           height == other.height &&
+          style == other.style &&
           position == other.position &&
           showSystemStats == other.showSystemStats &&
           showTemperature == other.showTemperature &&
@@ -470,6 +505,75 @@ class Panel {
           pinned == other.pinned &&
           shortcutDock == other.shortcutDock;
 }
+
+class Power {
+  BatteryIdle batteryIdle;
+  PowerChoice lidPlugged;
+  PowerChoice lidBattery;
+  PowerChoice lidExternalScreen;
+  PowerChoice powerButton;
+  bool autoProfile;
+  String batteryProfile;
+  bool dimOnBattery;
+  int batteryBrightness;
+  int lowBatteryPercent;
+  int criticalBatteryPercent;
+  PowerChoice criticalAction;
+  bool batteryCare;
+
+  Power({
+    required this.batteryIdle,
+    required this.lidPlugged,
+    required this.lidBattery,
+    required this.lidExternalScreen,
+    required this.powerButton,
+    required this.autoProfile,
+    required this.batteryProfile,
+    required this.dimOnBattery,
+    required this.batteryBrightness,
+    required this.lowBatteryPercent,
+    required this.criticalBatteryPercent,
+    required this.criticalAction,
+    required this.batteryCare,
+  });
+
+  @override
+  int get hashCode =>
+      batteryIdle.hashCode ^
+      lidPlugged.hashCode ^
+      lidBattery.hashCode ^
+      lidExternalScreen.hashCode ^
+      powerButton.hashCode ^
+      autoProfile.hashCode ^
+      batteryProfile.hashCode ^
+      dimOnBattery.hashCode ^
+      batteryBrightness.hashCode ^
+      lowBatteryPercent.hashCode ^
+      criticalBatteryPercent.hashCode ^
+      criticalAction.hashCode ^
+      batteryCare.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Power &&
+          runtimeType == other.runtimeType &&
+          batteryIdle == other.batteryIdle &&
+          lidPlugged == other.lidPlugged &&
+          lidBattery == other.lidBattery &&
+          lidExternalScreen == other.lidExternalScreen &&
+          powerButton == other.powerButton &&
+          autoProfile == other.autoProfile &&
+          batteryProfile == other.batteryProfile &&
+          dimOnBattery == other.dimOnBattery &&
+          batteryBrightness == other.batteryBrightness &&
+          lowBatteryPercent == other.lowBatteryPercent &&
+          criticalBatteryPercent == other.criticalBatteryPercent &&
+          criticalAction == other.criticalAction &&
+          batteryCare == other.batteryCare;
+}
+
+enum PowerChoice { nothing, lock, screenOff, suspend, shutdown, menu }
 
 class WindowRule {
   String appId;

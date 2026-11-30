@@ -1,0 +1,11 @@
+[Unit]
+Description=Forge wallpaper rotation, every 15 minutes (forgectl decides what's due)
+
+[Timer]
+OnCalendar=*:0/15
+# A change missed while the machine was off happens when it's back.
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

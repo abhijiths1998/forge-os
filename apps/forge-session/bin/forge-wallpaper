@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # forge-wallpaper: the desktop's wallpaper, through awww (animated
-# transitions). Forge Wallpapers (M6) adds sources and rotation; this keeps
-# the chosen picture across logins.
+# transitions), keeping the chosen picture across logins. The wallpaper
+# engine (de/crates/forge-wallpaper, `forgectl wallpaper`) calls this to show
+# a picture outside ForgeDE.
 #   forge-wallpaper restore        show the saved choice (or Forge Glass)
 #   forge-wallpaper set <file>     show and remember a picture
 set -u
@@ -33,6 +34,12 @@ case "${1:-restore}" in
         show "${file}" fade ;;
     set)
         [[ -f "${2:-}" ]] || { echo "forge-wallpaper: no such file: ${2:-}" >&2; exit 1; }
+        # With forge-daemon running, its wallpaper service sets it (and the
+        # accent can follow); it calls back here with FORGE_WALLPAPER_DIRECT.
+        daemon_sock="${FORGE_DAEMON_SOCK:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/forge-daemon.sock}"
+        if [[ -z "${FORGE_WALLPAPER_DIRECT:-}" && -S "${daemon_sock}" ]] && command -v forgectl >/dev/null; then
+            exec forgectl wallpaper set "$(realpath "$2")"
+        fi
         mkdir -p "$(dirname "${state}")"
         realpath "$2" > "${state}"
         show "$(realpath "$2")" grow ;;

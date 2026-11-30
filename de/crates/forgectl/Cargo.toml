@@ -7,3 +7,5 @@ description = "Command-line control of ForgeDE (compositor and daemon)"
 
 [dependencies]
 forge-ipc.workspace = true
+forge-wallpaper = { path = "../forge-wallpaper" }
+serde_json = "1"

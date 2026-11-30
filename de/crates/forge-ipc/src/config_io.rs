@@ -19,6 +19,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
         ("Super+A", "quick-settings"),
         ("Super+N", "notifications"),
         ("Super+K", "shortcut-panel"),
+        ("Super+D", "widgets"),
         ("Super+Q", "close"),
         ("Alt+F4", "close"),
         ("Super+Up", "maximize"),
@@ -42,6 +43,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
         ("Super+Shift+S", "screenshot-region"),
         ("Super+G", "spawn arcade"),
         ("Super+Shift+G", "spawn games"),
+        ("Super+grave", "spawn forge-terminal --dropdown"),
         ("Ctrl+Alt+Delete", "power-menu"),
         ("Super+Shift+E", "quit"),
     ]
@@ -111,6 +113,7 @@ impl Binding {
             "quick-settings" => Binding::Shell(S::ToggleQuickSettings),
             "notifications" => Binding::Shell(S::ToggleNotifications),
             "power-menu" => Binding::Shell(S::TogglePowerMenu),
+            "widgets" => Binding::Shell(S::ToggleWidgets),
             _ => return None,
         })
     }
@@ -133,6 +136,26 @@ impl DefaultApps {
             "arcade" => &self.arcade,
             "screenshot" => &self.screenshot,
             other => other,
+        }
+    }
+
+    /// What to try, in order, when a role's configured program isn't
+    /// installed (Forge's own apps first, then common desktop ones), so a
+    /// shortcut still opens something.
+    pub fn fallbacks(name: &str) -> &'static [&'static str] {
+        match name {
+            "terminal" => &["forge-terminal", "foot", "kitty", "alacritty", "ghostty", "wezterm", "gnome-terminal", "xterm"],
+            "browser" => &["forge-browser", "firefox", "chromium", "google-chrome-stable", "brave", "xdg-open https://"],
+            "files" => &["forge-files", "nautilus", "thunar", "nemo", "pcmanfm"],
+            "editor" => &["forge-code", "code", "codium", "zed", "kate", "gnome-text-editor", "gedit"],
+            "settings" => &["forge-de-settings"],
+            "monitor" => &["forge-monitor", "missioncenter", "gnome-system-monitor", "forge-terminal -e btop", "foot btop"],
+            "thermal" => &["forge-thermal-app", "forge-thermal"],
+            "theming" => &["forge-themes", "forge-themekit", "forge-de-settings"],
+            "wallpapers" => &["forge-themes --page wallpapers", "forge-de-settings"],
+            "games" => &["forge-gaming", "steam", "lutris", "heroic"],
+            "arcade" => &["forge-arcade", "forge-gaming", "steam"],
+            _ => &[],
         }
     }
 }
@@ -248,5 +271,36 @@ pub mod keybind_table {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Keybind>, D::Error> {
         d.deserialize_map(V)
+    }
+}
+
+#[cfg(test)]
+mod power_tests {
+    use crate::config::*;
+
+    #[test]
+    fn lid_picks_by_situation() {
+        let p = Power { lid_plugged: PowerChoice::Nothing, lid_battery: PowerChoice::Suspend, lid_external_screen: PowerChoice::Lock, ..Power::default() };
+        assert_eq!(p.lid_action(false, false), PowerChoice::Nothing);
+        assert_eq!(p.lid_action(true, false), PowerChoice::Suspend);
+        // Another screen wins over the power source.
+        assert_eq!(p.lid_action(true, true), PowerChoice::Lock);
+    }
+
+    #[test]
+    fn idle_timers_follow_power_source() {
+        let c = Config::default();
+        assert_eq!(c.power.idle_timers(&c.idle, false), (600, 900, 0));
+        assert_eq!(c.power.idle_timers(&c.idle, true), (300, 300, 900));
+    }
+
+    #[test]
+    fn choices_are_kebab_case_in_the_file() {
+        let c = Config::parse("[power]\nlid_plugged = \"screen-off\"\npower_button = \"shutdown\"\n").unwrap();
+        assert_eq!(c.power.lid_plugged, PowerChoice::ScreenOff);
+        assert_eq!(c.power.power_button, PowerChoice::Shutdown);
+        // Untouched keys keep their defaults; an old file without [power] still loads.
+        assert_eq!(c.power.lid_battery, PowerChoice::Suspend);
+        assert_eq!(Config::parse("[idle]\nlock_after_secs = 60\n").unwrap().power, Power::default());
     }
 }
