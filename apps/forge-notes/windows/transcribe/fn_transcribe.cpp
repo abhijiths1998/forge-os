@@ -15,6 +15,7 @@
 // Output: one JSON line per segment, in order:
 //   {"t0": ms, "t1": ms, "lang": "ml", "p": 0.93, "text": "..."}
 // Progress on stderr as "progress = N%" (the app reads it from whisper.log).
+#include "ggml-backend.h"
 #include "whisper.h"
 
 #include <algorithm>
@@ -147,6 +148,10 @@ int main(int argc, char** argv) {
     return 2;
   }
   whisper_log_set(Quiet, nullptr);
+  // whisper.cpp is built with GGML_BACKEND_DL: the CPU and GPU backends are
+  // DLLs next to this exe, loaded here (as whisper-cli does). Without this
+  // there is no device at all.
+  ggml_backend_load_all();
 
   std::vector<float> pcm;
   if (!ReadWav(a.wav, pcm)) {
