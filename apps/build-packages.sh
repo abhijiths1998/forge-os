@@ -44,6 +44,10 @@ if [ -d "${REPO_ROOT}/apps/forge_ui" ]; then
     rm -rf "${work}/forge_ui/.dart_tool"
     chown -R builder: "${work}/forge_ui"
 fi
+# The shared terminal palette vectors Forge Emacs's check() tests against
+# (its test finds them by relative path in the repo, not in this copy).
+vectors="${REPO_ROOT}/apps/forge-terminal/tests/palette-vectors.json"
+[ -f "${vectors}" ] && install -m644 "${vectors}" "${work}/palette-vectors.json"
 # The games' source, which packages/forge-games builds (it looks for ../games
 # beside its copy).
 if [ -d "${REPO_ROOT}/games" ]; then
@@ -75,6 +79,7 @@ for pkgbuild in "${pkgbuilds[@]}"; do
         set -e
         export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
         export FLUTTER_SUPPRESS_ANALYTICS=true
+        export FORGE_PALETTE_VECTORS='${work}/palette-vectors.json'
         cd '${work}/${app}'
         makepkg --noconfirm --nodeps --force
     "
