@@ -21,6 +21,12 @@ if [ ${#pkgbuilds[@]} -eq 0 ]; then
 fi
 
 id builder >/dev/null 2>&1 || useradd -m builder
+# flutter writes its own cache under the SDK (engine stamps, artifacts) on
+# every run. flutter-bin 3.50 ships /opt/flutter as root:root, so builder
+# couldn't; the container is throwaway, so builder takes the SDK over.
+if command -v flutter >/dev/null; then
+    chown -R builder: "$(dirname "$(dirname "$(readlink -f "$(command -v flutter)")")")"
+fi
 work="$(mktemp -d)"
 chown builder: "${work}"
 trap 'rm -rf "${work}"' EXIT
