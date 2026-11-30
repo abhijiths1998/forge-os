@@ -352,7 +352,7 @@ class PillButton extends StatelessWidget {
   final ForgePalette palette;
   final String label;
   final bool filled;
-  final VoidCallback onTap;
+  final VoidCallback? onTap; // null disables the button
 
   @override
   Widget build(BuildContext context) {

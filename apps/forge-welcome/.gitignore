@@ -1,6 +1,6 @@
 .dart_tool/
 .build/
 build/
-linux/flutter/
+linux/flutter/ephemeral/
 *.iml
 .idea/
