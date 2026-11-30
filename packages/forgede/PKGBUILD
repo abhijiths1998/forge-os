@@ -15,6 +15,10 @@ depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-s
          'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome'
          'cliphist' 'wl-clip-persist' 'udiskie')
 makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+# No LTO: makepkg's -flto turns ring's C code (rustls) into GCC LTO objects
+# the linker can't read (undefined ring_core_* symbols). No strip: the Flutter
+# bundles (shell, settings) break when stripped, as in the other Flutter apps.
+options=('!lto' '!strip' '!debug')
 optdepends=('gpu-screen-recorder: forge-record (screen recording)'
             'gamemode: Forge OS game settings (/etc/gamemode.ini)'
             'mpv: video live wallpapers (libmpv)'
