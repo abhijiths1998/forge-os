@@ -85,6 +85,62 @@ void main() {
     expect(e, [(null, 'QA will sign off on Thursday, then we ship on Friday morning.'), ('Ravi Kumar', 'OK')]);
   });
 
+  test('real Teams frame: a name before a caption as short as a name', () {
+    // Read off a real Teams call (Segoe UI): names 15 px, captions 20 px, but
+    // "I don't know what to do." has no g/p/y and is 15 px too.
+    final e = frameEntries([
+      OcrLine('This is the problem set for now.', 637, 17, 277, 20),
+      OcrLine('So this is the problem.', 638, 66, 196, 20),
+      OcrLine("Still, I'm not.", 638, 163, 107, 18),
+      OcrLine('Abhijith S Varma', 637, 191, 113, 15),
+      OcrLine('No. So this is the problem.', 639, 212, 231, 20),
+      OcrLine('Umesh Ramanathan', 637, 288, 130, 15),
+      OcrLine("I don't know what to do.", 639, 310, 214, 15),
+      OcrLine('Abhijith S Varma', 637, 337, 113, 15),
+      OcrLine('This is the problem with data engineering this is a bad', 637, 358, 477, 20),
+      OcrLine('x', 1878, 26, 15, 15),
+    ], {});
+    expect(e, [
+      // Three captions of someone whose name scrolled out: one row each.
+      (null, 'This is the problem set for now.'),
+      (null, 'So this is the problem.'),
+      (null, "Still, I'm not."),
+      ('Abhijith S Varma', 'No. So this is the problem.'),
+      ('Umesh Ramanathan', "I don't know what to do."),
+      ('Abhijith S Varma', 'This is the problem with data engineering this is a bad'),
+    ]);
+  });
+
+  test('real Teams frame: pop-ups outside the captions column are ignored', () {
+    // A Teams audio menu and share tray over the captions box.
+    final e = frameEntries([
+      OcrLine('Voice isolation', 327, 9, 111, 14),
+      OcrLine('More audio settings', 284, 73, 154, 18),
+      OcrLine('Umesh Ramanathan', 638, 45, 136, 11),
+      OcrLine('Then the transcription. How will it work?', 637, 66, 354, 20),
+      OcrLine('Umesh Ramanathan', 638, 94, 136, 11),
+      OcrLine('Yeah, I can hear you.', 637, 115, 180, 20),
+      OcrLine("I'm not able to hear you.", 639, 163, 214, 20),
+      OcrLine('Forge Notes', 1262, 142, 94, 17),
+    ], {});
+    expect(e, [
+      ('Umesh Ramanathan', 'Then the transcription. How will it work?'),
+      ('Umesh Ramanathan', 'Yeah, I can hear you.'),
+      ('Umesh Ramanathan', "I'm not able to hear you."),
+    ]);
+  });
+
+  test('close buttons and badges read as text are dropped', () {
+    // From a real Teams call: an "x" button and a "9" badge beside captions.
+    final e = frameEntries([
+      OcrLine('Umesh Ramanathan', 100, 20, 200, 24),
+      OcrLine('x', 1800, 22, 20, 20),
+      OcrLine('OK, cool.', 100, 60, 120, 40),
+      OcrLine('9', 1700, 62, 20, 40),
+    ], {});
+    expect(e, [('Umesh Ramanathan', 'OK, cool.')]);
+  });
+
   test('names: guest tags dropped', () {
     expect(cleanName('Ravi Kumar (Guest)'), 'Ravi Kumar');
     expect(cleanName('Anu (Unverified)'), 'Anu');

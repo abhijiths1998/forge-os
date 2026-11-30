@@ -782,24 +782,25 @@ void _setMeta(String dir, String key, String? value) {
 
 /// The recording's Teams captions on its timeline; null if it has none.
 List<CaptionLine>? _captionLines(String dir) {
+  // Read from Teams (UI Automation) and/or off the filmed captions area
+  // (a captions recording, already on the recording's timeline). With both,
+  // the one with more separate captions: Teams' panel read as one caption
+  // (before fn-captions found the list properly) loses to the screen.
+  List<CaptionLine> teams = const [];
   final f = File(p.join(dir, 'captions.jsonl'));
-  if (!f.existsSync() || f.lengthSync() == 0) {
-    // A captions recording: what was read off the filmed captions area
-    // (already on the recording's timeline).
-    final o = File(p.join(dir, 'captions-ocr.jsonl'));
-    if (!o.existsSync()) return null;
-    final l = captionLinesFromJsonl(o.readAsStringSync());
-    return l.isEmpty ? null : l;
-  }
   final meta = readKv(File(p.join(dir, 'meta')));
   final start = int.tryParse(meta['started_ms'] ?? '');
-  if (start == null) return null;
-  final pauses = File(p.join(dir, 'pauses'));
-  final lines = captionsFrom(f.readAsStringSync(),
-      startMs: start,
-      endMs: int.tryParse(meta['ended_ms'] ?? ''),
-      pauses: pauses.existsSync() ? parsePauses(pauses.readAsStringSync()) : const []);
-  return lines.isEmpty ? null : lines;
+  if (f.existsSync() && f.lengthSync() > 0 && start != null) {
+    final pauses = File(p.join(dir, 'pauses'));
+    teams = captionsFrom(f.readAsStringSync(),
+        startMs: start,
+        endMs: int.tryParse(meta['ended_ms'] ?? ''),
+        pauses: pauses.existsSync() ? parsePauses(pauses.readAsStringSync()) : const []);
+  }
+  final o = File(p.join(dir, 'captions-ocr.jsonl'));
+  final screen = o.existsSync() ? captionLinesFromJsonl(o.readAsStringSync()) : const <CaptionLine>[];
+  final best = screen.length > teams.length ? screen : teams;
+  return best.isEmpty ? null : best;
 }
 
 /// transcript.srt/.txt from Teams' captions, if the recording has any.

@@ -694,7 +694,8 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
         ? segs
         : segs.where((s) => s.text.toLowerCase().contains(ql) || (s.speaker ?? '').toLowerCase().contains(ql)).toList();
     return Dialog(
-      backgroundColor: p.surface,
+      // Opaque: the glass surface lets the note show through the text.
+      backgroundColor: p.surface.withValues(alpha: 1),
       insetPadding: const EdgeInsets.all(40),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: ConstrainedBox(
@@ -748,7 +749,10 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
                       padding: const EdgeInsets.fromLTRB(22, 8, 22, 22),
                       itemCount: shown.length,
                       itemBuilder: (_, i) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        // More room where the speaker changes.
+                        padding: EdgeInsets.only(
+                            top: i > 0 && shown[i].speaker != null && shown[i - 1].speaker != shown[i].speaker ? 12 : 4,
+                            bottom: 4),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           SizedBox(
                             width: 70,
@@ -767,7 +771,8 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
                                     text: '${shown[i].lang!.toUpperCase()}  ',
                                     style: TextStyle(color: p.dimText, fontSize: 11, fontWeight: FontWeight.w600),
                                   ),
-                                if (shown[i].speaker != null)
+                                // The name when the speaker changes, like a chat.
+                                if (shown[i].speaker != null && (i == 0 || shown[i - 1].speaker != shown[i].speaker))
                                   TextSpan(
                                     text: '${shown[i].speaker}  ',
                                     style: TextStyle(color: _speakerColor(shown[i].speaker!, p), fontWeight: FontWeight.w700),

@@ -289,32 +289,95 @@ struct Caption {
   long long first = 0;
 };
 
-// The panel's entries: below any single-child wrappers, one child per caption.
+// The caption list under the panel: the element with the most children that
+// each look like a caption (a name and some text: two texts or more). Teams
+// wraps its list a few levels down beside other parts of the panel, so the
+// first branch isn't it. On a tie the outer one wins: with one caption
+// showing, its wrapper reads the same as the list, while inside the caption
+// there is nothing caption-like.
+ComPtr<IUIAutomationElement> FindList(IUIAutomationElement* panel) {
+  struct Item {
+    ComPtr<IUIAutomationElement> e;
+    int depth;
+  };
+  ComPtr<IUIAutomationElement> best = panel;
+  int bestScore = -1, visited = 0;
+  std::vector<Item> queue{{panel, 0}};
+  for (size_t q = 0; q < queue.size() && visited < 300; q++, visited++) {
+    Item it = queue[q];
+    auto kids = Children(it.e.Get());
+    int score = 0;
+    for (auto& k : kids) {
+      std::vector<std::wstring> t;
+      Texts(k.Get(), t);
+      t.erase(std::unique(t.begin(), t.end()), t.end());
+      if (t.size() >= 2) score++;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = it.e;
+    }
+    if (it.depth < 10)
+      for (auto& k : kids) queue.push_back({k, it.depth + 1});
+  }
+  return best;
+}
+
+// Texts of one caption, as name then words. If it still holds several
+// captions (name, text, name, text...: a list read as one), it is cut at the
+// names, which are the short texts that come back more than once.
+std::vector<std::pair<std::wstring, std::wstring>> SplitCaption(const std::vector<std::wstring>& t) {
+  std::vector<std::pair<std::wstring, std::wstring>> out;
+  if (t.empty()) return out;
+  std::map<std::wstring, int> seen;
+  for (auto& s : t) seen[s]++;
+  auto isName = [&](size_t k) { return k + 1 < t.size() && t[k].size() <= 40 && seen[t[k]] >= 2; };
+  const bool several = t.size() >= 4 && isName(0);
+  if (!several) {
+    std::wstring text;
+    for (size_t n = 1; n < t.size(); n++) text += (n > 1 ? L" " : L"") + t[n];
+    out.push_back(t.size() == 1 ? std::make_pair(std::wstring(), t[0]) : std::make_pair(t[0], text));
+    return out;
+  }
+  for (size_t k = 0; k < t.size(); k++) {
+    if (isName(k)) {
+      out.push_back({t[k], L""});
+    } else if (!out.empty()) {
+      out.back().second += (out.back().second.empty() ? L"" : L" ") + t[k];
+    }
+  }
+  out.erase(std::remove_if(out.begin(), out.end(), [](auto& p) { return p.second.empty(); }), out.end());
+  return out;
+}
+
 bool ReadPanel(IUIAutomationElement* panel, std::vector<std::pair<std::wstring, Caption>>& out) {
   Info i;
   if (!Get(panel, i)) return false;  // gone (captions turned off, call ended)
-  ComPtr<IUIAutomationElement> list = panel;
-  auto kids = Children(list.Get());
-  for (int guard = 0; kids.size() == 1 && guard < 20; guard++) {
-    list = kids[0];
-    kids = Children(list.Get());
-  }
+  ComPtr<IUIAutomationElement> list = FindList(panel);
   std::wstring speaker;
-  for (auto& k : kids) {
+  for (auto& k : Children(list.Get())) {
     std::vector<std::wstring> t;
     Texts(k.Get(), t);
     // An avatar's label and the name next to it say the same thing.
     t.erase(std::unique(t.begin(), t.end()), t.end());
-    if (t.empty()) continue;
-    Caption c;
-    if (t.size() == 1) {
+    const std::wstring id = RuntimeId(k.Get());
+    auto parts = SplitCaption(t);
+    for (size_t n = 0; n < parts.size(); n++) {
+      Caption c;
+      if (!parts[n].first.empty()) speaker = parts[n].first;
       c.speaker = speaker;
-      c.text = t[0];
-    } else {
-      c.speaker = speaker = t[0];
-      for (size_t n = 1; n < t.size(); n++) c.text += (n > 1 ? L" " : L"") + t[n];
+      c.text = parts[n].second;
+      // Several captions in one element: an id each from who and how it
+      // starts (positions shift as old ones scroll away; the start of a
+      // caption stays while it grows).
+      std::wstring key = id;
+      if (parts.size() > 1) {
+        size_t cut = 0;
+        for (int words = 0; words < 6 && cut != std::wstring::npos; words++) cut = c.text.find(L' ', cut + 1);
+        key += L"#" + c.speaker + L"|" + c.text.substr(0, cut);
+      }
+      out.push_back({key, c});
     }
-    out.push_back({RuntimeId(k.Get()), c});
   }
   return true;
 }
