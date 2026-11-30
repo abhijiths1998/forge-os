@@ -611,7 +611,10 @@ pub(crate) fn send_to_daemon(req: Request) {
             ),
             _ => return,
         };
-        let _ = std::process::Command::new("/bin/sh").arg("-c").arg(cmd).status();
+        let mut sh = std::process::Command::new("/bin/sh");
+        sh.arg("-c").arg(cmd);
+        crate::rlimit::restore_for(&mut sh);
+        let _ = sh.status();
     });
 }
 

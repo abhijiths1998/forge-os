@@ -2,13 +2,19 @@
 Description=ForgeDE shell (panel, launcher, quick settings, notifications)
 PartOf=forgede-session.target
 After=forgede-session.target forgede-daemon.service
+# Never give up on the panel: a burst of crashes (it was 10 in 10 s after a
+# resume, 30 Nov 2026) used to hit the start limit and leave no panel.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 Environment=GDK_BACKEND=wayland
 ExecStart=/usr/lib/forgede/shell/forge-shell
 Restart=on-failure
+# 1 s, then longer gaps up to 30 s while it keeps failing.
 RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=30
 
 [Install]
 WantedBy=forgede-session.target

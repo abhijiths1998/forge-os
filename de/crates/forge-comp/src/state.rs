@@ -404,6 +404,7 @@ impl Forge {
         // so a shell crash doesn't take them along.
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
+        crate::rlimit::restore_for(&mut cmd);
         match cmd.spawn() {
             Ok(mut child) => {
                 // A small thread waits for it, so a program that exits

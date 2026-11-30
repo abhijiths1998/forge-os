@@ -939,6 +939,7 @@ dependencies = [
  "forge_ipc",
  "image",
  "inotify",
+ "libc",
  "pam-client",
  "serde_json",
  "smithay",

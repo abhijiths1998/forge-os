@@ -21,6 +21,7 @@ mod layout;
 mod lock;
 mod protocols;
 mod render;
+mod rlimit;
 mod settings;
 mod shadow;
 mod state;
@@ -49,6 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(feature = "profile")]
     tracy_client::Client::start();
+    rlimit::raise();
 
     let mut startup = Vec::new();
     let mut nested = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
