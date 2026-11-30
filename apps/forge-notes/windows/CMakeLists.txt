@@ -85,6 +85,9 @@ install(TARGETS fn-capture RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/tools"
   COMPONENT Runtime)
 install(TARGETS fn-captions RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/tools"
   COMPONENT Runtime)
+# Captions recordings: the area picker and Windows text recognition.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fn-region.ps1" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fn-ocr.ps1"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/tools" COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)

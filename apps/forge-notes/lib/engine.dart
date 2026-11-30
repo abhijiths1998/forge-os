@@ -12,6 +12,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'caption_ocr.dart';
 import 'captions.dart';
 import 'local_ai.dart';
 import 'multilang.dart';
@@ -90,7 +91,14 @@ Future<bool> active() async => switch (st('state')) {
     };
 
 /// The state says recording but the recorder is gone (crash, logout, kill).
-Future<bool> stale() async => st('state') == 'recording' && !await _alive();
+/// Also a stop that never finished (the engine killed mid-stop): "stopping"
+/// for over 10 minutes. A stop in progress is not stale, so the app's
+/// recovery doesn't finish the same recording a second time.
+Future<bool> stale() async => switch (st('state')) {
+      'recording' => !await _alive(),
+      'stopping' => _now() - (int.tryParse(st('stopping_at')) ?? 0) > 600,
+      _ => false,
+    };
 
 int _now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
 String _two(int n) => n.toString().padLeft(2, '0');
@@ -366,7 +374,8 @@ Future<bool> startSegment({bool gdigrab = false}) async {
   final n = (int.tryParse(st('seg')) ?? 0) + 1;
   put('seg', n);
   final seg = n.toString().padLeft(3, '0');
-  final screen = st('mode') == 'screen';
+  final region = st('mode') == 'captions' ? st('region') : '';
+  final screen = st('mode') == 'screen' || region.isNotEmpty;
   final log = p.join(dir, 'record.log');
   final ff = ffmpeg ?? _die('ffmpeg not found (reinstall Forge Notes)');
 
@@ -375,7 +384,15 @@ Future<bool> startSegment({bool gdigrab = false}) async {
     // fn-capture fills in {fmt} {rate} {ch} once it knows the device format.
     const sound = '-f {fmt} -ar {rate} -ac {ch} -i pipe:0';
     final String cmd;
-    if (screen) {
+    if (region.isNotEmpty) {
+      // Captions: only the box around them (real pixels, from the main
+      // screen's corner), 2 frames a second, sharp enough to read.
+      final r = region.split(',');
+      cmd = '${_q(ff)} -hide_banner -loglevel error -y $sound '
+          '-f gdigrab -framerate 2 -offset_x ${r[0]} -offset_y ${r[1]} -video_size ${r[2]}x${r[3]} -i desktop '
+          '-map 1:v -map 0:a -vf format=yuv420p -c:v libx264 -preset veryfast -crf 20 -g 20 '
+          '-c:a aac -b:a 128k -shortest ${_q(p.join(dir, '.seg-$seg.mkv'))}';
+    } else if (screen) {
       // ddagrab: the main screen through the GPU (Windows 8+). gdigrab is the
       // fallback when that isn't available (remote desktop, old drivers).
       final picture = gdigrab
@@ -468,12 +485,14 @@ String _tail(File f, int n) {
 Future<void> checkCanStart(bool screen) async {
   if (await stale()) await finalizeStale();
   if (await active()) _die('already recording');
+  if (st('state') == 'stopping') _die('the last recording is still being saved; try again in a moment');
   if (screen && !hasScreen()) _die('screen recording is not available here');
 }
 
 Future<void> cmdStart(List<String> args) async {
   String? note;
   var screen = false;
+  String? region; // x,y,w,h: a captions recording of that box
   var mic = conf('mic', '0') == '1';
   var langs = defaultLangs();
   for (var i = 0; i < args.length; i++) {
@@ -486,18 +505,22 @@ Future<void> cmdStart(List<String> args) async {
         mic = false;
       case '--lang' || '--langs':
         langs = parseLangs(args[++i]);
+      case '--region':
+        region = args[++i].trim();
+        if (!RegExp(r'^-?\d+,-?\d+,\d+,\d+$').hasMatch(region)) _die('--region takes x,y,width,height');
       default:
         note = args[i];
     }
   }
   if (note == null || !Directory(note).existsSync()) _die('note folder not found: ${note ?? ''}');
-  await checkCanStart(screen);
+  if (region != null && !isWin) _die('captions recordings are Windows only');
+  await checkCanStart(screen || region != null);
   final noteDir = _abs(note);
   final dir = p.join(noteDir, 'recordings', _stamp());
   Directory(dir).createSync(recursive: true);
-  final mode = screen ? 'screen' : 'audio';
+  final mode = region != null ? 'captions' : (screen ? 'screen' : 'audio');
   File(p.join(dir, 'meta')).writeAsStringSync('mode=$mode\n${_langMeta(langs)}mic=${mic ? 1 : 0}\n'
-      'started_ms=${DateTime.now().millisecondsSinceEpoch}\n');
+      '${region != null ? 'region=$region\n' : ''}started_ms=${DateTime.now().millisecondsSinceEpoch}\n');
   final sd = Directory(stateDir)..createSync(recursive: true);
   for (final f in sd.listSync().whereType<File>()) {
     f.deleteSync();
@@ -507,6 +530,7 @@ Future<void> cmdStart(List<String> args) async {
   put('mic', mic ? 1 : 0);
   put('lang', langs.join(','));
   put('mode', mode);
+  put('region', region ?? '');
   put('segmented', 1); // the app: a paused recording has no process
   put('started', _now());
   put('paused_total', 0);
@@ -548,7 +572,7 @@ Future<void> cmdQuick(List<String> args0) async {
     title = args[at + 1].replaceAll(RegExp(r'[\r\n]'), ' ').trim();
     args.removeRange(at, at + 2);
   }
-  final screen = args.contains('--screen');
+  final screen = args.contains('--screen') || args.contains('--region');
   await checkCanStart(screen); // before making a note that would stay empty
   final note = Directory(p.join(notesRoot, '${_stamp()}-recording'))..createSync(recursive: true);
   File(p.join(note.path, 'note.md')).writeAsStringSync('# $title · ${_when(DateTime.now())}\n\n');
@@ -619,6 +643,10 @@ Future<void> cmdStop() async {
   if (await stale()) return finalizeStale();
   if (!await active()) _die('not recording');
   final dir = st('dir');
+  // While the recorder finishes its file it is gone but the recording isn't
+  // done: say so, or the app's recovery would finish it too (twice).
+  put('stopping_at', _now());
+  put('state', 'stopping');
   await stopPid();
   await finishRecording(dir);
 }
@@ -755,7 +783,14 @@ void _setMeta(String dir, String key, String? value) {
 /// The recording's Teams captions on its timeline; null if it has none.
 List<CaptionLine>? _captionLines(String dir) {
   final f = File(p.join(dir, 'captions.jsonl'));
-  if (!f.existsSync() || f.lengthSync() == 0) return null;
+  if (!f.existsSync() || f.lengthSync() == 0) {
+    // A captions recording: what was read off the filmed captions area
+    // (already on the recording's timeline).
+    final o = File(p.join(dir, 'captions-ocr.jsonl'));
+    if (!o.existsSync()) return null;
+    final l = captionLinesFromJsonl(o.readAsStringSync());
+    return l.isEmpty ? null : l;
+  }
   final meta = readKv(File(p.join(dir, 'meta')));
   final start = int.tryParse(meta['started_ms'] ?? '');
   if (start == null) return null;
@@ -779,6 +814,55 @@ bool _transcriptFromCaptions(String dir) {
   final people = {for (final l in lines) if (l.speaker.isNotEmpty) l.speaker};
   say('transcript from Teams captions: ${lines.length} captions, ${people.length} speakers');
   return true;
+}
+
+/// A captions recording: reads the filmed captions area with Windows' text
+/// recognition (tools\fn-ocr.ps1) into captions-ocr.jsonl, who said what.
+/// Never fails the recording: without it, the transcript comes from whisper.
+Future<void> _readCaptionArea(String dir, File media) async {
+  final script = _env['FORGE_NOTES_OCR'] ?? p.join(_exeDir, 'tools', 'fn-ocr.ps1');
+  if (!File(script).existsSync()) {
+    say('fn-ocr.ps1 is missing (reinstall Forge Notes); captions not read');
+    return;
+  }
+  _status(dir, 'preparing');
+  final frames = Directory(p.join(dir, '.frames'));
+  final raw = File(p.join(dir, '.ocr.jsonl'));
+  try {
+    if (frames.existsSync()) frames.deleteSync(recursive: true);
+    frames.createSync();
+    // One frame a second, only when the captions changed (mpdecimate), at
+    // twice the size for small text, which the recognizer reads better.
+    final r = await Process.run(ffmpeg ?? _die('ffmpeg not found'), [
+      '-hide_banner', '-nostdin', '-y', '-i', media.path, '-an',
+      '-vf', "fps=1,mpdecimate,scale='if(gt(iw,1600),iw,2*iw)':-2:flags=lanczos,showinfo",
+      '-fps_mode', 'vfr', p.join(frames.path, '%06d.png'),
+    ]);
+    final times = showinfoTimes('${r.stderr}');
+    if (r.exitCode != 0 || times.isEmpty) {
+      say('could not read the captions video');
+      return;
+    }
+    final names = {for (var i = 0; i < times.length; i++) '${(i + 1).toString().padLeft(6, '0')}.png': times[i]};
+    say('reading captions: ${times.length} frames');
+    final code = await _whisper('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+      '-Frames', frames.path, '-Out', raw.path,
+    ], File(p.join(dir, 'whisper.log')));
+    if (code != 0 || !raw.existsSync()) {
+      say('Windows text recognition failed; captions not read');
+      return;
+    }
+    final lines = captionsFromFrames(parseOcr(raw.readAsStringSync(), names));
+    File(p.join(dir, 'captions-ocr.jsonl')).writeAsStringSync(captionLinesToJsonl(lines));
+    final people = {for (final l in lines) if (l.speaker.isNotEmpty) l.speaker};
+    say('captions read: ${lines.length} captions, ${people.length} speakers');
+  } finally {
+    try {
+      if (frames.existsSync()) frames.deleteSync(recursive: true);
+      if (raw.existsSync()) raw.deleteSync();
+    } catch (_) {}
+  }
 }
 
 /// `captions-dump [file]`: how Teams' window looks to UI Automation, to see
@@ -824,6 +908,9 @@ Future<void> cmdProcess(String dir0, {bool forceWhisper = false}) async {
   final media = mediaOf(dir) ?? _die('no media in $dir');
   final langs = langsOf(dir);
   final mixed = needsMultilang(langs) && transcribeTool != null;
+  if (readKv(File(p.join(dir, 'meta')))['mode'] == 'captions' && !File(p.join(dir, 'captions-ocr.jsonl')).existsSync()) {
+    await _readCaptionArea(dir, media);
+  }
   // A Teams call in English with live captions on: Teams' own words, with
   // who said them. (Teams captions one language per meeting, so with other
   // languages the words come from whisper and only the names from Teams.)
@@ -1111,6 +1198,10 @@ const usage = '''forge-notes-rec — the recording/transcription engine behind F
 
   forge-notes-rec start <note-dir> [--screen] [--mic] [--langs ml,ta,en]
                                          languages spoken (one, several, or auto)
+  forge-notes-rec start <note-dir> --region x,y,w,h [--mic] [--langs ...]
+                                         Windows: films only that box (the live
+                                         captions) with the sound; afterwards the
+                                         captions are read into who said what
   forge-notes-rec quick [--screen]       new note "Recording · <date>" + start
   forge-notes-rec pause | resume | toggle-pause | stop
   forge-notes-rec toggle                 stop if recording, else quick

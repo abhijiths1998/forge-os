@@ -88,6 +88,18 @@ class _RecorderPanelState extends State<RecorderPanel> {
     await _act(() => startRecording(widget.note, screen: screen, mic: mic, langs: langs));
   }
 
+  /// A captions recording: the saved box around the captions, or drag one now.
+  Future<void> _startCaptions() async {
+    _saveDefaults();
+    var area = captionArea;
+    if (area == null) {
+      widget.onToast('Drag a box around where the captions appear.');
+      area = await pickCaptionArea();
+      if (area == null || !mounted) return;
+    }
+    await _act(() => startRecording(widget.note, screen: false, mic: mic, langs: langs, region: area));
+  }
+
   Future<void> _import() async {
     const group = XTypeGroup(label: 'Audio or video', extensions: [
       'mp3', 'm4a', 'wav', 'ogg', 'opus', 'flac', 'aac', 'wma', 'mp4', 'mkv', 'webm', 'mov', 'avi',
@@ -214,7 +226,29 @@ class _RecorderPanelState extends State<RecorderPanel> {
               child: _bigButton(p, Icons.screenshot_monitor_rounded, 'Screen', busy || !screenOk ? null : () => _start(true), p.accent),
             ),
           ),
+          if (isWin) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Tooltip(
+                message: 'Film only the live captions (Teams, Zoom, Meet...) with the sound;\n'
+                    'afterwards they become a transcript with who said what',
+                child: _bigButton(p, Icons.closed_caption_rounded, 'Captions',
+                    busy || !screenOk ? null : _startCaptions, const Color(0xFF7E57C2)),
+              ),
+            ),
+          ],
         ]),
+        if (isWin && captionArea != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: busy ? null : () async {
+                if (await pickCaptionArea() != null) widget.onToast('Captions area saved');
+                setState(() {});
+              },
+              child: Text('Change captions area', style: TextStyle(color: p.dimText, fontSize: 12)),
+            ),
+          ),
         const SizedBox(height: 10),
         Row(children: [
           Expanded(child: Text('Also my microphone', style: TextStyle(color: p.text, fontSize: 13))),
@@ -395,7 +429,14 @@ class _LiveCardState extends State<LiveCard> {
         Row(children: [
           if (paused) Icon(Icons.pause_rounded, color: p.dimText, size: 16) else const PulseDot(),
           const SizedBox(width: 8),
-          Text(paused ? 'Paused' : (widget.live.mode == 'screen' ? 'Recording screen' : 'Recording audio'),
+          Text(
+              paused
+                  ? 'Paused'
+                  : switch (widget.live.mode) {
+                      'screen' => 'Recording screen',
+                      'captions' => 'Recording captions',
+                      _ => 'Recording audio',
+                    },
               style: TextStyle(color: paused ? p.dimText : recRed, fontWeight: FontWeight.w700)),
         ]),
         const SizedBox(height: 8),
@@ -517,6 +558,7 @@ class RecordingCard extends StatelessWidget {
     final prog = st == RecState.transcribing ? rec.progress : null;
     final icon = switch (rec.mode) {
       'screen' => Icons.screenshot_monitor_rounded,
+      'captions' => Icons.closed_caption_rounded,
       'import' => Icons.upload_file_rounded,
       _ => Icons.mic_rounded,
     };
