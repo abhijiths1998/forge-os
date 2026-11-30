@@ -20,6 +20,25 @@ and questions and answers.
 - **Transcription:** whisper.cpp with large-v3-turbo and Silero VAD.
   - Runs on the GPU when ggml has a GPU backend.
   - If the GPU is full, it unloads an idle Ollama model and tries again, then falls back to the CPU.
+- **Mixed languages (Windows):** pick every language spoken under
+  "Languages spoken", for example Malayalam, Tamil and English.
+  - `fn-transcribe` (`windows/transcribe`, built on the whisper.cpp library
+    next to whisper-cli) splits the audio into stretches of speech. It
+    detects each stretch's language, choosing only among the picked ones,
+    and transcribes it in that language. Models load once.
+  - Malayalam and Tamil use AI4Bharat's IndicWhisper (MIT), Whisper medium
+    fine-tuned per language and much better than stock Whisper on them
+    (~540 MB each, downloaded when the language is picked). The models are
+    published by `.github/workflows/forge-notes-models.yml` on the release
+    `forge-notes-models`. Without them, the general model is used.
+  - The transcript (`transcript.jsonl`) has each line's language, shown in
+    the transcript view. With Teams captions from the same call, each line
+    also gets the speaker's name: the words come from whisper, the names
+    from Teams.
+  - AI notes are written in the "Write notes in" language (`notes_lang`,
+    English by default).
+  - One language with no special model still uses whisper-cli. On Linux,
+    several languages mean whisper guesses one for the whole recording.
 - **AI notes:** written by Claude (the Claude Code CLI, if installed) or by
   Ollama (Forge Mind's model by default), and appended to the note once.
   Choose under Settings: Auto, Claude, Local or Off.
@@ -35,6 +54,26 @@ and questions and answers.
   Ollama and Forge Mind's model; Settings shows what fits.
 - **Transcripts:** searchable, with timestamps. Click a time to play the
   recording from there (mpv or VLC).
+- **Microsoft Teams calls (Windows): who said what.**
+  - When a Teams call starts, the app offers to record it into a new note
+    ("Teams call · <date>", with the microphone). When the call ends, it offers
+    to stop. It knows Teams is in a call from the per-app microphone record that
+    Windows keeps for its privacy indicator (`teamsInCall` in `lib/captions.dart`).
+  - While anything records and Teams is running, `fn-captions.exe` reads
+    Teams' live captions panel through UI Automation into
+    `<recording>/captions.jsonl`. Live captions must be on in the meeting
+    (More > Language and speech > Show live captions).
+  - If captions were read, the transcript comes from them, as
+    `Speaker: text` lines, instead of from whisper. The transcript view
+    shows each speaker's name in its own colour, and the AI notes say who
+    owns each action item. "Transcribe from the sound instead" in the
+    recording's menu runs whisper (`process <dir> --whisper`).
+  - Settings > Microsoft Teams turns either part off (`teams_captions=0`,
+    `teams_detect=0`).
+  - If a Teams update breaks it, run `forge-notes-rec captions-dump` during a
+    call with captions on. It writes how Teams' window looks to UI Automation
+    to `Documents\Forge Notes\teams-captions-dump.txt`, marking possible
+    captions panels.
 
 ## Pieces
 
@@ -62,7 +101,7 @@ forge-notes-rec import <note-dir> <file>
 - **How pause works:**
   - Audio recordings stop ffmpeg and start a new segment on resume. The segments are joined on stop.
   - Screen recordings use gpu-screen-recorder's own pause (SIGUSR2).
-- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `lang=` and `mic=`.
+- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `langs=` (e.g. `ml,ta,en`), `notes_lang=`, `mic=`, `teams_captions=` and `teams_detect=`.
 - **Models:**
   - The engine looks in `~/.local/share/forge-notes/models`.
   - `forge-notes-rec setup`, or the app's Download button, fetches them.
@@ -95,6 +134,7 @@ don't apply there; everything else does.
 | Piece | Windows |
 |---|---|
 | Engine | `lib/engine.dart` compiled to `forge-notes-rec.exe`: the same commands and files as the bash engine |
+| Teams captions | `windows/captions/fn_captions.cpp` (`tools\fn-captions.exe`): Teams' live captions panel through UI Automation, with speaker names; see above |
 | Recording | `windows/capture/fn_capture.cpp` (`tools\fn-capture.exe`): the speakers' sound (WASAPI loopback) plus the microphone if asked, piped to ffmpeg; screen with ffmpeg `ddagrab` (GDI as fallback) |
 | Pause | Segments for audio and screen, joined on stop |
 | Transcription | Bundled whisper.cpp built with Vulkan (falls back to the CPU); the model is downloaded on first use |

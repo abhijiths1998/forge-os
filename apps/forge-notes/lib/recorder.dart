@@ -41,7 +41,7 @@ class RecorderPanel extends StatefulWidget {
 
 class _RecorderPanelState extends State<RecorderPanel> {
   late bool mic;
-  late String lang;
+  late List<String> langs; // spoken in the recordings, in the order picked
   bool busy = false;
   String? setupText;
   String? setupProgress;
@@ -51,15 +51,27 @@ class _RecorderPanelState extends State<RecorderPanel> {
     super.initState();
     final c = readConfig();
     mic = c['mic'] == '1';
-    lang = c['lang'] ?? 'en';
-    if (!languages.containsKey(lang)) lang = 'en';
+    langs = parseLangs(c['langs'] ?? c['lang']).where(languages.containsKey).toList();
+    if (langs.isEmpty) langs = ['en'];
   }
 
   void _saveDefaults() {
     final c = readConfig();
     c['mic'] = mic ? '1' : '0';
-    c['lang'] = lang;
+    c['langs'] = langs.join(',');
+    c['lang'] = langs.length == 1 ? langs.first : 'auto'; // the Linux engine reads one
     writeConfig(c);
+  }
+
+  void _toggleLang(String l) {
+    setState(() {
+      if (langs.contains(l)) {
+        if (langs.length > 1) langs.remove(l);
+      } else {
+        langs.add(l);
+      }
+    });
+    _saveDefaults();
   }
 
   Future<void> _act(Future<String?> Function() f) async {
@@ -73,7 +85,7 @@ class _RecorderPanelState extends State<RecorderPanel> {
 
   Future<void> _start(bool screen) async {
     _saveDefaults();
-    await _act(() => startRecording(widget.note, screen: screen, mic: mic, lang: lang));
+    await _act(() => startRecording(widget.note, screen: screen, mic: mic, langs: langs));
   }
 
   Future<void> _import() async {
@@ -82,7 +94,7 @@ class _RecorderPanelState extends State<RecorderPanel> {
     ]);
     final f = await openFile(acceptedTypeGroups: [group]);
     if (f == null) return;
-    await importFile(widget.note, f.path, lang);
+    await importFile(widget.note, f.path, langs);
     widget.onToast('Transcribing ${pth.basename(f.path)}…');
     await Future<void>.delayed(const Duration(milliseconds: 600));
     widget.onChanged();
@@ -94,7 +106,7 @@ class _RecorderPanelState extends State<RecorderPanel> {
       setupProgress = null;
     });
     try {
-      await for (final s in setupModels()) {
+      await for (final s in setupModels(langs: langs)) {
         if (!mounted) return;
         setState(() => s.endsWith('%') ? setupProgress = s : setupText = s);
       }
@@ -208,21 +220,72 @@ class _RecorderPanelState extends State<RecorderPanel> {
           Expanded(child: Text('Also my microphone', style: TextStyle(color: p.text, fontSize: 13))),
           Switch(value: mic, activeThumbColor: p.accent, onChanged: (v) => setState(() => mic = v)),
         ]),
-        Row(children: [
-          Expanded(child: Text('Language', style: TextStyle(color: p.text, fontSize: 13))),
-          DropdownButton<String>(
-            value: lang,
-            underline: const SizedBox(),
-            dropdownColor: p.surface,
-            style: TextStyle(color: p.text, fontSize: 13),
-            items: [for (final e in languages.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-            onChanged: (v) => setState(() => lang = v ?? 'en'),
-          ),
-        ]),
         const SizedBox(height: 6),
+        Text('Languages spoken', style: TextStyle(color: p.text, fontSize: 13)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final e in languages.entries)
+            FilterChip(
+              label: Text(e.value, style: TextStyle(fontSize: 12, color: langs.contains(e.key) ? Colors.white : p.text)),
+              selected: langs.contains(e.key),
+              showCheckmark: false,
+              selectedColor: p.accent,
+              backgroundColor: p.card,
+              side: BorderSide.none,
+              visualDensity: VisualDensity.compact,
+              onSelected: (_) => _toggleLang(e.key),
+            ),
+        ]),
+        ..._languageHints(p),
+        const SizedBox(height: 10),
         PillButton(palette: p, label: 'Transcribe a file…', icon: Icons.upload_file_rounded, onTap: _import),
       ]),
     );
+  }
+
+  /// Under the language chips: what picking several means here, and the
+  /// download for languages with a better model.
+  List<Widget> _languageHints(ForgePalette p) {
+    final d = widget.doctor;
+    final small = TextStyle(color: p.dimText, fontSize: 12, height: 1.4);
+    if (d == null || !d.engineFound) return const [];
+    final out = <Widget>[];
+    if (langs.length > 1) {
+      out.add(Text(
+        d.mixedLangs
+            ? 'Each sentence is transcribed in whichever of these it is in.'
+            : isWin
+                ? 'Mixed languages need the newer transcriber: reinstall Forge Notes. Until then, one language is guessed for the whole recording.'
+                : 'On Linux one language is guessed for the whole recording.',
+        style: small,
+      ));
+    }
+    final missing = d.mixedLangs ? langs.where((l) => !d.hasLangModel(l)).toList() : const <String>[];
+    if (missing.isNotEmpty && d.whisper && d.model) {
+      final mb = missing.fold<int>(0, (s, l) => s + langModels[l]!.mb);
+      out.add(const SizedBox(height: 6));
+      if (setupText != null) {
+        out.addAll([
+          Text('$setupText ${setupProgress ?? ''}', style: small),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: setupProgress == null ? null : (double.tryParse(setupProgress!.replaceAll('%', '')) ?? 0) / 100,
+            color: p.accent,
+            backgroundColor: p.hover,
+          ),
+        ]);
+      } else {
+        out.add(Row(children: [
+          Expanded(
+            child: Text('Much better ${missing.map(languageName).join(' and ')}: a model trained on it ($mb MB).',
+                style: small),
+          ),
+          const SizedBox(width: 8),
+          PillButton(palette: p, label: 'Download', icon: Icons.download_rounded, onTap: _setup),
+        ]));
+      }
+    }
+    return [if (out.isNotEmpty) const SizedBox(height: 6), ...out];
   }
 
   Widget _bigButton(ForgePalette p, IconData icon, String label, VoidCallback? onTap, Color c) => Material(
@@ -475,6 +538,9 @@ class RecordingCard extends StatelessWidget {
                 [
                   if (len != null) fmtDur(len),
                   if (rec.mode == 'import') rec.meta['source'] ?? 'file',
+                  if (rec.fromTeams) 'Teams captions',
+                  if (rec.mixed && (rec.meta['langs_heard'] ?? '').isNotEmpty)
+                    rec.meta['langs_heard']!.split(',').map((e) => languageName(e.split(':').first)).join(', '),
                   st.label + (prog != null ? ' $prog%' : ''),
                 ].join(' · '),
                 style: TextStyle(
@@ -496,6 +562,9 @@ class RecordingCard extends StatelessWidget {
                 case 'again':
                   await retranscribe(rec);
                   onToast('Transcribing again…');
+                case 'whisper':
+                  await retranscribe(rec, whisper: true);
+                  onToast('Transcribing from the sound…');
                 case 'copy':
                   await Clipboard.setData(ClipboardData(text: rec.transcript.readAsStringSync()));
                   onToast('Transcript copied');
@@ -509,7 +578,15 @@ class RecordingCard extends StatelessWidget {
             itemBuilder: (_) => [
               if (hasTranscript) const PopupMenuItem(value: 'copy', child: Text('Copy transcript')),
               if (hasTranscript && !st.busy) const PopupMenuItem(value: 'redo', child: Text('Rewrite AI notes')),
-              if (rec.media != null && !st.busy) const PopupMenuItem(value: 'again', child: Text('Transcribe again')),
+              if (rec.media != null && !st.busy)
+                PopupMenuItem(
+                  value: rec.fromTeams ? 'whisper' : 'again',
+                  child: Text(rec.fromTeams
+                      ? 'Transcribe from the sound instead'
+                      : rec.hasCaptions && !rec.mixed
+                          ? 'Use the Teams captions (who said what)'
+                          : 'Transcribe again'),
+                ),
               const PopupMenuItem(value: 'folder', child: Text('Show files')),
               const PopupMenuItem(value: 'delete', child: Text('Delete recording…')),
             ],
@@ -563,14 +640,17 @@ class TranscriptDialog extends StatefulWidget {
 }
 
 class _TranscriptDialogState extends State<TranscriptDialog> {
-  late final List<Segment> segs = readSrt(widget.rec.srt);
+  late final List<Segment> segs = widget.rec.segments();
   late final String plain = widget.rec.transcript.existsSync() ? widget.rec.transcript.readAsStringSync() : '';
   String q = '';
 
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final shown = q.isEmpty ? segs : segs.where((s) => s.text.toLowerCase().contains(q.toLowerCase())).toList();
+    final ql = q.toLowerCase();
+    final shown = q.isEmpty
+        ? segs
+        : segs.where((s) => s.text.toLowerCase().contains(ql) || (s.speaker ?? '').toLowerCase().contains(ql)).toList();
     return Dialog(
       backgroundColor: p.surface,
       insetPadding: const EdgeInsets.all(40),
@@ -637,7 +717,24 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
                                       fontFeatures: const [FontFeature.tabularFigures()])),
                             ),
                           ),
-                          Expanded(child: Text(shown[i].text, style: TextStyle(color: p.text, height: 1.5))),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(children: [
+                                if (shown[i].lang != null && shown[i].lang!.isNotEmpty)
+                                  TextSpan(
+                                    text: '${shown[i].lang!.toUpperCase()}  ',
+                                    style: TextStyle(color: p.dimText, fontSize: 11, fontWeight: FontWeight.w600),
+                                  ),
+                                if (shown[i].speaker != null)
+                                  TextSpan(
+                                    text: '${shown[i].speaker}  ',
+                                    style: TextStyle(color: _speakerColor(shown[i].speaker!, p), fontWeight: FontWeight.w700),
+                                  ),
+                                TextSpan(text: shown[i].text),
+                              ]),
+                              style: TextStyle(color: p.text, height: 1.5),
+                            ),
+                          ),
                         ]),
                       ),
                     ),
@@ -647,4 +744,15 @@ class _TranscriptDialogState extends State<TranscriptDialog> {
       ),
     );
   }
+}
+
+/// A steady colour per speaker (same name, same colour), readable on the
+/// theme's background.
+Color _speakerColor(String name, ForgePalette p) {
+  var h = 0;
+  for (final c in name.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  final dark = p.text.computeLuminance() > 0.5; // light text: dark theme
+  return HSLColor.fromAHSL(1, (h % 360).toDouble(), 0.6, dark ? 0.72 : 0.38).toColor();
 }

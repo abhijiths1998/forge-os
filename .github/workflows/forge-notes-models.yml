@@ -1,0 +1,113 @@
+# Makes the fine-tuned speech models Forge Notes downloads for Malayalam and
+# Tamil (lib/multilang.dart, langModels). They come from AI4Bharat's
+# IndicWhisper (https://github.com/AI4Bharat/vistaar, MIT licensed), Whisper
+# medium fine-tuned per language. This converts the Hugging Face checkpoints
+# to whisper.cpp's format, quantizes them to q5_0 (~540 MB each) and
+# publishes them on the release "forge-notes-models", where the app finds
+# them.
+#
+# It runs when this file changes (so pushing it makes the models), or by
+# hand: Actions > Forge Notes models > Run workflow.
+name: Forge Notes models
+
+on:
+  push:
+    paths:
+      - .github/workflows/forge-notes-models.yml
+  workflow_dispatch:
+
+env:
+  WHISPER_VERSION: v1.9.6
+
+jobs:
+  convert:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lang: ml
+            zip: malayalam_models.zip
+            dir: malayalam_models/whisper-medium-ml_alldata_multigpu
+          - lang: ta
+            zip: tamil_models.zip
+            dir: tamil_models/whisper-medium-ta_alldata_multigpu
+    env:
+      OUT: ggml-indicwhisper-medium-${{ matrix.lang }}-q5_0.bin
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Tools
+        run: |
+          python3 -m venv venv
+          . venv/bin/activate
+          pip install --quiet --index-url https://download.pytorch.org/whl/cpu torch
+          pip install --quiet transformers numpy
+          # The converter takes the mel filters from OpenAI's repository.
+          git clone --depth 1 https://github.com/openai/whisper openai-whisper
+          git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp
+          cmake -S whisper.cpp -B wbuild -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build wbuild --target whisper-quantize whisper-cli -j
+
+      - name: Download IndicWhisper (${{ matrix.lang }})
+        run: |
+          curl -fL --retry 3 -o model.zip "https://indicwhisper.objectstore.e2enetworks.net/${{ matrix.zip }}"
+          unzip -q model.zip '${{ matrix.dir }}/*'
+          rm model.zip
+          ls -la "${{ matrix.dir }}"
+
+      - name: Convert and quantize
+        run: |
+          . venv/bin/activate
+          mkdir -p out
+          python whisper.cpp/models/convert-h5-to-ggml.py "${{ matrix.dir }}" openai-whisper out
+          rm -rf "${{ matrix.dir }}"
+          q=$(find wbuild -name whisper-quantize -type f -perm -u+x | head -1)
+          "$q" out/ggml-model.bin "$OUT" q5_0
+          rm -rf out
+          ls -lh "$OUT"
+
+      # It loads and runs (the sample is English, so the words don't matter).
+      - name: Check the model loads and transcribes
+        run: |
+          curl -fL -o jfk.wav https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav
+          cli=$(find wbuild -name whisper-cli -type f -perm -u+x | head -1)
+          "$cli" -m "$OUT" -f jfk.wav -l "${{ matrix.lang }}" -otxt -of check
+          cat check.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-${{ matrix.lang }}
+          path: ${{ env.OUT }}
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    needs: convert
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: model-*
+          merge-multiple: true
+          path: models
+      - name: Publish
+        working-directory: models
+        run: |
+          sha256sum *.bin > SHA256SUMS
+          cat SHA256SUMS
+          if ! gh release view forge-notes-models >/dev/null 2>&1; then
+            gh release create forge-notes-models --prerelease --target "${{ github.sha }}" \
+              --title "Forge Notes speech models" \
+              --notes "Speech models Forge Notes downloads when Malayalam or Tamil is spoken: AI4Bharat's IndicWhisper (https://github.com/AI4Bharat/vistaar, MIT licence), Whisper medium fine-tuned per language, converted to whisper.cpp's format and quantized to q5_0. Made by .github/workflows/forge-notes-models.yml."
+          fi
+          gh release upload forge-notes-models *.bin SHA256SUMS --clobber

@@ -12,11 +12,15 @@ import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
+import 'captions.dart';
 import 'local_ai.dart';
+import 'multilang.dart';
 import 'paths.dart';
 
 export 'local_ai.dart' show ModelChoice, detectDevice, recommendModel;
 export 'paths.dart' show home, isWin, notesRoot, configFile, stateDir;
+export 'captions.dart' show teamsInCall;
+export 'multilang.dart' show langModels, languageName, parseLangs;
 
 String _findEngine() {
   final env = Platform.environment['FORGE_NOTES_REC'];
@@ -213,6 +217,31 @@ class Recording {
   File get summary => File(p.join(dir, 'summary.md'));
   File get mergedMark => File(p.join(dir, '.merged'));
 
+  /// Teams live captions were read during the recording (captions.jsonl).
+  bool get hasCaptions {
+    final f = File(p.join(dir, 'captions.jsonl'));
+    return f.existsSync() && f.lengthSync() > 0;
+  }
+
+  /// The transcript came from Teams' captions: lines are "Speaker: text".
+  bool get fromTeams => meta['transcript'] == 'teams';
+
+  /// Transcribed sentence by sentence in the languages spoken
+  /// (transcript.jsonl has each one's language).
+  bool get mixed => meta['transcript'] == 'mixed';
+
+  /// Lines carry speaker names (from Teams).
+  bool get hasSpeakers => fromTeams || meta['speakers'] == '1';
+
+  /// The transcript's lines, with speaker and language where known.
+  List<Segment> segments() {
+    final j = File(p.join(dir, 'transcript.jsonl'));
+    if (mixed && j.existsSync()) {
+      return [for (final s in parseSegments(j.readAsStringSync())) Segment(s.start, s.text, s.speaker, s.lang)];
+    }
+    return readSrt(srt, speakers: hasSpeakers);
+  }
+
   String? get summaryText {
     if (!summary.existsSync()) return null;
     return summary.readAsStringSync().replaceFirst(RegExp(r'^<!--.*?-->\s*\n'), '').trim();
@@ -245,12 +274,15 @@ List<Recording> recordingsOf(Note n) {
 }
 
 class Segment {
-  Segment(this.start, this.text);
+  Segment(this.start, this.text, [this.speaker, this.lang]);
   final Duration start;
   final String text;
+  final String? speaker; // from Teams
+  final String? lang; // mixed-language transcripts
 }
 
-List<Segment> readSrt(File f) {
+/// [speakers]: lines are "Speaker: text" (a transcript from Teams' captions).
+List<Segment> readSrt(File f, {bool speakers = false}) {
   if (!f.existsSync()) return [];
   final out = <Segment>[];
   final ts = RegExp(r'(\d+):(\d+):(\d+)[,.](\d+)\s*-->');
@@ -259,8 +291,14 @@ List<Segment> readSrt(File f) {
     if (lines.length < 3) continue;
     final m = ts.firstMatch(lines[1]);
     if (m == null) continue;
-    out.add(Segment(Duration(hours: int.parse(m[1]!), minutes: int.parse(m[2]!), seconds: int.parse(m[3]!)),
-        lines.sublist(2).join(' ').trim()));
+    final at = Duration(hours: int.parse(m[1]!), minutes: int.parse(m[2]!), seconds: int.parse(m[3]!));
+    final text = lines.sublist(2).join(' ').trim();
+    if (speakers) {
+      final (who, said) = splitSpeaker(text);
+      out.add(Segment(at, said, who));
+    } else {
+      out.add(Segment(at, text));
+    }
   }
   return out;
 }
@@ -366,18 +404,22 @@ Future<String?> _run(List<String> args) async {
   }
 }
 
-Future<String?> startRecording(Note n, {required bool screen, required bool mic, required String lang}) =>
-    _run(['start', n.dir, if (screen) '--screen', mic ? '--mic' : '--no-mic', '--lang', lang]);
-Future<String?> quickRecording() => _run(['quick']);
+Future<String?> startRecording(Note n, {required bool screen, required bool mic, required List<String> langs}) =>
+    _run(['start', n.dir, if (screen) '--screen', mic ? '--mic' : '--no-mic', '--langs', langs.join(',')]);
+Future<String?> quickRecording({String? title, bool mic = false}) =>
+    _run(['quick', if (title != null) ...['--title', title], if (mic) '--mic']);
 Future<String?> recoverRecording() => _run(['recover']);
 Future<String?> pauseRecording() => _run(['pause']);
 Future<String?> resumeRecording() => _run(['resume']);
 Future<String?> stopRecording() => _run(['stop']);
 
 Future<void> _detached(List<String> args) => Process.start(engine, args, mode: ProcessStartMode.detached);
-Future<void> importFile(Note n, String file, String lang) => _detached(['import', n.dir, file, '--lang', lang]);
+Future<void> importFile(Note n, String file, List<String> langs) =>
+    _detached(['import', n.dir, file, '--langs', langs.join(',')]);
 Future<void> redoSummary(Recording r) => _detached(['summarize', r.dir]);
-Future<void> retranscribe(Recording r) => _detached(['process', r.dir]);
+/// [whisper]: from the sound, even if Teams' captions were read.
+Future<void> retranscribe(Recording r, {bool whisper = false}) =>
+    _detached(['process', r.dir, if (whisper) '--whisper']);
 
 class Doctor {
   Doctor(this.m);
@@ -392,6 +434,15 @@ class Doctor {
 
   /// Ollama runs and has the model AI notes use (only checked without Claude).
   bool get localReady => m['local_ready'] != 'no';
+
+  /// fn-captions.exe is installed (Windows): speaker names from Teams calls.
+  bool get teamsCaptions => m['teams_captions'] == 'yes';
+
+  /// fn-transcribe is installed (Windows): language detected per sentence.
+  bool get mixedLangs => m['mixed_langs'] == 'yes';
+
+  /// The fine-tuned model for [lang] is downloaded (true if it has none).
+  bool hasLangModel(String lang) => !langModels.containsKey(lang) || m['lang_model_$lang'] == 'yes';
 }
 
 Future<Doctor> doctor() async {
@@ -409,9 +460,10 @@ Future<Doctor> doctor() async {
   }
 }
 
-/// Downloads the speech models; yields progress text.
-Stream<String> setupModels() async* {
-  final proc = await Process.start(engine, ['setup']);
+/// Downloads the speech models (and the fine-tuned ones for [langs] that
+/// have one); yields progress text.
+Stream<String> setupModels({List<String>? langs}) async* {
+  final proc = await Process.start(engine, ['setup', if (langs != null) ...['--langs', langs.join(',')]]);
   proc.stderr.drain<void>();
   await for (final line in proc.stdout.transform(const SystemEncoding().decoder).expand((s) => s.split('\n'))) {
     final t = line.trim();
@@ -419,7 +471,12 @@ Stream<String> setupModels() async* {
     if (t.startsWith('progress=')) {
       yield t.substring(9);
     } else if (t.startsWith('downloading ')) {
-      yield t.contains('silero') ? 'Voice detector' : 'Speech model (550 MB)';
+      final special = langModels.values.where((m) => t.endsWith(m.file)).firstOrNull;
+      yield special != null
+          ? '${special.label} (${special.mb} MB)'
+          : t.contains('silero')
+              ? 'Voice detector'
+              : 'Speech model (550 MB)';
     }
   }
   final code = await proc.exitCode;
@@ -551,14 +608,15 @@ String fmtRelative(DateTime d) {
   return '${d.day} ${_months[d.month - 1]}${d.year == now.year ? '' : ' ${d.year}'}';
 }
 
+/// The languages offered under "Languages spoken". Several can be on: each
+/// sentence is then transcribed in whichever of them it is in.
 const languages = {
   'en': 'English',
-  'auto': 'Auto-detect',
+  'ml': 'Malayalam',
+  'ta': 'Tamil',
   'hi': 'Hindi',
   'te': 'Telugu',
-  'ta': 'Tamil',
   'kn': 'Kannada',
-  'ml': 'Malayalam',
   'mr': 'Marathi',
   'bn': 'Bengali',
   'es': 'Spanish',
