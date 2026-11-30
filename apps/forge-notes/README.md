@@ -54,6 +54,24 @@ and questions and answers.
   Ollama and Forge Mind's model; Settings shows what fits.
 - **Transcripts:** searchable, with timestamps. Click a time to play the
   recording from there (mpv or VLC).
+- **Captions recordings (Windows): who said what, from any meeting app.**
+  - The **Captions** button films only the box around the live captions
+    (Teams, Zoom, Meet, Windows Live Captions...), 2 frames a second, with
+    the sound. The first time you drag the box (`tools\fn-region.ps1`); it is
+    kept (`caption_region=x,y,w,h`), and "Change captions area" redraws it.
+  - Afterwards, frames where the captions changed are read with Windows' own
+    text recognition (`tools\fn-ocr.ps1`). `lib/caption_ocr.dart` then works
+    out the speaker: a name is a short line in smaller letters than the text
+    under it, or "Name: text". It follows each caption as it grows, gets
+    corrected and scrolls, keeps its fullest form, and drops avatars and
+    specks from frames caught mid-scroll. The result is `captions-ocr.jsonl`.
+  - From there it is like Teams captions. English only: the transcript is
+    the captions. Other languages: the words come from whisper/IndicWhisper
+    and the names from the captions.
+  - Windows reads Latin script (the profile's OCR languages, at least
+    English), so names and English captions; not Tamil or Malayalam script.
+  - When a Teams call starts and a captions area is set, "Record" makes a
+    captions recording.
 - **Microsoft Teams calls (Windows): who said what.**
   - When a Teams call starts, the app offers to record it into a new note
     ("Teams call · <date>", with the microphone). When the call ends, it offers

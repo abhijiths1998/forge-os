@@ -200,7 +200,10 @@ class _NotesAppState extends State<NotesApp> {
     }
     // The engine makes the note and starts, or cleans up if it can't.
     _editorKey.currentState?.flush();
-    final err = teamsCall ? await quickRecording(title: 'Teams call', mic: true) : await quickRecording();
+    // A Teams call with a captions area set: film the captions too.
+    final err = teamsCall
+        ? await quickRecording(title: 'Teams call', mic: true, region: isWin ? captionArea : null)
+        : await quickRecording();
     if (err != null) {
       _toast(err);
       return;

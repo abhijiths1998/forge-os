@@ -216,6 +216,7 @@ jobs:
         run: |
           $rel = Resolve-Path "build/windows/x64/runner/Release"
           if (!(Test-Path "$rel/tools/fn-captions.exe")) { Write-Error "fn-captions.exe was not built"; exit 1 }
+          foreach ($s in 'fn-ocr.ps1', 'fn-region.ps1') { if (!(Test-Path "$rel/tools/$s")) { Write-Error "$s was not installed"; exit 1 } }
           & "$rel/tools/fn-captions.exe" --dump "$env:RUNNER_TEMP/teams-dump.txt"
           if ($LASTEXITCODE) { Write-Error "fn-captions --dump failed"; exit 1 }
           $t = "$env:RUNNER_TEMP/fn-test"

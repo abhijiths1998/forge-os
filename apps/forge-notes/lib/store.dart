@@ -345,7 +345,12 @@ Unmerged unmergedOf(Note n) {
     final s = r.summaryText;
     if (s == null || s.isEmpty) continue;
     final when = r.when;
-    final kind = switch (r.mode) { 'screen' => 'screen recording', 'import' => r.meta['source'] ?? 'file', _ => 'recording' };
+    final kind = switch (r.mode) {
+      'screen' => 'screen recording',
+      'captions' => 'captions recording',
+      'import' => r.meta['source'] ?? 'file',
+      _ => 'recording',
+    };
     sections.add(('## From the $kind · ${when == null ? r.stamp : fmtWhen(when)}', s));
     recs.add(r);
   }
@@ -404,10 +409,42 @@ Future<String?> _run(List<String> args) async {
   }
 }
 
-Future<String?> startRecording(Note n, {required bool screen, required bool mic, required List<String> langs}) =>
-    _run(['start', n.dir, if (screen) '--screen', mic ? '--mic' : '--no-mic', '--langs', langs.join(',')]);
-Future<String?> quickRecording({String? title, bool mic = false}) =>
-    _run(['quick', if (title != null) ...['--title', title], if (mic) '--mic']);
+/// [region] (x,y,w,h): a captions recording of that box instead of [screen].
+Future<String?> startRecording(Note n,
+        {required bool screen, required bool mic, required List<String> langs, String? region}) =>
+    _run([
+      'start', n.dir,
+      if (region != null) ...['--region', region] else if (screen) '--screen',
+      mic ? '--mic' : '--no-mic', '--langs', langs.join(','),
+    ]);
+Future<String?> quickRecording({String? title, bool mic = false, String? region}) =>
+    _run(['quick', if (title != null) ...['--title', title], if (mic) '--mic', if (region != null) ...['--region', region]]);
+
+/// The box around the captions for captions recordings, from settings.
+String? get captionArea {
+  final r = readConfig()['caption_region'];
+  return r != null && RegExp(r'^-?\d+,-?\d+,\d+,\d+$').hasMatch(r) ? r : null;
+}
+
+/// Lets the user drag a box around the captions on screen (Windows,
+/// tools\fn-region.ps1) and saves it. Null if cancelled.
+Future<String?> pickCaptionArea() async {
+  final script = p.join(p.dirname(Platform.resolvedExecutable), 'tools', 'fn-region.ps1');
+  if (!File(script).existsSync()) return null;
+  try {
+    final r = await Process.run('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+      if (captionArea != null) ...['-Current', captionArea!],
+    ]);
+    final area = '${r.stdout}'.trim();
+    if (!RegExp(r'^-?\d+,-?\d+,\d+,\d+$').hasMatch(area)) return null;
+    final c = readConfig()..['caption_region'] = area;
+    writeConfig(c);
+    return area;
+  } catch (_) {
+    return null;
+  }
+}
 Future<String?> recoverRecording() => _run(['recover']);
 Future<String?> pauseRecording() => _run(['pause']);
 Future<String?> resumeRecording() => _run(['resume']);
