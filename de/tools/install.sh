@@ -26,6 +26,15 @@ done
 install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
 
 # The Flutter bundles keep their lib/ and data/ beside the binary.
+# Refuse a bundle older than its Dart sources (a stale build once hid the
+# Power & battery page): run `just build` first.
+for app in shell settings; do
+    so="$D/$app/build/linux/x64/release/bundle/lib/libapp.so"
+    if [ ! -f "$so" ] || [ -n "$(find "$D/$app/lib" "$D/../apps/forge_ui/lib" -name '*.dart' -newer "$so" -print -quit 2>/dev/null)" ]; then
+        echo "install.sh: $app bundle is missing or older than its sources; run 'just build' first" >&2
+        exit 1
+    fi
+done
 install -d "$r/lib/forgede"
 rm -rf "$r/lib/forgede/shell" "$r/lib/forgede/settings"
 cp -r "$D/shell/build/linux/x64/release/bundle" "$r/lib/forgede/shell"
