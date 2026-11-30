@@ -47,6 +47,8 @@ List<OcrFrame> parseOcr(String jsonl, Map<String, Duration> times) {
 /// "Ravi Kumar (Guest)" -> "Ravi Kumar".
 String cleanName(String s) => s.replaceAll(RegExp(r'\s*\((guest|external|unverified|you|organi[sz]er|host)\)\s*$', caseSensitive: false), '').trim();
 
+const _shortReplies = {'ok', 'no', 'hi', 'so', 'oh', 'ya', 'ah', 'um', 'hm', 'go', 'yo'};
+
 final _colon = RegExp(r"^([A-Z][\w.'\-]*(?: [A-Z][\w.'\-]*){0,3}(?: \([^)]*\))?):\s+(.+)$");
 
 bool _nameLike(String s) {
@@ -74,19 +76,52 @@ List<(String?, String)> frameEntries(List<OcrLine> lines0, Set<String> known) {
   // a frame caught mid-scroll. (A real "OK" is in caption-sized letters.)
   final heights = [for (final l in nonEmpty) l.h]..sort();
   final median = heights.isEmpty ? 0 : heights[heights.length ~/ 2];
-  bool speck(OcrLine l) => l.text.replaceAll(' ', '').length <= 2 && l.h < median * 0.7;
-  final lines = [...nonEmpty.where((l) => !avatar(l) && !speck(l))]
+  // Also buttons read as text ("x" to close, "9" on a badge): one or two
+  // characters that aren't a real short reply.
+  bool speck(OcrLine l) {
+    final t = l.text.replaceAll(' ', '');
+    return t.length <= 2 && (l.h < median * 0.7 || !_shortReplies.contains(t.toLowerCase()));
+  }
+  // Notes, not captions: Forge Notes' own window over the box (it is in
+  // front when Captions is clicked) shows Markdown headings and bullets.
+  bool notes(OcrLine l) => RegExp(r'^(#{1,6}\s|[-*•]\s)').hasMatch(l.text);
+  final lines = [...nonEmpty.where((l) => !avatar(l) && !speck(l) && !notes(l))]
     ..sort((a, b) => a.y != b.y ? a.y.compareTo(b.y) : a.x.compareTo(b.x));
   // Pieces of one row (the recognizer sometimes splits a row at a gap).
   final rows = <OcrLine>[];
   for (final l in lines) {
-    if (rows.isNotEmpty && (l.y - rows.last.y).abs() < (rows.last.h / 2).clamp(3, 40)) {
+    final last = rows.isEmpty ? null : rows.last;
+    // Pieces of one line are a few spaces apart; something far off to the
+    // side at the same height (a menu, a button) is not part of it.
+    final near = last != null &&
+        (l.x >= last.x ? l.x - (last.x + last.w) : last.x - (l.x + l.w)) < 3 * (last.h > l.h ? last.h : l.h);
+    if (last != null && near && (l.y - last.y).abs() < (last.h / 2).clamp(3, 40)) {
       final r = rows.removeLast();
       final (a, b) = r.x <= l.x ? (r, l) : (l, r);
       rows.add(OcrLine('${a.text} ${b.text}', a.x, r.y, (b.x + b.w) - a.x, r.h > l.h ? r.h : l.h));
     } else {
       rows.add(l);
     }
+  }
+  // Caption text height: most rows are caption text, the tallest of them
+  // have letters that go below the line.
+  final hs = [for (final r in rows) r.h]..sort();
+  final textH = hs.isEmpty ? 0 : hs[(hs.length * 3) ~/ 4];
+  // The captions column: names and captions start at one left edge; pop-ups,
+  // menus and badges elsewhere in the box don't. Only used when most rows
+  // share an edge (centred subtitles don't).
+  final tol = textH > 20 ? textH * 1.2 : 24;
+  int? column;
+  var best = 0;
+  for (final r in rows) {
+    final n = rows.where((o) => (o.x - r.x).abs() <= tol).length;
+    if (n > best) {
+      best = n;
+      column = r.x;
+    }
+  }
+  if (column != null && best >= 2 && best >= rows.length * 0.6) {
+    rows.removeWhere((r) => (r.x - column!).abs() > tol);
   }
   final out = <(String?, String)>[];
   String? speaker;
@@ -110,14 +145,25 @@ List<(String?, String)> frameEntries(List<OcrLine> lines0, Set<String> known) {
       continue;
     }
     final next = i + 1 < rows.length ? rows[i + 1] : null;
-    final isName = known.contains(cleanName(r.text)) ||
-        (_nameLike(r.text) && next != null && next.h > 0 && r.h <= next.h * 0.85);
+    // Smaller than caption text: than the next line, or than caption lines
+    // in general (a line without g, p or y is as short as a name).
+    final ref = next == null ? 0 : (next.h > textH ? next.h : textH);
+    final isName = known.contains(cleanName(r.text)) || (_nameLike(r.text) && next != null && ref > 0 && r.h <= ref * 0.85);
     if (isName) {
       flush();
       speaker = cleanName(r.text);
       known.add(speaker);
       open = true;
       continue;
+    }
+    // A wider gap than between the lines of one caption: the next caption of
+    // the same person (Teams shows the name once for a run of them).
+    final prev = i > 0 ? rows[i - 1] : null;
+    if (open && text.isNotEmpty && prev != null && textH > 0 && r.y - (prev.y + prev.h) > textH * 0.9) {
+      final who = speaker;
+      flush();
+      speaker = who;
+      open = true;
     }
     if (!open) {
       // Text at the top whose name has scrolled out of the area.
