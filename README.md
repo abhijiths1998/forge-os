@@ -125,7 +125,7 @@ machine can switch without a password. Profiles live in
 `/etc/forge-thermal/profiles/` and are plain `KEY=value` files.
 
 The artwork is generated: `branding-source/glass/generate.py` (wallpapers,
-logo, boot assets) and `colors.py` (the terminal scheme), then `install.sh`
+logo, boot assets; `colors.py` holds the base palette), then `install.sh`
 copies them into the profile. See `docs/ROADMAP.md` → "Forge Glass revamp".
 
 ## Forge Mind
