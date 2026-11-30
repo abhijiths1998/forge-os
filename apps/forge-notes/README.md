@@ -20,6 +20,25 @@ and questions and answers.
 - **Transcription:** whisper.cpp with large-v3-turbo and Silero VAD.
   - Runs on the GPU when ggml has a GPU backend.
   - If the GPU is full, it unloads an idle Ollama model and tries again, then falls back to the CPU.
+- **Mixed languages (Windows):** pick every language spoken under
+  "Languages spoken", for example Malayalam, Tamil and English.
+  - `fn-transcribe` (`windows/transcribe`, built on the whisper.cpp library
+    next to whisper-cli) splits the audio into stretches of speech. It
+    detects each stretch's language, choosing only among the picked ones,
+    and transcribes it in that language. Models load once.
+  - Malayalam and Tamil use AI4Bharat's IndicWhisper (MIT), Whisper medium
+    fine-tuned per language and much better than stock Whisper on them
+    (~540 MB each, downloaded when the language is picked). The models are
+    published by `.github/workflows/forge-notes-models.yml` on the release
+    `forge-notes-models`. Without them, the general model is used.
+  - The transcript (`transcript.jsonl`) has each line's language, shown in
+    the transcript view. With Teams captions from the same call, each line
+    also gets the speaker's name: the words come from whisper, the names
+    from Teams.
+  - AI notes are written in the "Write notes in" language (`notes_lang`,
+    English by default).
+  - One language with no special model still uses whisper-cli. On Linux,
+    several languages mean whisper guesses one for the whole recording.
 - **AI notes:** written by Claude (the Claude Code CLI, if installed) or by
   Ollama (Forge Mind's model by default), and appended to the note once.
   Choose under Settings: Auto, Claude, Local or Off.
@@ -82,7 +101,7 @@ forge-notes-rec import <note-dir> <file>
 - **How pause works:**
   - Audio recordings stop ffmpeg and start a new segment on resume. The segments are joined on stop.
   - Screen recordings use gpu-screen-recorder's own pause (SIGUSR2).
-- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `lang=` and `mic=`.
+- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `langs=` (e.g. `ml,ta,en`), `notes_lang=`, `mic=`, `teams_captions=` and `teams_detect=`.
 - **Models:**
   - The engine looks in `~/.local/share/forge-notes/models`.
   - `forge-notes-rec setup`, or the app's Download button, fetches them.

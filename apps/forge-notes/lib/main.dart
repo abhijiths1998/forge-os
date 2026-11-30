@@ -547,6 +547,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late final Map<String, String> c = readConfig();
   late String ai = c['ai'] ?? 'auto';
   late final model = TextEditingController(text: c['ollama_model'] ?? '');
+  late String notesLang = c['notes_lang'] ?? 'English';
   late bool teamsCaptions = c['teams_captions'] != '0';
   late bool teamsDetect = c['teams_detect'] != '0';
   ModelChoice? fits;
@@ -604,6 +605,24 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
             ),
           ],
+          if (ai != 'none')
+            Row(children: [
+              Expanded(
+                child: Text('Write notes in (for recordings in several languages)',
+                    style: TextStyle(color: p.text, fontSize: 13)),
+              ),
+              DropdownButton<String>(
+                value: notesLang,
+                underline: const SizedBox(),
+                dropdownColor: p.surface,
+                style: TextStyle(color: p.text, fontSize: 13),
+                items: [
+                  for (final l in {'English', 'Malayalam', 'Tamil', 'Hindi', notesLang})
+                    DropdownMenuItem(value: l, child: Text(l)),
+                ],
+                onChanged: (v) => setState(() => notesLang = v ?? 'English'),
+              ),
+            ]),
           if (isWin) ...[
             const SizedBox(height: 20),
             SectionLabel('MICROSOFT TEAMS', palette: p),
@@ -643,6 +662,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           onPressed: () {
             c['ai'] = ai;
             c['ollama_model'] = model.text.trim();
+            c['notes_lang'] = notesLang;
             if (isWin) {
               c['teams_captions'] = teamsCaptions ? '1' : '0';
               c['teams_detect'] = teamsDetect ? '1' : '0';

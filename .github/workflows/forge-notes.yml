@@ -117,7 +117,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/whisper-dist
-          key: whisper-${{ env.WHISPER_VERSION }}-vulkan-win64-v1
+          key: whisper-${{ env.WHISPER_VERSION }}-vulkan-win64-v2-${{ hashFiles('apps/forge-notes/windows/transcribe/**') }}
 
       - name: Vulkan SDK
         if: steps.whisper-cache.outputs.cache-hit != 'true'
@@ -133,14 +133,20 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp whisper-src
+          # fn-transcribe (mixed languages) builds as one of whisper.cpp's examples.
+          Copy-Item -Recurse "$env:GITHUB_WORKSPACE/apps/forge-notes/windows/transcribe" whisper-src/examples/fn-transcribe
+          Add-Content whisper-src/examples/CMakeLists.txt "`nadd_subdirectory(fn-transcribe)"
           cmake -S whisper-src -B whisper-build -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
             -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_SDL2=OFF
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build whisper-build --config Release --target whisper-cli --parallel
+          cmake --build whisper-build --config Release --target whisper-cli fn-transcribe --parallel
           if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory whisper-dist | Out-Null
-          $bin = Get-ChildItem -Recurse whisper-build -Filter whisper-cli.exe | Select-Object -First 1
-          Copy-Item $bin.FullName whisper-dist/
+          foreach ($exe in 'whisper-cli.exe', 'fn-transcribe.exe') {
+            $bin = Get-ChildItem -Recurse whisper-build -Filter $exe | Select-Object -First 1
+            if (!$bin) { Write-Error "$exe was not built"; exit 1 }
+            Copy-Item $bin.FullName whisper-dist/
+          }
           Get-ChildItem -Recurse whisper-build -Filter *.dll | Where-Object FullName -match '\\Release\\' | Copy-Item -Destination whisper-dist/
           if (!(Test-Path whisper-dist/ggml-vulkan.dll)) { Write-Error "ggml-vulkan.dll was not built"; exit 1 }
           Get-ChildItem whisper-dist
@@ -180,6 +186,29 @@ jobs:
           "transcript: $txt"
           if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
           Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter whisper.log | Select-Object -First 1).FullName | Select-String -Pattern 'backend|Vulkan|CPU|ggml' | Select-Object -First 12
+
+      # Mixed languages: fn-transcribe picks each stretch's language among
+      # English and Malayalam (the sample is English) with a small
+      # multilingual model; no Malayalam model is downloaded here.
+      - name: Smoke test mixed-language transcription
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          if (!(Test-Path "$rel/tools/whisper/fn-transcribe.exe")) { Write-Error "fn-transcribe.exe is missing"; exit 1 }
+          $t = "$env:RUNNER_TEMP/fn-test"
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -OutFile "$t/tiny-multi.bin"
+          New-Item -ItemType Directory -Force "$t/notes/Mixed" | Out-Null
+          "# Mixed" | Set-Content "$t/notes/Mixed/note.md"
+          $env:FORGE_NOTES_DIR = "$t/notes"
+          $env:FORGE_NOTES_MODEL = "$t/tiny-multi.bin"
+          & "$rel/forge-notes-rec.exe" import "$t/notes/Mixed" "$t/jfk.wav" --langs en,ml
+          $code = $LASTEXITCODE
+          $rec = Get-ChildItem "$t/notes/Mixed/recordings" | Select-Object -First 1
+          Get-ChildItem $rec.FullName | ForEach-Object { if ($_.Length -lt 20000) { "== $($_.Name)"; Get-Content $_.FullName -TotalCount 20 } }
+          if ($code) { exit 1 }
+          $meta = Get-Content "$($rec.FullName)/meta" -Raw
+          $txt = Get-Content "$($rec.FullName)/transcript.txt" -Raw
+          if ($meta -notmatch 'transcript=mixed' -or $meta -notmatch 'langs_heard=en') { Write-Error "not transcribed as mixed, or English not detected"; exit 1 }
+          if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
 
       # Teams captions: the helper runs (no Teams here, so no panel), and the
       # engine turns a captions file into a transcript with speaker names.

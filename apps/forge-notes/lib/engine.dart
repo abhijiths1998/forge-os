@@ -14,6 +14,7 @@ import 'package:path/path.dart' as p;
 
 import 'captions.dart';
 import 'local_ai.dart';
+import 'multilang.dart';
 import 'paths.dart';
 
 const modelName = 'ggml-large-v3-turbo-q5_0.bin';
@@ -136,6 +137,28 @@ String? get ffmpeg => findTool('ffmpeg', envVar: 'FORGE_NOTES_FFMPEG');
 String? get ffprobe => findTool('ffprobe', envVar: 'FORGE_NOTES_FFPROBE');
 String? get capture => isWin ? findTool('fn-capture') : null;
 String? get captionsTool => isWin ? findTool('fn-captions') : null;
+
+/// fn-transcribe (mixed languages) sits with whisper-cli, which shares its DLLs.
+String? get transcribeTool {
+  final env = _env['FORGE_NOTES_TRANSCRIBE'];
+  if (env != null && env.isNotEmpty && File(env).existsSync()) return env;
+  final w = findWhisper();
+  if (w == null) return null;
+  final t = p.join(p.dirname(w), _exe('fn-transcribe'));
+  return File(t).existsSync() ? t : null;
+}
+
+/// The languages spoken, from the settings: langs=ml,ta,en (older: lang=xx).
+List<String> defaultLangs() => parseLangs(conf('langs', conf('lang', 'en')));
+
+/// A recording's languages (its meta: langs=, or lang= from before).
+List<String> langsOf(String dir) {
+  final m = readKv(File(p.join(dir, 'meta')));
+  return parseLangs(m['langs'] ?? m['lang'] ?? defaultLangs().join(','));
+}
+
+/// lang= (one language, or auto for whisper-cli and older apps) and langs=.
+String _langMeta(List<String> langs) => 'lang=${langs.length == 1 ? langs.first : 'auto'}\nlangs=${langs.join(',')}\n';
 
 String? findWhisper() {
   for (final c in [
@@ -262,6 +285,11 @@ Future<void> cmdDoctor() async {
   out('ollama=${await ollamaUp() ? 'yes' : 'no'}');
   out('ai=${await aiBackend()}');
   out('teams_captions=${captionsTool != null ? 'yes' : 'no'}');
+  out('mixed_langs=${transcribeTool != null ? 'yes' : 'no'}');
+  out('langs=${defaultLangs().join(',')}');
+  for (final e in langModels.entries) {
+    out('lang_model_${e.key}=${findModel(e.value.file) != null ? 'yes' : 'no'}');
+  }
 }
 
 Future<void> _download(String url, File to) async {
@@ -290,9 +318,20 @@ Future<void> _download(String url, File to) async {
   }
 }
 
-Future<void> cmdSetup() async {
+/// `setup [--langs ml,ta]`: the speech models, plus the fine-tuned model of
+/// each language given that has one (default: the languages in the settings).
+Future<void> cmdSetup(List<String> args) async {
+  final at = args.indexOf('--langs');
+  final langs = at >= 0 && at + 1 < args.length ? parseLangs(args[at + 1]) : defaultLangs();
   final dir = Directory(p.join(dataDir, 'models'))..createSync(recursive: true);
-  for (final (name, url) in [(vadName, vadUrl), (modelName, modelUrl)]) {
+  for (final (name, url) in [
+    (vadName, vadUrl),
+    (modelName, modelUrl),
+    // Only where fn-transcribe can use them.
+    if (transcribeTool != null)
+      for (final l in langs)
+        if (langModels[l] case final m?) (m.file, m.url),
+  ]) {
     if (findModel(name) != null) {
       say('have $name');
       continue;
@@ -436,7 +475,7 @@ Future<void> cmdStart(List<String> args) async {
   String? note;
   var screen = false;
   var mic = conf('mic', '0') == '1';
-  var lang = conf('lang', 'en');
+  var langs = defaultLangs();
   for (var i = 0; i < args.length; i++) {
     switch (args[i]) {
       case '--screen':
@@ -445,8 +484,8 @@ Future<void> cmdStart(List<String> args) async {
         mic = true;
       case '--no-mic':
         mic = false;
-      case '--lang':
-        lang = args[++i];
+      case '--lang' || '--langs':
+        langs = parseLangs(args[++i]);
       default:
         note = args[i];
     }
@@ -457,7 +496,7 @@ Future<void> cmdStart(List<String> args) async {
   final dir = p.join(noteDir, 'recordings', _stamp());
   Directory(dir).createSync(recursive: true);
   final mode = screen ? 'screen' : 'audio';
-  File(p.join(dir, 'meta')).writeAsStringSync('mode=$mode\nlang=$lang\nmic=${mic ? 1 : 0}\n'
+  File(p.join(dir, 'meta')).writeAsStringSync('mode=$mode\n${_langMeta(langs)}mic=${mic ? 1 : 0}\n'
       'started_ms=${DateTime.now().millisecondsSinceEpoch}\n');
   final sd = Directory(stateDir)..createSync(recursive: true);
   for (final f in sd.listSync().whereType<File>()) {
@@ -466,7 +505,7 @@ Future<void> cmdStart(List<String> args) async {
   put('dir', dir);
   put('note', noteDir);
   put('mic', mic ? 1 : 0);
-  put('lang', lang);
+  put('lang', langs.join(','));
   put('mode', mode);
   put('segmented', 1); // the app: a paused recording has no process
   put('started', _now());
@@ -713,22 +752,30 @@ void _setMeta(String dir, String key, String? value) {
   f.writeAsStringSync('${lines.join('\n')}\n');
 }
 
-/// transcript.srt/.txt from Teams' captions, if the recording has any.
-bool _transcriptFromCaptions(String dir) {
+/// The recording's Teams captions on its timeline; null if it has none.
+List<CaptionLine>? _captionLines(String dir) {
   final f = File(p.join(dir, 'captions.jsonl'));
-  if (!f.existsSync() || f.lengthSync() == 0) return false;
+  if (!f.existsSync() || f.lengthSync() == 0) return null;
   final meta = readKv(File(p.join(dir, 'meta')));
   final start = int.tryParse(meta['started_ms'] ?? '');
-  if (start == null) return false;
+  if (start == null) return null;
   final pauses = File(p.join(dir, 'pauses'));
   final lines = captionsFrom(f.readAsStringSync(),
       startMs: start,
       endMs: int.tryParse(meta['ended_ms'] ?? ''),
       pauses: pauses.existsSync() ? parsePauses(pauses.readAsStringSync()) : const []);
-  if (lines.isEmpty) return false;
+  return lines.isEmpty ? null : lines;
+}
+
+/// transcript.srt/.txt from Teams' captions, if the recording has any.
+bool _transcriptFromCaptions(String dir) {
+  final lines = _captionLines(dir);
+  if (lines == null) return false;
   File(p.join(dir, 'transcript.srt')).writeAsStringSync(captionsToSrt(lines));
   File(p.join(dir, 'transcript.txt')).writeAsStringSync(captionsToText(lines));
   _setMeta(dir, 'transcript', 'teams');
+  _setMeta(dir, 'speakers', '1');
+  _setMeta(dir, 'langs_heard', null);
   final people = {for (final l in lines) if (l.speaker.isNotEmpty) l.speaker};
   say('transcript from Teams captions: ${lines.length} captions, ${people.length} speakers');
   return true;
@@ -769,21 +816,24 @@ Future<int> _whisper(String exe, List<String> args, File log) async {
   return proc.exitCode;
 }
 
-/// [forceWhisper]: transcribe the sound even if there are Teams captions.
+/// [forceWhisper]: transcribe the sound even if there are Teams captions,
+/// and without speaker names.
 Future<void> cmdProcess(String dir0, {bool forceWhisper = false}) async {
   final dir = _abs(dir0);
   _procDir = dir;
   final media = mediaOf(dir) ?? _die('no media in $dir');
-  // A Teams call with live captions on: Teams' own words, with who said them.
-  if (!forceWhisper && _transcriptFromCaptions(dir)) {
+  final langs = langsOf(dir);
+  final mixed = needsMultilang(langs) && transcribeTool != null;
+  // A Teams call in English with live captions on: Teams' own words, with
+  // who said them. (Teams captions one language per meeting, so with other
+  // languages the words come from whisper and only the names from Teams.)
+  if (!forceWhisper && !mixed && _transcriptFromCaptions(dir)) {
     await summarize(dir);
     _status(dir, 'done');
     return;
   }
-  final whisper = findWhisper() ?? _die('whisper-cli not found (reinstall Forge Notes)');
   final model = findModel(modelName) ?? _die('speech model missing (download it in Forge Notes)');
   final vad = findModel(vadName);
-  final lang = readKv(File(p.join(dir, 'meta')))['lang'] ?? conf('lang', 'en');
 
   _status(dir, 'preparing');
   final wav = p.join(dir, '.audio16k.wav');
@@ -791,26 +841,15 @@ Future<void> cmdProcess(String dir0, {bool forceWhisper = false}) async {
   if (conv.exitCode != 0) _die('could not read the recording: ${conv.stderr}');
 
   _status(dir, 'transcribing');
-  final wargs = [
-    '-m', model, '-f', wav, '-l', lang, '-t', '${Platform.numberOfProcessors}',
-    if (vad != null) ...['--vad', '-vm', vad],
-    '-ml', '160', '-sow', '-otxt', '-osrt', '-of', p.join(dir, 'transcript'), '-pp',
-  ];
-  final wlog = File(p.join(dir, 'whisper.log'));
-  if (await _whisper(whisper, wargs, wlog) != 0 && !(await ollamaUnload() && await _whisper(whisper, wargs, wlog) == 0)) {
-    // The GPU is still full (a game?): do it on the CPU instead.
-    say('GPU transcription failed; retrying on the CPU (slower)');
-    if (await _whisper(whisper, [...wargs, '--no-gpu'], wlog) != 0) {
-      _log?.writeln(_tail(wlog, 5));
-      _die('transcription failed');
-    }
+  try {
+    File(p.join(dir, 'transcript.jsonl')).deleteSync();
+  } catch (_) {}
+  if (mixed) {
+    await _transcribeMixed(dir, wav, model, vad, langs, speakers: !forceWhisper);
+  } else {
+    await _transcribeOne(dir, wav, model, vad, langs.length == 1 ? langs.first : 'auto');
   }
   File(wav).deleteSync();
-  _setMeta(dir, 'transcript', null); // whisper's now, even if Teams' captions were used before
-  final t = File(p.join(dir, 'transcript.txt'));
-  final text = t.readAsStringSync().split('\n').map((l) => l.trimLeft()).join('\n');
-  t.writeAsStringSync(text);
-  say('transcript: ${text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length} words');
 
   await summarize(dir);
   _status(dir, 'done');
@@ -822,11 +861,99 @@ Future<void> cmdProcess(String dir0, {bool forceWhisper = false}) async {
   }
 }
 
+/// Runs a transcriber; if it fails, frees the GPU (an idle Ollama model) and
+/// tries again, then falls back to the CPU.
+Future<void> _transcribe(String exe, List<String> args, String noGpu) async {
+  final wlog = File(p.join(_procDir!, 'whisper.log'));
+  if (await _whisper(exe, args, wlog) != 0 && !(await ollamaUnload() && await _whisper(exe, args, wlog) == 0)) {
+    // The GPU is still full (a game?): do it on the CPU instead.
+    say('GPU transcription failed; retrying on the CPU (slower)');
+    if (await _whisper(exe, [...args, noGpu], wlog) != 0) {
+      _log?.writeln(_tail(wlog, 5));
+      _die('transcription failed');
+    }
+  }
+}
+
+/// One language (or whisper's own guess for the whole file): whisper-cli.
+Future<void> _transcribeOne(String dir, String wav, String model, String? vad, String lang) async {
+  final whisper = findWhisper() ?? _die('whisper-cli not found (reinstall Forge Notes)');
+  await _transcribe(whisper, [
+    '-m', model, '-f', wav, '-l', lang, '-t', '${Platform.numberOfProcessors}',
+    if (vad != null) ...['--vad', '-vm', vad],
+    '-ml', '160', '-sow', '-otxt', '-osrt', '-of', p.join(dir, 'transcript'), '-pp',
+  ], '--no-gpu');
+  _setMeta(dir, 'transcript', null); // whisper's now, even if Teams' captions were used before
+  _setMeta(dir, 'speakers', null);
+  _setMeta(dir, 'langs_heard', null);
+  final t = File(p.join(dir, 'transcript.txt'));
+  final text = t.readAsStringSync().split('\n').map((l) => l.trimLeft()).join('\n');
+  t.writeAsStringSync(text);
+  say('transcript: ${text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length} words');
+}
+
+/// Several languages: fn-transcribe picks the language of each stretch of
+/// speech (and the fine-tuned model for it, if downloaded).
+Future<void> _transcribeMixed(String dir, String wav, String model, String? vad, List<String> langs,
+    {required bool speakers}) async {
+  final tool = transcribeTool!;
+  final raw = p.join(dir, '.segments.jsonl');
+  final extra = <String>[];
+  for (final l in langs) {
+    final m = langModels[l];
+    if (m == null) continue;
+    final path = findModel(m.file);
+    if (path != null) {
+      extra.addAll(['--lang-model', '$l=$path']);
+    } else {
+      say('${m.label} is not downloaded; using the general model for ${languageName(l)}');
+    }
+  }
+  say('languages: ${langs.map(languageName).join(', ')}');
+  await _transcribe(tool, [
+    '--wav', wav, '--model', model, '--out', raw, '--langs', langs.join(','),
+    '--threads', '${Platform.numberOfProcessors}',
+    if (vad != null) ...['--vad', vad],
+    ...extra,
+  ], '--no-gpu');
+  final segs = parseSegments(File(raw).readAsStringSync());
+  File(raw).deleteSync();
+  final caps = speakers ? _captionLines(dir) : null;
+  if (caps != null) attachSpeakers(segs, caps);
+  File(p.join(dir, 'transcript.jsonl')).writeAsStringSync(segmentsToJsonl(segs));
+  File(p.join(dir, 'transcript.srt')).writeAsStringSync(segmentsToSrt(segs));
+  File(p.join(dir, 'transcript.txt')).writeAsStringSync(segmentsToText(segs));
+  final heard = languagesHeard(segs);
+  _setMeta(dir, 'transcript', 'mixed');
+  _setMeta(dir, 'speakers', segs.any((s) => s.speaker != null) ? '1' : null);
+  _setMeta(dir, 'langs_heard', heard.entries.map((e) => '${e.key}:${e.value}').join(','));
+  say('transcript: ${segs.length} segments (${heard.entries.map((e) => '${languageName(e.key)} ${e.value}').join(', ')})'
+      '${caps != null ? ', speaker names from Teams' : ''}');
+}
+
 const _teamsPrompt = '''This transcript is from the live captions of a Microsoft Teams call. Each line starts with
 the speaker's name. Say who said what where it matters, and name the person for each action
 item and decision.
 
 ''';
+
+/// Notes for a transcript that switches languages; written in the language
+/// of the notes_lang setting (English unless set).
+String _mixedPrompt(Map<String, String> meta) {
+  final heard = [
+    for (final e in (meta['langs_heard'] ?? '').split(','))
+      if (e.contains(':')) languageName(e.split(':').first),
+  ];
+  final speakers = meta['speakers'] == '1'
+      ? ' Each line starts with the speaker\'s name (from Teams); say who said what where it matters, '
+          'and name the person for each action item and decision.'
+      : '';
+  return 'This transcript switches between languages (${heard.isEmpty ? 'several' : heard.join(', ')}); '
+      'lines are in each language\'s own script. Speech recognition makes more mistakes in Malayalam and '
+      'Tamil than in English, so read past garbled words using the context.$speakers '
+      'Write all the notes in ${conf('notes_lang', 'English')}, keeping people\'s names, and give a key term '
+      'in its original language too where that helps.\n\n';
+}
 
 const _summaryPrompt = '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
 I did not watch live. It may contain transcription errors; fix obvious ones from context.
@@ -908,8 +1035,12 @@ Future<void> summarize(String dir) async {
   if (!t.existsSync() || t.lengthSync() == 0) return;
   _status(dir, 'summarizing');
   final transcript = t.readAsStringSync();
-  final teams = readKv(File(p.join(dir, 'meta')))['transcript'] == 'teams';
-  final summaryPrompt = teams ? '$_teamsPrompt$_summaryPrompt' : _summaryPrompt;
+  final meta = readKv(File(p.join(dir, 'meta')));
+  final summaryPrompt = [
+    if (meta['transcript'] == 'teams') _teamsPrompt,
+    if (meta['transcript'] == 'mixed') _mixedPrompt(meta),
+    _summaryPrompt,
+  ].join();
   String? out;
   if (ai == 'claude') {
     out = await _claude('$summaryPrompt\nTRANSCRIPT:\n$transcript');
@@ -943,10 +1074,10 @@ Future<void> summarize(String dir) async {
 
 Future<void> cmdImport(List<String> args) async {
   String? note, file;
-  var lang = conf('lang', 'en');
+  var langs = defaultLangs();
   for (var i = 0; i < args.length; i++) {
-    if (args[i] == '--lang') {
-      lang = args[++i];
+    if (args[i] == '--lang' || args[i] == '--langs') {
+      langs = parseLangs(args[++i]);
     } else if (note == null) {
       note = args[i];
     } else {
@@ -960,7 +1091,7 @@ Future<void> cmdImport(List<String> args) async {
   Directory(dir).createSync(recursive: true);
   _openLog(dir);
   _status(dir, 'converting');
-  File(p.join(dir, 'meta')).writeAsStringSync('mode=import\nlang=$lang\nsource=${p.basename(file)}\n');
+  File(p.join(dir, 'meta')).writeAsStringSync('mode=import\n${_langMeta(langs)}source=${p.basename(file)}\n');
   final probe = await Process.run(ffprobe ?? _die('ffprobe not found'),
       ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', file]);
   if ('${probe.stdout}'.contains('video')) {
@@ -978,7 +1109,8 @@ Future<void> cmdImport(List<String> args) async {
 
 const usage = '''forge-notes-rec — the recording/transcription engine behind Forge Notes.
 
-  forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx]
+  forge-notes-rec start <note-dir> [--screen] [--mic] [--langs ml,ta,en]
+                                         languages spoken (one, several, or auto)
   forge-notes-rec quick [--screen]       new note "Recording · <date>" + start
   forge-notes-rec pause | resume | toggle-pause | stop
   forge-notes-rec toggle                 stop if recording, else quick
@@ -989,9 +1121,10 @@ const usage = '''forge-notes-rec — the recording/transcription engine behind F
                                          unless --whisper
   forge-notes-rec captions-dump [file]   Windows: how Teams looks to UI Automation
   forge-notes-rec summarize <rec-dir>    redo only the AI notes
-  forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
+  forge-notes-rec import <note-dir> <audio-or-video-file> [--langs ml,ta,en]
   forge-notes-rec doctor                 what is available (key=value)
-  forge-notes-rec setup                  download the speech models
+  forge-notes-rec setup [--langs ml,ta]  download the speech models (and the
+                                         Malayalam/Tamil ones if those are spoken)
   forge-notes-rec local-ai [install [model] [--status file]]
                                          the local AI model that fits this computer;
                                          install: Ollama (Windows) + the model (the
@@ -1037,7 +1170,7 @@ Future<int> runEngine(List<String> argv) async {
       case 'doctor':
         await cmdDoctor();
       case 'setup':
-        await cmdSetup();
+        await cmdSetup(rest);
       case 'captions-dump':
         await cmdCaptionsDump(rest);
       case 'local-ai':
