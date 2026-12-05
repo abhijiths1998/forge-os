@@ -24,6 +24,8 @@ export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/forge-notes"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/forge-notes/config"
 STATE="${XDG_RUNTIME_DIR:-/tmp/forge-notes-$UID}/forge-notes"
+NVIDIA_URL="https://integrate.api.nvidia.com/v1/chat/completions"
+NVIDIA_DEFAULT_MODEL="nvidia/nemotron-3.5-lightning-30b-a3b"
 MODEL_NAME="ggml-large-v3-turbo-q5_0.bin"
 VAD_NAME="ggml-silero-v5.1.2.bin"
 MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL_NAME"
@@ -76,11 +78,13 @@ find_model() {  # $1 = file name
   return 0
 }
 has_gsr() { command -v gpu-screen-recorder >/dev/null; }
+nvidia_key() { conf nvidia_api_key "${NVIDIA_API_KEY:-}"; }  # Settings first, then env
 ai_backend() {
   local a; a=$(conf ai auto)
   if [[ $a == auto ]]; then
     if command -v claude >/dev/null; then a=claude
     elif curl -sf -m 2 "$OLLAMA/api/version" >/dev/null; then a=ollama
+    elif [[ -n "$(nvidia_key)" ]]; then a=nvidia
     else a=none; fi
   fi
   echo "$a"
@@ -94,6 +98,7 @@ cmd_doctor() {
   echo "screen=$(has_gsr && echo yes || echo no)"
   echo "claude=$(command -v claude >/dev/null && echo yes || echo no)"
   echo "ollama=$(curl -sf -m 2 "$OLLAMA/api/version" >/dev/null && echo yes || echo no)"
+  echo "nvidia_key=$( [[ -n "$(nvidia_key)" ]] && echo yes || echo no)"
   echo "ai=$(ai_backend)"
 }
 
@@ -409,6 +414,28 @@ ollama_gen() {  # stdin = prompt; prints response
     | jq -r ".message.content" | sed "/<think>/,/<\\/think>/d"  # thinking comes back separately
 }
 
+nvidia_gen() {  # stdin = prompt; prints response
+  local model; model=$(conf nvidia_model "$NVIDIA_DEFAULT_MODEL")
+  local key; key=$(nvidia_key)
+  [[ -z "$key" ]] && { say "NVIDIA API key not set" >&2; return 1; }
+  local prompt resp code nothink=true; prompt=$(cat)
+  while :; do
+    # Thinking off: reasoning models otherwise spend the whole budget thinking and return no notes.
+    # The key goes in as a header file, not on argv (where ps would show it).
+    resp=$(jq -n --arg m "$model" --arg p "$prompt" --argjson nt "$nothink" \
+        '{model:$m, messages:[{role:"user", content:$p}], max_tokens:4096, temperature:0.3}
+         + (if $nt then {chat_template_kwargs:{enable_thinking:false}} else {} end)' \
+      | curl -sS -m 1800 -w '\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$key") \
+        -H "Content-Type: application/json" -d @- "$NVIDIA_URL") || { say "NVIDIA API request failed" >&2; return 1; }
+    code=${resp##*$'\n'}; resp=${resp%$'\n'*}
+    # A model that rejects the thinking switch: ask again without it.
+    [[ $code == 400 && $nothink == true ]] && { nothink=false; continue; }
+    break
+  done
+  [[ $code == 200 ]] || { say "NVIDIA API error $code: ${resp:0:300}" >&2; return 1; }
+  jq -r '.choices[0].message.content // empty' <<<"$resp" | sed '/<think>/,/<\/think>/d'
+}
+
 summarize() {
   local dir="$1" ai; ai=$(ai_backend)
   [[ $ai == none ]] && { say "AI notes off"; return 0; }
@@ -436,6 +463,8 @@ summarize() {
           | ollama_gen >"$out" && ok=1
         rm -f "$parts"
       fi ;;
+    nvidia)
+      { summary_prompt; echo; echo "TRANSCRIPT:"; cat "$dir/transcript.txt"; } | nvidia_gen >"$out" && ok=1 ;;
   esac
   if ((ok)) && [[ -s "$out" ]]; then
     { echo "<!-- forge-notes ai=$ai -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"

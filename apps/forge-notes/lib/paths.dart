@@ -14,6 +14,15 @@ import 'package:path/path.dart' as p;
 final bool isWin = Platform.isWindows;
 final Map<String, String> _env = Platform.environment;
 
+/// The NVIDIA API key: the one saved in Settings, else $NVIDIA_API_KEY.
+/// (Same order as forge-notes-rec. A function: configFile is declared below.)
+String? nvidiaApiKey() {
+  final saved = readKv(File(configFile))['nvidia_api_key'] ?? '';
+  if (saved.isNotEmpty) return saved;
+  final env = _env['NVIDIA_API_KEY'] ?? '';
+  return env.isEmpty ? null : env;
+}
+
 final String home = _env[isWin ? 'USERPROFILE' : 'HOME'] ?? (isWin ? r'C:\' : '/');
 
 String _documents() {

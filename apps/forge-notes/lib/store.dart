@@ -17,7 +17,7 @@ import 'local_ai.dart';
 import 'multilang.dart';
 import 'paths.dart';
 
-export 'local_ai.dart' show ModelChoice, detectDevice, recommendModel;
+export 'local_ai.dart' show ModelChoice, defaultNvidiaModel, detectDevice, recommendModel;
 export 'paths.dart' show home, isWin, notesRoot, configFile, stateDir;
 export 'captions.dart' show teamsInCall;
 export 'multilang.dart' show langModels, languageName, parseLangs;

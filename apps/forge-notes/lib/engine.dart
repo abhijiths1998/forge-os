@@ -209,7 +209,7 @@ String? claudeExe() {
 Future<String> aiBackend() async {
   var a = conf('ai', 'auto');
   if (a == 'auto') {
-    a = claudeExe() != null ? 'claude' : (await ollamaUp() ? 'ollama' : 'none');
+    a = claudeExe() != null ? 'claude' : (await ollamaUp() ? 'ollama' : (nvidiaApiKey()?.isNotEmpty ?? false ? 'nvidia' : 'none'));
   }
   return a;
 }
@@ -1113,6 +1113,53 @@ Future<String?> _claude(String prompt) async {
   return code == 0 ? await out : null;
 }
 
+/// Generate text using NVIDIA API.
+Future<String?> nvidiaGen(String prompt) async {
+  final model = nvidiaModel();
+  final key = nvidiaApiKey();
+  if (key == null || key.isEmpty) {
+    say('NVIDIA API key not set');
+    return null;
+  }
+  final c = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+  try {
+    late HttpClientResponse rs;
+    late String text;
+    // Thinking off first: reasoning models otherwise spend the whole budget
+    // thinking and return no notes. A model that rejects the switch (400)
+    // is asked again without it.
+    for (final noThink in [true, false]) {
+      final rq = await c.postUrl(Uri.parse(nvidiaUrl));
+      rq.headers.contentType = ContentType.json;
+      rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+      rq.write(jsonEncode({
+        'model': model,
+        'messages': [
+          {'role': 'user', 'content': prompt},
+        ],
+        'max_tokens': 4096,
+        'temperature': 0.3,
+        if (noThink) 'chat_template_kwargs': {'enable_thinking': false},
+      }));
+      rs = await rq.close();
+      text = await rs.transform(utf8.decoder).join().timeout(const Duration(minutes: 30));
+      if (rs.statusCode != 400) break;
+    }
+    if (rs.statusCode != 200) {
+      say('NVIDIA API error ${rs.statusCode}: ${text.length > 300 ? text.substring(0, 300) : text}');
+      return null;
+    }
+    final decoded = jsonDecode(text);
+    final out = decoded['choices']?[0]?['message']?['content'] as String?;
+    return out?.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').trim();
+  } catch (e) {
+    say('NVIDIA API request failed: $e');
+    return null;
+  } finally {
+    c.close(force: true);
+  }
+}
+
 Future<void> summarize(String dir) async {
   final ai = await aiBackend();
   if (ai == 'none') {
@@ -1148,6 +1195,8 @@ Future<void> summarize(String dir) async {
       }
       out = await ollamaGen('$summaryPrompt\nThese are notes taken from consecutive parts of the recording, merge them:\n$parts');
     }
+  } else if (ai == 'nvidia') {
+    out = await nvidiaGen('$summaryPrompt\nTRANSCRIPT:\n$transcript');
   }
   if (out != null && out.trim().isNotEmpty) {
     File(p.join(dir, 'summary.md')).writeAsStringSync('<!-- forge-notes ai=$ai -->\n${out.trim()}\n');

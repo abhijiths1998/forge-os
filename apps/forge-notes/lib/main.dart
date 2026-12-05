@@ -1,6 +1,7 @@
 // Forge Notes: notes that can listen. Write notes; record a class, meeting or
 // your screen into a note, and get its transcript and AI notes added to it.
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -553,6 +554,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late String notesLang = c['notes_lang'] ?? 'English';
   late bool teamsCaptions = c['teams_captions'] != '0';
   late bool teamsDetect = c['teams_detect'] != '0';
+  late final nvidiaModelController = TextEditingController(text: c['nvidia_model'] ?? '');
+  late final nvidiaApiKeyController = TextEditingController(text: c['nvidia_api_key'] ?? '');
   ModelChoice? fits;
 
   @override
@@ -579,7 +582,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           const SizedBox(height: 8),
           Segmented<String>(
             palette: p,
-            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off'},
+            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off', 'nvidia': 'NVIDIA'},
             value: ai,
             onChanged: (v) => setState(() => ai = v),
           ),
@@ -589,6 +592,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               'claude' => 'Uses the Claude Code CLI you are signed in to${avail(d?.claude)}. Best notes; the transcript is sent to Claude.',
               'ollama' => 'Uses Ollama on this computer${avail(d?.ollama)}. Private, slower on small models. '
                   '${d == null || d.localReady ? '' : isWin ? 'Not set up yet: run the Forge Notes setup again and tick AI notes.' : 'Not set up yet: ollama pull ${fits?.model ?? 'qwen3:4b'}'}',
+              'nvidia' => 'Uses NVIDIA\'s cloud API (build.nvidia.com); the transcript is sent to NVIDIA. Needs an API key.',
               'none' => 'Transcript only.',
               _ => 'Claude if it is installed, else the local model, else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
             },
@@ -606,6 +610,39 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 helperStyle: TextStyle(color: p.dimText),
                 hintStyle: TextStyle(color: p.dimText),
               ),
+            ),
+          ],
+          if (ai == 'nvidia') ...[
+            const SizedBox(height: 14),
+            TextField(
+              controller: nvidiaModelController,
+              style: TextStyle(color: p.text),
+              decoration: InputDecoration(
+                labelText: 'NVIDIA model',
+                hintText: defaultNvidiaModel,
+                helperText: 'Any model id from build.nvidia.com; empty = $defaultNvidiaModel',
+                helperStyle: TextStyle(color: p.dimText),
+                hintStyle: TextStyle(color: p.dimText),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nvidiaApiKeyController,
+              style: TextStyle(color: p.text),
+              decoration: InputDecoration(
+                labelText: 'NVIDIA API Key',
+                hintText: 'nvapi-... (from build.nvidia.com)',
+                helperText: c['nvidia_api_key']?.isNotEmpty == true
+                    ? 'Saved'
+                    : (Platform.environment['NVIDIA_API_KEY']?.isNotEmpty ?? false)
+                        ? 'Not saved: using \$NVIDIA_API_KEY from the environment'
+                        : 'Not set',
+                helperStyle: TextStyle(color: p.dimText),
+                hintStyle: TextStyle(color: p.dimText),
+              ),
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
             ),
           ],
           if (ai != 'none')
@@ -670,6 +707,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
               c['teams_captions'] = teamsCaptions ? '1' : '0';
               c['teams_detect'] = teamsDetect ? '1' : '0';
             }
+            c['nvidia_model'] = nvidiaModelController.text.trim();
+            c['nvidia_api_key'] = nvidiaApiKeyController.text.trim(); // empty = forget it
             writeConfig(c);
             Navigator.pop(context);
           },

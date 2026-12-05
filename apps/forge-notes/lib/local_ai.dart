@@ -60,6 +60,18 @@ String localModel() {
   return model.isEmpty ? defaultLocalModel : model;
 }
 
+/// NVIDIA's OpenAI-compatible endpoint (build.nvidia.com keys, nvapi-...).
+const nvidiaUrl = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const defaultNvidiaModel = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+
+/// NVIDIA model name from config or default.
+String nvidiaModel() {
+  final env = _env['FORGE_NVIDIA_MODEL'];
+  if (env != null && env.isNotEmpty) return env;
+  final model = readKv(File(configFile))['nvidia_model'] ?? '';
+  return model.isEmpty ? defaultNvidiaModel : model;
+}
+
 /// The models Ollama has, or null if it isn't running.
 Future<List<String>?> ollamaModels() async {
   final r = await ollamaApi('GET', '/api/tags', timeout: 3);
