@@ -550,12 +550,16 @@ class SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<SettingsDialog> {
   late final Map<String, String> c = readConfig();
   late String ai = c['ai'] ?? 'auto';
+  late String style = const {'precise', 'standard', 'detailed'}.contains(c['style']) ? c['style']! : 'standard';
   late final model = TextEditingController(text: c['ollama_model'] ?? '');
   late String notesLang = c['notes_lang'] ?? 'English';
   late bool teamsCaptions = c['teams_captions'] != '0';
   late bool teamsDetect = c['teams_detect'] != '0';
   late final nvidiaModelController = TextEditingController(text: c['nvidia_model'] ?? '');
   late final nvidiaApiKeyController = TextEditingController(text: c['nvidia_api_key'] ?? '');
+  List<String>? _nvidiaModels; // null = not loaded / load failed
+  bool _loadingModels = false;
+  String? _modelsError;
   ModelChoice? fits;
 
   @override
@@ -564,6 +568,34 @@ class _SettingsDialogState extends State<SettingsDialog> {
     detectDevice().then((d) {
       if (mounted) setState(() => fits = recommendModel(d));
     });
+    if (_hasNvidiaKey) _loadNvidiaModels();
+  }
+
+  bool get _hasNvidiaKey =>
+      (c['nvidia_api_key'] ?? '').trim().isNotEmpty || (Platform.environment['NVIDIA_API_KEY']?.isNotEmpty ?? false);
+
+  /// Fills the model dropdown from the key's live /v1/models list.
+  Future<void> _loadNvidiaModels() async {
+    if (_loadingModels) return;
+    setState(() {
+      _loadingModels = true;
+      _modelsError = null;
+    });
+    try {
+      final models = await nvidiaModels();
+      if (!mounted) return;
+      setState(() {
+        _nvidiaModels = models;
+        _loadingModels = false;
+        if (models.isEmpty) _modelsError = 'build.nvidia.com listed no models for this key.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _modelsError = '$e';
+        _loadingModels = false;
+      });
+    }
   }
 
   @override
@@ -598,6 +630,22 @@ class _SettingsDialogState extends State<SettingsDialog> {
             },
             style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
           ),
+          const SizedBox(height: 14),
+          Segmented<String>(
+            palette: p,
+            options: const {'precise': 'Precise', 'standard': 'Standard', 'detailed': 'Detailed'},
+            value: style,
+            onChanged: (v) => setState(() => style = v),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            switch (style) {
+              'precise' => 'Terse, factual notes: a short summary, action items and key terms only.',
+              'detailed' => 'Study-guide notes: emoji-headed sections, tables, code blocks and an exam-style takeaway checklist.',
+              _ => 'Balanced notes: summary, action items, detailed notes, key terms, Q&A and to-review.',
+            },
+            style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
+          ),
           if (ai == 'ollama' || ai == 'auto') ...[
             const SizedBox(height: 14),
             TextField(
@@ -614,17 +662,61 @@ class _SettingsDialogState extends State<SettingsDialog> {
           ],
           if (ai == 'nvidia') ...[
             const SizedBox(height: 14),
-            TextField(
-              controller: nvidiaModelController,
-              style: TextStyle(color: p.text),
-              decoration: InputDecoration(
-                labelText: 'NVIDIA model',
-                hintText: defaultNvidiaModel,
-                helperText: 'Any model id from build.nvidia.com; empty = $defaultNvidiaModel',
-                helperStyle: TextStyle(color: p.dimText),
-                hintStyle: TextStyle(color: p.dimText),
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _nvidiaModels == null
+                      ? TextField(
+                          controller: nvidiaModelController,
+                          style: TextStyle(color: p.text),
+                          decoration: InputDecoration(
+                            labelText: 'NVIDIA model',
+                            hintText: defaultNvidiaModel,
+                            helperText: 'Any model id from build.nvidia.com; empty = $defaultNvidiaModel',
+                            helperStyle: TextStyle(color: p.dimText),
+                            hintStyle: TextStyle(color: p.dimText),
+                          ),
+                        )
+                      : Builder(builder: (context) {
+                          final current = nvidiaModelController.text.trim();
+                          final effective = current.isEmpty ? defaultNvidiaModel : current;
+                          final items = {...?_nvidiaModels, defaultNvidiaModel, effective}.toList()..sort();
+                          return DropdownButtonFormField<String>(
+                            initialValue: effective,
+                            isExpanded: true,
+                            menuMaxHeight: 420,
+                            dropdownColor: p.surface,
+                            style: TextStyle(color: p.text, fontSize: 14),
+                            decoration: InputDecoration(
+                              labelText: 'NVIDIA model',
+                              helperText: 'Free models on build.nvidia.com (this key’s catalog)',
+                              helperStyle: TextStyle(color: p.dimText),
+                            ),
+                            items: [
+                              for (final m in items)
+                                DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() => nvidiaModelController.text = v);
+                            },
+                          );
+                        }),
+                ),
+                IconButton(
+                  tooltip: 'Reload models from build.nvidia.com',
+                  onPressed: _loadingModels ? null : _loadNvidiaModels,
+                  icon: _loadingModels
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.refresh, color: p.dimText),
+                ),
+              ],
             ),
+            if (_modelsError != null) ...[
+              const SizedBox(height: 6),
+              Text(_modelsError!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 11.5, height: 1.35)),
+            ],
             const SizedBox(height: 14),
             TextField(
               controller: nvidiaApiKeyController,
@@ -701,6 +793,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
         FilledButton(
           onPressed: () {
             c['ai'] = ai;
+            c['style'] = style;
             c['ollama_model'] = model.text.trim();
             c['notes_lang'] = notesLang;
             if (isWin) {

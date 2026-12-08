@@ -1043,26 +1043,55 @@ String _mixedPrompt(Map<String, String> meta) {
       'in its original language too where that helps.\n\n';
 }
 
-const _summaryPrompt = '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+/// The notes prompt for a style (conf `style`): precise, standard (default)
+/// or detailed.
+String summaryPrompt(String style) {
+  const head = '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
 I did not watch live. It may contain transcription errors; fix obvious ones from context.
 Write my notes in Markdown, using exactly these sections (use ### headings, the note
 already has a title):
-
-### Summary
-3–5 bullets.
-### Action items & deadlines
-Assignments, exams, due dates, tasks, decisions, anything someone said to do. "None mentioned" if none.
-### Detailed notes
-In order, grouped by topic with bold sub-topics, bullets, definitions, formulas, examples and steps. Be thorough: I'm relying on this instead of the recording.
-### Key terms
-term: one-line definition
-### Questions & answers
-Questions asked and the answers given.
-### To review
-Anything unclear in the transcript, or flagged as important.
-
-Output only the Markdown, nothing before or after it.
 ''';
+  switch (style) {
+    case 'precise':
+      return '$head\n### Summary\n2–3 one-line bullets.\n### Action items & deadlines\n'
+          'Only assignments, exams, due dates, tasks and decisions explicitly stated. '
+          '"None mentioned" if none.\n### Key terms\nterm: one-line definition\n\n'
+          'Be terse and strictly factual; skip anything not clearly stated. '
+          'Output only the Markdown, nothing before or after it.\n';
+    case 'detailed':
+      return '''Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+I did not watch live. It may contain transcription errors; fix obvious ones from context.
+Create detailed, structured study notes from it — the kind of document someone revises from
+instead of watching the recording. Requirements:
+
+- Open with a single H1 line naming the subject (e.g. "# SQL & Data Engineering Study Notes"),
+  then an italic line naming the session topics.
+- Organise by topic, not chronologically. Use "## " headings with an emoji that fits the topic,
+  and "### " sub-headings inside them.
+- Capture logistical items (dates, deadlines, breaks, announcements, action items) in a first
+  "Session announcements"-style table, so nothing administrative is lost.
+- Turn definitions, syntax, comparisons and procedures into tables where they fit.
+- Put all commands, SQL, code and formulas in fenced code blocks with a language tag, and write
+  complete runnable examples where the transcript contains them.
+- Bold key terms on first use. Use callout quotes ("> **Note:** …", "> **Warning:** …") for
+  rules, gotchas and mistakes to avoid.
+- Include a "## Quick command reference" of the commands/syntax shown in the session, and finish
+  with "## ✅ Key takeaways": a checklist of exam/interview-ready points drawn from the session.
+- Be exhaustive: cover everything taught, plus every date, deadline and task mentioned.
+  Base every fact strictly on the transcript; never invent content to fill gaps.
+- Output only the Markdown, nothing before or after it.
+''';
+    default:
+      return '$head\n### Summary\n3–5 bullets.\n### Action items & deadlines\n'
+          'Assignments, exams, due dates, tasks, decisions, anything someone said to do. '
+          '"None mentioned" if none.\n### Detailed notes\n'
+          'In order, grouped by topic with bold sub-topics, bullets, definitions, formulas, examples and steps. '
+          'Be thorough: I\'m relying on this instead of the recording.\n'
+          '### Key terms\nterm: one-line definition\n### Questions & answers\nQuestions asked and the answers given.\n'
+          '### To review\nAnything unclear in the transcript, or flagged as important.\n\n'
+          'Output only the Markdown, nothing before or after it.\n';
+  }
+}
 
 /// Frees the GPU memory an idle local model holds. False if nothing was loaded,
 /// so the caller doesn't retry for nothing.
@@ -1121,37 +1150,52 @@ Future<String?> nvidiaGen(String prompt) async {
     say('NVIDIA API key not set');
     return null;
   }
+  // Stream: the gateway answers 504 after ~5 min to non-streaming calls, which a
+  // slow model exceeds; SSE responses are not cut off. Retry transient failures.
   final c = HttpClient()..connectionTimeout = const Duration(seconds: 30);
   try {
-    late HttpClientResponse rs;
-    late String text;
-    // Thinking off first: reasoning models otherwise spend the whole budget
-    // thinking and return no notes. A model that rejects the switch (400)
-    // is asked again without it.
-    for (final noThink in [true, false]) {
-      final rq = await c.postUrl(Uri.parse(nvidiaUrl));
-      rq.headers.contentType = ContentType.json;
-      rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
-      rq.write(jsonEncode({
-        'model': model,
-        'messages': [
-          {'role': 'user', 'content': prompt},
-        ],
-        'max_tokens': 4096,
-        'temperature': 0.3,
-        if (noThink) 'chat_template_kwargs': {'enable_thinking': false},
-      }));
-      rs = await rq.close();
-      text = await rs.transform(utf8.decoder).join().timeout(const Duration(minutes: 30));
-      if (rs.statusCode != 400) break;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      late HttpClientResponse rs;
+      late String text;
+      // Thinking off first: reasoning models otherwise spend the whole budget
+      // thinking and return no notes. A model that rejects the switch (400)
+      // is asked again without it.
+      for (final noThink in [true, false]) {
+        final rq = await c.postUrl(Uri.parse(nvidiaUrl));
+        rq.headers.contentType = ContentType.json;
+        rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+        rq.write(jsonEncode({
+          'model': model,
+          'messages': [
+            {'role': 'user', 'content': prompt},
+          ],
+          'max_tokens': 4096,
+          'temperature': 0.3,
+          'stream': true,
+          if (noThink) 'chat_template_kwargs': {'enable_thinking': false},
+        }));
+        rs = await rq.close();
+        text = await rs.transform(utf8.decoder).join().timeout(const Duration(minutes: 30));
+        if (rs.statusCode != 400) break;
+      }
+      if (rs.statusCode == 200) {
+        // SSE: reassemble choices[0].delta.content from the data: lines.
+        final buf = StringBuffer();
+        for (final line in text.split('\n')) {
+          if (!line.startsWith('data:')) continue;
+          final d = line.substring(5).trim();
+          if (d.isEmpty || d == '[DONE]') continue;
+          final content = ((((jsonDecode(d) as Map)['choices'] as List?)?.first as Map?)?['delta'] as Map?)?['content'];
+          if (content is String) buf.write(content);
+        }
+        final out = buf.toString().replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').trim();
+        if (out.isNotEmpty) return out;
+      } else {
+        say('NVIDIA API error ${rs.statusCode}: ${text.length > 300 ? text.substring(0, 300) : text}');
+      }
+      if (attempt < 3) await Future<void>.delayed(const Duration(seconds: 10));
     }
-    if (rs.statusCode != 200) {
-      say('NVIDIA API error ${rs.statusCode}: ${text.length > 300 ? text.substring(0, 300) : text}');
-      return null;
-    }
-    final decoded = jsonDecode(text);
-    final out = decoded['choices']?[0]?['message']?['content'] as String?;
-    return out?.replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '').trim();
+    return null;
   } catch (e) {
     say('NVIDIA API request failed: $e');
     return null;
@@ -1166,23 +1210,25 @@ Future<void> summarize(String dir) async {
     say('AI notes off');
     return;
   }
+  var style = conf('style', 'standard');
+  if (style != 'precise' && style != 'standard' && style != 'detailed') style = 'standard';
   final t = File(p.join(dir, 'transcript.txt'));
   if (!t.existsSync() || t.lengthSync() == 0) return;
   _status(dir, 'summarizing');
   final transcript = t.readAsStringSync();
   final meta = readKv(File(p.join(dir, 'meta')));
-  final summaryPrompt = [
+  final prompt = [
     if (meta['transcript'] == 'teams') _teamsPrompt,
     if (meta['transcript'] == 'mixed') _mixedPrompt(meta),
-    _summaryPrompt,
+    summaryPrompt(style),
   ].join();
   String? out;
   if (ai == 'claude') {
-    out = await _claude('$summaryPrompt\nTRANSCRIPT:\n$transcript');
+    out = await _claude('$prompt\nTRANSCRIPT:\n$transcript');
   } else if (ai == 'ollama') {
     final words = transcript.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
     if (words <= 3000) {
-      out = await ollamaGen('$summaryPrompt\nTRANSCRIPT:\n$transcript');
+      out = await ollamaGen('$prompt\nTRANSCRIPT:\n$transcript');
     } else {
       // Too long for a small local model: notes per chunk, then merge.
       final lines = transcript.split('\n');
@@ -1193,13 +1239,13 @@ Future<void> summarize(String dir) async {
             'of this part of a lecture transcript. Output only the notes.\n\n$chunk');
         if (n != null) parts.writeln('$n\n');
       }
-      out = await ollamaGen('$summaryPrompt\nThese are notes taken from consecutive parts of the recording, merge them:\n$parts');
+      out = await ollamaGen('$prompt\nThese are notes taken from consecutive parts of the recording, merge them:\n$parts');
     }
   } else if (ai == 'nvidia') {
-    out = await nvidiaGen('$summaryPrompt\nTRANSCRIPT:\n$transcript');
+    out = await nvidiaGen('$prompt\nTRANSCRIPT:\n$transcript');
   }
   if (out != null && out.trim().isNotEmpty) {
-    File(p.join(dir, 'summary.md')).writeAsStringSync('<!-- forge-notes ai=$ai -->\n${out.trim()}\n');
+    File(p.join(dir, 'summary.md')).writeAsStringSync('<!-- forge-notes ai=$ai style=$style -->\n${out.trim()}\n');
     try {
       File(p.join(dir, '.merged')).deleteSync(); // new notes: the app adds them to the note again
     } catch (_) {}

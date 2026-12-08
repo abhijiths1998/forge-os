@@ -18,6 +18,7 @@
 #
 # Settings: ~/.config/forge-notes/config (key=value):
 #   ai=auto|claude|ollama|none   ollama_model=qwen3:4b   lang=en   mic=0
+#   style=precise|standard|detailed      how thorough the AI notes are
 set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
 
@@ -355,10 +356,55 @@ note_title() {
   echo "${t:-$(basename "$1")}"
 }
 
-summary_prompt() {
-  cat <<'EOF'
-Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+_prompt_preamble='Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
 I did not watch live. It may contain transcription errors; fix obvious ones from context.
+'
+
+summary_prompt() {  # the notes style (conf style): precise|standard|detailed
+  case "$(conf style standard)" in
+    precise)
+      printf '%s' "$_prompt_preamble"
+      cat <<'EOF'
+Write my notes in Markdown, using exactly these sections (use ### headings, the note
+already has a title):
+
+### Summary
+2–3 one-line bullets.
+### Action items & deadlines
+Only assignments, exams, due dates, tasks and decisions explicitly stated. "None mentioned" if none.
+### Key terms
+term: one-line definition
+
+Be terse and strictly factual; skip anything not clearly stated. Output only the Markdown, nothing before or after it.
+EOF
+      ;;
+    detailed)
+      printf '%s' "$_prompt_preamble"
+      cat <<'EOF'
+Create detailed, structured study notes from it — the kind of document someone revises from
+instead of watching the recording. Requirements:
+
+- Open with a single H1 line naming the subject (e.g. "# SQL & Data Engineering Study Notes"),
+  then an italic line naming the session topics.
+- Organise by topic, not chronologically. Use "## " headings with an emoji that fits the topic,
+  and "### " sub-headings inside them.
+- Capture logistical items (dates, deadlines, breaks, announcements, action items) in a first
+  "Session announcements"-style table, so nothing administrative is lost.
+- Turn definitions, syntax, comparisons and procedures into tables where they fit.
+- Put all commands, SQL, code and formulas in fenced code blocks with a language tag, and write
+  complete runnable examples where the transcript contains them.
+- Bold key terms on first use. Use callout quotes ("> **Note:** …", "> **Warning:** …") for
+  rules, gotchas and mistakes to avoid.
+- Include a "## Quick command reference" of the commands/syntax shown in the session, and finish
+  with "## ✅ Key takeaways": a checklist of exam/interview-ready points drawn from the session.
+- Be exhaustive: cover everything taught, plus every date, deadline and task mentioned.
+  Base every fact strictly on the transcript; never invent content to fill gaps.
+- Output only the Markdown, nothing before or after it.
+EOF
+      ;;
+    *)
+      printf '%s' "$_prompt_preamble"
+      cat <<'EOF'
 Write my notes in Markdown, using exactly these sections (use ### headings, the note
 already has a title):
 
@@ -377,6 +423,8 @@ Anything unclear in the transcript, or flagged as important.
 
 Output only the Markdown, nothing before or after it.
 EOF
+      ;;
+  esac
 }
 
 # Free the GPU memory an idle local model holds (Forge Mind reloads on demand).
@@ -418,26 +466,41 @@ nvidia_gen() {  # stdin = prompt; prints response
   local model; model=$(conf nvidia_model "$NVIDIA_DEFAULT_MODEL")
   local key; key=$(nvidia_key)
   [[ -z "$key" ]] && { say "NVIDIA API key not set" >&2; return 1; }
-  local prompt resp code nothink=true; prompt=$(cat)
-  while :; do
-    # Thinking off: reasoning models otherwise spend the whole budget thinking and return no notes.
-    # The key goes in as a header file, not on argv (where ps would show it).
-    resp=$(jq -n --arg m "$model" --arg p "$prompt" --argjson nt "$nothink" \
-        '{model:$m, messages:[{role:"user", content:$p}], max_tokens:4096, temperature:0.3}
-         + (if $nt then {chat_template_kwargs:{enable_thinking:false}} else {} end)' \
-      | curl -sS -m 1800 -w '\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$key") \
-        -H "Content-Type: application/json" -d @- "$NVIDIA_URL") || { say "NVIDIA API request failed" >&2; return 1; }
-    code=${resp##*$'\n'}; resp=${resp%$'\n'*}
-    # A model that rejects the thinking switch: ask again without it.
-    [[ $code == 400 && $nothink == true ]] && { nothink=false; continue; }
-    break
+  local prompt nothink=true; prompt=$(cat)
+  # Stream: the gateway answers 504 after ~5 min to non-streaming calls, which a
+  # slow model exceeds; SSE responses are not cut off. Retry transient failures.
+  local attempt
+  for attempt in 1 2 3; do
+    local resp code out
+    while :; do
+      # Thinking off: reasoning models otherwise spend the whole budget thinking and return no notes.
+      # The key goes in as a header file, not on argv (where ps would show it).
+      resp=$(jq -n --arg m "$model" --arg p "$prompt" --argjson nt "$nothink" \
+          '{model:$m, messages:[{role:"user", content:$p}], max_tokens:4096, temperature:0.3, stream:true}
+           + (if $nt then {chat_template_kwargs:{enable_thinking:false}} else {} end)' \
+        | curl -sS -m 1800 -w '\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$key") \
+          -H "Content-Type: application/json" -d @- "$NVIDIA_URL") || { resp=""; code=000; break; }
+      code=${resp##*$'\n'}; resp=${resp%$'\n'*}
+      # A model that rejects the thinking switch: ask again without it.
+      [[ $code == 400 && $nothink == true ]] && { nothink=false; continue; }
+      break
+    done
+    if [[ $code == 200 ]]; then
+      out=$(sed -n 's/^data: *//p' <<<"$resp" \
+        | jq -r -R -s 'split("\n") | map(select(length > 0 and . != "[DONE]") | (fromjson? | .choices[0].delta.content // empty)) | join("")')
+      out=$(sed '/<think>/,/<\/think>/d' <<<"$out")
+      if [[ -n "$out" ]]; then printf '%s\n' "$out"; return 0; fi
+    else
+      say "NVIDIA API error $code: ${resp:0:300}" >&2
+    fi
+    (( attempt < 3 )) && sleep 10
   done
-  [[ $code == 200 ]] || { say "NVIDIA API error $code: ${resp:0:300}" >&2; return 1; }
-  jq -r '.choices[0].message.content // empty' <<<"$resp" | sed '/<think>/,/<\/think>/d'
+  return 1
 }
 
 summarize() {
-  local dir="$1" ai; ai=$(ai_backend)
+  local dir="$1" ai style; ai=$(ai_backend); style=$(conf style standard)
+  case "$style" in precise|standard|detailed) ;; *) style=standard ;; esac
   [[ $ai == none ]] && { say "AI notes off"; return 0; }
   [[ -s "$dir/transcript.txt" ]] || return 0
   echo summarizing >"$dir/.status"
@@ -467,7 +530,7 @@ summarize() {
       { summary_prompt; echo; echo "TRANSCRIPT:"; cat "$dir/transcript.txt"; } | nvidia_gen >"$out" && ok=1 ;;
   esac
   if ((ok)) && [[ -s "$out" ]]; then
-    { echo "<!-- forge-notes ai=$ai -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"
+    { echo "<!-- forge-notes ai=$ai style=$style -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"
     rm -f "$dir/.merged"   # new notes: the app adds them to the note again
     say "summary written ($ai)"
   else

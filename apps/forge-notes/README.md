@@ -119,7 +119,7 @@ forge-notes-rec import <note-dir> <file>
 - **How pause works:**
   - Audio recordings stop ffmpeg and start a new segment on resume. The segments are joined on stop.
   - Screen recordings use gpu-screen-recorder's own pause (SIGUSR2).
-- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|none`, `ollama_model=`, `langs=` (e.g. `ml,ta,en`), `notes_lang=`, `mic=`, `teams_captions=` and `teams_detect=`.
+- **Settings:** `~/.config/forge-notes/config`, using `ai=auto|claude|ollama|nvidia|none`, `ollama_model=`, `nvidia_model=`, `nvidia_api_key=`, `style=precise|standard|detailed` (how thorough the AI notes are), `langs=` (e.g. `ml,ta,en`), `notes_lang=`, `mic=`, `teams_captions=` and `teams_detect=`.
 - **Models:**
   - The engine looks in `~/.local/share/forge-notes/models`.
   - `forge-notes-rec setup`, or the app's Download button, fetches them.
