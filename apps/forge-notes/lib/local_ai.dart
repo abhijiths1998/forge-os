@@ -60,6 +60,58 @@ String localModel() {
   return model.isEmpty ? defaultLocalModel : model;
 }
 
+/// NVIDIA's OpenAI-compatible endpoint (build.nvidia.com keys, nvapi-...).
+const nvidiaUrl = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const defaultNvidiaModel = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+const nvidiaModelsUrl = 'https://integrate.api.nvidia.com/v1/models';
+
+/// NVIDIA model name from config or default.
+String nvidiaModel() {
+  final env = _env['FORGE_NVIDIA_MODEL'];
+  if (env != null && env.isNotEmpty) return env;
+  final model = readKv(File(configFile))['nvidia_model'] ?? '';
+  return model.isEmpty ? defaultNvidiaModel : model;
+}
+
+/// Models that are not chat models — listing them in a chat picker only
+/// produces 404s at generation time. (The /v1/models list carries no
+/// capability flag we can rely on, so this is a name heuristic.)
+final _nvidiaNonChat = RegExp(r'(embed|clip|safety|guard|pii|detector|decider)', caseSensitive: false);
+
+/// The models this NVIDIA key can use, from the live /v1/models list (all of
+/// them free on the hosted endpoint). Throws [AiSetupError] when the key is
+/// missing or the endpoint refuses/fails; non-chat models are filtered out.
+Future<List<String>> nvidiaModels() async {
+  final key = nvidiaApiKey();
+  if (key == null || key.isEmpty) throw AiSetupError('No NVIDIA API key set — add one below first.');
+  final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  try {
+    final rq = await c.getUrl(Uri.parse(nvidiaModelsUrl));
+    rq.headers.set(HttpHeaders.authorizationHeader, 'Bearer $key');
+    rq.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    final rs = await rq.close().timeout(const Duration(seconds: 20));
+    final text = await rs.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
+    if (rs.statusCode != 200) {
+      final body = text.length > 300 ? text.substring(0, 300) : text;
+      throw AiSetupError('Could not list models (HTTP ${rs.statusCode}): $body');
+    }
+    final decoded = jsonDecode(text);
+    final data = decoded is Map ? decoded['data'] : null;
+    final ids = <String>[
+      for (final m in (data is List ? data : const []))
+        if (m is Map && m['id'] is String) m['id'] as String,
+    ].where((id) => !_nvidiaNonChat.hasMatch(id)).toList()
+      ..sort();
+    return ids;
+  } on AiSetupError {
+    rethrow;
+  } catch (e) {
+    throw AiSetupError('Could not list models: $e');
+  } finally {
+    c.close(force: true);
+  }
+}
+
 /// The models Ollama has, or null if it isn't running.
 Future<List<String>?> ollamaModels() async {
   final r = await ollamaApi('GET', '/api/tags', timeout: 3);

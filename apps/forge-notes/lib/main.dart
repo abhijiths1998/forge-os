@@ -1,6 +1,7 @@
 // Forge Notes: notes that can listen. Write notes; record a class, meeting or
 // your screen into a note, and get its transcript and AI notes added to it.
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -549,10 +550,16 @@ class SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<SettingsDialog> {
   late final Map<String, String> c = readConfig();
   late String ai = c['ai'] ?? 'auto';
+  late String style = const {'precise', 'standard', 'detailed'}.contains(c['style']) ? c['style']! : 'standard';
   late final model = TextEditingController(text: c['ollama_model'] ?? '');
   late String notesLang = c['notes_lang'] ?? 'English';
   late bool teamsCaptions = c['teams_captions'] != '0';
   late bool teamsDetect = c['teams_detect'] != '0';
+  late final nvidiaModelController = TextEditingController(text: c['nvidia_model'] ?? '');
+  late final nvidiaApiKeyController = TextEditingController(text: c['nvidia_api_key'] ?? '');
+  List<String>? _nvidiaModels; // null = not loaded / load failed
+  bool _loadingModels = false;
+  String? _modelsError;
   ModelChoice? fits;
 
   @override
@@ -561,6 +568,34 @@ class _SettingsDialogState extends State<SettingsDialog> {
     detectDevice().then((d) {
       if (mounted) setState(() => fits = recommendModel(d));
     });
+    if (_hasNvidiaKey) _loadNvidiaModels();
+  }
+
+  bool get _hasNvidiaKey =>
+      (c['nvidia_api_key'] ?? '').trim().isNotEmpty || (Platform.environment['NVIDIA_API_KEY']?.isNotEmpty ?? false);
+
+  /// Fills the model dropdown from the key's live /v1/models list.
+  Future<void> _loadNvidiaModels() async {
+    if (_loadingModels) return;
+    setState(() {
+      _loadingModels = true;
+      _modelsError = null;
+    });
+    try {
+      final models = await nvidiaModels();
+      if (!mounted) return;
+      setState(() {
+        _nvidiaModels = models;
+        _loadingModels = false;
+        if (models.isEmpty) _modelsError = 'build.nvidia.com listed no models for this key.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _modelsError = '$e';
+        _loadingModels = false;
+      });
+    }
   }
 
   @override
@@ -579,7 +614,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           const SizedBox(height: 8),
           Segmented<String>(
             palette: p,
-            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off'},
+            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off', 'nvidia': 'NVIDIA'},
             value: ai,
             onChanged: (v) => setState(() => ai = v),
           ),
@@ -589,8 +624,25 @@ class _SettingsDialogState extends State<SettingsDialog> {
               'claude' => 'Uses the Claude Code CLI you are signed in to${avail(d?.claude)}. Best notes; the transcript is sent to Claude.',
               'ollama' => 'Uses Ollama on this computer${avail(d?.ollama)}. Private, slower on small models. '
                   '${d == null || d.localReady ? '' : isWin ? 'Not set up yet: run the Forge Notes setup again and tick AI notes.' : 'Not set up yet: ollama pull ${fits?.model ?? 'qwen3:4b'}'}',
+              'nvidia' => 'Uses NVIDIA\'s cloud API (build.nvidia.com); the transcript is sent to NVIDIA. Needs an API key.',
               'none' => 'Transcript only.',
               _ => 'Claude if it is installed, else the local model, else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
+            },
+            style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          Segmented<String>(
+            palette: p,
+            options: const {'precise': 'Precise', 'standard': 'Standard', 'detailed': 'Detailed'},
+            value: style,
+            onChanged: (v) => setState(() => style = v),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            switch (style) {
+              'precise' => 'Terse, factual notes: a short summary, action items and key terms only.',
+              'detailed' => 'Study-guide notes: emoji-headed sections, tables, code blocks and an exam-style takeaway checklist.',
+              _ => 'Balanced notes: summary, action items, detailed notes, key terms, Q&A and to-review.',
             },
             style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
           ),
@@ -606,6 +658,83 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 helperStyle: TextStyle(color: p.dimText),
                 hintStyle: TextStyle(color: p.dimText),
               ),
+            ),
+          ],
+          if (ai == 'nvidia') ...[
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _nvidiaModels == null
+                      ? TextField(
+                          controller: nvidiaModelController,
+                          style: TextStyle(color: p.text),
+                          decoration: InputDecoration(
+                            labelText: 'NVIDIA model',
+                            hintText: defaultNvidiaModel,
+                            helperText: 'Any model id from build.nvidia.com; empty = $defaultNvidiaModel',
+                            helperStyle: TextStyle(color: p.dimText),
+                            hintStyle: TextStyle(color: p.dimText),
+                          ),
+                        )
+                      : Builder(builder: (context) {
+                          final current = nvidiaModelController.text.trim();
+                          final effective = current.isEmpty ? defaultNvidiaModel : current;
+                          final items = {...?_nvidiaModels, defaultNvidiaModel, effective}.toList()..sort();
+                          return DropdownButtonFormField<String>(
+                            initialValue: effective,
+                            isExpanded: true,
+                            menuMaxHeight: 420,
+                            dropdownColor: p.surface,
+                            style: TextStyle(color: p.text, fontSize: 14),
+                            decoration: InputDecoration(
+                              labelText: 'NVIDIA model',
+                              helperText: 'Free models on build.nvidia.com (this key’s catalog)',
+                              helperStyle: TextStyle(color: p.dimText),
+                            ),
+                            items: [
+                              for (final m in items)
+                                DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() => nvidiaModelController.text = v);
+                            },
+                          );
+                        }),
+                ),
+                IconButton(
+                  tooltip: 'Reload models from build.nvidia.com',
+                  onPressed: _loadingModels ? null : _loadNvidiaModels,
+                  icon: _loadingModels
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.refresh, color: p.dimText),
+                ),
+              ],
+            ),
+            if (_modelsError != null) ...[
+              const SizedBox(height: 6),
+              Text(_modelsError!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 11.5, height: 1.35)),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              controller: nvidiaApiKeyController,
+              style: TextStyle(color: p.text),
+              decoration: InputDecoration(
+                labelText: 'NVIDIA API Key',
+                hintText: 'nvapi-... (from build.nvidia.com)',
+                helperText: c['nvidia_api_key']?.isNotEmpty == true
+                    ? 'Saved'
+                    : (Platform.environment['NVIDIA_API_KEY']?.isNotEmpty ?? false)
+                        ? 'Not saved: using \$NVIDIA_API_KEY from the environment'
+                        : 'Not set',
+                helperStyle: TextStyle(color: p.dimText),
+                hintStyle: TextStyle(color: p.dimText),
+              ),
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
             ),
           ],
           if (ai != 'none')
@@ -664,12 +793,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
         FilledButton(
           onPressed: () {
             c['ai'] = ai;
+            c['style'] = style;
             c['ollama_model'] = model.text.trim();
             c['notes_lang'] = notesLang;
             if (isWin) {
               c['teams_captions'] = teamsCaptions ? '1' : '0';
               c['teams_detect'] = teamsDetect ? '1' : '0';
             }
+            c['nvidia_model'] = nvidiaModelController.text.trim();
+            c['nvidia_api_key'] = nvidiaApiKeyController.text.trim(); // empty = forget it
             writeConfig(c);
             Navigator.pop(context);
           },
