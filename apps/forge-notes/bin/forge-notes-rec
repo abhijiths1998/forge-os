@@ -5,19 +5,20 @@
 # The app only reads what this leaves on disk, so recordings keep going (and
 # processing finishes) with the window closed.
 #
-#   forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx]
+#   forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx | --langs ml,ta,en]
 #   forge-notes-rec quick [--screen]       new note "Recording · <date>" + start
 #   forge-notes-rec pause | resume | toggle-pause | stop
 #   forge-notes-rec toggle                 stop if recording, else quick (launcher/keys)
 #   forge-notes-rec status                 key=value lines (state=idle|recording|paused ...)
 #   forge-notes-rec process <rec-dir>      transcribe + AI notes (run by stop)
 #   forge-notes-rec summarize <rec-dir>    redo only the AI notes
-#   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
+#   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx | --langs ml,ta,en]
 #   forge-notes-rec doctor                 what is available (key=value)
 #   forge-notes-rec setup                  download the speech models
 #
 # Settings: ~/.config/forge-notes/config (key=value):
-#   ai=auto|claude|ollama|none   ollama_model=qwen3:4b   lang=en   mic=0
+#   ai=auto|claude|ollama|nvidia|none   ollama_model=qwen3:4b   lang=en   mic=0
+#   notes_lang=English                   the language the AI notes are written in
 #   style=precise|standard|detailed      how thorough the AI notes are
 set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
@@ -79,6 +80,11 @@ find_model() {  # $1 = file name
   return 0
 }
 has_gsr() { command -v gpu-screen-recorder >/dev/null; }
+# The app sends --langs ml,ta,en (the languages spoken). whisper-cli takes one:
+# that language, or auto (whisper guesses) when there are several. Mixed-language
+# transcription (fn-transcribe) is Windows only for now.
+langs_to_lang() { [[ $1 == *,* ]] && echo auto || echo "${1:-en}"; }
+default_lang() { local l; l=$(conf langs ""); [[ -n $l ]] && langs_to_lang "$l" || conf lang en; }
 nvidia_key() { conf nvidia_api_key "${NVIDIA_API_KEY:-}"; }  # Settings first, then env
 ai_backend() {
   local a; a=$(conf ai auto)
@@ -100,6 +106,8 @@ cmd_doctor() {
   echo "claude=$(command -v claude >/dev/null && echo yes || echo no)"
   echo "ollama=$(curl -sf -m 2 "$OLLAMA/api/version" >/dev/null && echo yes || echo no)"
   echo "nvidia_key=$( [[ -n "$(nvidia_key)" ]] && echo yes || echo no)"
+  echo "mixed_langs=no"   # fn-transcribe is Windows only
+  echo "langs=$(conf langs "$(conf lang en)")"
   echo "ai=$(ai_backend)"
 }
 
@@ -145,11 +153,13 @@ stop_pid() {  # graceful stop so files are finalized
 
 cmd_start() {
   local note="" screen=0 mic lang
-  mic=$(conf mic 0); lang=$(conf lang en)
+  mic=$(conf mic 0); lang=$(default_lang)
   while (($#)); do
     case "$1" in
       --screen) screen=1 ;; --mic) mic=1 ;; --no-mic) mic=0 ;;
       --lang) lang="$2"; shift ;;
+      --langs) lang=$(langs_to_lang "$2"); shift ;;
+      --region) die "captions recordings are Windows only" ;;
       *) note="$1" ;;
     esac; shift
   done
@@ -425,6 +435,8 @@ Output only the Markdown, nothing before or after it.
 EOF
       ;;
   esac
+  local nl; nl=$(conf notes_lang English)
+  [[ $nl == English ]] || printf '\nWrite all the notes in %s, keeping people'"'"'s names, and give a key term in its original language too where that helps.\n' "$nl"
 }
 
 # Free the GPU memory an idle local model holds (Forge Mind reloads on demand).
@@ -539,9 +551,9 @@ summarize() {
 }
 
 cmd_import() {
-  local note="" file="" lang; lang=$(conf lang en)
+  local note="" file="" lang; lang=$(default_lang)
   while (($#)); do
-    case "$1" in --lang) lang="$2"; shift ;; *) [[ -z "$note" ]] && note="$1" || file="$1" ;; esac; shift
+    case "$1" in --lang) lang="$2"; shift ;; --langs) lang=$(langs_to_lang "$2"); shift ;; *) [[ -z "$note" ]] && note="$1" || file="$1" ;; esac; shift
   done
   [[ -d "$note" && -f "$file" ]] || die "usage: import <note-dir> <file>"
   local dir; dir="$(realpath "$note")/recordings/$(date +%Y-%m-%d_%H%M%S)"
