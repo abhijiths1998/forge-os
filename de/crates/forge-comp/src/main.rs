@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut event_loop: EventLoop<'static, Forge> = EventLoop::try_new()?;
     let display: Display<Forge> = Display::new()?;
+    raise_client_buffer_limit(&display);
     let mut state = Forge::new(&mut event_loop, display, nested);
 
     if nested {
@@ -130,4 +131,19 @@ fn watchdog(event_loop: &EventLoop<'static, Forge>) -> Result<(), Box<dyn std::e
         }
     })?;
     Ok(())
+}
+
+// libwayland-server's default per-client buffer is 4096 bytes; a client whose queue
+// briefly fills (e.g. Brave while the compositor lags) is disconnected with
+// "Data too big for buffer". Raise it to 1 MiB like other compositors (libwayland >= 1.23).
+fn raise_client_buffer_limit(display: &Display<Forge>) {
+    #[link(name = "wayland-server")]
+    unsafe extern "C" {
+        fn wl_display_set_default_max_buffer_size(display: *mut std::ffi::c_void, max_buffer_size: usize);
+    }
+    const MAX: usize = 1 << 20;
+    let ptr = display.handle().backend_handle().display_ptr();
+    // SAFETY: valid wl_display owned by `display`; called before any client connects.
+    unsafe { wl_display_set_default_max_buffer_size(ptr.cast(), MAX) };
+    tracing::info!("wayland client buffer limit set to {MAX} bytes");
 }
