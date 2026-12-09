@@ -13,6 +13,16 @@
   #define Source "..\build\windows\x64\runner\Release"
 #endif
 
+; The Visual C++ runtime ships inside the install (copied beside each exe by
+; the workflow), so the app starts on a PC without the redistributable.
+; Refuse to build an installer that lacks it.
+#if !FileExists(Source + "\vcruntime140.dll") || !FileExists(Source + "\vcruntime140_1.dll") || !FileExists(Source + "\msvcp140.dll")
+  #error The Visual C++ runtime DLLs (vcruntime140, vcruntime140_1, msvcp140) are missing from the Source folder.
+#endif
+#if !FileExists(Source + "\tools\whisper\vcruntime140.dll")
+  #error The Visual C++ runtime DLLs are missing from tools\whisper.
+#endif
+
 [Setup]
 AppId={{6B0E7C1E-3F0B-4C51-9A7E-F04E5E0A11CE}
 AppName=Forge Notes
