@@ -162,6 +162,31 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP/whisper-dist/*" "$rel/tools/whisper/"
           Get-ChildItem -Recurse $rel | Select-Object FullName, Length | Format-Table -AutoSize
 
+      # The app, fn-capture, fn-captions and the whisper tools are built with
+      # the dynamic Visual C++ runtime. A PC without the "Visual C++
+      # Redistributable" fails to start them ("vcruntime140.dll was not
+      # found"), so ship the runtime beside each exe (app-local deployment;
+      # Windows looks in the exe's own folder first). Copied from the runner,
+      # which has the Microsoft redistributable installed.
+      - name: Bundle the Visual C++ runtime
+        run: |
+          $rel = "build/windows/x64/runner/Release"
+          $sys = "$env:SystemRoot/System32"
+          $required = 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll'
+          $optional = 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll', 'concrt140.dll', 'vcomp140.dll'
+          foreach ($dll in $required) {
+            if (!(Test-Path "$sys/$dll")) { Write-Error "$dll is missing on the runner"; exit 1 }
+          }
+          # Folders holding an exe that needs it (ffmpeg and ffprobe are static builds).
+          foreach ($dir in $rel, "$rel/tools", "$rel/tools/whisper") {
+            foreach ($dll in $required + $optional) {
+              if (Test-Path "$sys/$dll") { Copy-Item "$sys/$dll" "$dir/" -Force }
+            }
+            foreach ($dll in $required) {
+              if (!(Test-Path "$dir/$dll")) { Write-Error "$dll was not bundled in $dir"; exit 1 }
+            }
+          }
+
       # The engine end to end, without a microphone or speakers: import a
       # speech sample and transcribe it with a tiny model.
       - name: Smoke test the engine
