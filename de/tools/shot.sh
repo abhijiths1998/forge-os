@@ -30,13 +30,17 @@ die() { echo "shot.sh: $*" >&2; exit 1; }
 # FORGE_SHOT_ID=<its folder> in their environment.
 stop_run() {
     local id=$1 sig p pids
-    for sig in TERM 0 0 0 0 KILL; do # 0 = only wait
+    # The session bus goes second: forge-daemon spins, deaf to SIGTERM, if it
+    # loses the bus first. (0 = only wait.)
+    for sig in FIRST 0 0 TERM 0 0 KILL; do
         pids=()
         for p in /proc/[0-9]*; do
-            grep -qzxF "FORGE_SHOT_ID=$id" "$p/environ" 2>/dev/null && pids+=("${p#/proc/}")
+            grep -qzxF "FORGE_SHOT_ID=$id" "$p/environ" 2>/dev/null || continue
+            [[ $sig == FIRST && $(cat "$p/comm" 2>/dev/null) == dbus-daemon ]] && continue
+            pids+=("${p#/proc/}")
         done
-        ((${#pids[@]})) || break
-        kill -s "$sig" "${pids[@]}" 2>/dev/null
+        ((${#pids[@]})) || [[ $sig == FIRST ]] || break
+        ((${#pids[@]})) && kill -s "${sig/FIRST/TERM}" "${pids[@]}" 2>/dev/null
         sleep 0.4
     done
     # The X display forge-comp's Xwayland took: its lock names forge-comp.
