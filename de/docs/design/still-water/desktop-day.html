@@ -1,0 +1,446 @@
+<!doctype html><meta charset=utf-8><style>@font-face{font-family:J;src:url(PlusJakartaSans-Variable.ttf);font-weight:200 800}
+*{box-sizing:border-box;margin:0}body{width:1920px;height:1080px;overflow:hidden;background-size:cover;font:500 14px/1.35 J;position:relative;-webkit-font-smoothing:antialiased}
+.dark{--ink:#f3f1f6;--dim:#f3f1f6b8;--t:24,28,52;--fill:#ffffff1a;--fill2:#ffffff2e;--acc:#f4b08f;--onacc:#2a1a22;--rim:#ffffff}
+.light{--ink:#14302f;--dim:#14302fc4;--t:244,249,246;--fill:#ffffff59;--fill2:#ffffff8c;--acc:#1f6d6b;--onacc:#fff;--rim:#ffffff}
+body{color:var(--ink)}svg{display:block;flex:none}small{color:var(--dim);font-size:12.5px;display:block}b{font-weight:650}
+.glass{position:absolute;isolation:isolate}
+.glass:before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;background:linear-gradient(165deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 38%),rgba(var(--t),var(--a))}
+.glass:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.3px;background:linear-gradient(150deg,rgba(255,255,255,.85),rgba(255,255,255,.16) 28%,rgba(255,255,255,.07) 62%,rgba(255,255,255,.42));-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.dark .thin{--a:.20}.dark .regular{--a:.42}.dark .thick{--a:.50}.light .thin{--a:.34}.light .regular{--a:.5}.light .thick{--a:.56}
+.glass{box-shadow:0 18px 50px -12px rgba(10,14,34,.42),0 2px 8px rgba(10,14,34,.12),inset 0 -14px 26px -18px rgba(255,255,255,.28)}.thin{box-shadow:0 8px 26px -8px rgba(10,14,34,.32),inset 0 -8px 14px -10px rgba(255,255,255,.3)}
+.b1,.b2,.b3{top:12px;height:38px;display:flex;align-items:center}.b1{left:14px;padding:0 9px 0 13px;gap:7px}.logo{color:var(--acc);margin-right:4px}.b2{left:50%;transform:translateX(-50%);padding:0 18px;gap:10px;font-size:14.5px}.b3{right:14px;padding:0 16px;gap:13px}
+.ws{display:flex;gap:4px;padding:3px 6px;border-radius:10px;height:26px;align-items:center}.ws.on{background:var(--fill2)}.plus{opacity:.65}
+.app{display:inline-grid;place-items:center;color:#fff;position:relative;box-shadow:inset 0 1px 0 #ffffff66,0 2px 6px #0b102433}.app.run:after{content:"";position:absolute;bottom:-9px;width:5px;height:5px;border-radius:3px;background:var(--ink)}
+.bat{width:25px;height:12px;border:1.5px solid;border-radius:4.5px;padding:1.5px;margin-right:-6px}.bat i{display:block;height:100%;width:82%;background:currentColor;border-radius:1.5px}
+.dock{bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:12px;padding:11px 14px 15px}
+.win{left:210px;top:170px;width:1010px;height:640px;display:flex;overflow:hidden}.side{width:212px;padding:18px 12px;background:#ffffff0d}.tl{display:flex;gap:9px;padding:2px 10px 22px}.tl i{width:12px;height:12px;border-radius:6px;background:var(--fill2)}.tl i:first-child{background:var(--acc)}
+.side p{display:flex;gap:12px;align-items:center;padding:9px 12px;border-radius:11px;color:var(--dim);margin-bottom:3px}.side p.on{background:var(--fill2);color:var(--ink);font-weight:650}
+.main{flex:1;padding:16px 26px}header{display:flex;align-items:center;gap:12px;height:36px}header b{font-size:17px;margin-left:6px}.srch{margin-left:auto;display:flex;gap:8px;align-items:center;background:var(--fill);border-radius:12px;padding:8px 14px;width:220px;color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:22px 18px;margin-top:34px}.cell{display:flex;flex-direction:column;align-items:center;gap:13px;padding:20px 10px 15px;border-radius:16px}.cell.sel{background:var(--fill2)}.cell img{width:142px;height:86px;object-fit:cover;border-radius:11px;box-shadow:0 4px 14px #0b102455}.fi{height:86px;display:grid;place-items:center}.fi.folder svg{width:84px;height:84px;fill:#f4b08f;stroke:#ffd9bf;stroke-width:.5}.fi:not(.folder) svg{width:56px;height:56px}
+.cc{right:14px;top:62px;width:384px;padding:18px;display:grid;gap:13px}.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tile{display:flex;gap:11px;align-items:center;background:var(--fill);padding:12px;border-radius:18px}.tile em{width:36px;height:36px;border-radius:18px;background:var(--fill2);display:grid;place-items:center}.tile.on em{background:var(--acc);color:var(--onacc)}
+.sl{height:44px;border-radius:22px;background:var(--fill);position:relative;overflow:hidden}.sl i{position:absolute;inset:0 auto 0 0;background:#fffffff0;border-radius:22px}.sl svg{position:absolute;left:15px;top:13px;color:#232a42}
+.np{display:flex;gap:14px;align-items:center;background:var(--fill);border-radius:20px;padding:12px}.np img{width:58px;height:58px;object-fit:cover;border-radius:13px}.np div{flex:1}.np>span{display:flex;gap:10px;align-items:center}.pg{height:4px;border-radius:2px;background:var(--fill2);margin-top:9px}.pg i{display:block;width:42%;height:100%;border-radius:2px;background:var(--ink)}
+.pw{display:flex;background:var(--fill);border-radius:16px;padding:4px}.pw span{flex:1;text-align:center;padding:8px;border-radius:12px;color:var(--dim)}.pw .on{background:var(--fill2);color:var(--ink);font-weight:650}
+.launch{width:680px;left:620px;top:250px;padding:12px}.q{display:flex;align-items:center;gap:15px;padding:14px 16px 20px;font-size:25px;font-weight:500}.q u{width:2px;height:28px;background:var(--acc);margin-left:-12px}.row{display:flex;gap:15px;align-items:center;padding:11px 14px;border-radius:17px}.row.on{background:var(--fill2)}.row b{font-size:15.5px}.row div{flex:1}kbd{font:600 14px J;color:var(--dim)}.ri{width:40px;height:40px;border-radius:12px;background:var(--fill);display:grid;place-items:center}
+.big{position:absolute;top:150px;left:0;right:0;text-align:center;text-shadow:0 2px 30px #1a1f4455}.big h1{font-size:148px;font-weight:300;letter-spacing:-.045em;line-height:1}.big p{font-size:21px;font-weight:500;margin-top:8px}
+.mus{left:50%;bottom:122px;transform:translateX(-50%);width:400px}.mus .np{background:none}
+</style><body class="light" style="background-image:url(day.png)"><svg id="defs" width="0" height="0"></svg><div class="glass thin b1" data-r="19" style="border-radius:19px;"><b class="logo">
+<svg
+  class="lucide lucide-flame"
+  xmlns="http://www.w3.org/2000/svg"
+  width="17"
+  height="17"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" />
+</svg>
+</b><span class="ws on"><span class="app " style="width:20px;height:20px;border-radius:5.8px;background:linear-gradient(160deg,#4a5370,#232a42)">
+<svg
+  class="lucide lucide-terminal"
+  xmlns="http://www.w3.org/2000/svg"
+  width="10"
+  height="10"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" />
+</svg>
+</span><span class="app " style="width:20px;height:20px;border-radius:5.8px;background:linear-gradient(160deg,#8fa6dd,#5168a8)">
+<svg
+  class="lucide lucide-braces"
+  xmlns="http://www.w3.org/2000/svg"
+  width="10"
+  height="10"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
+  <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+</svg>
+</span></span><span class="ws "><span class="app " style="width:20px;height:20px;border-radius:5.8px;background:linear-gradient(160deg,#f0b18c,#cf7a6b)">
+<svg
+  class="lucide lucide-compass"
+  xmlns="http://www.w3.org/2000/svg"
+  width="10"
+  height="10"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />
+</svg>
+</span></span><span class="ws "><span class="app " style="width:20px;height:20px;border-radius:5.8px;background:linear-gradient(160deg,#d596ad,#97608f)">
+<svg
+  class="lucide lucide-music-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="10"
+  height="10"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m19 6-5.2-3.9a.5.5 0 0 0-.8.4V18" />
+  <circle cx="9" cy="18" r="4" />
+</svg>
+</span><span class="app " style="width:20px;height:20px;border-radius:5.8px;background:linear-gradient(160deg,#a9a2dc,#6c68ae)">
+<svg
+  class="lucide lucide-gamepad-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="10"
+  height="10"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <line x1="6" x2="10" y1="11" y2="11" />
+  <line x1="8" x2="8" y1="9" y2="13" />
+  <line x1="15" x2="15.01" y1="12" y2="12" />
+  <line x1="18" x2="18.01" y1="10" y2="10" />
+  <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5" />
+</svg>
+</span></span><span class="ws plus">
+<svg
+  class="lucide lucide-plus"
+  xmlns="http://www.w3.org/2000/svg"
+  width="14"
+  height="14"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</svg>
+</span></div><div class="glass thin b2" data-r="19" style="border-radius:19px;"><span>Fri 25 Dec</span><b>07:15</b></div><div class="glass thin b3" data-r="19" style="border-radius:19px;">
+<svg
+  class="lucide lucide-wifi"
+  xmlns="http://www.w3.org/2000/svg"
+  width="17"
+  height="17"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 20h.01" />
+  <path d="M2 8.82a15 15 0 0 1 20 0" />
+  <path d="M5 12.859a10 10 0 0 1 14 0" />
+  <path d="M8.5 16.429a5 5 0 0 1 7 0" />
+</svg>
+
+<svg
+  class="lucide lucide-bluetooth"
+  xmlns="http://www.w3.org/2000/svg"
+  width="16"
+  height="16"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m7 7 10 10-5 5V2l5 5L7 17" />
+</svg>
+
+<svg
+  class="lucide lucide-volume-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="17"
+  height="17"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+  <path d="M16 9a5 5 0 0 1 0 6" />
+  <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
+</svg>
+<span class="bat"><i></i></span><span>82%</span></div><div class="glass thick launch" data-r="28" style="border-radius:28px;"><div class="q">
+<svg
+  class="lucide lucide-search"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</svg>
+<span>fi</span><u></u></div><div class="row on"><span class="app " style="width:40px;height:40px;border-radius:11.6px;background:linear-gradient(160deg,#7fb4c4,#4b7f99)">
+<svg
+  class="lucide lucide-folder"
+  xmlns="http://www.w3.org/2000/svg"
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+</svg>
+</span><div><b>Files</b><small>App</small></div><kbd>↵</kbd></div><div class="row "><span class="app " style="width:40px;height:40px;border-radius:11.6px;background:linear-gradient(160deg,#f1d3a0,#d19a5e)">
+<svg
+  class="lucide lucide-notebook-pen"
+  xmlns="http://www.w3.org/2000/svg"
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
+  <path d="M2 6h4" />
+  <path d="M2 10h4" />
+  <path d="M2 14h4" />
+  <path d="M2 18h4" />
+  <path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
+</svg>
+</span><div><b>Field notes</b><small>App</small></div><kbd></kbd></div><div class="row "><span class="ri">
+<svg
+  class="lucide lucide-file-text"
+  xmlns="http://www.w3.org/2000/svg"
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+  <path d="M14 2v5a1 1 0 0 0 1 1h5" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</svg>
+</span><div><b>field-recordings.md</b><small>Documents, edited yesterday</small></div><kbd></kbd></div><div class="row "><span class="ri">
+<svg
+  class="lucide lucide-image"
+  xmlns="http://www.w3.org/2000/svg"
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.75"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+  <circle cx="9" cy="9" r="2" />
+  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+</svg>
+</span><div><b>Find a wallpaper</b><small>Forge Themes</small></div><kbd></kbd></div></div><div class="glass thin dock" data-r="26" style="border-radius:26px;"><span class="app run" style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#7fb4c4,#4b7f99)">
+<svg
+  class="lucide lucide-folder"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+</svg>
+</span><span class="app " style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#f0b18c,#cf7a6b)">
+<svg
+  class="lucide lucide-compass"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <circle cx="12" cy="12" r="10" />
+  <path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" />
+</svg>
+</span><span class="app run" style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#4a5370,#232a42)">
+<svg
+  class="lucide lucide-terminal"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" />
+</svg>
+</span><span class="app " style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#8fa6dd,#5168a8)">
+<svg
+  class="lucide lucide-braces"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
+  <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
+</svg>
+</span><span class="app run" style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#d596ad,#97608f)">
+<svg
+  class="lucide lucide-music-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m19 6-5.2-3.9a.5.5 0 0 0-.8.4V18" />
+  <circle cx="9" cy="18" r="4" />
+</svg>
+</span><span class="app " style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#f1d3a0,#d19a5e)">
+<svg
+  class="lucide lucide-notebook-pen"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4" />
+  <path d="M2 6h4" />
+  <path d="M2 10h4" />
+  <path d="M2 14h4" />
+  <path d="M2 18h4" />
+  <path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
+</svg>
+</span><span class="app " style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#a9a2dc,#6c68ae)">
+<svg
+  class="lucide lucide-gamepad-2"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <line x1="6" x2="10" y1="11" y2="11" />
+  <line x1="8" x2="8" y1="9" y2="13" />
+  <line x1="15" x2="15.01" y1="12" y2="12" />
+  <line x1="18" x2="18.01" y1="10" y2="10" />
+  <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5" />
+</svg>
+</span><span class="app " style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#9dc2a4,#5b8f83)">
+<svg
+  class="lucide lucide-shopping-bag"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M16 10a4 4 0 0 1-8 0" />
+  <path d="M3.103 6.034h17.794" />
+  <path d="M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z" />
+</svg>
+</span><span class="app " style="width:50px;height:50px;border-radius:14.5px;background:linear-gradient(160deg,#b9c1cf,#77839a)">
+<svg
+  class="lucide lucide-sliders-horizontal"
+  xmlns="http://www.w3.org/2000/svg"
+  width="25"
+  height="25"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.9"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M10 5H3" />
+  <path d="M12 19H3" />
+  <path d="M14 3v4" />
+  <path d="M16 17v4" />
+  <path d="M21 12h-9" />
+  <path d="M21 19h-5" />
+  <path d="M21 5h-7" />
+  <path d="M8 10v4" />
+  <path d="M8 12H3" />
+</svg>
+</span></div><script>// lens: bend the backdrop near the rim, blur the body
+const NS='http://www.w3.org/2000/svg';document.querySelectorAll('.glass').forEach((e,i)=>{
+ const w=e.offsetWidth,h=e.offsetHeight,r=Math.min(+e.dataset.r,h/2),thin=e.classList.contains('thin'),thick=e.classList.contains('thick');
+ const band=thin?13:24,S=thin?34:64,bl=thin?5:thick?20:15;
+ const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),d=x.createImageData(w,h);
+ const sd=(px,py)=>{const qx=Math.abs(px-w/2)-w/2+r,qy=Math.abs(py-h/2)-h/2+r;return Math.hypot(Math.max(qx,0),Math.max(qy,0))+Math.min(Math.max(qx,qy),0)-r};
+ for(let y=0;y<h;y++)for(let X=0;X<w;X++){const s=sd(X+.5,y+.5),k=Math.max(0,1+s/band),m=Math.min(1,k)**2.2;let gx=sd(X+1.5,y+.5)-sd(X-.5,y+.5),gy=sd(X+.5,y+1.5)-sd(X+.5,y-.5);const o=(y*w+X)*4;d.data[o]=128-gx/2*m*127;d.data[o+1]=128-gy/2*m*127;d.data[o+2]=128;d.data[o+3]=255}
+ x.putImageData(d,0,0);
+ document.getElementById('defs').insertAdjacentHTML('beforeend',`<filter id="f${i}" x="0" y="0" width="${w}" height="${h}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="${bl}" result="b"/><feImage href="${c.toDataURL()}" x="0" y="0" width="${w}" height="${h}" result="m"/><feDisplacementMap in="b" in2="m" scale="${S*2}" xChannelSelector="R" yChannelSelector="G" result="d"/><feColorMatrix in="d" type="saturate" values="1.45"/></filter>`);
+ e.style.backdropFilter=`url(#f${i})`});
+</script>
