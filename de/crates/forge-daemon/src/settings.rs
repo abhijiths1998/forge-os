@@ -10,7 +10,7 @@ use inotify::{Inotify, WatchMask};
 use crate::{
     state::Ctx,
     thermal,
-    util::{config_dir, find_tool, run_tool, runtime_forge_dir, state_dir, theme_sync, warn_shadowed},
+    util::{config_dir, run_tool, runtime_forge_dir, state_dir, theme_sync, warn_shadowed},
 };
 
 fn dnd_file() -> PathBuf {
@@ -61,10 +61,7 @@ impl Ctx {
     }
 
     pub async fn set_dark(&self, enabled: bool) -> Result<(), String> {
-        if !forge_wallpaper::set_pair_mode(enabled)? {
-            let forge = find_tool("forge").ok_or("the forge tool is missing")?;
-            run_tool(&forge, &["theme", if enabled { "dark" } else { "light" }]).await?;
-        }
+        forge_wallpaper::set_mode(enabled)?;
         self.hub.set(|s| &mut s.dark, read_dark());
         Ok(())
     }

@@ -342,19 +342,28 @@ pub fn read_theme() -> serde_json::Map<String, Value> {
     std::fs::read_to_string(theme_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// The mode switch while a light and dark pair is up: only theme.json's
-/// "dark" changes, and the picture and accent follow it. (A whole theme, as
-/// `forge theme dark` applies, would bring its own wallpaper and turn "colour
-/// from wallpaper" off.) False for any other wallpaper: nothing is written.
-pub fn set_pair_mode(dark: bool) -> Result<bool, String> {
-    if !current().is_some_and(|c| is_paired(&c)) {
-        return Ok(false);
+/// The light and dark switch: only theme.json's "dark" changes. The wallpaper,
+/// where the accent comes from and the look stay as they are (a whole theme,
+/// as `forge theme dark` applies, would bring its own). The accent of a
+/// wallpaper it is taken from follows, as does the picture of a light and dark
+/// pair. Chosen by hand, the mode holds until the picture next changes.
+pub fn set_mode(dark: bool) -> Result<(), String> {
+    // A first theme starts with what the wallpaper declares.
+    if !theme_file().exists() {
+        if let Some(p) = current() {
+            follow_wallpaper(&p)?;
+        }
     }
     let mut theme = read_theme();
     theme.insert("dark".into(), Value::Bool(dark));
+    // "Light or dark from the wallpaper" has had its say on this picture.
+    if theme.get("followWallpaperBrightness").and_then(Value::as_bool) == Some(true) {
+        if let Some(p) = current() {
+            theme.insert("wallpaperBrightnessOf".into(), Value::String(p.display().to_string()));
+        }
+    }
     let text = serde_json::to_string_pretty(&Value::Object(theme)).map_err(|e| e.to_string())? + "\n";
-    write_atomic(&theme_file(), text.as_bytes())?;
-    Ok(true)
+    write_atomic(&theme_file(), text.as_bytes())
 }
 
 /// The accent (and tint, and light/dark if asked) from the wallpaper, when
@@ -581,7 +590,7 @@ mod tests {
         // Settled: running it again writes nothing.
         assert!(!follow_wallpaper(&current().unwrap()).unwrap().1);
         // The dark mode switch itself touches only "dark": the theme stays.
-        assert!(set_pair_mode(false).unwrap());
+        set_mode(false).unwrap();
         assert_eq!(read_theme()["dark"], false);
         assert_eq!(read_theme()["accentFromWallpaper"], true);
         follow_wallpaper(&current().unwrap()).unwrap();
@@ -593,8 +602,21 @@ mod tests {
         std::fs::remove_file(&dark).unwrap();
         assert!(ends(Some(set("ForgePair").unwrap().path), "images"));
         set(&first).unwrap();
-        // Any other wallpaper is left to the whole-theme switch.
-        assert!(!set_pair_mode(true).unwrap());
+        // Over any other wallpaper too, only the mode changes, and it holds
+        // while that picture stays up.
+        let mut t = read_theme();
+        t.insert("accentFromWallpaper".into(), Value::Bool(true));
+        t.insert("followWallpaperBrightness".into(), Value::Bool(true));
+        t.insert("cornerRadius".into(), 7.into());
+        t.remove("wallpaperBrightnessOf");
+        std::fs::write(theme_file(), serde_json::to_string(&t).unwrap()).unwrap();
+        let before = current().unwrap();
+        for dark in [true, false] {
+            set_mode(dark).unwrap();
+            follow_wallpaper(&before).unwrap();
+            assert_eq!((seen("dark"), seen("cornerRadius")), (Value::Bool(dark), 7.into()));
+            assert_eq!((seen("accentFromWallpaper"), current().unwrap()), (Value::Bool(true), before.clone()));
+        }
         // A rotation of the user's own wins.
         let mut s = Settings::load();
         s.rotation.interval = "hourly".into();
