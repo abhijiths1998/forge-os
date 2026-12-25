@@ -191,7 +191,12 @@ class _DockSurfaceState extends State<DockSurface> {
         if (label != null)
           Positioned.fromRect(
             rect: label,
-            child: IgnorePointer(child: Center(child: Text(entries[hovered].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _labelStyle(style)))),
+            child: IgnorePointer(
+              child: Material(
+                type: MaterialType.transparency,
+                child: Center(child: Text(entries[hovered].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _labelStyle(style))),
+              ),
+            ),
           ),
       ]),
     );

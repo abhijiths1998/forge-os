@@ -78,7 +78,16 @@ class ShellState extends ChangeNotifier {
   StreamSubscription<Event>? _comp;
   StreamSubscription<Event>? _daemon;
 
+  /// Escape closes whatever is open. Not left to focus: the surfaces share one
+  /// focus tree, and the overlay's `autofocus` only fires the first time.
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape || popup == Popup.none) return false;
+    closePopup();
+    return true;
+  }
+
   Future<void> start() async {
+    HardwareKeyboard.instance.addHandler(_onKey);
     config = await loadConfig();
     _comp = compEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('comp stream: $e'));
     _daemon = daemonEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('daemon stream: $e'));
