@@ -282,3 +282,15 @@ const hueGradient = LinearGradient(colors: [
   Color(0xFF4DE5FF), Color(0xFF4D7BFF), Color(0xFFB84DFF), Color(0xFFFF4DB8),
   Color(0xFFFF4D4D),
 ]);
+
+/// For a field that sits in a box of its own. Without all of these the theme's
+/// fill and focus outline draw a second box inside that one.
+const bareField = InputDecoration(
+  isDense: true,
+  filled: false,
+  border: InputBorder.none,
+  enabledBorder: InputBorder.none,
+  focusedBorder: InputBorder.none,
+  disabledBorder: InputBorder.none,
+  contentPadding: EdgeInsets.zero,
+);

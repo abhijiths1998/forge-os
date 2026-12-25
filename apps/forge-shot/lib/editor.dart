@@ -431,7 +431,7 @@ class _EditorState extends State<Editor> {
         autofocus: true,
         style: TextStyle(color: _colour, fontSize: _width * 6 * _scale, fontWeight: FontWeight.w700),
         cursorColor: _colour,
-        decoration: const InputDecoration(border: InputBorder.none, isDense: true, hintText: 'Type, then Enter'),
+        decoration: bareField.copyWith(hintText: 'Type, then Enter'),
         onSubmitted: (_) => _commitText(),
         onTapOutside: (_) => _commitText(),
       ),

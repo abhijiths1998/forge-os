@@ -346,10 +346,10 @@ class _EditorState extends State<_Editor> {
                 autofocus: !widget.existing,
                 readOnly: ro,
                 style: TextStyle(color: p.text, fontSize: 20, fontWeight: FontWeight.w700),
-                decoration: InputDecoration(
+                decoration: bareField.copyWith(
                   hintText: 'Title',
                   hintStyle: TextStyle(color: p.dimText),
-                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
                 onSubmitted: (_) => ro ? null : _save(),
               ),

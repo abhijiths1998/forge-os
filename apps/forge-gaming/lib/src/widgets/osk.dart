@@ -106,11 +106,9 @@ class _GlassFieldState extends State<GlassField> {
                   onSubmitted: widget.onSubmitted,
                   style: TextStyle(color: p.text, fontSize: 14),
                   cursorColor: p.accent,
-                  decoration: InputDecoration(
+                  decoration: bareField.copyWith(
                     hintText: widget.hint,
                     hintStyle: TextStyle(color: p.dimText),
-                    border: InputBorder.none,
-                    isDense: true,
                     contentPadding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                 ),

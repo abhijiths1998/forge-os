@@ -302,7 +302,7 @@ class _LauncherState extends State<Launcher> {
                     cursorColor: style.accent,
                     cursorWidth: 2,
                     cursorHeight: 28,
-                    decoration: InputDecoration.collapsed(hintText: 'Search apps, files, or type a sum', hintStyle: input.copyWith(color: style.dim)),
+                    decoration: bareField.copyWith(hintText: 'Search apps, files, or type a sum', hintStyle: input.copyWith(color: style.dim)),
                   ),
                 ),
               ),

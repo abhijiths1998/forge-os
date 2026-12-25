@@ -259,8 +259,7 @@ class NoteEditorState extends State<NoteEditor> {
           inputFormatters: [ListContinuation()],
           style: TextStyle(color: p.text, fontSize: 15.5, height: 1.6),
           cursorColor: p.accent,
-          decoration: InputDecoration(
-            border: InputBorder.none,
+          decoration: bareField.copyWith(
             contentPadding: const EdgeInsets.fromLTRB(36, 22, 36, 80),
             hintText: 'Start writing…',
             hintStyle: TextStyle(color: p.dimText),

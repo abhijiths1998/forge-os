@@ -84,7 +84,7 @@ class _ToolbarState extends State<Toolbar> {
             controller: _pathText,
             focusNode: _pathFocus,
             style: TextStyle(color: p.text, fontSize: 13.5),
-            decoration: const InputDecoration(isDense: true, border: InputBorder.none),
+            decoration: bareField,
             onSubmitted: (t) {
               widget.onPathEditing(false);
               widget.c.go(t.trim() == trashFolder ? trashFolder : t.trim());
@@ -172,9 +172,7 @@ class _ToolbarState extends State<Toolbar> {
                 controller: _search,
                 focusNode: widget.searchFocus,
                 style: TextStyle(color: p.text, fontSize: 14),
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
+                decoration: bareField.copyWith(
                   hintText: c.inTrash ? 'Search the trash' : 'Search',
                   hintStyle: TextStyle(color: p.dimText, fontSize: 14),
                 ),

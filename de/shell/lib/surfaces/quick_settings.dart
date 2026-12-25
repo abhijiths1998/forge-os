@@ -492,7 +492,7 @@ class _WifiListState extends State<_WifiList> {
                     autofocus: true,
                     style: style.body,
                     cursorColor: style.accent,
-                    decoration: InputDecoration.collapsed(hintText: 'Password', hintStyle: style.body.copyWith(color: style.dim)),
+                    decoration: bareField.copyWith(hintText: 'Password', hintStyle: style.body.copyWith(color: style.dim)),
                     onSubmitted: (v) => _connect(n.ssid, v),
                   ),
                 ),
