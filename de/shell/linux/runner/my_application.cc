@@ -16,10 +16,6 @@
 //   overlay {visible, keyboard: "none"|"on_demand"|"exclusive", regions: [[x,y,w,h],…]}
 //   panel   {height?, regions?: [[x,y,w,h],…] or [] for the whole bar}
 //   widgets {visible, front, regions: [[x,y,w,h],…]}   front: over the windows (edit mode)
-//
-// Behind the panel, the popups' cards (overlay's "blur": [[x,y,w,h,radius],…])
-// and the widget cards (widgets' "radius") the runner also asks for blur
-// (blur.cc), for compositors that don't draw the glass themselves.
 
 #include "my_application.h"
 
@@ -28,9 +24,7 @@
 
 #include <cstring>
 #include <initializer_list>
-#include <vector>
 
-#include "blur.h"
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -171,32 +165,6 @@ static FlValue* lookup(FlValue* map, const char* key) {
   return fl_value_lookup_string(map, key);
 }
 
-static int number(FlValue* v) {
-  return fl_value_get_type(v) == FL_VALUE_TYPE_FLOAT ? (int)fl_value_get_float(v) : (int)fl_value_get_int(v);
-}
-
-// [[x,y,w,h(,radius)],…] as blur rects; `radius` < 0 rounds each fully (pills).
-static std::vector<BlurRect> blur_rects(FlValue* list, int radius) {
-  std::vector<BlurRect> rects;
-  if (list == nullptr || fl_value_get_type(list) != FL_VALUE_TYPE_LIST) return rects;
-  for (size_t i = 0; i < fl_value_get_length(list); i++) {
-    FlValue* r = fl_value_get_list_value(list, i);
-    if (fl_value_get_type(r) != FL_VALUE_TYPE_LIST || fl_value_get_length(r) < 4) continue;
-    BlurRect b = {number(fl_value_get_list_value(r, 0)), number(fl_value_get_list_value(r, 1)),
-                  number(fl_value_get_list_value(r, 2)), number(fl_value_get_list_value(r, 3)), radius};
-    if (fl_value_get_length(r) > 4) b.radius = number(fl_value_get_list_value(r, 4));
-    if (b.radius < 0) b.radius = b.height / 2;
-    // The catch-all input rect (edit mode) isn't a card.
-    if (b.width < 20000) rects.push_back(b);
-  }
-  return rects;
-}
-
-// The whole bar: wider than any screen, the compositor clips it.
-static void blur_whole_panel(MyApplication* self) {
-  forge_blur_set(self->panel, {{0, 0, 32000, self->panel_height, 0}});
-}
-
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   const gchar* method = fl_method_call_get_name(call);
@@ -224,7 +192,6 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     if (show != self->overlay_visible) set_overlay_full(self, show);
     self->overlay_visible = show;
     set_input_regions(self->overlay, show ? lookup(args, "regions") : nullptr);
-    forge_blur_set(self->overlay, blur_rects(show ? lookup(args, "blur") : nullptr, 20));
     if (show) gtk_widget_grab_focus(GTK_WIDGET(self->overlay_view));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "widgets") == 0) {
@@ -238,9 +205,6 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       gtk_layer_set_layer(self->widgets, fl_value_get_bool(front) ? GTK_LAYER_SHELL_LAYER_TOP : GTK_LAYER_SHELL_LAYER_BOTTOM);
     }
     set_input_regions(self->widgets, show ? lookup(args, "regions") : nullptr);
-    FlValue* radius = lookup(args, "radius");
-    forge_blur_set(self->widgets, blur_rects(show ? lookup(args, "regions") : nullptr,
-                                             radius != nullptr ? number(radius) : 16));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "panel") == 0) {
     FlValue* h = lookup(args, "height");
@@ -257,10 +221,8 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(self->panel));
       if (fl_value_get_type(regions) == FL_VALUE_TYPE_LIST && fl_value_get_length(regions) > 0) {
         set_input_regions(self->panel, regions);
-        forge_blur_set(self->panel, blur_rects(regions, -1));
       } else if (gw != nullptr) {
         gdk_window_input_shape_combine_region(gw, nullptr, 0, 0);
-        blur_whole_panel(self);
       }
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
@@ -300,7 +262,6 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(self->panel_view));
   gtk_widget_show(GTK_WIDGET(self->panel));
-  blur_whole_panel(self);
 
   // The engine runs once the panel's view is realised; only then can it
   // take a second view.

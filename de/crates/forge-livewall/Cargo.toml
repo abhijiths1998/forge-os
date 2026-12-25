@@ -19,5 +19,3 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 forge-palette = { path = "../forge-palette" }
 serde.workspace = true
 toml.workspace = true
-inotify = { version = "0.11", default-features = false }
-libc = "0.2"

@@ -6,8 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forge_ui/forge_ui.dart';
 
-import '../services/shell_state.dart';
-
 /// An app icon from a file path (svg or png), or a letter tile.
 class AppIcon extends StatelessWidget {
   const AppIcon({super.key, required this.path, required this.name, this.size = 24});
@@ -99,34 +97,6 @@ class _HoverButtonState extends State<HoverButton> {
 }
 
 /// A floating glass panel (the compositor's blur shows through when on).
-/// Tells the runner where this card is, so it can ask for blur behind it.
-class GlassRegion extends StatefulWidget {
-  const GlassRegion({super.key, required this.child});
-  final Widget child;
-
-  @override
-  State<GlassRegion> createState() => _GlassRegionState();
-}
-
-class _GlassRegionState extends State<GlassRegion> {
-  @override
-  void dispose() {
-    final card = this;
-    WidgetsBinding.instance.addPostFrameCallback((_) => ShellState.instance.setGlass(card, null));
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final box = context.mounted ? context.findRenderObject() as RenderBox? : null;
-      if (box == null || !box.hasSize) return;
-      ShellState.instance.setGlass(this, box.localToGlobal(Offset.zero) & box.size);
-    });
-    return widget.child;
-  }
-}
-
 class GlassPanel extends StatelessWidget {
   const GlassPanel({super.key, required this.palette, required this.child, this.width, this.padding = const EdgeInsets.all(16)});
   final ForgePalette palette;
@@ -136,18 +106,16 @@ class GlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassRegion(
-      child: Container(
-        width: width,
-        padding: padding,
-        decoration: BoxDecoration(
-          color: palette.window.withValues(alpha: 0.82),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: palette.rim),
-          boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 30, offset: Offset(0, 10))],
-        ),
-        child: child,
+    return Container(
+      width: width,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: palette.window.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: palette.rim),
+        boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 30, offset: Offset(0, 10))],
       ),
+      child: child,
     );
   }
 }

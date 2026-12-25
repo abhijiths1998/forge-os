@@ -34,8 +34,7 @@ trap 'rm -rf "${work}"' EXIT
 # ForgeDE (packages/forgede) builds from de/, copied beside it.
 if [ -d "${REPO_ROOT}/de" ]; then
     cp -r "${REPO_ROOT}/de" "${work}/de"
-    rm -rf "${work}/de/target" "${work}/de"/*/build "${work}/de"/*/.dart_tool "${work}/de/packages/forge_bridge/.dart_tool" \
-        "${work}/de/kwin/forge-decoration/build"
+    rm -rf "${work}/de/target" "${work}/de"/*/build "${work}/de"/*/.dart_tool "${work}/de/packages/forge_bridge/.dart_tool"
     # ForgeDE ships the theme sync it runs.
     install -m755 "${REPO_ROOT}/profile/airootfs/usr/local/bin/forge-theme-sync" "${work}/de/session/bin/forge-theme-sync"
     chown -R builder: "${work}/de"

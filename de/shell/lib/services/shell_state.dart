@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
-import '../forge_widgets/kit.dart' show widgetRadius;
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
@@ -230,16 +229,6 @@ class ShellState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The popups' cards (overlay coordinates), for the blur behind them
-  /// (widgets/common.dart's GlassRegion keeps this).
-  final Map<Object, Rect> glass = {};
-
-  void setGlass(Object card, Rect? rect) {
-    if (glass[card] == rect) return;
-    rect == null ? glass.remove(card) : glass[card] = rect;
-    syncOverlay();
-  }
-
   /// Toast rectangles (logical px, overlay coordinates), set by the overlay.
   List<Rect> toastRects = const [];
   String _lastOverlay = '';
@@ -257,13 +246,10 @@ class ShellState extends ChangeNotifier {
         : [
             for (final r in toastRects) [r.left.floor(), r.top.floor(), r.width.ceil(), r.height.ceil()],
           ];
-    final blur = [
-      for (final r in glass.values) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
-    ];
-    final key = '$visible $keyboard $regions $blur';
+    final key = '$visible $keyboard $regions';
     if (key == _lastOverlay) return;
     _lastOverlay = key;
-    _surfaces.invokeMethod('overlay', {'visible': visible, 'keyboard': keyboard, 'regions': regions, 'blur': blur}).catchError((_) {});
+    _surfaces.invokeMethod('overlay', {'visible': visible, 'keyboard': keyboard, 'regions': regions}).catchError((_) {});
   }
 
   void setToastRects(List<Rect> rects) {
@@ -296,10 +282,10 @@ class ShellState extends ChangeNotifier {
     final regions = [
       for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
     ];
-    final key = '$visible $front $regions $widgetRadius';
+    final key = '$visible $front $regions';
     if (key == _lastWidgets) return;
     _lastWidgets = key;
-    _surfaces.invokeMethod('widgets', {'visible': visible, 'front': front, 'regions': regions, 'radius': widgetRadius.round()}).catchError((_) {});
+    _surfaces.invokeMethod('widgets', {'visible': visible, 'front': front, 'regions': regions}).catchError((_) {});
   }
 
   // ---- actions ----

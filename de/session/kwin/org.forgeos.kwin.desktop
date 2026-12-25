@@ -1,7 +1,0 @@
-[Desktop Entry]
-# Lets forge-kwin (and nothing else it starts) take screenshots through KWin.
-Type=Application
-Name=ForgeDE KWin bridge
-Exec=/usr/bin/forge-kwin
-NoDisplay=true
-X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2

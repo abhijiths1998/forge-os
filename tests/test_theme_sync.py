@@ -111,7 +111,6 @@ def test_kde_colours_only_in_a_forge_session(sync, tmp_path, monkeypatch):
     text = globals_.read_text()
     assert "ColorScheme=Forge" in text and "Theme=x" in text and "BackgroundNormal=127,142,245" in text
     assert "BreezeDark" in (tmp_path / "kdeglobals.before-forge").read_text()
-    assert "127,142,245" in (tmp_path / "forge/kwin/kdeglobals").read_text()
 
 
 def test_check_reads_back_and_catches_wrong(sync, tmp_path, monkeypatch, capsys):
@@ -122,34 +121,3 @@ def test_check_reads_back_and_catches_wrong(sync, tmp_path, monkeypatch, capsys)
     set_theme(sync, dark=False, accent="#FF8800")
     assert not sync.main(["--check"])
     assert "WRONG  prompt colours" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("installed, loaded, ok", [
-    (True, "org.forgeos.decoration", True),
-    (True, "org.kde.breeze", False),  # configured, but KWin fell back
-    (True, None, True),  # KWin not running: what is configured
-    (False, None, False),
-])
-def test_check_wants_forge_title_bars(sync, tmp_path, monkeypatch, capsys, installed, loaded, ok):
-    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "Forge")
-    plugins = tmp_path / "plugins"
-    if installed:
-        (plugins / "org.kde.kdecoration3").mkdir(parents=True)
-        (plugins / "org.kde.kdecoration3/org.forgeos.decoration.so").write_text("")
-    monkeypatch.setenv("FORGE_QT_PLUGIN_DIRS", str(plugins))
-    monkeypatch.setattr(sync, "decoration_installed", lambda: installed)
-    (tmp_path / "forge/kwin").mkdir(parents=True)
-    library = "org.forgeos.decoration" if installed else "org.kde.breeze"
-    (tmp_path / "forge/kwin/kwinrc").write_text(f"[org.kde.kdecoration2]\nlibrary={library}\n")
-
-    def run(*cmd):
-        if loaded and "supportInformation" in cmd:
-            report = f's "x\\nDecoration\\n==========\\nPlugin: {loaded}\\nTheme: Breeze"'
-            return type("Result", (), {"returncode": 0, "stdout": report})()
-        return None
-
-    monkeypatch.setattr(sync, "run", run)
-    sync.check(sync.theme())
-    out = capsys.readouterr().out
-    assert ("OK     kwin decoration plugin" in out) == ok, out
-    assert ("WRONG  kwin decoration plugin" in out) != ok, out

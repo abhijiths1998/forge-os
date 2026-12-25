@@ -54,7 +54,7 @@ class _WidgetBoardState extends State<WidgetBoard> {
         final board = Container(
           width: boardWidth,
           decoration: BoxDecoration(
-            color: p.window.withValues(alpha: 0.85),
+            color: p.window.withValues(alpha: 0.97),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: p.rim),
             boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 30, offset: Offset(0, 10))],

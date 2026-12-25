@@ -24,8 +24,8 @@ Code read theme.json themselves. This takes it to the rest:
             appearance portal read (light/dark and accent for Firefox,
             Chromium, Electron, Flatpak)
   qt        Qt 5 and 6 apps: a Forge Glass palette through qt5ct/qt6ct
-  kde       KDE's colours (kdeglobals), in a Forge session and in KWin's
-            private config folder, so KWin's own UI and KDE apps follow
+  kde       KDE's colours (kdeglobals), in a Forge session, so KDE apps
+            follow
   shell     ~/.config/forge/theme.sh: the zsh prompt's and `forge`'s colours, and
             the terminal's 16 (FORGE_ANSI_*, docs/terminal-palette.md)
   fastfetch ~/.config/forge/fastfetch/colors.jsonc: forge-fetch's colours
@@ -50,7 +50,6 @@ THEME = CONFIG / "forge/theme.json"
 SHELL = CONFIG / "forge/theme.sh"
 FASTFETCH = CONFIG / "forge/fastfetch/colors.jsonc"
 DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
-RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"))
 # The stamp ForgeDE looks for to tell this copy from an old one on PATH.
 VERSION = "2026.12.25"
 LOGIN = Path("/usr/share/sddm/themes/forge-glass/theme.conf.user")
@@ -608,15 +607,9 @@ def merge_ini(path, groups):
 
 
 def kde_files():
-    """The kdeglobals files that are Forge's to colour: the user's only in a
-    Forge session (another desktop keeps its own), KWin's private one always
-    once it exists."""
-    files = []
-    if in_forge_session():
-        files.append(CONFIG / "kdeglobals")
-    if in_forge_session() or (CONFIG / "forge/kwin").is_dir():
-        files.append(CONFIG / "forge/kwin/kdeglobals")
-    return files
+    """The kdeglobals files that are Forge's to colour: the user's, only in a
+    Forge session (another desktop keeps its own)."""
+    return [CONFIG / "kdeglobals"] if in_forge_session() else []
 
 
 def kde(t):
@@ -634,8 +627,7 @@ def kde(t):
     if not changed:
         return "already in step"
     if shutil.which("dbus-send") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        # KWin re-reads its colours; KDE apps their palette.
-        run("dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+        # KDE apps re-read their palette.
         run("dbus-send", "--session", "--type=signal", "/KGlobalSettings",
             "org.kde.KGlobalSettings.notifyChange", "int32:0", "int32:0")
     return f"accent {t['accent']}"
@@ -752,23 +744,6 @@ def portal_scheme():
     return {"v u 1": "dark", "v u 2": "light", "v u 0": "no preference"}.get(r.stdout.strip(), r.stdout.strip())
 
 
-def decoration_installed():
-    dirs = os.environ.get("FORGE_QT_PLUGIN_DIRS", "").split(":") + ["/usr/lib/qt6/plugins"]
-    return any(d and (Path(d) / "org.kde.kdecoration3/org.forgeos.decoration.so").exists() for d in dirs)
-
-
-def loaded_decoration():
-    """The title bar plugin the running ForgeDE KWin really has, if it answers."""
-    if not in_forge_session():
-        return None
-    r = run("busctl", "--user", "--timeout=2", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "supportInformation")
-    if r is None or r.returncode != 0:
-        return None
-    # busctl prints the report as one string, newlines written out.
-    found = re.search(r"Decoration\\n=+\\nPlugin: ([\w.]+)", r.stdout)
-    return found.group(1) if found else None
-
-
 def shadowing():
     """Another forge-theme-sync that a plain `forge-theme-sync` would run."""
     other = shutil.which("forge-theme-sync")
@@ -790,24 +765,10 @@ def checks(t):
     out = []
     add = lambda *row: out.append(row)  # noqa: E731
 
-    kwin = CONFIG / "forge/kwin"
-    if (kwin / "kwinrc").exists():
-        # ForgeDE always wants its own: KWin falls back to Breeze quietly.
-        configured = ini_value(kwin / "kwinrc", "org.kde.kdecoration2", "library") if decoration_installed() else "org.kde.breeze"
-        add("kwin decoration plugin", "org.forgeos.decoration", loaded_decoration() or configured)
-        state = RUNTIME / "forge/decoration.json"
-        if state.exists():
-            try:
-                live = json.loads(state.read_text())
-            except ValueError:
-                live = {}
-            add("kwin title bars", f"{mode} {accent}",
-                f"{'dark' if live.get('dark') else 'light'} {str(live.get('accent', '')).upper()}")
-    want = {g: keys for g, keys in kde_groups(t).items()}
+    want = kde_groups(t)
     for path in kde_files():
-        where = "kwin colours" if path.parent == kwin else "kde colours"
         for group in ("Colors:Selection", "Colors:Window"):
-            add(f"{where} {group[7:].lower()}", want[group]["BackgroundNormal"],
+            add(f"kde colours {group[7:].lower()}", want[group]["BackgroundNormal"],
                 ini_value(path, group, "BackgroundNormal"))
 
     theme_css = DATA / "themes" / gtk_theme_name(t) / "gtk-3.0/gtk.css"

@@ -1,8 +1,0 @@
-[Desktop Entry]
-Name=ForgeDE (KWin)
-Comment=Forge's desktop on the KWin compositor: the same daemon and Flutter shell
-Exec=forgede-kwin-session
-TryExec=forgede-kwin-session
-Type=Application
-DesktopNames=Forge
-Keywords=wayland;forge;kwin;

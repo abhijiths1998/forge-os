@@ -9,9 +9,7 @@ dest=${2:-}
 r="${dest}${prefix}"
 t="${CARGO_TARGET_DIR:-$D/target}/release"
 
-bins=(forge-comp forge-daemon forgectl forge-portal forge-fetch forge-livewall forge-kwin)
-deco=org.kde.kdecoration3/org.forgeos.decoration.so
-deco_so="${FORGE_DECORATION_DIR:-$D/kwin/forge-decoration/build/plugins}/$deco"
+bins=(forge-comp forge-daemon forgectl forge-portal forge-fetch forge-livewall)
 
 # Refuse anything missing or older than its sources (a stale build once hid
 # the Power & battery page), before a single file is written: `just build`.
@@ -26,9 +24,6 @@ for b in "${bins[@]}"; do
         [[ -n $f && $f -nt $t/$b ]] && stale "$b"
     done < <(sed 's/^[^:]*: *//; s/\\ /\x01/g' "$t/$b.d" | tr ' ' '\n' | tr '\001' ' ')
 done
-if [[ ! -f $deco_so ]] || [[ -n $(find "$D/kwin/forge-decoration" -maxdepth 1 -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.json' \) -newer "$deco_so" -print -quit) ]]; then
-    stale "the title bar plugin"
-fi
 # The Flutter bundles keep their lib/ and data/ beside the binary.
 for app in shell settings; do
     so="$D/$app/build/linux/x64/release/bundle/lib/libapp.so"
@@ -52,15 +47,12 @@ for f in "$D"/crates/forge-livewall/shaders/*.frag; do
     install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
 install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
-# The KWin session and Forge's title bars for it.
-install -Dm755 "$D/session/forgede-kwin-session" "$r/bin/forgede-kwin-session"
-install -Dm644 "$D/session/forgede-kwin.desktop" "$r/share/wayland-sessions/forgede-kwin.desktop"
-install -Dm644 "$D/session/kwin/org.forgeos.kwin.desktop" "$r/share/applications/org.forgeos.kwin.desktop"
-install -Dm755 "$deco_so" "$r/lib/qt6/plugins/$deco"
-# The lock screen's look, for KWin's screen locker.
-for f in metadata.json contents/lockscreen/LockScreen.qml contents/lockscreen/config.xml; do
-    install -Dm644 "$D/session/kwin/lockscreen/$f" "$r/share/plasma/shells/org.forgeos.lockscreen/$f"
-done
+# An earlier install may have left the KWin session here: without this its
+# login-screen entry would stay.
+rm -f "$r/bin/forgede-kwin-session" "$r/bin/forge-kwin" \
+    "$r/share/wayland-sessions/forgede-kwin.desktop" "$r/share/applications/org.forgeos.kwin.desktop" \
+    "$r/lib/qt6/plugins/org.kde.kdecoration3/org.forgeos.decoration.so"
+rm -rf "$r/share/plasma/shells/org.forgeos.lockscreen"
 # The theme everywhere. The package build copies it into session/bin (above);
 # from the repo it's the ISO's.
 if [[ ! -f "$D/session/bin/forge-theme-sync" ]]; then

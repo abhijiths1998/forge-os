@@ -45,7 +45,7 @@ class OverlaySurface extends StatelessWidget {
               if (s.popup == Popup.launcher) Center(child: Launcher()),
               if (s.popup == Popup.shortcuts) Center(child: ShortcutPanel()),
               if (s.popup == Popup.power) Center(child: _PowerMenu(p: p)),
-              if (s.popup == Popup.widgets) Positioned(top: top, left: 12, bottom: 12, child: GlassRegion(child: WidgetBoard())),
+              if (s.popup == Popup.widgets) Positioned(top: top, left: 12, bottom: 12, child: WidgetBoard()),
               if (s.popup == Popup.quickSettings) Positioned(top: top, right: 12, child: QuickSettings()),
               if (s.popup == Popup.notifications) Positioned(top: top, right: 12, bottom: 12, child: _NotificationCentre(p: p)),
               if (s.popup == Popup.none && s.toasts.isNotEmpty) Positioned(top: top, right: 12, child: _Toasts(p: p)),
