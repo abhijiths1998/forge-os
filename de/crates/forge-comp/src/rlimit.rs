@@ -38,22 +38,67 @@ pub fn raise() {
     }
 }
 
-/// Gives a child the limit forge-comp started with.
+/// What the programs we start are marked with for the kernel's out-of-memory
+/// killer, as systemd marks ForgeDE's own services. The compositor stays at
+/// its session's 0 (going below needs privilege), so an app goes first.
+const CHILD_OOM_SCORE: &[u8] = b"200";
+
+/// Gives a child the limit forge-comp started with, and makes it a likelier
+/// victim than the compositor when memory runs out.
 pub fn restore_for(cmd: &mut Command) {
-    let Some(orig) = ORIGINAL.get().copied() else { return };
-    // SAFETY: setrlimit is async-signal-safe, so it may run between fork and
-    // exec; it touches nothing but the child's own limit.
+    let orig = ORIGINAL.get().copied();
+    // SAFETY: setrlimit, open, write and close are async-signal-safe, so they
+    // may run between fork and exec; they touch nothing but the child.
     unsafe {
         cmd.pre_exec(move || {
-            libc::setrlimit(libc::RLIMIT_NOFILE, &orig);
+            if let Some(orig) = &orig {
+                libc::setrlimit(libc::RLIMIT_NOFILE, orig);
+            }
+            raise_oom_score();
             Ok(())
         });
+    }
+}
+
+/// Raises this process's score to the children's (never lowers it). Only
+/// async-signal-safe calls: it runs between fork and exec.
+fn raise_oom_score() {
+    // SAFETY: plain libc calls on a static path and stack buffers.
+    unsafe {
+        let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+        if fd < 0 {
+            return;
+        }
+        let mut now = [0u8; 8];
+        let n = libc::read(fd, now.as_mut_ptr().cast(), now.len());
+        let mut score = 0i32;
+        let mut negative = false;
+        for &b in &now[..n.max(0) as usize] {
+            match b {
+                b'-' => negative = true,
+                b'0'..=b'9' => score = score * 10 + i32::from(b - b'0'),
+                _ => break,
+            }
+        }
+        if negative || score < 200 {
+            libc::write(fd, CHILD_OOM_SCORE.as_ptr().cast(), CHILD_OOM_SCORE.len());
+        }
+        libc::close(fd);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn children_are_marked_to_go_first() {
+        let mut cmd = Command::new("/bin/cat");
+        cmd.arg("/proc/self/oom_score_adj");
+        restore_for(&mut cmd);
+        let out = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
+        assert!(out.trim().parse::<i32>().unwrap() >= 200, "{out}");
+    }
 
     #[test]
     fn raise_then_children_get_the_original() {

@@ -35,6 +35,7 @@ mod switcher;
 mod theme;
 mod udev;
 mod wallpaper;
+mod watchdog;
 mod win;
 mod winit;
 mod wm;
@@ -102,39 +103,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         TimeoutAction::Drop
     })?;
-    watchdog(&event_loop)?;
+    watchdog::start(&event_loop)?;
     event_loop.run(None, &mut state, |state| {
         state.winit_maybe_render();
         state.udev_maybe_render();
         state.ipc_flush();
         let _ = state.display_handle.flush_clients();
-    })?;
-    Ok(())
-}
-
-/// If the event loop stops turning (a GPU call that never returns), abort
-/// after 12 s so the login screen comes back instead of a frozen screen.
-fn watchdog(event_loop: &EventLoop<'static, Forge>) -> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
-    if std::env::var_os("FORGE_NO_WATCHDOG").is_some() {
-        return Ok(());
-    }
-    let start = std::time::Instant::now();
-    let beat = Arc::new(AtomicU64::new(0));
-    let loop_beat = beat.clone();
-    // 5 s heartbeat: cheap, and well inside the 12 s limit.
-    event_loop.handle().insert_source(Timer::from_duration(Duration::from_secs(5)), move |_, _, _| {
-        loop_beat.store(start.elapsed().as_secs(), Ordering::Relaxed);
-        TimeoutAction::ToDuration(Duration::from_secs(5))
-    })?;
-    std::thread::Builder::new().name("watchdog".into()).spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(3));
-        let now = start.elapsed().as_secs();
-        let last = beat.load(Ordering::Relaxed);
-        if now > 8 && now.saturating_sub(last) > 12 {
-            eprintln!("forge-comp: event loop stuck for {}s, giving up", now - last);
-            std::process::abort();
-        }
     })?;
     Ok(())
 }
