@@ -19,7 +19,7 @@ use smithay::{
     },
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+        wayland_server::{protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
@@ -375,7 +375,7 @@ impl Forge {
     fn hold_for_launcher(&mut self) {
         let Some(overlay) = self.overlay_surface() else { return };
         let keyboard = self.seat.get_keyboard().unwrap();
-        if keyboard.current_focus() == Some(crate::focus::KbFocus::from(overlay.clone())) || !self.panes.declared(&overlay.id()) {
+        if keyboard.current_focus() == Some(crate::focus::KbFocus::from(overlay.clone())) {
             return;
         }
         self.held = Held { since: Some(Instant::now()), ..Held::default() };
