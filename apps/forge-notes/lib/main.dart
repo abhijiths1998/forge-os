@@ -35,6 +35,7 @@ class _NotesAppState extends State<NotesApp> {
   bool panel = true;
   Timer? _tick, _themePoll;
   int _n = 0;
+  String _shown = '';
   AppLifecycleListener? _exit;
 
   @override
@@ -90,7 +91,22 @@ class _NotesAppState extends State<NotesApp> {
       _editorKey.currentState?.reloadIfChangedOnDisk();
       _reload();
     }
-    setState(() {});
+    // A rebuild is a frame on screen: only when there is something new to see.
+    final now = _snapshot();
+    if (now != _shown) setState(() => _shown = now);
+  }
+
+  /// What the clock can change: the recording, the notes, their ages and the
+  /// open note's recordings.
+  String _snapshot() {
+    final open = _open;
+    return [
+      if (live case final l?) '${l.state} ${l.note} ${l.elapsed.inSeconds}',
+      for (final n in notes)
+        '${n.dir} ${n.title} ${n.preview} ${n.recordingCount} ${n.modified} ${fmtRelative(n.modified)}',
+      if (panel && open != null)
+        for (final r in recordingsOf(open)) '${r.dir} ${r.state} ${r.progress} ${r.media?.path} ${r.summaryText?.hashCode}',
+    ].join('\n');
   }
 
   /// Finished recordings' AI notes go into their note, once.

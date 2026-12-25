@@ -2,6 +2,7 @@
 // as in branding-source/glass/colors.py) tinted and accented by the theme.
 // The Forge apps' own UI (ForgePalette) and forge-theme-sync's GTK/Qt
 // colours come from the same values, so they always match.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -211,7 +212,19 @@ class ForgePalette {
   /// False when theme.json turns animations off.
   bool get motion => theme.extra['animations'] != 0;
 
+  /// The same theme gives the same [ThemeData] object. It has to: its state
+  /// closures never compare equal, so MaterialApp took every rebuild for a
+  /// change of theme and animated between two identical ones.
   ThemeData materialTheme() {
+    final key = jsonEncode(theme.toJson());
+    var built = _built;
+    if (built == null || built.$1 != key) _built = built = (key, _materialTheme());
+    return built.$2;
+  }
+
+  static (String, ThemeData)? _built;
+
+  ThemeData _materialTheme() {
     final brightness = dark ? Brightness.dark : Brightness.light;
     // Fields and menus: a fill, no line.
     OutlineInputBorder field([Color? edge]) => OutlineInputBorder(

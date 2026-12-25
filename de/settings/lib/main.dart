@@ -30,6 +30,8 @@ class SettingsModel extends ChangeNotifier {
   ForgePalette palette = ForgePalette.current();
   Timer? _saveTimer;
   bool saved = true;
+  /// The open page shows the daemon's state, which changes all the time.
+  bool showsSystem = false;
 
   Future<void> load() async {
     config = await loadConfig();
@@ -50,7 +52,8 @@ class SettingsModel extends ChangeNotifier {
     daemonEvents().listen((e) {
       if (e case Event_Daemon(:final state)) {
         system = state;
-        notifyListeners();
+        // A rebuild is a frame on screen: not for things nobody is shown.
+        if (showsSystem) notifyListeners();
       }
     });
     final themeFile = ForgeTheme.currentFile;
@@ -149,6 +152,7 @@ class _SettingsHomeState extends State<SettingsHome> {
   Widget build(BuildContext context) {
     final m = widget.model;
     final p = m.palette;
+    m.showsSystem = const {'network', 'bluetooth', 'sound', 'power', 'about'}.contains(pages[_page].id);
     return ListenableBuilder(
       listenable: m,
       builder: (context, _) => Scaffold(

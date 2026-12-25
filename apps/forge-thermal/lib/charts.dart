@@ -51,14 +51,14 @@ class TempGauge extends StatelessWidget {
   Widget build(BuildContext context) {
     final v = value;
     final heat = v == null ? null : heatOf(v, limit);
+    final shown = v ?? min;
     return SizedBox(
       width: size,
       height: size,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: v ?? min),
-        duration: const Duration(milliseconds: 600),
-        curve: Curves.easeOutCubic,
-        builder: (context, shown, _) => CustomPaint(
+      // No easing between readings: they come every other second, and easing
+      // each one kept the window drawing a third of the time.
+      child: Builder(
+        builder: (context) => CustomPaint(
           painter: _GaugePainter(
             fraction: ((shown - min) / (limit - min)).clamp(0.0, 1.0),
             track: palette.hover,
