@@ -19,7 +19,7 @@ use forge_ipc::Config;
 use crate::util::{config_dir, state_dir};
 
 /// Bump when the drawings or the colour function change, to write them anew.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 macro_rules! icon {
     ($name:literal, $dh:literal, $dl:literal, $chroma:literal) => {
@@ -155,17 +155,40 @@ fn under_white(mut light: f64, chroma: f64, hue: f64) -> Rgb {
     }
 }
 
+/// A hue moved out of olive and brown: under a white glyph a tile can't be
+/// light enough for yellow to look like yellow. The yellows are folded into
+/// coral-to-amber and the yellow-greens pushed on to green; hues keep their
+/// order, so neighbours stay apart.
+fn clean_hue(h: f64) -> f64 {
+    match h.rem_euclid(360.0) {
+        h if h < 20.0 => h,
+        h if h < 115.0 => 20.0 + (h - 20.0) * 0.4,
+        h if h < 180.0 => 150.0 + (h - 115.0) * 30.0 / 65.0,
+        h => h,
+    }
+}
+
 /// An app's two gradient stops for this accent.
 fn tones(accent: Rgb, dark: bool, f: &Family) -> (Rgb, Rgb) {
     let (_, c, h) = to_oklch(accent);
     // A grey accent stays grey: its family differs in lightness alone, so
     // by more of it.
     let grey = c < 0.025;
-    let chroma = if grey { c } else { c.clamp(0.075, 0.13) } * f.chroma;
-    let hue = h + f.hue * HUE_SPREAD;
+    let mut chroma = if grey { c } else { c.clamp(0.075, 0.13) } * f.chroma;
+    let mut hue = if grey { h } else { clean_hue(h + f.hue * HUE_SPREAD) };
     // Light mode's tiles sit on pale glass: a shade deeper, not washed out.
     // Never so dark that the tile reads as a hole in the dock.
-    let mid = (if dark { 0.565 } else { 0.545 } + f.light * if grey { 1.6 } else { 1.0 }).max(0.34);
+    let mut mid = (if dark { 0.565 } else { 0.545 } + f.light * if grey { 1.6 } else { 1.0 }).max(0.34);
+    // Warm hues turn to mud when dull or dim: lighter and fuller. The
+    // terminal stays dark, so it takes plum instead of brown.
+    if !grey && (10.0..=75.0).contains(&hue) {
+        if f.light < -0.2 {
+            hue = 350.0;
+        } else {
+            mid = if dark { 0.63 } else { 0.615 } + f.light * 0.5;
+            chroma = c.clamp(0.115, 0.14) * f.chroma.max(0.6);
+        }
+    }
     (under_white(mid + 0.065, chroma * 0.9, hue), under_white(mid - 0.055, chroma, hue))
 }
 
@@ -345,6 +368,21 @@ mod tests {
                         assert!(ratio >= 3.0, "{a} {dark} {}: {} {ratio:.2}", f.name, hex(c));
                         // And never so dark it's a hole in the dock.
                         assert!(luminance(c) > 0.015, "{a} {dark} {}: {}", f.name, hex(c));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_tile_is_olive_or_brown() {
+        for a in ACCENTS {
+            for dark in [true, false] {
+                for f in FAMILY {
+                    let (from, to) = tones(parse_hex(a).unwrap(), dark, f);
+                    for c in [from, to] {
+                        let (l, chroma, h) = to_oklch(c);
+                        assert!(chroma < 0.03 || !(70.0..140.0).contains(&h.rem_euclid(360.0)), "{a} {dark} {}: {} olive (L {l:.2}, hue {h:.0})", f.name, hex(c));
                     }
                 }
             }
