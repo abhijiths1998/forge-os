@@ -1003,9 +1003,13 @@ fn lock_layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, 
 
     out.extend(state.wallpaper_elements(renderer, size, scale, whole).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))));
     // Under the wallpaper, so nothing else can show even before it is there.
-    let dark = if theme.dark { [0.10, 0.11, 0.20] } else { [0.45, 0.55, 0.57] };
-    let colour = [dark[0] * whole, dark[1] * whole, dark[2] * whole, whole];
-    let id = state.lock_dim_id.clone();
-    out.push(ForgeElement::Solid(SolidColorRenderElement::new(id, Rectangle::from_size(size), (whole * 255.0) as usize, colour, Kind::Unspecified)));
+    // Not while it leaves: it would darken the desktop as it comes back, and
+    // fill the screen a second time each frame.
+    if whole >= 1.0 {
+        let dark = if theme.dark { [0.10, 0.11, 0.20] } else { [0.45, 0.55, 0.57] };
+        let colour = [dark[0], dark[1], dark[2], 1.0];
+        let id = state.lock_dim_id.clone();
+        out.push(ForgeElement::Solid(SolidColorRenderElement::new(id, Rectangle::from_size(size), 0, colour, Kind::Unspecified)));
+    }
     out
 }
