@@ -107,7 +107,6 @@ class _FileBrowserState extends State<_FileBrowser> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 80, vertical: 48),
         child: Glass(
           palette: p,
-          strength: 1.6,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(widget.title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
             const SizedBox(height: 4),

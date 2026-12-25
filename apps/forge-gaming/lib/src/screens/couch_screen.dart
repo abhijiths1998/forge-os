@@ -74,7 +74,6 @@ class _CouchScreenState extends State<CouchScreen> {
           constraints: const BoxConstraints(maxWidth: 380),
           child: Glass(
             palette: p,
-            strength: 1.6,
             child: FocusTraversalGroup(
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('Forge Gaming', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: p.text)),
@@ -229,7 +228,6 @@ class _CouchScreenState extends State<CouchScreen> {
         Glass(
           palette: p,
           radius: 30,
-          blur: 20,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
           child: Row(children: [
             Icon(Icons.gamepad_rounded, size: 20, color: pads.isEmpty ? Colors.white54 : p.positive),
@@ -258,7 +256,7 @@ class _CouchScreenState extends State<CouchScreen> {
               style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
           if (g.running) ...[
             const SizedBox(width: 14),
-            Text('● PLAYING NOW', style: TextStyle(color: p.positive, fontWeight: FontWeight.w800)),
+            Text('● Playing now', style: TextStyle(color: p.positive, fontWeight: FontWeight.w800)),
           ],
         ]),
         const SizedBox(height: 8),

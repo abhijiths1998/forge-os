@@ -294,7 +294,6 @@ class GameScreen extends StatelessWidget {
     return Glass(
       palette: p,
       radius: 16,
-      blur: 18,
       padding: EdgeInsets.symmetric(horizontal: couch ? 22 : 18, vertical: couch ? 16 : 12),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: couch ? 24 : 20, color: p.accent),
@@ -327,7 +326,6 @@ class GameScreen extends StatelessWidget {
           insetPadding: const EdgeInsets.all(48),
           child: Glass(
             palette: palette,
-            strength: 1.6,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text('${g.title} — last run',
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: palette.text)),

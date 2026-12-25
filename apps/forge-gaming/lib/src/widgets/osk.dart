@@ -196,7 +196,7 @@ class _PadKeyboardState extends State<_PadKeyboard> {
               type: MaterialType.transparency,
               child: Glass(
                 palette: p,
-                strength: 1.4,
+                solid: true,
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   if (widget.title.isNotEmpty)
                     Align(

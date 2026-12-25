@@ -11,70 +11,33 @@ import 'package:forge_ui/forge_ui.dart';
 import '../models.dart';
 import '../pad.dart';
 
-/// A frosted panel: blurs what is behind it, a soft light-to-clear sheen,
-/// a shadow, no border.
+/// A panel in the shared fills: a faint one on the window's glass, a nearly
+/// solid one where it lies over other content (dialogs, toasts, the
+/// keyboard). No outline, gradient or shadow.
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
     required this.palette,
     required this.child,
-    this.radius = 22,
+    this.radius = 16,
     this.padding = const EdgeInsets.all(20),
-    this.blur = 28,
-    this.strength = 1,
+    this.solid = false,
   });
 
   final ForgePalette palette;
   final Widget child;
   final double radius;
   final EdgeInsetsGeometry padding;
-  final double blur;
-
-  /// How milky the glass is; 1 is the default panel.
-  final double strength;
+  final bool solid;
 
   @override
   Widget build(BuildContext context) {
-    const light = Colors.white;
-    final shade = palette.dark ? Colors.black : const Color(0xFF8090A0);
-    final r = BorderRadius.circular(radius);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: r,
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 32, offset: const Offset(0, 12)),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: r,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  light.withValues(alpha: (palette.dark ? 0.13 : 0.55) * strength),
-                  light.withValues(alpha: (palette.dark ? 0.05 : 0.30) * strength),
-                  shade.withValues(alpha: (palette.dark ? 0.10 : 0.05) * strength),
-                ],
-                stops: const [0, 0.55, 1],
-              ),
-            ),
-            // The sheen along the top edge that makes it read as glass.
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.center,
-                  colors: [light.withValues(alpha: 0.10 * strength), light.withValues(alpha: 0)],
-                ),
-              ),
-              child: Padding(padding: padding, child: child),
-            ),
-          ),
-        ),
+    final over = solid || ModalRoute.of(context) is PopupRoute;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: ColoredBox(
+        color: over ? palette.surface : palette.card,
+        child: Padding(padding: padding, child: child),
       ),
     );
   }
@@ -195,8 +158,8 @@ class Backdrop extends StatelessWidget {
                 ),
               ),
       ),
-      // Keep text readable: darken towards the bottom-left where content sits.
-      DecoratedBox(
+      // Keep text readable over art: darken towards the bottom-left.
+      if (g != null) DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topRight,
@@ -305,13 +268,12 @@ class FocusGlow extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(radius),
           boxShadow: [
-            if (focused)
-              BoxShadow(color: palette.accent.withValues(alpha: 0.55), blurRadius: 28, spreadRadius: 1),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: on ? 0.40 : 0.25),
-              blurRadius: on ? 26 : 14,
-              offset: Offset(0, on ? 12 : 6),
-            ),
+            if (on)
+              BoxShadow(
+                color: const Color(0xFF0A0E22).withValues(alpha: 0.30),
+                blurRadius: 22,
+                offset: const Offset(0, 8),
+              ),
           ],
         ),
         foregroundDecoration: BoxDecoration(
@@ -370,14 +332,8 @@ class GlassButton extends StatelessWidget {
             duration: const Duration(milliseconds: 160),
             padding: EdgeInsets.symmetric(horizontal: large ? 30 : 18, vertical: large ? 15 : 10),
             decoration: BoxDecoration(
-              gradient: filled
-                  ? LinearGradient(colors: [
-                      Color.lerp(base, Colors.white, focused ? 0.18 : 0.05)!,
-                      Color.lerp(base, Colors.black, 0.15)!,
-                    ])
-                  : null,
               color: filled
-                  ? null
+                  ? Color.lerp(base, Colors.white, focused || hovered ? 0.12 : 0)
                   : Colors.white.withValues(alpha: focused || hovered ? 0.18 : (palette.dark ? 0.08 : 0.35)),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [

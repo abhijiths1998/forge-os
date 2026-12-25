@@ -180,7 +180,7 @@ class _ToastsState extends State<_Toasts> {
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Glass(
                   palette: widget.palette,
-                  strength: 1.8,
+                  solid: true,
                   radius: 16,
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                   child: Text(text,

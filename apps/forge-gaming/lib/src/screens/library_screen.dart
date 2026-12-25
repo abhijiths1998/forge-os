@@ -11,7 +11,6 @@ import '../store.dart';
 import '../widgets/cover_tile.dart';
 import '../widgets/glass.dart';
 import '../widgets/osk.dart';
-import '../window.dart';
 import 'editor_screen.dart';
 import 'game_screen.dart';
 import 'runners_screen.dart';
@@ -108,36 +107,31 @@ class _LibraryScreenState extends State<LibraryScreen> {
             backgroundColor: Colors.transparent,
             body: Stack(fit: StackFit.expand, children: [
               Backdrop(palette: p, game: focused),
-              Column(children: [
-                TitleStrip(palette: p, trailing: [
-                  ExcludeFocus(
-                    child: TextButton.icon(
-                      onPressed: widget.onCouch,
-                      icon: Icon(Icons.tv_rounded, size: 17, color: p.text),
-                      label: Text('Couch mode', style: TextStyle(color: p.text, fontSize: 12.5)),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ]),
+              // The shared sidebar, the full height; the dots are at its top.
+              Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SizedBox(width: 212, child: FocusTraversalGroup(child: _sidebar())),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      SizedBox(width: 236, child: FocusTraversalGroup(child: _sidebar())),
-                      const SizedBox(width: 18),
-                      Expanded(
+                  child: Column(children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 0, 22, 14),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          FocusTraversalGroup(child: _toolbar()),
-                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 68,
+                            child: Stack(children: [
+                              const Positioned.fill(child: WindowDragArea()),
+                              Positioned.fill(child: Center(child: FocusTraversalGroup(child: _toolbar()))),
+                            ]),
+                          ),
                           if (focused != null) _hero(focused),
                           if (focused != null) const SizedBox(height: 16),
                           Expanded(child: FocusTraversalGroup(child: _grid(shown))),
                         ]),
                       ),
-                    ]),
-                  ),
+                    ),
+                    if (store.pads.isNotEmpty) _hints(),
+                  ]),
                 ),
-                if (store.pads.isNotEmpty) _hints(),
               ]),
             ]),
           ),
@@ -148,12 +142,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Widget _sidebar() {
     int count(LibraryFilter f) => selectGames(store.games, f, '').length;
-    return Glass(
-      palette: p,
-      padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+    return Container(
+      color: p.sidebar,
+      padding: const EdgeInsets.fromLTRB(11, 0, 11, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Its own dots sit 28 in from the window's corner.
+        Transform.translate(offset: const Offset(-11, 0), child: SidebarHead(palette: p)),
         Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 10),
+          padding: const EdgeInsets.only(left: 13, bottom: 8),
           child: Text('Library',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
         ),
@@ -194,10 +190,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final pads = store.pads.values.toList();
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(11)),
       child: Row(children: [
         Icon(Icons.gamepad_rounded, size: 20, color: pads.isEmpty ? p.dimText : p.positive),
         const SizedBox(width: 10),
@@ -239,13 +232,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
         ),
       ),
-      const SizedBox(width: 12),
+      const SizedBox(width: 10),
       GlassButton(
         palette: p,
         icon: Icons.refresh_rounded,
         label: 'Rescan',
         onPressed: () => store.connected ? store.refresh() : store.retry(),
       ),
+      const SizedBox(width: 10),
+      ExcludeFocus(child: GlassButton(palette: p, icon: Icons.tv_rounded, label: 'Couch mode', onPressed: widget.onCouch)),
     ]);
   }
 
@@ -278,7 +273,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
                 if (g.running) ...[
                   const SizedBox(width: 10),
-                  Text('● PLAYING',
+                  Text('● Playing',
                       style: TextStyle(fontSize: 11, color: p.positive, fontWeight: FontWeight.w800)),
                 ],
               ]),
@@ -430,24 +425,21 @@ class _NavItem extends StatelessWidget {
           duration: const Duration(milliseconds: 150),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            gradient: selected
-                ? LinearGradient(colors: [p.accent.withValues(alpha: 0.75), p.accent.withValues(alpha: 0.35)])
-                : null,
-            color: selected ? null : Colors.white.withValues(alpha: focused || hovered ? 0.12 : 0),
+            color: selected ? p.selected : (focused || hovered ? p.hover : Colors.transparent),
           ),
           child: Row(children: [
-            Icon(icon, size: 18, color: selected ? p.onAccent : p.text.withValues(alpha: 0.85)),
+            Icon(icon, size: 18, color: selected ? p.text : p.dimText),
             const SizedBox(width: 12),
             Expanded(
               child: Text(label,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? p.onAccent : p.text,
+                    color: selected ? p.text : p.dimText,
                   )),
             ),
             if (count != null)
-              Text('$count', style: TextStyle(fontSize: 12, color: selected ? p.onAccent : p.dimText)),
+              Text('$count', style: TextStyle(fontSize: 12, color: p.dimText)),
           ]),
         ),
       ),

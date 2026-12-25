@@ -152,7 +152,6 @@ class _EditorScreenState extends State<EditorScreen> {
           constraints: const BoxConstraints(maxWidth: 420),
           child: Glass(
             palette: p,
-            strength: 1.6,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Remove ${g.title}?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: p.text)),
               const SizedBox(height: 8),
