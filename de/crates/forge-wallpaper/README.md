@@ -20,6 +20,19 @@ the details.
 - **Thumbnails**: 512 px, `~/.cache/forge/wallpapers/thumb-*.png`, made in
   the background after a listing.
 
+- **Dynamic wallpapers** (Still Water; `forge_ipc::wallpapers`): a Forge
+  wallpaper with a picture per time of day in `contents/times/` and an
+  `X-Forge` block in metadata.json saying which, with each picture's accent
+  (one per mode) and mode. It is one library item. While one of its pictures
+  is the chosen wallpaper, `rotate` moves it with the time of day (`[times]`
+  or a rotation of your own win). A user who never chose a wallpaper (no
+  state file, none in forge.toml) gets Still Water; one with no theme.json
+  also starts with the accent and light/dark following it. A picture's
+  declared accent wins over the one read from its pixels. Light/dark
+  ("follow brightness") moves only when the picture does, so a switch by
+  hand holds until then. The pictures are drawn by
+  `branding-source/wallpapers/still_water.py`.
+
 - **Online sources** (`src/sources.rs`): Wallhaven (SFW unless you add
   your key and opt in; an Anime filter), NASA APOD (DEMO_KEY without
   yours; video days left out), Unsplash and Pexels (your keys; their

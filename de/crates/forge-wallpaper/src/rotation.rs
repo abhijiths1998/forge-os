@@ -8,6 +8,10 @@
 //! Skipped while the screen is locked, and (each optional) while a window is
 //! full screen, while forge-gamed holds a game, and during do-not-disturb.
 //!
+//! A dynamic wallpaper (forge_ipc::wallpapers) changes by itself in the same
+//! way when `[times]` and the rotation are off; it is also what a user who
+//! never chose a wallpaper gets.
+//!
 //! `[times]` (morning 06-11, day 11-17, evening 17-21, night 21-06): a picture
 //! per part of the day, which wins over the rotation; with `dark_follows`,
 //! evening and night are dark and morning and day light.
@@ -87,6 +91,11 @@ fn local_hm() -> (u32, u32) {
     parse_hm(&text).unwrap_or((12, 0))
 }
 
+/// The local hour, for what a dynamic wallpaper shows now.
+pub(crate) fn local_hour() -> u32 {
+    local_hm().0
+}
+
 fn parse_hm(s: &str) -> Option<(u32, u32)> {
     let (h, m) = s.split_once(':')?;
     let (h, m) = (h.parse().ok()?, m.parse().ok()?);
@@ -158,15 +167,7 @@ pub fn due(interval: &str, since_last: Duration, hm: (u32, u32)) -> bool {
     }
 }
 
-/// The part of the day for an hour.
-pub fn part_of_day(h: u32) -> &'static str {
-    match h {
-        6..=10 => "morning",
-        11..=16 => "day",
-        17..=20 => "evening",
-        _ => "night",
-    }
-}
+pub use forge_ipc::wallpapers::part_of_day;
 
 fn history_file() -> PathBuf {
     state_file().with_file_name("wallpaper-history")
@@ -236,6 +237,24 @@ fn next_online(r: &Rotation) -> Result<String, String> {
     Ok(file.display().to_string())
 }
 
+/// What a dynamic wallpaper wants now: it's on screen, or nothing was ever
+/// chosen (no state file and no wallpaper in forge.toml), so Still Water.
+fn dynamic(hour: u32) -> Option<Decision> {
+    use forge_ipc::wallpapers as wp;
+    if !forge_ipc::Config::load().0.appearance.wallpaper.is_empty() {
+        return None;
+    }
+    let chosen = std::fs::read_to_string(state_file()).unwrap_or_default();
+    let chosen = chosen.trim();
+    let folder = if chosen.is_empty() {
+        wp::system_dir().join(wp::DEFAULT_DYNAMIC)
+    } else {
+        wp::dynamic_folder(Path::new(chosen))?
+    };
+    let target = wp::dynamic_picture(&folder, hour)?.display().to_string();
+    Some(if target == chosen { Decision::Skip("already the picture for this time of day".into()) } else { Decision::Set(target) })
+}
+
 /// Sets "dark" in theme.json (other fields kept).
 fn set_dark(dark: bool) {
     let mut theme = read_theme();
@@ -277,6 +296,13 @@ pub fn decide(trigger: Trigger) -> Result<Decision, String> {
             } else {
                 Decision::Set(target)
             });
+        }
+    }
+    // Then a dynamic wallpaper (Still Water, the default), unless a rotation
+    // was asked for.
+    if trigger != Trigger::Now && !s.times.any() && r.interval == "off" && !r.on_login {
+        if let Some(d) = dynamic(hm.0) {
+            return Ok(d);
         }
     }
     let go = match trigger {

@@ -44,10 +44,7 @@ pub fn theme_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("forge/theme.json")
 }
 
-/// Where the Forge wallpapers are (a folder per wallpaper).
-fn system_dir() -> PathBuf {
-    std::env::var_os("FORGE_SYSTEM_WALLPAPERS").map(PathBuf::from).unwrap_or_else(|| "/usr/share/wallpapers".into())
-}
+use forge_ipc::wallpapers::{declared, dynamic_folder, dynamic_picture, system_dir};
 
 /// ~/.config/forge/wallpapers.toml.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -145,8 +142,12 @@ fn theme_dark() -> bool {
 }
 
 /// A Forge wallpaper's picture: the dark or light set to match the theme,
-/// the largest size in it (files are named WxH).
+/// the largest size in it (files are named WxH). A dynamic one has a picture
+/// for each time of day instead.
 pub fn cast_picture(dir: &Path, dark: bool) -> Option<PathBuf> {
+    if let Some(now) = dynamic_picture(dir, rotation::local_hour()) {
+        return Some(now);
+    }
     let sets = if dark { ["contents/images_dark", "contents/images", ""] } else { ["contents/images", "contents/images_dark", ""] };
     for set in sets {
         let folder = dir.join(set);
@@ -175,8 +176,12 @@ pub fn list(folder: Option<&Path>) -> Vec<WallpaperItem> {
                 p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("Forge"))
             }).collect();
             dirs.sort();
+            let shown = current();
             for d in dirs {
-                let Some(pic) = cast_picture(&d, dark) else { continue };
+                // A dynamic wallpaper on screen stays "the current one"
+                // though the time has moved on.
+                let showing = shown.clone().filter(|p| dynamic_folder(p).as_deref() == Some(d.as_path()));
+                let Some(pic) = showing.or_else(|| cast_picture(&d, dark)) else { continue };
                 out.push(item(&pic, &d.file_name().unwrap().to_string_lossy(), &system_dir(), true, fav(&pic)));
             }
         }
@@ -288,8 +293,17 @@ pub fn downloads_dir() -> PathBuf {
     xdg("XDG_DATA_HOME", ".local/share").join("forge/wallpapers")
 }
 
+/// The picture's colours: what its wallpaper declares, else (and for the
+/// rest of the scheme) what forge-palette reads from it.
 pub fn palette(path: &Path) -> Result<WallpaperPalette, String> {
-    let p = forge_palette::for_file(path)?;
+    let mut p = forge_palette::for_file(path)?;
+    if let Some(d) = declared(path) {
+        p.source = d.accent_dark.to_lowercase();
+        p.hue = d.tint_hue;
+        p.mostly_dark = d.dark;
+        p.dark.primary = d.accent_dark;
+        p.light.primary = d.accent_light;
+    }
     serde_json::from_value(serde_json::to_value(p).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
@@ -323,16 +337,28 @@ pub fn read_theme() -> serde_json::Map<String, Value> {
 
 /// The accent (and tint, and light/dark if asked) from the wallpaper, when
 /// theme.json's "accentFromWallpaper" is on. Other fields are kept.
+///
+/// Light or dark ("followWallpaperBrightness") moves only when the picture
+/// does, so switching it by hand holds until then. A user with no theme yet
+/// and a picture that declares its colours (Still Water) starts with both on.
 pub fn follow_wallpaper(path: &Path) -> Result<(Option<WallpaperPalette>, bool), String> {
     let mut theme = read_theme();
+    if !theme_file().exists() && declared(path).is_some() {
+        theme.insert("accentFromWallpaper".into(), Value::Bool(true));
+        theme.insert("followWallpaperBrightness".into(), Value::Bool(true));
+    }
     if theme.get("accentFromWallpaper").and_then(Value::as_bool) != Some(true) {
         return Ok((None, false));
     }
     let p = palette(path)?;
-    let before = theme.clone();
+    let before = if theme_file().exists() { theme.clone() } else { Default::default() };
     let follow = theme.get("followWallpaperBrightness").and_then(Value::as_bool) == Some(true);
-    if follow {
+    let name = path.display().to_string();
+    if !follow {
+        theme.remove("wallpaperBrightnessOf");
+    } else if theme.get("wallpaperBrightnessOf").and_then(Value::as_str) != Some(name.as_str()) {
         theme.insert("dark".into(), Value::Bool(p.mostly_dark));
+        theme.insert("wallpaperBrightnessOf".into(), Value::String(name));
     }
     let dark = theme.get("dark").and_then(Value::as_bool).unwrap_or(true);
     let primary = if dark { &p.dark.primary } else { &p.light.primary };
@@ -447,6 +473,53 @@ mod tests {
         // Thumbnails.
         make_thumbnails(&list(None));
         assert!(list(None).iter().all(|i| i.thumbnail.is_some()));
+
+        // The dynamic wallpaper: the default for a user who never chose one.
+        let still = root.join("sys/ForgeStillWater");
+        std::fs::create_dir_all(still.join("contents/times")).unwrap();
+        for p in ["dawn", "day", "dusk", "night"] {
+            save(&still.join(format!("contents/times/{p}.png")), [40, 60, 120]);
+        }
+        let colour = r##"{"dark": true, "accent": {"dark": "#F4B08F", "light": "#9A4A2E"}}"##;
+        std::fs::write(
+            still.join("metadata.json"),
+            format!(r#"{{"X-Forge": {{"times": {{"morning": "dawn", "day": "day", "evening": "dusk", "night": "night"}}, "pictures": {{"dawn": {colour}, "day": {colour}, "dusk": {colour}, "night": {colour}}}}}}}"#),
+        )
+        .unwrap();
+        let chose = |what: &str| std::fs::write(state_file(), what).unwrap();
+        let now = |t| rotation::decide(t).unwrap();
+        use rotation::{Decision, Trigger};
+        // Chosen something else: kept, even if the file has gone.
+        chose("/nowhere/mine.png\n");
+        assert!(matches!(now(Trigger::Timer), Decision::Skip(_)));
+        assert!(matches!(now(Trigger::Login), Decision::Skip(_)));
+        std::fs::remove_file(state_file()).unwrap();
+        let Decision::Set(first) = now(Trigger::Login) else { panic!("no default") };
+        assert!(first.contains("ForgeStillWater/contents/times/"), "{first}");
+
+        // A new user (no theme.json): accent and mode from the picture.
+        std::fs::remove_file(theme_file()).unwrap();
+        let out = set(&first).unwrap();
+        assert!(out.theme_changed);
+        let theme = read_theme();
+        assert_eq!(theme["accent"], "#F4B08F");
+        assert_eq!(theme["accentFromWallpaper"], true);
+        assert_eq!(theme["followWallpaperBrightness"], true);
+        assert_eq!(theme["dark"], true);
+        assert!(matches!(now(Trigger::Timer), Decision::Skip(_)), "already on screen");
+        // Light by hand: stays until the picture changes, with the light accent.
+        let mut edited = read_theme();
+        edited.insert("dark".into(), Value::Bool(false));
+        std::fs::write(theme_file(), serde_json::to_string(&edited).unwrap()).unwrap();
+        follow_wallpaper(Path::new(&first)).unwrap();
+        assert_eq!((read_theme()["dark"].clone(), read_theme()["accent"].clone()), (Value::Bool(false), "#9A4A2E".into()));
+        // The one library entry for it is what's on screen.
+        assert!(list(None).iter().any(|i| i.name == "ForgeStillWater" && i.path == first));
+        // A rotation of the user's own wins.
+        let mut s = Settings::load();
+        s.rotation.interval = "hourly".into();
+        s.save().unwrap();
+        assert!(matches!(now(Trigger::Timer), Decision::Skip(_)));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

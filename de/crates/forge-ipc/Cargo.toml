@@ -7,6 +7,7 @@ description = "ForgeDE shared message types, config and socket codec"
 
 [dependencies]
 serde.workspace = true
+serde_json = "1"
 rmp-serde.workspace = true
 toml = { version = "0.9", features = ["preserve_order"] }
 thiserror.workspace = true

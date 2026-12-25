@@ -14,6 +14,7 @@ pub mod codec;
 pub mod config;
 pub mod config_io;
 pub mod msg;
+pub mod wallpapers;
 
 pub use codec::{Client, FrameDecoder, IpcError, decode, encode, read_frame, write_frame};
 pub use config::Config;
