@@ -148,17 +148,24 @@ class WidgetsStore extends ChangeNotifier {
     changed();
   }
 
-  /// The starter desktop for a free area of `size`: a clock and the system
-  /// monitor down the right-hand side.
+  /// The starter desktop for a free area of `size`: the big clock, centred,
+  /// its top 150 from the screen's (below a 50 px panel). Everything else is
+  /// off until added.
   void seed(Size size) {
     if (!needsSeed) return;
     needsSeed = false;
-    final x = (size.width - 360 - 32).clamp(16.0, double.infinity);
-    desktop = [
-      WidgetSpec(id: newId(), kind: 'clock', x: x, y: 32, w: 360, h: 168),
-      WidgetSpec(id: newId(), kind: 'system', x: x, y: 216, w: 360, h: 232),
-    ];
+    final w = size.width < 792 ? size.width - 32 : 760.0;
+    desktop = [WidgetSpec(id: newId(), kind: 'bigclock', x: (size.width - w) / 2, y: 100, w: w, h: 200, options: {'center': true})];
     changed();
+  }
+
+  /// Counts changes, for the desktop's rebuild check.
+  int revision = 0;
+
+  @override
+  void notifyListeners() {
+    revision++;
+    super.notifyListeners();
   }
 
   static List<WidgetSpec> _defaultBoard() => [

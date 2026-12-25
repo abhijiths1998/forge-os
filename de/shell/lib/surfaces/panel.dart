@@ -5,6 +5,7 @@
 // panel.style picks the layout, in the spirit of Waybar themes; colours
 // always come from the Forge theme (theme.json), so every style follows
 // the accent and the wallpaper:
+//   still-water  the default: three pills (still_water_bar.dart)
 //   classic   full width, glass edge to edge
 //   floating  one capsule, detached from the screen edges
 //   islands   three capsules: launcher+workspaces+windows | clock | status
@@ -23,9 +24,19 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import 'still_water_bar.dart';
 
 /// The layouts Forge Settings offers, in its order.
-const panelStyles = ['classic', 'floating', 'islands', 'pills', 'minimal'];
+const panelStyles = ['still-water', 'classic', 'floating', 'islands', 'pills', 'minimal'];
+
+/// The style in force (an unknown name gets the default).
+String panelStyle() {
+  final style = ShellState.instance.config?.panel.style;
+  return panelStyles.contains(style) ? style! : panelStyles.first;
+}
+
+/// How much of the screen the panel reserves.
+double panelHeight() => panelStyle() == 'still-water' ? stillWaterBarHeight : (ShellState.instance.config?.panel.height ?? 36).toDouble();
 
 class PanelSurface extends StatelessWidget {
   const PanelSurface({super.key});
@@ -37,8 +48,15 @@ class PanelSurface extends StatelessWidget {
       stderr.writeln('panel build: ws=${s.workspaces.length} top=${s.toplevels.length} sys=${s.system != null}');
     }
     final p = s.palette;
-    final style = panelStyles.contains(s.config?.panel.style) ? s.config!.panel.style : 'classic';
+    final style = panelStyle();
     _Capsule.used.clear();
+    if (style == 'still-water') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportPills());
+      return Material(
+        color: Colors.transparent,
+        child: StillWaterBar(leftKey: _pills3[0], centreKey: _pills3[1], rightKey: _pills3[2]),
+      );
+    }
     final body = switch (style) {
       'floating' => _floating(),
       'islands' => _islands(),
@@ -56,6 +74,17 @@ class PanelSurface extends StatelessWidget {
         child: IconTheme(data: IconThemeData(color: p.text, size: 18), child: body),
       ),
     );
+  }
+
+  static final _pills3 = [GlobalKey(), GlobalKey(), GlobalKey()];
+
+  static void _reportPills() {
+    final rects = <Rect>[];
+    for (final k in _pills3) {
+      final box = k.currentContext?.findRenderObject();
+      if (box is RenderBox && box.attached && box.hasSize) rects.add(box.localToGlobal(Offset.zero) & box.size);
+    }
+    ShellState.instance.setPanelParts(rects, panelHeight().round());
   }
 
   Widget _classic() => Row(children: [
@@ -244,7 +273,7 @@ class _Capsule extends StatelessWidget {
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       rects.add(box.localToGlobal(Offset.zero) & box.size);
     }
-    ShellState.instance.setPanelParts(rects);
+    ShellState.instance.setPanelParts(rects, panelHeight().round());
   }
 
   @override

@@ -7,7 +7,7 @@ import 'clock.dart';
 import 'system.dart';
 
 void registerWidgets() {
-  for (final k in [clockKind, systemKind, thermalKind, storageKind, batteryKind]) {
+  for (final k in [bigClockKind, clockKind, systemKind, thermalKind, storageKind, batteryKind]) {
     widgetKinds[k.id] = k;
   }
   // A widget that throws while building shows a quiet note in its card

@@ -1,0 +1,124 @@
+// The now-playing card above the dock (.mus .np): there only while something
+// plays, on its own "forge-playing" surface with forge-comp's regular glass.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_bridge/forge_bridge.dart' hide Rect;
+import 'package:forge_ui/forge_ui.dart';
+
+import '../services/shell_state.dart';
+import '../widgets/common.dart';
+
+const playingWidth = 400.0, playingHeight = 82.0, playingBottom = 122.0;
+
+class NowPlaying extends StatefulWidget {
+  const NowPlaying({super.key});
+
+  @override
+  State<NowPlaying> createState() => _NowPlayingState();
+}
+
+class _NowPlayingState extends State<NowPlaying> {
+  static const _surfaces = MethodChannel('forge/surfaces');
+
+  /// Paused from the card itself: it stays, so it can be resumed.
+  bool _held = false;
+  bool? _shown;
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _surface(bool visible) {
+    if (visible == _shown) return;
+    _shown = visible;
+    _surfaces.invokeMethod('playing', {'visible': visible, 'width': playingWidth.round(), 'height': playingHeight.round(), 'bottom': playingBottom.round()}).catchError((_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ShellState.instance;
+    final m = s.system?.media;
+    if (m == null || m.playing) _held = false;
+    final visible = m != null && !s.locked && (m.playing || _held);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _surface(visible));
+
+    // The bar creeps along: a redraw every two seconds, only while playing.
+    final moving = visible && m.playing && m.lengthMs > BigInt.zero;
+    if (moving) {
+      _tick ??= Timer.periodic(const Duration(seconds: 2), (_) => setState(() {}));
+    } else {
+      _tick?.cancel();
+      _tick = null;
+    }
+    // Not yet (or no longer) the card's size.
+    if (!visible || MediaQuery.sizeOf(context).width < 200) return const SizedBox.expand();
+
+    final style = StillWater.of(s.palette);
+    final art = m.artUrl.startsWith('file://') ? Uri.parse(m.artUrl).toFilePath() : '';
+    final length = m.lengthMs.toInt();
+    final position = m.positionMs.toInt() + (m.playing ? DateTime.now().difference(s.mediaAt).inMilliseconds : 0);
+    Widget button(String key, String icon, double size, MediaAction action, {VoidCallback? before}) => GestureDetector(
+          key: ValueKey(key),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            before?.call();
+            s.daemon(Request.media(action: action));
+          },
+          child: MouseRegion(cursor: SystemMouseCursors.click, child: LineIcon(icon, size: size, color: style.ink)),
+        );
+    Widget line(String text, TextStyle style) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+
+    return Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: SizedBox.square(
+              dimension: 58,
+              child: art.isNotEmpty && File(art).existsSync()
+                  ? Image.file(File(art), fit: BoxFit.cover, cacheWidth: (58 * MediaQuery.devicePixelRatioOf(context)).round())
+                  : ColoredBox(color: style.selected, child: Center(child: LineIcon('music-2', size: 24, color: style.ink))),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              line(m.title.isEmpty ? m.player : m.title, style.strong),
+              line(m.artist.isEmpty ? m.player : m.artist, style.small),
+              const SizedBox(height: 9),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: SizedBox(
+                  height: 4,
+                  child: ColoredBox(
+                    color: style.selected,
+                    child: FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: length <= 0 ? 0 : (position / length).clamp(0.0, 1.0),
+                      child: ColoredBox(color: style.ink),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 14),
+          button('previous', 'skip-back', 18, MediaAction.previous),
+          const SizedBox(width: 10),
+          button('play', m.playing ? 'pause' : 'play', 24, MediaAction.playPause, before: () => _held = m.playing),
+          const SizedBox(width: 10),
+          button('next', 'skip-forward', 18, MediaAction.next),
+        ]),
+      ),
+    );
+  }
+}

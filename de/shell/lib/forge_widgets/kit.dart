@@ -61,7 +61,11 @@ class WidgetKind {
     required this.build,
     this.options = const [],
     this.onTap,
+    this.bare = false,
   });
+
+  /// Drawn straight on the wallpaper: no card, no glass.
+  final bool bare;
 
   final String id;
   final String name;

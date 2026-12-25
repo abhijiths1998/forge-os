@@ -10,10 +10,19 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
 import '../widgets/common.dart';
+import 'dock_model.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets }
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu }
+
+/// Which dock icon's menu is open, and where (logical px: the icon's centre,
+/// and how far the dock reaches up from the bottom).
+class DockMenuState {
+  DockMenuState(this.id, this.x, this.above);
+  final String id;
+  final double x, above;
+}
 
 class Toast {
   Toast(this.notification);
@@ -58,6 +67,11 @@ class ShellState extends ChangeNotifier {
   List<DesktopApp> apps = const [];
 
   Popup popup = Popup.none;
+  DockMenuState? dockMenu;
+  /// Each app's window that had the focus last (for the dock's click).
+  final _lastUsed = <String, int>{};
+  /// When `system.media` last changed, to carry its position forward.
+  DateTime mediaAt = DateTime.now();
   /// The window the shortcut panel acts on (focused when it opened).
   int? shortcutTarget;
 
@@ -126,6 +140,7 @@ class ShellState extends ChangeNotifier {
         compConnected = true;
       case Event_Toplevels(toplevels: final t):
         toplevels = t;
+        _noteFocus();
       case Event_Outputs(outputs: final o):
         outputs = o;
       case Event_Locked(locked: final l):
@@ -151,6 +166,7 @@ class ShellState extends ChangeNotifier {
       case Event_Daemon(:final state):
         StatsHistory.instance.add(state);
         final quiet = popup == Popup.none && _sameAtAGlance(system, state);
+        if (state.media != system?.media) mediaAt = DateTime.now();
         system = state;
         daemonConnected = true;
         // Only the stats ticked, by less than the panel shows: no repaint.
@@ -267,14 +283,14 @@ class ShellState extends ChangeNotifier {
   /// The panel's pills (logical px, panel coordinates), set by the panel
   /// after each frame. Only they take clicks, and forge-comp draws a glass
   /// capsule behind each. Empty: the whole bar (the classic style).
-  void setPanelParts(List<Rect> rects) {
+  void setPanelParts(List<Rect> rects, int height) {
     final regions = [
       for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
     ];
-    final key = '$regions';
+    final key = '$height $regions';
     if (key == _lastPanelParts) return;
     _lastPanelParts = key;
-    _surfaces.invokeMethod('panel', {'regions': regions}).catchError((_) {});
+    _surfaces.invokeMethod('panel', {'height': height, 'regions': regions}).catchError((_) {});
   }
 
   String _lastWidgets = '';
@@ -291,6 +307,66 @@ class ShellState extends ChangeNotifier {
     if (key == _lastWidgets) return;
     _lastWidgets = key;
     _surfaces.invokeMethod('widgets', {'visible': visible, 'front': front, 'regions': regions}).catchError((_) {});
+  }
+
+  // ---- the dock ----
+
+  List<String> get dockPinned => config?.dock.pinned ?? defaultPinned(apps.map((a) => a.id));
+
+  List<DockEntry> dockEntriesNow() => dockEntries(dockPinned, apps, toplevels, appFor);
+
+  void _noteFocus() {
+    final f = focused;
+    if (f != null) _lastUsed[appFor(f)?.id ?? f.appId] = f.id;
+  }
+
+  void dockClicked(DockEntry e) {
+    closePopup();
+    // The dock doesn't rebuild for a change of focus: decide from the windows
+    // as they are now, not as they were drawn.
+    e = dockEntriesNow().where((x) => x.id == e.id).firstOrNull ?? e;
+    switch (dockClick(e.windows, lastUsed: _lastUsed[e.id])) {
+      case LaunchApp():
+        dockNewWindow(e);
+      case FocusWindow(:final window):
+        comp(Request.focusWindow(window: window));
+      case MinimiseWindow(:final window):
+        comp(Request.minimizeWindow(window: window));
+    }
+  }
+
+  void dockNewWindow(DockEntry e) {
+    final app = e.app;
+    if (app != null) launch(app);
+  }
+
+  void dockClose(DockEntry e) {
+    for (final t in e.windows) {
+      comp(Request.closeWindow(window: t.id));
+    }
+  }
+
+  void dockPin(String id, bool pin) => _savePinned([...dockPinned.where((x) => x != id), if (pin) id]);
+
+  /// Drag and drop: only pinned places can be dropped on.
+  void dockReorder(String moved, String target) {
+    if (!dockPinned.contains(target) || !apps.any((a) => a.id == moved)) return;
+    _savePinned(reorder(dockPinned, moved, target));
+  }
+
+  void _savePinned(List<String> pinned) {
+    final c = config;
+    if (c == null) return;
+    c.dock.pinned = pinned;
+    notifyListeners();
+    saveConfig(config: c).catchError((Object e) => debugPrint('forge.toml: $e'));
+  }
+
+  void openDockMenu(DockEntry e, double x, double above) {
+    dockMenu = DockMenuState(e.id, x, above);
+    popup = Popup.dockMenu;
+    syncOverlay();
+    notifyListeners();
   }
 
   // ---- actions ----

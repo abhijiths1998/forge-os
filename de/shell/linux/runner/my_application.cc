@@ -1,4 +1,4 @@
-// forge-shell's GTK side: ONE Flutter engine driving two layer-shell
+// forge-shell's GTK side: ONE Flutter engine driving five layer-shell
 // surfaces (multi-view), so the whole shell costs one engine's memory:
 //
 //   panel    Top layer, along the top edge, reserves its height. Always shown.
@@ -10,17 +10,27 @@
 //            area. The desktop widgets: only their cards take clicks (and
 //            forge-comp draws glass behind each), the whole of it in edit
 //            mode. A 1x1 corner while there are no widgets.
+//   dock     Top layer, along the bottom edge: the dock, centred by Dart. Only
+//            its pill (or, autohidden, a strip on the edge) takes clicks.
+//   playing  Bottom layer, a card-sized surface above the dock: what's
+//            playing. A 1x1 corner when nothing is.
 //
 // Dart steers it over the "forge/surfaces" method channel:
-//   roles                       -> {viewId: "panel" | "overlay" | "widgets"}
+//   roles                       -> {viewId: "panel" | "overlay" | "widgets" | "dock" | "playing"}
 //   overlay {visible, keyboard: "none"|"on_demand"|"exclusive", regions: [[x,y,w,h],…]}
 //   panel   {height?, regions?: [[x,y,w,h],…] or [] for the whole bar}
 //   widgets {visible, front, regions: [[x,y,w,h],…]}   front: over the windows (edit mode)
+//   dock    {visible, height, exclusive, regions: [[x,y,w,h],…]}
+//   playing {visible, width, height, bottom}
 
 #include "my_application.h"
 
+#include <epoxy/egl.h>
+#include <epoxy/gl.h>
 #include <flutter_linux/flutter_linux.h>
 #include <gtk-layer-shell.h>
+
+#include <unistd.h>
 
 #include <cstring>
 #include <initializer_list>
@@ -37,6 +47,12 @@ struct _MyApplication {
   GtkWindow* widgets;
   FlView* widgets_view;
   gboolean widgets_visible;
+  GtkWindow* dock;
+  FlView* dock_view;
+  int dock_height;
+  GtkWindow* playing;
+  FlView* playing_view;
+  int playing_width, playing_height;
   FlMethodChannel* channel;
   int panel_height;
   gboolean overlay_visible;
@@ -46,6 +62,51 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 static const char* kTransparent = "#00000000";
 
+// Flutter draws each view into a subsurface of its own and gives it the scale
+// once, when the view is made: after the output's scale has gone from 1 to 2
+// (or back) the shell would be drawn twice as big. Nothing public reaches that
+// surface, so the shell starts over in place (all its state is the daemon's and
+// the compositor's).
+static int views_scale = 0;  // 0 until the views exist
+static char** restart_args = nullptr;
+
+static gboolean restart_cb(gpointer) {
+  execv("/proc/self/exe", restart_args);
+  g_warning("forge-shell could not restart for the new scale");
+  return G_SOURCE_REMOVE;
+}
+
+static void scale_changed_cb(GtkWidget* window, GParamSpec*, gpointer) {
+  if (views_scale == 0 || gtk_widget_get_scale_factor(window) == views_scale) return;
+  views_scale = 0;  // once
+  g_idle_add(restart_cb, nullptr);
+}
+
+// Flutter's GTK embedder draws its (premultiplied) frame onto the window with
+// GL_SRC_ALPHA, which multiplies by alpha a second time: on our transparent
+// surfaces every translucent fill comes out at alpha squared (the design's
+// 18 % white at 3 %). It reaches GL through libepoxy's pointers, so those two
+// are swapped for ones that take the layer as it is. Skia resolves GL itself
+// and is left alone.
+static PFNGLBLENDFUNCPROC real_blend;
+static PFNGLBLENDFUNCSEPARATEPROC real_blend_separate;
+
+static GLenum premultiplied(GLenum source) { return source == GL_SRC_ALPHA ? GL_ONE : source; }
+
+static void blend(GLenum source, GLenum destination) { real_blend(premultiplied(source), destination); }
+
+static void blend_separate(GLenum source, GLenum destination, GLenum source_alpha, GLenum destination_alpha) {
+  real_blend_separate(premultiplied(source), destination, premultiplied(source_alpha), destination_alpha);
+}
+
+static void fix_embedder_blending() {
+  real_blend = (PFNGLBLENDFUNCPROC)eglGetProcAddress("glBlendFunc");
+  real_blend_separate = (PFNGLBLENDFUNCSEPARATEPROC)eglGetProcAddress("glBlendFuncSeparate");
+  if (real_blend == nullptr || real_blend_separate == nullptr) return;
+  epoxy_glBlendFunc = blend;
+  epoxy_glBlendFuncSeparate = blend_separate;
+}
+
 static GtkWindow* make_window(MyApplication* self, const char* title) {
   GtkWindow* w = GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
   gtk_window_set_title(w, title);
@@ -54,6 +115,7 @@ static GtkWindow* make_window(MyApplication* self, const char* title) {
   GdkScreen* screen = gtk_widget_get_screen(GTK_WIDGET(w));
   GdkVisual* visual = gdk_screen_get_rgba_visual(screen);
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(w), visual);
+  g_signal_connect(w, "notify::scale-factor", G_CALLBACK(scale_changed_cb), nullptr);
   return w;
 }
 
@@ -124,6 +186,56 @@ static void set_widgets_full(MyApplication* self, gboolean full) {
   if (!full) gtk_window_resize(w, 1, 1);
 }
 
+static void place_dock(MyApplication* self) {
+  GtkWindow* w = self->dock;
+  if (!gtk_layer_is_supported()) {
+    gtk_window_set_default_size(w, 1280, self->dock_height);
+    return;
+  }
+  gtk_layer_init_for_window(w);
+  // "forge-dock": glass behind its input rects; minimised windows go to it.
+  gtk_layer_set_namespace(w, "forge-dock");
+  gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_TOP);
+  gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+}
+
+static void set_dock(MyApplication* self, gboolean visible, int height, int exclusive) {
+  GtkWindow* w = self->dock;
+  if (gtk_layer_is_supported()) {
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_RIGHT, visible);
+    gtk_layer_set_exclusive_zone(w, visible ? exclusive : 0);
+  }
+  self->dock_height = height;
+  gtk_widget_set_size_request(GTK_WIDGET(w), visible ? -1 : 1, visible ? height : 1);
+  gtk_window_resize(w, 1, visible ? height : 1);
+}
+
+static void place_playing(MyApplication* self) {
+  GtkWindow* w = self->playing;
+  if (!gtk_layer_is_supported()) return;
+  gtk_layer_init_for_window(w);
+  gtk_layer_set_namespace(w, "forge-playing");
+  gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_BOTTOM);
+  gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
+  // Its own place, whatever the dock reserves.
+  gtk_layer_set_exclusive_zone(w, -1);
+  gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+}
+
+static void set_playing(MyApplication* self, gboolean visible, int width, int height, int bottom) {
+  GtkWindow* w = self->playing;
+  if (gtk_layer_is_supported()) {
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_LEFT, !visible);
+    gtk_layer_set_margin(w, GTK_LAYER_SHELL_EDGE_BOTTOM, visible ? bottom : 0);
+  }
+  self->playing_width = visible ? width : 1;
+  self->playing_height = visible ? height : 1;
+  gtk_widget_set_size_request(GTK_WIDGET(w), self->playing_width, self->playing_height);
+  gtk_window_resize(w, self->playing_width, self->playing_height);
+}
+
 // The overlay is never unmapped: a hidden view gets no frame callbacks,
 // which would stall the engine's shared raster thread (and so the panel).
 // At rest it's a 1x1 transparent, click-through surface in the corner.
@@ -165,6 +277,11 @@ static FlValue* lookup(FlValue* map, const char* key) {
   return fl_value_lookup_string(map, key);
 }
 
+static int integer(FlValue* map, const char* key, int fallback) {
+  FlValue* v = lookup(map, key);
+  return v != nullptr && fl_value_get_type(v) == FL_VALUE_TYPE_INT ? (int)fl_value_get_int(v) : fallback;
+}
+
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   const gchar* method = fl_method_call_get_name(call);
@@ -177,6 +294,8 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->overlay_view)), fl_value_new_string("overlay"));
     if (self->widgets_view != nullptr)
       fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->widgets_view)), fl_value_new_string("widgets"));
+    fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->dock_view)), fl_value_new_string("dock"));
+    fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->playing_view)), fl_value_new_string("playing"));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(roles));
   } else if (strcmp(method, "overlay") == 0) {
     FlValue* visible = lookup(args, "visible");
@@ -206,12 +325,36 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     }
     set_input_regions(self->widgets, show ? lookup(args, "regions") : nullptr);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "dock") == 0) {
+    FlValue* visible = lookup(args, "visible");
+    gboolean show = visible != nullptr && fl_value_get_bool(visible);
+    set_dock(self, show, integer(args, "height", self->dock_height), integer(args, "exclusive", 0));
+    set_input_regions(self->dock, show ? lookup(args, "regions") : nullptr);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "playing") == 0) {
+    FlValue* visible = lookup(args, "visible");
+    gboolean show = visible != nullptr && fl_value_get_bool(visible);
+    set_playing(self, show, integer(args, "width", 400), integer(args, "height", 82), integer(args, "bottom", 122));
+    // The whole card takes clicks, or nothing does.
+    GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(self->playing));
+    if (show && gw != nullptr) {
+      gdk_window_input_shape_combine_region(gw, nullptr, 0, 0);
+    } else {
+      set_input_regions(self->playing, nullptr);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "panel") == 0) {
     FlValue* h = lookup(args, "height");
     if (h != nullptr) {
       self->panel_height = (int)fl_value_get_int(h);
+      // What a restarted shell starts at (a resize while it is still mapping
+      // is lost).
+      g_autofree gchar* height = g_strdup_printf("%d", self->panel_height);
+      g_setenv("FORGE_PANEL_HEIGHT", height, TRUE);
       if (gtk_layer_is_supported()) gtk_layer_set_exclusive_zone(self->panel, self->panel_height);
       gtk_widget_set_size_request(GTK_WIDGET(self->panel), -1, self->panel_height);
+      // A smaller request alone doesn't shrink the window.
+      gtk_window_resize(self->panel, 1, self->panel_height);
     }
     // The floating styles: only the pills take input (clicks in the gaps
     // reach the desktop), and forge-comp draws glass behind each one.
@@ -244,8 +387,11 @@ static FlView* add_view(GtkWindow* window, FlView* view) {
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   const char* h = g_getenv("FORGE_PANEL_HEIGHT");
-  self->panel_height = h != nullptr ? atoi(h) : 36;
-  if (self->panel_height < 24) self->panel_height = 36;
+  // 50 is the default style's (still-water).
+  self->panel_height = h != nullptr ? atoi(h) : 50;
+  if (self->panel_height < 24) self->panel_height = 50;
+
+  fix_embedder_blending();
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
@@ -278,6 +424,27 @@ static void my_application_activate(GApplication* application) {
   set_widgets_full(self, FALSE);
   gtk_widget_show(GTK_WIDGET(self->widgets));
   set_input_regions(self->widgets, nullptr);
+
+  self->dock = make_window(self, "forge-dock");
+  place_dock(self);
+  self->dock_view = add_view(self->dock, fl_view_new_for_engine(engine));
+  set_dock(self, FALSE, 1, 0);
+  gtk_widget_show(GTK_WIDGET(self->dock));
+  set_input_regions(self->dock, nullptr);
+
+  self->playing = make_window(self, "forge-playing");
+  place_playing(self);
+  self->playing_view = add_view(self->playing, fl_view_new_for_engine(engine));
+  set_playing(self, FALSE, 1, 1, 0);
+  gtk_widget_show(GTK_WIDGET(self->playing));
+
+  views_scale = gtk_widget_get_scale_factor(GTK_WIDGET(self->panel));
+  GPtrArray* args = g_ptr_array_new();
+  g_ptr_array_add(args, g_strdup("forge-shell"));
+  for (char** a = self->dart_entrypoint_arguments; a != nullptr && *a != nullptr; a++) g_ptr_array_add(args, g_strdup(*a));
+  g_ptr_array_add(args, nullptr);
+  restart_args = reinterpret_cast<char**>(g_ptr_array_free(args, FALSE));
+  set_input_regions(self->playing, nullptr);
 }
 
 static gboolean my_application_local_command_line(GApplication* application, gchar*** arguments,

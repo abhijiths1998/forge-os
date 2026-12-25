@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:forge_ui/forge_ui.dart';
 
 import '../../services/shell_state.dart';
 import '../gate.dart';
@@ -29,6 +30,81 @@ final clockKind = WidgetKind(
   ],
   build: (context, spec, place) => _Clock(spec: spec, onDesktop: place == WidgetPlace.desktop),
 );
+
+/// The desktop's own clock (Still Water): large, thin, centred, no card.
+final bigClockKind = WidgetKind(
+  id: 'bigclock',
+  name: 'Big clock',
+  description: 'The time and date, large on the wallpaper',
+  icon: Icons.watch_later_outlined,
+  group: 'Time',
+  bare: true,
+  size: const Size(760, 200),
+  min: const Size(420, 200),
+  options: const [
+    WidgetOption.choice('format', 'Hours', 'auto', {'auto': 'Like the panel', '12': '12-hour', '24': '24-hour'}),
+    WidgetOption.toggle('center', 'Centred', true),
+  ],
+  build: (context, spec, place) => _BigClock(spec: spec, onDesktop: place == WidgetPlace.desktop),
+);
+
+class _BigClock extends StatefulWidget {
+  const _BigClock({required this.spec, required this.onDesktop});
+  final WidgetSpec spec;
+  final bool onDesktop;
+
+  @override
+  State<_BigClock> createState() => _BigClockState();
+}
+
+class _BigClockState extends State<_BigClock> with Ticking {
+  @override
+  bool get everySecond => false;
+
+  @override
+  bool get paused => DesktopGate.skip(widget.onDesktop);
+
+  @override
+  void initState() {
+    super.initState();
+    startTicking();
+  }
+
+  @override
+  void didUpdateWidget(_BigClock old) {
+    super.didUpdateWidget(old);
+    startTicking();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = StillWater.of(ShellState.instance.palette);
+    final h24 = switch (widget.spec.opt('format', 'auto')) {
+      '12' => false,
+      '24' => true,
+      _ => ShellState.instance.config?.panel.clock24H ?? false,
+    };
+    final hour = h24 ? now.hour.toString().padLeft(2, '0') : '${now.hour % 12 == 0 ? 12 : now.hour % 12}';
+    // .big: text-shadow 0 2px 30px #1a1f4455.
+    const shadow = [Shadow(color: Color(0x551A1F44), offset: Offset(0, 2), blurRadius: 25)];
+    TextStyle text(double size, double weight, {double spacing = 0, double height = 1}) =>
+        weighted(weight, size: size, color: style.ink, height: height, letterSpacing: spacing).copyWith(shadows: shadow, leadingDistribution: TextLeadingDistribution.even);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.topCenter,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // The mockup's tracking trails the last digit, which sets the time
+        // half of it right of centre.
+        Transform.translate(
+          offset: const Offset(148 * 0.045 / 2 + 0.5, 0),
+          child: Text('$hour:${now.minute.toString().padLeft(2, '0')}', style: text(148, 300, spacing: -148 * 0.045)),
+        ),
+        const SizedBox(height: 7),
+        Text('${_days[now.weekday - 1]}, ${now.day} ${months[now.month - 1]}', style: text(21, 500, height: 1.35)),
+      ]),
+    );
+  }
+}
 
 /// ISO week number.
 int isoWeek(DateTime d) {

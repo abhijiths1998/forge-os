@@ -205,10 +205,14 @@ class _QuickSettingsState extends State<QuickSettings> {
             if (sys.media != null) ...[const SizedBox(height: 10), MediaCard(m: sys.media!, p: p)],
             const SizedBox(height: 8),
             Row(children: [
-              if (sys.battery.available)
-                Text('Battery ${sys.battery.percent}%${sys.battery.charging ? ' · charging' : sys.battery.minutesLeft != null ? ' · ${sys.battery.minutesLeft! ~/ 60}h ${sys.battery.minutesLeft! % 60}m left' : ''}',
-                    style: TextStyle(color: p.dimText, fontSize: 12)),
-              const Spacer(),
+              Expanded(
+                child: !sys.battery.available
+                    ? const SizedBox()
+                    : Text('Battery ${sys.battery.percent}%${sys.battery.charging ? ' · charging' : sys.battery.minutesLeft != null ? ' · ${sys.battery.minutesLeft! ~/ 60}h ${sys.battery.minutesLeft! % 60}m left' : ''}',
+                    maxLines: 2, style: TextStyle(color: p.dimText, fontSize: 12)),
+              ),
+              IconButton(tooltip: 'Shortcut panel (Super+K)', onPressed: () => s.toggle(Popup.shortcuts), icon: const Icon(Icons.apps_rounded)),
+              IconButton(tooltip: 'Forge Thermal', onPressed: () => s.runRole('thermal'), icon: const Icon(Icons.thermostat_rounded)),
               IconButton(tooltip: 'Settings', onPressed: () => s.runRole('settings'), icon: const Icon(Icons.settings_rounded)),
               IconButton(tooltip: 'Lock', onPressed: () => s.comp(const Request.lock()), icon: const Icon(Icons.lock_rounded)),
               IconButton(tooltip: 'Power', onPressed: () => s.toggle(Popup.power), icon: const Icon(Icons.power_settings_new_rounded)),

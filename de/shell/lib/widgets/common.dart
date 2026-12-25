@@ -1,10 +1,14 @@
 // Small pieces every surface uses: app icons, hover buttons, glass panels.
 
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forge_ui/forge_ui.dart';
+
+import 'lucide.g.dart';
 
 /// Counts the times forge-daemon has rewritten Forge's icons (they follow the
 /// accent): the same path then holds a new picture.
@@ -15,6 +19,133 @@ void iconsChanged() {
   iconGeneration++;
   svg.cache.clear();
   PaintingBinding.instance.imageCache.clear();
+  AppTile._full.clear();
+}
+
+/// One of the Lucide line icons (lucide.g.dart).
+class LineIcon extends StatelessWidget {
+  const LineIcon(this.name, {super.key, this.size = 17, required this.color, this.stroke = 1.75});
+  final String name;
+  final double size, stroke;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SvgPicture.string(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" '
+        'stroke-width="$stroke" stroke-linecap="round" stroke-linejoin="round">${lucide[name] ?? ''}</svg>',
+        width: size,
+        height: size,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      );
+}
+
+/// An app's icon as a squircle tile (dock, minimap): Forge's icons and other
+/// full tiles as they are; anything else (a round or free-form logo) set on a
+/// quiet squircle, at the same optical size.
+class AppTile extends StatefulWidget {
+  const AppTile({super.key, required this.path, required this.name, required this.size});
+  final String path;
+  final String name;
+  final double size;
+
+  /// The design's corner radius: 29 % of the size.
+  static const radius = 0.29;
+
+  /// Path -> whether the picture fills its square.
+  static final _full = <String, bool>{};
+
+  /// Whether this picture (`rgba`, `side` x `side`) is already a tile: it
+  /// covers nearly all of its square. A circle covers 79 %, a squircle of the
+  /// design's radius 93 %.
+  static bool coversItsSquare(Uint8List rgba, int side) {
+    var solid = 0;
+    for (var i = 3; i < rgba.length; i += 4) {
+      if (rgba[i] > 200) solid++;
+    }
+    return solid > side * side * 0.86;
+  }
+
+  static Future<bool> _measure(String path) async {
+    const side = 48;
+    try {
+      final ui.Image image;
+      if (path.endsWith('.svg')) {
+        final info = await vg.loadPicture(SvgFileLoader(File(path)), null);
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        canvas.scale(side / info.size.width, side / info.size.height);
+        canvas.drawPicture(info.picture);
+        image = await recorder.endRecording().toImage(side, side);
+        info.picture.dispose();
+      } else {
+        final codec = await ui.instantiateImageCodec(await File(path).readAsBytes(), targetWidth: side, targetHeight: side);
+        image = (await codec.getNextFrame()).image;
+      }
+      final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      image.dispose();
+      return data != null && coversItsSquare(data.buffer.asUint8List(), side);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  State<AppTile> createState() => _AppTileState();
+}
+
+class _AppTileState extends State<AppTile> {
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(AppTile old) {
+    super.didUpdateWidget(old);
+    if (old.path != widget.path) _look();
+  }
+
+  void _look() {
+    final path = widget.path;
+    if (!_drawable || AppTile._full.containsKey(path)) return;
+    AppTile._measure(path).then((full) {
+      AppTile._full[path] = full;
+      if (mounted) setState(() {});
+    });
+  }
+
+  bool get _drawable => widget.path.endsWith('.svg') || widget.path.endsWith('.png');
+
+  @override
+  Widget build(BuildContext context) {
+    final size = widget.size;
+    final radius = BorderRadius.circular(size * AppTile.radius);
+    if (!_drawable) {
+      final p = Theme.of(context).colorScheme;
+      return Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: p.primary, borderRadius: radius),
+        child: Text(
+          widget.name.isEmpty ? '?' : widget.name.characters.first.toUpperCase(),
+          style: weighted(650, size: size * 0.5, color: textOn(p.primary)),
+        ),
+      );
+    }
+    if (AppTile._full[widget.path] ?? true) {
+      return ClipRRect(borderRadius: radius, child: AppIcon(path: widget.path, name: widget.name, size: size));
+    }
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: dark ? 0.16 : 0.6), borderRadius: radius),
+      child: AppIcon(path: widget.path, name: widget.name, size: size * 0.7),
+    );
+  }
 }
 
 /// An app icon from a file path (svg or png), or a letter tile.
@@ -30,7 +161,9 @@ class AppIcon extends StatelessWidget {
       return SvgPicture.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size);
     }
     if (path.endsWith('.png')) {
-      return Image.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size, cacheWidth: (size * 2).round(), filterQuality: FilterQuality.medium);
+      // Decoded at the screen's own pixels: crisp at any scale.
+      final px = (size * MediaQuery.devicePixelRatioOf(context)).round();
+      return Image.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size, cacheWidth: px, filterQuality: FilterQuality.medium);
     }
     final p = Theme.of(context).colorScheme;
     return Container(

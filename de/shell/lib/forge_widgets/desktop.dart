@@ -12,7 +12,6 @@ import 'package:flutter/services.dart';
 
 import '../services/shell_state.dart';
 import 'editor.dart';
-import 'gate.dart';
 import 'kit.dart';
 import 'store.dart';
 
@@ -36,10 +35,14 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
   void _report() {
     if (!mounted) return;
     final editing = _store.editing;
-    final rects = [for (final w in _store.desktop) _place(w)];
+    // A bare widget (the big clock) gets no glass and lets clicks through.
+    final rects = [
+      for (final w in _store.desktop)
+        if (editing || !(widgetKinds[w.kind]?.bare ?? false)) _place(w),
+    ];
     ShellState.instance.setWidgetsSurface(
       // Shown for a first run too: the starter set needs the free size.
-      visible: editing || rects.isNotEmpty || _store.needsSeed,
+      visible: editing || _store.desktop.isNotEmpty || _store.needsSeed,
       front: editing,
       rects: [...rects, if (editing) Offset.zero & _size],
     );
@@ -51,7 +54,8 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
     final min = kind?.min ?? const Size(120, 80);
     final width = w.w.clamp(min.width, _size.width.clamp(min.width, double.infinity));
     final height = w.h.clamp(min.height, _size.height.clamp(min.height, double.infinity));
-    final x = w.x.clamp(0.0, (_size.width - width).clamp(0.0, double.infinity));
+    final centred = (kind?.bare ?? false) && w.opt('center', true);
+    final x = (centred ? (_size.width - width) / 2 : w.x).clamp(0.0, (_size.width - width).clamp(0.0, double.infinity));
     final y = w.y.clamp(0.0, (_size.height - height).clamp(0.0, double.infinity));
     return Rect.fromLTWH(x, y, width, height);
   }
@@ -84,10 +88,9 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      // Held back while the desktop is covered (gate.dart).
-      listenable: DesktopGate.instance,
-      builder: (context, _) => LayoutBuilder(builder: (context, c) {
+    // Rebuilt by the surface (main.dart), which holds changes back while the
+    // desktop is covered (gate.dart).
+    return LayoutBuilder(builder: (context, c) {
         _size = c.biggest;
         if (_store.needsSeed && !_size.isEmpty && _size.width > 400) {
           WidgetsBinding.instance.addPostFrameCallback((_) => _store.seed(_size));
@@ -131,8 +134,7 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
             ),
           ),
         );
-      }),
-    );
+    });
   }
 }
 
@@ -169,6 +171,8 @@ class _EditableCard extends StatelessWidget {
             onTapDown: (_) => onSelect(),
             onPanStart: (_) {
               onSelect();
+              // Dragged off the middle: it stays where it's put.
+              if (kind?.bare ?? false) spec.options['center'] = false;
               // Start from where it's drawn (it may have been clamped).
               spec
                 ..x = rect.left

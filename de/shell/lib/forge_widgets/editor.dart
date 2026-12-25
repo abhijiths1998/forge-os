@@ -32,6 +32,7 @@ class WidgetHost extends StatelessWidget {
         body = GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => kind.onTap!(spec), child: MouseRegion(cursor: SystemMouseCursors.click, child: body));
       }
     }
+    if ((kind?.bare ?? false) && !solid && !opaque) return IgnorePointer(ignoring: !interactive, child: body);
     return WidgetCard(opaque: opaque, solid: solid, highlight: highlight, child: IgnorePointer(ignoring: !interactive, child: body));
   }
 }
