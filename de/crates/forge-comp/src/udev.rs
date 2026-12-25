@@ -260,8 +260,8 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
 
     // A suspend that left the session active says nothing: the clocks do.
     handle.insert_source(Timer::from_duration(SLEEP_CHECK), |_, _, state| {
-        let gap = recovery::clock_gap();
-        let slept = state.udev.as_mut().is_some_and(|u| recovery::slept(std::mem::replace(&mut u.clock_gap, gap), gap));
+        // While the session is away, `ActivateSession` will see to it.
+        let slept = state.udev.as_ref().is_some_and(|u| u.session.is_active() && recovery::slept(u.clock_gap, recovery::clock_gap()));
         if slept {
             tracing::info!("the machine slept: starting the screens over");
             state.after_resume();
@@ -311,6 +311,8 @@ impl Forge {
     /// keys may have been let go unheard and screens may have changed.
     fn after_resume(&mut self) {
         let Some(udev) = self.udev.as_mut() else { return };
+        // A sleep counted here is not counted again by the check for it.
+        udev.clock_gap = recovery::clock_gap();
         for screen in udev.screens.values_mut() {
             screen.streak.worked();
             screen.retry_wait = false;
