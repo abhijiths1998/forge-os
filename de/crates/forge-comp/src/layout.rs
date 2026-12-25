@@ -22,6 +22,7 @@ use smithay::{
 
 use crate::{
     deco::BAR_HEIGHT,
+    recovery,
     state::{ACTIVE_WS, Forge, win_data},
     win,
 };
@@ -157,7 +158,11 @@ impl Forge {
         if area == self.fitted {
             return false;
         }
+        let smaller = area.size.w < self.fitted.size.w || area.size.h < self.fitted.size.h;
         self.fitted = area;
+        if smaller {
+            self.refit_floating();
+        }
         for window in self.all_windows().cloned().collect::<Vec<_>>() {
             let (held, snapped, tiled) = win_data(&window, |d| {
                 (d.restore.is_some() && !d.fullscreen, d.snapped, self.tiled_workspaces.contains(&d.workspace) && !d.floating)
@@ -178,6 +183,65 @@ impl Forge {
             }
         }
         true
+    }
+
+    /// The free area shrank: floating windows move, and shrink where their
+    /// app allows, so that all of each, title bar first, is inside it. Those
+    /// on another screen stay there.
+    fn refit_floating(&mut self) {
+        let area = self.usable_area();
+        let others: Vec<_> = self
+            .space
+            .outputs()
+            .filter(|o| self.output.as_ref() != Some(*o))
+            .filter_map(|o| self.space.output_geometry(o))
+            .collect();
+        // Bottom first: mapping a window again raises it, so going through all
+        // of them in order keeps the order.
+        let mapped: Vec<Window> = self.space.elements().cloned().collect();
+        let away: Vec<Window> = self.offscreen.iter().chain(self.minimized.iter()).cloned().collect();
+        for (window, on_screen) in mapped.iter().map(|w| (w, true)).chain(away.iter().map(|w| (w, false))) {
+            if win::is_override_redirect(window) {
+                continue;
+            }
+            let bar = if self.has_bar(window) { BAR_HEIGHT } else { 0 };
+            let (min, _) = win::size_limits(window);
+            let least = Size::from((min.w, if min.h > 0 { min.h + bar } else { 0 }));
+            let fit = |loc: Point<i32, Logical>, size: Size<i32, Logical>| {
+                let frame = Rectangle::new((loc.x, loc.y - bar).into(), (size.w, size.h + bar).into());
+                let to = recovery::fit(frame, area, least);
+                (Point::<i32, Logical>::from((to.loc.x, to.loc.y + bar)), Size::<i32, Logical>::from((to.size.w, to.size.h - bar)))
+            };
+            // Where a maximised or snapped one goes back to.
+            win_data(window, |d| {
+                if let Some(r) = d.restore.as_mut() {
+                    let (loc, size) = fit(r.loc, r.size);
+                    *r = Rectangle::new(loc, size);
+                }
+            });
+            let (held, parked) = win_data(window, |d| {
+                let tiled = self.tiled_workspaces.contains(&d.workspace) && !d.floating;
+                (d.restore.is_some() || d.fullscreen || tiled || !d.placed, d.parked.or(d.ws_loc))
+            });
+            let Some(loc) = (if on_screen { self.space.element_location(window) } else { parked }) else { continue };
+            let size = window.geometry().size;
+            let elsewhere = on_screen && self.frame(window).is_some_and(|f| others.iter().any(|o| o.overlaps(f)));
+            let (to, new) = if held || elsewhere { (loc, size) } else { fit(loc, size) };
+            if new != size {
+                win::configure(window, to, Some(new));
+            }
+            if on_screen {
+                self.move_window(window, to, false);
+            } else if !held {
+                win_data(window, |d| {
+                    if d.parked.is_some() {
+                        d.parked = Some(to);
+                    } else {
+                        d.ws_loc = Some(to);
+                    }
+                });
+            }
+        }
     }
 
     pub fn snap(&mut self, window: &Window, edge: SnapEdge) {

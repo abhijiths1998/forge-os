@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::{Logical, Point, Rectangle, Size};
 
 const FIRST_RETRY: Duration = Duration::from_millis(16);
 const MAX_RETRY: Duration = Duration::from_secs(2);
@@ -102,6 +102,19 @@ pub fn pointer_home(pos: Point<f64, Logical>, screens: &[Rectangle<i32, Logical>
         })
 }
 
+/// A floating window's frame after the free area got smaller: inside `area`,
+/// shrunk if it must be, but never below `least` (0: no limit). What can't
+/// fit even so keeps its top-left in the area, so the title bar is in reach.
+pub fn fit(frame: Rectangle<i32, Logical>, area: Rectangle<i32, Logical>, least: Size<i32, Logical>) -> Rectangle<i32, Logical> {
+    let side = |at: i32, len: i32, min: i32, lo: i32, room: i32| {
+        let len = len.min(room).max(min).max(1);
+        (at.min(lo.saturating_add((room - len).max(0))).max(lo), len)
+    };
+    let (x, w) = side(frame.loc.x, frame.size.w, least.w, area.loc.x, area.size.w);
+    let (y, h) = side(frame.loc.y, frame.size.h, least.h, area.loc.y, area.size.h);
+    Rectangle::new((x, y).into(), (w, h).into())
+}
+
 /// A window whose frame can't be reached on any screen: where its frame's
 /// top-left should go (inside the first one). None if enough of its top is
 /// on a screen to take hold of.
@@ -164,6 +177,20 @@ mod tests {
         assert_eq!(pointer_home((4000.0, 100.0).into(), &screens), Some((3199.0, 100.0).into()));
         assert_eq!(pointer_home((-5.0, 2000.0).into(), &screens), Some((0.0, 1079.0).into()));
         assert_eq!(pointer_home((1.0, 1.0).into(), &[]), None);
+    }
+
+    #[test]
+    fn a_smaller_screen_refits_floating_windows() {
+        let area = rect(0, 40, 1280, 600);
+        let none = (0, 0).into();
+        assert_eq!(fit(rect(100, 100, 600, 400), area, none), rect(100, 100, 600, 400));
+        // Off to the side or under the bar: moved in, same size.
+        assert_eq!(fit(rect(-300, 0, 600, 400), area, none), rect(0, 40, 600, 400));
+        assert_eq!(fit(rect(900, 500, 600, 400), area, none), rect(680, 240, 600, 400));
+        // Too big: shrunk to the area.
+        assert_eq!(fit(rect(200, 90, 1600, 900), area, none), area);
+        // The app won't go that small: its corner stays in reach.
+        assert_eq!(fit(rect(200, 90, 1600, 900), area, (1400, 700).into()), rect(0, 40, 1400, 700));
     }
 
     #[test]
