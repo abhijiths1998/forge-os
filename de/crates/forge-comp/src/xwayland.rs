@@ -4,7 +4,18 @@
 //! their own, minimise, maximise, fullscreen); their menus and tooltips
 //! (override-redirect windows) sit where the app puts them.
 
-use std::{os::fd::OwnedFd, process::Stdio};
+use std::{
+    os::{
+        fd::OwnedFd,
+        linux::net::SocketAddrExt,
+        unix::{
+            fs::MetadataExt,
+            net::{SocketAddr, UnixStream},
+        },
+    },
+    path::Path,
+    process::Stdio,
+};
 
 use smithay::{
     desktop::Window,
@@ -28,15 +39,72 @@ use crate::{
     state::{Forge, win_data},
 };
 
+/// What an X display number's lock file says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lock {
+    None,
+    /// Its server runs, or nothing can be told from the file.
+    Held,
+    /// Its process is gone.
+    Stale,
+}
+
+/// What is at a display's socket path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Socket {
+    Missing,
+    Answers,
+    /// Nobody listens; `ours`: the file is this user's to remove.
+    Dead { ours: bool },
+}
+
+/// A display is taken only when nothing of a live server is there: smithay
+/// removes the socket file of the number it is given.
+fn display_free(lock: Lock, socket: Socket, abstract_answers: bool) -> bool {
+    lock != Lock::Held && !abstract_answers && matches!(socket, Socket::Missing | Socket::Dead { ours: true })
+}
+
+fn lock_of(display: u32) -> Lock {
+    match std::fs::read_to_string(format!("/tmp/.X{display}-lock")) {
+        Ok(text) => match text.trim().parse::<i32>() {
+            // SAFETY: signal 0 only asks whether the process is there.
+            Ok(pid) if pid > 0 && unsafe { libc::kill(pid, 0) } != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) => Lock::Stale,
+            _ => Lock::Held,
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Lock::None,
+        Err(_) => Lock::Held,
+    }
+}
+
+fn socket_of(path: &Path) -> Socket {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return Socket::Missing };
+    match UnixStream::connect(path) {
+        // Only a refusal says for certain that nobody is there.
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+            // SAFETY: getuid can't fail.
+            Socket::Dead { ours: meta.uid() == unsafe { libc::getuid() } }
+        }
+        _ => Socket::Answers,
+    }
+}
+
+fn free_display(display: u32) -> bool {
+    let path = format!("/tmp/.X11-unix/X{display}");
+    let abstract_answers = SocketAddr::from_abstract_name(path.as_bytes()).is_ok_and(|a| UnixStream::connect_addr(&a).is_ok());
+    display_free(lock_of(display), socket_of(Path::new(&path)), abstract_answers)
+}
+
 impl Forge {
     pub fn start_xwayland(&mut self) {
-        let spawned = XWayland::spawn(&self.display_handle, None, std::iter::empty::<(String, String)>(), true, Stdio::null(), Stdio::null(), |_| ());
-        let (xwayland, client) = match spawned {
-            Ok(x) => x,
-            Err(e) => {
-                tracing::warn!("no XWayland (X11 apps won't run): {e}");
-                return;
-            }
+        let mut error = std::io::Error::other("no free X display");
+        let spawned = (0..=32).filter(|d| free_display(*d)).find_map(|display| {
+            XWayland::spawn(&self.display_handle, Some(display), std::iter::empty::<(String, String)>(), true, Stdio::null(), Stdio::null(), |_| ())
+                .map_err(|e| error = e)
+                .ok()
+        });
+        let Some((xwayland, client)) = spawned else {
+            tracing::warn!("no XWayland (X11 apps won't run): {error}");
+            return;
         };
         let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, display_number } => {
@@ -263,5 +331,34 @@ impl XwmHandler for Forge {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_live_servers_display_is_never_taken() {
+        let ours = Socket::Dead { ours: true };
+        assert!(display_free(Lock::None, Socket::Missing, false));
+        assert!(display_free(Lock::Stale, ours, false), "left by a crash");
+        assert!(!display_free(Lock::Held, Socket::Missing, false));
+        assert!(!display_free(Lock::None, Socket::Answers, false), "a server with no lock file");
+        assert!(!display_free(Lock::Stale, Socket::Answers, false), "a server in another pid namespace");
+        assert!(!display_free(Lock::None, Socket::Dead { ours: false }, false), "not ours to remove");
+        assert!(!display_free(Lock::None, Socket::Missing, true), "abstract socket only");
+    }
+
+    #[test]
+    fn a_socket_is_told_apart_from_its_leftover() {
+        let path = std::env::temp_dir().join(format!("forge-x-test-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(socket_of(&path), Socket::Missing);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert_eq!(socket_of(&path), Socket::Answers);
+        drop(listener);
+        assert_eq!(socket_of(&path), Socket::Dead { ours: true });
+        std::fs::remove_file(&path).unwrap();
     }
 }
