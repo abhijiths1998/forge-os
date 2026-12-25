@@ -8,32 +8,216 @@
 //! dies without unlocking, the session stays locked and our own lock screen
 //! takes over.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     delegate_session_lock,
     output::Output,
     reexports::{
-        calloop::channel::{Event as ChannelEvent, channel},
+        calloop::{
+            channel::{Event as ChannelEvent, channel},
+            timer::{TimeoutAction, Timer},
+        },
         wayland_server::protocol::wl_output::WlOutput,
     },
-    utils::{SERIAL_COUNTER, Size, Transform},
+    utils::{SERIAL_COUNTER, Transform},
     wayland::session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
 };
-use tiny_skia::{FillRule, Pixmap, Transform as Tf};
+use tiny_skia::{FillRule, PathBuilder, Pixmap, Transform as Tf};
 
 use crate::{
-    deco::{draw_text_sized, font, paint},
+    deco::{draw_text_sized, font, paint, rounded_rect},
     state::Forge,
     theme::{Rgba, Theme},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Status {
-    Idle,
-    Checking,
-    Failed,
+/// How long the lock screen takes to come in and to go, and a wrong
+/// password's shake (theme.json `animations` scales them).
+const IN_MS: f64 = 240.0;
+const OUT_MS: f64 = 260.0;
+const SHAKE_MS: f64 = 400.0;
+/// "Wrong password" stays this long.
+const FAILED_FOR: Duration = Duration::from_secs(3);
+
+// The design's sizes, in logical pixels.
+pub const CLOCK_SIZE: (i32, i32) = (760, 230);
+pub const PILL_SIZE: (i32, i32) = (300, 52);
+pub const LINE_SIZE: (i32, i32) = (420, 30);
+/// Shapes the pill has room for; a longer password shows its last ones.
+const SHOWN: usize = 13;
+/// How many shapes there are to choose from.
+const SHAPES: u8 = 5;
+
+// --- Checking the password -------------------------------------------------------------
+
+/// What PAM said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Ok,
+    Wrong,
+    /// faillock refuses; for this many minutes, if it said.
+    Wait(Option<u64>),
+}
+
+// A release build can only ask PAM. Tests, and debug builds made for the test
+// rig (`--features fake-auth`), have a stand-in instead and no PAM code at all.
+#[cfg(all(feature = "fake-auth", not(debug_assertions)))]
+compile_error!("fake-auth unlocks with a fixed password: it is for debug test builds only");
+
+/// The stand-in: "forge" unlocks, "wait" is refused as faillock would.
+#[cfg(any(test, feature = "fake-auth"))]
+fn authenticate(password: &str) -> Outcome {
+    std::thread::sleep(Duration::from_millis(if cfg!(test) { 0 } else { 900 }));
+    match password {
+        "forge" => Outcome::Ok,
+        "wait" => Outcome::Wait(Some(10)),
+        _ => Outcome::Wrong,
+    }
+}
+
+#[cfg(not(any(test, feature = "fake-auth")))]
+fn authenticate(password: &str) -> Outcome {
+    use pam_client::conv_mock::{Conversation, LogEntry};
+
+    let service = if std::path::Path::new("/etc/pam.d/forge-lock").exists() { "forge-lock" } else { "login" };
+    let conv = Conversation::with_credentials(whoami(), password);
+    let Ok(mut ctx) = pam_client::Context::new(service, None, conv) else {
+        tracing::warn!("PAM: no context for {service}");
+        return Outcome::Wrong;
+    };
+    match ctx.authenticate(pam_client::Flag::NONE) {
+        Ok(()) => {
+            let _ = ctx.acct_mgmt(pam_client::Flag::NONE);
+            Outcome::Ok
+        }
+        Err(e) => {
+            tracing::info!("PAM: {e}");
+            let said = ctx.conversation().log.iter().map(|l| match l {
+                LogEntry::Info(m) | LogEntry::Error(m) => m.to_string_lossy().into_owned(),
+            });
+            faillock_wait(&said.collect::<Vec<_>>()).map_or(Outcome::Wrong, Outcome::Wait)
+        }
+    }
+}
+
+/// pam_faillock's refusal among what PAM said: "The account is locked due to
+/// 3 failed logins." and "(10 minutes left to unlock)".
+#[cfg_attr(any(test, feature = "fake-auth"), allow(dead_code))]
+pub fn faillock_wait(said: &[String]) -> Option<Option<u64>> {
+    let minutes = said.iter().find_map(|m| {
+        let before = &m[..m.find("left to unlock")?];
+        before.split(|c: char| !c.is_ascii_digit()).find_map(|n| n.parse().ok())
+    });
+    let locked = minutes.is_some() || said.iter().any(|m| m.contains("account is locked"));
+    locked.then_some(minutes)
+}
+
+// --- What has been typed ---------------------------------------------------------------
+
+/// The password field: what's typed, the shapes standing for it, and what
+/// came of the last try.
+#[derive(Default)]
+pub struct Entry {
+    password: String,
+    /// One per character, picked at random: they say nothing about it.
+    pub shapes: Vec<u8>,
+    pub checking: bool,
+    failed_at: Option<Instant>,
+    /// faillock's refusal, until when (None: it didn't say).
+    wait: Option<Option<Instant>>,
+}
+
+impl Entry {
+    pub fn push(&mut self, c: char, random: u8) {
+        if !self.checking && self.password.len() < 256 {
+            self.password.push(c);
+            self.shapes.push(random % SHAPES);
+            self.failed_at = None;
+        }
+    }
+
+    pub fn pop(&mut self) {
+        if !self.checking && self.password.pop().is_some() {
+            self.shapes.pop();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        if !self.checking {
+            self.password.clear();
+            self.shapes.clear();
+        }
+    }
+
+    /// The password to check, if there is one and nothing is being checked.
+    pub fn submit(&mut self) -> Option<String> {
+        if self.checking || self.password.is_empty() {
+            return None;
+        }
+        self.checking = true;
+        self.failed_at = None;
+        self.wait = None;
+        Some(std::mem::take(&mut self.password))
+    }
+
+    pub fn refused(&mut self, outcome: Outcome, now: Instant) {
+        self.checking = false;
+        self.password.clear();
+        self.shapes.clear();
+        match outcome {
+            Outcome::Ok => {}
+            Outcome::Wrong => self.failed_at = Some(now),
+            Outcome::Wait(minutes) => self.wait = Some(minutes.map(|m| now + Duration::from_secs(m * 60))),
+        }
+    }
+
+    /// The one plain line under the field.
+    pub fn line(&self, caps: bool, now: Instant) -> Option<String> {
+        if self.checking {
+            return Some("Checking…".into());
+        }
+        match self.wait {
+            Some(Some(until)) if until > now => {
+                let minutes = (until - now).as_secs().div_ceil(60).max(1);
+                return Some(format!("Too many tries. Try again in {minutes} min"));
+            }
+            Some(None) => return Some("Too many tries. Try again later".into()),
+            _ => {}
+        }
+        if self.failed_at.is_some_and(|t| now.duration_since(t) < FAILED_FOR) {
+            return Some("Wrong password".into());
+        }
+        caps.then(|| "Caps Lock is on".into())
+    }
+
+    /// The field's sideways offset while it shakes; None once still.
+    pub fn shake(&self, now: Instant, speed: f64) -> Option<f64> {
+        let t = now.duration_since(self.failed_at?).as_secs_f64() * 1000.0 * speed / SHAKE_MS;
+        (speed > 0.0 && t < 1.0).then(|| 11.0 * (t * std::f64::consts::TAU * 3.0).sin() * (1.0 - t))
+    }
+}
+
+/// How far a fade of `ms` that began at `since` has got, 0 to 1.
+fn progress(since: Option<Instant>, ms: f64, speed: f64, now: Instant) -> f64 {
+    match since {
+        Some(at) if speed > 0.0 => (now.duration_since(at).as_secs_f64() * 1000.0 * speed / ms).min(1.0),
+        _ => 1.0,
+    }
+}
+
+// --- The session's lock ----------------------------------------------------------------
+
+/// A drawn piece of the lock screen, and what it was drawn for.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum Piece {
+    Clock { minute: i64 },
+    /// The field's content; `solid` draws its pill too, where there's no glass.
+    Field { shapes: Vec<u8>, solid: bool, dark: bool },
+    Line(String),
 }
 
 #[derive(Default)]
@@ -43,22 +227,15 @@ pub struct LockState {
     /// An ext-session-lock client holds the lock, with a surface per output.
     pub external: bool,
     pub surfaces: Vec<(Output, LockSurface)>,
-    pub password: String,
-    pub status: Option<Status>,
-    failed_at: Option<Instant>,
-    /// The drawn card, and what it was drawn for.
-    pub view: Option<(ViewKey, MemoryRenderBuffer)>,
+    pub entry: Entry,
+    /// By piece and output scale (bits).
+    drawn: HashMap<(Piece, u64), MemoryRenderBuffer>,
     pub locked_at: Option<Instant>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ViewKey {
-    size: Size<i32, smithay::utils::Physical>,
-    scale: i32,
-    minute: i64,
-    dots: usize,
-    status: Status,
-    dark: bool,
+    /// Since when the lock screen has been fading away.
+    pub leaving: Option<Instant>,
+    pub shadow: Option<crate::shadow::Slot>,
+    /// Counts locks, so an old lock's clock timer stops.
+    generation: u64,
 }
 
 impl LockState {
@@ -66,12 +243,36 @@ impl LockState {
         self.locked
     }
 
-    fn status(&self) -> Status {
-        match (self.status, self.failed_at) {
-            (Some(Status::Checking), _) => Status::Checking,
-            (_, Some(t)) if t.elapsed() < Duration::from_secs(3) => Status::Failed,
-            _ => Status::Idle,
+    /// How far the clock and field are in, 0 to 1.
+    pub fn entered(&self, speed: f64, now: Instant) -> f64 {
+        progress(self.locked_at, IN_MS, speed, now)
+    }
+
+    /// How much of the lock screen is left while it fades away; None once gone.
+    pub fn leaving_left(&mut self, speed: f64, now: Instant) -> Option<f64> {
+        let t = progress(self.leaving, OUT_MS, speed, now);
+        if self.leaving.is_none() || t >= 1.0 {
+            if self.leaving.take().is_some() {
+                self.drawn.clear();
+            }
+            return None;
         }
+        Some(1.0 - crate::anim::ease_out_cubic(t))
+    }
+
+    /// A piece's picture at `scale`, drawn once.
+    pub fn piece(&mut self, piece: Piece, scale: f64, theme: &Theme) -> Option<MemoryRenderBuffer> {
+        let key = (piece, scale.to_bits());
+        if let Some(buf) = self.drawn.get(&key) {
+            return Some(buf.clone());
+        }
+        // Only what is on screen now is worth keeping.
+        if self.drawn.len() >= 12 {
+            self.drawn.clear();
+        }
+        let buf = draw_piece(&key.0, scale as f32, theme)?;
+        self.drawn.insert(key, buf.clone());
+        Some(buf)
     }
 }
 
@@ -89,9 +290,12 @@ impl Forge {
         tracing::info!("locking");
         self.lock.locked = true;
         self.lock.locked_at = Some(Instant::now());
-        self.lock.password.clear();
-        self.lock.status = Some(Status::Idle);
+        self.lock.leaving = None;
+        self.lock.entry = Entry::default();
+        self.lock.generation += 1;
         self.switcher.close();
+        // No client's picture stays on the pointer.
+        self.cursor_status = smithay::input::pointer::CursorImageStatus::default_named();
         // Nothing keeps the keyboard or pointer while locked.
         let keyboard = self.seat.get_keyboard().unwrap();
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
@@ -105,30 +309,26 @@ impl Forge {
         pointer.frame(self);
         self.ipc_event(forge_ipc::Event::Locked { locked: true });
         self.request_redraw_all();
-        // The clock on the lock screen: redrawn each minute.
-        let _ = self.loop_handle.insert_source(
-            smithay::reexports::calloop::timer::Timer::from_duration(Duration::from_secs(1)),
-            |_, _, state| {
-                use smithay::reexports::calloop::timer::TimeoutAction;
-                if !state.lock.locked {
-                    return TimeoutAction::Drop;
-                }
-                state.request_redraw_all();
-                let secs = chrono::Local::now().timestamp() % 60;
-                TimeoutAction::ToDuration(Duration::from_secs((60 - secs).max(1) as u64))
-            },
-        );
+        // The clock on the lock screen: redrawn as each minute turns.
+        let generation = self.lock.generation;
+        let to_next = || Duration::from_secs((60 - chrono::Local::now().timestamp() % 60).max(1) as u64);
+        let _ = self.loop_handle.insert_source(Timer::from_duration(to_next()), move |_, _, state| {
+            if !state.lock.locked || state.lock.generation != generation {
+                return TimeoutAction::Drop;
+            }
+            state.request_redraw_all();
+            TimeoutAction::ToDuration(to_next())
+        });
     }
 
     fn unlock_now(&mut self) {
         tracing::info!("unlocked");
+        // Our own screen fades to the desktop; a locker's surface just goes.
+        self.lock.leaving = (!self.lock.external).then(Instant::now);
         self.lock.locked = false;
         self.lock.external = false;
         self.lock.surfaces.clear();
-        self.lock.password.clear();
-        self.lock.status = None;
-        self.lock.failed_at = None;
-        self.lock.view = None;
+        self.lock.entry = Entry::default();
         self.ipc_event(forge_ipc::Event::Locked { locked: false });
         if let Some(top) = self.top_window() {
             self.focus_window(&top);
@@ -139,20 +339,16 @@ impl Forge {
     /// A key while our own lock screen is up.
     pub fn lock_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>) {
         use smithay::input::keyboard::Keysym as K;
-        if self.lock.external || self.lock.status == Some(Status::Checking) {
+        if self.lock.external {
             return;
         }
         match sym {
             K::Return | K::KP_Enter => self.check_password(),
-            K::BackSpace => {
-                self.lock.password.pop();
-            }
-            K::Escape => self.lock.password.clear(),
+            K::BackSpace => self.lock.entry.pop(),
+            K::Escape => self.lock.entry.clear(),
             _ => {
                 if let Some(c) = ch.filter(|c| !c.is_control()) {
-                    if self.lock.password.len() < 256 {
-                        self.lock.password.push(c);
-                    }
+                    self.lock.entry.push(c, random_byte());
                 }
             }
         }
@@ -160,142 +356,139 @@ impl Forge {
     }
 
     fn check_password(&mut self) {
-        if self.lock.password.is_empty() {
-            return;
-        }
-        let password = std::mem::take(&mut self.lock.password);
-        self.lock.status = Some(Status::Checking);
-        let (tx, rx) = channel::<bool>();
-        let _ = self.loop_handle.insert_source(rx, |event, _, state| {
-            if let ChannelEvent::Msg(ok) = event {
-                if ok {
-                    state.unlock_now();
-                } else {
-                    state.lock.status = Some(Status::Idle);
-                    state.lock.failed_at = Some(Instant::now());
-                    state.request_redraw_all();
-                    // Redraw once the "wrong password" message has gone.
-                    let _ = state.loop_handle.insert_source(
-                        smithay::reexports::calloop::timer::Timer::from_duration(Duration::from_millis(3100)),
-                        |_, _, state| {
-                            state.request_redraw_all();
-                            smithay::reexports::calloop::timer::TimeoutAction::Drop
-                        },
-                    );
-                }
+        let Some(password) = self.lock.entry.submit() else { return };
+        let (tx, rx) = channel::<Outcome>();
+        let generation = self.lock.generation;
+        let _ = self.loop_handle.insert_source(rx, move |event, _, state| {
+            let ChannelEvent::Msg(outcome) = event else { return };
+            // An answer to an earlier lock's question counts for nothing.
+            if !state.lock.locked || state.lock.generation != generation {
+                return;
             }
+            if outcome == Outcome::Ok {
+                state.unlock_now();
+                return;
+            }
+            state.lock.entry.refused(outcome, Instant::now());
+            state.request_redraw_all();
+            // Redraw once the message has gone.
+            let _ = state.loop_handle.insert_source(Timer::from_duration(FAILED_FOR + Duration::from_millis(100)), |_, _, state| {
+                state.request_redraw_all();
+                TimeoutAction::Drop
+            });
         });
-        std::thread::Builder::new()
-            .name("pam".into())
-            .spawn(move || {
-                let ok = authenticate(&password);
-                drop(password);
-                let _ = tx.send(ok);
-            })
-            .ok();
-    }
-
-    /// The lock screen card for an output (time, date, password field).
-    pub fn lock_view(&mut self, output: &Output) -> Option<MemoryRenderBuffer> {
-        let size = output.current_mode()?.size;
-        let scale = output.current_scale().integer_scale();
-        let now = chrono::Local::now();
-        let key = ViewKey {
-            size,
-            scale,
-            minute: now.timestamp() / 60,
-            dots: self.lock.password.chars().count(),
-            status: self.lock.status(),
-            dark: self.theme.theme.dark,
-        };
-        if let Some((k, buf)) = &self.lock.view {
-            if *k == key {
-                return Some(buf.clone());
-            }
+        let spawned = std::thread::Builder::new().name("pam".into()).spawn(move || {
+            let outcome = authenticate(&password);
+            drop(password);
+            let _ = tx.send(outcome);
+        });
+        if spawned.is_err() {
+            self.lock.entry.refused(Outcome::Wrong, Instant::now());
         }
-        let buf = draw_lock(&key, &self.theme.theme, &now, &whoami())?;
-        self.lock.view = Some((key, buf.clone()));
-        Some(buf)
     }
 }
 
+#[cfg_attr(any(test, feature = "fake-auth"), allow(dead_code))]
 fn whoami() -> String {
     std::env::var("USER").unwrap_or_else(|_| "you".into())
 }
 
-fn authenticate(password: &str) -> bool {
-    let user = whoami();
-    let service = if std::path::Path::new("/etc/pam.d/forge-lock").exists() { "forge-lock" } else { "login" };
-    let conv = pam_client::conv_mock::Conversation::with_credentials(user, password);
-    let Ok(mut ctx) = pam_client::Context::new(service, None, conv) else {
-        tracing::warn!("PAM: no context for {service}");
-        return false;
-    };
-    match ctx.authenticate(pam_client::Flag::NONE) {
-        Ok(()) => {
-            let _ = ctx.acct_mgmt(pam_client::Flag::NONE);
-            true
-        }
-        Err(e) => {
-            tracing::info!("PAM: {e}");
-            false
-        }
-    }
+fn random_byte() -> u8 {
+    let mut b = [0u8; 1];
+    // SAFETY: one writable byte of the length given.
+    unsafe { libc::getrandom(b.as_mut_ptr().cast(), 1, 0) };
+    b[0]
 }
 
-fn draw_lock(key: &ViewKey, theme: &Theme, now: &chrono::DateTime<chrono::Local>, user: &str) -> Option<MemoryRenderBuffer> {
-    let s = key.scale as f32;
-    let (w, h) = (key.size.w as f32, key.size.h as f32);
-    let mut pixmap = Pixmap::new(key.size.w as u32, key.size.h as u32)?;
+// --- Drawing ---------------------------------------------------------------------------
+
+fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer> {
     let font = font()?;
-    let ink = Rgba(1.0, 1.0, 1.0, 0.96);
-    let dim = Rgba(1.0, 1.0, 1.0, 0.7);
-    let (cx, cy) = (w / s / 2.0, h / s / 2.0);
-
-    // Big clock and the date above the card.
-    draw_text_sized(&mut pixmap, font, &now.format("%H:%M").to_string(), cx, cy - 150.0, 600.0, s, ink, 96.0);
-    draw_text_sized(&mut pixmap, font, &now.format("%A, %e %B").to_string(), cx, cy - 72.0, 600.0, s, dim, 20.0);
-
-    // The card: the user's name and the password field.
-    let card_w = 340.0;
-    let card_h = 132.0;
-    let (x0, y0) = (cx - card_w / 2.0, cy - 10.0);
-    let tf = Tf::from_scale(s, s);
-    let mut rect = |x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgba| {
-        if let Some(path) = crate::deco::rounded_rect(x, y, w, h, r) {
-            pixmap.fill_path(&path, &paint(c), FillRule::Winding, tf, None);
+    let (lw, lh) = match piece {
+        Piece::Clock { .. } => CLOCK_SIZE,
+        Piece::Field { .. } => PILL_SIZE,
+        Piece::Line(_) => LINE_SIZE,
+    };
+    let (w, h) = ((lw as f32 * s).round() as i32, (lh as f32 * s).round() as i32);
+    let mut pixmap = Pixmap::new(w as u32, h as u32)?;
+    let cx = lw as f32 / 2.0;
+    let ink = Rgba(1.0, 1.0, 1.0, 0.95);
+    let shadow = Rgba(0.1, 0.12, 0.27, 0.11);
+    // Text over the wallpaper itself carries its own soft shadow.
+    let text = |pixmap: &mut Pixmap, t: &str, cy: f32, pt: f32, c: Rgba| {
+        // Three faint offsets for a soft edge (no blur to be had here).
+        for dy in [1.0, 2.0, 3.5] {
+            draw_text_sized(pixmap, font, t, cx, cy + dy, lw as f32, s, shadow, pt);
         }
+        draw_text_sized(pixmap, font, t, cx, cy, lw as f32, s, c, pt);
     };
-    let card = if theme.dark { Rgba(0.08, 0.09, 0.16, 0.72) } else { Rgba(0.98, 0.98, 1.0, 0.78) };
-    rect(x0, y0, card_w, card_h, 22.0, card);
-    let field_border = match key.status {
-        Status::Failed => Rgba(0.95, 0.45, 0.5, 1.0),
-        _ => theme.accent.with_alpha(0.9),
-    };
-    rect(x0 + 24.0, y0 + 60.0, card_w - 48.0, 44.0, 14.0, field_border);
-    rect(x0 + 26.0, y0 + 62.0, card_w - 52.0, 40.0, 12.0, if theme.dark { Rgba(0.05, 0.06, 0.1, 1.0) } else { Rgba(1.0, 1.0, 1.0, 1.0) });
-    let text = if theme.dark { ink } else { Rgba(0.12, 0.13, 0.25, 1.0) };
-    draw_text_sized(&mut pixmap, font, user, cx, y0 + 32.0, card_w - 40.0, s, text, 17.0);
-    let field_text = match key.status {
-        Status::Checking => "Checking…".to_string(),
-        Status::Failed if key.dots == 0 => "Wrong password".to_string(),
-        _ if key.dots == 0 => "Password".to_string(),
-        _ => "●".repeat(key.dots.min(24)),
-    };
-    let faint = if theme.dark { Rgba(1.0, 1.0, 1.0, 0.55) } else { Rgba(0.2, 0.2, 0.3, 0.6) };
-    let field_ink = if key.dots == 0 { faint } else { text };
-    draw_text_sized(&mut pixmap, font, &field_text, cx, y0 + 82.0, card_w - 70.0, s, field_ink, 15.0);
-
-    let mut buffer = MemoryRenderBuffer::new(Fourcc::Abgr8888, (key.size.w, key.size.h), 1, Transform::Normal, None);
-    {
-        let mut ctx = buffer.render();
-        let _ = ctx.draw(|mem| {
-            mem.copy_from_slice(pixmap.data());
-            Ok::<_, std::convert::Infallible>(vec![smithay::utils::Rectangle::from_size((key.size.w, key.size.h).into())])
-        });
+    match piece {
+        Piece::Clock { minute } => {
+            let at = chrono::DateTime::from_timestamp(minute * 60, 0)?.with_timezone(&chrono::Local);
+            text(&mut pixmap, &at.format("%H:%M").to_string(), 80.0, 148.0, ink);
+            text(&mut pixmap, &at.format("%A, %-d %B").to_string(), 181.0, 21.0, ink);
+        }
+        Piece::Line(line) => text(&mut pixmap, line, lh as f32 / 2.0, 14.0, ink),
+        Piece::Field { shapes, solid, dark } => {
+            let tf = Tf::from_scale(s, s);
+            if *solid {
+                let fill = if *dark { Rgba(0.12, 0.13, 0.24, 0.86) } else { Rgba(0.96, 0.98, 0.98, 0.88) };
+                pixmap.fill_path(&rounded_rect(0.0, 0.0, lw as f32, lh as f32, lh as f32 / 2.0)?, &paint(fill), FillRule::Winding, tf, None);
+            }
+            let ink = if *dark { ink } else { theme.text() };
+            if shapes.is_empty() {
+                let faint = ink.with_alpha(0.6);
+                draw_text_sized(&mut pixmap, font, "Password", cx, lh as f32 / 2.0, lw as f32, s, faint, 15.0);
+            }
+            let shown = &shapes[shapes.len().saturating_sub(SHOWN)..];
+            let step = 20.0;
+            let x0 = cx - step * (shown.len() as f32 - 1.0) / 2.0;
+            for (i, shape) in shown.iter().enumerate() {
+                if let Some(path) = shape_path(*shape, x0 + step * i as f32, lh as f32 / 2.0, 6.0) {
+                    pixmap.fill_path(&path, &paint(ink), FillRule::Winding, tf, None);
+                }
+            }
+        }
     }
-    let _ = key.scale;
+    let mut buffer = MemoryRenderBuffer::new(Fourcc::Abgr8888, (w, h), 1, Transform::Normal, None);
+    let _ = buffer.render().draw(|mem| {
+        mem.copy_from_slice(pixmap.data());
+        Ok::<_, std::convert::Infallible>(vec![smithay::utils::Rectangle::from_size((w, h).into())])
+    });
     Some(buffer)
+}
+
+/// Forge's small shapes, about 2`r` across, centred on (x, y): circle,
+/// rounded square, triangle, diamond, four-pointed spark.
+fn shape_path(shape: u8, x: f32, y: f32, r: f32) -> Option<tiny_skia::Path> {
+    let mut pb = PathBuilder::new();
+    match shape % SHAPES {
+        0 => pb.push_circle(x, y, r * 0.92),
+        1 => return rounded_rect(x - r * 0.83, y - r * 0.83, r * 1.66, r * 1.66, r * 0.4),
+        2 => {
+            pb.move_to(x, y - r);
+            pb.line_to(x + r * 1.05, y + r * 0.82);
+            pb.line_to(x - r * 1.05, y + r * 0.82);
+            pb.close();
+        }
+        3 => {
+            pb.move_to(x, y - r * 1.12);
+            pb.line_to(x + r * 1.12, y);
+            pb.line_to(x, y + r * 1.12);
+            pb.line_to(x - r * 1.12, y);
+            pb.close();
+        }
+        _ => {
+            let r = r * 1.3;
+            pb.move_to(x, y - r);
+            pb.quad_to(x, y, x + r, y);
+            pb.quad_to(x, y, x, y + r);
+            pb.quad_to(x, y, x - r, y);
+            pb.quad_to(x, y, x, y - r);
+            pb.close();
+        }
+    }
+    pb.finish()
 }
 
 // --- ext-session-lock: external lockers ------------------------------------------------
@@ -349,6 +542,85 @@ impl Forge {
             tracing::warn!("the screen locker went away; Forge's lock screen takes over");
             self.lock.external = false;
             self.request_redraw_all();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(text: &str) -> Entry {
+        let mut e = Entry::default();
+        for (i, c) in text.chars().enumerate() {
+            e.push(c, i as u8);
+        }
+        e
+    }
+
+    #[test]
+    fn shapes_count_the_keys_and_nothing_else() {
+        let mut a = Entry::default();
+        let mut b = Entry::default();
+        for (c, d) in "hunter2".chars().zip("aaaaaaa".chars()) {
+            a.push(c, 201);
+            b.push(d, 201);
+        }
+        assert_eq!(a.shapes, b.shapes);
+        assert_eq!(a.shapes.len(), 7);
+        a.pop();
+        assert_eq!(a.shapes.len(), 6);
+        a.clear();
+        assert!(a.shapes.is_empty() && a.submit().is_none());
+    }
+
+    #[test]
+    fn one_try_at_a_time() {
+        let mut e = typed("forge");
+        assert_eq!(e.submit().as_deref(), Some("forge"));
+        e.push('x', 0);
+        assert!(e.submit().is_none());
+        assert_eq!(e.line(true, Instant::now()).as_deref(), Some("Checking…"));
+    }
+
+    #[test]
+    fn a_wrong_password_shakes_and_says_so_for_a_while() {
+        let now = Instant::now();
+        let mut e = typed("nope");
+        let outcome = authenticate(&e.submit().unwrap());
+        assert_eq!(outcome, Outcome::Wrong);
+        e.refused(outcome, now);
+        assert!(e.shapes.is_empty());
+        assert_eq!(e.line(true, now).as_deref(), Some("Wrong password"));
+        assert!(e.shake(now + Duration::from_millis(60), 1.0).is_some_and(|x| x.abs() > 1.0));
+        assert_eq!(e.shake(now + Duration::from_millis(500), 1.0), None);
+        assert_eq!(e.shake(now, 0.0), None);
+        assert_eq!(e.line(true, now + FAILED_FOR).as_deref(), Some("Caps Lock is on"));
+        assert_eq!(e.line(false, now + FAILED_FOR), None);
+    }
+
+    #[test]
+    fn faillock_says_how_long() {
+        let said = ["The account is locked due to 3 failed logins.".to_string(), "(10 minutes left to unlock)".to_string()];
+        assert_eq!(faillock_wait(&said), Some(Some(10)));
+        assert_eq!(faillock_wait(&said[..1]), Some(None));
+        assert_eq!(faillock_wait(&["Password: ".to_string()]), None);
+        let now = Instant::now();
+        let mut e = typed("wait");
+        let outcome = authenticate(&e.submit().unwrap());
+        e.refused(outcome, now);
+        assert_eq!(e.line(false, now).as_deref(), Some("Too many tries. Try again in 10 min"));
+        assert_eq!(e.line(false, now + Duration::from_secs(541)).as_deref(), Some("Too many tries. Try again in 1 min"));
+        assert_eq!(e.line(false, now + Duration::from_secs(600)), None);
+    }
+
+    #[test]
+    fn every_piece_draws_at_any_scale() {
+        let theme = Theme::default();
+        for s in [1.0, 1.25, 2.0] {
+            for piece in [Piece::Clock { minute: 29_000_000 }, Piece::Field { shapes: (0..40).collect(), solid: true, dark: false }, Piece::Line("Wrong password".into())] {
+                assert!(draw_piece(&piece, s, &theme).is_some());
+            }
         }
     }
 }

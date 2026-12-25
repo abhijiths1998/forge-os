@@ -263,11 +263,11 @@ impl Forge {
     /// The wallpaper for a screen of `size` pixels, front first: the new
     /// picture at its share of the fade over the old one. Empty only before
     /// the first picture is decoded (the clear colour shows).
-    pub fn wallpaper_elements(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64) -> Vec<TextureRenderElement<GlesTexture>> {
+    pub fn wallpaper_elements(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64, alpha: f32) -> Vec<TextureRenderElement<GlesTexture>> {
         let Some((_, view)) = self.wallpaper.pictures.view((size.w, size.h), self.frame_now) else { return Vec::new() };
         match view.from {
-            Some(from) => vec![element(renderer, view.to, size, scale, Some(view.t)), element(renderer, from, size, scale, None)],
-            None => vec![element(renderer, view.to, size, scale, None)],
+            Some(from) => vec![element(renderer, view.to, size, scale, Some(view.t * alpha)), element(renderer, from, size, scale, Some(alpha))],
+            None => vec![element(renderer, view.to, size, scale, Some(alpha))],
         }
     }
 

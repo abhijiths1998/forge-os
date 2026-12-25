@@ -33,6 +33,7 @@ use smithay::{
 };
 
 use crate::{
+    lock::{CLOCK_SIZE, LINE_SIZE, PILL_SIZE, Piece},
     anim::{self, Anim, Body, Ghost, Look, RectF},
     contrast,
     deco::{BAR_HEIGHT, BarLook},
@@ -257,7 +258,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         if let Some(g) = glass {
             g.live_off();
         }
-        return lock_elements(state, renderer, output);
+        return lock_elements(state, renderer, output, glass);
     }
 
     let scale = output.current_scale().fractional_scale();
@@ -469,6 +470,13 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     // What pops up goes on top, and sees all of the above behind its glass.
     let mut top = popup_elements(state, renderer, output, glass, &out, speed);
     top.extend(out);
+    // Unlocked: the lock screen fades away over the desktop.
+    if let Some(left) = state.lock.leaving_left(speed, now) {
+        state.animating_now = true;
+        let mut lock = lock_layers(state, renderer, output, glass, 1.0, left as f32);
+        lock.append(&mut top);
+        return lock;
+    }
     top
 }
 
@@ -873,7 +881,7 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
 fn wallpaper_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output) -> Vec<ForgeElement> {
     let Some(size) = output.current_mode().map(|m| m.size) else { return Vec::new() };
     let scale = output.current_scale().fractional_scale();
-    state.wallpaper_elements(renderer, size, scale).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))).collect()
+    state.wallpaper_elements(renderer, size, scale, 1.0).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))).collect()
 }
 
 /// While a window is dragged to an edge, where it will snap.
@@ -895,30 +903,91 @@ fn snap_elements(state: &mut Forge, output: &Output) -> Vec<ForgeElement> {
     out
 }
 
-/// Locked: only the lock screen (an external locker's surface, or ours
-/// over the dimmed wallpaper). Nothing of the session shows.
-fn lock_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output) -> Vec<ForgeElement> {
-    use smithay::backend::renderer::element::solid::SolidColorRenderElement;
-    let mut out = Vec::new();
+/// Locked: only the lock screen (an external locker's surface, or ours over
+/// an opaque backdrop). Nothing of the session shows.
+fn lock_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>) -> Vec<ForgeElement> {
     let scale = output.current_scale().fractional_scale();
     if state.lock.external {
         if let Some((_, surface)) = state.lock.surfaces.iter().find(|(o, _)| o == output) {
-            out.extend(
-                render_elements_from_surface_tree(renderer, surface.wl_surface(), (0, 0), scale, 1.0, Kind::Unspecified)
-                    .into_iter()
-                    .map(ForgeElement::Surface),
-            );
-            return out;
+            return render_elements_from_surface_tree(renderer, surface.wl_surface(), (0, 0), scale, 1.0, Kind::Unspecified)
+                .into_iter()
+                .map(ForgeElement::Surface)
+                .collect();
         }
     }
+    let speed = state.theme.theme.animations as f64;
+    let now = Instant::now();
+    // The wallpaper and backdrop are whole from the first frame: only the
+    // clock and field come in over them.
+    let entered = state.lock.entered(speed, now);
+    if entered < 1.0 || state.lock.entry.shake(now, speed).is_some() {
+        state.animating_now = true;
+    }
+    lock_layers(state, renderer, output, glass, anim::settle(entered), 1.0)
+}
+
+/// Our lock screen, front to back: `ui` is how far the clock and field are
+/// in, `whole` how opaque all of it is (less than 1 only as it leaves).
+fn lock_layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>, ui: f64, whole: f32) -> Vec<ForgeElement> {
+    use smithay::backend::renderer::element::solid::SolidColorRenderElement;
+    let mut out = Vec::new();
     let Some(size) = output.current_mode().map(|m| m.size) else { return out };
-    if let Some(buf) = state.lock_view(output) {
-        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, (0.0, 0.0), &buf, None, None, None, Kind::Unspecified) {
+    let scale = output.current_scale().fractional_scale();
+    let theme = state.theme.theme.clone();
+    let now = Instant::now();
+    let (width, height) = (size.w as f64 / scale, size.h as f64 / scale);
+    let alpha = ui as f32 * whole;
+    let rise = (1.0 - ui) * 10.0;
+    let shift = state.lock.entry.shake(now, theme.animations as f64).unwrap_or(0.0);
+
+    let pill = Rectangle::<f64, Logical>::new(
+        (((width - PILL_SIZE.0 as f64) / 2.0).round() + shift, (height * 0.64 - PILL_SIZE.1 as f64 / 2.0).round() + rise).into(),
+        (PILL_SIZE.0 as f64, PILL_SIZE.1 as f64).into(),
+    );
+    let put = |state: &mut Forge, renderer: &mut GlesRenderer, out: &mut Vec<ForgeElement>, piece: Piece, at: (f64, f64), logical: (i32, i32)| {
+        let Some(buf) = state.lock.piece(piece, scale, &theme) else { return };
+        let at = Point::<f64, Logical>::from(at).to_physical(scale);
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_i32_round::<i32>().to_f64(), &buf, Some(alpha), None, Some(logical.into()), Kind::Unspecified) {
             out.push(ForgeElement::Bar(e));
         }
+    };
+
+    let caps = state.seat.get_keyboard().is_some_and(|k| k.modifier_state().caps_lock);
+    if let Some(line) = state.lock.entry.line(caps, now) {
+        let at = (((width - LINE_SIZE.0 as f64) / 2.0).round(), pill.loc.y + pill.size.h + 12.0);
+        put(state, renderer, &mut out, Piece::Line(line), at, LINE_SIZE);
     }
+    let shapes = state.lock.entry.shapes.clone();
+    let field = Piece::Field { shapes, solid: glass.is_none(), dark: theme.dark };
+    put(state, renderer, &mut out, field, (pill.loc.x, pill.loc.y), PILL_SIZE);
+    if let Some(g) = glass {
+        let radius = PILL_SIZE.1 as f32 / 2.0;
+        let pane = Pane {
+            rect: pill.to_physical(scale).to_i32_round(),
+            radii: [radius * scale as f32; 4],
+            thickness: Thickness::Thick,
+            alpha,
+            focused: true,
+            rim: 1.0,
+            part: Part::Whole,
+            live: false,
+            floor: 0.0,
+        };
+        out.extend(g.pane(renderer, &ObjectId::null(), 0, pane, &theme));
+        if let Some(shader) = shadow_program(state, renderer) {
+            let e = crate::shadow::element(&mut state.lock.shadow, &shader, pill.to_i32_round(), radius, Thickness::Thick, true, alpha);
+            out.push(ForgeElement::Shadow(e));
+        }
+    }
+    let top = (height * 0.14).min(149.0).round() + rise;
+    let minute = chrono::Local::now().timestamp() / 60;
+    put(state, renderer, &mut out, Piece::Clock { minute }, (((width - CLOCK_SIZE.0 as f64) / 2.0).round(), top), CLOCK_SIZE);
+
+    out.extend(state.wallpaper_elements(renderer, size, scale, whole).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))));
+    // Under the wallpaper, so nothing else can show even before it is there.
+    let dark = if theme.dark { [0.10, 0.11, 0.20] } else { [0.45, 0.55, 0.57] };
+    let colour = [dark[0] * whole, dark[1] * whole, dark[2] * whole, whole];
     let id = state.lock_dim_id.clone();
-    out.push(ForgeElement::Solid(SolidColorRenderElement::new(id, Rectangle::from_size(size), 0usize, [0.0, 0.0, 0.0, 0.5], Kind::Unspecified)));
-    out.extend(wallpaper_elements(state, renderer, output));
+    out.push(ForgeElement::Solid(SolidColorRenderElement::new(id, Rectangle::from_size(size), (whole * 255.0) as usize, colour, Kind::Unspecified)));
     out
 }

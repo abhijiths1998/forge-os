@@ -7,6 +7,8 @@ license.workspace = true
 [features]
 default = []
 profile = ["dep:tracy-client"]
+# A stand-in for PAM in the test rig: refused in release builds (lock.rs).
+fake-auth = []
 
 [dependencies]
 forge-ipc.workspace = true
