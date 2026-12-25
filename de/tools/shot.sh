@@ -16,6 +16,10 @@
 #                        forgectl on PATH: forgectl launch …, forgectl test …
 #     --env NAME=VALUE   for forge-comp's environment (repeatable), e.g.
 #                        FORGE_GLASS_FAIL=shader or FORGE_GLASS_DUMP=DIR
+#     --host-shot        also <out>-host.png: what the host got on screen, so
+#                        with partial redraws (stale pixels show; the other
+#                        picture is always drawn afresh). $HOST_SHOT in --hook
+#                        takes one at that moment.
 #     --compare REF      also write <out>-compare.png: REF left, result right
 #     --bench            also report frame times and the frames an idle
 #                        desktop draws in 10 s
@@ -55,12 +59,13 @@ stop_run() {
     done
 }
 
-out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=()
+out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=() host=0
 while (($#)); do
     case $1 in
     --light) mode=light ;;
     --dark) mode=dark ;;
     --bench) bench=1 ;;
+    --host-shot) host=1 ;;
     --keep) keep=1 ;;
     --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop)
         (($# > 1)) || die "$1 needs a value"
@@ -181,7 +186,9 @@ wait_for() { # description, command…
 
 setsid "${session[@]}" dbus-daemon --nofork --config-file="$W/dbus.conf" </dev/null >"$W/dbus.log" 2>&1 &
 wait_for "the session bus" test -S "$W/run/bus"
-setsid "${session[@]}" weston --backend=headless --renderer=gl --shell=kiosk --no-config --idle-time=0 \
+debug=()
+((host)) && debug=(--debug) # lets weston-screenshooter read the screen
+setsid "${session[@]}" weston "${debug[@]}" --backend=headless --renderer=gl --shell=kiosk --no-config --idle-time=0 \
     --width=1920 --height=1080 --socket=forge-host </dev/null >"$W/weston.log" 2>&1 &
 wait_for "weston" test -S "$W/run/forge-host"
 
@@ -195,6 +202,8 @@ wl=$(sed -n 's/.*ForgeDE on \([^ ]*\) (IPC .*/\1/p' "$W/comp.log" | head -1)
 sock=$(sed -n 's/.*ForgeDE on [^ ]* (IPC \([^)]*\)).*/\1/p' "$W/comp.log" | head -1)
 inside=("${session[@]}" "WAYLAND_DISPLAY=$wl" "FORGE_SOCK=$sock" "FORGE_DAEMON_SOCK=$W/run/daemon.sock"
     GDK_BACKEND=wayland FORGE_TEST_INPUT=1)
+# weston-screenshooter writes into the folder it runs in.
+((host)) && inside+=("HOST_SHOT=cd $W && WAYLAND_DISPLAY=forge-host weston-screenshooter")
 
 setsid "${inside[@]}" "$B/forge-daemon" --no-notifications --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
 wait_for "forge-daemon" test -S "$W/run/daemon.sock"
@@ -212,6 +221,13 @@ if [[ -n $hook ]]; then
 fi
 
 # --- the picture ---
+if ((host)); then
+    (cd "$W" && "${session[@]}" WAYLAND_DISPLAY=forge-host weston-screenshooter) || die "weston-screenshooter"
+    # The newest, as --hook may have taken some too.
+    cp "$(ls -t "$W"/wayland-screenshot-*.png | head -1)" "${out%.png}-host.png" || die "no host picture"
+    i=0
+    for f in $(ls -tr "$W"/wayland-screenshot-*.png); do cp "$f" "${out%.png}-host-$((i += 1)).png"; done
+fi
 "${inside[@]}" "$B/forgectl" screenshot "$W/shot.png" >/dev/null || die "screenshot"
 wait_for "the screenshot" grep -qF "screenshot saved to $W/shot.png" "$W/comp.log"
 cp "$W/shot.png" "$out"

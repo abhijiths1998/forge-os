@@ -32,6 +32,10 @@ pub struct Winit {
     /// FORGE_FRAME_STATS=1 (tools/shot.sh --bench): every frame is drawn in
     /// full, waited for on the GPU and its time logged.
     stats: bool,
+    /// How old the next back buffer is, asked right after the swap: the
+    /// window's surface is current only then (the glass and screenshots
+    /// bind textures, and EGL then can't say).
+    age: usize,
 }
 
 pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Result<(), Box<dyn std::error::Error>> {
@@ -74,7 +78,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     // The nested window's framebuffer runs bottom-up (Flipped180 output).
     let flip = std::env::var_os("FORGE_FLIP").map(|v| v != "0").unwrap_or(true);
     let damage_tracker = OutputDamageTracker::from_output(&output);
-    state.winit = Some(Winit { backend, damage_tracker, glass, output, flip, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some() });
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, flip, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
@@ -136,9 +140,7 @@ impl Forge {
             render::update_glass(self, w.backend.renderer(), &output, g);
         }
         let glass_done = ms();
-        // Asked with the window's surface current: the glass binds textures,
-        // and EGL then can't say (it logged BAD_SURFACE and redrew it all).
-        let age = if stats || w.backend.bind().is_err() { 0 } else { w.backend.buffer_age().unwrap_or(0) };
+        let age = if stats { 0 } else { w.age };
         let damage = match w.backend.bind() {
             Ok((renderer, mut framebuffer)) => {
                 let bound = ms();
@@ -175,8 +177,12 @@ impl Forge {
                 None
             }
         };
-        if let Err(e) = w.backend.submit(damage.as_deref()) {
-            tracing::warn!("submit failed: {e}");
+        match w.backend.submit(damage.as_deref()) {
+            Ok(()) => w.age = w.backend.buffer_age().unwrap_or(0),
+            Err(e) => {
+                w.age = 0;
+                tracing::warn!("submit failed: {e}");
+            }
         }
         if let Some((path, region)) = self.screenshot.take() {
             if let Err(e) = screenshot(self, w.backend.renderer(), &output, w.glass.as_ref(), &path, region) {
