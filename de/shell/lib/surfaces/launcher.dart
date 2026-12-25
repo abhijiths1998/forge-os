@@ -1,5 +1,5 @@
 // The launcher (Super, or the Forge button): fuzzy app search, a
-// calculator, file search, and the Forge apps one click away.
+// calculator, recent files and file search, and every app one key away.
 
 import 'dart:async';
 import 'dart:io';
@@ -7,7 +7,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
+import 'package:forge_ui/forge_ui.dart';
 
+import '../services/panes.dart';
+import '../services/recent.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 
@@ -45,6 +48,19 @@ extension<T> on T {
   R let<R>(R Function(T) f) => f(this);
 }
 
+/// One line of the results.
+class LauncherItem {
+  const LauncherItem({required this.leading, required this.title, required this.subtitle, required this.run});
+  final Widget leading;
+  final String title, subtitle;
+  final VoidCallback run;
+}
+
+const launcherWidth = 680.0;
+
+/// Where its top edge is: about a quarter down (250 on 1080).
+double launcherTop(Size screen) => (screen.height * 250 / 1080).roundToDouble();
+
 class Launcher extends StatefulWidget {
   const Launcher({super.key});
 
@@ -54,17 +70,52 @@ class Launcher extends StatefulWidget {
 
 class _LauncherState extends State<Launcher> {
   final _query = TextEditingController();
+  final _focus = FocusNode();
+  final _selectedRow = GlobalKey();
   int _selected = 0;
-  List<FileHit> _files = const [];
 
-  /// "wallpaper <words>": matching pictures from the wallpaper library.
+  /// Every app, without having typed anything.
+  bool _all = false;
+  List<FileHit> _files = const [];
+  List<RecentFile> _recent = const [];
+
+  /// "wallpaper words": matching pictures from the wallpaper library.
   List<WallpaperItem> _walls = const [];
   List<WallpaperItem>? _library;
+  Timer? _fileTimer;
 
   static String? _wallpaperWords(String q) {
     final t = q.trimLeft();
     if (t == 'wallpaper' || t.startsWith('wallpaper ')) return t.substring(9).trim().toLowerCase();
     return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    loadRecent().then((r) {
+      if (mounted) setState(() => _recent = r);
+    });
+  }
+
+  /// Takes the keyboard whenever it is (re)opened; autofocus alone would
+  /// lose to whatever the overlay focused before.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (PaneScope.maybeOf(context)?.open ?? true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _focus.dispose();
+    _fileTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _searchWallpapers(String words) async {
@@ -84,19 +135,11 @@ class _LauncherState extends State<Launcher> {
     ShellState.instance.daemon(Request.wallpaperSet(target: w.path));
     ShellState.instance.closePopup();
   }
-  Timer? _fileTimer;
 
-  @override
-  void dispose() {
-    _query.dispose();
-    _fileTimer?.cancel();
-    super.dispose();
-  }
-
-  List<DesktopApp> _results() {
+  List<DesktopApp> _apps() {
     final s = ShellState.instance;
     final q = _query.text.trim().toLowerCase();
-    if (q.isEmpty) return s.apps;
+    if (q.isEmpty) return _all ? s.apps : const [];
     final scored = <(int, DesktopApp)>[];
     for (final a in s.apps) {
       final sc = scoreApp(q, a);
@@ -127,163 +170,157 @@ class _LauncherState extends State<Launcher> {
     });
   }
 
-  void _activate(List<DesktopApp> results, String? calc) {
+  void _open(String path) {
+    openPath(path: path);
+    ShellState.instance.closePopup();
+  }
+
+  Widget _glyph(StillWater style, String icon) => Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: style.fill, borderRadius: BorderRadius.circular(12)),
+        child: LineIcon(icon, size: 18, color: style.ink),
+      );
+
+  /// Everything listed, in order: what Enter and the arrows go through.
+  List<LauncherItem> _items(StillWater style) {
     final s = ShellState.instance;
-    if (calc != null && _selected == 0) {
-      Clipboard.setData(ClipboardData(text: calc));
-      s.closePopup();
+    final q = _query.text.trim();
+    final lower = q.toLowerCase();
+    final calc = calculate(expr: _query.text);
+    final words = _wallpaperWords(_query.text);
+    final recent = q.length < 2 || words != null ? const <RecentFile>[] : [for (final r in _recent) if (r.name.toLowerCase().contains(lower)) r].take(4).toList();
+    final now = DateTime.now();
+    final items = <LauncherItem>[
+      if (calc != null)
+        LauncherItem(
+          leading: _glyph(style, 'calculator'),
+          title: '= $calc',
+          subtitle: 'Enter copies the result',
+          run: () {
+            Clipboard.setData(ClipboardData(text: calc));
+            s.closePopup();
+          },
+        ),
+      if (words != null)
+        for (final w in _walls)
+          LauncherItem(
+            leading: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.file(File(w.thumbnail ?? w.path), width: 40, height: 40, fit: BoxFit.cover, cacheWidth: 120, errorBuilder: (_, _, _) => _glyph(style, 'image')),
+            ),
+            title: w.name,
+            subtitle: w.cast ? 'Forge wallpaper' : w.folder,
+            run: () => _setWallpaper(w),
+          ),
+      for (final a in _apps())
+        LauncherItem(
+          leading: AppTile(path: a.iconPath, name: a.name, size: 40),
+          title: a.name,
+          subtitle: a.comment.isNotEmpty ? a.comment : (a.genericName.isNotEmpty ? a.genericName : 'App'),
+          run: () => s.launch(a),
+        ),
+      for (final r in recent) LauncherItem(leading: _glyph(style, 'file-text'), title: r.name, subtitle: r.describe(now), run: () => _open(r.path)),
+      for (final f in _files)
+        if (!recent.any((r) => r.path == f.path))
+          LauncherItem(leading: _glyph(style, f.isDir ? 'folder' : 'file'), title: f.name, subtitle: f.path, run: () => _open(f.path)),
+      if (words == null && lower.length >= 2 && ('find a wallpaper'.contains(lower)))
+        LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Forge Themes', run: () => s.runRole('wallpapers')),
+    ];
+    if (items.isEmpty && q.isNotEmpty && words == null) {
+      items.add(LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)));
+    }
+    return items;
+  }
+
+  void _move(int by, int count) {
+    if (_query.text.trim().isEmpty && !_all) {
+      setState(() {
+        _all = true;
+        _selected = 0;
+      });
       return;
     }
-    if (_walls.isNotEmpty && _wallpaperWords(_query.text) != null) {
-      _setWallpaper(_walls.first);
-      return;
-    }
-    final i = _selected - (calc != null ? 1 : 0);
-    if (i >= 0 && i < results.length) {
-      s.launch(results[i]);
-    } else if (_files.isNotEmpty) {
-      openPath(path: _files.first.path);
-      s.closePopup();
-    } else if (_query.text.trim().isNotEmpty) {
-      s.run(_query.text.trim());
-    }
+    if (count == 0) return;
+    setState(() => _selected = (_selected + by).clamp(0, count - 1));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _selectedRow.currentContext;
+      if (row != null) Scrollable.ensureVisible(row, alignmentPolicy: by > 0 ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
     final p = s.palette;
-    final results = _results();
-    final calc = calculate(expr: _query.text);
-    final count = results.length + (calc != null ? 1 : 0);
+    final style = StillWater.of(p);
+    final screen = MediaQuery.sizeOf(context);
+    final items = _items(style);
+    final selected = items.isEmpty ? 0 : _selected.clamp(0, items.length - 1);
+    final collapsed = _query.text.trim().isEmpty && !_all;
+    // Eight rows, or what a small screen has room for.
+    final room = (screen.height - launcherTop(screen) - 12 - 68 - 12 - 24).clamp(62.0, 496.0);
+    final input = weighted(500, size: 25, color: style.ink, height: 1.35);
     return GlassPanel(
+      id: PaneId.launcher,
       palette: p,
-      width: 620,
-      padding: const EdgeInsets.all(14),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 560),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.arrowDown): () => setState(() => _selected = (_selected + 1).clamp(0, count - 1)),
-                const SingleActivator(LogicalKeyboardKey.arrowUp): () => setState(() => _selected = (_selected - 1).clamp(0, count - 1)),
-              },
-              child: TextField(
-                controller: _query,
-                autofocus: true,
-                onChanged: _changed,
-                onSubmitted: (_) => _activate(results, calc),
-                style: TextStyle(fontSize: 18, color: p.text),
-                decoration: InputDecoration(
-                  hintText: 'Search apps, files, or type a sum…',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  filled: true,
-                  fillColor: p.card,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+      width: launcherWidth.clamp(0, screen.width - 24),
+      padding: const EdgeInsets.all(12),
+      radius: 28,
+      origin: Alignment.topCenter,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, items.isEmpty && !_all ? 14 : 20),
+            child: Row(children: [
+              LineIcon('search', size: 20, color: style.ink),
+              const SizedBox(width: 15),
+              Expanded(
+                child: CallbackShortcuts(
+                  bindings: {
+                    const SingleActivator(LogicalKeyboardKey.arrowDown): () => _move(1, items.length),
+                    const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(-1, items.length),
+                    const SingleActivator(LogicalKeyboardKey.tab): () => _move(1, items.length),
+                    const SingleActivator(LogicalKeyboardKey.tab, shift: true): () => _move(-1, items.length),
+                  },
+                  child: TextField(
+                    controller: _query,
+                    focusNode: _focus,
+                    autofocus: true,
+                    onChanged: _changed,
+                    onSubmitted: (_) {
+                      if (items.isNotEmpty) items[selected].run();
+                    },
+                    // Enter never takes the keyboard from the box.
+                    onEditingComplete: () {},
+                    style: input,
+                    cursorColor: style.accent,
+                    cursorWidth: 2,
+                    cursorHeight: 28,
+                    decoration: InputDecoration.collapsed(hintText: 'Search apps, files, or type a sum', hintStyle: input.copyWith(color: style.dim)),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            if (_query.text.isEmpty) _ForgeRow(p: p),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  if (calc != null)
-                    _Row(
-                      selected: _selected == 0,
-                      leading: Icon(Icons.calculate_rounded, color: p.accent, size: 28),
-                      title: '= $calc',
-                      subtitle: 'Enter copies the result',
-                      onTap: () => _activate(results, calc),
-                    ),
-                  for (final (i, a) in results.indexed)
-                    _Row(
-                      selected: _selected == i + (calc != null ? 1 : 0),
-                      leading: AppIcon(path: a.iconPath, name: a.name, size: 30),
-                      title: a.name,
-                      subtitle: a.comment.isNotEmpty ? a.comment : a.genericName,
-                      onTap: () => s.launch(a),
-                    ),
-                  if (_walls.isNotEmpty) ...[
-                    Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
-                        child: Text('Wallpapers (Enter sets the first)', style: TextStyle(color: p.dimText, fontSize: 12))),
-                    for (final w in _walls)
-                      _Row(
-                        selected: false,
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: Image.file(File(w.thumbnail ?? w.path), width: 48, height: 30, fit: BoxFit.cover, cacheWidth: 120,
-                              errorBuilder: (_, _, _) => Icon(Icons.wallpaper_rounded, color: p.accent)),
-                        ),
-                        title: w.name,
-                        subtitle: w.cast ? 'Forge wallpaper' : w.folder,
-                        onTap: () => _setWallpaper(w),
-                      ),
-                  ],
-                  if (_files.isNotEmpty) ...[
-                    Padding(padding: const EdgeInsets.fromLTRB(8, 10, 8, 4), child: Text('Files', style: TextStyle(color: p.dimText, fontSize: 12))),
-                    for (final f in _files)
-                      _Row(
-                        selected: false,
-                        leading: Icon(f.isDir ? Icons.folder_rounded : Icons.insert_drive_file_rounded, color: p.accent),
-                        title: f.name,
-                        subtitle: f.path,
-                        onTap: () {
-                          openPath(path: f.path);
-                          s.closePopup();
-                        },
-                      ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The Forge apps, always one click away.
-class _ForgeRow extends StatelessWidget {
-  const _ForgeRow({required this.p});
-  final dynamic p;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = ShellState.instance;
-    const items = [
-      (Icons.terminal_rounded, 'Terminal', 'terminal'),
-      (Icons.folder_rounded, 'Files', 'files'),
-      (Icons.public_rounded, 'Browser', 'browser'),
-      (Icons.code_rounded, 'Code', 'editor'),
-      (Icons.thermostat_rounded, 'Thermal', 'thermal'),
-      (Icons.palette_rounded, 'Theming', 'theming'),
-      (Icons.wallpaper_rounded, 'Wallpapers', 'wallpapers'),
-      (Icons.sports_esports_rounded, 'Games', 'games'),
-      (Icons.videogame_asset_rounded, 'Arcade', 'arcade'),
-      (Icons.settings_rounded, 'Settings', 'settings'),
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        children: [
-          for (final (icon, label, role) in items)
-            HoverButton(
-              onTap: () => s.runRole(role),
-              padding: const EdgeInsets.all(8),
-              child: SizedBox(
-                width: 46,
-                child: Column(children: [
-                  Icon(icon, size: 24, color: s.palette.accent),
-                  const SizedBox(height: 4),
-                  Text(label, style: const TextStyle(fontSize: 10), overflow: TextOverflow.ellipsis),
+              if (collapsed)
+                Press(
+                  key: const ValueKey('all-apps'),
+                  onTap: () => setState(() => _all = true),
+                  radius: 10,
+                  padding: const EdgeInsets.all(6),
+                  child: LineIcon('chevron-down', size: 18, color: style.dim),
+                ),
+            ]),
+          ),
+          if (_all && _query.text.trim().isEmpty) _ForgeRow(style: style),
+          if (items.isNotEmpty)
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: room),
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  for (final (i, item) in items.indexed)
+                    _Row(key: i == selected ? _selectedRow : null, style: style, item: item, selected: i == selected),
                 ]),
               ),
             ),
@@ -293,31 +330,75 @@ class _ForgeRow extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.selected, required this.leading, required this.title, required this.subtitle, required this.onTap});
-  final bool selected;
-  final Widget leading;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+/// The Forge apps, always one click away (with every app listed).
+class _ForgeRow extends StatelessWidget {
+  const _ForgeRow({required this.style});
+  final StillWater style;
 
   @override
   Widget build(BuildContext context) {
-    final p = ShellState.instance.palette;
-    return HoverButton(
-      selected: selected,
-      onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    final s = ShellState.instance;
+    const items = [
+      ('terminal', 'Terminal', 'terminal'),
+      ('folder', 'Files', 'files'),
+      ('globe', 'Browser', 'browser'),
+      ('code', 'Code', 'editor'),
+      ('thermometer', 'Thermal', 'thermal'),
+      ('palette', 'Theming', 'theming'),
+      ('wallpaper', 'Wallpapers', 'wallpapers'),
+      ('gamepad-2', 'Games', 'games'),
+      ('joystick', 'Arcade', 'arcade'),
+      ('settings', 'Settings', 'settings'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(children: [
-        leading,
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: TextStyle(color: p.text, fontWeight: FontWeight.w500)),
-            if (subtitle.isNotEmpty) Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dimText, fontSize: 12)),
-          ]),
-        ),
+        for (final (icon, label, role) in items)
+          Expanded(
+            child: Press(
+              onTap: () => s.runRole(role),
+              radius: 14,
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(children: [
+                LineIcon(icon, size: 20, color: style.ink),
+                const SizedBox(height: 5),
+                Text(label, style: style.small.copyWith(fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+          ),
       ]),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({super.key, required this.style, required this.item, required this.selected});
+  final StillWater style;
+  final LauncherItem item;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Press(
+      onTap: item.run,
+      fill: selected ? style.selected : Colors.transparent,
+      hover: selected ? style.selected : style.fill,
+      radius: 17,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: SizedBox(
+        height: 40,
+        child: Row(children: [
+          item.leading,
+          const SizedBox(width: 15),
+          Expanded(
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15.5, color: style.ink, height: 1.3)),
+              if (item.subtitle.isNotEmpty) Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small.copyWith(height: 1.3)),
+            ]),
+          ),
+          if (selected) LineIcon('corner-down-left', size: 14, color: style.dim),
+        ]),
+      ),
     );
   }
 }

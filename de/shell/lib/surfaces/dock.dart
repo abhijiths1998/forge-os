@@ -15,6 +15,7 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
 import '../services/dock_model.dart';
+import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 
@@ -313,30 +314,34 @@ class DockMenu extends StatelessWidget {
     final entry = s.dockEntriesNow().where((e) => e.id == menu.id).firstOrNull;
     if (entry == null) return const SizedBox();
     final width = MediaQuery.sizeOf(context).width;
-    Widget item(String icon, String label, VoidCallback onTap) => HoverButton(
-          radius: 10,
+    final style = StillWater.of(p);
+    Widget item(String icon, String label, VoidCallback onTap) => Press(
+          radius: 12,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           onTap: () {
             s.closePopup();
             onTap();
           },
           child: Row(children: [
-            LineIcon(icon, size: 16, color: p.text),
+            LineIcon(icon, size: 16, color: style.ink),
             const SizedBox(width: 10),
-            Expanded(child: Text(label, style: TextStyle(color: p.text), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Expanded(child: Text(label, style: style.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
           ]),
         );
     return Positioned(
       left: (menu.x - 100).clamp(8.0, math.max(8.0, width - 208)),
       bottom: menu.above + 10,
       child: GlassPanel(
+        id: PaneId.dockMenu,
         palette: p,
         width: 200,
+        radius: 18,
+        origin: Alignment.bottomCenter,
         padding: const EdgeInsets.all(6),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-            child: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dimText, fontSize: 12.5)),
+            child: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small),
           ),
           if (entry.app != null) item('square-plus', 'New window', () => s.dockNewWindow(entry)),
           if (entry.app != null) item(entry.pinned ? 'pin-off' : 'pin', entry.pinned ? 'Unpin' : 'Pin to the dock', () => s.dockPin(entry.id, !entry.pinned)),

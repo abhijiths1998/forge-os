@@ -1,19 +1,28 @@
 // The overlay surface: everything that pops up. Only shown while something
 // is on it; the runner hides it otherwise, so it costs nothing at rest.
+// The glass under each panel, and its coming and going, is forge-comp's
+// (services/panes.dart).
 
 import 'package:flutter/material.dart' hide Notification;
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
-import '../services/shell_state.dart';
 import '../forge_widgets/board.dart';
+import '../services/panes.dart';
+import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import '../widgets/presence.dart';
 import 'dock.dart' show DockMenu;
 import 'launcher.dart';
 import 'panel.dart' show panelHeight, panelStyle;
+import 'playing.dart';
 import 'quick_settings.dart';
 import 'shortcuts.dart';
+
+/// Where the right-hand panels start and how far from the side (s.css .cc).
+double overlayTop() => panelHeight() + (panelStyle() == 'still-water' ? 12 : 8);
+double overlaySide() => panelStyle() == 'still-water' ? 14 : 12;
 
 class OverlaySurface extends StatelessWidget {
   const OverlaySurface({super.key});
@@ -22,7 +31,21 @@ class OverlaySurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = ShellState.instance;
     final p = s.palette;
-    final top = panelHeight() + (panelStyle() == 'still-water' ? 12 : 8);
+    final top = overlayTop(), side = overlaySide();
+    final screen = MediaQuery.sizeOf(context);
+
+    PresenceItem item(Object key, String zone, Widget child) => PresenceItem(key, Stack(children: [child]), zone: zone);
+    final popups = <PresenceItem>[
+      if (s.popup == Popup.launcher) item(Popup.launcher, 'centre', Positioned(top: launcherTop(screen), left: 0, right: 0, child: Center(child: Launcher()))),
+      if (s.popup == Popup.shortcuts) item(Popup.shortcuts, 'centre', Center(child: ShortcutPanel())),
+      if (s.popup == Popup.power) item(Popup.power, 'centre', Center(child: PowerMenu(p: p))),
+      if (s.popup == Popup.dockMenu && s.dockMenu != null) item((Popup.dockMenu, s.dockMenu!.id), 'dock', DockMenu(menu: s.dockMenu!)),
+      if (s.popup == Popup.widgets) item(Popup.widgets, 'board', Positioned(top: top, left: side, bottom: 12, child: WidgetBoard())),
+      if (s.popup == Popup.quickSettings) item(Popup.quickSettings, 'right', Positioned(top: top, right: side, child: QuickSettings())),
+      if (s.popup == Popup.notifications)
+        item(Popup.notifications, 'right', Positioned(top: top, right: side, bottom: 12, child: Align(alignment: Alignment.topRight, child: NotificationCentre(p: p)))),
+      if (s.osd != null) PresenceItem('osd', Stack(children: [Positioned(bottom: 108, left: 0, right: 0, child: Center(child: Osd(info: s.osd!, p: p)))])),
+    ];
     return Material(
       color: Colors.transparent,
       child: CallbackShortcuts(
@@ -32,27 +55,14 @@ class OverlaySurface extends StatelessWidget {
           child: Stack(
             children: [
               if (s.popup != Popup.none)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: s.closePopup,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      color: s.popup == Popup.launcher || s.popup == Popup.shortcuts || s.popup == Popup.power
-                          ? Colors.black.withValues(alpha: 0.25)
-                          : Colors.transparent,
-                    ),
-                  ),
+                Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: s.closePopup)),
+              Positioned.fill(
+                child: Presence(
+                  items: popups,
+                  builder: (children) => Stack(children: [for (final c in children) Positioned.fill(key: c.key, child: c)]),
                 ),
-              if (s.popup == Popup.launcher) Center(child: Launcher()),
-              if (s.popup == Popup.shortcuts) Center(child: ShortcutPanel()),
-              if (s.popup == Popup.power) Center(child: _PowerMenu(p: p)),
-              if (s.popup == Popup.dockMenu && s.dockMenu != null) DockMenu(menu: s.dockMenu!),
-              if (s.popup == Popup.widgets) Positioned(top: top, left: 12, bottom: 12, child: WidgetBoard()),
-              if (s.popup == Popup.quickSettings) Positioned(top: top, right: 12, child: QuickSettings()),
-              if (s.popup == Popup.notifications) Positioned(top: top, right: 12, bottom: 12, child: _NotificationCentre(p: p)),
-              if (s.popup == Popup.none && s.toasts.isNotEmpty) Positioned(top: top, right: 12, child: _Toasts(p: p)),
-              if (s.osd != null) Positioned(bottom: 80, left: 0, right: 0, child: Center(child: _Osd(info: s.osd!, p: p))),
+              ),
+              Positioned(top: top, right: side, child: Toasts(p: p)),
             ],
           ),
         ),
@@ -63,194 +73,344 @@ class OverlaySurface extends StatelessWidget {
 
 // ---- toasts ----------------------------------------------------------------------
 
-class _Toasts extends StatefulWidget {
-  const _Toasts({required this.p});
+/// New notifications, top right, each on a pane of its own; hidden while a
+/// popup is open.
+class Toasts extends StatefulWidget {
+  const Toasts({super.key, required this.p});
   final ForgePalette p;
 
   @override
-  State<_Toasts> createState() => _ToastsState();
+  State<Toasts> createState() => _ToastsState();
 }
 
-class _ToastsState extends State<_Toasts> {
+class _ToastsState extends State<Toasts> {
   final _key = GlobalKey();
 
   void _report() {
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.hasSize) return;
     final at = box.localToGlobal(Offset.zero);
-    ShellState.instance.setToastRects([at & box.size]);
+    ShellState.instance.setToastRects([if (box.size.height > 0) at & box.size]);
   }
 
   @override
   Widget build(BuildContext context) {
     WidgetsBinding.instance.addPostFrameCallback((_) => _report());
     final s = ShellState.instance;
-    return Column(
-      key: _key,
-      mainAxisSize: MainAxisSize.min,
-      children: [for (final t in s.toasts) Padding(padding: const EdgeInsets.only(bottom: 8), child: NotificationCard(n: t.notification, p: widget.p, toast: true))],
+    final open = s.popup == Popup.none;
+    return Presence(
+      hidden: !open,
+      items: [
+        if (open)
+          for (final t in s.toasts)
+            PresenceItem(t.notification.id, Padding(padding: const EdgeInsets.only(bottom: 10), child: ToastCard(n: t.notification, p: widget.p))),
+      ],
+      builder: (children) => Column(key: _key, mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: children),
     );
   }
 }
 
-class NotificationCard extends StatelessWidget {
-  const NotificationCard({super.key, required this.n, required this.p, this.toast = false});
+/// A toast: click to act on it, drag it off to the side, or close it.
+class ToastCard extends StatefulWidget {
+  const ToastCard({super.key, required this.n, required this.p});
   final Notification n;
   final ForgePalette p;
-  final bool toast;
+
+  @override
+  State<ToastCard> createState() => _ToastCardState();
+}
+
+class _ToastCardState extends State<ToastCard> {
+  double _drag = 0;
+  bool _hover = false;
+
+  void _dismiss() {
+    final s = ShellState.instance;
+    s.dismissToast(widget.n.id);
+    s.daemon(Request.notificationDismiss(id: widget.n.id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ShellState.instance;
+    final n = widget.n;
+    final style = StillWater.of(widget.p);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onHorizontalDragUpdate: (d) => setState(() => _drag = (_drag + d.delta.dx).clamp(0.0, 400.0)),
+        onHorizontalDragEnd: (d) {
+          if (_drag > 100 || (d.primaryVelocity ?? 0) > 600) {
+            _dismiss();
+          } else {
+            setState(() => _drag = 0);
+          }
+        },
+        child: Transform.translate(
+          offset: Offset(_drag, 0),
+          child: GlassPanel(
+            id: PaneId.toast(n.id),
+            palette: widget.p,
+            width: 360,
+            padding: const EdgeInsets.all(14),
+            radius: 22,
+            origin: Alignment.topRight,
+            onTap: () {
+              if (n.actions.any((a) => a.key == 'default')) s.daemon(Request.notificationAction(id: n.id, action: 'default'));
+              _dismiss();
+            },
+            child: Stack(children: [
+              NotificationBody(n: n, style: style, bodyLines: 2),
+              if (_hover)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: CloseDot(style: style, onTap: _dismiss),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The round close button that shows on hover.
+class CloseDot extends StatelessWidget {
+  const CloseDot({super.key, required this.style, required this.onTap});
+  final StillWater style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Press(
+        key: const ValueKey('close'),
+        onTap: onTap,
+        fill: style.selected,
+        radius: 11,
+        width: 22,
+        height: 22,
+        child: Center(child: LineIcon('x', size: 12, color: style.ink)),
+      );
+}
+
+/// Icon, one line of title, the text under it and the sender's buttons.
+class NotificationBody extends StatelessWidget {
+  const NotificationBody({super.key, required this.n, required this.style, required this.bodyLines});
+  final Notification n;
+  final StillWater style;
+  final int bodyLines;
+
+  static String strip(String body) => body.replaceAll(RegExp(r'<[^>]*>'), '');
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
     final image = n.image ?? (n.appIcon.startsWith('/') ? n.appIcon : null);
-    return GlassPanel(
-      palette: p,
-      width: 360,
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (image != null) Padding(padding: const EdgeInsets.only(right: 10), child: AppIcon(path: image, name: n.appName, size: 36))
-          else Padding(padding: const EdgeInsets.only(right: 10), child: Icon(Icons.notifications_rounded, color: n.urgency >= 2 ? p.negative : p.accent)),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(n.appName, style: TextStyle(fontSize: 11, color: p.dimText)),
-                Text(n.summary, style: const TextStyle(fontWeight: FontWeight.w600), maxLines: 2, overflow: TextOverflow.ellipsis),
-                if (n.body.isNotEmpty) Text(_strip(n.body), maxLines: toast ? 3 : 6, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dimText)),
-                if (n.actions.isNotEmpty)
-                  Wrap(spacing: 6, children: [
-                    for (final a in n.actions.where((a) => a.key != 'default'))
-                      TextButton(onPressed: () => s.daemon(Request.notificationAction(id: n.id, action: a.key)), child: Text(a.label)),
-                  ]),
-              ],
+    final critical = n.urgency >= 2;
+    final actions = [for (final a in n.actions) if (a.key != 'default') a];
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (image != null)
+        AppTile(path: image, name: n.appName, size: 40)
+      else
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: style.fill, borderRadius: BorderRadius.circular(12)),
+          child: LineIcon('bell', size: 18, color: critical ? s.palette.negative : style.ink),
+        ),
+      const SizedBox(width: 13),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            // Clear of the close button.
+            padding: const EdgeInsets.only(right: 24),
+            child: Text(n.summary.isEmpty ? n.appName : n.summary, style: style.strong, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          if (n.body.isNotEmpty) Text(strip(n.body), maxLines: bodyLines, overflow: TextOverflow.ellipsis, style: style.small),
+          if (actions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final a in actions)
+                  Press(
+                    onTap: () => s.daemon(Request.notificationAction(id: n.id, action: a.key)),
+                    fill: style.fill,
+                    radius: 10,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    child: Text(a.label, style: style.small.copyWith(color: style.ink)),
+                  ),
+              ]),
             ),
-          ),
-          IconButton(
-            iconSize: 16,
-            visualDensity: VisualDensity.compact,
-            onPressed: () {
-              if (toast) s.dismissToast(n.id);
-              s.daemon(Request.notificationDismiss(id: n.id));
-            },
-            icon: const Icon(Icons.close_rounded),
-          ),
-        ],
+        ]),
       ),
-    );
+    ]);
   }
-
-  static String _strip(String body) => body.replaceAll(RegExp(r'<[^>]*>'), '');
 }
 
-class _NotificationCentre extends StatelessWidget {
-  const _NotificationCentre({required this.p});
+// ---- notification centre -----------------------------------------------------------
+
+class NotificationCentre extends StatelessWidget {
+  const NotificationCentre({super.key, required this.p});
   final ForgePalette p;
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
+    final style = StillWater.of(p);
     final list = (s.system?.notifications ?? const <Notification>[]).reversed.toList();
     final media = s.system?.media;
+    final dnd = s.system?.dnd ?? false;
     return GlassPanel(
+      id: PaneId.notifications,
       palette: p,
       width: 384,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Text('Notifications', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text)),
-            const Spacer(),
-            Text('Do not disturb', style: TextStyle(color: p.dimText)),
-            Switch(value: s.system?.dnd ?? false, onChanged: (v) => s.daemon(Request.setDnd(enabled: v))),
+      padding: const EdgeInsets.all(12),
+      radius: 26,
+      origin: Alignment.topCenter,
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 2, 0, 0),
+          child: Row(children: [
+            Expanded(child: Text('Notifications', style: style.strong.copyWith(fontSize: 15.5))),
+            Press(
+              key: const ValueKey('quiet'),
+              onTap: () => s.daemon(Request.setDnd(enabled: !dnd)),
+              fill: dnd ? style.accent : style.fill,
+              hover: dnd ? style.accent.withValues(alpha: 0.9) : style.selected,
+              radius: 14,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                LineIcon('bell-off', size: 13, color: dnd ? style.onAccent : style.ink),
+                const SizedBox(width: 6),
+                Text('Quiet', style: style.small.copyWith(color: dnd ? style.onAccent : style.ink)),
+              ]),
+            ),
           ]),
-          if (media != null) ...[const SizedBox(height: 8), MediaCard(m: media, p: p)],
-          const SizedBox(height: 8),
-          Expanded(
-            child: list.isEmpty
-                ? Center(child: Text('Nothing new', style: TextStyle(color: p.dimText)))
-                : ListView(children: [for (final n in list) Padding(padding: const EdgeInsets.only(bottom: 8), child: NotificationCard(n: n, p: p))]),
+        ),
+        if (media != null)
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            height: 82,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: style.fill, borderRadius: BorderRadius.circular(14)),
+            child: PlayingRow(m: media, style: style),
           ),
-          if (list.isNotEmpty)
-            Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => s.daemon(const Request.notificationClearAll()), child: const Text('Clear all'))),
-        ],
-      ),
+        const SizedBox(height: 10),
+        if (list.isEmpty)
+          Padding(padding: const EdgeInsets.symmetric(vertical: 28), child: Center(child: Text('Nothing new', style: style.small)))
+        else
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                for (final n in list) Padding(padding: const EdgeInsets.only(bottom: 8), child: _Kept(key: ValueKey(n.id), n: n, style: style)),
+              ]),
+            ),
+          ),
+        if (list.isNotEmpty)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Press(
+              onTap: () => s.daemon(const Request.notificationClearAll()),
+              fill: style.fill,
+              radius: 14,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Text('Clear all', style: style.small.copyWith(color: style.ink)),
+            ),
+          ),
+      ]),
     );
   }
 }
 
-class MediaCard extends StatelessWidget {
-  const MediaCard({super.key, required this.m, required this.p});
-  final Media m;
-  final ForgePalette p;
+/// A notification in the centre's list.
+class _Kept extends StatefulWidget {
+  const _Kept({super.key, required this.n, required this.style});
+  final Notification n;
+  final StillWater style;
+
+  @override
+  State<_Kept> createState() => _KeptState();
+}
+
+class _KeptState extends State<_Kept> {
+  bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
-    final art = m.artUrl.startsWith('file://') ? Uri.parse(m.artUrl).toFilePath() : '';
-    return GlassCard(
-      palette: p,
-      padding: const EdgeInsets.all(10),
-      child: Row(children: [
-        AppIcon(path: art, name: m.player, size: 44),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(m.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dimText)),
-          ]),
-        ),
-        IconButton(onPressed: m.canPrevious ? () => s.daemon(const Request.media(action: MediaAction.previous)) : null, icon: const Icon(Icons.skip_previous_rounded)),
-        IconButton(
-          onPressed: () => s.daemon(const Request.media(action: MediaAction.playPause)),
-          icon: Icon(m.playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-        ),
-        IconButton(onPressed: m.canNext ? () => s.daemon(const Request.media(action: MediaAction.next)) : null, icon: const Icon(Icons.skip_next_rounded)),
-      ]),
+    final n = widget.n;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Press(
+        onTap: n.actions.any((a) => a.key == 'default') ? () => s.daemon(Request.notificationAction(id: n.id, action: 'default')) : null,
+        fill: widget.style.fill,
+        radius: 14,
+        padding: const EdgeInsets.all(12),
+        child: Stack(children: [
+          NotificationBody(n: n, style: widget.style, bodyLines: 4),
+          if (_hover) Positioned(top: 0, right: 0, child: CloseDot(style: widget.style, onTap: () => s.daemon(Request.notificationDismiss(id: n.id)))),
+        ]),
+      ),
     );
   }
 }
 
 // ---- OSD -----------------------------------------------------------------------------
 
-class _Osd extends StatelessWidget {
-  const _Osd({required this.info, required this.p});
+class Osd extends StatelessWidget {
+  const Osd({super.key, required this.info, required this.p});
   final OsdInfo info;
   final ForgePalette p;
 
   @override
   Widget build(BuildContext context) {
+    final style = StillWater.of(p);
     final (icon, max) = switch (info.kind) {
-      OsdKind.volume => (info.muted || info.value == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded, 100),
-      OsdKind.mic => (info.muted ? Icons.mic_off_rounded : Icons.mic_rounded, 100),
-      OsdKind.brightness => (Icons.brightness_6_rounded, 100),
-      OsdKind.powerProfile => (Icons.bolt_rounded, 0),
-      OsdKind.thermal => (Icons.thermostat_rounded, 0),
+      OsdKind.volume => (info.muted || info.value == 0 ? 'volume-x' : 'volume-2', 100),
+      OsdKind.mic => (info.muted ? 'mic-off' : 'mic', 100),
+      OsdKind.brightness => ('sun', 100),
+      OsdKind.powerProfile => ('zap', 0),
+      OsdKind.thermal => ('thermometer', 0),
     };
     return IgnorePointer(
       child: GlassPanel(
+        id: PaneId.osd,
         palette: p,
-        width: 300,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(children: [
-          Icon(icon, color: p.text),
-          const SizedBox(width: 12),
-          Expanded(
-            child: max > 0
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: info.muted ? 0 : (info.value / max).clamp(0.0, 1.0),
-                      minHeight: 6,
-                      color: p.accent,
-                      backgroundColor: p.text.withValues(alpha: 0.15),
-                    ),
-                  )
-                : Text(info.label, style: TextStyle(color: p.text)),
-          ),
-          if (max > 0) ...[const SizedBox(width: 12), Text(info.muted ? 'Muted' : '${info.value}%', style: TextStyle(color: p.text))],
-        ]),
+        width: 280,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        radius: 24,
+        origin: Alignment.bottomCenter,
+        child: SizedBox(
+          height: 48,
+          child: Row(children: [
+            LineIcon(icon, size: 18, color: style.ink),
+            const SizedBox(width: 14),
+            Expanded(
+              child: max > 0
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        value: info.muted ? 0 : (info.value / max).clamp(0.0, 1.0),
+                        minHeight: 6,
+                        color: style.ink,
+                        backgroundColor: style.selected,
+                      ),
+                    )
+                  : Text(info.label, style: style.strong, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (max > 0) ...[
+              const SizedBox(width: 14),
+              SizedBox(
+                width: 40,
+                child: Text(info.muted ? 'Off' : '${info.value}%', textAlign: TextAlign.right, style: style.body.copyWith(fontFeatures: tabularFigures)),
+              ),
+            ],
+          ]),
+        ),
       ),
     );
   }
@@ -258,44 +418,49 @@ class _Osd extends StatelessWidget {
 
 // ---- power menu --------------------------------------------------------------------------
 
-class _PowerMenu extends StatelessWidget {
-  const _PowerMenu({required this.p});
+class PowerMenu extends StatelessWidget {
+  const PowerMenu({super.key, required this.p});
   final ForgePalette p;
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
-    Widget item(IconData icon, String label, PowerAction a, {bool danger = false}) => Padding(
-          padding: const EdgeInsets.all(6),
-          child: GlassCard(
-            palette: p,
-            onTap: () {
-              s.closePopup();
-              if (a == PowerAction.lock) {
-                s.comp(const Request.lock());
-              } else {
-                s.daemon(Request.power(action: a));
-              }
-            },
-            child: SizedBox(
-              width: 96,
-              height: 84,
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(icon, size: 30, color: danger ? p.negative : p.text),
-                const SizedBox(height: 8),
-                Text(label),
-              ]),
+    final style = StillWater.of(p);
+    Widget item(String icon, String label, PowerAction a, {bool danger = false}) => Press(
+          onTap: () {
+            s.closePopup();
+            if (a == PowerAction.lock) {
+              s.comp(const Request.lock());
+            } else {
+              s.daemon(Request.power(action: a));
+            }
+          },
+          radius: 16,
+          width: 100,
+          height: 92,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: style.fill, shape: BoxShape.circle),
+              child: LineIcon(icon, size: 20, color: danger ? p.negative : style.ink),
             ),
-          ),
+            const SizedBox(height: 9),
+            Text(label, style: style.body),
+          ]),
         );
     return GlassPanel(
+      id: PaneId.power,
       palette: p,
+      padding: const EdgeInsets.all(12),
+      radius: 28,
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        item(Icons.lock_rounded, 'Lock', PowerAction.lock),
-        item(Icons.bedtime_rounded, 'Sleep', PowerAction.suspend),
-        item(Icons.logout_rounded, 'Log out', PowerAction.logout),
-        item(Icons.restart_alt_rounded, 'Restart', PowerAction.reboot, danger: true),
-        item(Icons.power_settings_new_rounded, 'Shut down', PowerAction.shutdown, danger: true),
+        item('lock', 'Lock', PowerAction.lock),
+        item('moon', 'Sleep', PowerAction.suspend),
+        item('log-out', 'Log out', PowerAction.logout),
+        item('rotate-ccw', 'Restart', PowerAction.reboot, danger: true),
+        item('power', 'Shut down', PowerAction.shutdown, danger: true),
       ]),
     );
   }

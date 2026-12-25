@@ -5,7 +5,9 @@
 
 import 'package:flutter/material.dart';
 
+import '../services/panes.dart';
 import '../services/shell_state.dart';
+import '../widgets/common.dart';
 import 'editor.dart';
 import 'kinds/clock.dart' show months;
 import 'kit.dart';
@@ -51,14 +53,12 @@ class _WidgetBoardState extends State<WidgetBoard> {
       builder: (context, _) {
         final now = DateTime.now();
         const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-        final board = Container(
+        final board = GlassPanel(
+          id: PaneId.board,
+          palette: p,
           width: boardWidth,
-          decoration: BoxDecoration(
-            color: p.window.withValues(alpha: 0.97),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: p.rim),
-            boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 30, offset: Offset(0, 10))],
-          ),
+          padding: EdgeInsets.zero,
+          origin: Alignment.centerLeft,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 10, 8),
@@ -71,7 +71,7 @@ class _WidgetBoardState extends State<WidgetBoard> {
                 ),
                 IconButton(
                   tooltip: 'Edit desktop widgets',
-                  icon: const Icon(Icons.dashboard_customize_rounded, size: 20),
+                  icon: const LineIcon('layout-dashboard', size: 18),
                   onPressed: () {
                     s.closePopup();
                     _store.setEditing(true);
@@ -80,7 +80,7 @@ class _WidgetBoardState extends State<WidgetBoard> {
                 IconButton(
                   tooltip: _customize ? 'Done' : 'Customize the board',
                   isSelected: _customize,
-                  icon: Icon(_customize ? Icons.check_rounded : Icons.tune_rounded, size: 20),
+                  icon: LineIcon(_customize ? 'check' : 'sliders-horizontal', size: 18),
                   onPressed: () => setState(() {
                     _customize = !_customize;
                     _gallery = false;
@@ -98,7 +98,7 @@ class _WidgetBoardState extends State<WidgetBoard> {
                     child: Text('No widgets on the board. Customize adds some.', textAlign: TextAlign.center, style: TextStyle(color: p.dimText)),
                   ),
                 if (_customize)
-                  OutlinedButton.icon(onPressed: () => setState(() => _gallery = true), icon: const Icon(Icons.add_rounded), label: const Text('Add widget')),
+                  OutlinedButton.icon(onPressed: () => setState(() => _gallery = true), icon: const LineIcon('plus', size: 16), label: const Text('Add widget')),
               ]),
             ),
           ]),
@@ -134,13 +134,13 @@ class _WidgetBoardState extends State<WidgetBoard> {
             decoration: BoxDecoration(color: p.text.withValues(alpha: 0.05), borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12))),
             child: Row(children: [
               const SizedBox(width: 10),
-              Icon(Icons.drag_handle_rounded, size: 16, color: p.dimText),
+              LineIcon('grip-horizontal', size: 16, color: p.dimText),
               const SizedBox(width: 6),
               Expanded(child: Text(kind?.name ?? w.kind, style: TextStyle(fontSize: 12, color: p.dimText))),
-              _small(Icons.arrow_upward_rounded, 'Move up', i > 0 ? () => _move(w, -1) : null),
-              _small(Icons.arrow_downward_rounded, 'Move down', i < _store.board.length - 1 ? () => _move(w, 1) : null),
-              if ((kind?.options ?? const []).isNotEmpty) _small(Icons.tune_rounded, 'Options', () => setState(() => _options = w)),
-              _small(Icons.delete_outline_rounded, 'Remove', () => _store.remove(w)),
+              _small('arrow-up', 'Move up', i > 0 ? () => _move(w, -1) : null),
+              _small('arrow-down', 'Move down', i < _store.board.length - 1 ? () => _move(w, 1) : null),
+              if ((kind?.options ?? const []).isNotEmpty) _small('sliders-horizontal', 'Options', () => setState(() => _options = w)),
+              _small('trash-2', 'Remove', () => _store.remove(w)),
             ]),
           ),
         ),
@@ -148,6 +148,6 @@ class _WidgetBoardState extends State<WidgetBoard> {
     ]);
   }
 
-  Widget _small(IconData icon, String tip, VoidCallback? onTap) =>
-      IconButton(onPressed: onTap, tooltip: tip, icon: Icon(icon), iconSize: 16, visualDensity: VisualDensity.compact);
+  Widget _small(String icon, String tip, VoidCallback? onTap) =>
+      IconButton(onPressed: onTap, tooltip: tip, icon: LineIcon(icon, size: 16), visualDensity: VisualDensity.compact);
 }

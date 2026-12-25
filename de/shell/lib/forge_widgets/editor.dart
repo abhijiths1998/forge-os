@@ -3,7 +3,9 @@
 
 import 'package:flutter/material.dart';
 
+import '../services/panes.dart';
 import '../services/shell_state.dart';
+import '../widgets/common.dart';
 import 'kit.dart';
 import 'store.dart';
 
@@ -40,7 +42,8 @@ class WidgetHost extends StatelessWidget {
 
 /// A floating sheet (gallery, options) in the shell's style.
 class Sheet extends StatelessWidget {
-  const Sheet({super.key, required this.title, required this.child, required this.onClose, this.width = 560, this.maxHeight = 560, this.actions = const []});
+  const Sheet({super.key, required this.paneId, required this.title, required this.child, required this.onClose, this.width = 560, this.maxHeight = 560, this.actions = const []});
+  final int paneId;
   final String title;
   final Widget child;
   final VoidCallback onClose;
@@ -50,26 +53,31 @@ class Sheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = ShellState.instance.palette;
-    return Container(
-      width: width,
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      decoration: BoxDecoration(
-        color: p.window.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: p.rim),
-        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 40, offset: Offset(0, 14))],
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final body = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 10, 6),
           child: Row(children: [
             Expanded(child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.text))),
             ...actions,
-            IconButton(onPressed: onClose, icon: const Icon(Icons.close_rounded), iconSize: 18, tooltip: 'Close'),
+            IconButton(onPressed: onClose, icon: const LineIcon('x', size: 16), tooltip: 'Close'),
           ]),
         ),
         Flexible(child: child),
-      ]),
+    ]);
+    final sized = ConstrainedBox(constraints: BoxConstraints(maxHeight: maxHeight), child: body);
+    // Over the board it is on the overlay, on a pane of its own. On the
+    // desktop (edit mode) the widget surface has no panes: it keeps a fill.
+    if (PaneScope.maybeOf(context) != null) {
+      return GlassPanel(id: paneId, palette: p, width: width, padding: EdgeInsets.zero, origin: Alignment.centerLeft, child: sized);
+    }
+    return Container(
+      width: width,
+      decoration: BoxDecoration(
+        color: p.window.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: p.rim),
+      ),
+      child: Material(type: MaterialType.transparency, child: sized),
     );
   }
 }
@@ -89,11 +97,12 @@ class Gallery extends StatelessWidget {
     }
     final order = [...widgetGroups.where(groups.containsKey), ...groups.keys.where((g) => !widgetGroups.contains(g))];
     return Sheet(
+      paneId: PaneId.gallery,
       title: 'Add a widget',
       onClose: onClose,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), shrinkWrap: true, children: [
         for (final g in order) ...[
-          Padding(padding: const EdgeInsets.fromLTRB(4, 12, 0, 8), child: Text(g.toUpperCase(), style: TextStyle(fontSize: 10.5, letterSpacing: 1.2, fontWeight: FontWeight.w600, color: p.dimText))),
+          Padding(padding: const EdgeInsets.fromLTRB(4, 12, 0, 8), child: Text(g, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText))),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final k in groups[g]!) _KindTile(kind: k, onTap: () => onPick(k)),
           ]),
@@ -171,6 +180,7 @@ class OptionsSheet extends StatelessWidget {
     }
 
     return Sheet(
+      paneId: PaneId.options,
       title: '${kind?.name ?? spec.kind} options',
       width: 440,
       onClose: onClose,
@@ -181,16 +191,20 @@ class OptionsSheet extends StatelessWidget {
             padding: const EdgeInsets.only(top: 12),
             child: switch (o.type) {
               OptionType.toggle => _Labeled(o, Switch(value: spec.opt(o.key, o.fallback as bool), onChanged: (v) => set(o.key, v))),
-              OptionType.choice => _Labeled(
-                  o,
-                  DropdownButton<String>(
-                    value: o.choices.containsKey(spec.opt(o.key, o.fallback as String)) ? spec.opt(o.key, o.fallback as String) : o.fallback as String,
-                    underline: const SizedBox(),
-                    borderRadius: BorderRadius.circular(12),
-                    items: [for (final e in o.choices.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                    onChanged: (v) => set(o.key, v),
-                  ),
-                ),
+              // Chips, not a drop-down: its menu would fall outside the pane.
+              OptionType.choice => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(o.label, style: TextStyle(color: p.text)),
+                  if (o.help != null) Text(o.help!, style: TextStyle(fontSize: 11, color: p.dimText)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final e in o.choices.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: e.key == (o.choices.containsKey(spec.opt(o.key, o.fallback as String)) ? spec.opt(o.key, o.fallback as String) : o.fallback as String),
+                        onSelected: (_) => set(o.key, e.key),
+                      ),
+                  ]),
+                ]),
               OptionType.number => _Labeled(
                   o,
                   SizedBox(

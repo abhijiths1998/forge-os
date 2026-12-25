@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/panes.dart';
 import 'lucide.g.dart';
 
 /// Counts the times forge-daemon has rewritten Forge's icons (they follow the
@@ -24,10 +25,12 @@ void iconsChanged() {
 
 /// One of the Lucide line icons (lucide.g.dart).
 class LineIcon extends StatelessWidget {
-  const LineIcon(this.name, {super.key, this.size = 17, required this.color, this.stroke = 1.75});
+  const LineIcon(this.name, {super.key, this.size = 17, this.color, this.stroke = 1.75});
   final String name;
   final double size, stroke;
-  final Color color;
+
+  /// The icon theme's unless given.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => SvgPicture.string(
@@ -35,7 +38,7 @@ class LineIcon extends StatelessWidget {
         'stroke-width="$stroke" stroke-linecap="round" stroke-linejoin="round">${lucide[name] ?? ''}</svg>',
         width: size,
         height: size,
-        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+        colorFilter: ColorFilter.mode(color ?? IconTheme.of(context).color ?? const Color(0xFFF3F1F6), BlendMode.srcIn),
       );
 }
 
@@ -241,26 +244,120 @@ class _HoverButtonState extends State<HoverButton> {
   }
 }
 
-/// A floating glass panel (the compositor's blur shows through when on).
+/// A panel on forge-comp's glass: only its content is painted here (the
+/// pane, its rim, tint and shadow are the compositor's).
 class GlassPanel extends StatelessWidget {
-  const GlassPanel({super.key, required this.palette, required this.child, this.width, this.padding = const EdgeInsets.all(16)});
+  const GlassPanel({
+    super.key,
+    required this.id,
+    required this.palette,
+    required this.child,
+    this.width,
+    this.padding = const EdgeInsets.all(16),
+    this.radius = 26,
+    this.origin = Alignment.center,
+    this.onTap,
+  });
+
+  /// A click on the panel itself.
+  final VoidCallback? onTap;
+
+  /// Its [PaneId].
+  final int id;
   final ForgePalette palette;
   final Widget child;
   final double? width;
   final EdgeInsets padding;
+  final double radius;
+
+  /// What it grows from.
+  final Alignment origin;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: palette.window.withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: palette.rim),
-        boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 30, offset: Offset(0, 10))],
+    final style = StillWater.of(palette);
+    return GlassSurface(
+      id: id,
+      radius: radius,
+      origin: origin,
+      // A click on the panel's own empty space is not a click outside it.
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap ?? () {},
+        child: Material(
+          type: MaterialType.transparency,
+          textStyle: style.body,
+          child: SizedBox(
+            width: width,
+            child: Padding(padding: padding, child: IconTheme.merge(data: IconThemeData(color: style.ink), child: child)),
+          ),
+        ),
       ),
-      child: child,
+    );
+  }
+}
+
+/// Something on the glass that can be pressed: fills on hover (120 ms) and
+/// shrinks to 0.97 while held.
+class Press extends StatefulWidget {
+  const Press({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onSecondaryTap,
+    this.fill = Colors.transparent,
+    this.hover,
+    this.radius = 14,
+    this.padding = EdgeInsets.zero,
+    this.width,
+    this.height,
+  });
+  final Widget child;
+  final VoidCallback? onTap, onSecondaryTap;
+  final Color fill;
+
+  /// The fill under the pointer; a shade more white unless given.
+  final Color? hover;
+  final double radius;
+  final EdgeInsets padding;
+  final double? width, height;
+
+  @override
+  State<Press> createState() => _PressState();
+}
+
+class _PressState extends State<Press> {
+  bool _hover = false, _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    final hover = widget.hover ?? Color.alphaBlend(Colors.white.withValues(alpha: 0.07), widget.fill);
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = _down = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+        onTapCancel: enabled ? () => setState(() => _down = false) : null,
+        onTap: widget.onTap,
+        onSecondaryTap: widget.onSecondaryTap,
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          scale: _down ? 0.97 : 1,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: widget.width,
+            height: widget.height,
+            padding: widget.padding,
+            decoration: BoxDecoration(color: _hover && enabled ? hover : widget.fill, borderRadius: BorderRadius.circular(widget.radius)),
+            child: widget.child,
+          ),
+        ),
+      ),
     );
   }
 }

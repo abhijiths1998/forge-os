@@ -27,14 +27,6 @@ class _NowPlayingState extends State<NowPlaying> {
   /// Paused from the card itself: it stays, so it can be resumed.
   bool _held = false;
   bool? _shown;
-  Timer? _tick;
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
   void _surface(bool visible) {
     if (visible == _shown) return;
     _shown = visible;
@@ -49,18 +41,52 @@ class _NowPlayingState extends State<NowPlaying> {
     final visible = m != null && !s.locked && (m.playing || _held);
     WidgetsBinding.instance.addPostFrameCallback((_) => _surface(visible));
 
+    // Not yet (or no longer) the card's size.
+    if (!visible || MediaQuery.sizeOf(context).width < 200) return const SizedBox.expand();
+
+    return Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: PlayingRow(m: m, style: StillWater.of(s.palette), onPlayPause: () => _held = m.playing),
+      ),
+    );
+  }
+}
+
+/// Art, title and artist, how far in, and the three controls (s.css .np):
+/// also quick settings' and the notification centre's.
+class PlayingRow extends StatefulWidget {
+  const PlayingRow({super.key, required this.m, required this.style, this.onPlayPause});
+  final Media m;
+  final StillWater style;
+  final VoidCallback? onPlayPause;
+
+  @override
+  State<PlayingRow> createState() => _PlayingRowState();
+}
+
+class _PlayingRowState extends State<PlayingRow> {
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ShellState.instance;
+    final m = widget.m;
+    final style = widget.style;
     // The bar creeps along: a redraw every two seconds, only while playing.
-    final moving = visible && m.playing && m.lengthMs > BigInt.zero;
-    if (moving) {
+    if (m.playing && m.lengthMs > BigInt.zero) {
       _tick ??= Timer.periodic(const Duration(seconds: 2), (_) => setState(() {}));
     } else {
       _tick?.cancel();
       _tick = null;
     }
-    // Not yet (or no longer) the card's size.
-    if (!visible || MediaQuery.sizeOf(context).width < 200) return const SizedBox.expand();
-
-    final style = StillWater.of(s.palette);
     final art = m.artUrl.startsWith('file://') ? Uri.parse(m.artUrl).toFilePath() : '';
     final length = m.lengthMs.toInt();
     final position = m.positionMs.toInt() + (m.playing ? DateTime.now().difference(s.mediaAt).inMilliseconds : 0);
@@ -75,50 +101,44 @@ class _NowPlayingState extends State<NowPlaying> {
         );
     Widget line(String text, TextStyle style) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
 
-    return Material(
-      color: Colors.transparent,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(children: [
+    return Row(children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(13),
+        child: SizedBox.square(
+          dimension: 58,
+          child: art.isNotEmpty && File(art).existsSync()
+              ? Image.file(File(art), fit: BoxFit.cover, cacheWidth: (58 * MediaQuery.devicePixelRatioOf(context)).round())
+              : ColoredBox(color: style.selected, child: Center(child: LineIcon('music-2', size: 24, color: style.ink))),
+        ),
+      ),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          line(m.title.isEmpty ? m.player : m.title, style.strong),
+          line(m.artist.isEmpty ? m.player : m.artist, style.small),
+          const SizedBox(height: 9),
           ClipRRect(
-            borderRadius: BorderRadius.circular(13),
-            child: SizedBox.square(
-              dimension: 58,
-              child: art.isNotEmpty && File(art).existsSync()
-                  ? Image.file(File(art), fit: BoxFit.cover, cacheWidth: (58 * MediaQuery.devicePixelRatioOf(context)).round())
-                  : ColoredBox(color: style.selected, child: Center(child: LineIcon('music-2', size: 24, color: style.ink))),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              line(m.title.isEmpty ? m.player : m.title, style.strong),
-              line(m.artist.isEmpty ? m.player : m.artist, style.small),
-              const SizedBox(height: 9),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: SizedBox(
-                  height: 4,
-                  child: ColoredBox(
-                    color: style.selected,
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: length <= 0 ? 0 : (position / length).clamp(0.0, 1.0),
-                      child: ColoredBox(color: style.ink),
-                    ),
-                  ),
+            borderRadius: BorderRadius.circular(2),
+            child: SizedBox(
+              height: 4,
+              child: ColoredBox(
+                color: style.selected,
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: length <= 0 ? 0 : (position / length).clamp(0.0, 1.0),
+                  child: ColoredBox(color: style.ink),
                 ),
               ),
-            ]),
+            ),
           ),
-          const SizedBox(width: 14),
-          button('previous', 'skip-back', 18, MediaAction.previous),
-          const SizedBox(width: 10),
-          button('play', m.playing ? 'pause' : 'play', 24, MediaAction.playPause, before: () => _held = m.playing),
-          const SizedBox(width: 10),
-          button('next', 'skip-forward', 18, MediaAction.next),
         ]),
       ),
-    );
+      const SizedBox(width: 14),
+      button('previous', 'skip-back', 18, MediaAction.previous),
+      const SizedBox(width: 10),
+      button('play', m.playing ? 'pause' : 'play', 24, MediaAction.playPause, before: widget.onPlayPause),
+      const SizedBox(width: 10),
+      button('next', 'skip-forward', 18, MediaAction.next),
+    ]);
   }
 }

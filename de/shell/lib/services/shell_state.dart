@@ -262,13 +262,32 @@ class ShellState extends ChangeNotifier {
   /// Toast rectangles (logical px, overlay coordinates), set by the overlay.
   List<Rect> toastRects = const [];
   String _lastOverlay = '';
+  bool _overlayShown = false;
+  Timer? _overlayHide;
+
+  /// How long the overlay stays after its last panel is dismissed: the
+  /// compositor's fade, with the content still painted (widgets/presence.dart).
+  static const _fade = Duration(milliseconds: 260);
 
   /// Shows or hides the overlay surface and tells it what takes clicks: the
   /// whole screen while a popup is open (a click outside closes it), else
   /// only the toasts. Hidden when there's nothing on it at all.
   void syncOverlay() {
-    final visible = popup != Popup.none || toasts.isNotEmpty || osd != null;
-    final keyboard = popup == Popup.none ? 'none' : (popup == Popup.launcher ? 'exclusive' : 'on_demand');
+    final present = popup != Popup.none || toasts.isNotEmpty || osd != null;
+    if (present) {
+      _overlayHide?.cancel();
+      _overlayHide = null;
+      _overlayShown = true;
+    } else if (_overlayShown) {
+      _overlayHide ??= Timer(_fade, () {
+        _overlayHide = null;
+        _overlayShown = false;
+        syncOverlay();
+      });
+    }
+    final visible = _overlayShown;
+    // A popup takes the keyboard at once, so Escape works without a click.
+    final keyboard = popup == Popup.none ? 'none' : 'exclusive';
     final regions = popup != Popup.none
         ? [
             [0, 0, 100000, 100000],
