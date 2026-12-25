@@ -33,7 +33,7 @@ use crate::{glass::Glass, render, state::Forge};
 pub fn capture(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>, region: Rectangle<i32, Physical>) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let size = output.current_mode().map(|m| m.size).ok_or("no mode")?;
     let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
-    let elements = render::elements(state, renderer, output, glass, false);
+    let elements = render::elements(state, renderer, output, glass);
     let scale = output.current_scale().fractional_scale();
     let mut tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
     let mut target = renderer.bind(&mut texture)?;

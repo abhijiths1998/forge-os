@@ -15,7 +15,10 @@ use forge_ipc::{
 };
 use smithay::{
     desktop::Window,
-    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+    reexports::{
+        calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+        wayland_server::Resource,
+    },
 };
 
 use crate::state::{Forge, win_data};
@@ -352,6 +355,16 @@ impl Forge {
             }
             R::Lock => self.lock_screen(),
             R::DockTargets { targets } => self.dock_targets = targets.into_iter().map(|t| (t.window, t.rect)).collect(),
+            R::Panes { seq, panes } => {
+                let Some(surface) = self.output.as_ref().and_then(|o| crate::render::find_layer(o, "forge-overlay")).map(|(l, _)| l.wl_surface().id()) else {
+                    return Err("no overlay surface".into());
+                };
+                if self.panes.apply(surface, seq, panes, std::time::Instant::now()) {
+                    self.request_redraw_all();
+                }
+                // Nothing other programs are told about.
+                return Ok(Reply::Ok);
+            }
             R::Lid { closed } => self.lid_switch(closed),
             R::OnBattery { on_battery } => self.set_on_battery(on_battery),
             R::SetKeepAwake { enabled } => self.set_keep_awake(enabled),

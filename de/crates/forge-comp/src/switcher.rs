@@ -17,10 +17,13 @@ use crate::{
 const ROW: f32 = 46.0;
 const WIDTH: f32 = 560.0;
 const MAX_ROWS: usize = 10;
+pub const RADIUS: f32 = 26.0;
 
 #[derive(Default)]
 pub struct Switcher {
     pub open: bool,
+    /// The least tint its glass may have (the contrast guard).
+    pub tint: f32,
     pub index: usize,
     /// Window ids in the list, most recently used first.
     pub list: Vec<u32>,
@@ -35,12 +38,14 @@ struct Key {
     index: usize,
     scale: i32,
     dark: bool,
+    glass: bool,
 }
 
 impl Switcher {
     pub fn close(&mut self) {
         self.open = false;
         self.view = None;
+        self.tint = 0.0;
     }
 
     pub fn focused(&mut self, id: u32) {
@@ -83,7 +88,8 @@ impl Forge {
         self.request_redraw_all();
     }
 
-    pub fn switcher_view(&mut self, scale: i32) -> Option<MemoryRenderBuffer> {
+    /// The rows as a picture; the background too unless `glass` draws it.
+    pub fn switcher_view(&mut self, scale: i32, glass: bool) -> Option<MemoryRenderBuffer> {
         if !self.switcher.open {
             return None;
         }
@@ -99,7 +105,7 @@ impl Forge {
                 (if title.is_empty() { app.clone() } else { title }, app, ws)
             })
             .collect();
-        let key = Key { rows, index: self.switcher.index, scale, dark: self.theme.theme.dark };
+        let key = Key { rows, index: self.switcher.index, scale, dark: self.theme.theme.dark, glass };
         if let Some((k, b)) = &self.switcher.view {
             if *k == key {
                 return Some(b.clone());
@@ -127,21 +133,26 @@ fn draw(key: &Key, theme: &Theme) -> Option<MemoryRenderBuffer> {
             pixmap.fill_path(&path, &paint(c), FillRule::Winding, tf, None);
         }
     };
-    let bg = theme.window().with_alpha(0.94);
-    rect(&mut pixmap, 0.0, 0.0, w as f32, h as f32, 20.0, bg);
+    if !key.glass {
+        rect(&mut pixmap, 0.0, 0.0, w as f32, h as f32, RADIUS, theme.window().with_alpha(0.94));
+    }
+    // The design's selected fill: white, on the glass or off it.
+    let selected = Rgba(1.0, 1.0, 1.0, if key.dark { 0.18 } else { 0.55 });
     let first = key.index.saturating_sub(MAX_ROWS - 1);
     for (i, (title, app, ws)) in key.rows.iter().enumerate().skip(first).take(MAX_ROWS) {
         let y = 16.0 + (i - first) as f32 * ROW;
         if i == key.index {
-            rect(&mut pixmap, 12.0, y, w as f32 - 24.0, ROW - 6.0, 12.0, theme.accent.with_alpha(0.32));
+            rect(&mut pixmap, 12.0, y, w as f32 - 24.0, ROW - 6.0, 14.0, selected);
         }
-        let ink = if i == key.index { theme.text() } else { theme.dim_text() };
+        let base = if key.dark { Rgba::hex("#F3F1F6", 1.0) } else { Rgba::hex("#14302F", 1.0) }.unwrap_or_else(|| theme.text());
+        let soft = base.with_alpha(if key.dark { 0.72 } else { 0.77 });
+        let ink = if i == key.index { base } else { soft };
         draw_text_sized(&mut pixmap, font, title, w as f32 / 2.0 - 30.0, y + ROW / 2.0 - 7.0, w as f32 - 140.0, s, ink, 14.0);
         let tag = format!("{}  ·  {}", app, ws);
-        draw_text_sized(&mut pixmap, font, &tag, w as f32 / 2.0 - 30.0, y + ROW / 2.0 + 10.0, w as f32 - 140.0, s, theme.dim_text().with_alpha(0.8), 10.5);
+        draw_text_sized(&mut pixmap, font, &tag, w as f32 / 2.0 - 30.0, y + ROW / 2.0 + 10.0, w as f32 - 140.0, s, soft, 10.5);
         // The workspace number as a badge on the right.
-        rect(&mut pixmap, w as f32 - 62.0, y + 9.0, 34.0, 24.0, 8.0, theme.accent.with_alpha(if i == key.index { 0.9 } else { 0.35 }));
-        draw_text_sized(&mut pixmap, font, &ws.to_string(), w as f32 - 45.0, y + 21.0, 30.0, s, Rgba(1.0, 1.0, 1.0, 1.0), 12.0);
+        rect(&mut pixmap, w as f32 - 62.0, y + 9.0, 34.0, 24.0, 8.0, if i == key.index { theme.accent } else { selected });
+        draw_text_sized(&mut pixmap, font, &ws.to_string(), w as f32 - 45.0, y + 21.0, 30.0, s, if i == key.index { Rgba(0.165, 0.102, 0.133, 1.0) } else { base }, 12.0);
     }
     let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
     let mut buffer = MemoryRenderBuffer::new(Fourcc::Abgr8888, (pw, ph), key.scale, Transform::Normal, None);

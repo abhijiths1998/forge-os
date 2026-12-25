@@ -125,6 +125,7 @@ impl CompositorHandler for Forge {
             if let Some(window) = self.window_for(&root) {
                 window.on_commit();
             }
+            self.overlay_committed(&root);
         }
 
         // A window's first commits: the initial configure, then placing it

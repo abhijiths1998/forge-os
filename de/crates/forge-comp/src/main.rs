@@ -8,6 +8,7 @@
 mod anim;
 mod apps;
 mod capture;
+mod contrast;
 mod cursor;
 mod deco;
 mod fade;
@@ -21,6 +22,7 @@ mod input;
 mod ipc;
 mod layout;
 mod lock;
+mod panes;
 mod protocols;
 mod render;
 mod rlimit;

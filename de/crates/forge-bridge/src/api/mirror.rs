@@ -40,6 +40,25 @@ pub struct _DockTarget {
     pub rect: Rect,
 }
 
+#[frb(mirror(GlassThickness))]
+pub enum _GlassThickness {
+    Thin,
+    Regular,
+    Thick,
+}
+
+#[frb(mirror(GlassPane))]
+pub struct _GlassPane {
+    pub id: u32,
+    pub rect: Rect,
+    pub radius: u32,
+    pub thickness: GlassThickness,
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub open: bool,
+    pub content: bool,
+}
+
 #[frb(mirror(Request))]
 pub enum _Request {
     CompState,
@@ -59,6 +78,7 @@ pub enum _Request {
     WindowSwitcher { show: bool },
     Lock,
     DockTargets { targets: Vec<DockTarget> },
+    Panes { seq: u64, panes: Vec<GlassPane> },
     Lid { closed: bool },
     OnBattery { on_battery: bool },
     SetKeepAwake { enabled: bool },

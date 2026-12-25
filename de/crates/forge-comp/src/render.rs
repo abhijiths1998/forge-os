@@ -1,4 +1,6 @@
-//! What one frame of an output is made of, front to back: the shell's top
+//! What one frame of an output is made of, front to back: the window
+//! switcher and the shell's overlay (launcher, quick settings, toasts: each
+//! panel on a pane of live glass, panes.rs), then the shell's top
 //! layers (bar, dock, Control Center) each over its glass pane, windows on
 //! their way out (closing, minimising), the windows (content with rounded
 //! corners, title bar, glass pane behind both), then the bottom layers (the
@@ -19,21 +21,22 @@ use smithay::{
             render_elements,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             texture::TextureRenderElement,
-            utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
+            utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement},
         },
         gles::{GlesPixelProgram, GlesRenderer, GlesTexture, element::TextureShaderElement},
     },
     desktop::{LayerSurface, PopupManager, Window, layer_map_for_output},
     output::Output,
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::{Resource, backend::ObjectId, protocol::wl_surface::WlSurface},
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
     wayland::shell::wlr_layer::Layer,
 };
 
 use crate::{
     anim::{self, Anim, Body, Ghost, Look, RectF},
+    contrast,
     deco::{BAR_HEIGHT, BarLook},
-    glass::{Glass, Pane, Part, Rounded},
+    glass::{Glass, Pane, Part, Rounded, Want},
     material::Thickness,
     state::{Forge, win_data},
 };
@@ -54,6 +57,7 @@ render_elements! {
     Glass=TextureShaderElement,
     Inner=InnerElement,
     Warped=RelocateRenderElement<RescaleRenderElement<InnerElement>>,
+    Cropped=CropRenderElement<RelocateRenderElement<RescaleRenderElement<InnerElement>>>,
     Solid=smithay::backend::renderer::element::solid::SolidColorRenderElement,
     Shadow=smithay::backend::renderer::gles::element::PixelShaderElement,
 }
@@ -152,11 +156,15 @@ impl Warp {
         if self.identity() {
             return ForgeElement::Inner(e);
         }
+        ForgeElement::Warped(self.moved(e))
+    }
+
+    fn moved(&self, e: InnerElement) -> RelocateRenderElement<RescaleRenderElement<InnerElement>> {
         let (kx, ky) = self.k();
         let origin: Point<i32, Physical> = (self.from.loc - self.out_loc).to_physical(self.scale).to_i32_round();
         let target: Point<i32, Physical> = (self.to.loc - self.out_loc).to_physical(self.scale).to_i32_round();
         let rescaled = RescaleRenderElement::from_element(e, origin, Scale { x: kx, y: ky });
-        ForgeElement::Warped(RelocateRenderElement::from_element(rescaled, target - origin, Relocate::Relative))
+        RelocateRenderElement::from_element(rescaled, target - origin, Relocate::Relative)
     }
 }
 
@@ -166,7 +174,8 @@ impl Warp {
 pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: &mut Glass) {
     glass.blur_on = state.blur_enabled();
     glass.retain_panes(|id| {
-        state.space.elements().any(|w| crate::win::surface(w).is_some_and(|s| &s.id() == id))
+        id.is_null()
+            || state.space.elements().any(|w| crate::win::surface(w).is_some_and(|s| &s.id() == id))
             || state.ghosts.iter().any(|g| &g.key == id)
             || layer_map_for_output(output).layers().any(|l| &l.wl_surface().id() == id)
     });
@@ -233,6 +242,8 @@ pub fn layer_look(namespace: &str, layer: Layer, geo: Rectangle<i32, Logical>, a
         "forge-dock" => Look { rect: shifted((f.size.h + 18.0) * (1.0 - e)), alpha },
         // The popups' overlay covers the screen: it fades and settles.
         "forge-popups" => Look { rect: shifted(10.0 * (1.0 - e)), alpha },
+        // Its panels move one by one (panes.rs).
+        "forge-overlay" => Look { rect: f, alpha: 1.0 },
         _ if matches!(layer, Layer::Top | Layer::Overlay) => {
             Look { rect: anim::scale_about_centre(f, 0.94 + 0.06 * anim::ease_out_back(t)), alpha }
         }
@@ -240,10 +251,12 @@ pub fn layer_look(namespace: &str, layer: Layer, geo: Rectangle<i32, Logical>, a
     }
 }
 
-/// `flip`: the framebuffer's rows run bottom-up relative to the output
-/// (the nested window); the rounding shader needs to know.
-pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>, flip: bool) -> Vec<ForgeElement> {
+/// Call outside a frame: it draws into the glass's textures.
+pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>) -> Vec<ForgeElement> {
     if state.lock.is_locked() {
+        if let Some(g) = glass {
+            g.live_off();
+        }
         return lock_elements(state, renderer, output);
     }
 
@@ -266,7 +279,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     let layer_elements = |renderer: &mut GlesRenderer, which: &[Layer], glass: Option<&Glass>| -> Vec<ForgeElement> {
         let mut v = Vec::new();
         let map = layer_map_for_output(output);
-        for layer in map.layers().rev().filter(|l| which.contains(&l.layer())) {
+        for layer in map.layers().rev().filter(|l| which.contains(&l.layer()) && l.namespace() != "forge-overlay") {
             let geo = map.layer_geometry(layer).unwrap_or_default();
             let animates = !matches!(layer.layer(), Layer::Background | Layer::Bottom);
             layer.user_data().insert_if_missing(|| RefCell::new(LayerAnim::default()));
@@ -319,6 +332,8 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                     focused: true,
                     rim: 1.0,
                     part: Part::Whole,
+                    live: false,
+                    floor: 0.0,
                 };
                 v.extend(glass.pane(renderer, &key, i, pane, &theme));
                 if let Some(shader) = &shadow {
@@ -336,8 +351,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
 
     // Glass only for the layers that ask (the widget cards).
     let wallpaper = layer_elements(renderer, &[Layer::Bottom, Layer::Background], glass);
-    let overlays = overlay_elements(state, renderer, output);
-    out.extend(overlays);
+    out.extend(snap_elements(state, output));
 
     let fullscreen_top = state.space.elements().last().is_some_and(|w| win_data(w, |d| d.fullscreen));
     if fullscreen_top {
@@ -353,7 +367,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     }
     let ghosts = std::mem::take(&mut state.ghosts);
     for ghost in ghosts.iter().rev() {
-        out.extend(ghost_elements(renderer, ghost, glass, &theme, scale, out_loc, fb_h, flip, now));
+        out.extend(ghost_elements(renderer, ghost, glass, &theme, scale, out_loc, fb_h, now));
     }
     state.ghosts = ghosts;
 
@@ -413,13 +427,15 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                 // The rim lights the edge over the content where Forge has
                 // cut the content to the pane's shape.
                 part: if round && g.can_clip() { Part::Body } else { Part::Whole },
+                live: false,
+                floor: 0.0,
             };
             (g, pane)
         });
         if let Some((g, pane)) = pane.filter(|(_, p)| p.part == Part::Body) {
             out.extend(g.pane(renderer, &surface.id(), 0, Pane { part: Part::Rim, ..pane }, &theme));
         }
-        out.extend(content(renderer, &surface, origin, content_rect, glass, round, own, r, &content_warp, scale, out_loc, fb_h, flip, look.alpha));
+        out.extend(content(renderer, &surface, origin, content_rect, glass, round, own, r, &content_warp, scale, out_loc, fb_h, look.alpha));
 
         if bar {
             let at = if morph { look.rect.loc } else { frame.loc.to_f64() };
@@ -450,7 +466,141 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         state.animating_now = true;
     }
     out.extend(wallpaper_elements(state, renderer, output));
+    // What pops up goes on top, and sees all of the above behind its glass.
+    let mut top = popup_elements(state, renderer, output, glass, &out, speed);
+    top.extend(out);
+    top
+}
+
+/// The window switcher and the shell's overlay, over `below`.
+fn popup_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>, below: &[ForgeElement], speed: f64) -> Vec<ForgeElement> {
+    let scale = output.current_scale().fractional_scale();
+    let theme = state.theme.theme.clone();
+    let out_loc = state.space.output_geometry(output).unwrap_or_default().loc;
+    let overlay = find_layer(output, "forge-overlay").filter(|(_, geo)| geo.size.w > 1 && geo.size.h > 1);
+    if state.panes.step(Instant::now(), speed) && overlay.is_some() {
+        state.animating_now = true;
+    }
+    let id = overlay.as_ref().map(|(l, _)| l.wl_surface().id());
+    // None until the shell has said where its panels are.
+    let panes = id.as_ref().is_some_and(|id| state.panes.declared(id));
+    let to_px = |r: RectF, at: Point<i32, Logical>| -> Rectangle<i32, Physical> {
+        Rectangle::new(r.loc + at.to_f64(), r.size).to_physical(scale).to_i32_round()
+    };
+    let switcher = state.switcher_view(output.current_scale().integer_scale(), glass.is_some()).and_then(|buf| {
+        let out_geo = state.space.output_geometry(output)?;
+        let (w, h) = crate::switcher::size(state.switcher.list.len());
+        let loc = Point::<i32, Logical>::from(((out_geo.size.w - w) / 2, (out_geo.size.h - h) / 2));
+        Some((buf, Rectangle::<i32, Logical>::new(loc, (w, h).into())))
+    });
+
+    let mut wants = Vec::new();
+    if let (Some((_, geo)), true) = (&overlay, panes) {
+        wants.extend(state.panes.views(geo.size).iter().map(|v| Want { id: v.id, rect: to_px(v.drawn, geo.loc), reach: to_px(v.reach, geo.loc), thickness: v.thickness }));
+    }
+    if let Some((_, rect)) = &switcher {
+        let px = to_px(rect.to_f64(), (0, 0).into());
+        wants.push(Want { id: SWITCHER, rect: px, reach: px, thickness: Thickness::Thick });
+    }
+    if let Some(g) = glass {
+        let clear = crate::winit::clear_colour(state);
+        let report = g.live_update(renderer, below, &wants, &theme, clear);
+        // Not for good: nothing else may draw to collect it.
+        if report.pending {
+            state.animating_now = true;
+        }
+        for (pane, samples) in report.samples {
+            let Some(want) = wants.iter().find(|w| w.id == pane) else { continue };
+            let needed = contrast::needed(&samples, &want.thickness.material(&theme), theme.dark);
+            let was = if pane == SWITCHER { state.switcher.tint as f64 } else { state.panes.tint_target(pane) };
+            let tint = contrast::settle(was as f32, needed);
+            if (tint as f64 - was).abs() > 1e-6 {
+                state.animating_now = true;
+                if pane == SWITCHER {
+                    state.switcher.tint = tint;
+                } else {
+                    state.panes.set_tint(pane, tint as f64);
+                }
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let shadow = shadow_program(state, renderer);
+    if let Some((buf, rect)) = switcher {
+        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, rect.loc.to_f64().to_physical(scale), &buf, None, None, None, Kind::Unspecified) {
+            out.push(ForgeElement::Bar(e));
+        }
+        if let Some(g) = glass {
+            let px = to_px(rect.to_f64(), (0, 0).into());
+            pane_at(&mut out, renderer, g, &ObjectId::null(), 0, px, crate::switcher::RADIUS as f64, Thickness::Thick, 1.0, state.switcher.tint, &theme, scale, &shadow);
+        }
+    }
+
+    let Some((layer, geo)) = overlay else { return out };
+    let surface = layer.wl_surface().clone();
+    let at = |renderer: &mut GlesRenderer, alpha: f32| -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
+        render_elements_from_surface_tree(renderer, &surface, geo.loc.to_physical_precise_round(scale), scale, alpha, Kind::Unspecified)
+    };
+    let Some(g) = glass.filter(|_| panes) else {
+        out.extend(at(renderer, 1.0).into_iter().map(ForgeElement::Surface));
+        return out;
+    };
+    let key = surface.id();
+    let views = state.panes.views(geo.size);
+    let ids: Vec<usize> = views.iter().map(|v| v.id as usize).collect();
+    g.retain_indices(&key, &ids);
+    let fb_h = output.current_mode().map(|m| m.size.h).unwrap_or_default();
+    let global = geo.loc + out_loc;
+    for view in views.iter().rev().filter(|v| v.alpha > 0.001) {
+        let rect = to_px(view.drawn, geo.loc);
+        if view.content {
+            // Painted at its resting place; drawn where the pane is.
+            let shift = |r: RectF| Rectangle::new(r.loc + global.to_f64(), r.size);
+            let warp = Warp { from: shift(Rectangle::new(view.rest.loc, view.now.size)), to: shift(view.drawn), scale, out_loc: out_loc.to_f64() };
+            let radius = warp.radius(view.radius as f32) * scale as f32;
+            for e in at(renderer, view.alpha) {
+                let e: InnerElement = match g.clip(e, rect, radius, true, fb_h) {
+                    Ok(e) => e.into(),
+                    Err(e) => e.into(),
+                };
+                out.extend(CropRenderElement::from_element(warp.moved(e), scale, rect).map(ForgeElement::Cropped));
+            }
+        }
+        pane_at(&mut out, renderer, g, &key, view.id as usize, rect, view.radius * view.drawn.size.w / view.now.size.w, view.thickness, view.alpha, view.tint_floor, &theme, scale, &shadow);
+    }
     out
+}
+
+/// The switcher's id among the live panes (the shell's are small numbers).
+const SWITCHER: u32 = u32::MAX;
+
+/// A live pane and its shadow.
+#[allow(clippy::too_many_arguments)]
+fn pane_at(
+    out: &mut Vec<ForgeElement>,
+    renderer: &mut GlesRenderer,
+    g: &Glass,
+    key: &ObjectId,
+    index: usize,
+    rect: Rectangle<i32, Physical>,
+    radius: f64,
+    thickness: Thickness,
+    alpha: f32,
+    floor: f32,
+    theme: &crate::theme::Theme,
+    scale: f64,
+    shadow: &Option<GlesPixelProgram>,
+) {
+    let p = Pane { rect, radii: [(radius * scale) as f32; 4], thickness, alpha, focused: true, rim: 1.0, part: Part::Whole, live: true, floor };
+    out.extend(g.pane(renderer, key, index, p, theme));
+    if let Some(shader) = shadow {
+        let mut slots = g.shadows.borrow_mut();
+        let mut slot = slots.remove(&(key.clone(), index));
+        let e = crate::shadow::element(&mut slot, shader, logical(rect, scale), radius as f32, thickness, true, alpha);
+        slots.extend(slot.map(|s| ((key.clone(), index), s)));
+        out.push(ForgeElement::Shadow(e));
+    }
 }
 
 /// Forge's own apps: they draw no frame, so Forge rounds them.
@@ -474,7 +624,6 @@ fn content(
     scale: f64,
     out_loc: Point<i32, Logical>,
     fb_h: i32,
-    flip: bool,
     alpha: f32,
 ) -> Vec<ForgeElement> {
     let elems: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
@@ -483,7 +632,7 @@ fn content(
         Some(g) if round => {
             let rect = warp.rect_px(content_rect);
             let rs = warp.radius(r) * scale as f32;
-            elems.into_iter().map(|e| match g.clip(e, rect, rs, top, fb_h, flip) {
+            elems.into_iter().map(|e| match g.clip(e, rect, rs, top, fb_h) {
                 Ok(e) => warp.wrap(e),
                 Err(e) => warp.wrap(e),
             }).collect()
@@ -502,7 +651,6 @@ fn ghost_elements(
     scale: f64,
     out_loc: Point<i32, Logical>,
     fb_h: i32,
-    flip: bool,
     now: Instant,
 ) -> Vec<ForgeElement> {
     let look = ghost.look(now);
@@ -519,6 +667,8 @@ fn ghost_elements(
             focused: true,
             rim: if ghost.radius > 0.0 { 1.0 } else { 0.0 },
             part: if round && g.can_clip() && thickness == Thickness::Regular { Part::Body } else { Part::Whole },
+            live: false,
+            floor: 0.0,
         };
         (g, pane)
     });
@@ -529,7 +679,7 @@ fn ghost_elements(
         Body::Live(window) => {
             if let Some(surface) = crate::win::surface(window) {
                 if surface.is_alive() {
-                    v.extend(content(renderer, &surface, ghost.origin, ghost.content, glass, round, own, ghost.radius, &warp, scale, out_loc, fb_h, flip, look.alpha));
+                    v.extend(content(renderer, &surface, ghost.origin, ghost.content, glass, round, own, ghost.radius, &warp, scale, out_loc, fb_h, look.alpha));
                 }
             }
         }
@@ -552,7 +702,7 @@ fn ghost_elements(
                     Kind::Unspecified,
                 );
                 match glass {
-                    Some(g) if round => v.push(match g.clip(e, content_px, rs, own, fb_h, flip) {
+                    Some(g) if round => v.push(match g.clip(e, content_px, rs, own, fb_h) {
                         Ok(e) => warp.wrap(e),
                         Err(e) => warp.wrap(e),
                     }),
@@ -670,7 +820,8 @@ pub fn start_ghost(state: &mut Forge, window: &Window, minimizing: bool) {
 /// fades away. Called while its textures are still there.
 pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle<i32, Logical>) {
     let speed = state.theme.theme.animations as f64;
-    if matches!(layer.layer(), Layer::Background | Layer::Bottom) {
+    // The overlay's panels close pane by pane, not as one picture.
+    if matches!(layer.layer(), Layer::Background | Layer::Bottom) || layer.namespace() == "forge-overlay" {
         return;
     }
     let Some(ctx) = state.render_ctx.clone() else { return };
@@ -710,20 +861,12 @@ fn wallpaper_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &O
     state.wallpaper_elements(renderer, size, scale).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))).collect()
 }
 
-/// What the compositor draws over everything: the alt-tab switcher and,
-/// while a window is dragged to an edge, where it will snap.
-fn overlay_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output) -> Vec<ForgeElement> {
+/// While a window is dragged to an edge, where it will snap.
+fn snap_elements(state: &mut Forge, output: &Output) -> Vec<ForgeElement> {
     use smithay::backend::renderer::element::solid::SolidColorRenderElement;
     let mut out = Vec::new();
     let scale = output.current_scale().fractional_scale();
     let Some(out_geo) = state.space.output_geometry(output) else { return out };
-    if let Some(buf) = state.switcher_view(output.current_scale().integer_scale()) {
-        let (w, h) = crate::switcher::size(state.switcher.list.len());
-        let loc = Point::<f64, Logical>::from(((out_geo.size.w - w) as f64 / 2.0, (out_geo.size.h - h) as f64 / 2.0));
-        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_physical(scale), &buf, None, None, None, Kind::Unspecified) {
-            out.push(ForgeElement::Bar(e));
-        }
-    }
     if let Some((rect, _)) = state.snap_preview {
         if out_geo.overlaps(rect) {
             let local = Rectangle::new(rect.loc - out_geo.loc, rect.size);

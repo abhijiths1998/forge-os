@@ -26,7 +26,6 @@ pub struct Winit {
     damage_tracker: OutputDamageTracker,
     glass: Option<crate::glass::Glass>,
     output: Output,
-    flip: bool,
     last_render: Instant,
     scheduled: bool,
     /// FORGE_FRAME_STATS=1 (tools/shot.sh --bench): every frame is drawn in
@@ -77,10 +76,8 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
         let _ = backend.renderer().bind_wl_display(&state.display_handle);
     }
     let glass = Some(crate::glass::Glass::new(backend.renderer()));
-    // The nested window's framebuffer runs bottom-up (Flipped180 output).
-    let flip = std::env::var_os("FORGE_FLIP").map(|v| v != "0").unwrap_or(true);
     let damage_tracker = OutputDamageTracker::from_output(&output);
-    state.winit = Some(Winit { backend, damage_tracker, glass, output, flip, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
@@ -142,12 +139,13 @@ impl Forge {
             render::update_glass(self, w.backend.renderer(), &output, g);
         }
         let glass_done = ms();
+        // Before the window is bound: popups draw into textures of their own.
+        let elements = render::elements(self, w.backend.renderer(), &output, w.glass.as_ref());
+        let built = ms();
         let age = if stats { 0 } else { w.age };
         let damage = match w.backend.bind() {
             Ok((renderer, mut framebuffer)) => {
                 let bound = ms();
-                let elements = render::elements(self, renderer, &output, w.glass.as_ref(), w.flip);
-                let built = ms();
                 let clear = clear_colour(self);
                 match w.damage_tracker.render_output(renderer, &mut framebuffer, age, &elements, clear) {
                     Ok(result) => {
@@ -158,10 +156,10 @@ impl Forge {
                             let _ = result.sync.wait();
                             let done = ms();
                             tracing::info!(
-                                "frame {done:.3} ms (glass {glass_done:.3}, bind {:.3}, elements {:.3}, draw {:.3}, gpu {:.3}, blur passes so far {})",
-                                bound - glass_done,
-                                built - bound,
-                                drawn - built,
+                                "frame {done:.3} ms (glass {glass_done:.3}, elements {:.3}, bind {:.3}, draw {:.3}, gpu {:.3}, blur passes so far {})",
+                                built - glass_done,
+                                bound - built,
+                                drawn - bound,
                                 done - drawn,
                                 w.glass.as_ref().map_or(0, |g| g.blur_passes())
                             );

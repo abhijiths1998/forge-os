@@ -424,7 +424,7 @@ impl Forge {
             render::update_glass(self, &mut udev.renderer, &output, glass);
         }
         let mut elements = self.cursor_elements(&mut udev.renderer, &mut udev.cursors, &output);
-        elements.extend(render::elements(self, &mut udev.renderer, &output, screen.glass.as_ref(), false));
+        elements.extend(render::elements(self, &mut udev.renderer, &output, screen.glass.as_ref()));
         let clear = crate::winit::clear_colour(self);
         // Fullscreen games with nothing on top go straight to the screen
         // (direct scanout) when the client's buffer allows it.

@@ -9,6 +9,12 @@
 //! vivid, tinted, with a sheen, a soft glow and a lit rim. Windows behind
 //! don't show through, only the wallpaper: clean, and no blur per frame.
 //!
+//! What pops up over the desktop (the shell's overlay, the window switcher)
+//! is the exception: its panes blur what is really below them. While one is
+//! open, that scene is drawn into a second texture and blurred again only
+//! where a pane is, and only when something under it changed (`live_update`).
+//! If that fails, the panes show the wallpaper's blur like all the others.
+//!
 //! When the shader or the textures can't be made, a pane is a plain tinted
 //! rounded rectangle drawn on the CPU: never black, never missing.
 
@@ -16,14 +22,14 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, Frame, ImportMem, Offscreen, Renderer, Texture, TextureFilter,
+            Bind, ExportMem, Frame, ImportMem, Offscreen, Renderer, Texture, TextureFilter,
             damage::OutputDamageTracker,
             element::{
                 Element, Id, Kind, RenderElement, UnderlyingStorage,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 texture::TextureRenderElement,
             },
-            gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType, element::TextureShaderElement, ffi},
+            gles::{GlesError, GlesFrame, GlesMapping, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType, element::TextureShaderElement, ffi},
             utils::{CommitCounter, DamageSet, OpaqueRegions},
         },
     },
@@ -32,7 +38,7 @@ use smithay::{
 use tiny_skia::{FillRule, PathBuilder, Pixmap, Stroke, Transform as Tf};
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
 };
@@ -260,6 +266,68 @@ pub struct Pane {
     /// 0 for none (a maximised window meets the screen edges).
     pub rim: f32,
     pub part: Part,
+    /// Blurs what is below it (`live_update`), not just the wallpaper.
+    pub live: bool,
+    /// The least tint it may have (the contrast guard), else 0.
+    pub floor: f32,
+}
+
+/// A live pane: who it is, where it is and will be, how thick.
+#[derive(Clone, Copy, Debug)]
+pub struct Want {
+    pub id: u32,
+    pub rect: Rectangle<i32, Physical>,
+    /// All it covers on the way to where it's going.
+    pub reach: Rectangle<i32, Physical>,
+    pub thickness: Thickness,
+}
+
+/// What `live_update` found out.
+#[derive(Default)]
+pub struct LiveReport {
+    /// (pane id, colours behind it) for the contrast guard.
+    pub samples: Vec<(u32, Vec<[f32; 3]>)>,
+    /// Some are still on their way from the GPU: draw another frame.
+    pub pending: bool,
+}
+
+/// The backdrop of what pops up. Dropped when nothing is open.
+#[derive(Default)]
+struct Live {
+    /// The scene below, its damage tracker, and whether it holds a frame.
+    scene: Option<(GlesTexture, OutputDamageTracker, bool)>,
+    levels: Vec<(GlesTexture, GlesTexture)>,
+    result: [Option<GlesTexture>; 3],
+    /// For each thickness, what of its result is up to date.
+    covered: [Vec<Rectangle<i32, Physical>>; 3],
+    made: [f32; 3],
+    /// Readbacks under way, and where each pane was last read.
+    reading: Vec<(u32, GlesMapping)>,
+    read: HashMap<u32, (Rectangle<i32, Physical>, u64)>,
+}
+
+/// The side of the little picture the contrast guard reads.
+const PROBE: i32 = 16;
+
+fn inflate(r: Rectangle<i32, Physical>, by: i32) -> Rectangle<i32, Physical> {
+    Rectangle::new((r.loc.x - by, r.loc.y - by).into(), (r.size.w + 2 * by, r.size.h + 2 * by).into())
+}
+
+/// Whether the blur has to be made again: `need` (what the panes cover) is
+/// not all `covered`, or something within `reach` of it changed. `need`
+/// inside `covered` over an unchanged scene costs nothing, whatever changed
+/// elsewhere.
+pub fn reblur_needed(covered: &[Rectangle<i32, Physical>], need: &[Rectangle<i32, Physical>], damage: &[Rectangle<i32, Physical>], reach: i32) -> bool {
+    need.iter().any(|n| !covered.iter().any(|c| c.contains_rect(*n)))
+        || damage.iter().any(|d| need.iter().any(|n| inflate(*n, reach).overlaps(*d)))
+}
+
+/// `r` (screen pixels) in a picture halved `level` times that is `size` big.
+fn at_level(r: Rectangle<i32, Physical>, level: usize, size: (i32, i32)) -> Rectangle<i32, Physical> {
+    let f = 1 << level;
+    let (x0, y0) = (r.loc.x.div_euclid(f).clamp(0, size.0 - 1), r.loc.y.div_euclid(f).clamp(0, size.1 - 1));
+    let (x1, y1) = (((r.loc.x + r.size.w + f - 1).div_euclid(f)).clamp(x0 + 1, size.0), ((r.loc.y + r.size.h + f - 1).div_euclid(f)).clamp(y0 + 1, size.1));
+    Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into())
 }
 
 /// The glass's own GPU textures.
@@ -294,8 +362,12 @@ pub struct Glass {
     fade: u64,
     mix: f32,
     /// Blur passes drawn since the start: none while the wallpaper and the
-    /// theme stay as they are.
-    passes: u64,
+    /// theme stay as they are and nothing moves under an open popup.
+    passes: Cell<u64>,
+    live: RefCell<Live>,
+    /// Counts the live blurs, like `generation`.
+    live_generation: Cell<u64>,
+    live_warned: Cell<bool>,
     /// Each pane's element id (by the surface it sits behind and which piece
     /// of it) and what it looked like. Panes need ids of their own: the
     /// damage tracker follows each id's position, so a shared id leaves
@@ -365,7 +437,10 @@ impl Glass {
             from: None,
             fade: 0,
             mix: 1.0,
-            passes: 0,
+            passes: Cell::new(0),
+            live: RefCell::default(),
+            live_generation: Cell::new(1 << 63),
+            live_warned: Cell::new(false),
             ids: RefCell::default(),
             plain: RefCell::default(),
             shadows: RefCell::default(),
@@ -377,7 +452,7 @@ impl Glass {
     }
 
     pub fn blur_passes(&self) -> u64 {
-        self.passes
+        self.passes.get()
     }
 
     /// Whether the glass can be drawn at all (else panes are plain and there
@@ -395,6 +470,7 @@ impl Glass {
             self.background = None;
             self.blur = None;
             self.from = None;
+            self.live = RefCell::default();
         }
     }
 
@@ -499,44 +575,181 @@ impl Glass {
         renderer.upscale_filter(TextureFilter::Linear)?;
         let mut blur = match self.blur.take() {
             Some(b) if !b.levels.is_empty() => b,
-            _ => {
-                let mut levels = Vec::new();
-                let mut s: Size<i32, Physical> = self.size;
-                for _ in 0..=MAX_LEVELS {
-                    levels.push((target(renderer, s)?, target(renderer, s)?));
-                    s = (((s.w + 1) / 2).max(1), ((s.h + 1) / 2).max(1)).into();
-                }
-                Blur { levels, result: [None, None, None], made: sigmas }
-            }
+            _ => Blur { levels: self.levels(renderer)?, result: [None, None, None], made: sigmas },
         };
-        // The picture halved as often as the widest blur needs.
-        let plans = sigmas.map(material::blur_plan);
-        let deepest = plans.iter().map(|p| p.levels).max().unwrap_or(0);
-        let mut small = vec![bg.clone()];
-        for level in 1..=deepest {
-            let dst = blur.levels[level].0.clone();
-            pass(renderer, &small[level - 1], &dst, None, &[])?;
-            self.passes += 1;
-            small.push(dst);
-        }
-        for (i, plan) in plans.iter().enumerate() {
-            let src = &small[plan.levels];
-            let size = src.size();
-            let scratch = blur.levels[plan.levels].1.clone();
-            let result = match blur.result[i].take().filter(|t| t.size() == size) {
-                Some(t) => t,
-                None => target(renderer, (size.w, size.h).into())?,
-            };
-            let edge = [0.5 / size.w as f32, 0.5 / size.h as f32];
-            let uniforms = |dir: [f32; 2]| [Uniform::new("dir", dir), Uniform::new("edge", edge), Uniform::new("sigma", plan.low_sigma)];
-            pass(renderer, src, &scratch, Some(&program), &uniforms([1.0 / size.w as f32, 0.0]))?;
-            pass(renderer, &scratch, &result, Some(&program), &uniforms([0.0, 1.0 / size.h as f32]))?;
-            self.passes += 2;
+        let whole = [Rectangle::from_size(self.size)];
+        for i in 0..3 {
+            let result = self.gaussian(renderer, &program, bg, &blur.levels, blur.result[i].take(), sigmas[i], &whole)?;
             blur.result[i] = Some(result);
         }
         blur.made = sigmas;
-        tracing::debug!("glass blurred: sigmas {sigmas:?} px, {} passes so far", self.passes);
+        tracing::debug!("glass blurred: sigmas {sigmas:?} px, {} passes so far", self.passes.get());
         self.blur = Some(blur);
+        Ok(())
+    }
+
+    /// `src` (the whole screen) blurred by `sigma` around the rects `need`,
+    /// into `result` (made if it isn't the right size). The pictures halved
+    /// on the way are in `levels`.
+    #[allow(clippy::too_many_arguments)]
+    fn gaussian(&self, renderer: &mut GlesRenderer, program: &GlesTexProgram, src: &GlesTexture, levels: &[(GlesTexture, GlesTexture)], result: Option<GlesTexture>, sigma: f32, need: &[Rectangle<i32, Physical>]) -> Result<GlesTexture, GlesError> {
+        let plan = material::blur_plan(sigma);
+        // What the passes read around a rect (3 sigmas and a texel or two).
+        let around: Vec<_> = need.iter().map(|r| inflate(*r, (sigma * 3.0).ceil() as i32 + (2 << plan.levels))).collect();
+        let dims = |t: &GlesTexture| (t.size().w, t.size().h);
+        let mut small = src.clone();
+        for level in 1..=plan.levels {
+            let dst = levels[level].0.clone();
+            let rects: Vec<_> = around.iter().map(|r| at_level(*r, level, dims(&dst))).collect();
+            pass(renderer, &small, &dst, None, &[], &rects)?;
+            self.passes.set(self.passes.get() + 1);
+            small = dst;
+        }
+        let size = small.size();
+        let scratch = levels[plan.levels].1.clone();
+        let result = match result.filter(|t| t.size() == size) {
+            Some(t) => t,
+            None => target(renderer, (size.w, size.h).into())?,
+        };
+        let rects: Vec<_> = around.iter().map(|r| at_level(*r, plan.levels, (size.w, size.h))).collect();
+        let edge = [0.5 / size.w as f32, 0.5 / size.h as f32];
+        let uniforms = |dir: [f32; 2]| [Uniform::new("dir", dir), Uniform::new("edge", edge), Uniform::new("sigma", plan.low_sigma)];
+        pass(renderer, &small, &scratch, Some(program), &uniforms([1.0 / size.w as f32, 0.0]), &rects)?;
+        pass(renderer, &scratch, &result, Some(program), &uniforms([0.0, 1.0 / size.h as f32]), &rects)?;
+        self.passes.set(self.passes.get() + 2);
+        Ok(result)
+    }
+
+    /// The halved pictures for a screen this size.
+    fn levels(&self, renderer: &mut GlesRenderer) -> Result<Vec<(GlesTexture, GlesTexture)>, GlesError> {
+        let mut levels = Vec::new();
+        let mut s: Size<i32, Physical> = self.size;
+        for _ in 0..=MAX_LEVELS {
+            levels.push((target(renderer, s)?, target(renderer, s)?));
+            s = (((s.w + 1) / 2).max(1), ((s.h + 1) / 2).max(1)).into();
+        }
+        Ok(levels)
+    }
+
+    /// Nothing is open: the live textures go.
+    pub fn live_off(&self) {
+        let live = &mut *self.live.borrow_mut();
+        if live.scene.is_some() || !live.read.is_empty() || !live.reading.is_empty() {
+            *live = Live::default();
+        }
+    }
+
+    /// While something is open: draws the scene `below` the popups (only what
+    /// changed) and blurs it again where the panes are, if that changed or a
+    /// pane moved past what was blurred. Also reads back, a frame later and
+    /// without waiting, what each pane has behind it. Call outside a frame.
+    pub fn live_update<E: RenderElement<GlesRenderer>>(&self, renderer: &mut GlesRenderer, below: &[E], wants: &[Want], theme: &Theme, clear: [f32; 4]) -> LiveReport {
+        let mut report = LiveReport::default();
+        if wants.is_empty() || self.size.w <= 0 || !self.wants_backdrop() {
+            self.live_off();
+            return report;
+        }
+        let live = &mut *self.live.borrow_mut();
+        for (id, mapping) in live.reading.drain(..) {
+            match renderer.map_texture(&mapping) {
+                Ok(bytes) => report.samples.push((id, bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]].map(|c| c as f32 / 255.0)).collect())),
+                Err(e) => tracing::debug!("glass readback: {e}"),
+            }
+        }
+        if let Err(e) = self.live_blur(renderer, live, below, wants, theme, clear) {
+            if !self.live_warned.replace(true) {
+                tracing::warn!("no live glass blur: {e}; the wallpaper's blur instead");
+            }
+            *live = Live { read: std::mem::take(&mut live.read), ..Live::default() };
+        }
+        if let Err(e) = self.probe(renderer, live, wants) {
+            tracing::debug!("glass probe: {e}");
+        }
+        report.pending = !live.reading.is_empty();
+        report
+    }
+
+    fn live_blur<E: RenderElement<GlesRenderer>>(&self, renderer: &mut GlesRenderer, live: &mut Live, below: &[E], wants: &[Want], theme: &Theme, clear: [f32; 4]) -> Result<(), GlesError> {
+        if forced_failure("live") {
+            return Err(GlesError::FramebufferBindingError);
+        }
+        let Some(program) = self.gauss.clone() else { return Ok(()) };
+        renderer.downscale_filter(TextureFilter::Linear)?;
+        renderer.upscale_filter(TextureFilter::Linear)?;
+        if live.scene.is_none() {
+            let tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (self.size.w, self.size.h).into())?;
+            clamp_edges(renderer, &tex)?;
+            live.scene = Some((tex, OutputDamageTracker::new(self.size, self.scale, Transform::Normal), false));
+            live.levels = self.levels(renderer)?;
+        }
+        let (scene, tracker, drawn) = live.scene.as_mut().unwrap();
+        let age = if *drawn { 1 } else { 0 };
+        let damage = {
+            let mut bound = renderer.bind(scene)?;
+            let result = tracker.render_output(renderer, &mut bound, age, below, clear).map_err(|e| match e {
+                smithay::backend::renderer::damage::Error::Rendering(e) => e,
+                _ => GlesError::FramebufferBindingError,
+            })?;
+            result.damage.cloned().unwrap_or_default()
+        };
+        *drawn = true;
+        let scene = scene.clone();
+        let sigmas = THICKNESSES.map(|t| t.material(theme).sigma * self.scale as f32);
+        if live.made != sigmas {
+            live.made = sigmas;
+            live.covered = Default::default();
+        }
+        let screen = Rectangle::from_size(self.size);
+        for (i, t) in THICKNESSES.into_iter().enumerate() {
+            let need: Vec<_> = wants.iter().filter(|w| w.thickness == t).filter_map(|w| inflate(w.reach, 2).intersection(screen)).collect();
+            if need.is_empty() {
+                live.covered[i].clear();
+                continue;
+            }
+            if live.result[i].is_some() && !reblur_needed(&live.covered[i], &need, &damage, (sigmas[i] * 3.0).ceil() as i32) {
+                // Only what's watched for changes stays good.
+                live.covered[i] = need;
+                continue;
+            }
+            let result = self.gaussian(renderer, &program, &scene, &live.levels, live.result[i].take(), sigmas[i], &need)?;
+            live.result[i] = Some(result);
+            live.covered[i] = need;
+            self.live_generation.set(self.live_generation.get() + 1);
+            tracing::debug!("live glass blurred ({t:?}), {} passes so far", self.passes.get());
+        }
+        Ok(())
+    }
+
+    /// Starts reading what is behind each pane whose backdrop is new to it.
+    fn probe(&self, renderer: &mut GlesRenderer, live: &mut Live, wants: &[Want]) -> Result<(), GlesError> {
+        live.read.retain(|id, _| wants.iter().any(|w| w.id == *id));
+        for want in wants {
+            let which = index_of(want.thickness);
+            let (texture, generation) = match (&live.result[which], &self.blur) {
+                (Some(t), _) => (t.clone(), self.live_generation.get()),
+                (None, Some(b)) => match &b.result[which] {
+                    Some(t) => (t.clone(), self.generation),
+                    None => continue,
+                },
+                (None, None) => continue,
+            };
+            let Some(rect) = want.rect.intersection(Rectangle::from_size(self.size)) else { continue };
+            if live.read.get(&want.id).is_some_and(|(r, g)| *g == generation && (r.size.w - rect.size.w).abs() + (r.size.h - rect.size.h).abs() < 24) {
+                continue;
+            }
+            live.read.insert(want.id, (rect, generation));
+            let size = texture.size();
+            let (kx, ky) = (size.w as f64 / self.size.w as f64, size.h as f64 / self.size.h as f64);
+            let src = Rectangle::<f64, Buffer>::new((rect.loc.x as f64 * kx, rect.loc.y as f64 * ky).into(), (rect.size.w as f64 * kx, rect.size.h as f64 * ky).into());
+            let mut small: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (PROBE, PROBE).into())?;
+            let whole: Rectangle<i32, Physical> = Rectangle::from_size((PROBE, PROBE).into());
+            let mut bound = renderer.bind(&mut small)?;
+            let mut frame = renderer.render(&mut bound, (PROBE, PROBE).into(), Transform::Normal)?;
+            frame.render_texture_from_to(&texture, src, whole, &[whole], &[whole], Transform::Normal, 1.0, None, &[])?;
+            let _sync = frame.finish()?;
+            let mapping = renderer.copy_framebuffer(&bound, Rectangle::from_size((PROBE, PROBE).into()), Fourcc::Abgr8888)?;
+            live.reading.push((want.id, mapping));
+        }
         Ok(())
     }
 
@@ -547,10 +760,17 @@ impl Glass {
         self.shadows.borrow_mut().retain(|k, _| alive(&k.0));
     }
 
+    /// Forgets the panels of `key` that have left the screen.
+    pub fn retain_indices(&self, key: &ObjectId, alive: &[usize]) {
+        let gone = |k: &ObjectId, i: usize| k == key && !alive.contains(&(i & !OLD_PANE));
+        self.ids.borrow_mut().retain(|k, _| !gone(&k.0, k.1));
+        self.plain.borrow_mut().retain(|k, _| !gone(&k.0, k.1));
+        self.shadows.borrow_mut().retain(|k, _| !gone(&k.0, k.1));
+    }
+
     /// Saves the wallpaper texture and each thickness's blur as PNGs in
     /// `dir`, to see what the panes are drawn from.
     pub fn dump(&self, renderer: &mut GlesRenderer, dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-        use smithay::backend::renderer::ExportMem;
         std::fs::create_dir_all(dir)?;
         let mut textures: Vec<(&str, GlesTexture)> = Vec::new();
         if let Some((bg, _, _)) = &self.background {
@@ -582,11 +802,13 @@ impl Glass {
         let material = pane.thickness.material(theme);
         let half = pane.rect.size.w.min(pane.rect.size.h) as f32 / 2.0;
         let pane = Pane { radii: pane.radii.map(|r| r.clamp(0.0, half)), ..pane };
-        let which = match pane.thickness {
-            Thickness::Thin => 0,
-            Thickness::Regular => 1,
-            Thickness::Thick => 2,
-        };
+        let which = index_of(pane.thickness);
+        if pane.live && self.blur_on {
+            let live = self.live.borrow().result[which].clone();
+            if let (Some(program), Some(texture)) = (&self.pane, live) {
+                return vec![self.liquid(renderer, key, index, pane, &material, program.clone(), texture, true, self.live_generation.get())];
+            }
+        }
         let backdrop = if self.blur_on { self.blur.as_ref().and_then(|b| b.result[which].clone()) } else { None };
         let shaded = match &self.pane {
             Some(program) if !self.blur_on => self.blank.clone().map(|t| (program.clone(), t, false)),
@@ -625,7 +847,7 @@ impl Glass {
         );
         let glow = pane.thickness.glow();
         // Without the blur the tint has to carry the text by itself.
-        let tint_alpha = if samples { m.tint_alpha } else { solid_alpha(m.tint_alpha) };
+        let tint_alpha = if samples { m.tint_alpha } else { solid_alpha(m.tint_alpha) }.max(pane.floor);
         let sheen = material::gradient_dir(material::SHEEN_ANGLE);
         let rim = material::gradient_dir(material::RIM_ANGLE);
         let strength = m.rim * pane.rim * if pane.focused { 1.0 } else { material::UNFOCUSED_RIM };
@@ -687,7 +909,7 @@ impl Glass {
             return None;
         }
         let (w, h) = (pane.rect.size.w, pane.rect.size.h);
-        let tint = Rgba(m.tint[0], m.tint[1], m.tint[2], solid_alpha(m.tint_alpha));
+        let tint = Rgba(m.tint[0], m.tint[1], m.tint[2], solid_alpha(m.tint_alpha).max(pane.floor));
         let mut hasher = DefaultHasher::new();
         (w, h, pane.radii.map(f32::to_bits), pane.rim.to_bits()).hash(&mut hasher);
         [tint.0, tint.1, tint.2, tint.3].map(f32::to_bits).hash(&mut hasher);
@@ -710,15 +932,23 @@ impl Glass {
 
     /// A window surface element with its corners rounded off; only the
     /// bottom ones when `top` is false.
-    pub fn clip<E>(&self, inner: E, rect: Rectangle<i32, Physical>, radius: f32, top: bool, fb_height: i32, flip: bool) -> Result<Rounded<E>, E> {
+    pub fn clip<E>(&self, inner: E, rect: Rectangle<i32, Physical>, radius: f32, top: bool, fb_height: i32) -> Result<Rounded<E>, E> {
         match &self.clip {
-            Some(program) => Ok(Rounded { inner, program: program.clone(), rect, radius, top, fb_height, flip }),
+            Some(program) => Ok(Rounded { inner, program: program.clone(), rect, radius, top, fb_height }),
             None => Err(inner),
         }
     }
 
     pub fn can_clip(&self) -> bool {
         self.clip.is_some()
+    }
+}
+
+fn index_of(t: Thickness) -> usize {
+    match t {
+        Thickness::Thin => 0,
+        Thickness::Regular => 1,
+        Thickness::Thick => 2,
     }
 }
 
@@ -829,26 +1059,31 @@ fn target(renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Result<Gles
     Ok(tex)
 }
 
-/// One pass: `src` drawn into all of `dst`, through `program` if any.
-fn pass(renderer: &mut GlesRenderer, src: &GlesTexture, dst: &GlesTexture, program: Option<&GlesTexProgram>, uniforms: &[Uniform<'_>]) -> Result<(), GlesError> {
+/// One pass: `src` drawn scaled to all of `dst`, through `program` if any,
+/// only inside `rects` (of `dst`); the rest of `dst` is left as it was.
+fn pass(renderer: &mut GlesRenderer, src: &GlesTexture, dst: &GlesTexture, program: Option<&GlesTexProgram>, uniforms: &[Uniform<'_>], rects: &[Rectangle<i32, Physical>]) -> Result<(), GlesError> {
     let mut dst = dst.clone();
     let size = dst.size();
-    let dst_rect: Rectangle<i32, Physical> = Rectangle::from_size((size.w, size.h).into());
     let src_size = src.size();
+    let (kx, ky) = (src_size.w as f64 / size.w as f64, src_size.h as f64 / size.h as f64);
     let mut target = renderer.bind(&mut dst)?;
     let mut frame = renderer.render(&mut target, (size.w, size.h).into(), Transform::Normal)?;
-    frame.render_texture_from_to(
-        src,
-        Rectangle::<f64, Buffer>::from_size((src_size.w as f64, src_size.h as f64).into()),
-        dst_rect,
-        &[dst_rect],
-        // Opaque: nothing of what was there is blended back in.
-        &[dst_rect],
-        Transform::Normal,
-        1.0,
-        program,
-        uniforms,
-    )?;
+    for rect in rects {
+        // Damage and opaque regions are relative to the destination.
+        let all = [Rectangle::from_size(rect.size)];
+        frame.render_texture_from_to(
+            src,
+            Rectangle::<f64, Buffer>::new((rect.loc.x as f64 * kx, rect.loc.y as f64 * ky).into(), (rect.size.w as f64 * kx, rect.size.h as f64 * ky).into()),
+            *rect,
+            &all,
+            // Opaque: nothing of what was there is blended back in.
+            &all,
+            Transform::Normal,
+            1.0,
+            program,
+            uniforms,
+        )?;
+    }
     let _sync = frame.finish()?;
     Ok(())
 }
@@ -862,7 +1097,6 @@ pub struct Rounded<E> {
     radius: f32,
     top: bool,
     fb_height: i32,
-    flip: bool,
 }
 
 impl<E: Element> Element for Rounded<E> {
@@ -908,6 +1142,8 @@ impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for Rounded<E> 
         damage: &[Rectangle<i32, Physical>],
         opaque_regions: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
+        // The nested window's rows run bottom-up; textures' don't.
+        let flip = frame.transformation() == Transform::Flipped180;
         frame.override_default_tex_program(
             self.program.clone(),
             vec![
@@ -915,7 +1151,7 @@ impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for Rounded<E> 
                 Uniform::new("radius", self.radius),
                 Uniform::new("top", if self.top { 1.0f32 } else { 0.0 }),
                 Uniform::new("fb_height", self.fb_height as f32),
-                Uniform::new("flip", if self.flip { 1.0f32 } else { 0.0 }),
+                Uniform::new("flip", if flip { 1.0f32 } else { 0.0 }),
             ],
         );
         let result = self.inner.draw(frame, src, dst, damage, opaque_regions);
@@ -926,5 +1162,41 @@ impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for Rounded<E> 
     fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
         // Never handed to the display hardware as-is: it needs the shader.
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn reblur_only_for_what_touches_a_pane() {
+        let pane = [r(600, 250, 680, 340)];
+        // Never blurred, and unchanged since.
+        assert!(reblur_needed(&[], &pane, &[], 60));
+        assert!(!reblur_needed(&pane, &pane, &[], 60));
+        // A caret or a clock elsewhere costs nothing.
+        assert!(!reblur_needed(&pane, &pane, &[r(20, 20, 100, 40)], 60));
+        // A change under it, or close enough to bleed in, does.
+        assert!(reblur_needed(&pane, &pane, &[r(700, 300, 2, 2)], 60));
+        assert!(reblur_needed(&pane, &pane, &[r(560, 300, 2, 2)], 60));
+        // Grown past what was blurred: again. Shrunk: kept.
+        assert!(reblur_needed(&pane, &[r(600, 250, 680, 400)], &[], 60));
+        assert!(!reblur_needed(&pane, &[r(600, 250, 680, 90)], &[], 60));
+        // Two panes, each covered by its own rect.
+        let two = [r(0, 0, 100, 100), r(900, 900, 100, 100)];
+        assert!(!reblur_needed(&two, &two, &[r(500, 500, 10, 10)], 60));
+        assert!(reblur_needed(&two[..1], &two, &[], 60));
+    }
+
+    #[test]
+    fn level_rects_stay_inside() {
+        assert_eq!(at_level(r(5, 7, 10, 10), 2, (480, 270)), r(1, 1, 3, 4));
+        assert_eq!(at_level(r(-100, -100, 5000, 5000), 2, (480, 270)), r(0, 0, 480, 270));
+        assert_eq!(at_level(r(5000, 5000, 1, 1), 0, (1920, 1080)).loc, (1919, 1079).into());
     }
 }

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use forge_ipc::{Binding, Request, ShellAction};
 use smithay::{
     backend::input::{
+        Keycode,
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState,
         KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
@@ -16,7 +17,10 @@ use smithay::{
         keyboard::{FilterResult, Keysym, ModifiersState, XkbConfig, xkb},
         pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     },
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    },
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
         compositor::get_parent,
@@ -92,6 +96,43 @@ enum Act {
     Switcher { reverse: bool },
     Lock(Keysym, Option<char>),
     PowerButton,
+    /// Kept back for the launcher that is still opening.
+    Hold(Keycode, KeyState),
+}
+
+/// Keys typed between asking the shell for the launcher and its search box
+/// being there: kept, then given to whoever has the keyboard. Without this
+/// the first letters after Super land in the window behind.
+#[derive(Default)]
+pub struct Held {
+    since: Option<Instant>,
+    keys: Vec<(Keycode, KeyState, u32)>,
+    /// A frame of the launcher has arrived; they go out in a moment.
+    due: bool,
+}
+
+/// A shell that never shows the launcher gets them anyway after this.
+const HOLD: Duration = Duration::from_millis(700);
+/// Time for the box to take the keyboard after its first frame.
+const SETTLE: Duration = Duration::from_millis(40);
+const MAX_HELD: usize = 64;
+
+impl Held {
+    pub fn active(&self) -> bool {
+        self.since.is_some_and(|t| t.elapsed() < HOLD)
+    }
+
+    fn keeps(&self, code: Keycode, state: KeyState, sym: Keysym) -> bool {
+        if !self.active() || self.keys.len() >= MAX_HELD {
+            return false;
+        }
+        match state {
+            // Modifiers keep their own state; Escape must never wait.
+            KeyState::Pressed => !sym.is_modifier_key() && sym != Keysym::Escape,
+            // A release follows its press.
+            KeyState::Released => self.keys.iter().any(|k| k.0 == code && k.1 == KeyState::Pressed),
+        }
+    }
 }
 
 impl Forge {
@@ -252,6 +293,9 @@ impl Forge {
                 }
                 return FilterResult::Intercept(Act::Lock(Keysym::NoSymbol, None));
             }
+            if state == KeyState::Released && forge.held.keeps(code, state, sym) {
+                return FilterResult::Intercept(Act::Hold(code, state));
+            }
             let is_super = matches!(sym, Keysym::Super_L | Keysym::Super_R);
             let is_alt = matches!(sym, Keysym::Alt_L | Keysym::Alt_R);
             match state {
@@ -293,12 +337,16 @@ impl Forge {
                     return FilterResult::Intercept(Act::Bind(kb.action.clone()));
                 }
             }
+            if forge.held.keeps(code, state, sym) {
+                return FilterResult::Intercept(Act::Hold(code, state));
+            }
             FilterResult::Forward
         });
         if alt_released {
             self.switcher_commit();
         }
         if super_tap && self.config.general.super_opens_launcher && !inhibited {
+            self.hold_for_launcher();
             self.ipc_event(forge_ipc::Event::Shell { action: ShellAction::ToggleLauncher });
         }
         let Some(action) = action else { return };
@@ -314,6 +362,62 @@ impl Forge {
                 }
             }
             Act::PowerButton => self.power_button(),
+            Act::Hold(code, state) => {
+                // A later press of Super or the bound key cancels nothing:
+                // the shell decides what opens.
+                self.held.keys.push((code, state, time));
+            }
+        }
+    }
+
+    /// The launcher was asked for: if it is about to open (its overlay has no
+    /// keyboard yet), keep what is typed until it is there.
+    fn hold_for_launcher(&mut self) {
+        let Some(overlay) = self.overlay_surface() else { return };
+        let keyboard = self.seat.get_keyboard().unwrap();
+        if keyboard.current_focus() == Some(crate::focus::KbFocus::from(overlay.clone())) || !self.panes.declared(&overlay.id()) {
+            return;
+        }
+        self.held = Held { since: Some(Instant::now()), ..Held::default() };
+        self.release_held_in(HOLD);
+    }
+
+    fn release_held_in(&mut self, wait: Duration) {
+        let asked = self.held.since;
+        let timer = Timer::from_duration(wait);
+        let _ = self.loop_handle.insert_source(timer, move |_, _, state| {
+            // Not a newer hold's timer.
+            if state.held.since == asked {
+                state.release_held();
+            }
+            TimeoutAction::Drop
+        });
+    }
+
+    fn overlay_surface(&self) -> Option<WlSurface> {
+        let output = self.output.as_ref()?;
+        Some(crate::render::find_layer(output, "forge-overlay")?.0.wl_surface().clone())
+    }
+
+    /// The overlay drew a frame: new panels' content is there, and if it is
+    /// the launcher with the keyboard, the keys kept for it can go.
+    pub fn overlay_committed(&mut self, surface: &WlSurface) {
+        if self.overlay_surface().as_ref() != Some(surface) {
+            return;
+        }
+        self.panes.committed();
+        let focus = self.seat.get_keyboard().unwrap().current_focus();
+        if self.held.since.is_some() && !self.held.due && self.panes.has_open() && focus == Some(crate::focus::KbFocus::from(surface.clone())) {
+            self.held.due = true;
+            self.release_held_in(SETTLE);
+        }
+    }
+
+    pub fn release_held(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        let keyboard = self.seat.get_keyboard().unwrap();
+        for (code, state, time) in held.keys {
+            keyboard.input(self, code, state, SERIAL_COUNTER.next_serial(), time, |_, _, _| FilterResult::<()>::Forward);
         }
     }
 
@@ -375,7 +479,12 @@ impl Forge {
             Binding::ScreenshotRegion => self.spawn("forge-shot region || grim -g \"$(slurp)\" - | wl-copy"),
             Binding::Quit => self.quit(),
             Binding::ReloadConfig => self.reload_config(),
-            Binding::Shell(action) => self.ipc_event(forge_ipc::Event::Shell { action }),
+            Binding::Shell(action) => {
+                if matches!(action, ShellAction::ToggleLauncher | ShellAction::SuperTap) {
+                    self.hold_for_launcher();
+                }
+                self.ipc_event(forge_ipc::Event::Shell { action });
+            }
         }
         self.ipc_changed();
     }
@@ -394,7 +503,7 @@ impl Forge {
             f if f == forge_ipc::TEST_KEY_RELEASE => (false, true),
             _ => (true, true),
         };
-        let code = smithay::backend::input::Keycode::new((evdev & 0xffff) + 8);
+        let code = Keycode::new((evdev & 0xffff) + 8);
         self.notify_activity();
         if press {
             self.on_key(code, KeyState::Pressed, time);

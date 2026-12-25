@@ -73,6 +73,37 @@ pub struct DockTarget {
     pub rect: Rect,
 }
 
+/// How thick a pane's glass is (de/docs/design/still-water).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GlassThickness {
+    Thin,
+    Regular,
+    #[default]
+    Thick,
+}
+
+/// One open panel on forge-shell's overlay. forge-comp draws the glass under
+/// it, animates glass and content together and clips the content to it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct GlassPane {
+    /// Stays the same for as long as this panel is on screen.
+    pub id: u32,
+    /// Where it is at rest, logical px in the overlay surface's own space.
+    pub rect: Rect,
+    /// Corner radius, logical px.
+    pub radius: u32,
+    pub thickness: GlassThickness,
+    /// What it grows from, as a fraction of the rect (0.5, 0.0: the top
+    /// edge's middle).
+    pub origin_x: f64,
+    pub origin_y: f64,
+    /// False: on its way out. The shell keeps painting it until the
+    /// compositor's fade has run, then drops it from the list.
+    pub open: bool,
+    /// False: only the glass is drawn (another panel is painting there).
+    pub content: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Request {
     // ---- compositor (forge.sock) ----
@@ -102,6 +133,10 @@ pub enum Request {
     /// forge-shell: where each window's dock icon is (logical px on the
     /// screen), so it minimises into it. Replaces the earlier list.
     DockTargets { targets: Vec<DockTarget> },
+    /// forge-shell: the panes of everything open on its overlay, back to
+    /// front. Replaces the earlier list; a `seq` not above the last one seen
+    /// for the same overlay surface is stale and ignored.
+    Panes { seq: u64, panes: Vec<GlassPane> },
     /// forge-daemon: the lid closed or opened (logind leaves it to the desktop).
     Lid { closed: bool },
     /// forge-daemon: plugged in or unplugged (picks the idle timers).

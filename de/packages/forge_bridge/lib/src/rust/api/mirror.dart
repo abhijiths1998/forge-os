@@ -61,6 +61,62 @@ sealed class Event with _$Event {
   }) = Event_WallpaperChanged;
 }
 
+class GlassPane {
+  final int id;
+  final Rect rect;
+  final int radius;
+  final GlassThickness thickness;
+  final double originX;
+  final double originY;
+  final bool open;
+  final bool content;
+
+  const GlassPane({
+    required this.id,
+    required this.rect,
+    required this.radius,
+    required this.thickness,
+    required this.originX,
+    required this.originY,
+    required this.open,
+    required this.content,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      rect.hashCode ^
+      radius.hashCode ^
+      thickness.hashCode ^
+      originX.hashCode ^
+      originY.hashCode ^
+      open.hashCode ^
+      content.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GlassPane &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          rect == other.rect &&
+          radius == other.radius &&
+          thickness == other.thickness &&
+          originX == other.originX &&
+          originY == other.originY &&
+          open == other.open &&
+          content == other.content;
+}
+
+enum GlassThickness {
+  thin,
+  regular,
+  thick;
+
+  static Future<GlassThickness> default_() =>
+      RustLib.instance.api.crateApiMirrorGlassThicknessDefault();
+}
+
 enum MediaAction { playPause, next, previous, stop }
 
 enum OsdKind { volume, mic, brightness, powerProfile, thermal }
@@ -112,6 +168,10 @@ sealed class Request with _$Request {
   const factory Request.lock() = Request_Lock;
   const factory Request.dockTargets({required List<DockTarget> targets}) =
       Request_DockTargets;
+  const factory Request.panes({
+    required BigInt seq,
+    required List<GlassPane> panes,
+  }) = Request_Panes;
   const factory Request.lid({required bool closed}) = Request_Lid;
   const factory Request.onBattery({required bool onBattery}) =
       Request_OnBattery;

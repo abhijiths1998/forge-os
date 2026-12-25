@@ -138,6 +138,10 @@ pub struct Forge {
     pub winit: Option<crate::winit::Winit>,
     /// Set while drawing if something is mid-animation: draw again next frame.
     pub animating_now: bool,
+    /// The panels open on the shell's overlay.
+    pub panes: crate::panes::Panes,
+    /// Keys waiting for the launcher to be there.
+    pub held: crate::input::Held,
     pub shadow_shader: Option<Option<smithay::backend::renderer::gles::GlesPixelProgram>>,
 }
 
@@ -289,6 +293,8 @@ impl Forge {
             lock_dim_id: smithay::backend::renderer::element::Id::new(),
             winit: None,
             animating_now: false,
+            panes: Default::default(),
+            held: Default::default(),
             shadow_shader: None,
         };
         forge.rebuild_keybinds();
