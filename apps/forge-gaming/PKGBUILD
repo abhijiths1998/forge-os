@@ -31,4 +31,7 @@ package() {
     ln -s "/usr/lib/${pkgname}/forge-gaming" "${pkgdir}/usr/bin/forge-gaming"
     install -Dm644 data/org.forgeos.gaming.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.gaming.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

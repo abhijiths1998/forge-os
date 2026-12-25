@@ -6,7 +6,7 @@ Comment=Capture an area, a window or the whole screen, then mark it up, copy it 
 # The Print keys are Hyprland binds (forge-session's keybinds.lua runs
 # forge-screenshot, which hands over to Forge Shot).
 Exec=forge-shot region
-Icon=applets-screenshooter
+Icon=org.forgeos.shot
 Categories=Utility;
 Keywords=screenshot;screen;capture;snip;snipping;print;area;window;annotate;markup;ocr;text;
 StartupNotify=false

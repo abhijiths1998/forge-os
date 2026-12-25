@@ -156,7 +156,7 @@ const actions = [
   ForgeAction('Thermal: Performance', 'No clock limits', 'temperature-warm',
       'forge thermal performance', keywords: 'fan profile gaming fast'),
   ForgeAction('Screenshot', 'An area, then copy, save or mark it up',
-      'applets-screenshooter', 'forge-shot region',
+      'org.forgeos.shot', 'forge-shot region',
       keywords: 'capture snip print screen grab'),
   ForgeAction('Record the screen', 'Start or stop; saved in Videos/Recordings',
       'media-record', 'forge-record toggle',
@@ -169,7 +169,7 @@ const actions = [
       'org.forgeos.notes', 'forge-notes-rec toggle-pause',
       keywords: 'notes lecture pause resume recording'),
   ForgeAction('Screenshot of the whole screen', 'Saved and copied',
-      'applets-screenshooter', 'forge-shot full',
+      'org.forgeos.shot', 'forge-shot full',
       keywords: 'capture print screen grab'),
   ForgeAction('Lock screen', '', 'system-lock-screen', 'loginctl lock-session',
       keywords: 'lock'),
@@ -225,7 +225,7 @@ class Sources {
           kind: Kind.command,
           title: cmd,
           subtitle: 'Run in the terminal',
-          iconName: 'utilities-terminal',
+          iconName: 'org.forgeos.terminal',
           score: 100,
           run: () => inTerminal(cmd),
         ),
@@ -290,7 +290,7 @@ class Sources {
         kind: Kind.action,
         title: 'Install $pkgs',
         subtitle: 'Repos, Chaotic-AUR and AUR',
-        iconName: 'system-software-install',
+        iconName: 'org.forgeos.store',
         score: 95,
         // Forge Store if it's installed, else `forge install` in a terminal.
         run: () async {
@@ -314,7 +314,7 @@ class Sources {
             kind: Kind.web,
             title: url,
             subtitle: 'Open in browser',
-            iconName: 'internet-web-browser',
+            iconName: 'org.forgeos.browser',
             score: 99,
             run: () => openUrl(url),
           ));
@@ -327,7 +327,7 @@ class Sources {
         kind: Kind.web,
         title: 'Search the web for “$q”',
         subtitle: 'DuckDuckGo',
-        iconName: 'internet-web-browser',
+        iconName: 'org.forgeos.browser',
         score: 0,
         run: () => openUrl(
             'https://duckduckgo.com/?q=${Uri.encodeQueryComponent(q)}'),

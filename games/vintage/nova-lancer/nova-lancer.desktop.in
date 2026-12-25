@@ -3,6 +3,6 @@ Type=Application
 Name=Nova Lancer
 Comment=Four stages, four bosses: a CGA-style vertical shoot-'em-up
 Exec=@BIN@
-Icon=applications-games
+Icon=nova-lancer
 Terminal=false
 Categories=Game;ArcadeGame;

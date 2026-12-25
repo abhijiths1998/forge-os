@@ -52,3 +52,4 @@ include(GNUInstallDirs)
 install(TARGETS forge-browser RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.forgeos.browser.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)

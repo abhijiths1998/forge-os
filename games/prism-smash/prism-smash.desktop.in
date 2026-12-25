@@ -3,6 +3,6 @@ Type=Application
 Name=Prism Smash
 Comment=Neon brick-breaker with power-ups and chain reactions
 Exec=@BIN@
-Icon=applications-games
+Icon=prism-smash
 Terminal=false
 Categories=Game;ArcadeGame;

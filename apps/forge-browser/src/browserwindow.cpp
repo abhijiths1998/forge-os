@@ -88,7 +88,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
       profile_(isPrivate ? app->privateProfile() : app->profile()),
       blocker_(app->blocker()) {
   setAttribute(Qt::WA_DeleteOnClose);
-  setWindowIcon(QIcon::fromTheme("internet-web-browser"));
+  setWindowIcon(QIcon::fromTheme("org.forgeos.browser"));
   resize(1280, 820);
 
   // --- Tab strip.
@@ -675,7 +675,7 @@ void BrowserWindow::buildMenu() {
   m->addAction(QIcon::fromTheme("code-context"), "Developer tools",
                QKeySequence("F12"), this, &BrowserWindow::openDevTools);
   m->addSeparator();
-  m->addAction(QIcon::fromTheme("internet-web-browser"), "Make default browser",
+  m->addAction(QIcon::fromTheme("org.forgeos.browser"), "Make default browser",
                this, [this] {
                  const bool ok = QProcess::execute(
                                      "xdg-settings",

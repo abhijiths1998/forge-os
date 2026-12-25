@@ -257,6 +257,7 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
                 AspectRatio(aspectRatio: 1.6, child: Cover(game: g, palette: p, radius: 10)),
                 const SizedBox(height: 14),
                 Row(children: [
+                  GameIcon(id: g.id),
                   Expanded(
                     child: Text(g.name,
                         style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: p.text)),
@@ -323,6 +324,32 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
         );
       },
     );
+  }
+}
+
+/// The game's installed icon (forge-games), beside its name.
+class GameIcon extends StatelessWidget {
+  const GameIcon({super.key, required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    final env = Platform.environment;
+    final dirs = [
+      env['XDG_DATA_HOME'] ?? '${env['HOME']}/.local/share',
+      ...(env['XDG_DATA_DIRS'] ?? '/usr/local/share:/usr/share').split(':'),
+    ];
+    for (final d in dirs) {
+      final file = File('$d/icons/hicolor/128x128/apps/$id.png');
+      if (file.existsSync()) {
+        return Padding(
+          padding: const EdgeInsets.only(right: 10),
+          child: Image.file(file, width: 36, height: 36, filterQuality: FilterQuality.medium),
+        );
+      }
+    }
+    return const SizedBox.shrink();
   }
 }
 

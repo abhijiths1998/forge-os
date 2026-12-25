@@ -20,6 +20,7 @@ executable('forge-terminal', 'src/main.c',
   install: true)
 
 install_data('data/org.forgeos.terminal.desktop', install_dir: get_option('datadir') / 'applications')
+install_subdir('data/icons/hicolor', install_dir: get_option('datadir') / 'icons')
 
 test_theme = executable('test-theme', 'tests/test-theme.c', link_with: theme, dependencies: [gtk, json, m])
 # The palette vectors are shared with forge-theme-sync and Forge Code

@@ -16,9 +16,12 @@ install: port-calder
 	sed 's|@BIN@|$(PREFIX)/bin/port-calder|' port-calder.desktop.in > port-calder.desktop
 	install -Dm644 port-calder.desktop $(PREFIX)/share/applications/port-calder.desktop
 	rm -f port-calder.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/port-calder $(PREFIX)/share/applications/port-calder.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/port-calder.png $(PREFIX)/share/icons/hicolor/scalable/apps/port-calder.svg
 
 clean:
 	rm -f port-calder

@@ -16,9 +16,12 @@ install: relic-runner
 	sed 's|@BIN@|$(PREFIX)/bin/relic-runner|' relic-runner.desktop.in > relic-runner.desktop
 	install -Dm644 relic-runner.desktop $(PREFIX)/share/applications/relic-runner.desktop
 	rm -f relic-runner.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/relic-runner $(PREFIX)/share/applications/relic-runner.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/relic-runner.png $(PREFIX)/share/icons/hicolor/scalable/apps/relic-runner.svg
 
 clean:
 	rm -f relic-runner

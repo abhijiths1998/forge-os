@@ -3,5 +3,5 @@ Type=Application
 Name=Forge Calendar
 Comment=Runs hidden so calendar reminders arrive on time
 Exec=forge-calendar --background
-Icon=x-office-calendar
+Icon=org.forgeos.calendar
 NoDisplay=true

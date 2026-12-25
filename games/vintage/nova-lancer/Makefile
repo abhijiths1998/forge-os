@@ -16,9 +16,12 @@ install: nova-lancer
 	sed 's|@BIN@|$(PREFIX)/bin/nova-lancer|' nova-lancer.desktop.in > nova-lancer.desktop
 	install -Dm644 nova-lancer.desktop $(PREFIX)/share/applications/nova-lancer.desktop
 	rm -f nova-lancer.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/nova-lancer $(PREFIX)/share/applications/nova-lancer.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/nova-lancer.png $(PREFIX)/share/icons/hicolor/scalable/apps/nova-lancer.svg
 
 clean:
 	rm -f nova-lancer

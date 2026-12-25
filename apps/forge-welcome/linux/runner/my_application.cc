@@ -28,7 +28,7 @@ static void my_application_activate(GApplication* application) {
   // Hyprland frosts it.
   gtk_window_set_title(window, "Welcome to Forge OS");
   forge_add_titlebar(window, "Welcome to Forge OS");
-  gtk_window_set_icon_name(window, "indicator-cpufreq");
+  gtk_window_set_icon_name(window, "org.forgeos.welcome");
   gtk_window_set_default_size(window, 980, 760);
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);

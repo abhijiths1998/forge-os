@@ -3,6 +3,6 @@ Type=Application
 Name=Port Calder
 Comment=Open-city driving sandbox
 Exec=@BIN@
-Icon=applications-games
+Icon=port-calder
 Terminal=false
 Categories=Game;Simulation;

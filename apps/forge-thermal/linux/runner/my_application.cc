@@ -28,7 +28,7 @@ static void my_application_activate(GApplication* application) {
   // Hyprland frosts it.
   gtk_window_set_title(window, "Forge Thermal");
   forge_add_titlebar(window, "Forge Thermal");
-  gtk_window_set_icon_name(window, "indicator-cpufreq");
+  gtk_window_set_icon_name(window, "org.forgeos.thermal");
   gtk_window_set_default_size(window, 980, 760);
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);

@@ -349,7 +349,7 @@ class Store extends ChangeNotifier {
       '--dest', 'org.freedesktop.Notifications',
       '--object-path', '/org/freedesktop/Notifications',
       '--method', 'org.freedesktop.Notifications.Notify',
-      'Forge Calendar', '0', 'x-office-calendar', e.title, body, '[]',
+      'Forge Calendar', '0', 'org.forgeos.calendar', e.title, body, '[]',
       "{'desktop-entry': <'org.forgeos.calendar'>, 'urgency': <byte 1>}", '0',
     ]).catchError((_) => ProcessResult(0, 1, '', ''));
     if (r.exitCode != 0) onUndelivered?.call(o);

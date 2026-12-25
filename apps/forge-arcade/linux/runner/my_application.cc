@@ -51,7 +51,7 @@ static void my_application_activate(GApplication* application) {
   // its own strip (title_strip.dart) and asks this runner to drag or close.
   // The content is translucent so the compositor blurs what is behind it.
   gtk_window_set_title(window, "Forge Arcade");
-  gtk_window_set_icon_name(window, "applications-games");
+  gtk_window_set_icon_name(window, "org.forgeos.arcade");
   gtk_window_set_default_size(window, 1120, 720);
   gtk_window_set_decorated(window, FALSE);
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));

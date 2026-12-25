@@ -28,4 +28,7 @@ package() {
     # Hidden at login, for reminders.
     install -Dm644 data/org.forgeos.calendar-autostart.desktop \
         "${pkgdir}/etc/xdg/autostart/org.forgeos.calendar-autostart.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

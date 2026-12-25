@@ -27,4 +27,7 @@ package() {
     ln -s "/usr/lib/${pkgname}/forge-arcade" "${pkgdir}/usr/bin/forge-arcade"
     install -Dm644 data/org.forgeos.arcade.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.arcade.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

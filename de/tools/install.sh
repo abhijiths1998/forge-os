@@ -88,13 +88,16 @@ install -Dm644 "$D/session/portals/forge-portals.conf" "$r/share/xdg-desktop-por
 install -Dm644 "$D/session/portals/org.freedesktop.impl.portal.desktop.forge.service" \
     "$r/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
 install -d "$r/share/applications"
+# ForgeDE's own two icons; every app's package ships its app's.
+mkdir -p "$r/share/icons"
+cp -r "$D/session/icons/hicolor" "$r/share/icons/"
 cat > "$r/share/applications/org.forgeos.desktopsettings.desktop" <<DESK
 [Desktop Entry]
 Type=Application
 Name=ForgeDE Settings
 Comment=Displays, look, shortcuts, input, apps, power
 Exec=forge-de-settings
-Icon=preferences-system
+Icon=org.forgeos.desktopsettings
 Categories=Settings;
 OnlyShowIn=Forge;
 DESK

@@ -25,4 +25,7 @@ package() {
     install -Dm644 data/org.forgeos.welcome.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.welcome.desktop"
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

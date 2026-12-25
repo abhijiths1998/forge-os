@@ -30,4 +30,7 @@ package() {
     ln -s "/usr/lib/${pkgname}/forge-shot" "${pkgdir}/usr/bin/forge-shot"
     install -Dm644 data/org.forgeos.shot.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.shot.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

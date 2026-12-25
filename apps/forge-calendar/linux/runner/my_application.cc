@@ -50,7 +50,7 @@ static void create_window(MyApplication* self) {
   gtk_window_set_title(window, "Forge Calendar");
   // A glass title bar: Hyprland draws none.
   forge_add_titlebar(window, "Forge Calendar");
-  gtk_window_set_icon_name(window, "x-office-calendar");
+  gtk_window_set_icon_name(window, "org.forgeos.calendar");
   gtk_window_set_default_size(window, 1180, 760);
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);

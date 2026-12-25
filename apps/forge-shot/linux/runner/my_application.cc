@@ -208,7 +208,7 @@ static void create_window(MyApplication* self, const char* mode) {
   self->window = window;
   const gboolean editor = g_strcmp0(mode, "edit") == 0;
   gtk_window_set_title(window, editor ? "Forge Shot" : "Forge Shot capture");
-  gtk_window_set_icon_name(window, "applets-screenshooter");
+  gtk_window_set_icon_name(window, "org.forgeos.shot");
 
   if (editor) {
     // A glass title bar: Hyprland draws none.

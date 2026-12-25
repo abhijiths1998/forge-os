@@ -27,4 +27,7 @@ package() {
         "${pkgdir}/usr/share/applications/org.forgeos.launcher.desktop"
     install -Dm644 data/org.forgeos.launcher-autostart.desktop \
         "${pkgdir}/etc/xdg/autostart/org.forgeos.launcher-autostart.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

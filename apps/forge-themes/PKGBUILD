@@ -31,4 +31,7 @@ package() {
     for d in data/*.desktop; do
         install -Dm644 "$d" "${pkgdir}/usr/share/applications/$(basename "$d")"
     done
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

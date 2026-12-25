@@ -71,4 +71,6 @@ package() {
   install -Dm755 "$startdir/forge-emacs" "$pkgdir/usr/bin/forge-emacs"
   install -Dm644 "$startdir/org.forgeos.emacs.desktop" \
     "$pkgdir/usr/share/applications/org.forgeos.emacs.desktop"
+  install -d "$pkgdir/usr/share/icons"
+  cp -r "$startdir/icons/hicolor" "$pkgdir/usr/share/icons/"
 }

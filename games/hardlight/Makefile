@@ -15,9 +15,12 @@ install: hardlight
 	sed 's|@BIN@|$(PREFIX)/bin/hardlight|' hardlight.desktop.in > hardlight.desktop
 	install -Dm644 hardlight.desktop $(PREFIX)/share/applications/hardlight.desktop
 	rm -f hardlight.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/hardlight $(PREFIX)/share/applications/hardlight.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/hardlight.png $(PREFIX)/share/icons/hicolor/scalable/apps/hardlight.svg
 
 clean:
 	rm -f hardlight

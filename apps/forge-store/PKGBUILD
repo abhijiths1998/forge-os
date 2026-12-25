@@ -25,4 +25,7 @@ package() {
     ln -s "/usr/lib/${pkgname}/forge-store" "${pkgdir}/usr/bin/forge-store"
     install -Dm644 data/org.forgeos.store.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.store.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

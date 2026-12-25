@@ -15,9 +15,12 @@ install: lumen-drift
 	sed 's|@BIN@|$(PREFIX)/bin/lumen-drift|' lumen-drift.desktop.in > lumen-drift.desktop
 	install -Dm644 lumen-drift.desktop $(PREFIX)/share/applications/lumen-drift.desktop
 	rm -f lumen-drift.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/lumen-drift $(PREFIX)/share/applications/lumen-drift.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/lumen-drift.png $(PREFIX)/share/icons/hicolor/scalable/apps/lumen-drift.svg
 
 clean:
 	rm -f lumen-drift

@@ -3,6 +3,6 @@ Type=Application
 Name=Orbit Golf
 Comment=Gravity mini-golf in space
 Exec=@BIN@
-Icon=applications-games
+Icon=orbit-golf
 Terminal=false
 Categories=Game;SportsGame;

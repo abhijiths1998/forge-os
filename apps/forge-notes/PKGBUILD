@@ -34,6 +34,7 @@ package() {
     install -Dm755 bin/forge-notes-rec "${pkgdir}/usr/bin/forge-notes-rec"
     install -Dm644 data/org.forgeos.notes.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.notes.desktop"
-    install -Dm644 data/org.forgeos.notes.svg \
-        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/org.forgeos.notes.svg"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

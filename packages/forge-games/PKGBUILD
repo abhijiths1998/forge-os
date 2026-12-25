@@ -121,5 +121,7 @@ WRAP
             fi
         } >>"${app}"
         chmod 644 "${app}"
+        install -d "${pkgdir}/usr/share/icons"
+        cp -r "${srcdir}/games/${dir}/icons/hicolor" "${pkgdir}/usr/share/icons/"
     done
 }

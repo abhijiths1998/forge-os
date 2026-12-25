@@ -1072,7 +1072,7 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
     w->window = GTK_WINDOW(gtk_window_new());
     gtk_window_set_application(w->window, app);
     gtk_window_set_title(w->window, "Forge Terminal");
-    gtk_window_set_icon_name(w->window, "utilities-terminal");
+    gtk_window_set_icon_name(w->window, "org.forgeos.terminal");
     gtk_window_set_decorated(w->window, FALSE);
     gtk_window_set_default_size(w->window, 920, 580);
     gtk_widget_add_css_class(GTK_WIDGET(w->window), "forge-term");

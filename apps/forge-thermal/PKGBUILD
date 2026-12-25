@@ -28,4 +28,7 @@ package() {
     ln -s "/usr/lib/${pkgname}/forge-thermal" "${pkgdir}/usr/bin/forge-thermal-app"
     install -Dm644 data/org.forgeos.thermal.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.thermal.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

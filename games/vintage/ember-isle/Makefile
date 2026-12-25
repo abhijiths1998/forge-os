@@ -16,9 +16,12 @@ install: ember-isle
 	sed 's|@BIN@|$(PREFIX)/bin/ember-isle|' ember-isle.desktop.in > ember-isle.desktop
 	install -Dm644 ember-isle.desktop $(PREFIX)/share/applications/ember-isle.desktop
 	rm -f ember-isle.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/ember-isle $(PREFIX)/share/applications/ember-isle.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/ember-isle.png $(PREFIX)/share/icons/hicolor/scalable/apps/ember-isle.svg
 
 clean:
 	rm -f ember-isle

@@ -16,9 +16,12 @@ install: deep-delve
 	sed 's|@BIN@|$(PREFIX)/bin/deep-delve|' deep-delve.desktop.in > deep-delve.desktop
 	install -Dm644 deep-delve.desktop $(PREFIX)/share/applications/deep-delve.desktop
 	rm -f deep-delve.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/deep-delve $(PREFIX)/share/applications/deep-delve.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/deep-delve.png $(PREFIX)/share/icons/hicolor/scalable/apps/deep-delve.svg
 
 clean:
 	rm -f deep-delve

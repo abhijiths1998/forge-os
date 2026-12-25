@@ -15,9 +15,12 @@ install: bramble-bound
 	sed 's|@BIN@|$(PREFIX)/bin/bramble-bound|' bramble-bound.desktop.in > bramble-bound.desktop
 	install -Dm644 bramble-bound.desktop $(PREFIX)/share/applications/bramble-bound.desktop
 	rm -f bramble-bound.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/bramble-bound $(PREFIX)/share/applications/bramble-bound.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/bramble-bound.png $(PREFIX)/share/icons/hicolor/scalable/apps/bramble-bound.svg
 
 clean:
 	rm -f bramble-bound

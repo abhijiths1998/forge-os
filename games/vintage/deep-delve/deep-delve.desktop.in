@@ -3,6 +3,6 @@ Type=Application
 Name=Deep Delve
 Comment=Descend ten floors and take the Hollow Star: an EGA text-mode roguelike
 Exec=@BIN@
-Icon=applications-games
+Icon=deep-delve
 Terminal=false
 Categories=Game;RolePlaying;

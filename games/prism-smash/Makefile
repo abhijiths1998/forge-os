@@ -15,9 +15,12 @@ install: prism-smash
 	sed 's|@BIN@|$(PREFIX)/bin/prism-smash|' prism-smash.desktop.in > prism-smash.desktop
 	install -Dm644 prism-smash.desktop $(PREFIX)/share/applications/prism-smash.desktop
 	rm -f prism-smash.desktop
+	mkdir -p $(PREFIX)/share/icons
+	cp -r icons/hicolor $(PREFIX)/share/icons/
 
 uninstall:
 	rm -f $(PREFIX)/bin/prism-smash $(PREFIX)/share/applications/prism-smash.desktop
+	rm -f $(PREFIX)/share/icons/hicolor/*/apps/prism-smash.png $(PREFIX)/share/icons/hicolor/scalable/apps/prism-smash.svg
 
 clean:
 	rm -f prism-smash
