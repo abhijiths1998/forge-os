@@ -23,8 +23,8 @@ Rectangle {
     // SDDM hands config values over as strings (or, in some versions, booleans).
     readonly property bool dark: String(config.dark) === "true"
     readonly property color accent: config.accent ? config.accent : "#F4B08F"
-    readonly property color ink: "#F3F1F6"
-    readonly property color fieldInk: dark ? "#F3F1F6" : "#14302F"
+    // Text over the wallpaper too: a pale morning sky swallows white.
+    readonly property color ink: dark ? "#F3F1F6" : "#14302F"
     readonly property color pane: dark ? "#1F223D" : "#F4F9F8"
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
     readonly property real u: Math.max(1, height / 1080)   // 1 unit = 1px at 1080p
@@ -55,7 +55,7 @@ Rectangle {
         color: root.ink
         font.family: config.font
         style: Text.Raised
-        styleColor: "#401A1F44"
+        styleColor: root.dark ? "#401A1F44" : "#40FFFFFF"
     }
 
     // A small quiet thing to click.
@@ -190,7 +190,7 @@ Rectangle {
             anchors.centerIn: parent
             visible: root.shapes.length === 0
             text: "Password"
-            color: root.alpha(root.fieldInk, 0.6)
+            color: root.alpha(root.ink, 0.6)
             font.family: config.font
             font.pixelSize: 15 * u
         }
@@ -204,7 +204,7 @@ Rectangle {
             onPaint: {
                 var c = getContext("2d")
                 c.reset()
-                c.fillStyle = root.fieldInk
+                c.fillStyle = root.ink
                 var shown = shapes.slice(-13), step = 20 * root.u, r = 6 * root.u
                 var x = width / 2 - step * (shown.length - 1) / 2, y = height / 2
                 for (var i = 0; i < shown.length; i++, x += step) {
@@ -240,7 +240,17 @@ Rectangle {
     }
 
     // One plain line.
+    Rectangle {
+        visible: !root.dark && line.text !== ""
+        anchors.fill: line
+        anchors.margins: -4 * u
+        anchors.leftMargin: -14 * u
+        anchors.rightMargin: -14 * u
+        radius: height / 2
+        color: root.alpha(root.pane, 0.6)
+    }
     Words {
+        id: line
         anchors.horizontalCenter: parent.horizontalCenter
         y: pill.y + pill.height + 18 * u
         font.pixelSize: 14 * u
@@ -272,12 +282,25 @@ Rectangle {
         }
         background: Rectangle {
             radius: height / 2
-            color: session.hovered || session.activeFocus || session.popup.visible ? root.alpha(root.pane, 0.35) : "transparent"
+            // In the light theme the dark ink needs glass over the water.
+            color: session.hovered || session.activeFocus || session.popup.visible ? root.alpha(root.pane, root.dark ? 0.35 : 0.75)
+                : root.alpha(root.pane, root.dark ? 0 : 0.55)
             Behavior on color { ColorAnimation { duration: 120 } }
         }
     }
 
+    Rectangle {
+        visible: !root.dark
+        anchors.fill: bottomRow
+        anchors.margins: -10 * u
+        anchors.leftMargin: -16 * u
+        anchors.rightMargin: -16 * u
+        radius: height / 2
+        color: root.alpha(root.pane, 0.55)
+    }
+
     Row {
+        id: bottomRow
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 30 * u

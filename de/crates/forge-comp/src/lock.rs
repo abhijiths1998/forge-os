@@ -228,8 +228,8 @@ pub struct LockState {
     pub external: bool,
     pub surfaces: Vec<(Output, LockSurface)>,
     pub entry: Entry,
-    /// By piece and output scale (bits).
-    drawn: HashMap<(Piece, u64), MemoryRenderBuffer>,
+    /// By piece, output scale (bits) and whether the theme is dark.
+    drawn: HashMap<(Piece, u64, bool), MemoryRenderBuffer>,
     pub locked_at: Option<Instant>,
     /// Since when the lock screen has been fading away.
     pub leaving: Option<Instant>,
@@ -262,7 +262,7 @@ impl LockState {
 
     /// A piece's picture at `scale`, drawn once.
     pub fn piece(&mut self, piece: Piece, scale: f64, theme: &Theme) -> Option<MemoryRenderBuffer> {
-        let key = (piece, scale.to_bits());
+        let key = (piece, scale.to_bits(), theme.dark);
         if let Some(buf) = self.drawn.get(&key) {
             return Some(buf.clone());
         }
@@ -412,8 +412,13 @@ fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer
     let (w, h) = ((lw as f32 * s).round() as i32, (lh as f32 * s).round() as i32);
     let mut pixmap = Pixmap::new(w as u32, h as u32)?;
     let cx = lw as f32 / 2.0;
-    let ink = Rgba(1.0, 1.0, 1.0, 0.95);
-    let shadow = Rgba(0.1, 0.12, 0.27, 0.11);
+    // Over the wallpaper, as the desktop clock: white in the dark theme, the
+    // dark ink in the light one (a pale morning sky swallows white).
+    let (ink, shadow) = if theme.dark {
+        (Rgba(1.0, 1.0, 1.0, 0.95), Rgba(0.1, 0.12, 0.27, 0.11))
+    } else {
+        (theme.text(), Rgba(1.0, 1.0, 1.0, 0.11))
+    };
     // Text over the wallpaper itself carries its own soft shadow.
     let text = |pixmap: &mut Pixmap, t: &str, cy: f32, pt: f32, c: Rgba| {
         // Three faint offsets for a soft edge (no blur to be had here).
@@ -441,14 +446,23 @@ fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer
             }
             text(&mut pixmap, &at.format("%A, %-d %B").to_string(), 170.0, 21.0, ink);
         }
-        Piece::Line(line) => text(&mut pixmap, line, lh as f32 / 2.0, 14.0, ink),
+        Piece::Line(line) => {
+            // Small dark text over deep water needs a little glass under it.
+            if !theme.dark {
+                let width = line.chars().map(|c| font.metrics(c, 14.0 * s).advance_width / s).sum::<f32>() + 28.0;
+                let height = (lh as f32).min(26.0);
+                let under = rounded_rect(cx - width / 2.0, (lh as f32 - height) / 2.0, width, height, height / 2.0)?;
+                pixmap.fill_path(&under, &paint(Rgba(0.96, 0.98, 0.98, 0.6)), FillRule::Winding, Tf::from_scale(s, s), None);
+            }
+            text(&mut pixmap, line, lh as f32 / 2.0, 14.0, ink)
+        }
         Piece::Field { shapes, solid, dark } => {
             let tf = Tf::from_scale(s, s);
             if *solid {
                 let fill = if *dark { Rgba(0.12, 0.13, 0.24, 0.86) } else { Rgba(0.96, 0.98, 0.98, 0.88) };
                 pixmap.fill_path(&rounded_rect(0.0, 0.0, lw as f32, lh as f32, lh as f32 / 2.0)?, &paint(fill), FillRule::Winding, tf, None);
             }
-            let ink = if *dark { ink } else { theme.text() };
+            let ink = if *dark { Rgba(1.0, 1.0, 1.0, 0.95) } else { theme.text() };
             if shapes.is_empty() {
                 let faint = ink.with_alpha(0.6);
                 draw_text_sized(&mut pixmap, font, "Password", cx, lh as f32 / 2.0, lw as f32, s, faint, 15.0);
