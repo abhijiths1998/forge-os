@@ -5,7 +5,8 @@ Backwater, Monsoon, Dunes, High Snow and Silk. Same venv as still_water.py.
     scenes.py [--only dunes ...] [--mode light dark] [--size 3840x2160]
               [--out DIR] [--png]
 
-Writes packages Forge<Name> (the layout of ForgeStillWater) into --out,
+Writes packages Forge<Name> (KDE's layout, contents/images and images_dark,
+which the desktop picks from by the theme's mode) to --out,
 by default de/target/step5c-wall/packages; with --flat, plain pictures instead.
 
 Every scene is drawn in fractions of the picture, so it is the same at any
@@ -299,6 +300,11 @@ def backwater(mode, w, h):
     mirror(c, rng, p["deep"], p["light"], tint=p["tint"])
     # The reflections sink into the water towards the dock.
     paint(c, p["deep"], ease((c.yy / c.h - 0.80) / 0.18) * p["sink"])
+    # In the bottom 14 %, where the dock is, they are nearly gone: each row
+    # goes to its own open water.
+    fade = ease((c.yy / c.h - 0.83) / 0.09)[c.hz:]
+    open_water = c.img[c.hz:, int(c.w * 0.40):int(c.w * 0.56)].mean(1, keepdims=True)
+    c.img[c.hz:] += (open_water - c.img[c.hz:]) * (fade * 0.80)[..., None]
     sw.waterline(c, p["mist"], 0.26)
     for x, y, ln, a in [(0.665, 0.682, 0.16, 0.34), (0.652, 0.706, 0.09, 0.26), (0.684, 0.744, 0.12, 0.18),
                         (0.34, 0.690, 0.22, 0.16), (0.47, 0.775, 0.30, 0.10), (0.80, 0.812, 0.20, 0.09)]:
@@ -313,33 +319,76 @@ def backwater(mode, w, h):
 
 # --- Monsoon ----------------------------------------------------------------
 
-def cloudbank(c, edge, lumps, softness):
-    """A rain cloud seen from below: everything above a base line (spline
-    points), with a few broad swells hanging under it."""
-    x = (np.arange(c.w) + 0.5) / c.w
-    low = line(c, edge)
-    for cx, r, drop in lumps:
-        u = (x - cx) / r
-        low = low + (np.clip(1 - u * u, 0, 1) ** 2 * drop * c.h).astype(np.float32)
-    d = c.yy - low[None, :]
-    return np.clip(0.5 - d / (softness * c.s), 0, 1), np.maximum(-d, 0) / c.h
-
-
 MONSOON = {
     "light": dict(
-        sky=["#a7adc9", "#c3c7da", "#dcdde8", "#efecec", "#f4eee8"],
-        cloud3="#c3c6da", cloud2="#adb1cc", cloud="#9297b8", cloud_lip="#f8f5f4", light="#fff4d6",
-        far="#b4bad2", near="#323861", mist="#e9e7ee", rain="#ffffff", veil="#7c83aa",
-        break_=1.0, ground="#2b3056"),
+        sky=["#a9b0cc", "#c3c8dc", "#dcdee9", "#e9e9ee", "#f2ede8"],
+        cloud_top="#aab0cc", cloud="#8b91b3", light="#fff0cc",
+        far="#b9bfd6", near="#2e345c", mist="#e6e6ee", veil="#8288ad",
+        glow=0.95, lit=0.60, ground="#282d51"),
     "dark": dict(
-        sky=["#121428", "#1b1e38", "#2b2f50", "#4b4b6c", "#8a7a84"],
-        cloud3="#34375a", cloud2="#262946", cloud="#181a31", cloud_lip="#8d7f92", light="#ffdfae",
-        far="#55587b", near="#090a17", mist="#7b7694", rain="#c9c7e6", veil="#23264a",
-        break_=0.72, ground="#070812"),
+        sky=["#111326", "#1a1d36", "#272b4a", "#3f4264", "#6a5f74"],
+        cloud_top="#15172b", cloud="#232743", light="#ffd9a2",
+        far="#53577a", near="#090a17", mist="#6d6a8a", veil="#565b86",
+        glow=0.70, lit=0.26, ground="#06070f"),
 }
 
-# Where the cloud opens.
-BREAK = (0.695, 0.365)
+# The low opening in the weather, the one light.
+GAP = (0.800, 0.548)
+
+# Rain curtains hanging from the cloud: where they leave it (x, at the base),
+# half their width, strength, and where they have dissolved (y).
+CURTAINS = [(0.335, 0.082, 0.68, 0.740), (0.540, 0.042, 0.16, 0.650), (0.655, 0.040, 0.48, 0.705), (0.962, 0.046, 0.50, 0.690)]
+
+
+def cloud_base(c):
+    """The underside of the one great cloud: nearly level, lower on the left,
+    with a few shallow swells of no particular size."""
+    x = (np.arange(c.w) + 0.5) / c.w
+    low = line(c, [(0, 0.414), (0.30, 0.399), (0.55, 0.383), (0.80, 0.368), (1, 0.362)])
+    for cx, r, drop in [(0.05, 0.10, 0.017), (0.18, 0.06, 0.012), (0.36, 0.15, 0.016), (0.53, 0.05, 0.010),
+                        (0.64, 0.09, 0.014), (0.79, 0.04, 0.006), (0.93, 0.13, 0.012)]:
+        u = (x - cx) / r
+        low = low + (np.clip(1 - u * u, 0, 1) ** 2 * drop * c.h).astype(np.float32)
+    return low
+
+
+def tree_group(c, rng, top, trees):
+    """A small clump of round-headed trees on a hill's line: (x, height)."""
+    ang = np.linspace(0, 2 * np.pi, 20)
+    polys = []
+    for x, tall in trees:
+        px, ht = x * c.w, tall * c.h
+        foot = top[int(np.clip(px, 0, c.w - 1))] + 0.004 * c.h
+        polys.append([(px - ht * 0.03, foot - ht * 0.45), (px + ht * 0.03, foot - ht * 0.45), (px + ht * 0.05, foot), (px - ht * 0.05, foot)])
+        # A crown of many small masses, a little ragged.
+        for _ in range(26):
+            a, far = rng.uniform(0, 2 * np.pi), np.sqrt(rng.uniform(0, 1))
+            cx, cy = px + np.cos(a) * far * ht * 0.34, foot - ht * 0.62 + np.sin(a) * far * ht * 0.27
+            r = ht * rng.uniform(0.07, 0.15)
+            polys.append(np.stack([cx + np.cos(ang) * r, cy + np.sin(ang) * r], 1))
+    return shapes(c, polys)
+
+
+def curtains(c, p, nx, ny, base):
+    """Far rain: broad soft bands leaning with the wind from the cloud's
+    underside, gone before they reach the ground."""
+    under_base = base[None, :] / c.h
+    for x0, half, strength, foot in CURTAINS:
+        fallen = np.clip(ny - float(np.interp(x0, (np.arange(c.w) + 0.5) / c.w, base)) / c.h, 0, None)
+        # It leans further the lower it gets, and spreads.
+        u = nx - x0 + 0.20 * fallen + 0.22 * fallen ** 2
+        wide = half * (1 + 1.1 * fallen)
+        t = np.abs(u) / wide
+        shape = ease((1.45 - t) / 1.1)
+        # Uneven across, as rain is, in broad soft folds only.
+        shape *= 1 + 0.14 * np.sin(u / wide * 3.3 + x0 * 20) + 0.07 * np.sin(u / wide * 6.1 + x0 * 7)
+        fall = ease((ny - under_base + 0.035) / 0.075) * ease((foot - ny) / (0.62 * (foot - 0.37)))
+        paint(c, p["veil"], np.clip(shape * fall * strength, 0, 1))
+        # The side that faces the opening catches its light.
+        side = 1 if GAP[0] > x0 else -1
+        edge = np.exp(-((u - side * wide * 0.92) / (wide * 0.30)) ** 2)
+        near = np.exp(-(((x0 - GAP[0]) / 0.34) ** 2)) * np.exp(-((ny - GAP[1]) / 0.11) ** 2)
+        paint(c, p["light"], edge * fall * near * p["lit"])
 
 
 def monsoon(mode, w, h):
@@ -348,111 +397,57 @@ def monsoon(mode, w, h):
     c = Canvas(w, h)
     sky(c, p["sky"], 0.66)
     nx, ny = c.xx / c.w, c.yy / c.h
-    bx, by = BREAK
-    gap = np.exp(-(((nx - bx) / 0.17) ** 2 + ((ny - by) / 0.11) ** 2))
-    paint(c, p["light"], gap * p["break_"])
-    near_break = np.exp(-(((nx - bx) / 0.20) ** 2))
-    # Three decks, back to front, each lower edge a long calm line.
-    for edge, lumps, softness, colour, lip in [
-            ([(0, 0.420), (0.18, 0.405), (0.34, 0.425), (0.50, 0.385), (0.60, 0.325), (0.70, 0.300), (0.80, 0.350), (0.90, 0.405), (1, 0.395)],
-             [(0.09, 0.15, 0.024), (0.30, 0.17, 0.032), (0.93, 0.13, 0.032)], 5, p["cloud3"], 0.85),
-            ([(0, 0.305), (0.16, 0.325), (0.32, 0.285), (0.48, 0.300), (0.60, 0.235), (0.72, 0.205), (0.86, 0.275), (1, 0.300)],
-             [(0.13, 0.19, 0.036), (0.42, 0.17, 0.030), (0.91, 0.16, 0.032)], 4, p["cloud2"], 0.40),
-            ([(0, 0.165), (0.20, 0.135), (0.40, 0.150), (0.56, 0.095), (0.75, 0.085), (0.90, 0.135), (1, 0.125)],
-             [(0.07, 0.17, 0.040), (0.34, 0.22, 0.036), (0.87, 0.18, 0.038)], 4, p["cloud"], 0.14),
-    ]:
-        a, up = cloudbank(c, edge, lumps, softness)
-        # Darkest at the base, thinning into the deck above it.
-        body = blend(colour, blend(colour, p["sky"][0], 0.55), ease(up / 0.17))
-        paint(c, body, a)
-        # The base catches the light near the break, and a little everywhere.
-        paint(c, p["cloud_lip"], a * np.exp(-up / 0.016) * (lip * (0.10 + 0.90 * near_break)))
-    fall = ease((ny - 0.31) / 0.08) * ease((0.66 - ny) / 0.24)
-    # Shafts from the break, against the sky.
-    u = nx + (ny - by) * 0.20
-    for x0, half, a in [(0.645, 0.018, 0.30), (0.702, 0.030, 0.22), (0.758, 0.010, 0.24)]:
-        paint(c, p["light"], np.exp(-((u - x0 - (ny - by) * (x0 - bx) * 0.8) / (half * (1 + (ny - by) * 2.4))) ** 4) * fall * a * p["break_"])
+    gx, gy = GAP
+    # Wider than it is tall, and open-ended: a band of clear air, not a shape.
+    glow = np.exp(-(((nx - gx) / 0.30) ** 2)) * np.exp(-(((ny - gy) / np.where(ny < gy, 0.13, 0.075)) ** 2))
+    paint(c, p["light"], glow * p["glow"])
+    paint(c, p["light"], np.exp(-(((nx - gx) / 0.12) ** 2) - ((ny - gy - 0.01) / 0.028) ** 2) * p["glow"] * 0.7)
 
+    # The cloud: heaviest just above its soft underside, calm at the top.
+    base = cloud_base(c)
+    d = (base[None, :] - c.yy) / c.h
+    heavy = blend(p["cloud"], p["cloud_top"], ease((d - 0.02) / 0.26))
+    paint(c, heavy, ease(0.5 + d / 0.050))
+    # One deeper shelf within it, very soft, for its weight.
+    shelf = (line(c, [(0, 0.290), (0.22, 0.318), (0.46, 0.262), (0.70, 0.228), (1, 0.244)])[None, :] - c.yy) / c.h
+    paint(c, p["cloud"], ease(0.5 + shelf / 0.075) * np.exp(-np.clip(shelf, 0, None) / 0.11) * 0.66)
+    # The light from below on the underside, on the opening's side.
+    paint(c, p["light"], np.exp(-((d - 0.004) / 0.030) ** 2) * np.exp(-(((nx - gx) / 0.26) ** 2)) * p["lit"] * 0.35)
+
+    # Far to near: spurs running down from the left, one answering low on the
+    # right.
     ranges = [
-        ([(0, 0.565), (0.08, 0.525), (0.17, 0.450), (0.215, 0.442), (0.27, 0.485), (0.36, 0.530), (0.45, 0.570), (0.56, 0.610),
-          (0.68, 0.585), (0.76, 0.530), (0.815, 0.512), (0.90, 0.552), (1, 0.535)], 0.0),
-        ([(0, 0.610), (0.10, 0.590), (0.22, 0.630), (0.36, 0.680), (0.50, 0.675), (0.63, 0.630), (0.73, 0.570), (0.825, 0.498),
-          (0.868, 0.492), (0.93, 0.535), (1, 0.515)], 0.25),
-        ([(0, 0.478), (0.055, 0.490), (0.125, 0.560), (0.19, 0.580), (0.28, 0.650), (0.40, 0.720), (0.54, 0.748), (0.70, 0.730),
-          (0.85, 0.700), (1, 0.700)], 0.52),
-        ([(0, 0.800), (0.20, 0.805), (0.38, 0.790), (0.52, 0.760), (0.64, 0.712), (0.73, 0.660), (0.81, 0.668), (0.90, 0.622), (1, 0.580)], 0.76),
-        ([(0, 0.770), (0.10, 0.800), (0.23, 0.860), (0.42, 0.900), (0.64, 0.885), (0.82, 0.848), (0.92, 0.860), (1, 0.852)], 1.0),
+        ([(0, 0.585), (0.18, 0.570), (0.36, 0.615), (0.52, 0.600), (0.66, 0.570), (0.76, 0.578), (0.88, 0.620), (1, 0.605)], 0.0),
+        ([(0, 0.462), (0.07, 0.470), (0.16, 0.540), (0.25, 0.562), (0.38, 0.640), (0.52, 0.668), (0.68, 0.690), (0.84, 0.678), (1, 0.695)], 0.27),
+        ([(0, 0.760), (0.28, 0.752), (0.46, 0.730), (0.62, 0.722), (0.75, 0.672), (0.84, 0.668), (0.93, 0.628), (1, 0.622)], 0.50),
+        ([(0, 0.668), (0.07, 0.650), (0.15, 0.676), (0.25, 0.752), (0.37, 0.792), (0.50, 0.800), (0.66, 0.836), (0.80, 0.830), (0.91, 0.798), (1, 0.790)], 0.74),
+        ([(0, 0.775), (0.11, 0.805), (0.22, 0.858), (0.38, 0.884), (0.54, 0.928), (0.72, 0.918), (0.86, 0.878), (1, 0.862)], 1.0),
     ]
     x = np.linspace(0, 1, c.w, dtype=np.float32)
     for i, (pts, k) in enumerate(ranges):
-        # A little of Still Water's unevenness, so no line is a pure curve.
-        top = line(c, pts) - ridge_(rng, x + i * 3) * c.h * 0.0065
+        if i == 1:
+            curtains(c, p, nx, ny, base)
+        top = line(c, pts) - ridge_(rng, x + i * 3) * c.h * 0.0085
         a = under(c, top)
-        if i >= 2:
-            a = np.maximum(a, fringe(c, rng, top, 0.0042 + 0.0022 * k))
-        col = blend(p["far"], p["near"], k ** 0.9)
-        depth = np.clip((c.yy - top[None, :]) / (0.17 * c.h), 0, 1)
-        col = blend(col, p["mist"], ease(depth) * (0.82 - 0.45 * k))
+        if i == 4:
+            a = np.maximum(a, tree_group(c, rng, top, [(0.792, 0.028), (0.806, 0.046), (0.822, 0.036), (0.832, 0.022), (0.874, 0.020)]))
+        if i == 3:
+            a = np.maximum(a, tree_group(c, rng, top, [(0.050, 0.022), (0.062, 0.036), (0.076, 0.028)]))
+        col = blend(p["far"], p["near"], k ** 0.85)
+        depth = np.clip((c.yy - top[None, :]) / (0.16 * c.h), 0, 1)
+        col = blend(col, p["mist"], depth ** 1.5 * (0.80 - 0.46 * k))
         if i == len(ranges) - 1:
             col = blend(p["near"], p["ground"], ease((c.yy - top[None, :]) / (0.14 * c.h)))
         paint(c, col, a)
-        if i == 0:
-            _rain(c, p, rng, nx, ny, [(0.335, 0.052, 0.62), (0.418, 0.022, 0.40)], 0.425, 0.70)
-        if i == 1:
-            # Sun through the break lands on this range.
-            paint(c, p["light"], a * np.exp(-((nx - 0.60) / 0.10) ** 2) * np.exp(-depth * 2.0) * 0.34 * p["break_"])
-            _rain(c, p, rng, nx, ny, [(0.925, 0.044, 0.66), (0.858, 0.017, 0.40)], 0.405, 0.76)
-        if i < len(ranges) - 1:
-            haze(c, [0.625, 0.690, 0.760, 0.835][i], 0.026, p["mist"], [0.45, 0.34, 0.26, 0.15][i])
+        if i == 2:
+            # The light from the opening lies along this one.
+            d_ = (c.yy - top[None, :]) / c.h
+            paint(c, p["light"], a * np.exp(-(((nx - 0.82) / 0.16) ** 2)) * np.exp(-np.clip(d_, 0, None) / 0.022) * p["lit"] * 0.8)
     return sw.finish(c, rng)
 
 
-def fringe(c, rng, top, size):
-    """The rounded crowns of a forest along a hill's line."""
-    ang = np.linspace(0, 2 * np.pi, 20)
-    # Stands and clearings: crowns grow where this is high.
-    stand = rng.uniform(0, 1, 40)
-    polys, x = [], 0.0
-    while x < c.w:
-        thick = float(np.interp(x / c.w * 39, np.arange(40), stand)) ** 1.5
-        r = size * c.h * rng.uniform(0.6, 1.3) * (0.25 + 1.9 * thick)
-        y = top[min(int(x), c.w - 1)] + r * 0.62
-        # Crowns a little taller than wide.
-        polys.append(np.stack([x + np.cos(ang) * r, y + np.sin(ang) * r * 1.25], 1))
-        x += r * rng.uniform(0.6, 1.2)
-    return shapes(c, polys, 2)
-
-
 def ridge_(rng, x):
-    return sw.ridge(rng, 0.52, x)
-
-
-def _rain(c, p, rng, nx, ny, veils, head, foot):
-    """A curtain of far rain hanging from a cloud: soft slanted bands, with a
-    few long hair-fine threads in them."""
-    slant = 0.20
-    u = nx + (ny - head) * slant
-    fall = ease((ny - head + 0.01) / 0.11) * ease((foot - ny) / 0.22)
-    threads = np.zeros((c.h, c.w), np.float32)
-    for x0, half, a in veils:
-        # A crisper leading edge than trailing one, so it reads as a curtain.
-        d = u - x0
-        shape = np.exp(-(d / np.where(d < 0, half * 0.6, half * 1.25)) ** 2)
-        shape *= 1 + 0.12 * np.sin(d / half * 6.0 + x0 * 30) + 0.07 * np.sin(d / half * 15.0)
-        paint(c, p["veil"], shape * fall * a)
-        for _ in range(int(half * 700)):
-            uu = x0 + rng.normal(0, half * 0.6)
-            y0 = rng.uniform(head, foot - 0.10)
-            ln = rng.uniform(0.06, 0.14)
-            ends = frac(c, [(uu - (y0 - head) * slant, y0), (uu - (y0 + ln - head) * slant, y0 + ln)])
-            # Drawn in pieces, so that it fades in and out along its length.
-            strength = rng.uniform(0.4, 1.0)
-            joints = np.round((ends[0] + np.linspace(0, 1, 13)[:, None] * (ends[1] - ends[0])) * 16).astype(int).tolist()
-            for j in range(12):
-                cv2.line(threads, joints[j], joints[j + 1], float(strength * np.sin(np.pi * (j + 0.5) / 12)),
-                         max(1, round(1.0 * c.s)), cv2.LINE_AA, 4)
-    threads = cv2.GaussianBlur(threads, (0, 0), 0.7 * c.s)
-    paint(c, p["rain"], threads * fall * 0.36)
+    return sw.ridge(rng, 0.50, x)
 
 
 # --- Dunes ------------------------------------------------------------------
@@ -731,7 +726,6 @@ def metadata(scene):
     return {
         "KPlugin": {"Authors": [{"Name": "forge-os"}], "Id": ident, "License": "CC-BY-SA-4.0", "Name": name},
         "X-Forge": {
-            "times": {"morning": "light", "day": "light", "evening": "dark", "night": "dark"},
             "tintHue": hue,
             "pictures": {mode: {"dark": mode == "dark", "accent": accent} for mode in ("light", "dark")},
         },
@@ -753,7 +747,8 @@ def main():
         package = args.out / PACKAGES[scene][0]
         for mode in args.mode:
             img = SCENES[scene](mode, w, h)
-            path = args.out / f"{scene}-{mode}.{ext}" if args.flat else package / "contents/times" / f"{mode}.{ext}"
+            sets = {"light": "images", "dark": "images_dark"}
+            path = args.out / f"{scene}-{mode}.{ext}" if args.flat else package / "contents" / sets[mode] / f"{w}x{h}.{ext}"
             sw.save(path, img)
             print(path, flush=True)
             if not args.flat and mode == "dark":
