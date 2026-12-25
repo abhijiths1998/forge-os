@@ -53,7 +53,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
         children: [
           WindowBar(palette: p),
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -73,6 +73,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
             height: 44,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               itemCount: _pages.length,
               itemBuilder: (context, i) {
                 final selected = _page == i;
@@ -92,7 +93,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: selected ? p.onAccent : p.text,
+                            color: p.text,
                           ),
                         ),
                       ],
