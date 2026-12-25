@@ -120,6 +120,8 @@ impl TitleBar {
 fn draw(look: &BarLook) -> Option<MemoryRenderBuffer> {
     let s = look.scale as f32;
     let (w, h) = (look.width as f32, BAR_HEIGHT as f32);
+    // Wider than any screen: nothing to gain, and a lot of memory to lose.
+    let w = w.min(16384.0);
     let mut pixmap = Pixmap::new((w * s) as u32, (h * s) as u32)?;
     let t = &look.theme;
     let to = Tf::from_scale(s, s);
@@ -213,7 +215,9 @@ pub fn draw_text(pixmap: &mut Pixmap, font: &fontdue::Font, text: &str, cx: f32,
 pub fn draw_text_sized(pixmap: &mut Pixmap, font: &fontdue::Font, text: &str, cx: f32, cy: f32, room: f32, s: f32, ink: Rgba, pt: f32) {
     let size = pt * s;
     let advance = |c: char| font.metrics(c, size).advance_width;
-    let mut shown: String = text.chars().collect();
+    // Titles are the client's: cutting a huge one down a letter at a time
+    // would stall the desktop.
+    let mut shown: String = text.chars().take(512).collect();
     let width = |t: &str| t.chars().map(advance).sum::<f32>();
     if width(&shown) > room * s {
         while !shown.is_empty() && width(&shown) + advance('…') > room * s {

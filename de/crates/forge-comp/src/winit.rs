@@ -255,7 +255,7 @@ pub fn screenshot(
     let scale = output.current_scale().fractional_scale();
     let out_loc = state.space.output_geometry(output).map(|g| g.loc).unwrap_or_default();
     let rect = match region {
-        Some(r) => Rectangle::<i32, smithay::utils::Logical>::new((r.x - out_loc.x, r.y - out_loc.y).into(), (r.w, r.h).into())
+        Some(r) => Rectangle::<i32, smithay::utils::Logical>::new((r.x.saturating_sub(out_loc.x), r.y.saturating_sub(out_loc.y)).into(), (r.w.max(0), r.h.max(0)).into())
             .to_physical_precise_round(scale),
         None => Rectangle::from_size(size),
     };

@@ -111,7 +111,9 @@ impl Forge {
             let mut reader: &UnixStream = stream;
             let mut chunk = [0u8; 8192];
             let mut eof = false;
-            loop {
+            // At most this much per wake: a client that never stops sending
+            // must not hold the loop (the rest comes next time round).
+            for _ in 0..128 {
                 match reader.read(&mut chunk) {
                     Ok(0) => {
                         eof = true;

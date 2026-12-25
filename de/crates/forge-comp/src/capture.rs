@@ -98,7 +98,7 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Forge {
 
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Forge {
     fn request(state: &mut Self, _client: &Client, _manager: &ZwlrScreencopyManagerV1, request: zwlr_screencopy_manager_v1::Request, _data: &(), _dh: &DisplayHandle, init: &mut DataInit<'_, Self>) {
-        let (frame, output, region) = match request {
+        let (frame, output, asked) = match request {
             zwlr_screencopy_manager_v1::Request::CaptureOutput { frame, output, .. } => {
                 let Some(output) = Output::from_resource(&output) else { return };
                 let size = output.current_mode().map(|m| m.size).unwrap_or_default();
@@ -107,16 +107,21 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Forge {
             zwlr_screencopy_manager_v1::Request::CaptureOutputRegion { frame, output, x, y, width, height, .. } => {
                 let Some(output) = Output::from_resource(&output) else { return };
                 let scale = output.current_scale().fractional_scale();
-                let r = Rectangle::<i32, smithay::utils::Logical>::new((x, y).into(), (width, height).into()).to_physical_precise_round(scale);
+                let r = Rectangle::<i32, smithay::utils::Logical>::new((x, y).into(), (width.max(0), height.max(0)).into()).to_physical_precise_round(scale);
                 (frame, output, r)
             }
             zwlr_screencopy_manager_v1::Request::Destroy => return,
             _ => return,
         };
         let _ = state;
-        let frame = init.init(frame, FrameData { output, region });
-        let FrameData { region, .. } = frame.data::<FrameData>().unwrap();
-        let (w, h) = (region.size.w.max(1) as u32, region.size.h.max(1) as u32);
+        let size = output.current_mode().map(|m| m.size).unwrap_or_default();
+        let region = clip(asked, size);
+        let frame = init.init(frame, FrameData { output, region: region.unwrap_or_default() });
+        let Some(region) = region else {
+            frame.failed();
+            return;
+        };
+        let (w, h) = (region.size.w as u32, region.size.h as u32);
         frame.buffer(wl_shm::Format::Xrgb8888, w, h, w * 4);
         if frame.version() >= 3 {
             frame.buffer_done();
@@ -168,8 +173,13 @@ impl Forge {
             // Clients apply the output's transform to what they get; the
             // nested window's output is vertically flipped, so send it that way.
             let flip = output.current_transform() == Transform::Flipped180;
+            // The screen may have shrunk since the region was agreed.
+            if pixels.len() != w * h * 4 {
+                copy.frame.failed();
+                continue;
+            }
             let written = with_buffer_contents_mut(&copy.buffer, |ptr, len, d| {
-                if d.width as usize != w || d.height as usize != h || !matches!(d.format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888) {
+                if d.width as usize != w || d.height as usize != h || !matches!(d.format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888) || !fits(len, d.offset, d.stride, w, h) {
                     return false;
                 }
                 let dst = unsafe { std::slice::from_raw_parts_mut(ptr.add(d.offset as usize), len - d.offset as usize) };
@@ -201,6 +211,23 @@ impl Forge {
     }
 }
 
+/// The part of `asked` that is on a screen of `size`; None if none is. A
+/// client names any numbers it likes.
+fn clip(asked: Rectangle<i32, Physical>, size: smithay::utils::Size<i32, Physical>) -> Option<Rectangle<i32, Physical>> {
+    let x = asked.loc.x.clamp(0, size.w.max(0));
+    let y = asked.loc.y.clamp(0, size.h.max(0));
+    let w = asked.loc.x.saturating_add(asked.size.w).clamp(0, size.w.max(0)) - x;
+    let h = asked.loc.y.saturating_add(asked.size.h).clamp(0, size.h.max(0)) - y;
+    (w > 0 && h > 0).then(|| Rectangle::new((x, y).into(), (w, h).into()))
+}
+
+/// Whether `w`×`h` 4-byte pixels fit the client's buffer. The shm pool only
+/// promises a stride of at least the width in bytes of one per pixel.
+fn fits(len: usize, offset: i32, stride: i32, w: usize, h: usize) -> bool {
+    let (Ok(offset), Ok(stride)) = (usize::try_from(offset), usize::try_from(stride)) else { return false };
+    stride >= w * 4 && h.checked_mul(stride).and_then(|n| n.checked_add(offset)).is_some_and(|end| end <= len)
+}
+
 fn rustix_now() -> (u64, u32) {
     let t = smithay::reexports::rustix::time::clock_gettime(smithay::reexports::rustix::time::ClockId::Monotonic);
     (t.tv_sec as u64, t.tv_nsec as u32)
@@ -218,4 +245,32 @@ pub fn default_screenshot_path() -> std::path::PathBuf {
         .filter(|p| !p.as_os_str().is_empty() && p != &home)
         .unwrap_or_else(|| home.join("Pictures"));
     pictures.join("Screenshots").join(chrono::Local::now().format("Screenshot_%Y-%m-%d_%H-%M-%S.png").to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
+        Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn a_copy_stays_on_the_screen() {
+        let screen = (800, 600).into();
+        assert_eq!(clip(r(0, 0, 800, 600), screen), Some(r(0, 0, 800, 600)));
+        assert_eq!(clip(r(-50, 500, 200, 200), screen), Some(r(0, 500, 150, 100)));
+        assert_eq!(clip(r(900, 0, 10, 10), screen), None);
+        assert_eq!(clip(r(0, 0, 0, 10), screen), None);
+        assert_eq!(clip(r(i32::MAX, 0, i32::MAX, 10), screen), None);
+    }
+
+    #[test]
+    fn a_short_buffer_is_refused() {
+        assert!(fits(400, 0, 40, 10, 10));
+        assert!(!fits(400, 0, 10, 10, 10), "stride of one byte a pixel");
+        assert!(!fits(399, 0, 40, 10, 10));
+        assert!(!fits(400, 4, 40, 10, 10));
+        assert!(!fits(400, -4, 40, 10, 10));
+    }
 }

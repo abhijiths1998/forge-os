@@ -333,7 +333,11 @@ impl Forge {
             .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
                 // Safety: the display isn't dropped while it's being dispatched.
                 unsafe {
-                    display.get_mut().dispatch_clients(state).unwrap();
+                    // A client that misbehaves is cut off by libwayland; an
+                    // error here must never end the session.
+                    if let Err(e) = display.get_mut().dispatch_clients(state) {
+                        tracing::warn!("wayland dispatch: {e}");
+                    }
                 }
                 Ok(PostAction::Continue)
             })
