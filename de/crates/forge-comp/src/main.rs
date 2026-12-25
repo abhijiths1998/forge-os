@@ -9,6 +9,7 @@ mod anim;
 mod apps;
 mod capture;
 mod contrast;
+mod crash;
 mod cursor;
 mod deco;
 mod fade;
@@ -78,6 +79,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let display: Display<Forge> = Display::new()?;
     raise_client_buffer_limit(&display);
     let mut state = Forge::new(&mut event_loop, display, nested);
+    crash::quit_on_signals(&state)?;
+    crash::start(&mut state);
 
     if nested {
         winit::run(&mut event_loop, &mut state)?;
@@ -110,6 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.ipc_flush();
         let _ = state.display_handle.flush_clients();
     })?;
+    crash::ended(&state);
     Ok(())
 }
 

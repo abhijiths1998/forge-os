@@ -148,6 +148,8 @@ pub struct Forge {
     pub panes: crate::panes::Panes,
     /// Keys waiting for the launcher to be there.
     pub held: crate::input::Held,
+    /// Blur and animations off after repeated crashes (crash.rs).
+    pub safe_effects: bool,
     pub shadow_shader: Option<Option<smithay::backend::renderer::gles::GlesPixelProgram>>,
 }
 
@@ -310,6 +312,7 @@ impl Forge {
             panes: Default::default(),
             held: Default::default(),
             shadow_shader: None,
+            safe_effects: false,
         };
         forge.rebuild_keybinds();
         forge.init_session_lock();

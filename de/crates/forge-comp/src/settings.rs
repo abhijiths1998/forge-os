@@ -75,7 +75,10 @@ impl Forge {
                 return;
             }
         };
-        if config == self.config {
+        // The notification's button took the safe-mode override away.
+        let restored = self.safe_effects && !crate::crash::still_safe();
+        self.safe_effects &= !restored;
+        if config == self.config && !restored {
             return;
         }
         tracing::info!("config reloaded");
@@ -144,7 +147,7 @@ impl Forge {
         if !fx.rounded_corners {
             t.corner_radius = 0.0;
         }
-        t.animations = animation_speed(t.animations, fx.animations, fx.animation_speed);
+        t.animations = animation_speed(t.animations, fx.animations && !self.safe_effects, fx.animation_speed);
         // Before the colours are blended: they wait for the picture.
         let dark = t.dark;
         self.wallpaper.set_mode(dark);
@@ -152,7 +155,7 @@ impl Forge {
     }
 
     pub fn blur_enabled(&self) -> bool {
-        self.config.effects.blur
+        self.config.effects.blur && !self.safe_effects
     }
 }
 
