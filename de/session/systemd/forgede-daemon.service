@@ -2,6 +2,9 @@
 Description=ForgeDE system services (network, sound, power, thermal, notifications)
 PartOf=forgede-session.target
 After=forgede-session.target
+# Never give up: without it there is no Wi-Fi, sound, battery or
+# notifications. The delay below keeps a failing one from spinning.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -9,7 +12,10 @@ Type=simple
 # (the Python forged) for this session.
 ExecStart=/usr/bin/forge-daemon --replace
 Restart=on-failure
+# 1 s, then longer gaps up to 30 s while it keeps failing.
 RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=30
 
 [Install]
 WantedBy=forgede-session.target

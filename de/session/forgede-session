@@ -39,6 +39,12 @@ mkdir -p "$log_dir"
 # Keep the last session's log for `forge-crashlog`.
 [[ -f "$log_dir/session.log" ]] && mv -f "$log_dir/session.log" "$log_dir/session.prev.log"
 
+# A session that was killed leaves the target active, and starting an active
+# target starts nothing: the daemon and shell would stay on the old display.
+# (Not while another ForgeDE of yours is running: they are its services.)
+if ! pgrep -u "$(id -u)" -x forge-comp >/dev/null 2>&1; then
+    systemctl --user stop forgede-session.target 2>/dev/null || true
+fi
 systemctl --user reset-failed forgede-session.target forgede-daemon.service forgede-shell.service 2>/dev/null || true
 # The startup command runs inside forge-comp's environment, so it hands the
 # session's display to systemd and D-Bus first, then starts the units.
