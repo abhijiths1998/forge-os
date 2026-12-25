@@ -29,6 +29,9 @@ pub struct Winit {
     flip: bool,
     last_render: Instant,
     scheduled: bool,
+    /// FORGE_FRAME_STATS=1 (tools/shot.sh --bench): every frame is drawn in
+    /// full, waited for on the GPU and its time logged.
+    stats: bool,
 }
 
 pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Result<(), Box<dyn std::error::Error>> {
@@ -77,7 +80,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     // The nested window's framebuffer runs bottom-up (Flipped180 output).
     let flip = std::env::var_os("FORGE_FLIP").map(|v| v != "0").unwrap_or(true);
     let damage_tracker = OutputDamageTracker::from_output(&output);
-    state.winit = Some(Winit { backend, damage_tracker, glass, output, flip, last_render: Instant::now(), scheduled: false });
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, flip, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some() });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => {
@@ -130,6 +133,7 @@ impl Forge {
         let Some(mut w) = self.winit.take() else { return };
         self.animating_now = false;
         w.last_render = Instant::now();
+        let stats = w.stats;
         let output = w.output.clone();
         if let Some(g) = w.glass.as_mut() {
             g.panes_on = self.blur_enabled();
@@ -137,13 +141,19 @@ impl Forge {
                 render::update_glass(self, w.backend.renderer(), &output, g);
             }
         }
-        let age = w.backend.buffer_age().unwrap_or(0);
+        let age = if stats { 0 } else { w.backend.buffer_age().unwrap_or(0) };
         let damage = match w.backend.bind() {
             Ok((renderer, mut framebuffer)) => {
                 let elements = render::elements(self, renderer, &output, w.glass.as_ref(), w.flip);
                 let clear = clear_colour(self);
                 match w.damage_tracker.render_output(renderer, &mut framebuffer, age, &elements, clear) {
-                    Ok(result) => result.damage.cloned(),
+                    Ok(result) => {
+                        if stats {
+                            let _ = result.sync.wait();
+                            tracing::info!("frame {:.3} ms", w.last_render.elapsed().as_secs_f64() * 1000.0);
+                        }
+                        result.damage.cloned()
+                    }
                     Err(e) => {
                         tracing::warn!("render failed: {e:?}");
                         None

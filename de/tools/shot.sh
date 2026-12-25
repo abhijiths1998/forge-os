@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# A screenshot of ForgeDE without showing anything on your screen: forge-comp,
+# forge-daemon and forge-shell run nested in a headless weston (GL renderer, so
+# on the real GPU) with their own runtime dir, HOME, config and session bus.
+# Build first (just build).
+#
+#   tools/shot.sh [options]
+#     --out FILE         the picture (default target/shot.png), 1920x1080;
+#                        forge-comp's log goes beside it as .log
+#     --wallpaper FILE   the desktop picture
+#     --light | --dark   the theme's mode (default dark)
+#     --theme FILE       a theme.json
+#     --config FILE      a forge.toml (idle lock and suspend are turned off)
+#     --wait SECS        how long the desktop gets to settle (default 5)
+#     --hook CMD         run by bash inside the session before the picture, with
+#                        forgectl on PATH: forgectl launch …, forgectl test …
+#     --compare REF      also write <out>-compare.png: REF left, result right
+#     --bench            also report frame times and the frames an idle
+#                        desktop draws in 10 s
+#     --keep             leave it running and print how to talk to it
+#     --stop DIR         stop a --keep run
+set -u
+D=$(cd "$(dirname "$0")/.." && pwd)
+B="${CARGO_TARGET_DIR:-$D/target}/release"
+SHELL_BIN="$D/shell/build/linux/x64/release/bundle/forge-shell"
+
+die() { echo "shot.sh: $*" >&2; exit 1; }
+
+# Ends every process of one run, and nothing else: they all carry
+# FORGE_SHOT_ID=<its folder> in their environment.
+stop_run() {
+    local id=$1 sig p pids
+    for sig in TERM TERM KILL; do
+        pids=()
+        for p in /proc/[0-9]*; do
+            grep -qzxF "FORGE_SHOT_ID=$id" "$p/environ" 2>/dev/null && pids+=("${p#/proc/}")
+        done
+        ((${#pids[@]})) || break
+        kill -s "$sig" "${pids[@]}" 2>/dev/null
+        sleep 0.4
+    done
+    # The X display forge-comp's Xwayland took: its lock names forge-comp.
+    local lock n
+    [[ -f $id/comp.pid ]] || return 0
+    for lock in /tmp/.X*-lock; do
+        [[ $(tr -d ' ' <"$lock" 2>/dev/null) == "$(<"$id/comp.pid")" ]] || continue
+        n=${lock#/tmp/.X}
+        rm -f "$lock" "/tmp/.X11-unix/X${n%-lock}"
+    done
+}
+
+out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0
+while (($#)); do
+    case $1 in
+    --light) mode=light ;;
+    --dark) mode=dark ;;
+    --bench) bench=1 ;;
+    --keep) keep=1 ;;
+    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --stop)
+        (($# > 1)) || die "$1 needs a value"
+        case $1 in
+        --out) out=$2 ;;
+        --wallpaper) wallpaper=$2 ;;
+        --theme) theme=$2 ;;
+        --config) config=$2 ;;
+        --wait) wait=$2 ;;
+        --hook) hook=$2 ;;
+        --compare) compare=$2 ;;
+        --stop)
+            [[ -f $2/shot-run ]] || die "$2 is not a shot.sh run"
+            stop_run "$2"
+            rm -rf "$2"
+            exit 0
+            ;;
+        esac
+        shift
+        ;;
+    -h | --help) sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option $1 (--help)" ;;
+    esac
+    shift
+done
+
+for f in "$B/forge-comp" "$B/forge-daemon" "$B/forgectl" "$SHELL_BIN"; do
+    [[ -x $f ]] || die "$f is missing: just build"
+done
+for c in weston dbus-daemon setsid python3; do command -v "$c" >/dev/null || die "$c is not installed"; done
+for f in "$wallpaper" "$theme" "$config" "$compare"; do
+    [[ -z $f || -f $f ]] || die "no such file: $f"
+done
+if [[ -n $compare ]]; then python3 -c 'import PIL' 2>/dev/null || die "--compare needs python-pillow"; fi
+[[ -n $wallpaper ]] && wallpaper=$(realpath "$wallpaper")
+out=$(realpath -m "$out")
+mkdir -p "$(dirname "$out")"
+
+W=$(mktemp -d "${TMPDIR:-/tmp}/forge-shot.XXXXXX") || die "mktemp"
+: >"$W/shot-run"
+mkdir -p "$W/home" "$W/config/forge" "$W/data" "$W/cache" "$W/state"
+mkdir -m 700 "$W/run"
+ok=0
+cleanup() {
+    [[ -f $W/comp.log ]] && cp "$W/comp.log" "${out%.png}.log"
+    if ((!ok)); then
+        for f in "$W"/*.log; do echo "--- $f" >&2; tail -n 15 "$f" >&2; done
+    fi
+    ((ok && keep)) && return
+    stop_run "$W"
+    rm -rf "$W"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# --- config and theme ---
+toml="$W/config/forge/forge.toml"
+if [[ -n $config ]]; then cp "$config" "$toml"; else "$B/forgectl" config defaults >"$toml"; fi
+# A locked or suspended picture is of no use, and nothing may ask for a password.
+sed -i 's/^\(lock_after_secs\|screen_off_after_secs\|suspend_after_secs\) *=.*/\1 = 0/; s/^lock_on_suspend *=.*/lock_on_suspend = false/' "$toml"
+[[ -n $theme ]] && cp "$theme" "$W/config/forge/theme.json"
+python3 - "$toml" "$W/config/forge/theme.json" "$mode" "$wallpaper" <<'EOF' || die "config"
+import json, pathlib, re, sys
+toml, theme, mode, wallpaper = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+data = json.loads(theme.read_text()) if theme.exists() else {"dark": True, "accent": "#7F8EF5"}
+if mode:
+    data["dark"] = mode == "dark"
+theme.write_text(json.dumps(data))
+text = toml.read_text()
+def appearance(key, value):
+    global text
+    line = f"{key} = {value}"
+    text, n = re.subn(rf"(?m)^{key} *=.*$", lambda _: line, text)
+    if not n:
+        if re.search(r"(?m)^\[appearance\]", text):
+            text = re.sub(r"(?m)^\[appearance\].*$", lambda m: m[0] + "\n" + line, text)
+        else:
+            text += f"\n[appearance]\n{line}\n"
+if wallpaper:
+    appearance("wallpaper", json.dumps(wallpaper))
+if mode:
+    appearance("dark", "true" if mode == "dark" else "false")
+toml.write_text(text)
+EOF
+
+cat >"$W/dbus.conf" <<EOF
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$W/run/bus</listen>
+  <auth>EXTERNAL</auth>
+  <!-- No service folders: nothing (portals, keyrings) is started by D-Bus. -->
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+
+# --- the session: an environment of its own, nothing of yours in it ---
+session=(env -i "PATH=$B:$PATH" "LANG=${LANG:-C.UTF-8}" "USER=${USER:-$(id -un)}" SHELL=/bin/sh
+    "HOME=$W/home" "XDG_RUNTIME_DIR=$W/run" "XDG_CONFIG_HOME=$W/config" "XDG_DATA_HOME=$W/data"
+    "XDG_CACHE_HOME=$W/cache" "XDG_STATE_HOME=$W/state" "FORGE_CONFIG=$toml" "FORGE_SHOT_ID=$W"
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus" "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$W/no-system-bus"
+    XDG_CURRENT_DESKTOP=Forge XDG_SESSION_TYPE=wayland GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 NO_COLOR=1)
+[[ -e /proc/driver/nvidia/version ]] && session+=(GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia)
+
+wait_for() { # description, command…
+    local what=$1 i
+    shift
+    for ((i = 0; i < 100; i++)); do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 0.1
+    done
+    die "timed out waiting for $what"
+}
+
+setsid "${session[@]}" dbus-daemon --nofork --config-file="$W/dbus.conf" </dev/null >"$W/dbus.log" 2>&1 &
+wait_for "the session bus" test -S "$W/run/bus"
+setsid "${session[@]}" weston --backend=headless --renderer=gl --shell=kiosk --no-config --idle-time=0 \
+    --width=1920 --height=1080 --socket=forge-host </dev/null >"$W/weston.log" 2>&1 &
+wait_for "weston" test -S "$W/run/forge-host"
+
+comp_env=(WAYLAND_DISPLAY=forge-host FORGE_TEST_INPUT=1 "RUST_LOG=forge_comp=info,smithay=info,warn")
+((bench)) && comp_env+=(FORGE_FRAME_STATS=1)
+setsid "${session[@]}" "${comp_env[@]}" "$B/forge-comp" --nested </dev/null >"$W/comp.log" 2>&1 &
+echo $! >"$W/comp.pid"
+wait_for "forge-comp" grep -q 'ForgeDE on ' "$W/comp.log"
+wl=$(sed -n 's/.*ForgeDE on \([^ ]*\) (IPC .*/\1/p' "$W/comp.log" | head -1)
+sock=$(sed -n 's/.*ForgeDE on [^ ]* (IPC \([^)]*\)).*/\1/p' "$W/comp.log" | head -1)
+inside=("${session[@]}" "WAYLAND_DISPLAY=$wl" "FORGE_SOCK=$sock" "FORGE_DAEMON_SOCK=$W/run/daemon.sock"
+    GDK_BACKEND=wayland FORGE_TEST_INPUT=1)
+
+setsid "${inside[@]}" "$B/forge-daemon" --no-notifications --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
+wait_for "forge-daemon" test -S "$W/run/daemon.sock"
+setsid "${inside[@]}" "$SHELL_BIN" </dev/null >"$W/shell.log" 2>&1 &
+shell_pid=$!
+sleep "$wait"
+kill -0 "$shell_pid" 2>/dev/null || die "forge-shell exited"
+
+if [[ -n $hook ]]; then
+    "${inside[@]}" bash -c "$hook" </dev/null >"$W/hook.log" 2>&1
+    status=$?
+    cat "$W/hook.log"
+    ((status == 0)) || die "the hook failed ($status)"
+    sleep 1.5
+fi
+
+# --- the picture ---
+"${inside[@]}" "$B/forgectl" screenshot "$W/shot.png" >/dev/null || die "screenshot"
+wait_for "the screenshot" grep -qF "screenshot saved to $W/shot.png" "$W/comp.log"
+cp "$W/shot.png" "$out"
+echo "picture: $out"
+
+if [[ -n $compare ]]; then
+    python3 - "$compare" "$out" "${out%.png}-compare.png" <<'EOF' || die "compare"
+import sys
+from PIL import Image
+ref, shot = (Image.open(p).convert("RGB") for p in sys.argv[1:3])
+if ref.size != shot.size:
+    ref = ref.resize(shot.size, Image.LANCZOS)
+w, h = shot.size
+both = Image.new("RGB", (w * 2 + 8, h), (255, 0, 255))
+both.paste(ref, (0, 0))
+both.paste(shot, (w + 8, 0))
+both.save(sys.argv[3])
+EOF
+    echo "compare: ${out%.png}-compare.png (reference left)"
+fi
+
+grep -m1 -o 'GL Renderer: .*' "$W/comp.log" || grep -m1 -i 'renderer' "$W/comp.log"
+
+# --- frame times ---
+frames() { grep -c ' frame [0-9.]* ms' "$W/comp.log"; }
+if ((bench)); then
+    before=$(frames)
+    # The pointer on the move, so there are frames to time.
+    for ((i = 0; i < 150; i++)); do
+        "${inside[@]}" "$B/forgectl" test pointer $((300 + i * 8)) $((300 + i % 40 * 10)) >/dev/null
+        sleep 0.012
+    done
+    sleep 0.5
+    sed -n 's/.* frame \([0-9.]*\) ms.*/\1/p' "$W/comp.log" | tail -n +$((before + 1)) | sort -n | awk '
+        { t[NR] = $1 }
+        END {
+            if (!NR) { print "frame time: no frames"; exit }
+            printf "frame time (full redraw, GPU done): %d frames, median %.2f ms, p95 %.2f ms, max %.2f ms\n",
+                NR, t[int((NR + 1) / 2)], t[int(NR * 0.95 + 0.5)], t[NR]
+        }'
+    sleep 3
+    before=$(frames)
+    sleep 10
+    echo "idle: $(($(frames) - before)) frames in 10 s"
+fi
+
+ok=1
+if ((keep)); then
+    echo "left running (logs in $W):"
+    echo "  export XDG_RUNTIME_DIR=$W/run WAYLAND_DISPLAY=$wl FORGE_SOCK=$sock FORGE_DAEMON_SOCK=$W/run/daemon.sock DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus FORGE_SHOT_ID=$W"
+    echo "stop it with: $D/tools/shot.sh --stop $W"
+fi
