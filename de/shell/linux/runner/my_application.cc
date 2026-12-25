@@ -62,24 +62,77 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
 static const char* kTransparent = "#00000000";
 
-// Flutter draws each view into a subsurface of its own and gives it the scale
-// once, when the view is made: after the output's scale has gone from 1 to 2
-// (or back) the shell would be drawn twice as big. Nothing public reaches that
-// surface, so the shell starts over in place (all its state is the daemon's and
-// the compositor's).
+// Flutter draws each view into a subsurface of its own. It gives it the buffer
+// scale once, when the view is made, and resizing all five views at once while
+// frames are in flight can deadlock the embedder (the GTK thread waits for the
+// raster thread's mutex while eglSwapBuffers waits for the GTK thread to commit
+// the parent; seen on NVIDIA going from scale 1.5 to 2). So when a screen
+// changes size or scale the shell starts over in place (all its state is the
+// daemon's and the compositor's). It must happen right inside the signal:
+// the compositor announces the new output before it sends the layer surfaces
+// their new size, so restarting at once means no view is ever resized.
 static int views_scale = 0;  // 0 until the views exist
 static char** restart_args = nullptr;
 
-static gboolean restart_cb(gpointer) {
+static void restart(const char* why) {
+  if (restart_args == nullptr) return;
+  g_message("forge-shell starts over: %s", why);
   execv("/proc/self/exe", restart_args);
-  g_warning("forge-shell could not restart for the new scale");
-  return G_SOURCE_REMOVE;
+  g_warning("forge-shell could not restart");
 }
 
 static void scale_changed_cb(GtkWidget* window, GParamSpec*, gpointer) {
   if (views_scale == 0 || gtk_widget_get_scale_factor(window) == views_scale) return;
-  views_scale = 0;  // once
-  g_idle_add(restart_cb, nullptr);
+  restart("the scale changed");
+}
+
+// A screen's size and scale as the views were made for it.
+static guint monitor_shape(GdkMonitor* monitor) {
+  GdkRectangle g;
+  gdk_monitor_get_geometry(monitor, &g);
+  return (static_cast<guint>(g.width) << 16 | static_cast<guint>(g.height)) ^
+         (static_cast<guint>(gdk_monitor_get_scale_factor(monitor)) << 28);
+}
+
+static void monitor_changed_cb(GdkMonitor* monitor, GParamSpec*, gpointer) {
+  guint was = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(monitor), "forge-shape"));
+  if (was != monitor_shape(monitor)) restart("a screen changed");
+}
+
+static void watch_monitor(GdkDisplay*, GdkMonitor* monitor, gpointer) {
+  g_object_set_data(G_OBJECT(monitor), "forge-shape", GUINT_TO_POINTER(monitor_shape(monitor)));
+  g_signal_connect(monitor, "notify::geometry", G_CALLBACK(monitor_changed_cb), nullptr);
+  g_signal_connect(monitor, "notify::scale-factor", G_CALLBACK(monitor_changed_cb), nullptr);
+}
+
+static void watch_monitors() {
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) return;
+  for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
+    watch_monitor(display, gdk_display_get_monitor(display, i), nullptr);
+  }
+  g_signal_connect(display, "monitor-added", G_CALLBACK(watch_monitor), nullptr);
+}
+
+// The last line of defence: a GTK thread that stops turning (the embedder has
+// more than one way to deadlock) leaves a frozen shell that nothing else
+// notices. Five checks in a row, two seconds apart, start it over. Counting
+// checks, not time, so a suspend doesn't look like a hang.
+static gint main_loop_alive = 1;
+
+static gboolean alive_cb(gpointer) {
+  g_atomic_int_set(&main_loop_alive, 1);
+  return G_SOURCE_REMOVE;
+}
+
+static gpointer watchdog_thread(gpointer) {
+  for (int stuck = 0;;) {
+    g_usleep(2 * G_USEC_PER_SEC);
+    stuck = g_atomic_int_compare_and_exchange(&main_loop_alive, 1, 0) ? 0 : stuck + 1;
+    if (stuck >= 5) restart("its main loop is stuck");
+    g_idle_add_full(G_PRIORITY_HIGH, alive_cb, nullptr, nullptr);
+  }
+  return nullptr;
 }
 
 // Flutter's GTK embedder draws its (premultiplied) frame onto the window with
@@ -392,6 +445,8 @@ static void my_application_activate(GApplication* application) {
   if (self->panel_height < 24) self->panel_height = 50;
 
   fix_embedder_blending();
+  // Before any view: a screen that changes from here on restarts the shell.
+  watch_monitors();
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(project, self->dart_entrypoint_arguments);
@@ -444,6 +499,7 @@ static void my_application_activate(GApplication* application) {
   for (char** a = self->dart_entrypoint_arguments; a != nullptr && *a != nullptr; a++) g_ptr_array_add(args, g_strdup(*a));
   g_ptr_array_add(args, nullptr);
   restart_args = reinterpret_cast<char**>(g_ptr_array_free(args, FALSE));
+  g_thread_unref(g_thread_new("watchdog", watchdog_thread, nullptr));
   set_input_regions(self->playing, nullptr);
 }
 

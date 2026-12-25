@@ -87,6 +87,7 @@ pub enum _Request {
     TestPointer { x: f64, y: f64 },
     TestButton { press: bool, right: bool },
     TestKey { code: u32 },
+    TestOutputSize { width: i32, height: i32 },
     DaemonState,
     SetVolume { percent: u32 },
     SetMuted { muted: bool },

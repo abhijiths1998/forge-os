@@ -373,7 +373,8 @@ impl Forge {
             R::TestPointer { x, y } if test_input => self.test_pointer((x, y).into()),
             R::TestButton { press, right } if test_input => self.test_button(press, right),
             R::TestKey { code } if test_input => self.test_key(code),
-            R::TestPointer { .. } | R::TestButton { .. } | R::TestKey { .. } => {
+            R::TestOutputSize { width, height } if test_input => self.test_output_size(width, height)?,
+            R::TestPointer { .. } | R::TestButton { .. } | R::TestKey { .. } | R::TestOutputSize { .. } => {
                 return Err("test input needs FORGE_TEST_INPUT=1".into());
             }
             _ => return Err("not a compositor request (ask forge-daemon)".into()),

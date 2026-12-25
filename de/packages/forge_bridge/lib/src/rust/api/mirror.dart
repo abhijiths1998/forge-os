@@ -184,6 +184,10 @@ sealed class Request with _$Request {
   const factory Request.testButton({required bool press, required bool right}) =
       Request_TestButton;
   const factory Request.testKey({required int code}) = Request_TestKey;
+  const factory Request.testOutputSize({
+    required int width,
+    required int height,
+  }) = Request_TestOutputSize;
   const factory Request.daemonState() = Request_DaemonState;
   const factory Request.setVolume({required int percent}) = Request_SetVolume;
   const factory Request.setMuted({required bool muted}) = Request_SetMuted;

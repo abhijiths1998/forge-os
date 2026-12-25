@@ -2131,102 +2131,107 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 25:
         return Request_TestKey(code: dco_decode_u_32(raw[1]));
       case 26:
-        return Request_DaemonState();
+        return Request_TestOutputSize(
+          width: dco_decode_i_32(raw[1]),
+          height: dco_decode_i_32(raw[2]),
+        );
       case 27:
-        return Request_SetVolume(percent: dco_decode_u_32(raw[1]));
+        return Request_DaemonState();
       case 28:
-        return Request_SetMuted(muted: dco_decode_bool(raw[1]));
+        return Request_SetVolume(percent: dco_decode_u_32(raw[1]));
       case 29:
-        return Request_ChangeVolume(delta: dco_decode_i_32(raw[1]));
+        return Request_SetMuted(muted: dco_decode_bool(raw[1]));
       case 30:
-        return Request_ToggleMute();
+        return Request_ChangeVolume(delta: dco_decode_i_32(raw[1]));
       case 31:
-        return Request_ToggleMicMute();
+        return Request_ToggleMute();
       case 32:
-        return Request_ChangeBrightness(delta: dco_decode_i_32(raw[1]));
+        return Request_ToggleMicMute();
       case 33:
-        return Request_SetMicMuted(muted: dco_decode_bool(raw[1]));
+        return Request_ChangeBrightness(delta: dco_decode_i_32(raw[1]));
       case 34:
-        return Request_SetDefaultSink(name: dco_decode_String(raw[1]));
+        return Request_SetMicMuted(muted: dco_decode_bool(raw[1]));
       case 35:
-        return Request_SetBrightness(percent: dco_decode_u_32(raw[1]));
+        return Request_SetDefaultSink(name: dco_decode_String(raw[1]));
       case 36:
-        return Request_SetPowerProfile(profile: dco_decode_String(raw[1]));
+        return Request_SetBrightness(percent: dco_decode_u_32(raw[1]));
       case 37:
-        return Request_SetThermalProfile(profile: dco_decode_String(raw[1]));
+        return Request_SetPowerProfile(profile: dco_decode_String(raw[1]));
       case 38:
-        return Request_SetWifi(enabled: dco_decode_bool(raw[1]));
+        return Request_SetThermalProfile(profile: dco_decode_String(raw[1]));
       case 39:
+        return Request_SetWifi(enabled: dco_decode_bool(raw[1]));
+      case 40:
         return Request_WifiConnect(
           ssid: dco_decode_String(raw[1]),
           password: dco_decode_opt_String(raw[2]),
         );
-      case 40:
-        return Request_WifiScan();
       case 41:
-        return Request_SetBluetooth(enabled: dco_decode_bool(raw[1]));
+        return Request_WifiScan();
       case 42:
+        return Request_SetBluetooth(enabled: dco_decode_bool(raw[1]));
+      case 43:
         return Request_BluetoothConnect(
           address: dco_decode_String(raw[1]),
           connect: dco_decode_bool(raw[2]),
         );
-      case 43:
-        return Request_BluetoothScan(enabled: dco_decode_bool(raw[1]));
       case 44:
-        return Request_BluetoothPair(address: dco_decode_String(raw[1]));
+        return Request_BluetoothScan(enabled: dco_decode_bool(raw[1]));
       case 45:
-        return Request_BluetoothForget(address: dco_decode_String(raw[1]));
+        return Request_BluetoothPair(address: dco_decode_String(raw[1]));
       case 46:
+        return Request_BluetoothForget(address: dco_decode_String(raw[1]));
+      case 47:
         return Request_BluetoothTrust(
           address: dco_decode_String(raw[1]),
           trusted: dco_decode_bool(raw[2]),
         );
-      case 47:
-        return Request_BluetoothDiscoverable(enabled: dco_decode_bool(raw[1]));
       case 48:
-        return Request_BluetoothRename(alias: dco_decode_String(raw[1]));
+        return Request_BluetoothDiscoverable(enabled: dco_decode_bool(raw[1]));
       case 49:
-        return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
+        return Request_BluetoothRename(alias: dco_decode_String(raw[1]));
       case 50:
-        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+        return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
       case 51:
-        return Request_Media(action: dco_decode_media_action(raw[1]));
+        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
       case 52:
-        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+        return Request_Media(action: dco_decode_media_action(raw[1]));
       case 53:
+        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+      case 54:
         return Request_NotificationAction(
           id: dco_decode_u_32(raw[1]),
           action: dco_decode_String(raw[2]),
         );
-      case 54:
-        return Request_NotificationClearAll();
       case 55:
-        return Request_Power(action: dco_decode_power_action(raw[1]));
+        return Request_NotificationClearAll();
       case 56:
-        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
+        return Request_Power(action: dco_decode_power_action(raw[1]));
       case 57:
-        return Request_WallpaperNext();
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 58:
-        return Request_WallpaperPrev();
+        return Request_WallpaperNext();
       case 59:
-        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+        return Request_WallpaperPrev();
       case 60:
-        return Request_WallpaperCurrent();
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
       case 61:
+        return Request_WallpaperCurrent();
+      case 62:
         return Request_WallpaperFavourite(
           path: dco_decode_String(raw[1]),
           favourite: dco_decode_bool(raw[2]),
         );
-      case 62:
-        return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
       case 63:
+        return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
+      case 64:
         return Request_WallpaperSearch(
           source: dco_decode_String(raw[1]),
           query: dco_decode_String(raw[2]),
           anime: dco_decode_bool(raw[3]),
           page: dco_decode_u_32(raw[4]),
         );
-      case 64:
+      case 65:
         return Request_WallpaperDownload(
           item: dco_decode_box_autoadd_online_item(raw[1]),
         );
@@ -3864,123 +3869,127 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_code = sse_decode_u_32(deserializer);
         return Request_TestKey(code: var_code);
       case 26:
-        return Request_DaemonState();
+        var var_width = sse_decode_i_32(deserializer);
+        var var_height = sse_decode_i_32(deserializer);
+        return Request_TestOutputSize(width: var_width, height: var_height);
       case 27:
+        return Request_DaemonState();
+      case 28:
         var var_percent = sse_decode_u_32(deserializer);
         return Request_SetVolume(percent: var_percent);
-      case 28:
+      case 29:
         var var_muted = sse_decode_bool(deserializer);
         return Request_SetMuted(muted: var_muted);
-      case 29:
+      case 30:
         var var_delta = sse_decode_i_32(deserializer);
         return Request_ChangeVolume(delta: var_delta);
-      case 30:
-        return Request_ToggleMute();
       case 31:
-        return Request_ToggleMicMute();
+        return Request_ToggleMute();
       case 32:
+        return Request_ToggleMicMute();
+      case 33:
         var var_delta = sse_decode_i_32(deserializer);
         return Request_ChangeBrightness(delta: var_delta);
-      case 33:
+      case 34:
         var var_muted = sse_decode_bool(deserializer);
         return Request_SetMicMuted(muted: var_muted);
-      case 34:
+      case 35:
         var var_name = sse_decode_String(deserializer);
         return Request_SetDefaultSink(name: var_name);
-      case 35:
+      case 36:
         var var_percent = sse_decode_u_32(deserializer);
         return Request_SetBrightness(percent: var_percent);
-      case 36:
-        var var_profile = sse_decode_String(deserializer);
-        return Request_SetPowerProfile(profile: var_profile);
       case 37:
         var var_profile = sse_decode_String(deserializer);
-        return Request_SetThermalProfile(profile: var_profile);
+        return Request_SetPowerProfile(profile: var_profile);
       case 38:
+        var var_profile = sse_decode_String(deserializer);
+        return Request_SetThermalProfile(profile: var_profile);
+      case 39:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetWifi(enabled: var_enabled);
-      case 39:
+      case 40:
         var var_ssid = sse_decode_String(deserializer);
         var var_password = sse_decode_opt_String(deserializer);
         return Request_WifiConnect(ssid: var_ssid, password: var_password);
-      case 40:
-        return Request_WifiScan();
       case 41:
+        return Request_WifiScan();
+      case 42:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetBluetooth(enabled: var_enabled);
-      case 42:
+      case 43:
         var var_address = sse_decode_String(deserializer);
         var var_connect = sse_decode_bool(deserializer);
         return Request_BluetoothConnect(
           address: var_address,
           connect: var_connect,
         );
-      case 43:
+      case 44:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_BluetoothScan(enabled: var_enabled);
-      case 44:
-        var var_address = sse_decode_String(deserializer);
-        return Request_BluetoothPair(address: var_address);
       case 45:
         var var_address = sse_decode_String(deserializer);
-        return Request_BluetoothForget(address: var_address);
+        return Request_BluetoothPair(address: var_address);
       case 46:
+        var var_address = sse_decode_String(deserializer);
+        return Request_BluetoothForget(address: var_address);
+      case 47:
         var var_address = sse_decode_String(deserializer);
         var var_trusted = sse_decode_bool(deserializer);
         return Request_BluetoothTrust(
           address: var_address,
           trusted: var_trusted,
         );
-      case 47:
+      case 48:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_BluetoothDiscoverable(enabled: var_enabled);
-      case 48:
+      case 49:
         var var_alias = sse_decode_String(deserializer);
         return Request_BluetoothRename(alias: var_alias);
-      case 49:
-        var var_enabled = sse_decode_bool(deserializer);
-        return Request_SetDnd(enabled: var_enabled);
       case 50:
         var var_enabled = sse_decode_bool(deserializer);
-        return Request_SetDark(enabled: var_enabled);
+        return Request_SetDnd(enabled: var_enabled);
       case 51:
+        var var_enabled = sse_decode_bool(deserializer);
+        return Request_SetDark(enabled: var_enabled);
+      case 52:
         var var_action = sse_decode_media_action(deserializer);
         return Request_Media(action: var_action);
-      case 52:
+      case 53:
         var var_id = sse_decode_u_32(deserializer);
         return Request_NotificationDismiss(id: var_id);
-      case 53:
+      case 54:
         var var_id = sse_decode_u_32(deserializer);
         var var_action = sse_decode_String(deserializer);
         return Request_NotificationAction(id: var_id, action: var_action);
-      case 54:
-        return Request_NotificationClearAll();
       case 55:
+        return Request_NotificationClearAll();
+      case 56:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
-      case 56:
+      case 57:
         var var_target = sse_decode_String(deserializer);
         return Request_WallpaperSet(target: var_target);
-      case 57:
-        return Request_WallpaperNext();
       case 58:
-        return Request_WallpaperPrev();
+        return Request_WallpaperNext();
       case 59:
+        return Request_WallpaperPrev();
+      case 60:
         var var_folder = sse_decode_opt_String(deserializer);
         return Request_WallpaperList(folder: var_folder);
-      case 60:
-        return Request_WallpaperCurrent();
       case 61:
+        return Request_WallpaperCurrent();
+      case 62:
         var var_path = sse_decode_String(deserializer);
         var var_favourite = sse_decode_bool(deserializer);
         return Request_WallpaperFavourite(
           path: var_path,
           favourite: var_favourite,
         );
-      case 62:
+      case 63:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
-      case 63:
+      case 64:
         var var_source = sse_decode_String(deserializer);
         var var_query = sse_decode_String(deserializer);
         var var_anime = sse_decode_bool(deserializer);
@@ -3991,7 +4000,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           anime: var_anime,
           page: var_page,
         );
-      case 64:
+      case 65:
         var var_item = sse_decode_box_autoadd_online_item(deserializer);
         return Request_WallpaperDownload(item: var_item);
       default:
@@ -5370,122 +5379,126 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Request_TestKey(code: final code):
         sse_encode_i_32(25, serializer);
         sse_encode_u_32(code, serializer);
-      case Request_DaemonState():
+      case Request_TestOutputSize(width: final width, height: final height):
         sse_encode_i_32(26, serializer);
-      case Request_SetVolume(percent: final percent):
+        sse_encode_i_32(width, serializer);
+        sse_encode_i_32(height, serializer);
+      case Request_DaemonState():
         sse_encode_i_32(27, serializer);
+      case Request_SetVolume(percent: final percent):
+        sse_encode_i_32(28, serializer);
         sse_encode_u_32(percent, serializer);
       case Request_SetMuted(muted: final muted):
-        sse_encode_i_32(28, serializer);
+        sse_encode_i_32(29, serializer);
         sse_encode_bool(muted, serializer);
       case Request_ChangeVolume(delta: final delta):
-        sse_encode_i_32(29, serializer);
+        sse_encode_i_32(30, serializer);
         sse_encode_i_32(delta, serializer);
       case Request_ToggleMute():
-        sse_encode_i_32(30, serializer);
-      case Request_ToggleMicMute():
         sse_encode_i_32(31, serializer);
-      case Request_ChangeBrightness(delta: final delta):
+      case Request_ToggleMicMute():
         sse_encode_i_32(32, serializer);
+      case Request_ChangeBrightness(delta: final delta):
+        sse_encode_i_32(33, serializer);
         sse_encode_i_32(delta, serializer);
       case Request_SetMicMuted(muted: final muted):
-        sse_encode_i_32(33, serializer);
+        sse_encode_i_32(34, serializer);
         sse_encode_bool(muted, serializer);
       case Request_SetDefaultSink(name: final name):
-        sse_encode_i_32(34, serializer);
+        sse_encode_i_32(35, serializer);
         sse_encode_String(name, serializer);
       case Request_SetBrightness(percent: final percent):
-        sse_encode_i_32(35, serializer);
+        sse_encode_i_32(36, serializer);
         sse_encode_u_32(percent, serializer);
       case Request_SetPowerProfile(profile: final profile):
-        sse_encode_i_32(36, serializer);
-        sse_encode_String(profile, serializer);
-      case Request_SetThermalProfile(profile: final profile):
         sse_encode_i_32(37, serializer);
         sse_encode_String(profile, serializer);
-      case Request_SetWifi(enabled: final enabled):
+      case Request_SetThermalProfile(profile: final profile):
         sse_encode_i_32(38, serializer);
+        sse_encode_String(profile, serializer);
+      case Request_SetWifi(enabled: final enabled):
+        sse_encode_i_32(39, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_WifiConnect(ssid: final ssid, password: final password):
-        sse_encode_i_32(39, serializer);
+        sse_encode_i_32(40, serializer);
         sse_encode_String(ssid, serializer);
         sse_encode_opt_String(password, serializer);
       case Request_WifiScan():
-        sse_encode_i_32(40, serializer);
-      case Request_SetBluetooth(enabled: final enabled):
         sse_encode_i_32(41, serializer);
+      case Request_SetBluetooth(enabled: final enabled):
+        sse_encode_i_32(42, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_BluetoothConnect(
         address: final address,
         connect: final connect,
       ):
-        sse_encode_i_32(42, serializer);
+        sse_encode_i_32(43, serializer);
         sse_encode_String(address, serializer);
         sse_encode_bool(connect, serializer);
       case Request_BluetoothScan(enabled: final enabled):
-        sse_encode_i_32(43, serializer);
+        sse_encode_i_32(44, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_BluetoothPair(address: final address):
-        sse_encode_i_32(44, serializer);
+        sse_encode_i_32(45, serializer);
         sse_encode_String(address, serializer);
       case Request_BluetoothForget(address: final address):
-        sse_encode_i_32(45, serializer);
+        sse_encode_i_32(46, serializer);
         sse_encode_String(address, serializer);
       case Request_BluetoothTrust(
         address: final address,
         trusted: final trusted,
       ):
-        sse_encode_i_32(46, serializer);
+        sse_encode_i_32(47, serializer);
         sse_encode_String(address, serializer);
         sse_encode_bool(trusted, serializer);
       case Request_BluetoothDiscoverable(enabled: final enabled):
-        sse_encode_i_32(47, serializer);
+        sse_encode_i_32(48, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_BluetoothRename(alias: final alias):
-        sse_encode_i_32(48, serializer);
+        sse_encode_i_32(49, serializer);
         sse_encode_String(alias, serializer);
       case Request_SetDnd(enabled: final enabled):
-        sse_encode_i_32(49, serializer);
-        sse_encode_bool(enabled, serializer);
-      case Request_SetDark(enabled: final enabled):
         sse_encode_i_32(50, serializer);
         sse_encode_bool(enabled, serializer);
-      case Request_Media(action: final action):
+      case Request_SetDark(enabled: final enabled):
         sse_encode_i_32(51, serializer);
+        sse_encode_bool(enabled, serializer);
+      case Request_Media(action: final action):
+        sse_encode_i_32(52, serializer);
         sse_encode_media_action(action, serializer);
       case Request_NotificationDismiss(id: final id):
-        sse_encode_i_32(52, serializer);
+        sse_encode_i_32(53, serializer);
         sse_encode_u_32(id, serializer);
       case Request_NotificationAction(id: final id, action: final action):
-        sse_encode_i_32(53, serializer);
+        sse_encode_i_32(54, serializer);
         sse_encode_u_32(id, serializer);
         sse_encode_String(action, serializer);
       case Request_NotificationClearAll():
-        sse_encode_i_32(54, serializer);
-      case Request_Power(action: final action):
         sse_encode_i_32(55, serializer);
+      case Request_Power(action: final action):
+        sse_encode_i_32(56, serializer);
         sse_encode_power_action(action, serializer);
       case Request_WallpaperSet(target: final target):
-        sse_encode_i_32(56, serializer);
+        sse_encode_i_32(57, serializer);
         sse_encode_String(target, serializer);
       case Request_WallpaperNext():
-        sse_encode_i_32(57, serializer);
-      case Request_WallpaperPrev():
         sse_encode_i_32(58, serializer);
-      case Request_WallpaperList(folder: final folder):
+      case Request_WallpaperPrev():
         sse_encode_i_32(59, serializer);
+      case Request_WallpaperList(folder: final folder):
+        sse_encode_i_32(60, serializer);
         sse_encode_opt_String(folder, serializer);
       case Request_WallpaperCurrent():
-        sse_encode_i_32(60, serializer);
+        sse_encode_i_32(61, serializer);
       case Request_WallpaperFavourite(
         path: final path,
         favourite: final favourite,
       ):
-        sse_encode_i_32(61, serializer);
+        sse_encode_i_32(62, serializer);
         sse_encode_String(path, serializer);
         sse_encode_bool(favourite, serializer);
       case Request_WallpaperPalette(path: final path):
-        sse_encode_i_32(62, serializer);
+        sse_encode_i_32(63, serializer);
         sse_encode_String(path, serializer);
       case Request_WallpaperSearch(
         source: final source,
@@ -5493,13 +5506,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         anime: final anime,
         page: final page,
       ):
-        sse_encode_i_32(63, serializer);
+        sse_encode_i_32(64, serializer);
         sse_encode_String(source, serializer);
         sse_encode_String(query, serializer);
         sse_encode_bool(anime, serializer);
         sse_encode_u_32(page, serializer);
       case Request_WallpaperDownload(item: final item):
-        sse_encode_i_32(64, serializer);
+        sse_encode_i_32(65, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
   }

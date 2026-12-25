@@ -236,7 +236,8 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             Some("hold") => (Target::Comp, R::TestKey { code: num::<u32>(a(2), "key")? | TEST_KEY_PRESS }),
             Some("let-go") => (Target::Comp, R::TestKey { code: num::<u32>(a(2), "key")? | TEST_KEY_RELEASE }),
-            _ => return Err("test pointer|button|key|hold|let-go".into()),
+            Some("size") => (Target::Comp, R::TestOutputSize { width: num(a(2), "width")?, height: num(a(3), "height")? }),
+            _ => return Err("test pointer|button|key|hold|let-go|size".into()),
         },
         _ => {
             print!("{}", include_str!("main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| format!("{}\n", l.trim_start_matches("//!").trim_start_matches(' '))).collect::<String>());

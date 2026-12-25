@@ -16,7 +16,7 @@ use smithay::{
         EventLoop,
         timer::{TimeoutAction, Timer},
     },
-    utils::{Rectangle, Transform},
+    utils::{Physical, Rectangle, Size, Transform},
 };
 
 use crate::{render, state::Forge};
@@ -80,16 +80,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     state.winit = Some(Winit { backend, damage_tracker, glass, output, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
-        WinitEvent::Resized { size, .. } => {
-            if let Some(w) = state.winit.as_ref() {
-                let output = w.output.clone();
-                output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, None, None);
-                layer_map_for_output(&output).arrange();
-            }
-            state.relayout();
-            state.ipc_changed();
-            state.request_redraw_all();
-        }
+        WinitEvent::Resized { size, .. } => state.winit_resized(size),
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => state.request_redraw_all(),
         WinitEvent::CloseRequested => state.loop_signal.stop(),
@@ -201,6 +192,29 @@ impl Forge {
         if self.animating_now {
             self.redraw = true;
         }
+    }
+}
+
+impl Forge {
+    fn winit_resized(&mut self, size: Size<i32, Physical>) {
+        if let Some(w) = self.winit.as_ref() {
+            let output = w.output.clone();
+            output.change_current_state(Some(Mode { size, refresh: 60_000 }), None, None, None);
+            layer_map_for_output(&output).arrange();
+        }
+        self.relayout();
+        self.ipc_changed();
+        self.request_redraw_all();
+    }
+
+    /// Test input: the screen at another size. The host's window stays as it
+    /// is, so only what fits is seen.
+    pub fn test_output_size(&mut self, width: i32, height: i32) -> Result<(), String> {
+        if self.winit.is_none() || !(320..=7680).contains(&width) || !(240..=4320).contains(&height) {
+            return Err("test size needs a nested screen and a sane size".into());
+        }
+        self.winit_resized((width, height).into());
+        Ok(())
     }
 }
 

@@ -152,6 +152,8 @@ pub enum Request {
     /// An evdev key tapped; with TEST_KEY_PRESS or TEST_KEY_RELEASE or-ed
     /// in, only pressed or only let go (to hold modifiers for a combo).
     TestKey { code: u32 },
+    /// The nested screen at another size, in pixels.
+    TestOutputSize { width: i32, height: i32 },
 
     // ---- daemon (forge-daemon.sock) ----
     /// Reply: [`Reply::Daemon`].
