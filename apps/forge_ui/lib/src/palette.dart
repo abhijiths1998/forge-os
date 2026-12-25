@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'still_water.dart';
 import 'theme.dart';
 
 const fontFamily = 'Plus Jakarta Sans';
@@ -207,8 +208,38 @@ class ForgePalette {
   Color get negative => colours.base.negative;
   int get cornerRadius => theme.cornerRadius;
 
+  /// False when theme.json turns animations off.
+  bool get motion => theme.extra['animations'] != 0;
+
   ThemeData materialTheme() {
     final brightness = dark ? Brightness.dark : Brightness.light;
+    // Fields and menus: a fill, no line.
+    OutlineInputBorder field([Color? edge]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: edge == null ? BorderSide.none : BorderSide(color: edge, width: 1.5));
+    final inputs = InputDecorationTheme(
+      filled: true,
+      isDense: true,
+      fillColor: card,
+      hoverColor: hover,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      border: field(),
+      enabledBorder: field(),
+      disabledBorder: field(),
+      focusedBorder: field(accent),
+      hintStyle: weighted(500, size: 13.5, color: dimText),
+      labelStyle: weighted(500, size: 13.5, color: dimText),
+    );
+    final menu = MenuStyle(
+      backgroundColor: WidgetStatePropertyAll(surface),
+      shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+    );
+    WidgetStateProperty<T> on<T>(T whenOn, T whenOff) =>
+        WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? whenOn : whenOff);
+    final button = ButtonStyle(
+      textStyle: WidgetStatePropertyAll(weighted(650, size: 13)),
+      animationDuration: const Duration(milliseconds: 120),
+    );
     return ThemeData(
       fontFamily: fontFamily,
       brightness: brightness,
@@ -218,8 +249,43 @@ class ForgePalette {
         primary: accent,
         onPrimary: onAccent,
         surface: Colors.transparent,
+        // Tonal buttons: a fill like any other, not the seed's muddy one.
+        secondaryContainer: selected,
+        onSecondaryContainer: text,
       ),
       scaffoldBackgroundColor: Colors.transparent,
+      // DropdownButton's menu takes this one.
+      canvasColor: surface,
+      hoverColor: hover,
+      inputDecorationTheme: inputs,
+      dropdownMenuTheme: DropdownMenuThemeData(inputDecorationTheme: inputs, menuStyle: menu),
+      menuTheme: MenuThemeData(style: menu),
+      switchTheme: SwitchThemeData(
+        thumbColor: on(onAccent, Colors.white),
+        trackColor: on(accent, dark ? selected : text.withValues(alpha: 0.22)),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+      chipTheme: ChipThemeData(
+        color: on(selected, card),
+        surfaceTintColor: Colors.transparent,
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        labelStyle: weighted(500, size: 12.5, color: text),
+      ),
+      listTileTheme: ListTileThemeData(
+        titleTextStyle: weighted(500, size: 14, color: text, height: 1.35),
+        subtitleTextStyle: weighted(500, size: 12.5, color: dimText, height: 1.35),
+        leadingAndTrailingTextStyle: weighted(500, size: 12.5, color: dimText),
+        iconColor: text,
+      ),
+      filledButtonTheme: FilledButtonThemeData(style: button),
+      textButtonTheme: TextButtonThemeData(style: button),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: button.copyWith(
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          backgroundColor: WidgetStatePropertyAll(card),
+        ),
+      ),
       dividerTheme: const DividerThemeData(color: Colors.transparent),
       popupMenuTheme: PopupMenuThemeData(
         color: surface,

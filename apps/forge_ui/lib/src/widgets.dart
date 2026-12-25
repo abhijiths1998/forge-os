@@ -4,6 +4,46 @@ import 'package:flutter/material.dart';
 
 import 'palette.dart';
 
+/// Gives a little under the pointer: 0.97 while pressed, over 120 ms (not
+/// with animations off).
+class Pressable extends StatefulWidget {
+  const Pressable({super.key, required this.palette, required this.child, this.enabled = true});
+
+  static const scale = 0.97;
+  static const duration = Duration(milliseconds: 120);
+
+  final ForgePalette palette;
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  void _set(bool down) {
+    if (down != _down && mounted) setState(() => _down = down);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = !widget.palette.motion || MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: (_) => _set(widget.enabled),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: _down ? Pressable.scale : 1,
+        duration: still ? Duration.zero : Pressable.duration,
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
 /// A rounded translucent panel, the basic Forge surface. No outline: like
 /// the windows, the glass runs to the edge.
 class GlassCard extends StatelessWidget {
@@ -26,16 +66,19 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final card = Material(
       color: selected ? palette.selected : palette.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         hoverColor: palette.hover,
+        hoverDuration: Pressable.duration,
         child: Padding(padding: padding, child: child),
       ),
     );
+    // A card that only holds things doesn't give when they're pressed.
+    return onTap == null ? card : Pressable(palette: palette, child: card);
   }
 }
 
@@ -59,13 +102,17 @@ class PillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = filled ? palette.onAccent : palette.text;
-    return Opacity(
+    return Pressable(
+      palette: palette,
+      enabled: onTap != null,
+      child: Opacity(
       opacity: onTap == null ? 0.5 : 1,
       child: Material(
         color: filled ? palette.accent : palette.hover,
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
+          hoverDuration: Pressable.duration,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -77,6 +124,7 @@ class PillButton extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -206,18 +254,21 @@ class Segmented<T> extends StatelessWidget {
         for (final e in options.entries)
           GestureDetector(
             onTap: () => onChanged(e.key),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
-              decoration: BoxDecoration(
-                color: e.key == value ? palette.selected : Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
+            child: Pressable(
+              palette: palette,
+              child: AnimatedContainer(
+                duration: palette.motion ? Pressable.duration : Duration.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+                decoration: BoxDecoration(
+                  color: e.key == value ? palette.selected : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(e.value,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: palette.text)),
               ),
-              child: Text(e.value,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: palette.text)),
             ),
           ),
       ]),
