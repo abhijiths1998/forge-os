@@ -523,20 +523,33 @@ class PanelPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = m.config.panel;
+    final d = m.config.dock;
+    // The three pills are the design's own size and show no system stats.
+    final still = p.style == 'still-water';
     return Column(children: [
       Section(m: m, title: 'Panel', children: [
         choice(m, 'Style', p.style, const {
+          'still-water': 'Still Water: workspaces, clock, status',
           'classic': 'Classic: full width',
           'floating': 'Floating: one capsule',
           'islands': 'Islands: left, clock, right',
           'pills': 'Pills: a capsule per module',
           'minimal': 'Minimal: slim centred strip',
         }, (v) => p.style = v),
-        slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
-        toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Forge Thermal', p.showSystemStats, (v) => p.showSystemStats = v),
-        toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),
+        if (!still) ...[
+          slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
+          toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Forge Thermal', p.showSystemStats, (v) => p.showSystemStats = v),
+          toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),
+        ],
         toggle(m, '24-hour clock', null, p.clock24H, (v) => p.clock24H = v),
         toggle(m, 'Seconds', 'Wakes the shell every second', p.clockSeconds, (v) => p.clockSeconds = v),
+      ]),
+      Section(m: m, title: 'Dock', children: [
+        toggle(m, 'Dock', 'Pinned and running apps along the bottom', d.enabled, (v) => d.enabled = v),
+        if (d.enabled) ...[
+          toggle(m, 'Autohide', 'Slides away until the pointer reaches the bottom edge', d.autohide, (v) => d.autohide = v),
+          slider(m, 'Icon size', d.iconSize.toDouble(), 32, 72, (v) => d.iconSize = v.round(), divisions: 20, label: (v) => '${v.round()} px'),
+        ],
       ]),
     ]);
   }
