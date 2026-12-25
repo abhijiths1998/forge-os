@@ -14,6 +14,7 @@
 #include <gtk/gtk.h>
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/gdkwayland.h>
+#include <wayland-egl-backend.h>
 #endif
 
 // Flutter's GTK embedder draws its (premultiplied) frame onto the window with
@@ -60,11 +61,58 @@ static inline void forge_fix_blending(void) {
   *separate = (void*)forge_blend_separate;
 }
 
+#ifdef GDK_WINDOWING_WAYLAND
+// Flutter draws its view into a Wayland subsurface of its own and tells the
+// compositor its buffer scale once, when the view is made. After the screen's
+// scale changes under a running app it renders at the new scale into a surface
+// still marked with the old one, and the app shows at twice the size (or half)
+// until it is restarted. So the scale is said again each time the view's
+// buffers are resized for it: at that point size and scale change together,
+// with the next frame.
+static gint forge_scale = 0;  // the window's, once it has changed
+
+static void forge_scale_cb(GtkWidget* window, GParamSpec*, gpointer) {
+  g_atomic_int_set(&forge_scale, gtk_widget_get_scale_factor(window));
+}
+
+// Takes the place of libwayland-egl's for the whole program (the embedder
+// reaches it by name). Not static, so include this header in one file only.
+extern "C" __attribute__((visibility("default"), used)) void
+wl_egl_window_resize(struct wl_egl_window* window, int width, int height,
+                     int dx, int dy) {
+  typedef void (*Resize)(struct wl_egl_window*, int, int, int, int);
+  typedef void (*Marshal)(void*, uint32_t, ...);
+  typedef uint32_t (*Version)(void*);
+  static Resize resize = (Resize)dlsym(RTLD_NEXT, "wl_egl_window_resize");
+  static Marshal marshal = (Marshal)dlsym(RTLD_DEFAULT, "wl_proxy_marshal");
+  static Version version = (Version)dlsym(RTLD_DEFAULT, "wl_proxy_get_version");
+  int scale = g_atomic_int_get(&forge_scale);
+  // wl_surface.set_buffer_scale (request 8, since version 3). `version` 3 of
+  // the egl window is where it names its surface.
+  if (scale > 0 && window->version >= 3 && window->surface != nullptr &&
+      marshal != nullptr && version != nullptr &&
+      version(window->surface) >= 3) {
+    marshal(window->surface, 8, scale);
+  }
+  if (resize != nullptr) resize(window, width, height, dx, dy);
+}
+#endif
+
+// For every window with a Flutter view, before the view is made (GTK tells the
+// window of a new scale before it tells the view).
+static inline void forge_follow_scale(GtkWindow* window) {
+#ifdef GDK_WINDOWING_WAYLAND
+  g_signal_connect(window, "notify::scale-factor", G_CALLBACK(forge_scale_cb),
+                   nullptr);
+#endif
+}
+
 // Before the view is made.
 static inline void forge_add_titlebar(GtkWindow* window, const char* title) {
   gtk_window_set_title(window, title);
   gtk_window_set_decorated(window, FALSE);
   forge_fix_blending();
+  forge_follow_scale(window);
 }
 
 static inline void forge_chrome_cb(FlMethodChannel* channel, FlMethodCall* call,
