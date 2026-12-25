@@ -189,7 +189,8 @@ class ForgePalette {
   Color get text => colours.base.windowFg;
   Color get dimText => colours.tint(colours.base.inactiveFg);
   Color get accent => colours.accent;
-  Color get onAccent => Colors.white;
+  /// White, or a dark ink on a light accent (the wallpaper's peach or sky).
+  Color get onAccent => accent.computeLuminance() > 0.35 ? const Color(0xFF2A1A22) : Colors.white;
 
   /// Hairlines inside a surface (dividers), never around it.
   Color get rim => dark ? const Color(0x22FFFFFF) : const Color(0x70FFFFFF);
