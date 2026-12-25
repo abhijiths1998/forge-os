@@ -520,6 +520,19 @@ class _Preview extends StatelessWidget {
     final backdrop = theme.dark
         ? [c.tint(const Color(0xFF2B2F6E)), c.tint(const Color(0xFF6B3A6E)), const Color(0xFFB0685A)]
         : [c.tint(const Color(0xFFB8C2F2)), c.tint(const Color(0xFFE6C3E8)), const Color(0xFFF2CFB8)];
+    const least = 360.0;
+    return LayoutBuilder(
+      builder: (context, box) => FittedBox(
+        fit: BoxFit.scaleDown,
+        child: SizedBox(
+          width: box.maxWidth < least ? least : box.maxWidth,
+          child: _mock(p, c, r, backdrop),
+        ),
+      ),
+    );
+  }
+
+  Widget _mock(ForgePalette p, ThemeColours c, double r, List<Color> backdrop) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: Container(
@@ -776,6 +789,9 @@ class _Rail extends StatelessWidget {
       color: p.sidebar,
       child: Column(children: [
         SidebarHead(palette: p),
+        // Scrolls in a window too short for all five.
+        Expanded(
+          child: ListView(padding: EdgeInsets.zero, children: [
         for (final MapEntry(key: pg, value: (icon, label)) in _items.entries)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -797,6 +813,8 @@ class _Rail extends StatelessWidget {
               ),
             ),
           ),
+          ]),
+        ),
       ]),
     );
   }

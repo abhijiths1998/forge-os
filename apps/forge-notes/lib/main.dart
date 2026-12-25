@@ -33,6 +33,9 @@ class _NotesAppState extends State<NotesApp> {
   Live? live;
   Doctor? doc;
   bool panel = true;
+  /// A narrow window has no room for the note and its recordings side by
+  /// side: the recordings take the note's place while asked for.
+  bool _narrow = false, _narrowPanel = false;
   Timer? _tick, _themePoll;
   int _n = 0;
   String _shown = '';
@@ -104,7 +107,7 @@ class _NotesAppState extends State<NotesApp> {
       if (live case final l?) '${l.state} ${l.note} ${l.elapsed.inSeconds}',
       for (final n in notes)
         '${n.dir} ${n.title} ${n.preview} ${n.recordingCount} ${n.modified} ${fmtRelative(n.modified)}',
-      if (panel && open != null)
+      if ((_narrow ? _narrowPanel : panel) && open != null)
         for (final r in recordingsOf(open)) '${r.dir} ${r.state} ${r.progress} ${r.media?.path} ${r.summaryText?.hashCode}',
     ].join('\n');
   }
@@ -243,33 +246,55 @@ class _NotesAppState extends State<NotesApp> {
           child: Scaffold(
             // Windows has no blur behind the window, so it is drawn solid there.
             backgroundColor: isWin ? p.window.withValues(alpha: 1) : p.window,
-            body: Row(children: [
-              SizedBox(width: 290, child: _sidebar(p)),
-              Expanded(child: _main(p)),
-              if (panel && _open != null)
-                SizedBox(
-                  width: 340,
-                  child: RecorderPanel(
-                    key: ValueKey(_open!.dir),
-                    note: _open!,
-                    palette: p,
-                    live: live,
-                    doctor: doc,
-                    onToast: _toast,
-                    onChanged: () => setState(() {
-                      live = liveRecording();
-                      _reload();
-                    }),
-                    onGoToNote: _select,
-                    onRecheck: _recheck,
+            body: LayoutBuilder(builder: (context, box) {
+              _narrow = box.maxWidth < 880;
+              final recordings = _open != null && (_narrow ? _narrowPanel : panel);
+              return Row(children: [
+                SizedBox(width: _narrow ? 230 : 290, child: _sidebar(p)),
+                if (!_narrow) ...[
+                  Expanded(child: _main(p)),
+                  if (recordings) SizedBox(width: 340, child: _recorder(p)),
+                ] else
+                  Expanded(
+                    child: Stack(children: [
+                      // Kept alive, so what was typed is not lost.
+                      Offstage(offstage: recordings, child: _main(p)),
+                      if (recordings)
+                        Column(children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(() => _narrowPanel = false),
+                              icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                              label: const Text('Back to the note'),
+                            ),
+                          ),
+                          Expanded(child: _recorder(p)),
+                        ]),
+                    ]),
                   ),
-                ),
-            ]),
+              ]);
+            }),
           ),
         ),
       ),
     );
   }
+
+  Widget _recorder(ForgePalette p) => RecorderPanel(
+        key: ValueKey(_open!.dir),
+        note: _open!,
+        palette: p,
+        live: live,
+        doctor: doc,
+        onToast: _toast,
+        onChanged: () => setState(() {
+          live = liveRecording();
+          _reload();
+        }),
+        onGoToNote: _select,
+        onRecheck: _recheck,
+      );
 
   Widget _sidebar(ForgePalette p) {
     final q = _search.text.toLowerCase().trim();
@@ -444,13 +469,13 @@ class _NotesAppState extends State<NotesApp> {
       onSaveFailed: _toast,
       toolbarTrailing: [
         IconButton(
-          tooltip: panel ? 'Hide recordings' : 'Record & recordings',
-          onPressed: () => setState(() => panel = !panel),
+          tooltip: panel && !_narrow ? 'Hide recordings' : 'Record & recordings',
+          onPressed: () => setState(() => _narrow ? _narrowPanel = true : panel = !panel),
           icon: Badge(
-            isLabelVisible: live != null && !panel,
+            isLabelVisible: live != null && (_narrow || !panel),
             backgroundColor: recRed,
             smallSize: 8,
-            child: Icon(panel ? Icons.view_sidebar_rounded : Icons.mic_none_rounded, color: p.dimText, size: 20),
+            child: Icon(panel && !_narrow ? Icons.view_sidebar_rounded : Icons.mic_none_rounded, color: p.dimText, size: 20),
           ),
         ),
         PopupMenuButton<String>(
@@ -493,9 +518,12 @@ class _NotesAppState extends State<NotesApp> {
           ]),
         );
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // Scrolls when the window is too short for it.
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Notes that can listen.', style: TextStyle(color: p.text, fontSize: 26, fontWeight: FontWeight.w700)),
           const SizedBox(height: 18),
           step(Icons.edit_note_rounded, 'Write', 'Plain Markdown notes, saved as you type in Documents/Forge Notes.'),
@@ -504,12 +532,12 @@ class _NotesAppState extends State<NotesApp> {
           step(Icons.auto_awesome_rounded, 'Get the notes',
               'It transcribes on this computer, then AI notes (summary, deadlines, key terms) land in the note.'),
           const SizedBox(height: 22),
-          Row(children: [
+          Wrap(spacing: 10, runSpacing: 10, children: [
             PillButton(palette: p, label: 'New note', icon: Icons.add_rounded, filled: true, onTap: _newNote),
-            const SizedBox(width: 10),
             PillButton(palette: p, label: 'New note and record', icon: Icons.mic_rounded, onTap: _quickRecord),
           ]),
         ]),
+        ),
       ),
     );
   }

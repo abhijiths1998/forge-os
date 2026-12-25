@@ -421,16 +421,21 @@ class _CalendarAppState extends State<CalendarApp> {
           autofocus: true,
           onKeyEvent: _onKey,
           child: Stack(children: [
-            Row(children: [
-              _sidebar(p),
-              Expanded(
-                child: Column(children: [
-                  // The empty parts of the header drag the window.
-                  Stack(children: [const Positioned.fill(child: WindowDragArea()), _header(p)]),
-                  Expanded(child: _body(p)),
-                ]),
-              ),
-            ]),
+            LayoutBuilder(builder: (context, box) {
+              // In a narrow window the sidebar goes: the grid needs the room.
+              final wide = box.maxWidth >= 760;
+              return Row(children: [
+                if (wide) _sidebar(p),
+                Expanded(
+                  child: Column(children: [
+                    if (!wide) SizedBox(height: 40, child: _narrowBar(p)),
+                    // The empty parts of the header drag the window.
+                    Stack(children: [const Positioned.fill(child: WindowDragArea()), _header(p, wide)]),
+                    Expanded(child: _body(p)),
+                  ]),
+                ),
+              ]);
+            }),
             if (_reminder != null)
               Positioned(
                 top: 14,
@@ -627,21 +632,39 @@ class _CalendarAppState extends State<CalendarApp> {
         child: Text(t, style: TextStyle(color: p.dimText, fontSize: 12.5, fontWeight: FontWeight.w600)),
       );
 
-  Widget _header(ForgePalette p) => Container(
-        height: 62,
-        padding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
-        child: Row(children: [
+  /// What the sidebar held that can't be done without: the window's dots and
+  /// a new event.
+  Widget _narrowBar(ForgePalette p) => WindowBar(
+        palette: p,
+        title: _results != null ? 'Search' : _heading,
+        trailing: [
+          IconButton(
+            tooltip: 'New event',
+            icon: Icon(Icons.add_rounded, color: p.accent),
+            onPressed: () => _new(_newStart()),
+          ),
+        ],
+      );
+
+  Widget _header(ForgePalette p, bool wide) => Container(
+        height: wide ? 62 : 46,
+        padding: EdgeInsets.fromLTRB(wide ? 20 : 12, wide ? 8 : 4, wide ? 16 : 10, wide ? 8 : 4),
+        child: LayoutBuilder(builder: (context, box) => Row(children: [
           PillButton(palette: p, label: 'Today', onTap: _today),
           const SizedBox(width: 10),
           _navBtn(p, Icons.chevron_left_rounded, () => _step(-1)),
           _navBtn(p, Icons.chevron_right_rounded, () => _step(1)),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(_results != null ? 'Search' : _heading,
-                overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontSize: 21, fontWeight: FontWeight.w800)),
+            // Narrow windows have it in the bar above.
+            child: !wide
+                ? const SizedBox()
+                : Text(_results != null ? 'Search' : _heading,
+                    overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text, fontSize: 21, fontWeight: FontWeight.w800)),
           ),
+          // Ctrl+F still goes to it; in a narrow window it is as wide as it can be.
           SizedBox(
-            width: 200,
+            width: box.maxWidth >= 640 ? 200 : (box.maxWidth - 468).clamp(40, 160).toDouble(),
             height: 36,
             child: TextField(
               controller: _searchText,
@@ -668,7 +691,7 @@ class _CalendarAppState extends State<CalendarApp> {
             value: _view,
             onChanged: _setView,
           ),
-        ]),
+        ])),
       );
 
   Widget _navBtn(ForgePalette p, IconData icon, VoidCallback onTap) => InkResponse(

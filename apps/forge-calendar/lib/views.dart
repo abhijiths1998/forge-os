@@ -64,7 +64,7 @@ class MonthView extends StatelessWidget {
           for (var i = 0; i < 7; i++)
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: EdgeInsets.symmetric(vertical: MediaQuery.sizeOf(context).height < 420 ? 2 : 8),
                 child: Text(shortDay(addDays(start, i).weekday),
                     textAlign: TextAlign.center,
                     style: TextStyle(color: p.dimText, fontSize: 12.5, fontWeight: FontWeight.w600)),
@@ -90,6 +90,7 @@ class MonthView extends StatelessWidget {
                           selected: addDays(start, w * 7 + i) == selected,
                           events: byDay[addDays(start, w * 7 + i)] ?? const [],
                           fit: fit,
+                          compact: cellH < 44,
                           onSelect: onSelect,
                           onOpen: onOpen,
                           onNew: onNew,
@@ -116,6 +117,7 @@ class _DayCell extends StatelessWidget {
     required this.selected,
     required this.events,
     required this.fit,
+    required this.compact,
     required this.onSelect,
     required this.onOpen,
     required this.onNew,
@@ -128,6 +130,7 @@ class _DayCell extends StatelessWidget {
   final bool inMonth, isToday, selected;
   final List<Occurrence> events;
   final int fit;
+  final bool compact;
   final ValueChanged<DateTime> onSelect;
   final OpenEvent onOpen;
   final NewEvent onNew;
@@ -136,13 +139,14 @@ class _DayCell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
-    final shown = events.length > fit ? max(0, fit - 1) : events.length;
+    final shown = compact ? 0 : (events.length > fit ? max(0, fit - 1) : events.length);
     return GestureDetector(
       onTap: () => onSelect(date),
       onDoubleTap: () => onNew(DateTime(date.year, date.month, date.day, 9), allDay: false),
       child: Container(
-        margin: const EdgeInsets.all(2),
-        padding: const EdgeInsets.fromLTRB(6, 5, 6, 4),
+        margin: EdgeInsets.all(compact ? 1 : 2),
+        padding: compact ? const EdgeInsets.fromLTRB(3, 1, 3, 1) : const EdgeInsets.fromLTRB(6, 5, 6, 4),
+        clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
           color: selected ? p.accent.withValues(alpha: 0.12) : (inMonth ? p.card : Colors.transparent),
           borderRadius: BorderRadius.circular(10),
@@ -151,12 +155,12 @@ class _DayCell extends StatelessWidget {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Container(
-              width: 24,
-              height: 24,
+              width: compact ? 20 : 24,
+              height: compact ? 18 : 24,
               alignment: Alignment.center,
               decoration: isToday ? BoxDecoration(color: p.accent, shape: BoxShape.circle) : null,
               child: Text(
-                date.day == 1 && !isToday ? '${date.day}' : '${date.day}',
+                '${date.day}',
                 style: TextStyle(
                   color: isToday ? p.onAccent : p.text.withValues(alpha: inMonth ? 0.95 : 0.35),
                   fontSize: 12.5,
@@ -169,10 +173,18 @@ class _DayCell extends StatelessWidget {
                 padding: const EdgeInsets.only(left: 4),
                 child: Text(shortMonth(date.month), style: TextStyle(color: p.dimText, fontSize: 11.5, fontWeight: FontWeight.w600)),
               ),
+            // No room for the events themselves: a dot says there are some.
+            if (compact && events.isNotEmpty)
+              Container(
+                width: 5,
+                height: 5,
+                margin: const EdgeInsets.only(left: 4),
+                decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle),
+              ),
           ]),
-          const SizedBox(height: 3),
+          if (!compact) const SizedBox(height: 3),
           for (final o in events.take(shown)) _chip(o),
-          if (events.length > shown)
+          if (!compact && events.length > shown)
             InkWell(
               onTap: () => onShowDay(date),
               borderRadius: BorderRadius.circular(6),
