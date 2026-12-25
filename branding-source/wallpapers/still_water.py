@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Forge's painted wallpapers. So far one scene, Still Water: a lake between
+"""Forge's painted wallpapers. This one paints Still Water: a lake between
 hills, at dawn, day, dusk and night. A build-time tool: nothing at runtime
 needs Python.
 
@@ -23,6 +23,8 @@ at REF and resampled, so the hills, clouds and ripples are the same at any
 resolution. The same seed gives the same picture.
 
 A new scene is a new function like still_water() using the same helpers.
+The other five (Backwater, Monsoon, Dunes, High Snow, Silk) are in scenes.py,
+which builds on these helpers.
 """
 import argparse
 import json
