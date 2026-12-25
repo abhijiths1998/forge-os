@@ -145,6 +145,9 @@ impl Forge {
             t.corner_radius = 0.0;
         }
         t.animations = animation_speed(t.animations, fx.animations, fx.animation_speed);
+        // Before the colours are blended: they wait for the picture.
+        let dark = t.dark;
+        self.wallpaper.set_mode(dark);
         self.theme.retarget();
     }
 

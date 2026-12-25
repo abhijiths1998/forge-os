@@ -61,8 +61,10 @@ impl Ctx {
     }
 
     pub async fn set_dark(&self, enabled: bool) -> Result<(), String> {
-        let forge = find_tool("forge").ok_or("the forge tool is missing")?;
-        run_tool(&forge, &["theme", if enabled { "dark" } else { "light" }]).await?;
+        if !forge_wallpaper::set_pair_mode(enabled)? {
+            let forge = find_tool("forge").ok_or("the forge tool is missing")?;
+            run_tool(&forge, &["theme", if enabled { "dark" } else { "light" }]).await?;
+        }
         self.hub.set(|s| &mut s.dark, read_dark());
         Ok(())
     }

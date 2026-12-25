@@ -10,6 +10,11 @@
 //!   "pictures": {"dusk": {"dark": true, "accent": {"dark": "#F4B08F", "light": "#9A4A2E"}}}
 //! }
 //! ```
+//!
+//! A wallpaper with a light and a dark picture instead has KDE's layout,
+//! `contents/images/` and `contents/images_dark/` (files named WxH): the
+//! picture shown is the one for the theme's mode, whichever of the two was
+//! chosen. Its `pictures` are "light" and "dark".
 
 use std::path::{Path, PathBuf};
 
@@ -75,6 +80,53 @@ pub fn dynamic_folder(picture: &Path) -> Option<PathBuf> {
     (times.file_name()? == "times" && contents.file_name()? == "contents" && is_dynamic(folder)).then(|| folder.to_path_buf())
 }
 
+const SETS: [&str; 2] = ["images", "images_dark"];
+
+/// The largest picture (by its WxH name) in `contents/<set>`.
+fn largest(contents: &Path, set: &str) -> Option<PathBuf> {
+    let area = |p: &PathBuf| {
+        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        stem.split_once('x').and_then(|(w, h)| Some(w.parse::<u64>().ok()? * h.parse::<u64>().ok()?)).unwrap_or(0)
+    };
+    std::fs::read_dir(contents.join(set))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "webp"].contains(&e.to_ascii_lowercase().as_str())))
+        .max_by_key(|p| (area(p), p.clone()))
+}
+
+/// `picture`'s wallpaper's `contents`, and which of the two sets it is in.
+fn in_set(picture: &Path) -> Option<(&Path, usize)> {
+    let set = picture.parent()?;
+    let contents = set.parent()?;
+    let index = SETS.iter().position(|s| set.file_name().is_some_and(|n| n == *s))?;
+    (contents.file_name()? == "contents").then_some((contents, index))
+}
+
+/// Whether `picture` is one of a light and dark pair (one of the two may
+/// be `picture` itself, missing).
+pub fn is_paired(picture: &Path) -> bool {
+    in_set(picture).is_some_and(|(contents, i)| largest(contents, SETS[1 - i]).is_some())
+}
+
+/// The pair's other picture, for when this one can't be read.
+pub fn twin(picture: &Path) -> Option<PathBuf> {
+    let (contents, i) = in_set(picture)?;
+    largest(contents, SETS[1 - i])
+}
+
+/// The picture to show for `picture` in a theme mode: a pair's picture for
+/// that mode (the other one if there is none), anything else as it is.
+pub fn for_mode(picture: &Path, dark: bool) -> PathBuf {
+    let Some((contents, i)) = in_set(picture) else { return picture.to_path_buf() };
+    let want = usize::from(dark);
+    if i == want && picture.is_file() {
+        return picture.to_path_buf();
+    }
+    largest(contents, SETS[want]).or_else(|| largest(contents, SETS[1 - want])).unwrap_or_else(|| picture.to_path_buf())
+}
+
 /// A picture's own colours.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Declared {
@@ -89,9 +141,16 @@ pub struct Declared {
 
 /// What `picture`'s wallpaper declares for it; None for any other file.
 pub fn declared(picture: &Path) -> Option<Declared> {
-    let folder = dynamic_folder(picture)?;
+    // A time of day's picture goes by its name, one of a pair by its mode.
+    let (folder, name) = match dynamic_folder(picture) {
+        Some(folder) => (folder, picture.file_stem()?.to_str()?.to_string()),
+        None => {
+            let (contents, i) = in_set(picture)?;
+            (contents.parent()?.to_path_buf(), ["light", "dark"][i].to_string())
+        }
+    };
     let x = x_forge(&folder)?;
-    let p = &x["pictures"][picture.file_stem()?.to_str()?];
+    let p = &x["pictures"][name.as_str()];
     let hex = |mode: &str| {
         p["accent"][mode]
             .as_str()
@@ -147,6 +206,43 @@ mod tests {
         }
         std::fs::remove_file(d.join("contents/times/day.jpg")).unwrap();
         assert_eq!(dynamic_picture(&d, 12), None);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_light_and_dark_pair() {
+        let d = std::env::temp_dir().join(format!("forge-ipc-wp-pair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let put = |rel: &str| {
+            let p = d.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "x").unwrap();
+            p
+        };
+        let light = put("contents/images/3840x2160.jpg");
+        // Alone, it is no pair.
+        assert!(!is_paired(&light));
+        assert_eq!(for_mode(&light, true), light);
+        let small = put("contents/images_dark/1920x1080.jpg");
+        let dark = put("contents/images_dark/3840x2160.jpg");
+        std::fs::write(
+            d.join("metadata.json"),
+            r##"{"X-Forge": {"tintHue": 30, "pictures": {"light": {"dark": false, "accent": {"dark": "#111111", "light": "#222222"}}, "dark": {"dark": true, "accent": {"dark": "#333333", "light": "#444444"}}}}}"##,
+        )
+        .unwrap();
+        assert!(is_paired(&light) && is_paired(&dark) && !is_dynamic(&d));
+        assert_eq!((for_mode(&light, true), for_mode(&light, false)), (dark.clone(), light.clone()));
+        // A size that was chosen stays while the mode is its own.
+        assert_eq!(for_mode(&small, true), small);
+        assert_eq!(for_mode(&small, false), light);
+        assert_eq!(twin(&dark), Some(light.clone()));
+        assert_eq!(declared(&light).unwrap().accent_dark, "#111111");
+        assert_eq!((declared(&dark).unwrap().accent_dark, declared(&dark).unwrap().tint_hue), ("#333333".to_string(), 30.0));
+        // One gone: the other, in both modes.
+        std::fs::remove_file(&light).unwrap();
+        assert_eq!(for_mode(&light, false), dark);
+        // Nothing to do with a wallpaper: left alone.
+        assert_eq!(for_mode(Path::new("/tmp/photo.jpg"), true), Path::new("/tmp/photo.jpg"));
         std::fs::remove_dir_all(d).unwrap();
     }
 

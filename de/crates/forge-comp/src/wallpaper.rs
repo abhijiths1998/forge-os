@@ -6,7 +6,8 @@
 //!
 //! Which picture: forge.toml's appearance.wallpaper, else the one Forge
 //! Wallpapers / `forge-wallpaper set` saved (~/.local/state/forge/wallpaper),
-//! else Still Water for the time of day, else Forge's old default. Live
+//! else Still Water for the time of day, else Forge's old default. Of a
+//! light and dark pair it is the one for the theme's mode. Live
 //! wallpapers (video, shaders) are background layer surfaces from Forge
 //! Wallpapers and draw over this.
 
@@ -48,6 +49,8 @@ pub struct Wallpaper {
     pub pictures: Pictures<Key, Vec<u8>, Picture>,
     /// forge.toml's setting.
     configured: String,
+    /// The theme's mode, which picks a light and dark pair's picture.
+    dark: bool,
     /// Uploaded last frame, shown in this one: the upload and the new blur
     /// don't land on the same frame.
     staged: Option<(Job<Key>, Picture)>,
@@ -79,8 +82,9 @@ fn stamp(path: &Path) -> Option<Stamp> {
     meta.is_file().then(|| Stamp { modified: meta.modified().ok(), len: meta.len() })
 }
 
-/// The pictures that would do, best first, given forge.toml's setting.
-fn candidates(configured: &str) -> Vec<Source> {
+/// The pictures that would do, best first, given forge.toml's setting and
+/// the theme's mode.
+fn candidates(configured: &str, dark: bool) -> Vec<Source> {
     use forge_ipc::wallpapers as wp;
     let expand = |p: &str| -> PathBuf {
         match p.strip_prefix("~/") {
@@ -95,7 +99,7 @@ fn candidates(configured: &str) -> Vec<Source> {
         Some(PathBuf::from("/usr/share/backgrounds/forge-os/wallpaper.png")),
     ];
     let mut out: Vec<Source> = Vec::new();
-    for path in paths.into_iter().flatten() {
+    for path in paths.into_iter().flatten().map(|p| wp::for_mode(&p, dark)) {
         if let Some(stamp) = stamp(&path).filter(|_| out.iter().all(|s| s.path != path)) {
             out.push(Source { path, stamp });
         }
@@ -105,14 +109,23 @@ fn candidates(configured: &str) -> Vec<Source> {
 
 impl Wallpaper {
     pub fn new(configured: &str) -> Self {
-        let mut wp = Wallpaper { configured: configured.to_string(), ..Default::default() };
-        wp.pictures.set(candidates(configured));
+        let mut wp = Wallpaper { configured: configured.to_string(), dark: true, ..Default::default() };
+        wp.pictures.set(candidates(configured, true));
         wp
     }
 
     pub fn set_path(&mut self, configured: &str) {
         self.configured = configured.to_string();
-        self.pictures.set(candidates(configured));
+        self.pictures.set(candidates(configured, self.dark));
+    }
+
+    /// The theme's mode changed: a pair's other picture fades in (nothing
+    /// happens for any other wallpaper, as the candidates are the same).
+    pub fn set_mode(&mut self, dark: bool) {
+        if dark != self.dark {
+            self.dark = dark;
+            self.pictures.set(candidates(&self.configured, dark));
+        }
     }
 
     /// Looks, at most once a second and only while frames are drawn, whether
@@ -124,7 +137,7 @@ impl Wallpaper {
         self.checked = Some(now);
         let changed = self.pictures.asked().is_some_and(|s| stamp(&s.path).is_some_and(|new| new != s.stamp));
         if changed {
-            self.pictures.set(candidates(&self.configured));
+            self.pictures.set(candidates(&self.configured, self.dark));
         }
     }
 }
@@ -239,7 +252,7 @@ impl Forge {
             && std::thread::Builder::new()
                 .name("wallpaper".into())
                 .spawn(move || {
-                    let out = std::panic::catch_unwind(|| decode_cover(&path, w as u32, h as u32)).unwrap_or_else(|_| Err("the decoder panicked".into()));
+                    let out = std::panic::catch_unwind(|| decode_either(&path, w as u32, h as u32)).unwrap_or_else(|_| Err("the decoder panicked".into()));
                     if let Err(e) = &out {
                         tracing::warn!("couldn't load wallpaper {}: {e}", path.display());
                     }
@@ -281,6 +294,16 @@ impl Forge {
     }
 }
 
+/// `path`, or if it can't be read and it is one of a light and dark pair,
+/// the other one.
+fn decode_either(path: &Path, w: u32, h: u32) -> Result<Vec<u8>, String> {
+    decode_cover(path, w, h).or_else(|e| {
+        let other = forge_ipc::wallpapers::twin(path).ok_or(e.clone())?;
+        tracing::warn!("couldn't load wallpaper {} ({e}): showing {}", path.display(), other.display());
+        decode_cover(&other, w, h)
+    })
+}
+
 /// Decodes `path` and scales the middle of it to cover w×h, as RGBA rows.
 /// Cropped first, so an odd shape can't ask for a huge picture on the way,
 /// and within limits, so a huge file is refused rather than loaded.
@@ -313,6 +336,20 @@ mod tests {
         assert_eq!((r.loc.x, r.loc.y, r.size.w, r.size.h), (0.0, 0.0, 3840.0, 2160.0));
         let r = cover((3840, 2160), (1080, 1080));
         assert_eq!((r.loc.x, r.size.w, r.size.h), (840.0, 2160.0, 2160.0));
+    }
+
+    #[test]
+    fn a_broken_picture_of_a_pair_shows_the_other() {
+        let dir = std::env::temp_dir().join(format!("forge-comp-pair-{}", std::process::id()));
+        let (light, dark) = (dir.join("contents/images/8x8.png"), dir.join("contents/images_dark/8x8.png"));
+        std::fs::create_dir_all(light.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(dark.parent().unwrap()).unwrap();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([200, 100, 50])).save(&light).unwrap();
+        std::fs::write(&dark, "junk").unwrap();
+        assert_eq!(&decode_either(&dark, 2, 2).unwrap()[..4], &[200, 100, 50, 255]);
+        std::fs::write(&light, "junk").unwrap();
+        assert!(decode_either(&dark, 2, 2).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

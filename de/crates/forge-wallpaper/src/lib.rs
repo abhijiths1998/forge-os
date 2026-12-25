@@ -44,7 +44,7 @@ pub fn theme_file() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join("forge/theme.json")
 }
 
-use forge_ipc::wallpapers::{declared, dynamic_folder, dynamic_picture, system_dir};
+use forge_ipc::wallpapers::{declared, dynamic_folder, dynamic_picture, for_mode, is_paired, system_dir, twin};
 
 /// ~/.config/forge/wallpapers.toml.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -137,7 +137,12 @@ fn images_in(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The mode on screen: theme.json's, unless forge.toml takes over.
 fn theme_dark() -> bool {
+    let appearance = forge_ipc::Config::load().0.appearance;
+    if !appearance.follow_forge_theme {
+        return appearance.dark;
+    }
     read_theme().get("dark").and_then(Value::as_bool).unwrap_or(true)
 }
 
@@ -237,7 +242,8 @@ pub struct Outcome {
 
 /// Shows `target` and remembers it; the accent follows if theme.json says so.
 pub fn set(target: &str) -> Result<Outcome, String> {
-    let path = resolve(target)?;
+    // Of a light and dark pair, the one for the mode the user is in.
+    let path = for_mode(&resolve(target)?, theme_dark());
     write_atomic(&state_file(), format!("{}\n", path.display()).as_bytes())?;
     show(&path)?;
     let (palette, theme_changed) = follow_wallpaper(&path)?;
@@ -296,7 +302,8 @@ pub fn downloads_dir() -> PathBuf {
 /// The picture's colours: what its wallpaper declares, else (and for the
 /// rest of the scheme) what forge-palette reads from it.
 pub fn palette(path: &Path) -> Result<WallpaperPalette, String> {
-    let mut p = forge_palette::for_file(path)?;
+    // A pair's broken picture is shown as its twin: read that one's.
+    let mut p = forge_palette::for_file(path).or_else(|e| twin(path).ok_or(e.clone()).and_then(|t| forge_palette::for_file(&t)))?;
     if let Some(d) = declared(path) {
         p.source = d.accent_dark.to_lowercase();
         p.hue = d.tint_hue;
@@ -335,13 +342,39 @@ pub fn read_theme() -> serde_json::Map<String, Value> {
     std::fs::read_to_string(theme_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
+/// The mode switch while a light and dark pair is up: only theme.json's
+/// "dark" changes, and the picture and accent follow it. (A whole theme, as
+/// `forge theme dark` applies, would bring its own wallpaper and turn "colour
+/// from wallpaper" off.) False for any other wallpaper: nothing is written.
+pub fn set_pair_mode(dark: bool) -> Result<bool, String> {
+    if !current().is_some_and(|c| is_paired(&c)) {
+        return Ok(false);
+    }
+    let mut theme = read_theme();
+    theme.insert("dark".into(), Value::Bool(dark));
+    let text = serde_json::to_string_pretty(&Value::Object(theme)).map_err(|e| e.to_string())? + "\n";
+    write_atomic(&theme_file(), text.as_bytes())?;
+    Ok(true)
+}
+
 /// The accent (and tint, and light/dark if asked) from the wallpaper, when
 /// theme.json's "accentFromWallpaper" is on. Other fields are kept.
+///
+/// A light and dark pair works the other way round: the picture follows the
+/// mode (and the state file is kept on the one showing), never the mode the
+/// picture. This runs on every change of theme.json, and writes only what is
+/// different, so it settles at once.
 ///
 /// Light or dark ("followWallpaperBrightness") moves only when the picture
 /// does, so switching it by hand holds until then. A user with no theme yet
 /// and a picture that declares its colours (Still Water) starts with both on.
 pub fn follow_wallpaper(path: &Path) -> Result<(Option<WallpaperPalette>, bool), String> {
+    let paired = is_paired(path);
+    let shown = if paired { for_mode(path, theme_dark()) } else { path.to_path_buf() };
+    if shown != path && current().is_some_and(|c| c == path) {
+        write_atomic(&state_file(), format!("{}\n", shown.display()).as_bytes())?;
+    }
+    let path = shown.as_path();
     let mut theme = read_theme();
     if !theme_file().exists() && declared(path).is_some() {
         theme.insert("accentFromWallpaper".into(), Value::Bool(true));
@@ -357,7 +390,9 @@ pub fn follow_wallpaper(path: &Path) -> Result<(Option<WallpaperPalette>, bool),
     if !follow {
         theme.remove("wallpaperBrightnessOf");
     } else if theme.get("wallpaperBrightnessOf").and_then(Value::as_str) != Some(name.as_str()) {
-        theme.insert("dark".into(), Value::Bool(p.mostly_dark));
+        if !paired {
+            theme.insert("dark".into(), Value::Bool(p.mostly_dark));
+        }
         theme.insert("wallpaperBrightnessOf".into(), Value::String(name));
     }
     let dark = theme.get("dark").and_then(Value::as_bool).unwrap_or(true);
@@ -515,6 +550,51 @@ mod tests {
         assert_eq!((read_theme()["dark"].clone(), read_theme()["accent"].clone()), (Value::Bool(false), "#9A4A2E".into()));
         // The one library entry for it is what's on screen.
         assert!(list(None).iter().any(|i| i.name == "ForgeStillWater" && i.path == first));
+        // A light and dark pair: the picture follows the mode, never the
+        // other way. (Still Water above is as it was.)
+        let pair = root.join("sys/ForgePair");
+        std::fs::create_dir_all(pair.join("contents/images")).unwrap();
+        std::fs::create_dir_all(pair.join("contents/images_dark")).unwrap();
+        let (light, dark) = (pair.join("contents/images/32x32.png"), pair.join("contents/images_dark/32x32.png"));
+        save(&light, [230, 230, 240]);
+        save(&dark, [20, 22, 40]);
+        let both = r##"{"light": {"dark": false, "accent": {"dark": "#AAAAAA", "light": "#111111"}}, "dark": {"dark": true, "accent": {"dark": "#AAAAAA", "light": "#111111"}}}"##;
+        std::fs::write(pair.join("metadata.json"), format!(r#"{{"X-Forge": {{"pictures": {both}}}}}"#)).unwrap();
+        let ends = |p: Option<PathBuf>, set: &str| p.is_some_and(|p| p.parent().unwrap().ends_with(set));
+        let seen = |k: &str| read_theme()[k].clone();
+        // The theme is light by hand: by name or by its dark file, the
+        // light picture, and the mode stays.
+        for target in ["ForgePair", dark.to_str().unwrap()] {
+            let out = set(target).unwrap();
+            assert!(ends(Some(out.path), "images"), "{target}");
+            assert_eq!((seen("dark"), seen("accent")), (Value::Bool(false), "#111111".into()));
+        }
+        let flip = |to: bool| {
+            let mut t = read_theme();
+            t.insert("dark".into(), Value::Bool(to));
+            std::fs::write(theme_file(), serde_json::to_string(&t).unwrap()).unwrap();
+            follow_wallpaper(&current().unwrap()).unwrap().1
+        };
+        assert!(flip(true));
+        assert!(ends(current(), "images_dark"));
+        assert_eq!((seen("dark"), seen("accent")), (Value::Bool(true), "#AAAAAA".into()));
+        // Settled: running it again writes nothing.
+        assert!(!follow_wallpaper(&current().unwrap()).unwrap().1);
+        // The dark mode switch itself touches only "dark": the theme stays.
+        assert!(set_pair_mode(false).unwrap());
+        assert_eq!(read_theme()["dark"], false);
+        assert_eq!(read_theme()["accentFromWallpaper"], true);
+        follow_wallpaper(&current().unwrap()).unwrap();
+        assert!(ends(current(), "images"));
+        assert_eq!(seen("accent"), "#111111");
+        // The dark one broken or gone: the light one stands in.
+        std::fs::write(&dark, "not a picture").unwrap();
+        assert!(flip(true) && palette(&dark).is_ok());
+        std::fs::remove_file(&dark).unwrap();
+        assert!(ends(Some(set("ForgePair").unwrap().path), "images"));
+        set(&first).unwrap();
+        // Any other wallpaper is left to the whole-theme switch.
+        assert!(!set_pair_mode(true).unwrap());
         // A rotation of the user's own wins.
         let mut s = Settings::load();
         s.rotation.interval = "hourly".into();
