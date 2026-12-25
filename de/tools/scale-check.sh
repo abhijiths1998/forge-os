@@ -20,6 +20,9 @@ eval "$(sed -n 's/^ *export /export /p' "$O/rig.txt")"
 # Ours would be taken for one of the run's processes when it is stopped.
 unset FORGE_SHOT_ID
 toml="$W/config/forge/forge.toml"
+# This script rewrites the config: only ever the run's own.
+[[ -f $W/shot-run && -f $toml && $(realpath "$toml") == "$(realpath "$W")"/* ]] ||
+    { echo "scale-check: $toml is not inside a shot.sh run" >&2; exit 1; }
 
 shell_pids() {
     local p

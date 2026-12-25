@@ -313,6 +313,8 @@ fi
 ok=1
 if ((keep)); then
     echo "left running (logs in $W):"
-    echo "  export XDG_RUNTIME_DIR=$W/run WAYLAND_DISPLAY=$wl FORGE_SOCK=$sock FORGE_DAEMON_SOCK=$W/run/daemon.sock DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus FORGE_SHOT_ID=$W"
+    # The run's own home and config too: forgectl and the apps answer from the
+    # caller's environment, which must never lead to the real ones.
+    echo "  export HOME=$W/home XDG_CONFIG_HOME=$W/config XDG_STATE_HOME=$W/state XDG_DATA_HOME=$W/data XDG_CACHE_HOME=$W/cache FORGE_CONFIG=$toml XDG_RUNTIME_DIR=$W/run WAYLAND_DISPLAY=$wl FORGE_SOCK=$sock FORGE_DAEMON_SOCK=$W/run/daemon.sock DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus FORGE_SHOT_ID=$W"
     echo "stop it with: $D/tools/shot.sh --stop $W"
 fi
