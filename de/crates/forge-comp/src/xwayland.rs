@@ -121,7 +121,7 @@ impl XwmHandler for Forge {
         let window = self.space.elements().find(|w| w.x11_surface() == Some(&surface)).cloned();
         if let Some(window) = window {
             if !surface.is_override_redirect() {
-                crate::render::start_ghost(self, &window, false);
+                crate::render::start_ghost(self, &window, crate::render::Leave::Close);
             }
             self.space.unmap_elem(&window);
         }

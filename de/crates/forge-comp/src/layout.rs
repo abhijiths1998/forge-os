@@ -33,6 +33,10 @@ impl Forge {
             return;
         }
         self.switcher.close();
+        // Windows slide a little way and fade: the new workspace's from the
+        // side it is on.
+        let width = self.output.as_ref().and_then(|o| self.space.output_geometry(o)).map_or(0, |g| g.size.w);
+        let shift = width as f64 * if ws > self.active_workspace { 0.12 } else { -0.12 };
         let leaving: Vec<Window> = self
             .space
             .elements()
@@ -40,6 +44,7 @@ impl Forge {
             .cloned()
             .collect();
         for w in leaving {
+            crate::render::start_ghost(self, &w, crate::render::Leave::Slide(-shift));
             if let Some(loc) = self.space.element_location(&w) {
                 win_data(&w, |d| d.ws_loc = Some(loc));
             }
@@ -55,6 +60,16 @@ impl Forge {
         for w in arriving {
             let loc = win_data(&w, |d| d.ws_loc.take()).unwrap_or_else(|| self.usable_area().loc);
             self.move_window(&w, loc, false);
+            // Switched back mid-slide: from where it had got to.
+            let ghost = self.ghosts.iter().find(|g| g.window() == Some(&w)).map(|g| g.look(std::time::Instant::now()));
+            self.ghosts.retain(|g| g.window() != Some(&w));
+            if let Some(frame) = self.frame(&w) {
+                let from = ghost.unwrap_or_else(|| {
+                    let at = (frame.loc.x as f64 + shift, frame.loc.y as f64);
+                    crate::anim::Look { rect: smithay::utils::Rectangle::new(at.into(), frame.size.to_f64()), alpha: 0.0 }
+                });
+                self.animate(&w, crate::anim::Kind::Restore { from }, crate::anim::SLIDE_MS);
+            }
         }
         self.active_workspace = ws;
         ACTIVE_WS.store(ws, std::sync::atomic::Ordering::Relaxed);

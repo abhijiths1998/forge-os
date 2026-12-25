@@ -2,6 +2,7 @@
 // event streams (nothing polls). Surfaces listen to it and rebuild.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -123,6 +124,7 @@ class ShellState extends ChangeNotifier {
       final name = e.path.split('/').last;
       if (ForgeTheme.isThemeChange(e)) {
         palette = ForgePalette.current();
+        _applyPace();
         notifyListeners();
       } else if (name == 'forge.toml') {
         config = await loadConfig();
@@ -132,7 +134,13 @@ class ShellState extends ChangeNotifier {
     });
   }
 
-  void _applyPace() => slowdown = (config?.effects.animationSpeed ?? 1).clamp(1.0, 10.0).toDouble();
+  void _applyPace() {
+    Object? theme;
+    try {
+      theme = (jsonDecode(ForgeTheme.currentFile.readAsStringSync()) as Map)['animations'];
+    } catch (_) {}
+    slowdown = slowdownFor(theme, config?.effects.animations ?? true, config?.effects.animationSpeed ?? 1);
+  }
 
   void _applyComp(CompState s) {
     workspaces = s.workspaces;

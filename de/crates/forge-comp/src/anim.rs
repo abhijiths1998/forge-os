@@ -33,13 +33,16 @@ use smithay::{
 
 pub type RectF = Rectangle<f64, Logical>;
 
-pub const OPEN_MS: u64 = 260;
-pub const CLOSE_MS: u64 = 200;
+pub const OPEN_MS: u64 = 240;
+pub const CLOSE_MS: u64 = 160;
 pub const MINIMIZE_MS: u64 = 340;
 pub const RESTORE_MS: u64 = 300;
 pub const MORPH_MS: u64 = 260;
 pub const POP_MS: u64 = 170;
-pub const LAYER_MS: u64 = 200;
+pub const LAYER_MS: u64 = 240;
+pub const SLIDE_MS: u64 = 280;
+/// A window opens from this size, and closes to it.
+pub const WINDOW_SCALE: f64 = 0.97;
 
 // --- Easing --------------------------------------------------------------------------
 
@@ -51,11 +54,12 @@ pub fn ease_in_out_cubic(t: f64) -> f64 {
     if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 }
 }
 
-/// Overshoots a touch and settles: windows open with a little spring.
-pub fn ease_out_back(t: f64) -> f64 {
-    let c1 = 1.25;
-    let c3 = c1 + 1.0;
-    1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2)
+/// A critically damped spring from 0 to 1, scaled to arrive at t = 1: quick
+/// off the mark, a long soft landing, never past the end.
+pub fn settle(t: f64) -> f64 {
+    const K: f64 = 7.0;
+    let at = |t: f64| 1.0 - (1.0 + K * t) * (-K * t).exp();
+    at(t) / at(1.0)
 }
 
 pub fn ease_out_quint(t: f64) -> f64 {
@@ -92,8 +96,9 @@ pub fn shrunk_at(r: RectF, p: Point<f64, Logical>) -> RectF {
 pub enum Kind {
     /// A new window: grows from a little smaller and fades in.
     Open,
-    /// Back from the dock.
-    Restore { from: RectF },
+    /// Back from the dock, or in from another workspace: from wherever it
+    /// was last drawn.
+    Restore { from: Look },
     /// Maximise, restore, fullscreen: the frame glides from one rect to
     /// the other, the content stretched until the app catches up.
     Morph { from: RectF, to: RectF },
@@ -142,13 +147,12 @@ pub fn window_look(frame: Rectangle<i32, Logical>, anim: Option<&Anim>, lift: f6
         let t = a.t(now);
         match a.kind {
             Kind::Open => {
-                look.rect = scale_about_centre(f, lerp(0.86, 1.0, ease_out_back(t)));
+                look.rect = scale_about_centre(f, lerp(WINDOW_SCALE, 1.0, settle(t)));
                 look.alpha = ease_out_cubic((t * 1.7).min(1.0)) as f32;
             }
             Kind::Restore { from } => {
-                let e = ease_out_cubic(t);
-                look.rect = lerp_rect(from, f, e);
-                look.alpha = lerp(0.0, 1.0, (t * 2.0).min(1.0)) as f32;
+                look.rect = lerp_rect(from.rect, f, settle(t));
+                look.alpha = lerp(from.alpha as f64, 1.0, (t * 2.0).min(1.0)) as f32;
             }
             Kind::Morph { from, to } => {
                 look.rect = lerp_rect(from, to, ease_out_quint(t));
@@ -250,6 +254,9 @@ pub struct Ghost {
     pub glass: Option<crate::material::Thickness>,
     /// A Forge app that draws no frame: all its corners are rounded.
     pub own: bool,
+    /// How it was drawn when it left: an interrupted animation goes on
+    /// from there.
+    pub from: Look,
     pub to: RectF,
     pub anim: Anim,
     pub minimizing: bool,
@@ -258,14 +265,12 @@ pub struct Ghost {
 impl Ghost {
     pub fn look(&self, now: Instant) -> Look {
         let t = self.anim.t(now);
-        let from = self.frame.to_f64();
-        if self.minimizing {
-            let e = ease_in_out_cubic(t);
-            Look { rect: lerp_rect(from, self.to, e), alpha: (1.0 - ease_in_out_cubic((t * 1.15).min(1.0))) as f32 }
+        let (e, gone) = if self.minimizing {
+            (ease_in_out_cubic(t), ease_in_out_cubic((t * 1.15).min(1.0)))
         } else {
-            let e = ease_out_cubic(t);
-            Look { rect: lerp_rect(from, self.to, e), alpha: (1.0 - e) as f32 }
-        }
+            (settle(t), ease_out_cubic(t))
+        };
+        Look { rect: lerp_rect(self.from.rect, self.to, e), alpha: self.from.alpha * (1.0 - gone) as f32 }
     }
 
     pub fn window(&self) -> Option<&Window> {
@@ -273,5 +278,51 @@ impl Ghost {
             Body::Live(w) => Some(w),
             Body::Snapshot(_) => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame() -> Rectangle<i32, Logical> {
+        Rectangle::new((100, 100).into(), (1000, 600).into())
+    }
+
+    #[test]
+    fn settles_without_overshoot() {
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let x = settle(i as f64 / 100.0);
+            assert!(x >= last && x <= 1.0, "{x}");
+            last = x;
+        }
+        assert_eq!(settle(0.0), 0.0);
+        assert!((last - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn opens_from_a_little_smaller() {
+        let a = Anim::new(Kind::Open, OPEN_MS, 1.0).unwrap();
+        let look = window_look(frame(), Some(&a), 0.0, a.start);
+        assert!((look.rect.size.w - 1000.0 * WINDOW_SCALE).abs() < 1e-6);
+        assert_eq!(look.alpha, 0.0);
+    }
+
+    #[test]
+    fn comes_back_from_where_it_was() {
+        let from = Look { rect: Rectangle::new((5.0, 6.0).into(), (100.0, 60.0).into()), alpha: 0.4 };
+        let a = Anim::new(Kind::Restore { from }, RESTORE_MS, 1.0).unwrap();
+        let start = window_look(frame(), Some(&a), 0.0, a.start);
+        assert_eq!((start.rect, start.alpha), (from.rect, from.alpha));
+        let end = window_look(frame(), Some(&a), 0.0, a.start + Duration::from_secs(1));
+        assert_eq!((end.rect, end.alpha), (frame().to_f64(), 1.0));
+    }
+
+    #[test]
+    fn off_means_instant_and_slower_means_longer() {
+        assert!(Anim::new(Kind::Open, OPEN_MS, 0.0).is_none());
+        let slow = Anim::new(Kind::Open, 100, 0.5).unwrap();
+        assert!(!slow.done(slow.start + Duration::from_millis(150)));
     }
 }

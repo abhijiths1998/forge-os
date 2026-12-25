@@ -333,7 +333,7 @@ impl XdgShellHandler for Forge {
         if let Some(window) = self.window_for(surface.wl_surface()) {
             // What it last showed shrinks and fades away.
             if self.space.element_location(&window).is_some() {
-                crate::render::start_ghost(self, &window, false);
+                crate::render::start_ghost(self, &window, crate::render::Leave::Close);
             }
             self.space.unmap_elem(&window);
         }

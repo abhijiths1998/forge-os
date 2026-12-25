@@ -11,9 +11,18 @@ import '../services/panes.dart';
 /// A little longer than the compositor's close.
 const linger = Duration(milliseconds: 220);
 
-/// How much slower than usual the compositor animates (forge.toml's duration
-/// factor): content stays that much longer, or it vanishes out of its glass.
+/// How much slower than usual the compositor animates: content stays that
+/// much longer, or it vanishes out of its glass. 0 with animations off.
 double slowdown = 1;
+
+/// [slowdown] from theme.json's `animations` speed (null if unsaid) and
+/// forge.toml's switch and duration factor, combined as forge-comp does.
+double slowdownFor(Object? theme, bool enabled, double factor) {
+  var speed = theme is bool ? (theme ? 1.0 : 0.0) : (theme is num ? theme.toDouble().clamp(0.0, 4.0) : 1.0);
+  if (!enabled || speed <= 0) return 0;
+  if (factor > 0) speed = (speed / factor).clamp(0.1, 4.0);
+  return speed >= 1 ? 1 : 1 / speed;
+}
 
 class PresenceItem {
   const PresenceItem(this.key, this.child, {this.zone});

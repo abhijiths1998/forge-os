@@ -186,7 +186,7 @@ impl Forge {
 
     pub fn minimize(&mut self, window: &Window) {
         let Some(loc) = self.space.element_location(window) else { return };
-        crate::render::start_ghost(self, window, true);
+        crate::render::start_ghost(self, window, crate::render::Leave::Minimize);
         win_data(window, |d| d.parked = Some(loc));
         window.set_activated(false);
         self.space.unmap_elem(window);
@@ -208,11 +208,14 @@ impl Forge {
             let window = self.minimized.remove(i);
             let loc = win_data(&window, |d| d.parked.take()).unwrap_or(self.usable_area().loc);
             // Back from wherever its minimise got to (or the dock).
-            let from = self.ghosts.iter().find(|g| g.window() == Some(&window)).map(|g| g.look(std::time::Instant::now()).rect);
+            let from = self.ghosts.iter().find(|g| g.window() == Some(&window)).map(|g| g.look(std::time::Instant::now()));
             self.ghosts.retain(|g| g.window() != Some(&window));
             self.move_window(&window, loc, true);
             if let Some(frame) = self.frame(&window) {
-                let from = from.unwrap_or_else(|| anim::shrunk_at(frame.to_f64(), self.dock_point(win_data(&window, |d| d.id), frame)));
+                let from = from.unwrap_or_else(|| {
+                    let at = self.dock_point(win_data(&window, |d| d.id), frame);
+                    anim::Look { rect: anim::shrunk_at(frame.to_f64(), at), alpha: 0.0 }
+                });
                 self.animate(&window, anim::Kind::Restore { from }, anim::RESTORE_MS);
             }
         }

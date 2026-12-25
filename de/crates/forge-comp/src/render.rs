@@ -245,7 +245,7 @@ pub fn layer_look(namespace: &str, layer: Layer, geo: Rectangle<i32, Logical>, a
         // Its panels move one by one (panes.rs).
         "forge-overlay" => Look { rect: f, alpha: 1.0 },
         _ if matches!(layer, Layer::Top | Layer::Overlay) => {
-            Look { rect: anim::scale_about_centre(f, 0.94 + 0.06 * anim::ease_out_back(t)), alpha }
+            Look { rect: anim::scale_about_centre(f, 0.96 + 0.04 * anim::settle(t)), alpha }
         }
         _ => Look { rect: f, alpha: 1.0 },
     }
@@ -772,23 +772,35 @@ pub fn find_layer(output: &Output, ns: &str) -> Option<(LayerSurface, Rectangle<
     Some((layer, geo))
 }
 
-/// Starts a window's ghost: what it last showed shrinking away (closing),
-/// or the live window heading for the dock (minimising).
-pub fn start_ghost(state: &mut Forge, window: &Window, minimizing: bool) {
+/// How a window leaves the screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Leave {
+    /// Closed: what it last showed shrinks a little and fades.
+    Close,
+    /// To its icon in the dock.
+    Minimize,
+    /// Off with its workspace, this far sideways.
+    Slide(f64),
+}
+
+/// Starts a window's ghost, from wherever the window is being drawn now.
+/// Call while it is still in the space.
+pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
     let speed = state.theme.theme.animations as f64;
     let Some(frame) = state.frame(window) else { return };
     let Some(loc) = state.space.element_location(window) else { return };
     let Some(surface) = crate::win::surface(window) else { return };
     let geo = window.geometry();
     let (fullscreen, maximized) = win_data(window, |d| (d.fullscreen, d.restore.is_some() && d.snapped.is_none()));
-    let to = if minimizing {
-        let target = state.dock_point(win_data(window, |d| d.id), frame);
-        anim::shrunk_at(frame.to_f64(), target)
-    } else {
-        anim::scale_about_centre(frame.to_f64(), 0.9)
+    let from = anim::window_look(frame, win_data(window, |d| d.anim).as_ref(), 0.0, Instant::now());
+    let to = match leave {
+        Leave::Close => anim::scale_about_centre(from.rect, anim::WINDOW_SCALE),
+        Leave::Minimize => anim::shrunk_at(frame.to_f64(), state.dock_point(win_data(window, |d| d.id), frame)),
+        Leave::Slide(dx) => Rectangle::new((frame.loc.x as f64 + dx, frame.loc.y as f64).into(), frame.size.to_f64()),
     };
-    let (body, ms) = if minimizing {
-        (Body::Live(window.clone()), anim::MINIMIZE_MS)
+    let (body, ms) = if leave != Leave::Close {
+        let ms = if leave == Leave::Minimize { anim::MINIMIZE_MS } else { anim::SLIDE_MS };
+        (Body::Live(window.clone()), ms)
     } else {
         let Some(ctx) = state.render_ctx.clone() else { return };
         let snaps = anim::snapshot(&surface, &ctx);
@@ -810,9 +822,10 @@ pub fn start_ghost(state: &mut Forge, window: &Window, minimizing: bool) {
         radius: if fullscreen || maximized { 0.0 } else { state.theme.theme.corner_radius },
         glass: (!fullscreen).then_some(Thickness::Regular),
         own: !win_data(window, |d| d.ssd) && is_forge_app(window),
+        from,
         to,
         anim,
-        minimizing,
+        minimizing: leave == Leave::Minimize,
     });
 }
 
@@ -833,9 +846,10 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
     let out_loc = state.output.as_ref().and_then(|o| state.space.output_geometry(o)).map(|g| g.loc).unwrap_or_default();
     let global = Rectangle::new(geo.loc + out_loc, geo.size);
     let f = global.to_f64();
+    let from = anim::Look { rect: f, alpha: 1.0 };
     let to = match layer.namespace() {
         "forge-popups" => Rectangle::new((f.loc.x, f.loc.y + 8.0).into(), f.size),
-        _ => anim::scale_about_centre(f, 0.95),
+        _ => anim::scale_about_centre(f, 0.96),
     };
     let glass = shell_glass(layer.namespace(), state.theme.theme.corner_radius);
     state.ghosts.push(Ghost {
@@ -848,6 +862,7 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
         radius: glass.map(|(r, _)| r[2]).unwrap_or(0.0),
         glass: glass.map(|(_, t)| t),
         own: false,
+        from,
         to,
         anim,
         minimizing: false,
