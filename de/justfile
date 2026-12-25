@@ -35,3 +35,7 @@ bench:
 
 install: build
     sudo tools/install.sh {{prefix}}
+
+# A long random test of a nested ForgeDE: just soak --minutes 120
+soak *args: rust shell
+    tools/soak.sh {{args}}
