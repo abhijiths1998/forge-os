@@ -221,8 +221,8 @@ fn clip(asked: Rectangle<i32, Physical>, size: smithay::utils::Size<i32, Physica
     (w > 0 && h > 0).then(|| Rectangle::new((x, y).into(), (w, h).into()))
 }
 
-/// Whether `w`×`h` 4-byte pixels fit the client's buffer. The shm pool only
-/// promises a stride of at least the width in bytes of one per pixel.
+/// Whether `w`×`h` 4-byte pixels fit the client's buffer, checked here as
+/// well as by the pool, because what follows writes through a raw pointer.
 fn fits(len: usize, offset: i32, stride: i32, w: usize, h: usize) -> bool {
     let (Ok(offset), Ok(stride)) = (usize::try_from(offset), usize::try_from(stride)) else { return false };
     stride >= w * 4 && h.checked_mul(stride).and_then(|n| n.checked_add(offset)).is_some_and(|end| end <= len)
@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn a_short_buffer_is_refused() {
         assert!(fits(400, 0, 40, 10, 10));
-        assert!(!fits(400, 0, 10, 10, 10), "stride of one byte a pixel");
+        assert!(!fits(400, 0, 10, 10, 10), "stride shorter than a row");
         assert!(!fits(399, 0, 40, 10, 10));
         assert!(!fits(400, 4, 40, 10, 10));
         assert!(!fits(400, -4, 40, 10, 10));
