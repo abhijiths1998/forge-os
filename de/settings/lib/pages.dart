@@ -49,10 +49,16 @@ class Section extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [SectionLabel(title, palette: p), const Spacer(), ?trailing]),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(14)),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          SectionLabel(title, palette: p),
+          const Spacer(),
+          if (trailing != null) Padding(padding: const EdgeInsets.only(bottom: 6), child: trailing),
+        ]),
+        // A Material of its own, so the rows' hover shows on the fill.
+        Material(
+          color: p.card,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
           child: Column(children: children),
         ),
       ]),
@@ -117,7 +123,8 @@ class _TextSettingState extends State<TextSetting> {
         width: 320,
         child: TextField(
           controller: _c,
-          decoration: InputDecoration(isDense: true, hintText: widget.hint),
+          style: const TextStyle(fontSize: 13.5),
+          decoration: InputDecoration(hintText: widget.hint),
           onChanged: (v) {
             widget.set(v);
             widget.m.changed();
@@ -130,9 +137,22 @@ class _TextSettingState extends State<TextSetting> {
 
 Widget choice<T>(SettingsModel m, String title, T value, Map<T, String> options, void Function(T) set) => ListTile(
       title: Text(title),
-      trailing: DropdownButton<T>(
+      trailing: dropdown<T>(m, value, options, set),
+    );
+
+/// A dropdown on its own fill, like the other fields.
+Widget dropdown<T>(SettingsModel m, T value, Map<T, String> options, void Function(T) set) => Container(
+      height: 40,
+      padding: const EdgeInsets.only(left: 14, right: 8),
+      decoration: BoxDecoration(color: m.palette.card, borderRadius: BorderRadius.circular(12)),
+      child: DropdownButton<T>(
         value: options.containsKey(value) ? value : options.keys.first,
         underline: const SizedBox(),
+        borderRadius: BorderRadius.circular(14),
+        dropdownColor: m.palette.surface,
+        focusColor: Colors.transparent,
+        style: weighted(500, size: 13.5, color: m.palette.text),
+        iconEnabledColor: m.palette.dimText,
         items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
         onChanged: (v) {
           if (v == null) return;
@@ -444,7 +464,7 @@ Future<Keybind?> editKeybind(BuildContext context, SettingsModel m, Keybind star
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(border: Border.all(color: m.palette.accent), borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: m.palette.card, borderRadius: BorderRadius.circular(12)),
                 child: Text(combo.isEmpty ? '…' : combo, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
               ),
             ),
@@ -869,16 +889,8 @@ class PowerPage extends StatelessWidget {
 
   /// One idle timer with a dropdown for plugged in and one for battery.
   Widget _timer(String title, List<int> steps, int plugged, int battery, void Function(int) setPlugged, void Function(int) setBattery) {
-    DropdownButton<int> drop(int value, void Function(int) set) => DropdownButton<int>(
-          value: steps.contains(value) ? value : steps.first,
-          underline: const SizedBox(),
-          items: [for (final s in steps) DropdownMenuItem(value: s, child: Text(_minutes(s)))],
-          onChanged: (v) {
-            if (v == null) return;
-            set(v);
-            m.changed();
-          },
-        );
+    Widget drop(int value, void Function(int) set) =>
+        dropdown<int>(m, steps.contains(value) ? value : steps.first, {for (final s in steps) s: _minutes(s)}, set);
     return ListTile(
       title: Text(title),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [

@@ -199,12 +199,12 @@ class _SettingsHomeState extends State<SettingsHome> {
                   ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
+                    padding: const EdgeInsets.fromLTRB(26, 0, 26, 26),
                     children: [
                       // The page's head drags the window.
-                      SizedBox(height: 62, child: Stack(children: [
+                      SizedBox(height: 68, child: Stack(children: [
                         const Positioned.fill(child: WindowDragArea()),
-                        Row(children: [
+                        Positioned.fill(child: Row(children: [
                         Text(pages[_page].title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
                         const Spacer(),
                         AnimatedOpacity(
@@ -212,9 +212,8 @@ class _SettingsHomeState extends State<SettingsHome> {
                           duration: const Duration(milliseconds: 200),
                           child: Text(m.saved ? 'Saved · applies at once' : 'Saving…', style: TextStyle(color: p.dimText, fontSize: 12)),
                         ),
-                        ]),
+                        ])),
                       ])),
-                      const SizedBox(height: 8),
                       pages[_page].build(m),
                     ],
                   ),
