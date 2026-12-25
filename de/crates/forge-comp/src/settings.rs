@@ -142,12 +142,7 @@ impl Forge {
         if !fx.rounded_corners {
             t.corner_radius = 0.0;
         }
-        if !fx.animations {
-            t.animations = 0.0;
-        } else if fx.animation_speed > 0.0 {
-            // animation_speed is a duration factor; theme.animations a speed.
-            t.animations = (t.animations.max(0.01) as f64 / fx.animation_speed).clamp(0.1, 4.0) as f32;
-        }
+        t.animations = animation_speed(t.animations, fx.animations, fx.animation_speed);
         self.theme.retarget();
     }
 
@@ -196,6 +191,18 @@ impl Forge {
     }
 }
 
+/// theme.json's animation speed with forge.toml's switch and duration factor
+/// on it; 0 (off) stays off.
+fn animation_speed(theme: f32, enabled: bool, factor: f64) -> f32 {
+    if !enabled || theme <= 0.0 {
+        0.0
+    } else if factor > 0.0 {
+        (theme as f64 / factor).clamp(0.1, 4.0) as f32
+    } else {
+        theme
+    }
+}
+
 /// "1920x1080@144" (refresh optional) → (w, h, Hz).
 pub fn parse_mode(s: &str) -> Option<(u16, u16, Option<u32>)> {
     let (res, hz) = match s.split_once('@') {
@@ -208,6 +215,12 @@ pub fn parse_mode(s: &str) -> Option<(u16, u16, Option<u32>)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn animations_off_stays_off() {
+        use super::animation_speed as s;
+        assert_eq!((s(0.0, true, 1.0), s(1.0, false, 1.0), s(1.0, true, 2.0), s(2.0, true, 0.0)), (0.0, 0.0, 0.5, 2.0));
+    }
+
     #[test]
     fn modes() {
         assert_eq!(super::parse_mode("1920x1080@144"), Some((1920, 1080, Some(144))));
