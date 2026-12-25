@@ -56,6 +56,8 @@ pub struct Material {
     pub rim: f32,
     /// Peak to peak of the dither, in 0-1 colour.
     pub grain: f32,
+    /// How dark the theme is, 0 to 1 (the pale light is warmed in the dark).
+    pub darkness: f32,
 }
 
 /// The inset glow along the bottom edge (CSS `inset 0 y blur spread`).
@@ -100,6 +102,7 @@ impl Thickness {
             saturation: t.saturation,
             rim: t.bevel / defaults::BEVEL,
             grain: 0.008 + t.grain * 0.004,
+            darkness: t.darkness(),
         }
     }
 
@@ -197,9 +200,43 @@ pub fn blur_plan(sigma: f32) -> BlurPlan {
     }
 }
 
+/// The pane shader's saturation and the warming of pale light in the dark.
+#[cfg(test)]
+pub fn warm(b: [f32; 3], saturation: f32, darkness: f32) -> [f32; 3] {
+    let smooth = |a: f32, z: f32, x: f32| {
+        let t = ((x - a) / (z - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let grey = 0.213 * b[0] + 0.715 * b[1] + 0.072 * b[2];
+    let mut c = b.map(|v| (grey + (v - grey) * saturation).clamp(0.0, 1.0));
+    let pale = smooth(0.75, 0.92, grey) * (1.0 - smooth(0.35, 0.6, b[0] - b[2])) * darkness;
+    c[1] = (c[1] - pale * (c[0] - c[2]).max(0.0) * 0.35).max(0.0);
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The dusk sun behind a window: a warm glow, not an olive one. The sky
+    /// around it and the pure colours are left as the design has them.
+    #[test]
+    fn the_sun_stays_warm_through_glass() {
+        let m = Thickness::Regular.material(&Theme::default());
+        let through = |rgb: [f32; 3]| {
+            let c = warm(rgb.map(|v| v / 255.0), m.saturation, 1.0);
+            [0, 1, 2].map(|i| c[i] * 255.0 * (1.0 - m.tint_alpha) + m.tint[i] * 255.0 * m.tint_alpha)
+        };
+        let [r, g, b] = through([254.0, 239.0, 206.0]);
+        assert!(r - g > 15.0 && g > b, "{r} {g} {b}");
+        for same in [[212.0, 175.0, 173.0], [220.0, 154.0, 146.0], [255.0, 255.0, 255.0], [255.0, 255.0, 0.0]] {
+            let c = same.map(|v: f32| v / 255.0);
+            let grey = 0.213 * c[0] + 0.715 * c[1] + 0.072 * c[2];
+            let plain = c.map(|v| (grey + (v - grey) * m.saturation).clamp(0.0, 1.0));
+            let got = warm(c, m.saturation, 1.0);
+            assert!((0..3).all(|i| (got[i] - plain[i]).abs() < 0.004), "{same:?} {got:?}");
+        }
+    }
 
     #[test]
     fn defaults_give_the_table() {

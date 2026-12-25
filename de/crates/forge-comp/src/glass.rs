@@ -114,7 +114,7 @@ uniform vec4 sheen;   // direction, first alpha, last alpha
 uniform vec4 rim_dir; // direction, width, strength
 uniform vec4 rim_a;   // the rim's four stops
 uniform vec4 stops;   // rim stop 2, rim stop 3, sheen's last stop, grain
-uniform vec4 parts;   // body, rim, sample the backdrop, unused
+uniform vec4 parts;   // body, rim, sample the backdrop, darkness
 uniform vec2 edge;    // half a texel of the backdrop
 varying vec2 v_coords;
 
@@ -177,6 +177,12 @@ void main() {
             vec3 b = texture2D(tex, clamp(uv, edge, vec2(1.0) - edge)).rgb;
             float grey = dot(b, vec3(0.213, 0.715, 0.072));
             c = vec4(clamp(mix(vec3(grey), b, lens.w), 0.0, 1.0), 1.0);
+            // A bright, pale, warm light (the sun) turns khaki under the
+            // navy tint, as it does in s.css: a little green comes out of
+            // it so that it glows warm. Nothing else is bright, pale and
+            // warm at once (material::warm has the same sums).
+            float pale = smoothstep(0.75, 0.92, grey) * (1.0 - smoothstep(0.35, 0.6, b.r - b.b)) * parts.w;
+            c.g = max(c.g - pale * max(c.r - c.b, 0.0) * 0.35, 0.0);
         }
         // The inset glow: what a blurred, grown and lifted copy of the
         // shape leaves uncovered.
@@ -861,7 +867,7 @@ impl Glass {
             ("rim_dir", [rim.0, rim.1, material::RIM_WIDTH * scale, strength]),
             ("rim_a", material::RIM.map(|s| s.1)),
             ("stops", [material::RIM[1].0, material::RIM[2].0, material::SHEEN[1].0, m.grain]),
-            ("parts", [(pane.part != Part::Rim) as u8 as f32, (pane.part != Part::Body) as u8 as f32, samples as u8 as f32, 0.0]),
+            ("parts", [(pane.part != Part::Rim) as u8 as f32, (pane.part != Part::Body) as u8 as f32, samples as u8 as f32, m.darkness]),
         ];
         // A rim alone samples nothing, so a new blur doesn't change it.
         let generation = if samples && pane.part != Part::Rim { blurred } else { 0 };
