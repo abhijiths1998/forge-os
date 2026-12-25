@@ -130,7 +130,8 @@ class _AppTileState extends State<AppTile> {
         decoration: BoxDecoration(color: p.primary, borderRadius: radius),
         child: Text(
           widget.name.isEmpty ? '?' : widget.name.characters.first.toUpperCase(),
-          style: weighted(650, size: size * 0.5, color: textOn(p.primary)),
+          // The dock and the player card have no Material above them.
+          style: weighted(650, size: size * 0.5, color: textOn(p.primary)).copyWith(decoration: TextDecoration.none),
         ),
       );
     }
@@ -173,7 +174,7 @@ class AppIcon extends StatelessWidget {
       decoration: BoxDecoration(color: p.primary.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(size / 4)),
       child: Text(
         name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-        style: TextStyle(color: p.onPrimary, fontSize: size * 0.55, fontWeight: FontWeight.w600),
+        style: TextStyle(decoration: TextDecoration.none, color: p.onPrimary, fontSize: size * 0.55, fontWeight: FontWeight.w600),
       ),
     );
   }
