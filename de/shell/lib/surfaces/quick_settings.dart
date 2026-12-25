@@ -396,18 +396,28 @@ class _Line extends StatelessWidget {
     return Press(
       onTap: onTap,
       fill: on ? style.selected : Colors.transparent,
-      radius: 14,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      radius: 16,
+      // One height, with or without a second line, so lists stay even.
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(children: [
-        LineIcon(icon, size: 17, color: style.ink),
-        const SizedBox(width: 12),
+        // The tiles' round button: lit for what is on.
+        Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: on ? style.accent : style.fill, shape: BoxShape.circle),
+          child: LineIcon(icon, size: 17, color: on ? style.onAccent : style.ink),
+        ),
+        const SizedBox(width: 11),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.body),
-            if (detail != null) Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.body.copyWith(height: 1.3)),
+            if (detail != null) Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small.copyWith(height: 1.3)),
           ]),
         ),
         ?trailing,
+        const SizedBox(width: 6),
       ]),
     );
   }
@@ -468,24 +478,23 @@ class _WifiListState extends State<_WifiList> {
         ),
         if (_asking == n.ssid)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 0, 8),
+            padding: const EdgeInsets.fromLTRB(8, 4, 0, 8),
             child: Row(children: [
               Expanded(
-                child: TextField(
-                  controller: _password,
-                  obscureText: true,
-                  autofocus: true,
-                  style: style.body,
-                  cursorColor: style.accent,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: 'Password',
-                    hintStyle: style.body.copyWith(color: style.dim),
-                    filled: true,
-                    fillColor: style.fill,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                child: Container(
+                  height: 40,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: BoxDecoration(color: style.fill, borderRadius: BorderRadius.circular(14)),
+                  child: TextField(
+                    controller: _password,
+                    obscureText: true,
+                    autofocus: true,
+                    style: style.body,
+                    cursorColor: style.accent,
+                    decoration: InputDecoration.collapsed(hintText: 'Password', hintStyle: style.body.copyWith(color: style.dim)),
+                    onSubmitted: (v) => _connect(n.ssid, v),
                   ),
-                  onSubmitted: (v) => _connect(n.ssid, v),
                 ),
               ),
               const SizedBox(width: 8),
@@ -493,9 +502,10 @@ class _WifiListState extends State<_WifiList> {
                 onTap: () => _connect(n.ssid, _password.text),
                 fill: style.accent,
                 hover: style.accent.withValues(alpha: 0.9),
-                radius: 12,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                child: Text('Connect', style: style.body.copyWith(color: style.onAccent)),
+                radius: 14,
+                height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Center(widthFactor: 1, child: Text('Connect', style: style.strong.copyWith(color: style.onAccent))),
               ),
             ]),
           ),
@@ -678,7 +688,7 @@ class _Readout extends StatelessWidget {
                 child: LinearProgressIndicator(value: frac.clamp(0, 1), minHeight: 5, color: frac > 0.85 ? negative : style.accent, backgroundColor: style.selected),
               ),
             ),
-            SizedBox(width: 96, child: Text(value, textAlign: TextAlign.right, style: number)),
+            SizedBox(width: 112, child: Text(value, textAlign: TextAlign.right, style: number)),
           ]),
         );
     return Press(
@@ -690,7 +700,7 @@ class _Readout extends StatelessWidget {
         bar('CPU', st.cpuPercent / 100, '${st.cpuPercent.round()}%${th.cpuTemp != null ? ' · ${th.cpuTemp!.round()}°' : ''}'),
         if (st.perCore.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: 38, right: 96, bottom: 2),
+            padding: const EdgeInsets.only(left: 38, right: 112, bottom: 2),
             child: Row(children: [
               for (final c in st.perCore)
                 Expanded(
@@ -698,7 +708,7 @@ class _Readout extends StatelessWidget {
                     margin: const EdgeInsets.symmetric(horizontal: 1),
                     height: 14,
                     alignment: Alignment.bottomCenter,
-                    child: FractionallySizedBox(heightFactor: (c / 100).clamp(0.05, 1.0), child: ColoredBox(color: style.accent)),
+                    child: FractionallySizedBox(widthFactor: 1, heightFactor: (c / 100).clamp(0.08, 1.0), child: DecoratedBox(decoration: BoxDecoration(color: style.accent, borderRadius: BorderRadius.circular(2)))),
                   ),
                 ),
             ]),
