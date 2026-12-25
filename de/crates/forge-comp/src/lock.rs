@@ -425,8 +425,21 @@ fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer
     match piece {
         Piece::Clock { minute } => {
             let at = chrono::DateTime::from_timestamp(minute * 60, 0)?.with_timezone(&chrono::Local);
-            text(&mut pixmap, &at.format("%H:%M").to_string(), 80.0, 148.0, ink);
-            text(&mut pixmap, &at.format("%A, %-d %B").to_string(), 181.0, 21.0, ink);
+            // The desktop clock's tracking (-0.045 em): a character at a time.
+            let time = at.format("%H:%M").to_string();
+            let track = -148.0 * 0.045;
+            let advance = |c: char| font.metrics(c, 148.0 * s).advance_width / s;
+            let mut x = cx - (time.chars().map(advance).sum::<f32>() + track * 4.0) / 2.0;
+            for c in time.chars() {
+                let mut one = [0; 4];
+                let one: &str = c.encode_utf8(&mut one);
+                for dy in [1.0, 2.0, 3.5] {
+                    draw_text_sized(&mut pixmap, font, one, x + advance(c) / 2.0, 75.0 + dy, lw as f32, s, shadow, 148.0);
+                }
+                draw_text_sized(&mut pixmap, font, one, x + advance(c) / 2.0, 75.0, lw as f32, s, ink, 148.0);
+                x += advance(c) + track;
+            }
+            text(&mut pixmap, &at.format("%A, %-d %B").to_string(), 170.0, 21.0, ink);
         }
         Piece::Line(line) => text(&mut pixmap, line, lh as f32 / 2.0, 14.0, ink),
         Piece::Field { shapes, solid, dark } => {

@@ -83,7 +83,7 @@ Rectangle {
     // Where the desktop and lock screen put it: digits centred 229 px down.
     Words {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.min(149 * u, root.height * 0.14) + 80 * u - height / 2
+        y: Math.min(149 * u, root.height * 0.14) + 75 * u - height / 2
         text: Qt.formatTime(root.now, "hh:mm")
         font.weight: Font.Light
         font.pixelSize: 148 * u
