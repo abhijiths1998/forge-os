@@ -505,7 +505,7 @@ Blocker::Blocker(QObject* parent)
   QSettings s;
   enabled_ = s.value("adblock/enabled", true).toBool();
   const auto sites = s.value("adblock/allowedSites").toStringList();
-  allowed_sites_ = QSet<QString>(sites.begin(), sites.end());
+  allowed_sites_ = saved_sites_ = QSet<QString>(sites.begin(), sites.end());
   rebuild();
 
   // Refresh weekly; on first run this is the first download.
@@ -517,8 +517,7 @@ Blocker::Blocker(QObject* parent)
 }
 
 void Blocker::install(QWebEngineProfile* profile) {
-  profile_ = profile;
-  profile->setUrlRequestInterceptor(this);
+  profiles_.append(profile);
   refreshGenericScript();
 }
 
@@ -561,18 +560,23 @@ void Blocker::rebuild() {
 // Generic hiding CSS goes to every page through one profile-wide script;
 // sites exempt from it are listed in the script itself.
 void Blocker::refreshGenericScript() {
-  if (profile_ == nullptr) return;
-  auto* scripts = profile_->scripts();
-  for (const auto& s : scripts->find("forge-adblock-generic")) {
-    scripts->remove(s);
+  profiles_.removeAll(nullptr);
+  for (const auto& profile : profiles_) {
+    auto* scripts = profile->scripts();
+    for (const auto& s : scripts->find("forge-adblock-generic")) scripts->remove(s);
   }
   const auto e = engine();
   if (!enabled_ || !e || e->genericCss().isEmpty()) return;
 
-  QStringList exempt;
+  QStringList exempt, privately;
   {
     std::lock_guard lock(mutex_);
     exempt = QStringList(allowed_sites_.begin(), allowed_sites_.end());
+    privately = exempt;
+    for (auto it = private_sites_.begin(); it != private_sites_.end(); ++it) {
+      privately.removeAll(it.key());
+      if (it.value()) privately << it.key();
+    }
   }
   QString js = QStringLiteral(
       "(() => {"
@@ -591,21 +595,26 @@ void Blocker::refreshGenericScript() {
     out.replace('\\', "\\\\").replace('`', "\\`").replace("${", "\\${");
     return "`" + out + "`";
   };
-  QString list = "[";
-  for (const auto& d : exempt) list += quote(d) + ",";
-  list += "]";
+  auto listOf = [&quote](const QStringList& sites) {
+    QString list = "[";
+    for (const auto& d : sites) list += quote(d) + ",";
+    return list + "]";
+  };
   QWebEngineScript script;
   script.setName("forge-adblock-generic");
   script.setInjectionPoint(QWebEngineScript::DocumentCreation);
   script.setRunsOnSubFrames(true);
   script.setWorldId(QWebEngineScript::ApplicationWorld);
-  script.setSourceCode(js.arg(list, quote(e->genericCss())));
-  scripts->insert(script);
+  for (const auto& profile : profiles_) {
+    script.setSourceCode(js.arg(listOf(profile->isOffTheRecord() ? privately : exempt),
+                                quote(e->genericCss())));
+    profile->scripts()->insert(script);
+  }
 }
 
-QString Blocker::cssFor(const QString& host) const {
+QString Blocker::cssFor(const QString& host, bool privately) const {
   const auto e = engine();
-  if (!enabled_ || !e || allowedOn(host)) return {};
+  if (!enabled_ || !e || allowedOn(host, privately)) return {};
   return e->cssFor(host);
 }
 
@@ -626,10 +635,11 @@ void Blocker::setEnabled(bool on) {
   refreshGenericScript();
 }
 
-bool Blocker::allowedOn(const QString& host) const {
+bool Blocker::allowedOn(const QString& host, bool privately) const {
   std::lock_guard lock(mutex_);
   QString h = host;
   while (!h.isEmpty()) {
+    if (privately && private_sites_.contains(h)) return private_sites_.value(h);
     if (allowed_sites_.contains(h)) return true;
     const qsizetype dot = h.indexOf('.');
     if (dot < 0) break;
@@ -638,19 +648,31 @@ bool Blocker::allowedOn(const QString& host) const {
   return false;
 }
 
-void Blocker::setAllowedOn(const QString& host, bool allowed) {
+void Blocker::setAllowedOn(const QString& host, bool allowed, bool persist) {
+  QStringList saved;
   {
     std::lock_guard lock(mutex_);
-    if (allowed) {
-      allowed_sites_.insert(host);
-    } else {
-      allowed_sites_.remove(host);
+    allowed ? (void)allowed_sites_.insert(host) : (void)allowed_sites_.remove(host);
+    if (persist) {
+      allowed ? (void)saved_sites_.insert(host) : (void)saved_sites_.remove(host);
     }
-    QSettings().setValue(
-        "adblock/allowedSites",
-        QStringList(allowed_sites_.begin(), allowed_sites_.end()));
+    saved = QStringList(saved_sites_.begin(), saved_sites_.end());
+  }
+  if (persist) QSettings().setValue("adblock/allowedSites", saved);
+  refreshGenericScript();
+}
+
+void Blocker::setPrivateAllowedOn(const QString& host, bool allowed) {
+  {
+    std::lock_guard lock(mutex_);
+    private_sites_.insert(host, allowed);
   }
   refreshGenericScript();
+}
+
+void Blocker::forgetPrivate() {
+  std::lock_guard lock(mutex_);
+  private_sites_.clear();
 }
 
 int Blocker::blockedCount(const QString& host) const {
@@ -664,6 +686,10 @@ void Blocker::resetCount(const QString& host) {
 }
 
 void Blocker::interceptRequest(QWebEngineUrlRequestInfo& info) {
+  filter(info, false);
+}
+
+void Blocker::filter(QWebEngineUrlRequestInfo& info, bool privately) {
   if (!enabled_) return;
   using RT = QWebEngineUrlRequestInfo::ResourceType;
   const RT rt = info.resourceType();
@@ -674,7 +700,7 @@ void Blocker::interceptRequest(QWebEngineUrlRequestInfo& info) {
     return;
   }
   const QString page_host = info.firstPartyUrl().host().toLower();
-  if (allowedOn(page_host)) return;
+  if (allowedOn(page_host, privately)) return;
   const auto e = engine();
   if (!e) return;
 

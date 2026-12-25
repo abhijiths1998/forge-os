@@ -102,7 +102,12 @@ impl Forge {
     /// Called after every event-loop dispatch: draws if something changed,
     /// at most once per 60 Hz frame.
     pub fn winit_maybe_render(&mut self) {
-        if !self.redraw {
+        if !self.redraw || self.winit.is_none() {
+            return;
+        }
+        // Idle "screens off" draws nothing here either, as on a real screen.
+        if self.idle.screens_off {
+            self.redraw = false;
             return;
         }
         let Some(w) = self.winit.as_mut() else { return };

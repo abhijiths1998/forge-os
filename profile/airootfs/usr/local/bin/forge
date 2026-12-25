@@ -48,6 +48,16 @@ timed() { # verb cmd...
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# The packaged theme sync (it has a version stamp), not whatever older copy is
+# first on PATH.
+theme_sync() {
+    local s
+    for s in /usr/bin/forge-theme-sync /usr/local/bin/forge-theme-sync; do
+        grep -q '^VERSION = ' "$s" 2>/dev/null && { "$s" "$@"; return; }
+    done
+    forge-theme-sync "$@"
+}
+
 pkg() { # pamac verb, pacman fallback args...
     local verb="$1"; shift
     if have pamac; then
@@ -81,7 +91,7 @@ tmp = path.with_suffix(".tmp")
 tmp.write_text(json.dumps(theme, indent=2) + "\n")
 tmp.replace(path)
 PY
-    have forge-theme-sync && forge-theme-sync --no-login >/dev/null 2>&1
+    have forge-theme-sync && theme_sync --no-login >/dev/null 2>&1
 }
 
 # Glass looks, in the Theming Kit's terms (theme.json), as forge-comp draws
@@ -139,9 +149,9 @@ case "${cmd}" in
     theme)
         case "${1:-}" in
             sync)   have forge-theme-sync || fail "forge-theme-sync is missing"
-                    forge-theme-sync; exit $? ;;
+                    theme_sync; exit $? ;;
             status) have forge-theme-sync || fail "forge-theme-sync is missing"
-                    forge-theme-sync --status; exit $? ;;
+                    theme_sync --status; exit $? ;;
         esac
         # With the Theming Kit, every theme goes through it, so the Forge
         # apps' colours (~/.config/forge/theme.json) stay in step.

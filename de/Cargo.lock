@@ -982,6 +982,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "forge-kwin"
+version = "0.1.0"
+dependencies = [
+ "forge_ipc",
+ "futures-util",
+ "inotify",
+ "libc",
+ "png 0.18.1",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "zbus",
+]
+
+[[package]]
 name = "forge-livewall"
 version = "0.1.0"
 dependencies = [
@@ -990,7 +1007,9 @@ dependencies = [
  "forge_ipc",
  "glow",
  "image",
+ "inotify",
  "khronos-egl",
+ "libc",
  "libloading",
  "serde",
  "smithay-client-toolkit",

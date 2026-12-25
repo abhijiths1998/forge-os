@@ -14,6 +14,11 @@ import 'package:path/path.dart' as p;
 final bool isWin = Platform.isWindows;
 final Map<String, String> _env = Platform.environment;
 
+// NVIDIA API configuration - uses a function since configFile isn't available at init time
+String? nvidiaApiKey() {
+  return _env['NVIDIA_API_KEY'] ?? readKv(File(configFile))['nvidia_api_key'];
+}
+
 final String home = _env[isWin ? 'USERPROFILE' : 'HOME'] ?? (isWin ? r'C:\' : '/');
 
 String _documents() {

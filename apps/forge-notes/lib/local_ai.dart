@@ -60,6 +60,15 @@ String localModel() {
   return model.isEmpty ? defaultLocalModel : model;
 }
 
+/// NVIDIA model name from config or default.
+String nvidiaModel() {
+  final env = _env['FORGE_NVIDIA_MODEL'];
+  if (env != null && env.isNotEmpty) return env;
+  var model = readKv(File(configFile))['nvidia_model'] ?? '';
+  if (model.isEmpty) model = 'nvidia/nemotron';
+  return model.isEmpty ? 'nvidia/nemotron' : model;
+}
+
 /// The models Ollama has, or null if it isn't running.
 Future<List<String>?> ollamaModels() async {
   final r = await ollamaApi('GET', '/api/tags', timeout: 3);

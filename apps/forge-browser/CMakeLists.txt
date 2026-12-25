@@ -8,22 +8,45 @@ set(CMAKE_AUTORCC ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
+option(FORGE_BROWSER_TESTS "Build the security tests" OFF)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Network WebEngineWidgets)
+find_package(Qt6 6.10 REQUIRED COMPONENTS Widgets Network WebEngineWidgets)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PSL REQUIRED IMPORTED_TARGET libpsl)
 
-add_executable(forge-browser
-  src/main.cpp
+# Everything but main(), so the tests run the same code as the browser.
+add_library(forgebrowser OBJECT
   src/adblock.cpp
+  src/app.cpp
   src/bookmarks.cpp
   src/browserwindow.cpp
+  src/downloads.cpp
+  src/interstitial.cpp
+  src/launch.cpp
   src/newtab.cpp
+  src/permissions.cpp
+  src/policy.cpp
+  src/privacypage.cpp
+  src/profile.cpp
+  src/prompts.cpp
+  src/safety.cpp
+  src/shield.cpp
   src/tabsidebar.cpp
+  src/urls.cpp
   src/webpage.cpp
-  resources/resources.qrc
 )
-target_link_libraries(forge-browser PRIVATE
-  Qt6::Widgets Qt6::Network Qt6::WebEngineWidgets)
-target_compile_options(forge-browser PRIVATE -Wall -Wextra)
+target_link_libraries(forgebrowser PUBLIC
+  Qt6::Widgets Qt6::Network Qt6::WebEngineWidgets PkgConfig::PSL)
+target_include_directories(forgebrowser PUBLIC src)
+target_compile_options(forgebrowser PUBLIC -Wall -Wextra)
+
+add_executable(forge-browser src/main.cpp resources/resources.qrc)
+target_link_libraries(forge-browser PRIVATE forgebrowser)
+
+if(FORGE_BROWSER_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS forge-browser RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

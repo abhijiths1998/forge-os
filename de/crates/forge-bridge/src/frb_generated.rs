@@ -1113,6 +1113,9 @@ const _: fn() = || {
         let Bluetooth = None::<forge_ipc::msg::Bluetooth>.unwrap();
         let _: bool = Bluetooth.available;
         let _: bool = Bluetooth.enabled;
+        let _: bool = Bluetooth.scanning;
+        let _: bool = Bluetooth.discoverable;
+        let _: String = Bluetooth.name;
         let _: Vec<forge_ipc::msg::BtDevice> = Bluetooth.devices;
     }
     {
@@ -1128,6 +1131,7 @@ const _: fn() = || {
         let _: String = BtDevice.icon;
         let _: bool = BtDevice.paired;
         let _: bool = BtDevice.connected;
+        let _: bool = BtDevice.trusted;
         let _: Option<u32> = BtDevice.battery;
     }
     {
@@ -1537,6 +1541,25 @@ const _: fn() = || {
             let _: String = address;
             let _: bool = connect;
         }
+        crate::api::mirror::Request::BluetoothScan { enabled } => {
+            let _: bool = enabled;
+        }
+        crate::api::mirror::Request::BluetoothPair { address } => {
+            let _: String = address;
+        }
+        crate::api::mirror::Request::BluetoothForget { address } => {
+            let _: String = address;
+        }
+        crate::api::mirror::Request::BluetoothTrust { address, trusted } => {
+            let _: String = address;
+            let _: bool = trusted;
+        }
+        crate::api::mirror::Request::BluetoothDiscoverable { enabled } => {
+            let _: bool = enabled;
+        }
+        crate::api::mirror::Request::BluetoothRename { alias } => {
+            let _: String = alias;
+        }
         crate::api::mirror::Request::SetDnd { enabled } => {
             let _: bool = enabled;
         }
@@ -1826,10 +1849,16 @@ impl SseDecode for forge_ipc::msg::Bluetooth {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_available = <bool>::sse_decode(deserializer);
         let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_scanning = <bool>::sse_decode(deserializer);
+        let mut var_discoverable = <bool>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
         let mut var_devices = <Vec<forge_ipc::msg::BtDevice>>::sse_decode(deserializer);
         return forge_ipc::msg::Bluetooth {
             available: var_available,
             enabled: var_enabled,
+            scanning: var_scanning,
+            discoverable: var_discoverable,
+            name: var_name,
             devices: var_devices,
         };
     }
@@ -1864,6 +1893,7 @@ impl SseDecode for forge_ipc::msg::BtDevice {
         let mut var_icon = <String>::sse_decode(deserializer);
         let mut var_paired = <bool>::sse_decode(deserializer);
         let mut var_connected = <bool>::sse_decode(deserializer);
+        let mut var_trusted = <bool>::sse_decode(deserializer);
         let mut var_battery = <Option<u32>>::sse_decode(deserializer);
         return forge_ipc::msg::BtDevice {
             address: var_address,
@@ -1871,6 +1901,7 @@ impl SseDecode for forge_ipc::msg::BtDevice {
             icon: var_icon,
             paired: var_paired,
             connected: var_connected,
+            trusted: var_trusted,
             battery: var_battery,
         };
     }
@@ -3153,25 +3184,61 @@ impl SseDecode for crate::api::mirror::Request {
             }
             41 => {
                 let mut var_enabled = <bool>::sse_decode(deserializer);
-                return crate::api::mirror::Request::SetDnd {
+                return crate::api::mirror::Request::BluetoothScan {
                     enabled: var_enabled,
                 };
             }
             42 => {
+                let mut var_address = <String>::sse_decode(deserializer);
+                return crate::api::mirror::Request::BluetoothPair {
+                    address: var_address,
+                };
+            }
+            43 => {
+                let mut var_address = <String>::sse_decode(deserializer);
+                return crate::api::mirror::Request::BluetoothForget {
+                    address: var_address,
+                };
+            }
+            44 => {
+                let mut var_address = <String>::sse_decode(deserializer);
+                let mut var_trusted = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::BluetoothTrust {
+                    address: var_address,
+                    trusted: var_trusted,
+                };
+            }
+            45 => {
+                let mut var_enabled = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::BluetoothDiscoverable {
+                    enabled: var_enabled,
+                };
+            }
+            46 => {
+                let mut var_alias = <String>::sse_decode(deserializer);
+                return crate::api::mirror::Request::BluetoothRename { alias: var_alias };
+            }
+            47 => {
+                let mut var_enabled = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::SetDnd {
+                    enabled: var_enabled,
+                };
+            }
+            48 => {
                 let mut var_enabled = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::SetDark {
                     enabled: var_enabled,
                 };
             }
-            43 => {
+            49 => {
                 let mut var_action = <crate::api::mirror::MediaAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Media { action: var_action };
             }
-            44 => {
+            50 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::NotificationDismiss { id: var_id };
             }
-            45 => {
+            51 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 let mut var_action = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::NotificationAction {
@@ -3179,31 +3246,31 @@ impl SseDecode for crate::api::mirror::Request {
                     action: var_action,
                 };
             }
-            46 => {
+            52 => {
                 return crate::api::mirror::Request::NotificationClearAll;
             }
-            47 => {
+            53 => {
                 let mut var_action = <crate::api::mirror::PowerAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Power { action: var_action };
             }
-            48 => {
+            54 => {
                 let mut var_target = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperSet { target: var_target };
             }
-            49 => {
+            55 => {
                 return crate::api::mirror::Request::WallpaperNext;
             }
-            50 => {
+            56 => {
                 return crate::api::mirror::Request::WallpaperPrev;
             }
-            51 => {
+            57 => {
                 let mut var_folder = <Option<String>>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperList { folder: var_folder };
             }
-            52 => {
+            58 => {
                 return crate::api::mirror::Request::WallpaperCurrent;
             }
-            53 => {
+            59 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 let mut var_favourite = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperFavourite {
@@ -3211,11 +3278,11 @@ impl SseDecode for crate::api::mirror::Request {
                     favourite: var_favourite,
                 };
             }
-            54 => {
+            60 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperPalette { path: var_path };
             }
-            55 => {
+            61 => {
                 let mut var_source = <String>::sse_decode(deserializer);
                 let mut var_query = <String>::sse_decode(deserializer);
                 let mut var_anime = <bool>::sse_decode(deserializer);
@@ -3227,7 +3294,7 @@ impl SseDecode for crate::api::mirror::Request {
                     page: var_page,
                 };
             }
-            56 => {
+            62 => {
                 let mut var_item = <forge_ipc::msg::OnlineItem>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperDownload { item: var_item };
             }
@@ -3711,6 +3778,9 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::Bluetooth> {
         [
             self.0.available.into_into_dart().into_dart(),
             self.0.enabled.into_into_dart().into_dart(),
+            self.0.scanning.into_into_dart().into_dart(),
+            self.0.discoverable.into_into_dart().into_dart(),
+            self.0.name.into_into_dart().into_dart(),
             self.0.devices.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -3758,6 +3828,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::BtDevice> {
             self.0.icon.into_into_dart().into_dart(),
             self.0.paired.into_into_dart().into_dart(),
             self.0.connected.into_into_dart().into_dart(),
+            self.0.trusted.into_into_dart().into_dart(),
             self.0.battery.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -4700,45 +4771,66 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
                 connect.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::mirror::Request::SetDnd { enabled } => {
+            crate::api::mirror::Request::BluetoothScan { enabled } => {
                 [41.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::mirror::Request::BluetoothPair { address } => {
+                [42.into_dart(), address.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::BluetoothForget { address } => {
+                [43.into_dart(), address.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::BluetoothTrust { address, trusted } => [
+                44.into_dart(),
+                address.into_into_dart().into_dart(),
+                trusted.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::mirror::Request::BluetoothDiscoverable { enabled } => {
+                [45.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::BluetoothRename { alias } => {
+                [46.into_dart(), alias.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Request::SetDnd { enabled } => {
+                [47.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::mirror::Request::SetDark { enabled } => {
-                [42.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+                [48.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::Media { action } => {
-                [43.into_dart(), action.into_into_dart().into_dart()].into_dart()
+                [49.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::NotificationDismiss { id } => {
-                [44.into_dart(), id.into_into_dart().into_dart()].into_dart()
+                [50.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::NotificationAction { id, action } => [
-                45.into_dart(),
+                51.into_dart(),
                 id.into_into_dart().into_dart(),
                 action.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::mirror::Request::NotificationClearAll => [46.into_dart()].into_dart(),
+            crate::api::mirror::Request::NotificationClearAll => [52.into_dart()].into_dart(),
             crate::api::mirror::Request::Power { action } => {
-                [47.into_dart(), action.into_into_dart().into_dart()].into_dart()
+                [53.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WallpaperSet { target } => {
-                [48.into_dart(), target.into_into_dart().into_dart()].into_dart()
+                [54.into_dart(), target.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::WallpaperNext => [49.into_dart()].into_dart(),
-            crate::api::mirror::Request::WallpaperPrev => [50.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperNext => [55.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperPrev => [56.into_dart()].into_dart(),
             crate::api::mirror::Request::WallpaperList { folder } => {
-                [51.into_dart(), folder.into_into_dart().into_dart()].into_dart()
+                [57.into_dart(), folder.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::WallpaperCurrent => [52.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperCurrent => [58.into_dart()].into_dart(),
             crate::api::mirror::Request::WallpaperFavourite { path, favourite } => [
-                53.into_dart(),
+                59.into_dart(),
                 path.into_into_dart().into_dart(),
                 favourite.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::mirror::Request::WallpaperPalette { path } => {
-                [54.into_dart(), path.into_into_dart().into_dart()].into_dart()
+                [60.into_dart(), path.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WallpaperSearch {
                 source,
@@ -4746,7 +4838,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
                 anime,
                 page,
             } => [
-                55.into_dart(),
+                61.into_dart(),
                 source.into_into_dart().into_dart(),
                 query.into_into_dart().into_dart(),
                 anime.into_into_dart().into_dart(),
@@ -4754,7 +4846,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
             ]
             .into_dart(),
             crate::api::mirror::Request::WallpaperDownload { item } => {
-                [56.into_dart(), item.into_into_dart().into_dart()].into_dart()
+                [62.into_dart(), item.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -5194,6 +5286,9 @@ impl SseEncode for forge_ipc::msg::Bluetooth {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.available, serializer);
         <bool>::sse_encode(self.enabled, serializer);
+        <bool>::sse_encode(self.scanning, serializer);
+        <bool>::sse_encode(self.discoverable, serializer);
+        <String>::sse_encode(self.name, serializer);
         <Vec<forge_ipc::msg::BtDevice>>::sse_encode(self.devices, serializer);
     }
 }
@@ -5222,6 +5317,7 @@ impl SseEncode for forge_ipc::msg::BtDevice {
         <String>::sse_encode(self.icon, serializer);
         <bool>::sse_encode(self.paired, serializer);
         <bool>::sse_encode(self.connected, serializer);
+        <bool>::sse_encode(self.trusted, serializer);
         <Option<u32>>::sse_encode(self.battery, serializer);
     }
 }
@@ -6186,58 +6282,83 @@ impl SseEncode for crate::api::mirror::Request {
                 <String>::sse_encode(address, serializer);
                 <bool>::sse_encode(connect, serializer);
             }
-            crate::api::mirror::Request::SetDnd { enabled } => {
+            crate::api::mirror::Request::BluetoothScan { enabled } => {
                 <i32>::sse_encode(41, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
-            crate::api::mirror::Request::SetDark { enabled } => {
+            crate::api::mirror::Request::BluetoothPair { address } => {
                 <i32>::sse_encode(42, serializer);
+                <String>::sse_encode(address, serializer);
+            }
+            crate::api::mirror::Request::BluetoothForget { address } => {
+                <i32>::sse_encode(43, serializer);
+                <String>::sse_encode(address, serializer);
+            }
+            crate::api::mirror::Request::BluetoothTrust { address, trusted } => {
+                <i32>::sse_encode(44, serializer);
+                <String>::sse_encode(address, serializer);
+                <bool>::sse_encode(trusted, serializer);
+            }
+            crate::api::mirror::Request::BluetoothDiscoverable { enabled } => {
+                <i32>::sse_encode(45, serializer);
+                <bool>::sse_encode(enabled, serializer);
+            }
+            crate::api::mirror::Request::BluetoothRename { alias } => {
+                <i32>::sse_encode(46, serializer);
+                <String>::sse_encode(alias, serializer);
+            }
+            crate::api::mirror::Request::SetDnd { enabled } => {
+                <i32>::sse_encode(47, serializer);
+                <bool>::sse_encode(enabled, serializer);
+            }
+            crate::api::mirror::Request::SetDark { enabled } => {
+                <i32>::sse_encode(48, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
             crate::api::mirror::Request::Media { action } => {
-                <i32>::sse_encode(43, serializer);
+                <i32>::sse_encode(49, serializer);
                 <crate::api::mirror::MediaAction>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::NotificationDismiss { id } => {
-                <i32>::sse_encode(44, serializer);
+                <i32>::sse_encode(50, serializer);
                 <u32>::sse_encode(id, serializer);
             }
             crate::api::mirror::Request::NotificationAction { id, action } => {
-                <i32>::sse_encode(45, serializer);
+                <i32>::sse_encode(51, serializer);
                 <u32>::sse_encode(id, serializer);
                 <String>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::NotificationClearAll => {
-                <i32>::sse_encode(46, serializer);
+                <i32>::sse_encode(52, serializer);
             }
             crate::api::mirror::Request::Power { action } => {
-                <i32>::sse_encode(47, serializer);
+                <i32>::sse_encode(53, serializer);
                 <crate::api::mirror::PowerAction>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::WallpaperSet { target } => {
-                <i32>::sse_encode(48, serializer);
+                <i32>::sse_encode(54, serializer);
                 <String>::sse_encode(target, serializer);
             }
             crate::api::mirror::Request::WallpaperNext => {
-                <i32>::sse_encode(49, serializer);
+                <i32>::sse_encode(55, serializer);
             }
             crate::api::mirror::Request::WallpaperPrev => {
-                <i32>::sse_encode(50, serializer);
+                <i32>::sse_encode(56, serializer);
             }
             crate::api::mirror::Request::WallpaperList { folder } => {
-                <i32>::sse_encode(51, serializer);
+                <i32>::sse_encode(57, serializer);
                 <Option<String>>::sse_encode(folder, serializer);
             }
             crate::api::mirror::Request::WallpaperCurrent => {
-                <i32>::sse_encode(52, serializer);
+                <i32>::sse_encode(58, serializer);
             }
             crate::api::mirror::Request::WallpaperFavourite { path, favourite } => {
-                <i32>::sse_encode(53, serializer);
+                <i32>::sse_encode(59, serializer);
                 <String>::sse_encode(path, serializer);
                 <bool>::sse_encode(favourite, serializer);
             }
             crate::api::mirror::Request::WallpaperPalette { path } => {
-                <i32>::sse_encode(54, serializer);
+                <i32>::sse_encode(60, serializer);
                 <String>::sse_encode(path, serializer);
             }
             crate::api::mirror::Request::WallpaperSearch {
@@ -6246,14 +6367,14 @@ impl SseEncode for crate::api::mirror::Request {
                 anime,
                 page,
             } => {
-                <i32>::sse_encode(55, serializer);
+                <i32>::sse_encode(61, serializer);
                 <String>::sse_encode(source, serializer);
                 <String>::sse_encode(query, serializer);
                 <bool>::sse_encode(anime, serializer);
                 <u32>::sse_encode(page, serializer);
             }
             crate::api::mirror::Request::WallpaperDownload { item } => {
-                <i32>::sse_encode(56, serializer);
+                <i32>::sse_encode(62, serializer);
                 <forge_ipc::msg::OnlineItem>::sse_encode(item, serializer);
             }
             _ => {

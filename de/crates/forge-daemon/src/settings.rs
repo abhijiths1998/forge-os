@@ -10,7 +10,7 @@ use inotify::{Inotify, WatchMask};
 use crate::{
     state::Ctx,
     thermal,
-    util::{config_dir, find_tool, run_tool, runtime_forge_dir, state_dir},
+    util::{config_dir, find_tool, run_tool, runtime_forge_dir, state_dir, theme_sync, warn_shadowed},
 };
 
 fn dnd_file() -> PathBuf {
@@ -81,6 +81,10 @@ pub async fn run(ctx: Arc<Ctx>) {
     }
     let Ok(mut events) = inotify.into_event_stream([0u8; 2048]) else { return };
     let mut sync_at: Option<tokio::time::Instant> = None;
+    let sync_tool = theme_sync();
+    if let Some(t) = &sync_tool {
+        warn_shadowed(t);
+    }
     loop {
         let sync = async {
             match sync_at {
@@ -115,13 +119,18 @@ pub async fn run(ctx: Arc<Ctx>) {
                 }
                 if name == "theme.json" && ctx.sync_theme {
                     // The new theme goes everywhere once the writes settle.
-                    sync_at = Some(tokio::time::Instant::now() + Duration::from_secs(2));
+                    sync_at = Some(tokio::time::Instant::now() + Duration::from_millis(200));
                 }
             }
             _ = sync => {
                 sync_at = None;
-                if let Some(t) = find_tool("forge-theme-sync") {
-                    let _ = run_tool(&t, &[]).await;
+                if let Some(t) = &sync_tool {
+                    if let Err(e) = run_tool(t, &["--no-login"]).await {
+                        tracing::warn!("forge-theme-sync: {e}");
+                    }
+                    // The login screen asks polkit: don't hold the next change up.
+                    let t = t.clone();
+                    tokio::spawn(async move { run_tool(&t, &["--login-only"]).await });
                 }
             }
         }

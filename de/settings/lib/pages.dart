@@ -27,7 +27,8 @@ final pages = <PageDef>[
   PageDef('input', 'Keyboard & mouse', Icons.mouse_rounded, (m) => InputPage(m: m)),
   PageDef('panel', 'Panel', Icons.view_day_rounded, (m) => PanelPage(m: m)),
   PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
-  PageDef('network', 'Network & Bluetooth', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
+  PageDef('network', 'Network', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
+  PageDef('bluetooth', 'Bluetooth', Icons.bluetooth_rounded, (m) => BluetoothPage(m: m)),
   PageDef('sound', 'Sound', Icons.volume_up_rounded, (m) => SoundPage(m: m)),
   PageDef('power', 'Power & battery', Icons.bolt_rounded, (m) => PowerPage(m: m)),
   PageDef('about', 'About', Icons.info_rounded, (m) => AboutPage(m: m)),
@@ -588,7 +589,6 @@ class NetworkPage extends StatelessWidget {
     final sys = m.system;
     if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
     final n = sys.network;
-    final b = sys.bluetooth;
     return Column(children: [
       Section(
         m: m,
@@ -627,19 +627,180 @@ class NetworkPage extends StatelessWidget {
             ),
         ],
       ),
+    ]);
+  }
+}
+
+// ---- Bluetooth ---------------------------------------------------------------------------
+
+class BluetoothPage extends StatefulWidget {
+  const BluetoothPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  State<BluetoothPage> createState() => _BluetoothPageState();
+}
+
+class _BluetoothPageState extends State<BluetoothPage> {
+  final _busy = <String>{};
+  late final SettingsModel _m = widget.m;
+
+  @override
+  void initState() {
+    super.initState();
+    // Look for devices as soon as the page opens, if Bluetooth is on.
+    final b = _m.system?.bluetooth;
+    if (b != null && b.available && b.enabled && !b.scanning) _m.daemon(const Request.bluetoothScan(enabled: true));
+  }
+
+  @override
+  void dispose() {
+    _m.daemon(const Request.bluetoothScan(enabled: false));
+    super.dispose();
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _run(String address, Request r, {String? failed}) async {
+    setState(() => _busy.add(address));
+    final err = await _m.daemonResult(r);
+    if (!mounted) return;
+    setState(() => _busy.remove(address));
+    if (err != null) _say('${failed ?? 'Bluetooth'}: $err');
+  }
+
+  Future<void> _rename(String current) async {
+    final c = TextEditingController(text: current);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('This computer\'s Bluetooth name'),
+        content: TextField(controller: c, autofocus: true, onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Rename')),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    final err = await _m.daemonResult(Request.bluetoothRename(alias: name.trim()));
+    if (err != null) _say('Couldn\'t rename: $err');
+  }
+
+  IconData _icon(String icon) => switch (icon) {
+        'audio-headset' || 'audio-headphones' => Icons.headphones_rounded,
+        'audio-card' || 'audio-speakers' => Icons.speaker_rounded,
+        'input-keyboard' => Icons.keyboard_rounded,
+        'input-mouse' || 'input-tablet' => Icons.mouse_rounded,
+        'input-gaming' => Icons.sports_esports_rounded,
+        'phone' => Icons.smartphone_rounded,
+        'computer' => Icons.computer_rounded,
+        _ => Icons.bluetooth_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final m = _m;
+    final dim = TextStyle(color: m.palette.dimText);
+    final sys = m.system;
+    if (sys == null) return Text('forge-daemon isn\'t running.', style: dim);
+    final b = sys.bluetooth;
+    if (!b.available) return Text('No Bluetooth adapter found (or BlueZ isn\'t running).', style: dim);
+    final mine = [for (final d in b.devices) if (d.paired || d.connected) d];
+    final found = [for (final d in b.devices) if (!d.paired && !d.connected) d];
+    return Column(children: [
       Section(m: m, title: 'Bluetooth', children: [
-        SwitchListTile(title: const Text('Bluetooth'), value: b.enabled, onChanged: b.available ? (v) => m.daemon(Request.setBluetooth(enabled: v)) : null),
-        for (final d in b.devices)
-          ListTile(
-            leading: const Icon(Icons.bluetooth_rounded),
-            title: Text(d.name),
-            subtitle: Text([if (d.connected) 'Connected', if (d.paired) 'Paired', if (d.battery != null) '${d.battery}%'].join(' · ')),
-            trailing: TextButton(
-              onPressed: () => m.daemon(Request.bluetoothConnect(address: d.address, connect: !d.connected)),
-              child: Text(d.connected ? 'Disconnect' : 'Connect'),
-            ),
-          ),
+        SwitchListTile(
+          title: const Text('Bluetooth'),
+          value: b.enabled,
+          onChanged: (v) async {
+            await m.daemon(Request.setBluetooth(enabled: v));
+            if (v) await m.daemon(const Request.bluetoothScan(enabled: true));
+          },
+        ),
+        ListTile(
+          title: const Text('Name'),
+          subtitle: Text(b.name.isEmpty ? 'This computer' : b.name),
+          trailing: const Icon(Icons.edit_rounded, size: 18),
+          enabled: b.enabled,
+          onTap: () => _rename(b.name),
+        ),
+        SwitchListTile(
+          title: const Text('Visible to other devices'),
+          subtitle: const Text('Lets phones and other computers find this one while you pair from them'),
+          value: b.discoverable,
+          onChanged: b.enabled ? (v) => m.daemonResult(Request.bluetoothDiscoverable(enabled: v)).then((e) => e == null ? null : _say(e)) : null,
+        ),
       ]),
+      if (b.enabled) ...[
+        Section(
+          m: m,
+          title: 'Pair a new device',
+          trailing: b.scanning
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                  TextButton(onPressed: () => m.daemon(const Request.bluetoothScan(enabled: false)), child: const Text('Stop')),
+                ])
+              : TextButton.icon(
+                  onPressed: () => m.daemon(const Request.bluetoothScan(enabled: true)),
+                  icon: const Icon(Icons.search_rounded, size: 18),
+                  label: const Text('Scan'),
+                ),
+          children: [
+            if (found.isEmpty)
+              ListTile(
+                leading: Icon(Icons.bluetooth_searching_rounded, color: m.palette.dimText),
+                title: Text(b.scanning ? 'Looking for devices…' : 'No new devices found'),
+                subtitle: const Text('Put the device in pairing mode, then scan.'),
+              ),
+            for (final d in found)
+              ListTile(
+                leading: Icon(_icon(d.icon)),
+                title: Text(d.name),
+                subtitle: d.name == d.address ? null : Text(d.address),
+                trailing: _busy.contains(d.address)
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                    : FilledButton.tonal(
+                        onPressed: () => _run(d.address, Request.bluetoothPair(address: d.address), failed: 'Couldn\'t pair ${d.name}'),
+                        child: const Text('Pair'),
+                      ),
+              ),
+          ],
+        ),
+        Section(m: m, title: 'My devices', children: [
+          if (mine.isEmpty) const ListTile(title: Text('No paired devices')),
+          for (final d in mine)
+            ListTile(
+              leading: Icon(_icon(d.icon), color: d.connected ? m.palette.accent : null),
+              title: Text(d.name),
+              subtitle: Text([if (d.connected) 'Connected' else 'Not connected', if (d.trusted) 'Trusted', if (d.battery != null) '${d.battery}%'].join(' · ')),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (_busy.contains(d.address))
+                  const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  TextButton(
+                    onPressed: () => _run(d.address, Request.bluetoothConnect(address: d.address, connect: !d.connected),
+                        failed: 'Couldn\'t ${d.connected ? 'disconnect' : 'connect'} ${d.name}'),
+                    child: Text(d.connected ? 'Disconnect' : 'Connect'),
+                  ),
+                PopupMenuButton<String>(
+                  tooltip: 'More',
+                  onSelected: (v) {
+                    if (v == 'trust') _run(d.address, Request.bluetoothTrust(address: d.address, trusted: !d.trusted));
+                    if (v == 'forget') _run(d.address, Request.bluetoothForget(address: d.address), failed: 'Couldn\'t forget ${d.name}');
+                  },
+                  itemBuilder: (_) => [
+                    CheckedPopupMenuItem(value: 'trust', checked: d.trusted, child: const Text('Trusted (connects on its own)')),
+                    const PopupMenuItem(value: 'forget', child: Text('Forget this device')),
+                  ],
+                ),
+              ]),
+            ),
+        ]),
+      ],
     ]);
   }
 }

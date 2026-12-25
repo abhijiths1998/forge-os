@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QPalette>
+#include <QRandomGenerator>
 #include <QStyleHints>
 #include <QUrl>
 #include <QWebEngineUrlRequestJob>
@@ -12,6 +13,7 @@
 
 #include "adblock.h"
 #include "bookmarks.h"
+#include "urls.h"
 
 namespace {
 
@@ -28,22 +30,37 @@ ForgeScheme::ForgeScheme(adblock::Blocker* blocker, QObject* parent)
 void ForgeScheme::registerScheme() {
   QWebEngineUrlScheme scheme("forge");
   scheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
-  scheme.setFlags(QWebEngineUrlScheme::SecureScheme |
-                  QWebEngineUrlScheme::LocalAccessAllowed |
-                  QWebEngineUrlScheme::ContentSecurityPolicyIgnored);
+  // No file access and no exemption from content security policy.
+  scheme.setFlags(QWebEngineUrlScheme::SecureScheme);
   QWebEngineUrlScheme::registerScheme(scheme);
 }
 
-// Dark if the desktop is (the ForgeGlass Dark colour scheme sets a dark
-// window colour, which Qt reports as a dark colour scheme).
+// Dark if the desktop's window colour is: it changes with the theme even
+// when the platform reports no colour scheme.
 bool ForgeScheme::darkMode() {
-  const auto hint = QGuiApplication::styleHints()->colorScheme();
-  if (hint != Qt::ColorScheme::Unknown) return hint == Qt::ColorScheme::Dark;
   return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
 }
 
+namespace {
+
+QString rgba(const QColor& c, double alpha) {
+  return QString("rgba(%1, %2, %3, %4)")
+      .arg(c.red())
+      .arg(c.green())
+      .arg(c.blue())
+      .arg(alpha);
+}
+
+}  // namespace
+
 void ForgeScheme::requestStarted(QWebEngineUrlRequestJob* job) {
   const QUrl url = job->requestUrl();
+  // Only the browser's own navigations and pages: a web page gets nothing.
+  const QUrl from = job->initiator();
+  if (!from.isEmpty() && from.scheme() != "forge") {
+    job->fail(QWebEngineUrlRequestJob::RequestDenied);
+    return;
+  }
   QByteArray body;
   QByteArray type;
   if (url.host() == "newtab") {
@@ -81,8 +98,8 @@ QByteArray ForgeScheme::newTabPage() const {
   }
   QString cards;
   for (const auto& t : tiles) {
-    const QString host = t.url.host();
-    QString title = t.title.isEmpty() ? host : t.title;
+    const QString host = urls::displayHost(t.url.host());
+    QString title = urls::visible(t.title.isEmpty() ? host : t.title);
     if (title.size() > 24) title = host.startsWith("www.") ? host.mid(4) : host;
     // A letter tile rather than a fetched favicon: no request leaves the
     // browser just because a new tab opened.
@@ -97,9 +114,26 @@ QByteArray ForgeScheme::newTabPage() const {
     shield = QString("Ad blocker on · %1 rules").arg(blocker_->ruleCount());
   }
 
-  html.replace("{{TILES}}", cards);
+  const QPalette p = QGuiApplication::palette();
+  const QColor window = p.color(QPalette::Window);
+  const QString colors =
+      QString("--text: %1; --dim: %2; --accent: %3; --on-accent: %4; --glass: %5; "
+              "--rim: %6; --shade: %7; --back: %8; color-scheme: %9;")
+          .arg(p.color(QPalette::WindowText).name(),
+               p.color(QPalette::PlaceholderText).name(),
+               p.color(QPalette::Highlight).name(),
+               p.color(QPalette::HighlightedText).name(),
+               rgba(p.color(QPalette::Base), 0.55),
+               rgba(p.color(QPalette::WindowText), 0.14), rgba(window, 0.25),
+               window.name(), darkMode() ? "dark" : "light");
+  QByteArray random(16, 0);
+  for (char& c : random) c = static_cast<char>(QRandomGenerator::system()->generate());
+  html.replace("{{NONCE}}", QString::fromLatin1(random.toHex()));
+  html.replace("{{COLORS}}", colors);
+  // Last: titles from the web must not be read as placeholders.
   html.replace("{{SHIELD}}", escaped(shield));
   html.replace("{{VARIANT}}", darkMode() ? "dark" : "light");
+  html.replace("{{TILES}}", cards);
   return html.toUtf8();
 }
 

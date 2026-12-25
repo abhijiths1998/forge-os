@@ -1,6 +1,7 @@
-<!DOCTYPE RCC>
-<RCC version="1.0">
+<RCC>
   <qresource prefix="/">
     <file>newtab.html</file>
+    <file>farble.js</file>
+    <file>psl.txt</file>
   </qresource>
 </RCC>

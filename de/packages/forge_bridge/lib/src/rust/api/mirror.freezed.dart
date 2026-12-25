@@ -1763,7 +1763,7 @@ extension RequestPatterns on Request {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Request_CompState value)?  compState,TResult Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult Function( Request_FocusWindow value)?  focusWindow,TResult Function( Request_CloseWindow value)?  closeWindow,TResult Function( Request_MinimizeWindow value)?  minimizeWindow,TResult Function( Request_ToggleMaximize value)?  toggleMaximize,TResult Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult Function( Request_Snap value)?  snap,TResult Function( Request_ToggleTiling value)?  toggleTiling,TResult Function( Request_Launch value)?  launch,TResult Function( Request_Screenshot value)?  screenshot,TResult Function( Request_SetWallpaper value)?  setWallpaper,TResult Function( Request_WindowSwitcher value)?  windowSwitcher,TResult Function( Request_Lock value)?  lock,TResult Function( Request_Lid value)?  lid,TResult Function( Request_OnBattery value)?  onBattery,TResult Function( Request_SetKeepAwake value)?  setKeepAwake,TResult Function( Request_ReloadConfig value)?  reloadConfig,TResult Function( Request_Quit value)?  quit,TResult Function( Request_TestPointer value)?  testPointer,TResult Function( Request_TestButton value)?  testButton,TResult Function( Request_TestKey value)?  testKey,TResult Function( Request_DaemonState value)?  daemonState,TResult Function( Request_SetVolume value)?  setVolume,TResult Function( Request_SetMuted value)?  setMuted,TResult Function( Request_ChangeVolume value)?  changeVolume,TResult Function( Request_ToggleMute value)?  toggleMute,TResult Function( Request_ToggleMicMute value)?  toggleMicMute,TResult Function( Request_ChangeBrightness value)?  changeBrightness,TResult Function( Request_SetMicMuted value)?  setMicMuted,TResult Function( Request_SetDefaultSink value)?  setDefaultSink,TResult Function( Request_SetBrightness value)?  setBrightness,TResult Function( Request_SetPowerProfile value)?  setPowerProfile,TResult Function( Request_SetThermalProfile value)?  setThermalProfile,TResult Function( Request_SetWifi value)?  setWifi,TResult Function( Request_WifiConnect value)?  wifiConnect,TResult Function( Request_WifiScan value)?  wifiScan,TResult Function( Request_SetBluetooth value)?  setBluetooth,TResult Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult Function( Request_SetDnd value)?  setDnd,TResult Function( Request_SetDark value)?  setDark,TResult Function( Request_Media value)?  media,TResult Function( Request_NotificationDismiss value)?  notificationDismiss,TResult Function( Request_NotificationAction value)?  notificationAction,TResult Function( Request_NotificationClearAll value)?  notificationClearAll,TResult Function( Request_Power value)?  power,TResult Function( Request_WallpaperSet value)?  wallpaperSet,TResult Function( Request_WallpaperNext value)?  wallpaperNext,TResult Function( Request_WallpaperPrev value)?  wallpaperPrev,TResult Function( Request_WallpaperList value)?  wallpaperList,TResult Function( Request_WallpaperCurrent value)?  wallpaperCurrent,TResult Function( Request_WallpaperFavourite value)?  wallpaperFavourite,TResult Function( Request_WallpaperPalette value)?  wallpaperPalette,TResult Function( Request_WallpaperSearch value)?  wallpaperSearch,TResult Function( Request_WallpaperDownload value)?  wallpaperDownload,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Request_CompState value)?  compState,TResult Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult Function( Request_FocusWindow value)?  focusWindow,TResult Function( Request_CloseWindow value)?  closeWindow,TResult Function( Request_MinimizeWindow value)?  minimizeWindow,TResult Function( Request_ToggleMaximize value)?  toggleMaximize,TResult Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult Function( Request_Snap value)?  snap,TResult Function( Request_ToggleTiling value)?  toggleTiling,TResult Function( Request_Launch value)?  launch,TResult Function( Request_Screenshot value)?  screenshot,TResult Function( Request_SetWallpaper value)?  setWallpaper,TResult Function( Request_WindowSwitcher value)?  windowSwitcher,TResult Function( Request_Lock value)?  lock,TResult Function( Request_Lid value)?  lid,TResult Function( Request_OnBattery value)?  onBattery,TResult Function( Request_SetKeepAwake value)?  setKeepAwake,TResult Function( Request_ReloadConfig value)?  reloadConfig,TResult Function( Request_Quit value)?  quit,TResult Function( Request_TestPointer value)?  testPointer,TResult Function( Request_TestButton value)?  testButton,TResult Function( Request_TestKey value)?  testKey,TResult Function( Request_DaemonState value)?  daemonState,TResult Function( Request_SetVolume value)?  setVolume,TResult Function( Request_SetMuted value)?  setMuted,TResult Function( Request_ChangeVolume value)?  changeVolume,TResult Function( Request_ToggleMute value)?  toggleMute,TResult Function( Request_ToggleMicMute value)?  toggleMicMute,TResult Function( Request_ChangeBrightness value)?  changeBrightness,TResult Function( Request_SetMicMuted value)?  setMicMuted,TResult Function( Request_SetDefaultSink value)?  setDefaultSink,TResult Function( Request_SetBrightness value)?  setBrightness,TResult Function( Request_SetPowerProfile value)?  setPowerProfile,TResult Function( Request_SetThermalProfile value)?  setThermalProfile,TResult Function( Request_SetWifi value)?  setWifi,TResult Function( Request_WifiConnect value)?  wifiConnect,TResult Function( Request_WifiScan value)?  wifiScan,TResult Function( Request_SetBluetooth value)?  setBluetooth,TResult Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult Function( Request_BluetoothScan value)?  bluetoothScan,TResult Function( Request_BluetoothPair value)?  bluetoothPair,TResult Function( Request_BluetoothForget value)?  bluetoothForget,TResult Function( Request_BluetoothTrust value)?  bluetoothTrust,TResult Function( Request_BluetoothDiscoverable value)?  bluetoothDiscoverable,TResult Function( Request_BluetoothRename value)?  bluetoothRename,TResult Function( Request_SetDnd value)?  setDnd,TResult Function( Request_SetDark value)?  setDark,TResult Function( Request_Media value)?  media,TResult Function( Request_NotificationDismiss value)?  notificationDismiss,TResult Function( Request_NotificationAction value)?  notificationAction,TResult Function( Request_NotificationClearAll value)?  notificationClearAll,TResult Function( Request_Power value)?  power,TResult Function( Request_WallpaperSet value)?  wallpaperSet,TResult Function( Request_WallpaperNext value)?  wallpaperNext,TResult Function( Request_WallpaperPrev value)?  wallpaperPrev,TResult Function( Request_WallpaperList value)?  wallpaperList,TResult Function( Request_WallpaperCurrent value)?  wallpaperCurrent,TResult Function( Request_WallpaperFavourite value)?  wallpaperFavourite,TResult Function( Request_WallpaperPalette value)?  wallpaperPalette,TResult Function( Request_WallpaperSearch value)?  wallpaperSearch,TResult Function( Request_WallpaperDownload value)?  wallpaperDownload,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
@@ -1807,7 +1807,13 @@ return setWifi(_that);case Request_WifiConnect() when wifiConnect != null:
 return wifiConnect(_that);case Request_WifiScan() when wifiScan != null:
 return wifiScan(_that);case Request_SetBluetooth() when setBluetooth != null:
 return setBluetooth(_that);case Request_BluetoothConnect() when bluetoothConnect != null:
-return bluetoothConnect(_that);case Request_SetDnd() when setDnd != null:
+return bluetoothConnect(_that);case Request_BluetoothScan() when bluetoothScan != null:
+return bluetoothScan(_that);case Request_BluetoothPair() when bluetoothPair != null:
+return bluetoothPair(_that);case Request_BluetoothForget() when bluetoothForget != null:
+return bluetoothForget(_that);case Request_BluetoothTrust() when bluetoothTrust != null:
+return bluetoothTrust(_that);case Request_BluetoothDiscoverable() when bluetoothDiscoverable != null:
+return bluetoothDiscoverable(_that);case Request_BluetoothRename() when bluetoothRename != null:
+return bluetoothRename(_that);case Request_SetDnd() when setDnd != null:
 return setDnd(_that);case Request_SetDark() when setDark != null:
 return setDark(_that);case Request_Media() when media != null:
 return media(_that);case Request_NotificationDismiss() when notificationDismiss != null:
@@ -1841,7 +1847,7 @@ return wallpaperDownload(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Request_CompState value)  compState,required TResult Function( Request_SwitchWorkspace value)  switchWorkspace,required TResult Function( Request_CycleWorkspace value)  cycleWorkspace,required TResult Function( Request_MoveToWorkspace value)  moveToWorkspace,required TResult Function( Request_FocusWindow value)  focusWindow,required TResult Function( Request_CloseWindow value)  closeWindow,required TResult Function( Request_MinimizeWindow value)  minimizeWindow,required TResult Function( Request_ToggleMaximize value)  toggleMaximize,required TResult Function( Request_ToggleFullscreen value)  toggleFullscreen,required TResult Function( Request_Snap value)  snap,required TResult Function( Request_ToggleTiling value)  toggleTiling,required TResult Function( Request_Launch value)  launch,required TResult Function( Request_Screenshot value)  screenshot,required TResult Function( Request_SetWallpaper value)  setWallpaper,required TResult Function( Request_WindowSwitcher value)  windowSwitcher,required TResult Function( Request_Lock value)  lock,required TResult Function( Request_Lid value)  lid,required TResult Function( Request_OnBattery value)  onBattery,required TResult Function( Request_SetKeepAwake value)  setKeepAwake,required TResult Function( Request_ReloadConfig value)  reloadConfig,required TResult Function( Request_Quit value)  quit,required TResult Function( Request_TestPointer value)  testPointer,required TResult Function( Request_TestButton value)  testButton,required TResult Function( Request_TestKey value)  testKey,required TResult Function( Request_DaemonState value)  daemonState,required TResult Function( Request_SetVolume value)  setVolume,required TResult Function( Request_SetMuted value)  setMuted,required TResult Function( Request_ChangeVolume value)  changeVolume,required TResult Function( Request_ToggleMute value)  toggleMute,required TResult Function( Request_ToggleMicMute value)  toggleMicMute,required TResult Function( Request_ChangeBrightness value)  changeBrightness,required TResult Function( Request_SetMicMuted value)  setMicMuted,required TResult Function( Request_SetDefaultSink value)  setDefaultSink,required TResult Function( Request_SetBrightness value)  setBrightness,required TResult Function( Request_SetPowerProfile value)  setPowerProfile,required TResult Function( Request_SetThermalProfile value)  setThermalProfile,required TResult Function( Request_SetWifi value)  setWifi,required TResult Function( Request_WifiConnect value)  wifiConnect,required TResult Function( Request_WifiScan value)  wifiScan,required TResult Function( Request_SetBluetooth value)  setBluetooth,required TResult Function( Request_BluetoothConnect value)  bluetoothConnect,required TResult Function( Request_SetDnd value)  setDnd,required TResult Function( Request_SetDark value)  setDark,required TResult Function( Request_Media value)  media,required TResult Function( Request_NotificationDismiss value)  notificationDismiss,required TResult Function( Request_NotificationAction value)  notificationAction,required TResult Function( Request_NotificationClearAll value)  notificationClearAll,required TResult Function( Request_Power value)  power,required TResult Function( Request_WallpaperSet value)  wallpaperSet,required TResult Function( Request_WallpaperNext value)  wallpaperNext,required TResult Function( Request_WallpaperPrev value)  wallpaperPrev,required TResult Function( Request_WallpaperList value)  wallpaperList,required TResult Function( Request_WallpaperCurrent value)  wallpaperCurrent,required TResult Function( Request_WallpaperFavourite value)  wallpaperFavourite,required TResult Function( Request_WallpaperPalette value)  wallpaperPalette,required TResult Function( Request_WallpaperSearch value)  wallpaperSearch,required TResult Function( Request_WallpaperDownload value)  wallpaperDownload,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Request_CompState value)  compState,required TResult Function( Request_SwitchWorkspace value)  switchWorkspace,required TResult Function( Request_CycleWorkspace value)  cycleWorkspace,required TResult Function( Request_MoveToWorkspace value)  moveToWorkspace,required TResult Function( Request_FocusWindow value)  focusWindow,required TResult Function( Request_CloseWindow value)  closeWindow,required TResult Function( Request_MinimizeWindow value)  minimizeWindow,required TResult Function( Request_ToggleMaximize value)  toggleMaximize,required TResult Function( Request_ToggleFullscreen value)  toggleFullscreen,required TResult Function( Request_Snap value)  snap,required TResult Function( Request_ToggleTiling value)  toggleTiling,required TResult Function( Request_Launch value)  launch,required TResult Function( Request_Screenshot value)  screenshot,required TResult Function( Request_SetWallpaper value)  setWallpaper,required TResult Function( Request_WindowSwitcher value)  windowSwitcher,required TResult Function( Request_Lock value)  lock,required TResult Function( Request_Lid value)  lid,required TResult Function( Request_OnBattery value)  onBattery,required TResult Function( Request_SetKeepAwake value)  setKeepAwake,required TResult Function( Request_ReloadConfig value)  reloadConfig,required TResult Function( Request_Quit value)  quit,required TResult Function( Request_TestPointer value)  testPointer,required TResult Function( Request_TestButton value)  testButton,required TResult Function( Request_TestKey value)  testKey,required TResult Function( Request_DaemonState value)  daemonState,required TResult Function( Request_SetVolume value)  setVolume,required TResult Function( Request_SetMuted value)  setMuted,required TResult Function( Request_ChangeVolume value)  changeVolume,required TResult Function( Request_ToggleMute value)  toggleMute,required TResult Function( Request_ToggleMicMute value)  toggleMicMute,required TResult Function( Request_ChangeBrightness value)  changeBrightness,required TResult Function( Request_SetMicMuted value)  setMicMuted,required TResult Function( Request_SetDefaultSink value)  setDefaultSink,required TResult Function( Request_SetBrightness value)  setBrightness,required TResult Function( Request_SetPowerProfile value)  setPowerProfile,required TResult Function( Request_SetThermalProfile value)  setThermalProfile,required TResult Function( Request_SetWifi value)  setWifi,required TResult Function( Request_WifiConnect value)  wifiConnect,required TResult Function( Request_WifiScan value)  wifiScan,required TResult Function( Request_SetBluetooth value)  setBluetooth,required TResult Function( Request_BluetoothConnect value)  bluetoothConnect,required TResult Function( Request_BluetoothScan value)  bluetoothScan,required TResult Function( Request_BluetoothPair value)  bluetoothPair,required TResult Function( Request_BluetoothForget value)  bluetoothForget,required TResult Function( Request_BluetoothTrust value)  bluetoothTrust,required TResult Function( Request_BluetoothDiscoverable value)  bluetoothDiscoverable,required TResult Function( Request_BluetoothRename value)  bluetoothRename,required TResult Function( Request_SetDnd value)  setDnd,required TResult Function( Request_SetDark value)  setDark,required TResult Function( Request_Media value)  media,required TResult Function( Request_NotificationDismiss value)  notificationDismiss,required TResult Function( Request_NotificationAction value)  notificationAction,required TResult Function( Request_NotificationClearAll value)  notificationClearAll,required TResult Function( Request_Power value)  power,required TResult Function( Request_WallpaperSet value)  wallpaperSet,required TResult Function( Request_WallpaperNext value)  wallpaperNext,required TResult Function( Request_WallpaperPrev value)  wallpaperPrev,required TResult Function( Request_WallpaperList value)  wallpaperList,required TResult Function( Request_WallpaperCurrent value)  wallpaperCurrent,required TResult Function( Request_WallpaperFavourite value)  wallpaperFavourite,required TResult Function( Request_WallpaperPalette value)  wallpaperPalette,required TResult Function( Request_WallpaperSearch value)  wallpaperSearch,required TResult Function( Request_WallpaperDownload value)  wallpaperDownload,}){
 final _that = this;
 switch (_that) {
 case Request_CompState():
@@ -1885,7 +1891,13 @@ return setWifi(_that);case Request_WifiConnect():
 return wifiConnect(_that);case Request_WifiScan():
 return wifiScan(_that);case Request_SetBluetooth():
 return setBluetooth(_that);case Request_BluetoothConnect():
-return bluetoothConnect(_that);case Request_SetDnd():
+return bluetoothConnect(_that);case Request_BluetoothScan():
+return bluetoothScan(_that);case Request_BluetoothPair():
+return bluetoothPair(_that);case Request_BluetoothForget():
+return bluetoothForget(_that);case Request_BluetoothTrust():
+return bluetoothTrust(_that);case Request_BluetoothDiscoverable():
+return bluetoothDiscoverable(_that);case Request_BluetoothRename():
+return bluetoothRename(_that);case Request_SetDnd():
 return setDnd(_that);case Request_SetDark():
 return setDark(_that);case Request_Media():
 return media(_that);case Request_NotificationDismiss():
@@ -1915,7 +1927,7 @@ return wallpaperDownload(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Request_CompState value)?  compState,TResult? Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult? Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult? Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult? Function( Request_FocusWindow value)?  focusWindow,TResult? Function( Request_CloseWindow value)?  closeWindow,TResult? Function( Request_MinimizeWindow value)?  minimizeWindow,TResult? Function( Request_ToggleMaximize value)?  toggleMaximize,TResult? Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult? Function( Request_Snap value)?  snap,TResult? Function( Request_ToggleTiling value)?  toggleTiling,TResult? Function( Request_Launch value)?  launch,TResult? Function( Request_Screenshot value)?  screenshot,TResult? Function( Request_SetWallpaper value)?  setWallpaper,TResult? Function( Request_WindowSwitcher value)?  windowSwitcher,TResult? Function( Request_Lock value)?  lock,TResult? Function( Request_Lid value)?  lid,TResult? Function( Request_OnBattery value)?  onBattery,TResult? Function( Request_SetKeepAwake value)?  setKeepAwake,TResult? Function( Request_ReloadConfig value)?  reloadConfig,TResult? Function( Request_Quit value)?  quit,TResult? Function( Request_TestPointer value)?  testPointer,TResult? Function( Request_TestButton value)?  testButton,TResult? Function( Request_TestKey value)?  testKey,TResult? Function( Request_DaemonState value)?  daemonState,TResult? Function( Request_SetVolume value)?  setVolume,TResult? Function( Request_SetMuted value)?  setMuted,TResult? Function( Request_ChangeVolume value)?  changeVolume,TResult? Function( Request_ToggleMute value)?  toggleMute,TResult? Function( Request_ToggleMicMute value)?  toggleMicMute,TResult? Function( Request_ChangeBrightness value)?  changeBrightness,TResult? Function( Request_SetMicMuted value)?  setMicMuted,TResult? Function( Request_SetDefaultSink value)?  setDefaultSink,TResult? Function( Request_SetBrightness value)?  setBrightness,TResult? Function( Request_SetPowerProfile value)?  setPowerProfile,TResult? Function( Request_SetThermalProfile value)?  setThermalProfile,TResult? Function( Request_SetWifi value)?  setWifi,TResult? Function( Request_WifiConnect value)?  wifiConnect,TResult? Function( Request_WifiScan value)?  wifiScan,TResult? Function( Request_SetBluetooth value)?  setBluetooth,TResult? Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult? Function( Request_SetDnd value)?  setDnd,TResult? Function( Request_SetDark value)?  setDark,TResult? Function( Request_Media value)?  media,TResult? Function( Request_NotificationDismiss value)?  notificationDismiss,TResult? Function( Request_NotificationAction value)?  notificationAction,TResult? Function( Request_NotificationClearAll value)?  notificationClearAll,TResult? Function( Request_Power value)?  power,TResult? Function( Request_WallpaperSet value)?  wallpaperSet,TResult? Function( Request_WallpaperNext value)?  wallpaperNext,TResult? Function( Request_WallpaperPrev value)?  wallpaperPrev,TResult? Function( Request_WallpaperList value)?  wallpaperList,TResult? Function( Request_WallpaperCurrent value)?  wallpaperCurrent,TResult? Function( Request_WallpaperFavourite value)?  wallpaperFavourite,TResult? Function( Request_WallpaperPalette value)?  wallpaperPalette,TResult? Function( Request_WallpaperSearch value)?  wallpaperSearch,TResult? Function( Request_WallpaperDownload value)?  wallpaperDownload,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Request_CompState value)?  compState,TResult? Function( Request_SwitchWorkspace value)?  switchWorkspace,TResult? Function( Request_CycleWorkspace value)?  cycleWorkspace,TResult? Function( Request_MoveToWorkspace value)?  moveToWorkspace,TResult? Function( Request_FocusWindow value)?  focusWindow,TResult? Function( Request_CloseWindow value)?  closeWindow,TResult? Function( Request_MinimizeWindow value)?  minimizeWindow,TResult? Function( Request_ToggleMaximize value)?  toggleMaximize,TResult? Function( Request_ToggleFullscreen value)?  toggleFullscreen,TResult? Function( Request_Snap value)?  snap,TResult? Function( Request_ToggleTiling value)?  toggleTiling,TResult? Function( Request_Launch value)?  launch,TResult? Function( Request_Screenshot value)?  screenshot,TResult? Function( Request_SetWallpaper value)?  setWallpaper,TResult? Function( Request_WindowSwitcher value)?  windowSwitcher,TResult? Function( Request_Lock value)?  lock,TResult? Function( Request_Lid value)?  lid,TResult? Function( Request_OnBattery value)?  onBattery,TResult? Function( Request_SetKeepAwake value)?  setKeepAwake,TResult? Function( Request_ReloadConfig value)?  reloadConfig,TResult? Function( Request_Quit value)?  quit,TResult? Function( Request_TestPointer value)?  testPointer,TResult? Function( Request_TestButton value)?  testButton,TResult? Function( Request_TestKey value)?  testKey,TResult? Function( Request_DaemonState value)?  daemonState,TResult? Function( Request_SetVolume value)?  setVolume,TResult? Function( Request_SetMuted value)?  setMuted,TResult? Function( Request_ChangeVolume value)?  changeVolume,TResult? Function( Request_ToggleMute value)?  toggleMute,TResult? Function( Request_ToggleMicMute value)?  toggleMicMute,TResult? Function( Request_ChangeBrightness value)?  changeBrightness,TResult? Function( Request_SetMicMuted value)?  setMicMuted,TResult? Function( Request_SetDefaultSink value)?  setDefaultSink,TResult? Function( Request_SetBrightness value)?  setBrightness,TResult? Function( Request_SetPowerProfile value)?  setPowerProfile,TResult? Function( Request_SetThermalProfile value)?  setThermalProfile,TResult? Function( Request_SetWifi value)?  setWifi,TResult? Function( Request_WifiConnect value)?  wifiConnect,TResult? Function( Request_WifiScan value)?  wifiScan,TResult? Function( Request_SetBluetooth value)?  setBluetooth,TResult? Function( Request_BluetoothConnect value)?  bluetoothConnect,TResult? Function( Request_BluetoothScan value)?  bluetoothScan,TResult? Function( Request_BluetoothPair value)?  bluetoothPair,TResult? Function( Request_BluetoothForget value)?  bluetoothForget,TResult? Function( Request_BluetoothTrust value)?  bluetoothTrust,TResult? Function( Request_BluetoothDiscoverable value)?  bluetoothDiscoverable,TResult? Function( Request_BluetoothRename value)?  bluetoothRename,TResult? Function( Request_SetDnd value)?  setDnd,TResult? Function( Request_SetDark value)?  setDark,TResult? Function( Request_Media value)?  media,TResult? Function( Request_NotificationDismiss value)?  notificationDismiss,TResult? Function( Request_NotificationAction value)?  notificationAction,TResult? Function( Request_NotificationClearAll value)?  notificationClearAll,TResult? Function( Request_Power value)?  power,TResult? Function( Request_WallpaperSet value)?  wallpaperSet,TResult? Function( Request_WallpaperNext value)?  wallpaperNext,TResult? Function( Request_WallpaperPrev value)?  wallpaperPrev,TResult? Function( Request_WallpaperList value)?  wallpaperList,TResult? Function( Request_WallpaperCurrent value)?  wallpaperCurrent,TResult? Function( Request_WallpaperFavourite value)?  wallpaperFavourite,TResult? Function( Request_WallpaperPalette value)?  wallpaperPalette,TResult? Function( Request_WallpaperSearch value)?  wallpaperSearch,TResult? Function( Request_WallpaperDownload value)?  wallpaperDownload,}){
 final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
@@ -1959,7 +1971,13 @@ return setWifi(_that);case Request_WifiConnect() when wifiConnect != null:
 return wifiConnect(_that);case Request_WifiScan() when wifiScan != null:
 return wifiScan(_that);case Request_SetBluetooth() when setBluetooth != null:
 return setBluetooth(_that);case Request_BluetoothConnect() when bluetoothConnect != null:
-return bluetoothConnect(_that);case Request_SetDnd() when setDnd != null:
+return bluetoothConnect(_that);case Request_BluetoothScan() when bluetoothScan != null:
+return bluetoothScan(_that);case Request_BluetoothPair() when bluetoothPair != null:
+return bluetoothPair(_that);case Request_BluetoothForget() when bluetoothForget != null:
+return bluetoothForget(_that);case Request_BluetoothTrust() when bluetoothTrust != null:
+return bluetoothTrust(_that);case Request_BluetoothDiscoverable() when bluetoothDiscoverable != null:
+return bluetoothDiscoverable(_that);case Request_BluetoothRename() when bluetoothRename != null:
+return bluetoothRename(_that);case Request_SetDnd() when setDnd != null:
 return setDnd(_that);case Request_SetDark() when setDark != null:
 return setDark(_that);case Request_Media() when media != null:
 return media(_that);case Request_NotificationDismiss() when notificationDismiss != null:
@@ -1992,7 +2010,7 @@ return wallpaperDownload(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  compState,TResult Function( int workspace)?  switchWorkspace,TResult Function( int delta)?  cycleWorkspace,TResult Function( int? window,  int workspace)?  moveToWorkspace,TResult Function( int window)?  focusWindow,TResult Function( int? window)?  closeWindow,TResult Function( int? window)?  minimizeWindow,TResult Function( int? window)?  toggleMaximize,TResult Function( int? window)?  toggleFullscreen,TResult Function( int? window,  SnapEdge edge)?  snap,TResult Function( int? workspace)?  toggleTiling,TResult Function( String command)?  launch,TResult Function( String? path,  Rect? region,  int? window)?  screenshot,TResult Function( String path)?  setWallpaper,TResult Function( bool show_)?  windowSwitcher,TResult Function()?  lock,TResult Function( bool closed)?  lid,TResult Function( bool onBattery)?  onBattery,TResult Function( bool enabled)?  setKeepAwake,TResult Function()?  reloadConfig,TResult Function()?  quit,TResult Function( double x,  double y)?  testPointer,TResult Function( bool press,  bool right)?  testButton,TResult Function( int code)?  testKey,TResult Function()?  daemonState,TResult Function( int percent)?  setVolume,TResult Function( bool muted)?  setMuted,TResult Function( int delta)?  changeVolume,TResult Function()?  toggleMute,TResult Function()?  toggleMicMute,TResult Function( int delta)?  changeBrightness,TResult Function( bool muted)?  setMicMuted,TResult Function( String name)?  setDefaultSink,TResult Function( int percent)?  setBrightness,TResult Function( String profile)?  setPowerProfile,TResult Function( String profile)?  setThermalProfile,TResult Function( bool enabled)?  setWifi,TResult Function( String ssid,  String? password)?  wifiConnect,TResult Function()?  wifiScan,TResult Function( bool enabled)?  setBluetooth,TResult Function( String address,  bool connect)?  bluetoothConnect,TResult Function( bool enabled)?  setDnd,TResult Function( bool enabled)?  setDark,TResult Function( MediaAction action)?  media,TResult Function( int id)?  notificationDismiss,TResult Function( int id,  String action)?  notificationAction,TResult Function()?  notificationClearAll,TResult Function( PowerAction action)?  power,TResult Function( String target)?  wallpaperSet,TResult Function()?  wallpaperNext,TResult Function()?  wallpaperPrev,TResult Function( String? folder)?  wallpaperList,TResult Function()?  wallpaperCurrent,TResult Function( String path,  bool favourite)?  wallpaperFavourite,TResult Function( String path)?  wallpaperPalette,TResult Function( String source,  String query,  bool anime,  int page)?  wallpaperSearch,TResult Function( OnlineItem item)?  wallpaperDownload,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  compState,TResult Function( int workspace)?  switchWorkspace,TResult Function( int delta)?  cycleWorkspace,TResult Function( int? window,  int workspace)?  moveToWorkspace,TResult Function( int window)?  focusWindow,TResult Function( int? window)?  closeWindow,TResult Function( int? window)?  minimizeWindow,TResult Function( int? window)?  toggleMaximize,TResult Function( int? window)?  toggleFullscreen,TResult Function( int? window,  SnapEdge edge)?  snap,TResult Function( int? workspace)?  toggleTiling,TResult Function( String command)?  launch,TResult Function( String? path,  Rect? region,  int? window)?  screenshot,TResult Function( String path)?  setWallpaper,TResult Function( bool show_)?  windowSwitcher,TResult Function()?  lock,TResult Function( bool closed)?  lid,TResult Function( bool onBattery)?  onBattery,TResult Function( bool enabled)?  setKeepAwake,TResult Function()?  reloadConfig,TResult Function()?  quit,TResult Function( double x,  double y)?  testPointer,TResult Function( bool press,  bool right)?  testButton,TResult Function( int code)?  testKey,TResult Function()?  daemonState,TResult Function( int percent)?  setVolume,TResult Function( bool muted)?  setMuted,TResult Function( int delta)?  changeVolume,TResult Function()?  toggleMute,TResult Function()?  toggleMicMute,TResult Function( int delta)?  changeBrightness,TResult Function( bool muted)?  setMicMuted,TResult Function( String name)?  setDefaultSink,TResult Function( int percent)?  setBrightness,TResult Function( String profile)?  setPowerProfile,TResult Function( String profile)?  setThermalProfile,TResult Function( bool enabled)?  setWifi,TResult Function( String ssid,  String? password)?  wifiConnect,TResult Function()?  wifiScan,TResult Function( bool enabled)?  setBluetooth,TResult Function( String address,  bool connect)?  bluetoothConnect,TResult Function( bool enabled)?  bluetoothScan,TResult Function( String address)?  bluetoothPair,TResult Function( String address)?  bluetoothForget,TResult Function( String address,  bool trusted)?  bluetoothTrust,TResult Function( bool enabled)?  bluetoothDiscoverable,TResult Function( String alias)?  bluetoothRename,TResult Function( bool enabled)?  setDnd,TResult Function( bool enabled)?  setDark,TResult Function( MediaAction action)?  media,TResult Function( int id)?  notificationDismiss,TResult Function( int id,  String action)?  notificationAction,TResult Function()?  notificationClearAll,TResult Function( PowerAction action)?  power,TResult Function( String target)?  wallpaperSet,TResult Function()?  wallpaperNext,TResult Function()?  wallpaperPrev,TResult Function( String? folder)?  wallpaperList,TResult Function()?  wallpaperCurrent,TResult Function( String path,  bool favourite)?  wallpaperFavourite,TResult Function( String path)?  wallpaperPalette,TResult Function( String source,  String query,  bool anime,  int page)?  wallpaperSearch,TResult Function( OnlineItem item)?  wallpaperDownload,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
 return compState();case Request_SwitchWorkspace() when switchWorkspace != null:
@@ -2035,7 +2053,13 @@ return setWifi(_that.enabled);case Request_WifiConnect() when wifiConnect != nul
 return wifiConnect(_that.ssid,_that.password);case Request_WifiScan() when wifiScan != null:
 return wifiScan();case Request_SetBluetooth() when setBluetooth != null:
 return setBluetooth(_that.enabled);case Request_BluetoothConnect() when bluetoothConnect != null:
-return bluetoothConnect(_that.address,_that.connect);case Request_SetDnd() when setDnd != null:
+return bluetoothConnect(_that.address,_that.connect);case Request_BluetoothScan() when bluetoothScan != null:
+return bluetoothScan(_that.enabled);case Request_BluetoothPair() when bluetoothPair != null:
+return bluetoothPair(_that.address);case Request_BluetoothForget() when bluetoothForget != null:
+return bluetoothForget(_that.address);case Request_BluetoothTrust() when bluetoothTrust != null:
+return bluetoothTrust(_that.address,_that.trusted);case Request_BluetoothDiscoverable() when bluetoothDiscoverable != null:
+return bluetoothDiscoverable(_that.enabled);case Request_BluetoothRename() when bluetoothRename != null:
+return bluetoothRename(_that.alias);case Request_SetDnd() when setDnd != null:
 return setDnd(_that.enabled);case Request_SetDark() when setDark != null:
 return setDark(_that.enabled);case Request_Media() when media != null:
 return media(_that.action);case Request_NotificationDismiss() when notificationDismiss != null:
@@ -2069,7 +2093,7 @@ return wallpaperDownload(_that.item);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  compState,required TResult Function( int workspace)  switchWorkspace,required TResult Function( int delta)  cycleWorkspace,required TResult Function( int? window,  int workspace)  moveToWorkspace,required TResult Function( int window)  focusWindow,required TResult Function( int? window)  closeWindow,required TResult Function( int? window)  minimizeWindow,required TResult Function( int? window)  toggleMaximize,required TResult Function( int? window)  toggleFullscreen,required TResult Function( int? window,  SnapEdge edge)  snap,required TResult Function( int? workspace)  toggleTiling,required TResult Function( String command)  launch,required TResult Function( String? path,  Rect? region,  int? window)  screenshot,required TResult Function( String path)  setWallpaper,required TResult Function( bool show_)  windowSwitcher,required TResult Function()  lock,required TResult Function( bool closed)  lid,required TResult Function( bool onBattery)  onBattery,required TResult Function( bool enabled)  setKeepAwake,required TResult Function()  reloadConfig,required TResult Function()  quit,required TResult Function( double x,  double y)  testPointer,required TResult Function( bool press,  bool right)  testButton,required TResult Function( int code)  testKey,required TResult Function()  daemonState,required TResult Function( int percent)  setVolume,required TResult Function( bool muted)  setMuted,required TResult Function( int delta)  changeVolume,required TResult Function()  toggleMute,required TResult Function()  toggleMicMute,required TResult Function( int delta)  changeBrightness,required TResult Function( bool muted)  setMicMuted,required TResult Function( String name)  setDefaultSink,required TResult Function( int percent)  setBrightness,required TResult Function( String profile)  setPowerProfile,required TResult Function( String profile)  setThermalProfile,required TResult Function( bool enabled)  setWifi,required TResult Function( String ssid,  String? password)  wifiConnect,required TResult Function()  wifiScan,required TResult Function( bool enabled)  setBluetooth,required TResult Function( String address,  bool connect)  bluetoothConnect,required TResult Function( bool enabled)  setDnd,required TResult Function( bool enabled)  setDark,required TResult Function( MediaAction action)  media,required TResult Function( int id)  notificationDismiss,required TResult Function( int id,  String action)  notificationAction,required TResult Function()  notificationClearAll,required TResult Function( PowerAction action)  power,required TResult Function( String target)  wallpaperSet,required TResult Function()  wallpaperNext,required TResult Function()  wallpaperPrev,required TResult Function( String? folder)  wallpaperList,required TResult Function()  wallpaperCurrent,required TResult Function( String path,  bool favourite)  wallpaperFavourite,required TResult Function( String path)  wallpaperPalette,required TResult Function( String source,  String query,  bool anime,  int page)  wallpaperSearch,required TResult Function( OnlineItem item)  wallpaperDownload,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  compState,required TResult Function( int workspace)  switchWorkspace,required TResult Function( int delta)  cycleWorkspace,required TResult Function( int? window,  int workspace)  moveToWorkspace,required TResult Function( int window)  focusWindow,required TResult Function( int? window)  closeWindow,required TResult Function( int? window)  minimizeWindow,required TResult Function( int? window)  toggleMaximize,required TResult Function( int? window)  toggleFullscreen,required TResult Function( int? window,  SnapEdge edge)  snap,required TResult Function( int? workspace)  toggleTiling,required TResult Function( String command)  launch,required TResult Function( String? path,  Rect? region,  int? window)  screenshot,required TResult Function( String path)  setWallpaper,required TResult Function( bool show_)  windowSwitcher,required TResult Function()  lock,required TResult Function( bool closed)  lid,required TResult Function( bool onBattery)  onBattery,required TResult Function( bool enabled)  setKeepAwake,required TResult Function()  reloadConfig,required TResult Function()  quit,required TResult Function( double x,  double y)  testPointer,required TResult Function( bool press,  bool right)  testButton,required TResult Function( int code)  testKey,required TResult Function()  daemonState,required TResult Function( int percent)  setVolume,required TResult Function( bool muted)  setMuted,required TResult Function( int delta)  changeVolume,required TResult Function()  toggleMute,required TResult Function()  toggleMicMute,required TResult Function( int delta)  changeBrightness,required TResult Function( bool muted)  setMicMuted,required TResult Function( String name)  setDefaultSink,required TResult Function( int percent)  setBrightness,required TResult Function( String profile)  setPowerProfile,required TResult Function( String profile)  setThermalProfile,required TResult Function( bool enabled)  setWifi,required TResult Function( String ssid,  String? password)  wifiConnect,required TResult Function()  wifiScan,required TResult Function( bool enabled)  setBluetooth,required TResult Function( String address,  bool connect)  bluetoothConnect,required TResult Function( bool enabled)  bluetoothScan,required TResult Function( String address)  bluetoothPair,required TResult Function( String address)  bluetoothForget,required TResult Function( String address,  bool trusted)  bluetoothTrust,required TResult Function( bool enabled)  bluetoothDiscoverable,required TResult Function( String alias)  bluetoothRename,required TResult Function( bool enabled)  setDnd,required TResult Function( bool enabled)  setDark,required TResult Function( MediaAction action)  media,required TResult Function( int id)  notificationDismiss,required TResult Function( int id,  String action)  notificationAction,required TResult Function()  notificationClearAll,required TResult Function( PowerAction action)  power,required TResult Function( String target)  wallpaperSet,required TResult Function()  wallpaperNext,required TResult Function()  wallpaperPrev,required TResult Function( String? folder)  wallpaperList,required TResult Function()  wallpaperCurrent,required TResult Function( String path,  bool favourite)  wallpaperFavourite,required TResult Function( String path)  wallpaperPalette,required TResult Function( String source,  String query,  bool anime,  int page)  wallpaperSearch,required TResult Function( OnlineItem item)  wallpaperDownload,}) {final _that = this;
 switch (_that) {
 case Request_CompState():
 return compState();case Request_SwitchWorkspace():
@@ -2112,7 +2136,13 @@ return setWifi(_that.enabled);case Request_WifiConnect():
 return wifiConnect(_that.ssid,_that.password);case Request_WifiScan():
 return wifiScan();case Request_SetBluetooth():
 return setBluetooth(_that.enabled);case Request_BluetoothConnect():
-return bluetoothConnect(_that.address,_that.connect);case Request_SetDnd():
+return bluetoothConnect(_that.address,_that.connect);case Request_BluetoothScan():
+return bluetoothScan(_that.enabled);case Request_BluetoothPair():
+return bluetoothPair(_that.address);case Request_BluetoothForget():
+return bluetoothForget(_that.address);case Request_BluetoothTrust():
+return bluetoothTrust(_that.address,_that.trusted);case Request_BluetoothDiscoverable():
+return bluetoothDiscoverable(_that.enabled);case Request_BluetoothRename():
+return bluetoothRename(_that.alias);case Request_SetDnd():
 return setDnd(_that.enabled);case Request_SetDark():
 return setDark(_that.enabled);case Request_Media():
 return media(_that.action);case Request_NotificationDismiss():
@@ -2142,7 +2172,7 @@ return wallpaperDownload(_that.item);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  compState,TResult? Function( int workspace)?  switchWorkspace,TResult? Function( int delta)?  cycleWorkspace,TResult? Function( int? window,  int workspace)?  moveToWorkspace,TResult? Function( int window)?  focusWindow,TResult? Function( int? window)?  closeWindow,TResult? Function( int? window)?  minimizeWindow,TResult? Function( int? window)?  toggleMaximize,TResult? Function( int? window)?  toggleFullscreen,TResult? Function( int? window,  SnapEdge edge)?  snap,TResult? Function( int? workspace)?  toggleTiling,TResult? Function( String command)?  launch,TResult? Function( String? path,  Rect? region,  int? window)?  screenshot,TResult? Function( String path)?  setWallpaper,TResult? Function( bool show_)?  windowSwitcher,TResult? Function()?  lock,TResult? Function( bool closed)?  lid,TResult? Function( bool onBattery)?  onBattery,TResult? Function( bool enabled)?  setKeepAwake,TResult? Function()?  reloadConfig,TResult? Function()?  quit,TResult? Function( double x,  double y)?  testPointer,TResult? Function( bool press,  bool right)?  testButton,TResult? Function( int code)?  testKey,TResult? Function()?  daemonState,TResult? Function( int percent)?  setVolume,TResult? Function( bool muted)?  setMuted,TResult? Function( int delta)?  changeVolume,TResult? Function()?  toggleMute,TResult? Function()?  toggleMicMute,TResult? Function( int delta)?  changeBrightness,TResult? Function( bool muted)?  setMicMuted,TResult? Function( String name)?  setDefaultSink,TResult? Function( int percent)?  setBrightness,TResult? Function( String profile)?  setPowerProfile,TResult? Function( String profile)?  setThermalProfile,TResult? Function( bool enabled)?  setWifi,TResult? Function( String ssid,  String? password)?  wifiConnect,TResult? Function()?  wifiScan,TResult? Function( bool enabled)?  setBluetooth,TResult? Function( String address,  bool connect)?  bluetoothConnect,TResult? Function( bool enabled)?  setDnd,TResult? Function( bool enabled)?  setDark,TResult? Function( MediaAction action)?  media,TResult? Function( int id)?  notificationDismiss,TResult? Function( int id,  String action)?  notificationAction,TResult? Function()?  notificationClearAll,TResult? Function( PowerAction action)?  power,TResult? Function( String target)?  wallpaperSet,TResult? Function()?  wallpaperNext,TResult? Function()?  wallpaperPrev,TResult? Function( String? folder)?  wallpaperList,TResult? Function()?  wallpaperCurrent,TResult? Function( String path,  bool favourite)?  wallpaperFavourite,TResult? Function( String path)?  wallpaperPalette,TResult? Function( String source,  String query,  bool anime,  int page)?  wallpaperSearch,TResult? Function( OnlineItem item)?  wallpaperDownload,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  compState,TResult? Function( int workspace)?  switchWorkspace,TResult? Function( int delta)?  cycleWorkspace,TResult? Function( int? window,  int workspace)?  moveToWorkspace,TResult? Function( int window)?  focusWindow,TResult? Function( int? window)?  closeWindow,TResult? Function( int? window)?  minimizeWindow,TResult? Function( int? window)?  toggleMaximize,TResult? Function( int? window)?  toggleFullscreen,TResult? Function( int? window,  SnapEdge edge)?  snap,TResult? Function( int? workspace)?  toggleTiling,TResult? Function( String command)?  launch,TResult? Function( String? path,  Rect? region,  int? window)?  screenshot,TResult? Function( String path)?  setWallpaper,TResult? Function( bool show_)?  windowSwitcher,TResult? Function()?  lock,TResult? Function( bool closed)?  lid,TResult? Function( bool onBattery)?  onBattery,TResult? Function( bool enabled)?  setKeepAwake,TResult? Function()?  reloadConfig,TResult? Function()?  quit,TResult? Function( double x,  double y)?  testPointer,TResult? Function( bool press,  bool right)?  testButton,TResult? Function( int code)?  testKey,TResult? Function()?  daemonState,TResult? Function( int percent)?  setVolume,TResult? Function( bool muted)?  setMuted,TResult? Function( int delta)?  changeVolume,TResult? Function()?  toggleMute,TResult? Function()?  toggleMicMute,TResult? Function( int delta)?  changeBrightness,TResult? Function( bool muted)?  setMicMuted,TResult? Function( String name)?  setDefaultSink,TResult? Function( int percent)?  setBrightness,TResult? Function( String profile)?  setPowerProfile,TResult? Function( String profile)?  setThermalProfile,TResult? Function( bool enabled)?  setWifi,TResult? Function( String ssid,  String? password)?  wifiConnect,TResult? Function()?  wifiScan,TResult? Function( bool enabled)?  setBluetooth,TResult? Function( String address,  bool connect)?  bluetoothConnect,TResult? Function( bool enabled)?  bluetoothScan,TResult? Function( String address)?  bluetoothPair,TResult? Function( String address)?  bluetoothForget,TResult? Function( String address,  bool trusted)?  bluetoothTrust,TResult? Function( bool enabled)?  bluetoothDiscoverable,TResult? Function( String alias)?  bluetoothRename,TResult? Function( bool enabled)?  setDnd,TResult? Function( bool enabled)?  setDark,TResult? Function( MediaAction action)?  media,TResult? Function( int id)?  notificationDismiss,TResult? Function( int id,  String action)?  notificationAction,TResult? Function()?  notificationClearAll,TResult? Function( PowerAction action)?  power,TResult? Function( String target)?  wallpaperSet,TResult? Function()?  wallpaperNext,TResult? Function()?  wallpaperPrev,TResult? Function( String? folder)?  wallpaperList,TResult? Function()?  wallpaperCurrent,TResult? Function( String path,  bool favourite)?  wallpaperFavourite,TResult? Function( String path)?  wallpaperPalette,TResult? Function( String source,  String query,  bool anime,  int page)?  wallpaperSearch,TResult? Function( OnlineItem item)?  wallpaperDownload,}) {final _that = this;
 switch (_that) {
 case Request_CompState() when compState != null:
 return compState();case Request_SwitchWorkspace() when switchWorkspace != null:
@@ -2185,7 +2215,13 @@ return setWifi(_that.enabled);case Request_WifiConnect() when wifiConnect != nul
 return wifiConnect(_that.ssid,_that.password);case Request_WifiScan() when wifiScan != null:
 return wifiScan();case Request_SetBluetooth() when setBluetooth != null:
 return setBluetooth(_that.enabled);case Request_BluetoothConnect() when bluetoothConnect != null:
-return bluetoothConnect(_that.address,_that.connect);case Request_SetDnd() when setDnd != null:
+return bluetoothConnect(_that.address,_that.connect);case Request_BluetoothScan() when bluetoothScan != null:
+return bluetoothScan(_that.enabled);case Request_BluetoothPair() when bluetoothPair != null:
+return bluetoothPair(_that.address);case Request_BluetoothForget() when bluetoothForget != null:
+return bluetoothForget(_that.address);case Request_BluetoothTrust() when bluetoothTrust != null:
+return bluetoothTrust(_that.address,_that.trusted);case Request_BluetoothDiscoverable() when bluetoothDiscoverable != null:
+return bluetoothDiscoverable(_that.enabled);case Request_BluetoothRename() when bluetoothRename != null:
+return bluetoothRename(_that.alias);case Request_SetDnd() when setDnd != null:
 return setDnd(_that.enabled);case Request_SetDark() when setDark != null:
 return setDark(_that.enabled);case Request_Media() when media != null:
 return media(_that.action);case Request_NotificationDismiss() when notificationDismiss != null:
@@ -4653,6 +4689,404 @@ class _$Request_BluetoothConnectCopyWithImpl<$Res>
 address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
 as String,connect: null == connect ? _self.connect : connect // ignore: cast_nullable_to_non_nullable
 as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_BluetoothScan extends Request {
+  const Request_BluetoothScan({required this.enabled}): super._();
+  
+
+ final  bool enabled;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_BluetoothScanCopyWith<Request_BluetoothScan> get copyWith => _$Request_BluetoothScanCopyWithImpl<Request_BluetoothScan>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_BluetoothScan&&(identical(other.enabled, enabled) || other.enabled == enabled));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,enabled);
+
+@override
+String toString() {
+  return 'Request.bluetoothScan(enabled: $enabled)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_BluetoothScanCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_BluetoothScanCopyWith(Request_BluetoothScan value, $Res Function(Request_BluetoothScan) _then) = _$Request_BluetoothScanCopyWithImpl;
+@useResult
+$Res call({
+ bool enabled
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_BluetoothScanCopyWithImpl<$Res>
+    implements $Request_BluetoothScanCopyWith<$Res> {
+  _$Request_BluetoothScanCopyWithImpl(this._self, this._then);
+
+  final Request_BluetoothScan _self;
+  final $Res Function(Request_BluetoothScan) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? enabled = null,}) {
+  return _then(Request_BluetoothScan(
+enabled: null == enabled ? _self.enabled : enabled // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_BluetoothPair extends Request {
+  const Request_BluetoothPair({required this.address}): super._();
+  
+
+ final  String address;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_BluetoothPairCopyWith<Request_BluetoothPair> get copyWith => _$Request_BluetoothPairCopyWithImpl<Request_BluetoothPair>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_BluetoothPair&&(identical(other.address, address) || other.address == address));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,address);
+
+@override
+String toString() {
+  return 'Request.bluetoothPair(address: $address)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_BluetoothPairCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_BluetoothPairCopyWith(Request_BluetoothPair value, $Res Function(Request_BluetoothPair) _then) = _$Request_BluetoothPairCopyWithImpl;
+@useResult
+$Res call({
+ String address
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_BluetoothPairCopyWithImpl<$Res>
+    implements $Request_BluetoothPairCopyWith<$Res> {
+  _$Request_BluetoothPairCopyWithImpl(this._self, this._then);
+
+  final Request_BluetoothPair _self;
+  final $Res Function(Request_BluetoothPair) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? address = null,}) {
+  return _then(Request_BluetoothPair(
+address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_BluetoothForget extends Request {
+  const Request_BluetoothForget({required this.address}): super._();
+  
+
+ final  String address;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_BluetoothForgetCopyWith<Request_BluetoothForget> get copyWith => _$Request_BluetoothForgetCopyWithImpl<Request_BluetoothForget>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_BluetoothForget&&(identical(other.address, address) || other.address == address));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,address);
+
+@override
+String toString() {
+  return 'Request.bluetoothForget(address: $address)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_BluetoothForgetCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_BluetoothForgetCopyWith(Request_BluetoothForget value, $Res Function(Request_BluetoothForget) _then) = _$Request_BluetoothForgetCopyWithImpl;
+@useResult
+$Res call({
+ String address
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_BluetoothForgetCopyWithImpl<$Res>
+    implements $Request_BluetoothForgetCopyWith<$Res> {
+  _$Request_BluetoothForgetCopyWithImpl(this._self, this._then);
+
+  final Request_BluetoothForget _self;
+  final $Res Function(Request_BluetoothForget) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? address = null,}) {
+  return _then(Request_BluetoothForget(
+address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_BluetoothTrust extends Request {
+  const Request_BluetoothTrust({required this.address, required this.trusted}): super._();
+  
+
+ final  String address;
+ final  bool trusted;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_BluetoothTrustCopyWith<Request_BluetoothTrust> get copyWith => _$Request_BluetoothTrustCopyWithImpl<Request_BluetoothTrust>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_BluetoothTrust&&(identical(other.address, address) || other.address == address)&&(identical(other.trusted, trusted) || other.trusted == trusted));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,address,trusted);
+
+@override
+String toString() {
+  return 'Request.bluetoothTrust(address: $address, trusted: $trusted)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_BluetoothTrustCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_BluetoothTrustCopyWith(Request_BluetoothTrust value, $Res Function(Request_BluetoothTrust) _then) = _$Request_BluetoothTrustCopyWithImpl;
+@useResult
+$Res call({
+ String address, bool trusted
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_BluetoothTrustCopyWithImpl<$Res>
+    implements $Request_BluetoothTrustCopyWith<$Res> {
+  _$Request_BluetoothTrustCopyWithImpl(this._self, this._then);
+
+  final Request_BluetoothTrust _self;
+  final $Res Function(Request_BluetoothTrust) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? address = null,Object? trusted = null,}) {
+  return _then(Request_BluetoothTrust(
+address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,trusted: null == trusted ? _self.trusted : trusted // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_BluetoothDiscoverable extends Request {
+  const Request_BluetoothDiscoverable({required this.enabled}): super._();
+  
+
+ final  bool enabled;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_BluetoothDiscoverableCopyWith<Request_BluetoothDiscoverable> get copyWith => _$Request_BluetoothDiscoverableCopyWithImpl<Request_BluetoothDiscoverable>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_BluetoothDiscoverable&&(identical(other.enabled, enabled) || other.enabled == enabled));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,enabled);
+
+@override
+String toString() {
+  return 'Request.bluetoothDiscoverable(enabled: $enabled)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_BluetoothDiscoverableCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_BluetoothDiscoverableCopyWith(Request_BluetoothDiscoverable value, $Res Function(Request_BluetoothDiscoverable) _then) = _$Request_BluetoothDiscoverableCopyWithImpl;
+@useResult
+$Res call({
+ bool enabled
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_BluetoothDiscoverableCopyWithImpl<$Res>
+    implements $Request_BluetoothDiscoverableCopyWith<$Res> {
+  _$Request_BluetoothDiscoverableCopyWithImpl(this._self, this._then);
+
+  final Request_BluetoothDiscoverable _self;
+  final $Res Function(Request_BluetoothDiscoverable) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? enabled = null,}) {
+  return _then(Request_BluetoothDiscoverable(
+enabled: null == enabled ? _self.enabled : enabled // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Request_BluetoothRename extends Request {
+  const Request_BluetoothRename({required this.alias}): super._();
+  
+
+ final  String alias;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Request_BluetoothRenameCopyWith<Request_BluetoothRename> get copyWith => _$Request_BluetoothRenameCopyWithImpl<Request_BluetoothRename>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Request_BluetoothRename&&(identical(other.alias, alias) || other.alias == alias));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,alias);
+
+@override
+String toString() {
+  return 'Request.bluetoothRename(alias: $alias)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Request_BluetoothRenameCopyWith<$Res> implements $RequestCopyWith<$Res> {
+  factory $Request_BluetoothRenameCopyWith(Request_BluetoothRename value, $Res Function(Request_BluetoothRename) _then) = _$Request_BluetoothRenameCopyWithImpl;
+@useResult
+$Res call({
+ String alias
+});
+
+
+
+
+}
+/// @nodoc
+class _$Request_BluetoothRenameCopyWithImpl<$Res>
+    implements $Request_BluetoothRenameCopyWith<$Res> {
+  _$Request_BluetoothRenameCopyWithImpl(this._self, this._then);
+
+  final Request_BluetoothRename _self;
+  final $Res Function(Request_BluetoothRename) _then;
+
+/// Create a copy of Request
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? alias = null,}) {
+  return _then(Request_BluetoothRename(
+alias: null == alias ? _self.alias : alias // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

@@ -6,6 +6,7 @@
 //!   forge-livewall               what wallpapers.toml [live] says (systemd runs this)
 //!   forge-livewall <source>      a shader's name, a .frag file or a video, now
 //!   forge-livewall --list        the shaders
+//!   forge-livewall --still       the still wallpaper only (still.rs)
 //!
 //! At 30 frames a second by default (`fps`), shaders at half the screen's
 //! size (`scale`), stretched smoothly. Paused (no drawing, the last frame
@@ -18,6 +19,7 @@
 mod gfx;
 mod mpv;
 mod pause;
+mod still;
 
 use std::time::{Duration, Instant};
 
@@ -240,6 +242,9 @@ fn run() -> Result<(), String> {
             println!("{name:<16} {}", path.display());
         }
         return Ok(());
+    }
+    if args.first().map(String::as_str) == Some("--still") {
+        return still::run();
     }
     let settings = forge_wallpaper::Settings::load().live;
     let source = args.first().cloned().unwrap_or(settings.source.clone());

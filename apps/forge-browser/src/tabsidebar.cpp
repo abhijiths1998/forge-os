@@ -323,7 +323,7 @@ void TabSidebar::place() {
     positionOverlay();
     edge_->raise();
   } else {
-    setPalette(QApplication::palette());
+    setPalette(QPalette());  // follow the theme
     setFixedWidth(mode_ == Collapsed ? kCollapsedWidth : kExpandedWidth);
     dock_->insertWidget(0, this);
     edge_->hide();

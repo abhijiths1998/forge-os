@@ -1,0 +1,36 @@
+# For the harness, which has to give offscreen windows the focus.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 REQUIRED COMPONENTS Test GuiPrivate)
+
+add_executable(sectest
+  harness.cpp
+  spy.h
+  test_network.cpp
+  test_page.cpp
+  test_browser.cpp
+  test_review.cpp
+  ${CMAKE_SOURCE_DIR}/resources/resources.qrc
+)
+target_link_libraries(sectest PRIVATE forgebrowser Qt6::Test Qt6::GuiPrivate)
+target_compile_definitions(sectest PRIVATE
+  BROWSER_BINARY="$<TARGET_FILE:forge-browser>")
+
+# One process per test: a fresh profile and home each time.
+set(tests
+  # network
+  httpsUpgrade httpsFailed certificateError hsts thirdPartyCookies trackingParams
+  referrer globalPrivacyControl adBlocking maliciousSites secureDns
+  # page
+  fingerprint permissions insecurePermission screenCapture lockedSettings
+  popupsAndClipboard externalLinks adInterestApis forgeScheme themeChange
+  # browser
+  sandbox unsafeFlags addressBar downloads privateWindow clearOnExit clearOnExitBinary ipc
+  tabsAndSession shields widevine
+  # regressions from the security review
+  addressBarSpoof addressBarPending privateGrants privateShields httpOnce httpsEveryPage
+  launchFlags lookalikes externalPrompt downloadNames socketFolder
+  forgeLinks farbleHooks farbleRealms farbleSites fullScreenNotice)
+foreach(t ${tests})
+  add_test(NAME ${t} COMMAND dbus-run-session -- $<TARGET_FILE:sectest> ${t})
+  set_tests_properties(${t} PROPERTIES TIMEOUT 60)
+endforeach()

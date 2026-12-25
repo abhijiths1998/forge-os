@@ -33,6 +33,20 @@ set keepWallpaper(bool v) {
   _prefs.writeAsStringSync(jsonEncode({'keepWallpaper': v}));
 }
 
+/// The forge-theme-sync that came with ForgeDE (it has a version stamp): an old
+/// copy elsewhere on PATH would push its own colours.
+String get themeSync {
+  for (final dir in ['/usr/bin', '/usr/local/bin']) {
+    final file = File('$dir/forge-theme-sync');
+    try {
+      if (file.readAsStringSync().contains('\nVERSION = ')) return file.path;
+    } catch (_) {
+      // not there
+    }
+  }
+  return 'forge-theme-sync';
+}
+
 class Applier {
   Future<void> _run(String cmd, List<String> args) async {
     try {
@@ -63,13 +77,13 @@ class Applier {
 
   Future<void> colours(ForgeTheme t) async {
     _write(t);
-    await _run('forge-theme-sync', []);
+    await _run(themeSync, []);
   }
 
   /// A whole theme: its look, and its wallpaper unless "keep my wallpaper".
   Future<void> all(ForgeTheme t) async {
     t.writeTo(ForgeTheme.currentFile);
     if (t.wallpaper != null && !keepWallpaper) await Engine.set(t.wallpaper!);
-    await _run('forge-theme-sync', []);
+    await _run(themeSync, []);
   }
 }

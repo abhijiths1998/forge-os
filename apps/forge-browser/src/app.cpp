@@ -1,0 +1,159 @@
+#include "app.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QEvent>
+#include <QFile>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QWebEngineCookieStore>
+#include <QWebEngineProfile>
+
+#include "adblock.h"
+#include "bookmarks.h"
+#include "browserwindow.h"
+#include "launch.h"
+#include "policy.h"
+#include "profile.h"
+#include "safety.h"
+
+QString App::storageDir() {
+  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+         "/QtWebEngine/default";
+}
+
+QString App::cacheDir() {
+  return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
+         "/QtWebEngine/default";
+}
+
+void App::wipeStorage() {
+  QDir(storageDir()).removeRecursively();
+  QDir(cacheDir()).removeRecursively();
+  Store::instance()->clearHistory();
+  QSettings().remove("session/tabs");
+}
+
+App::App(QObject* parent) : QObject(parent) {
+  // Also here: the last exit may have been a crash or a power cut.
+  if (Policy::instance()->get(Policy::ClearOnExit)) wipeStorage();
+  Policy::instance()->applyDns();
+  blocker_ = new adblock::Blocker(this);
+  safety_ = new SafetyList(this);
+  profile_ = new QWebEngineProfile("default", this);
+  configureProfile(profile_, this);
+  qApp->installEventFilter(this);
+}
+
+App::~App() {
+  qApp->removeEventFilter(this);
+  // Pages before their profiles.
+  qDeleteAll(windows());
+  delete private_;
+  delete profile_;
+  if (Policy::instance()->get(Policy::ClearOnExit)) wipeStorage();
+}
+
+QWebEngineProfile* App::privateProfile() {
+  if (private_ == nullptr) {
+    private_ = new QWebEngineProfile(this);
+    configureProfile(private_, this);
+  }
+  return private_;
+}
+
+QList<BrowserWindow*> App::windows() const {
+  QList<BrowserWindow*> out;
+  for (QWidget* w : QApplication::topLevelWidgets()) {
+    if (auto* b = qobject_cast<BrowserWindow*>(w)) out << b;
+  }
+  return out;
+}
+
+BrowserWindow* App::activeWindow(bool isPrivate) const {
+  if (auto* w = qobject_cast<BrowserWindow*>(QApplication::activeWindow());
+      w && w->isPrivate() == isPrivate) {
+    return w;
+  }
+  for (BrowserWindow* w : windows()) {
+    if (w->isVisible() && w->isPrivate() == isPrivate) return w;
+  }
+  return nullptr;
+}
+
+BrowserWindow* App::openWindow(const QStringList& pages, bool isPrivate) {
+  auto* w = new BrowserWindow(this, isPrivate);
+  if (isPrivate) {
+    connect(w, &QObject::destroyed, this, [this] {
+      QTimer::singleShot(0, this, [this] {
+        for (BrowserWindow* other : windows()) {
+          if (other->isPrivate()) return;
+        }
+        if (private_) private_->deleteLater();
+        private_ = nullptr;
+        Policy::instance()->forgetPrivate();
+        blocker_->forgetPrivate();
+      });
+    });
+  }
+  if (pages.isEmpty()) {
+    w->addTab();
+  } else {
+    w->addTab(QUrl(pages.first()));
+    for (const QString& u : pages.mid(1)) w->addTab(QUrl(u), true);
+  }
+  w->show();
+  return w;
+}
+
+void App::serve() {
+  const QString path = launch::socketPath();
+  QLocalServer::removeServer(path);
+  server_ = new QLocalServer(this);
+  server_->setSocketOptions(QLocalServer::UserAccessOption);
+  server_->listen(path);
+  connect(server_, &QLocalServer::newConnection, this, [this] {
+    QLocalSocket* socket = server_->nextPendingConnection();
+    if (!launch::ownPeer(socket->socketDescriptor())) {
+      socket->deleteLater();
+      return;
+    }
+    connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+    connect(socket, &QLocalSocket::readyRead, this, [this, socket] {
+      QByteArray message = socket->readAll();
+      const bool isPrivate = launch::wantsPrivate(message);
+      if (isPrivate) message.remove(0, 7);
+      const QStringList got = launch::acceptedUrls(message);
+      // Something was asked for, all of it refused: do nothing.
+      if (got.isEmpty() && !message.trimmed().isEmpty()) return;
+      BrowserWindow* w = activeWindow(isPrivate);
+      if (w == nullptr || got.isEmpty()) {
+        w = openWindow(got, isPrivate);
+      } else {
+        for (const QString& u : got) w->addTab(QUrl(u));
+      }
+      w->raise();
+      w->activateWindow();
+    });
+  });
+}
+
+void App::clearData() {
+  Store::instance()->clearHistory();
+  profile_->clearHttpCache();
+  profile_->cookieStore()->deleteAllCookies();
+  profile_->clearAllVisitedLinks();
+  QSettings().remove("session/tabs");
+}
+
+// A theme change: widgets repaint themselves; the new tab page is re-made
+// from the new palette.
+bool App::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
+    for (BrowserWindow* w : windows()) w->themeChanged();
+  }
+  return false;
+}

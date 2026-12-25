@@ -7,6 +7,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
+#include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -20,6 +21,7 @@
 #include <QStandardPaths>
 #include <QStringListModel>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWebEngineCookieStore>
@@ -31,7 +33,13 @@
 #include <QWebEngineView>
 
 #include "adblock.h"
+#include "app.h"
 #include "bookmarks.h"
+#include "downloads.h"
+#include "launch.h"
+#include "policy.h"
+#include "privacypage.h"
+#include "urls.h"
 #include "tabsidebar.h"
 #include "webpage.h"
 
@@ -66,16 +74,19 @@ QUrl BrowserWindow::fromUserInput(const QString& input) {
       (text.contains('.') || text.startsWith("localhost") || text.contains(':'));
   if (hasScheme || looksLikeHost) {
     const QUrl url = QUrl::fromUserInput(text);
-    if (url.isValid()) return url;
+    // javascript: in the address bar is how "paste this" attacks work.
+    if (url.isValid() && url.scheme() != "javascript") return url;
   }
   QUrl search("https://duckduckgo.com/");
   search.setQuery("q=" + QUrl::toPercentEncoding(text));
   return search;
 }
 
-BrowserWindow::BrowserWindow(QWebEngineProfile* profile,
-                             adblock::Blocker* blocker)
-    : profile_(profile), blocker_(blocker) {
+BrowserWindow::BrowserWindow(App* app, bool isPrivate)
+    : app_(app),
+      private_(isPrivate),
+      profile_(isPrivate ? app->privateProfile() : app->profile()),
+      blocker_(app->blocker()) {
   setAttribute(Qt::WA_DeleteOnClose);
   setWindowIcon(QIcon::fromTheme("internet-web-browser"));
   resize(1280, 820);
@@ -112,7 +123,17 @@ BrowserWindow::BrowserWindow(QWebEngineProfile* profile,
   completer_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
   completer_->setCaseSensitivity(Qt::CaseInsensitive);
   address_->setCompleter(completer_);
-  shield_ = toolButton("security-high", "Ad blocker");
+  address_->installEventFilter(this);
+  // Walking the suggestions is the user's text too (the completer sets it as
+  // if the program had).
+  connect(completer_, qOverload<const QString&>(&QCompleter::highlighted), this,
+          [this] { address_->setModified(true); });
+  security_ = new QLabel;
+  security_->setObjectName("security");
+  security_->setTextFormat(Qt::RichText);
+  security_->setContentsMargins(4, 0, 4, 0);
+  shield_ = toolButton("security-high", "Shields");
+  shield_->setObjectName("shields");
   shield_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   shield_->setPopupMode(QToolButton::InstantPopup);
   star_ = toolButton("bookmark-new", "Bookmark this page (Ctrl+D)");
@@ -131,6 +152,7 @@ BrowserWindow::BrowserWindow(QWebEngineProfile* profile,
     toolRow->addWidget(w);
   }
   toolRow->addSpacing(4);
+  toolRow->addWidget(security_);
   toolRow->addWidget(address_, 1);
   toolRow->addSpacing(4);
   toolRow->addWidget(shield_);
@@ -264,7 +286,8 @@ QList<QUrl> BrowserWindow::tabUrls() const {
 QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
                                       WebPage* page) {
   auto* view = new QWebEngineView;
-  if (page == nullptr) page = new WebPage(profile_, blocker_);
+  const bool plain = page == nullptr;  // not opened by a link or script
+  if (plain) page = new WebPage(app_, profile_);
   page->setParent(view);
   view->setPage(page);
 
@@ -281,7 +304,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
     tabs_->setTabText(i, elided(t.isEmpty() ? "New Tab" : t));
     tabs_->setTabToolTip(i, t);
     sidebar_->refresh();
-    if (view == current()) setWindowTitle(t + " — Forge Browser");
+    if (view == current()) updateChrome();
   });
   connect(view, &QWebEngineView::iconChanged, this, [this, view](const QIcon& icon) {
     if (int i = indexOf(view); i >= 0) {
@@ -290,19 +313,28 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
     }
   });
   connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl&) {
-    if (view == current()) updateChrome();
+    if (view != current()) return;
+    // The page went elsewhere: an edit the user has left behind goes too.
+    if (!address_->hasFocus()) address_->setModified(false);
+    updateChrome();
   });
   connect(view, &QWebEngineView::loadStarted, this, [this, view] {
     blocker_->resetCount(view->url().host().toLower());
     if (view == current()) updateChrome();
   });
-  connect(view, &QWebEngineView::loadFinished, this, [this, view](bool) {
-    Store::instance()->recordVisit(view->title(), view->url());
+  connect(page, &WebPage::warningChanged, this, [this, view] {
+    if (view == current()) {
+      address_->clearFocus();
+      updateChrome();
+    }
+  });
+  connect(view, &QWebEngineView::loadFinished, this, [this, view](bool ok) {
+    if (ok && !private_) Store::instance()->recordVisit(view->title(), view->url());
     if (view == current()) updateChrome();
   });
   connect(page, &QWebEnginePage::linkHovered, this, [this, view](const QString& link) {
     if (view != current()) return;
-    hoverLink_->setText(link);
+    hoverLink_->setText(link.isEmpty() ? link : urls::displayUrl(QUrl(link)));
     hoverLink_->adjustSize();
     hoverLink_->move(0, stack_->height() - hoverLink_->height());
     hoverLink_->setVisible(!link.isEmpty());
@@ -312,13 +344,13 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
     closeTab(indexOf(view));
   });
   connect(page, &QWebEnginePage::fullScreenRequested, this,
-          &BrowserWindow::fullScreen);
+          [this, view](QWebEngineFullScreenRequest r) { fullScreen(view, r); });
   connect(page, &WebPage::newPageRequested, this,
           [this](WebPage* p, bool bg, bool window) {
             if (window) {
-              auto* w = new BrowserWindow(profile_, blocker_);
+              auto* w = app_->openWindow({"about:blank"}, private_);
               w->addTab(QUrl(), false, p);
-              w->show();
+              w->closeTab(w->indexOf(w->viewAt(0)));
             } else {
               addTab(QUrl(), bg, p);
             }
@@ -326,13 +358,19 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
 
   if (!url.isEmpty()) {
     view->load(url);
-  } else if (page->url().isEmpty() && page->requestedUrl().isEmpty()) {
+  } else if (plain) {
     // A plain new tab; pages opened by links load themselves.
     view->load(newTabUrl());
   }
   if (!background) {
     tabs_->setCurrentIndex(index);
-    if (url.isEmpty() || isNewTab(url)) address_->setFocus();
+    // Only the user's own new tab starts in the address bar: a page must not
+    // be able to park the focus there.
+    if (plain && (url.isEmpty() || isNewTab(url))) {
+      address_->setFocus();
+    } else if (!plain) {
+      view->setFocus();
+    }
   }
   return view;
 }
@@ -352,6 +390,10 @@ void BrowserWindow::currentChanged(int index) {
   if (index < 0) return;
   stack_->setCurrentIndex(index);
   hoverLink_->hide();
+  if (current() != shown_) {
+    shown_ = current();
+    address_->setModified(false);
+  }
   sidebar_->refresh();
   updateChrome();
 }
@@ -359,11 +401,18 @@ void BrowserWindow::currentChanged(int index) {
 void BrowserWindow::updateChrome() {
   QWebEngineView* v = current();
   if (v == nullptr) return;
-  const QUrl url = v->url();
-  if (!address_->hasFocus() || address_->text().isEmpty()) {
-    address_->setText(isNewTab(url) ? QString() : url.toDisplayString());
+  auto* page = qobject_cast<WebPage*>(v->page());
+  const QUrl blocked = page ? page->blockedUrl() : QUrl();
+  // Only what has really arrived: a tab opened by a page has a URL before it
+  // has that page, and whoever opened it can write into the blank one.
+  const QUrl committed = v->history()->count() > 0 ? v->url() : QUrl();
+  const QUrl url = blocked.isEmpty() ? committed : blocked;
+  // Rewritten even with the focus in it, unless the user is typing there.
+  if (!address_->isModified()) {
+    address_->setText(isNewTab(url) ? QString() : urls::displayUrl(url));
     address_->setCursorPosition(0);
   }
+  updateSecurity(url);
   back_->setEnabled(v->history()->canGoBack());
   forward_->setEnabled(v->history()->canGoForward());
   const bool loading = v->page()->isLoading();
@@ -375,8 +424,30 @@ void BrowserWindow::updateChrome() {
                                       ? "starred-symbolic"
                                       : "non-starred-symbolic"));
   setWindowTitle((v->title().isEmpty() ? "New Tab" : v->title()) +
-                 " — Forge Browser");
+                 (private_ ? " (Private) — Forge Browser" : " — Forge Browser"));
   updateShield();
+}
+
+// "Secure" or "Not secure", and the real host with the part that says who
+// owns it in bold.
+void BrowserWindow::updateSecurity(const QUrl& url) {
+  auto* page = qobject_cast<WebPage*>(current()->page());
+  const bool web = url.scheme() == "http" || url.scheme() == "https";
+  QString text = private_ ? "Private" : QString();
+  if (web) {
+    const bool secure = url.scheme() == "https" &&
+                        !Policy::instance()->badCertificate(url.host()) &&
+                        (!page || page->blockedUrl().isEmpty());
+    const QString host = urls::displayHost(url.host());
+    const QString domain = urls::displayHost(urls::registrableDomain(url.host()));
+    const QString sub = host.endsWith(domain) ? host.chopped(domain.size()) : QString();
+    text += QString("%1%2 · %3<b>%4</b>")
+                .arg(text.isEmpty() ? "" : " · ", secure ? "Secure" : "Not secure",
+                     sub.right(30).toHtmlEscaped(),
+                     (host.endsWith(domain) ? domain : host).toHtmlEscaped());
+  }
+  security_->setText(text);
+  security_->setVisible(!text.isEmpty());
 }
 
 void BrowserWindow::updateShield() {
@@ -384,25 +455,51 @@ void BrowserWindow::updateShield() {
   if (v == nullptr) return;
   const QString host = v->url().host().toLower();
   const bool web = !host.isEmpty();
-  const bool on = blocker_->enabled() && !(web && blocker_->allowedOn(host));
+  Policy* policy = Policy::instance();
+  const bool ads = blocker_->enabled() && !(web && blocker_->allowedOn(host, private_));
+  const bool all = ads && (!web || (policy->on(Shield::ThirdPartyCookies, host, private_) &&
+                                    policy->on(Shield::Https, host, private_) &&
+                                    policy->on(Shield::Fingerprint, host, private_)));
   const int count = web ? blocker_->blockedCount(host) : 0;
-  shield_->setIcon(QIcon::fromTheme(on ? "security-high" : "security-low"));
-  shield_->setText(on && count > 0 ? QString::number(count) : QString());
-  shield_->setToolTip(on ? QString("Ad blocker: %1 blocked on this page").arg(count)
-                         : "Ad blocker is off for this site");
+  shield_->setIcon(QIcon::fromTheme(all ? "security-high"
+                                        : ads ? "security-medium" : "security-low"));
+  shield_->setText(ads && count > 0 ? QString::number(count) : QString());
+  shield_->setToolTip(QString("Shields%1: %2 requests blocked on this page")
+                          .arg(all ? "" : " (partly off)")
+                          .arg(count));
+}
+
+void BrowserWindow::themeChanged() {
+  for (int i = 0; i < stack_->count(); i++) {
+    if (isNewTab(viewAt(i)->url())) viewAt(i)->reload();
+  }
 }
 
 void BrowserWindow::navigate() {
   const QUrl url = fromUserInput(address_->text());
+  address_->setModified(false);
   current()->load(url);
   current()->setFocus();
+}
+
+// Walking away from an edit puts the page's address back.
+bool BrowserWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == address_ && event->type() == QEvent::FocusOut) {
+    const auto reason = static_cast<QFocusEvent*>(event)->reason();
+    // Not for the suggestions, a context menu or another window.
+    if (reason != Qt::PopupFocusReason && reason != Qt::ActiveWindowFocusReason) {
+      address_->setModified(false);
+      QTimer::singleShot(0, this, &BrowserWindow::updateChrome);
+    }
+  }
+  return QMainWindow::eventFilter(watched, event);
 }
 
 void BrowserWindow::suggest(const QString& text) {
   QStringList items;
   for (const auto& e : Store::instance()->suggest(text)) {
-    const QString url = e.url.toDisplayString();
-    items << (e.title.isEmpty() ? url : e.title.left(60) + "  —  " + url);
+    const QString url = urls::displayUrl(e.url);
+    items << (e.title.isEmpty() ? url : urls::visible(e.title.left(60)) + "  —  " + url);
   }
   suggestions_->setStringList(items);
 }
@@ -458,14 +555,37 @@ void BrowserWindow::openDevTools() {
   tools->show();
 }
 
-void BrowserWindow::fullScreen(QWebEngineFullScreenRequest request) {
+void BrowserWindow::fullScreen(QWebEngineView* view,
+                               QWebEngineFullScreenRequest request) {
+  // A tab out of sight must not take over the screen.
+  if (request.toggleOn() && view != current()) {
+    request.reject();
+    return;
+  }
   request.accept();
+  delete fullScreenNotice_;
+  fullScreenNotice_ = nullptr;
   if (request.toggleOn()) {
     wasMaximized_ = isMaximized();
     chrome_->hide();
     findBar_->hide();
     sidebar_->setActive(false);
     showFullScreen();
+    // With the toolbar gone a page can draw its own: say who is drawing.
+    auto* notice = new QLabel(
+        QString("%1 is full screen. Press Esc to leave.")
+            .arg(urls::displayHost(request.origin().host())),
+        this);
+    notice->setObjectName("fullScreenNotice");
+    notice->setTextFormat(Qt::PlainText);
+    notice->setAutoFillBackground(true);
+    notice->setContentsMargins(14, 8, 14, 8);
+    notice->adjustSize();
+    notice->move((width() - notice->width()) / 2, 24);
+    notice->show();
+    notice->raise();
+    fullScreenNotice_ = notice;
+    QTimer::singleShot(5000, notice, &QWidget::hide);
   } else {
     chrome_->show();
     sidebar_->setActive(vertical_);
@@ -482,11 +602,10 @@ void BrowserWindow::buildMenu() {
   m->addAction(QIcon::fromTheme("tab-new"), "New tab", QKeySequence::AddTab,
                this, [this] { addTab(); });
   m->addAction(QIcon::fromTheme("window-new"), "New window", QKeySequence::New,
-               this, [this] {
-                 auto* w = new BrowserWindow(profile_, blocker_);
-                 w->addTab();
-                 w->show();
-               });
+               this, [this] { app_->openWindow({}); });
+  m->addAction(QIcon::fromTheme("view-private"), "New private window",
+               QKeySequence("Ctrl+Shift+N"), this,
+               [this] { app_->openWindow({}, true); });
   m->addAction(QIcon::fromTheme("edit-undo"), "Reopen closed tab",
                QKeySequence("Ctrl+Shift+T"), this, [this] {
                  if (!closed_.isEmpty()) addTab(closed_.takeLast());
@@ -512,13 +631,19 @@ void BrowserWindow::buildMenu() {
     if (list.isEmpty()) bookmarks->addAction("No bookmarks yet")->setEnabled(false);
     for (const auto& e : list) {
       const QUrl url = e.url;
-      bookmarks->addAction(e.title.left(60), this, [this, url] { current()->load(url); });
+      bookmarks->addAction(urls::visible(e.title.left(60)), this, [this, url] { current()->load(url); });
     }
   });
   m->addAction(QIcon::fromTheme("folder-download"), "Downloads folder", this, [] {
     QDesktopServices::openUrl(QUrl::fromLocalFile(
         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)));
   });
+  m->addAction(QIcon::fromTheme("preferences-security"), "Privacy && security…",
+               this, [this] {
+                 auto* page = new PrivacyPage(app_, this);
+                 page->setAttribute(Qt::WA_DeleteOnClose);
+                 page->open();
+               });
   m->addAction(QIcon::fromTheme("edit-clear-history"), "Clear history and cookies",
                this, [this] {
                  if (QMessageBox::question(this, "Clear history",
@@ -526,9 +651,7 @@ void BrowserWindow::buildMenu() {
                      QMessageBox::Yes) {
                    return;
                  }
-                 Store::instance()->clearHistory();
-                 profile_->clearHttpCache();
-                 profile_->cookieStore()->deleteAllCookies();
+                 app_->clearData();
                  for (int i = 0; i < stack_->count(); i++) viewAt(i)->history()->clear();
                });
   m->addSeparator();
@@ -566,10 +689,13 @@ void BrowserWindow::buildMenu() {
   m->addAction(QIcon::fromTheme("help-about"), "About Forge Browser", this, [this] {
     QMessageBox::about(
         this, "Forge Browser",
-        QString("<b>Forge Browser</b><br>Forge OS's web browser, on Qt WebEngine "
-                "(Chromium %1).<br><br>Built-in ad and tracker blocking with "
-                "EasyList, EasyPrivacy and Peter Lowe's list: %2 rules.")
-            .arg(qWebEngineChromiumVersion())
+        QString("<b>Forge Browser</b><br>Forge OS's web browser, on Qt WebEngine %1 "
+                "(Chromium %2).<br>Chromium security patches up to: <b>%3</b><br>"
+                "Page process: %4<br><br>Built-in ad and tracker blocking with "
+                "EasyList, EasyPrivacy and Peter Lowe's list: %5 rules.")
+            .arg(qWebEngineVersion(), qWebEngineChromiumVersion(),
+                 qWebEngineChromiumSecurityPatchVersion(),
+                 launch::sandboxStatus(current()->page()->renderProcessPid()))
             .arg(blocker_->ruleCount()));
   });
   menu_->setMenu(m);
@@ -580,21 +706,53 @@ void BrowserWindow::buildMenu() {
 
 void BrowserWindow::buildShieldMenu() {
   auto* m = new QMenu(this);
+  m->setObjectName("shieldsMenu");
   connect(m, &QMenu::aboutToShow, this, [this, m] {
     m->clear();
     const QString host = current()->url().host().toLower();
+    Policy* policy = Policy::instance();
+    auto reload = [this] {
+      if (auto* p = qobject_cast<WebPage*>(current()->page())) {
+        p->refreshSiteCss(current()->url());
+      }
+      updateShield();
+      current()->reload();
+    };
     if (!host.isEmpty()) {
-      auto* site = m->addAction(QString("Block ads on %1").arg(host));
-      site->setCheckable(true);
-      site->setChecked(!blocker_->allowedOn(host));
-      site->setEnabled(blocker_->enabled());
-      connect(site, &QAction::toggled, this, [this, host](bool block) {
-        blocker_->setAllowedOn(host, !block);
-        if (auto* p = qobject_cast<WebPage*>(current()->page())) {
-          p->refreshSiteCss(current()->url());
-        }
-        current()->reload();
-      });
+      m->addSection(urls::displayHost(urls::registrableDomain(host)));
+      auto toggle = [this, m](const QString& name, bool on, bool usable, auto fn) {
+        auto* a = m->addAction(name);
+        a->setCheckable(true);
+        a->setChecked(on);
+        a->setEnabled(usable);
+        connect(a, &QAction::toggled, this, fn);
+      };
+      toggle("Block ads and trackers", !blocker_->allowedOn(host, private_),
+             blocker_->enabled(), [this, host, reload](bool block) {
+               if (private_) {
+                 blocker_->setPrivateAllowedOn(host, !block);
+               } else {
+                 blocker_->setAllowedOn(host, !block);
+               }
+               reload();
+             });
+      const std::tuple<const char*, Shield, Policy::Setting> shields[] = {
+          {"Block third-party cookies", Shield::ThirdPartyCookies,
+           Policy::BlockThirdPartyCookies},
+          {"Upgrade to HTTPS", Shield::Https, Policy::HttpsOnly},
+          {"Fingerprint protection", Shield::Fingerprint, Policy::Fingerprint},
+      };
+      for (const auto& [name, shield, setting] : shields) {
+        toggle(name, policy->on(shield, host, private_), policy->get(setting),
+               [this, host, shield = shield, reload](bool on) {
+                 if (private_) {
+                   Policy::instance()->setPrivateSite(shield, host, on);
+                 } else {
+                   Policy::instance()->setSite(shield, host, on, true);
+                 }
+                 reload();
+               });
+      }
       m->addAction(QString("%1 requests blocked on this page")
                        .arg(blocker_->blockedCount(host)))
           ->setEnabled(false);
@@ -603,18 +761,19 @@ void BrowserWindow::buildShieldMenu() {
     auto* all = m->addAction("Ad blocker on");
     all->setCheckable(true);
     all->setChecked(blocker_->enabled());
-    connect(all, &QAction::toggled, this, [this](bool on) {
+    connect(all, &QAction::toggled, this, [this, reload](bool on) {
       blocker_->setEnabled(on);
-      updateShield();
-      current()->reload();
+      reload();
     });
     const QString when = blocker_->lastUpdated();
     m->addAction(QString("Update filter lists%1")
                      .arg(when.isEmpty() ? QString() : " (last: " + when + ")"),
                  blocker_, &adblock::Blocker::updateLists);
-    m->addAction(QString("%1 rules from EasyList, EasyPrivacy, Peter Lowe")
-                     .arg(blocker_->ruleCount()))
-        ->setEnabled(false);
+    m->addAction("Privacy && security settings…", this, [this] {
+      auto* page = new PrivacyPage(app_, this);
+      page->setAttribute(Qt::WA_DeleteOnClose);
+      page->open();
+    });
   });
   shield_->setMenu(m);
 }
@@ -675,10 +834,16 @@ void BrowserWindow::addShortcuts() {
 }
 
 void BrowserWindow::closeEvent(QCloseEvent* event) {
-  // The last window closed: remember its tabs for next time.
+  // The last window closed: remember its tabs for next time (never a
+  // private one's).
+  if (private_) {
+    event->accept();
+    return;
+  }
   int windows = 0;
   for (QWidget* w : QApplication::topLevelWidgets()) {
-    if (qobject_cast<BrowserWindow*>(w) && w->isVisible()) windows++;
+    auto* b = qobject_cast<BrowserWindow*>(w);
+    if (b && !b->isPrivate() && b->isVisible()) windows++;
   }
   if (windows <= 1) {
     QStringList urls;
@@ -703,6 +868,7 @@ void BrowserWindow::trackDownload(QWebEngineDownloadRequest* download) {
     m->clear();
     for (QWebEngineDownloadRequest* d : downloadList_) {
       const QString name = d->downloadFileName();
+      const QString shown = urls::visible(name);
       QString state;
       switch (d->state()) {
         case QWebEngineDownloadRequest::DownloadInProgress:
@@ -717,10 +883,12 @@ void BrowserWindow::trackDownload(QWebEngineDownloadRequest* download) {
       }
       const QString path = d->downloadDirectory() + "/" + name;
       auto* a = m->addAction(QIcon::fromTheme("document-save"),
-                             QString("%1 — %2").arg(name, state));
+                             QString("%1 — %2").arg(shown, state));
       if (d->state() == QWebEngineDownloadRequest::DownloadCompleted) {
-        connect(a, &QAction::triggered, this, [path] {
-          QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        // Never launch something that could run: show its folder instead.
+        const QString open = downloads::risky(name) ? d->downloadDirectory() : path;
+        connect(a, &QAction::triggered, this, [open] {
+          QDesktopServices::openUrl(QUrl::fromLocalFile(open));
         });
       } else if (d->state() == QWebEngineDownloadRequest::DownloadInProgress) {
         connect(a, &QAction::triggered, d, &QWebEngineDownloadRequest::cancel);

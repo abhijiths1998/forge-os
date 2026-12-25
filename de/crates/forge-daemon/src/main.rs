@@ -29,12 +29,15 @@ struct Args {
     forged_compat: bool,
     /// Off for nested test runs: the real session keeps the lid.
     power_policy: bool,
+    /// Run forge-theme-sync on theme changes even without the forged bridge
+    /// (private test sessions).
+    theme_sync: bool,
     forged_name: String,
     notif_name: String,
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { replace: false, notifications: true, forged_compat: true, power_policy: true, forged_name: forged_compat::NAME.into(), notif_name: notifications::NAME.into() };
+    let mut a = Args { replace: false, notifications: true, forged_compat: true, power_policy: true, theme_sync: false, forged_name: forged_compat::NAME.into(), notif_name: notifications::NAME.into() };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -42,6 +45,7 @@ fn parse_args() -> Args {
             "--no-notifications" => a.notifications = false,
             "--no-forged-compat" => a.forged_compat = false,
             "--no-power-policy" => a.power_policy = false,
+            "--theme-sync" => a.theme_sync = true,
             "--forged-name" => a.forged_name = it.next().unwrap_or_default(),
             "--notifications-name" => a.notif_name = it.next().unwrap_or_default(),
             "-h" | "--help" => {
@@ -79,11 +83,16 @@ async fn own_name(conn: &zbus::Connection, name: &str, replace: bool) -> bool {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() {
+fn main() {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
     let args = parse_args();
-    if let Err(e) = run(args).await {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+    let result = runtime.block_on(run(args));
+    // Dropping the runtime would wait for every blocking task, and one reading
+    // from a compositor that has stopped answering (log out) never returns:
+    // SIGTERM looked ignored and the session stalled.
+    runtime.shutdown_timeout(std::time::Duration::from_millis(200));
+    if let Err(e) = result {
         tracing::error!("{e}");
         std::process::exit(1);
     }
@@ -109,7 +118,7 @@ async fn run(args: Args) -> Result<(), String> {
         }
     };
     let thermal_tool = util::find_tool("forge-thermal");
-    let ctx = Arc::new(Ctx { hub: hub.clone(), session: session.clone(), system, audio: audio.clone(), thermal_tool: thermal_tool.clone(), sync_theme: args.forged_compat });
+    let ctx = Arc::new(Ctx { hub: hub.clone(), session: session.clone(), system, audio: audio.clone(), thermal_tool: thermal_tool.clone(), sync_theme: args.forged_compat || args.theme_sync });
 
     // Thermal profiles are static; load them before anyone connects.
     if let Some(tool) = &thermal_tool {

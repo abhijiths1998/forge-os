@@ -3,21 +3,29 @@
 
   forge-theme-sync            bring everything in line with the Forge theme
   forge-theme-sync --status   what each place has now
+  forge-theme-sync --check    read every place back: OK or WRONG, exit 1 on WRONG
   forge-theme-sync --session  at login: everything but the login screen
   forge-theme-sync --no-login skip the login screen (it asks polkit)
+  forge-theme-sync --login-only  only the login screen
+  forge-theme-sync --version  this copy's version stamp
   forge-theme-sync --palette-vectors  the terminal palette test vectors (JSON)
 
 The theme is ~/.config/forge/theme.json: the Theming Kit, `forge theme`,
-`forge glass` and the Control Center's dark switch write it, and forged runs
-this two seconds after it changes. Forge's own apps, the shell and Forge
+`forge glass` and the Control Center's dark switch write it, and forge-daemon
+(or forged) runs this shortly after it changes. ForgeDE runs the packaged copy,
+whatever else is first on PATH; VERSION tells the copies apart. Forge's own apps, the shell and Forge
 Code read theme.json themselves. This takes it to the rest:
 
   hyprland  `hyprctl reload`: Hyprland's look.lua reads theme.json
-  gtk       GTK 3 and 4: Forge's colours (libadwaita's named colours, which
-            adw-gtk3 follows too), light/dark theme, icons, fonts, cursor,
-            and GNOME's settings that apps and the appearance portal read
-            (light/dark and accent for Firefox, Chromium, Electron, Flatpak)
+  gtk       GTK 3 and 4: a theme of Forge's own, named after the accent and
+            light/dark (on adw-gtk3 if installed, else GTK's built-in Adwaita),
+            so running apps reload when the name changes; libadwaita's named
+            colours; icons, fonts, cursor; and GNOME's settings that apps and the
+            appearance portal read (light/dark and accent for Firefox,
+            Chromium, Electron, Flatpak)
   qt        Qt 5 and 6 apps: a Forge Glass palette through qt5ct/qt6ct
+  kde       KDE's colours (kdeglobals), in a Forge session and in KWin's
+            private config folder, so KWin's own UI and KDE apps follow
   shell     ~/.config/forge/theme.sh: the zsh prompt's and `forge`'s colours, and
             the terminal's 16 (FORGE_ANSI_*, docs/terminal-palette.md)
   fastfetch ~/.config/forge/fastfetch/colors.jsonc: forge-fetch's colours
@@ -29,9 +37,11 @@ import configparser
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HOME = Path.home()
@@ -39,6 +49,10 @@ CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 THEME = CONFIG / "forge/theme.json"
 SHELL = CONFIG / "forge/theme.sh"
 FASTFETCH = CONFIG / "forge/fastfetch/colors.jsonc"
+DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/nonexistent"))
+# The stamp ForgeDE looks for to tell this copy from an old one on PATH.
+VERSION = "2026.12.25"
 LOGIN = Path("/usr/share/sddm/themes/forge-glass/theme.conf.user")
 DEFAULTS = {"dark": True, "accent": "#7F8EF5"}
 # GNOME's named accents, by hue (slate is for greys).
@@ -69,7 +83,43 @@ def theme():
             t["accent"] = "#" + data["accent"].lstrip("#").upper()
         if data.get("terminalPalette") == "classic":
             t["terminalPalette"] = "classic"
+    # forge.toml can take over (appearance.follow_forge_theme = false), as the
+    # desktop itself does.
+    a = forge_toml().get("appearance", {})
+    if a.get("follow_forge_theme") is False:
+        t["dark"] = bool(a.get("dark", True))
+        accent = str(a.get("accent", DEFAULTS["accent"])).lstrip("#")
+        if len(accent) == 6:
+            t["accent"] = "#" + accent.upper()
     return t
+
+
+def forge_toml():
+    try:
+        with open(CONFIG / "forge/forge.toml", "rb") as f:
+            return tomllib.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def data_dirs():
+    system = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return [DATA, *(Path(d) for d in system.split(":") if d)]
+
+
+def find_theme(kind, name, inside="."):
+    """The first installed theme or icon folder of this name, or None."""
+    roots = [d / kind for d in data_dirs()] + [HOME / f".{kind}"]
+    return next((r / name / inside for r in roots if (r / name / inside).exists()), None)
+
+
+def icon_theme(dark):
+    names = ["WhiteSur-dark", "Papirus-Dark"] if dark else ["WhiteSur", "Papirus-Light", "Papirus"]
+    return next((n for n in names if find_theme("icons", n)), "Adwaita")
+
+
+def gtk_theme_name(t):
+    return f"Forge-{t['accent'].lstrip('#')}-{'dark' if t['dark'] else 'light'}"
 
 
 # --- the terminal palette (docs/terminal-palette.md) -------------------------
@@ -268,12 +318,109 @@ GTK_CSS = """/* Written by forge-theme-sync from ~/.config/forge/theme.json; it'
 @define-color borders {border};
 """
 IMPORT = '@import url("forge.css");'
+MARKER = "/* forge-theme-sync theme */"
+# On top of libadwaita's names: what GTK 3's own themes and Qt's GTK platform
+# theme read.
+GTK3_NAMES = """@define-color theme_bg_color {window};
+@define-color theme_fg_color {fg};
+@define-color theme_base_color {view};
+@define-color theme_text_color {fg};
+@define-color theme_selected_bg_color {accent};
+@define-color theme_selected_fg_color {on_accent};
+@define-color theme_unfocused_bg_color {window};
+@define-color theme_unfocused_fg_color {fg};
+@define-color theme_unfocused_base_color {view};
+@define-color theme_unfocused_selected_bg_color {accent};
+@define-color theme_unfocused_selected_fg_color {on_accent};
+"""
+# Without adw-gtk3: GTK's built-in Adwaita spells its colours out in every
+# rule, so the main ones are restated here.
+ADWAITA_RULES = """
+window, .background, dialog, window:backdrop, .background:backdrop, dialog:backdrop {{ background-color: {window}; color: {fg}; }}
+headerbar, .titlebar, toolbar, menubar, actionbar > revealer > box,
+headerbar:backdrop, .titlebar:backdrop, toolbar:backdrop, menubar:backdrop {{ background: {header}; color: {fg}; border-color: {border}; }}
+.view, textview text, iconview, list, treeview.view, entry,
+.view:backdrop, textview text:backdrop, iconview:backdrop, list:backdrop, treeview.view:backdrop, entry:backdrop {{ background-color: {view}; color: {fg}; }}
+entry {{ border-color: {border}; }}
+entry:focus {{ border-color: {accent}; box-shadow: inset 0 0 0 1px {accent}; }}
+button {{ background: {card}; color: {fg}; border-color: {border}; text-shadow: none; box-shadow: none; }}
+button:hover {{ background: {header}; }}
+button:checked, button:active {{ background: {sidebar}; }}
+button.suggested-action {{ background: {accent}; color: {on_accent}; border-color: {accent}; }}
+popover, popover.background, menu, .menu {{ background-color: {popover}; color: {fg}; }}
+*:selected, selection, menuitem:hover, row:selected {{ background-color: {accent}; color: {on_accent}; }}
+check:checked, radio:checked, switch:checked {{ background: {accent}; color: {on_accent}; border-color: {accent}; }}
+progressbar progress, levelbar block.filled, scale highlight {{ background: {accent}; border-color: {accent}; }}
+notebook > header tab:checked {{ box-shadow: inset 0 -3px {accent}; }}
+notebook > header, notebook > stack {{ background-color: {window}; }}
+"""
+
+
+def gtk_theme_css(t, version):
+    """The theme's gtk.css for GTK 3 or 4: an installed or built-in base with
+    Forge's colours over it."""
+    p = dict(palette(t), accent=t["accent"], on_accent=text_on(t["accent"]))
+    colours = GTK_CSS.format(**p)
+    if version == "gtk-3.0":
+        adw = find_theme("themes", "adw-gtk3-dark" if t["dark"] else "adw-gtk3", "gtk-3.0/gtk.css")
+        if adw:
+            base, rules = f'@import url("{adw.as_uri()}");', ""
+        else:
+            variant = "-dark" if t["dark"] else ""
+            base = f'@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained{variant}.css");'
+            rules = ADWAITA_RULES.format(**p)
+        return f"{MARKER}\n{base}\n{colours}{GTK3_NAMES.format(**p)}{rules}"
+    variant = "dark" if t["dark"] else "light"
+    base = f'@import url("resource:///org/gtk/libgtk/theme/Default/Default-{variant}.css");'
+    return f"{MARKER}\n{base}\n{colours}{GTK3_NAMES.format(**p)}"
+
+
+def write_gtk_theme(t):
+    """~/.local/share/themes/Forge-<accent>-<mode>; only the newest two of ours stay."""
+    themes = DATA / "themes"
+    mine = themes / gtk_theme_name(t)
+    changed = False
+    for version in ("gtk-3.0", "gtk-4.0"):
+        changed |= write_if_changed(mine / version / "gtk.css", gtk_theme_css(t, version))
+    old = []
+    for folder in themes.glob("Forge-*"):
+        try:
+            if folder != mine and (folder / "gtk-3.0/gtk.css").read_text().startswith(MARKER):
+                old.append(folder)
+        except OSError:
+            pass
+    for folder in sorted(old, key=lambda f: f.stat().st_mtime)[:-1]:
+        shutil.rmtree(folder, ignore_errors=True)
+    return changed
+
+
+def in_forge_session():
+    return "forge" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
+
+
+def with_import(css):
+    """The user's gtk.css with forge.css imported after their other imports
+    (the later one wins)."""
+    lines = [line for line in css.split("\n") if line.strip() != IMPORT]
+    last = max((i for i, line in enumerate(lines) if line.lstrip().startswith("@import")), default=-1)
+    lines.insert(last + 1, IMPORT)
+    return "\n".join(lines)
+
+
+def without_imports(css):
+    """gtk-3.0/gtk.css outranks the theme and is only read when an app starts:
+    our import (and KDE's colours, which nobody updates in a Forge session)
+    would keep the old colours in running apps."""
+    drop = [IMPORT]
+    if in_forge_session():
+        drop += ["@import 'colors.css';", '@import "colors.css";', '@import url("colors.css");']
+    return "\n".join(line for line in css.split("\n") if line.strip() not in drop)
 
 
 def gtk(t):
     p = palette(t)
     css = GTK_CSS.format(accent=t["accent"], on_accent=text_on(t["accent"]), **p)
-    changed = []
+    changed = ["theme"] if write_gtk_theme(t) else []
     for version in ("gtk-3.0", "gtk-4.0"):
         folder = CONFIG / version
         if write_if_changed(folder / "forge.css", css):
@@ -283,43 +430,66 @@ def gtk(t):
             current = main.read_text()
         except OSError:
             current = ""
-        if IMPORT not in current:
-            write_if_changed(main, IMPORT + "\n" + current)
+        wanted = with_import(current) if version == "gtk-4.0" else without_imports(current)
+        if wanted != current:
+            write_if_changed(main, wanted)
         settings = configparser.ConfigParser(interpolation=None)
         settings.optionxform = str
         settings.read(folder / "settings.ini")
         if not settings.has_section("Settings"):
             settings.add_section("Settings")
-        want = {"gtk-application-prefer-dark-theme": "true" if t["dark"] else "false",
-                "gtk-icon-theme-name": "WhiteSur-dark" if t["dark"] else "WhiteSur",
-                "gtk-font-name": f"{FONT} 11", "gtk-cursor-theme-name": CURSOR}
-        if version == "gtk-3.0":
-            want["gtk-theme-name"] = "adw-gtk3-dark" if t["dark"] else "adw-gtk3"
+        want = gtk_settings(t, version)
         if any(settings.get("Settings", k, fallback=None) != v for k, v in want.items()):
             for k, v in want.items():
                 settings.set("Settings", k, v)
+            folder.mkdir(parents=True, exist_ok=True)
             with open(folder / "settings.ini", "w") as f:
                 settings.write(f, space_around_delimiters=False)
     gnome_settings(t)
     return ("updated " + ", ".join(changed)) if changed else "already in step"
 
 
-def gnome_settings(t):
-    """GNOME's interface settings: the GTK portal hands light/dark and the
-    accent to browsers, Electron and Flatpak apps from these."""
-    if not shutil.which("gsettings"):
-        return
-    want = {"color-scheme": "prefer-dark" if t["dark"] else "default",
+def gtk_settings(t, version):
+    want = {"gtk-application-prefer-dark-theme": "true" if t["dark"] else "false",
+            "gtk-icon-theme-name": icon_theme(t["dark"]),
+            "gtk-font-name": f"{FONT} 11", "gtk-cursor-theme-name": CURSOR}
+    if version == "gtk-3.0":
+        want["gtk-theme-name"] = gtk_theme_name(t)
+    return want
+
+
+def gnome_wanted(t):
+    return {"color-scheme": "prefer-dark" if t["dark"] else "prefer-light",
             "accent-color": nearest_accent(t["accent"]),
-            "gtk-theme": "adw-gtk3-dark" if t["dark"] else "adw-gtk3",
-            "icon-theme": "WhiteSur-dark" if t["dark"] else "WhiteSur",
+            "gtk-theme": gtk_theme_name(t),
+            "icon-theme": icon_theme(t["dark"]),
             "font-name": f"{FONT} 11", "document-font-name": f"{FONT} 11",
             "monospace-font-name": f"{MONO} 11", "cursor-theme": CURSOR}
-    for key, value in want.items():
-        current = run("gsettings", "get", "org.gnome.desktop.interface", key)
-        if current is None or current.returncode != 0:
-            continue  # a key this GNOME schema doesn't have
-        if current.stdout.strip().strip("'") != value:
+
+
+def gnome_current():
+    """org.gnome.desktop.interface's keys and values (one gsettings call)."""
+    r = run("gsettings", "list-recursively", "org.gnome.desktop.interface")
+    if r is None or r.returncode != 0:
+        return {}
+    values = {}
+    for line in r.stdout.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3:
+            values[parts[1]] = parts[2].strip().strip("'")
+    return values
+
+
+def gnome_settings(t):
+    """GNOME's interface settings: GTK apps on Wayland take their theme from
+    these, and the GTK portal hands light/dark and the accent to browsers,
+    Electron and Flatpak apps."""
+    if not shutil.which("gsettings"):
+        return
+    current = gnome_current()
+    for key, value in gnome_wanted(t).items():
+        # A key this GNOME schema doesn't have is left alone.
+        if key in current and current[key] != value:
             run("gsettings", "set", "org.gnome.desktop.interface", key, value)
 
 
@@ -329,7 +499,7 @@ QT_ROLES = ["WindowText", "Button", "Light", "Midlight", "Dark", "Mid", "Text", 
             "AlternateBase", "NoRole", "ToolTipBase", "ToolTipText", "PlaceholderText", "Accent"]
 
 
-def qt(t):
+def qt_scheme(t):
     p = palette(t)
     accent, on = t["accent"], text_on(t["accent"])
     role = {"WindowText": p["fg"], "Button": p["header"], "Light": mix(p["header"], "#FFFFFF", 0.15),
@@ -342,12 +512,17 @@ def qt(t):
     active = ", ".join("#ff" + role[r].lstrip("#").lower() for r in QT_ROLES)
     disabled = ", ".join("#ff" + (mix(role[r], p["window"], 0.55) if r in ("WindowText", "Text", "ButtonText")
                                   else role[r]).lstrip("#").lower() for r in QT_ROLES)
-    scheme = f"[ColorScheme]\nactive_colors={active}\ndisabled_colors={disabled}\ninactive_colors={active}\n"
+    return f"[ColorScheme]\nactive_colors={active}\ndisabled_colors={disabled}\ninactive_colors={active}\n"
+
+
+def qt(t):
+    scheme = qt_scheme(t)
     changed = False
     for app in ("qt5ct", "qt6ct"):
         folder = CONFIG / app
         colours = folder / "colors/ForgeGlass.conf"
-        changed |= write_if_changed(colours, scheme)
+        recoloured = write_if_changed(colours, scheme)
+        changed |= recoloured
         conf = configparser.ConfigParser(interpolation=None)
         conf.optionxform = str
         conf.read(folder / f"{app}.conf")
@@ -356,17 +531,114 @@ def qt(t):
                 conf.add_section(section)
         want = {("Appearance", "color_scheme_path"): str(colours), ("Appearance", "custom_palette"): "true",
                 ("Appearance", "style"): "Fusion",
-                ("Appearance", "icon_theme"): "WhiteSur-dark" if t["dark"] else "WhiteSur",
+                ("Appearance", "icon_theme"): icon_theme(t["dark"]),
                 ("Fonts", "general"): f'"{FONT},10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"',
                 ("Fonts", "fixed"): f'"{MONO},10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"'}
-        if any(conf.get(s, k, fallback=None) != v for (s, k), v in want.items()):
+        # qt6ct watches its .conf, not the colours: rewriting it makes running
+        # apps reload both.
+        if recoloured or any(conf.get(s, k, fallback=None) != v for (s, k), v in want.items()):
             for (s, k), v in want.items():
                 conf.set(s, k, v)
             folder.mkdir(parents=True, exist_ok=True)
-            with open(folder / f"{app}.conf", "w") as f:
+            tmp = folder / f"{app}.conf.forge-tmp"
+            with open(tmp, "w") as f:
                 conf.write(f, space_around_delimiters=False)
+            tmp.replace(folder / f"{app}.conf")
             changed = True
     return "Forge Glass palette" + (" written" if changed else ", already in step")
+
+
+def kde_groups(t):
+    """KDE's colour groups for the theme (kdeglobals and .colors files)."""
+    p = palette(t)
+    accent, on = t["accent"], text_on(t["accent"])
+
+    def comma(c):
+        return ",".join(map(str, rgb(c)))
+
+    def group(bg, alt, fg):
+        return {"BackgroundNormal": comma(bg), "BackgroundAlternate": comma(alt), "ForegroundNormal": comma(fg),
+                "ForegroundInactive": comma(p["dim"]), "ForegroundActive": comma(accent),
+                "ForegroundLink": comma(accent), "ForegroundVisited": comma(mix(accent, fg, 0.3)),
+                "ForegroundNegative": comma("#F28B9B" if t["dark"] else "#C0394F"),
+                "ForegroundNeutral": comma("#F5C177" if t["dark"] else "#A35F00"),
+                "ForegroundPositive": comma("#8FD3A8" if t["dark"] else "#2E7D51"),
+                "DecorationFocus": comma(accent), "DecorationHover": comma(accent)}
+
+    selection = dict(group(accent, accent, on), ForegroundInactive=comma(on), ForegroundActive=comma(on))
+    return {
+        "Colors:Window": group(p["window"], p["sidebar"], p["fg"]),
+        "Colors:View": group(p["view"], p["card"], p["fg"]),
+        "Colors:Button": group(p["header"], p["card"], p["fg"]),
+        "Colors:Header": group(p["header"], p["window"], p["fg"]),
+        "Colors:Tooltip": group(p["popover"], p["window"], p["fg"]),
+        "Colors:Complementary": group(p["sidebar"], p["window"], p["fg"]),
+        "Colors:Selection": selection,
+        "WM": {"activeBackground": comma(p["header"]), "activeForeground": comma(p["fg"]),
+               "inactiveBackground": comma(p["window"]), "inactiveForeground": comma(p["dim"])},
+    }
+
+
+def read_ini(path):
+    conf = configparser.RawConfigParser(strict=False, delimiters=("=",), comment_prefixes=("#",))
+    conf.optionxform = str
+    try:
+        conf.read(path)
+    except (configparser.Error, UnicodeDecodeError):
+        pass
+    return conf
+
+
+def merge_ini(path, groups):
+    """Sets these keys in a KDE config file, keeping everything else."""
+    conf = read_ini(path)
+    if all(conf.get(g, k, fallback=None) == v for g, keys in groups.items() for k, v in keys.items()):
+        return False
+    for g, keys in groups.items():
+        if not conf.has_section(g):
+            conf.add_section(g)
+        for k, v in keys.items():
+            conf.set(g, k, v)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".forge-tmp")
+    with open(tmp, "w") as f:
+        conf.write(f, space_around_delimiters=False)
+    tmp.replace(path)
+    return True
+
+
+def kde_files():
+    """The kdeglobals files that are Forge's to colour: the user's only in a
+    Forge session (another desktop keeps its own), KWin's private one always
+    once it exists."""
+    files = []
+    if in_forge_session():
+        files.append(CONFIG / "kdeglobals")
+    if in_forge_session() or (CONFIG / "forge/kwin").is_dir():
+        files.append(CONFIG / "forge/kwin/kdeglobals")
+    return files
+
+
+def kde(t):
+    files = kde_files()
+    if not files:
+        return "not a Forge session: KDE's colours left alone"
+    groups = kde_groups(t)
+    scheme = dict(groups, General={"Name": "Forge", "ColorScheme": "Forge"})
+    changed = merge_ini(DATA / "color-schemes/Forge.colors", scheme)
+    for path in files:
+        backup = path.with_name(path.name + ".before-forge")
+        if path.exists() and not backup.exists() and not read_ini(path).get("General", "ColorScheme", fallback="") == "Forge":
+            shutil.copy2(path, backup)
+        changed |= merge_ini(path, dict(groups, General={"ColorScheme": "Forge"}))
+    if not changed:
+        return "already in step"
+    if shutil.which("dbus-send") and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        # KWin re-reads its colours; KDE apps their palette.
+        run("dbus-send", "--session", "--type=method_call", "--dest=org.kde.KWin", "/KWin", "org.kde.KWin.reconfigure")
+        run("dbus-send", "--session", "--type=signal", "/KGlobalSettings",
+            "org.kde.KGlobalSettings.notifyChange", "int32:0", "int32:0")
+    return f"accent {t['accent']}"
 
 
 def shell(t):
@@ -449,8 +721,161 @@ def login(t):
     return f"{mode}, accent {t['accent']}"
 
 
-TARGETS = {"hyprland": hyprland, "gtk": gtk, "qt": qt, "shell": shell, "fastfetch": fastfetch, "flatpak": flatpak,
-           "login": login}
+# The quick ones people look at first.
+TARGETS = {"hyprland": hyprland, "shell": shell, "kde": kde, "gtk": gtk, "qt": qt, "fastfetch": fastfetch,
+           "flatpak": flatpak, "login": login}
+
+
+# --- check -------------------------------------------------------------------
+def read_text(path):
+    try:
+        return Path(path).read_text()
+    except OSError:
+        return ""
+
+
+def define(css, name):
+    found = re.findall(rf"@define-color {name} (#[0-9A-Fa-f]{{6}});", css)
+    return found[-1].upper() if found else "missing"
+
+
+def ini_value(path, group, key):
+    return read_ini(path).get(group, key, fallback="missing")
+
+
+def portal_scheme():
+    r = run("busctl", "--user", "--timeout=2", "call", "org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", "ReadOne", "ss",
+            "org.freedesktop.appearance", "color-scheme")
+    if r is None or r.returncode != 0:
+        return None
+    return {"v u 1": "dark", "v u 2": "light", "v u 0": "no preference"}.get(r.stdout.strip(), r.stdout.strip())
+
+
+def decoration_installed():
+    dirs = os.environ.get("FORGE_QT_PLUGIN_DIRS", "").split(":") + ["/usr/lib/qt6/plugins"]
+    return any(d and (Path(d) / "org.kde.kdecoration3/org.forgeos.decoration.so").exists() for d in dirs)
+
+
+def loaded_decoration():
+    """The title bar plugin the running ForgeDE KWin really has, if it answers."""
+    if not in_forge_session():
+        return None
+    r = run("busctl", "--user", "--timeout=2", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "supportInformation")
+    if r is None or r.returncode != 0:
+        return None
+    # busctl prints the report as one string, newlines written out.
+    found = re.search(r"Decoration\\n=+\\nPlugin: ([\w.]+)", r.stdout)
+    return found.group(1) if found else None
+
+
+def shadowing():
+    """Another forge-theme-sync that a plain `forge-theme-sync` would run."""
+    other = shutil.which("forge-theme-sync")
+    if not other:
+        return None
+    try:
+        mine = Path(__file__).read_bytes()
+        return None if Path(other).read_bytes() == mine else other
+    except (OSError, NameError):
+        return None
+
+
+def checks(t):
+    """(place, expected, actual) for everything the theme reaches; an actual of
+    None means it can't be read here."""
+    p = palette(t)
+    accent, mode = t["accent"], "dark" if t["dark"] else "light"
+    scheme = "dark" if t["dark"] else "light"
+    out = []
+    add = lambda *row: out.append(row)  # noqa: E731
+
+    kwin = CONFIG / "forge/kwin"
+    if (kwin / "kwinrc").exists():
+        # ForgeDE always wants its own: KWin falls back to Breeze quietly.
+        configured = ini_value(kwin / "kwinrc", "org.kde.kdecoration2", "library") if decoration_installed() else "org.kde.breeze"
+        add("kwin decoration plugin", "org.forgeos.decoration", loaded_decoration() or configured)
+        state = RUNTIME / "forge/decoration.json"
+        if state.exists():
+            try:
+                live = json.loads(state.read_text())
+            except ValueError:
+                live = {}
+            add("kwin title bars", f"{mode} {accent}",
+                f"{'dark' if live.get('dark') else 'light'} {str(live.get('accent', '')).upper()}")
+    want = {g: keys for g, keys in kde_groups(t).items()}
+    for path in kde_files():
+        where = "kwin colours" if path.parent == kwin else "kde colours"
+        for group in ("Colors:Selection", "Colors:Window"):
+            add(f"{where} {group[7:].lower()}", want[group]["BackgroundNormal"],
+                ini_value(path, group, "BackgroundNormal"))
+
+    theme_css = DATA / "themes" / gtk_theme_name(t) / "gtk-3.0/gtk.css"
+    css = read_text(theme_css)
+    add("gtk3 theme", gtk_theme_name(t), ini_value(CONFIG / "gtk-3.0/settings.ini", "Settings", "gtk-theme-name"))
+    add("gtk3 theme colours", f"{accent} {p['window']}", f"{define(css, 'accent_bg_color')} {define(css, 'window_bg_color')}")
+    base = re.search(r'@import url\("file://([^"]+)"\)', css)
+    if base:
+        add("gtk3 theme base installed", "yes", "yes" if Path(base.group(1)).exists() else "no")
+    for version in ("gtk-3.0", "gtk-4.0"):
+        add(f"{version[:4].replace('-', '')} prefers dark", "true" if t["dark"] else "false",
+            ini_value(CONFIG / version / "settings.ini", "Settings", "gtk-application-prefer-dark-theme"))
+    css4 = read_text(CONFIG / "gtk-4.0/forge.css")
+    add("gtk4 colours", f"{accent} {p['window']}", f"{define(css4, 'accent_bg_color')} {define(css4, 'window_bg_color')}")
+    add("gtk4 imports them", "yes", "yes" if IMPORT in read_text(CONFIG / "gtk-4.0/gtk.css") else "no")
+
+    if shutil.which("gsettings"):
+        current = gnome_current()
+        for key in ("color-scheme", "accent-color", "gtk-theme", "icon-theme"):
+            if key in current:
+                add(f"gsettings {key}", gnome_wanted(t)[key], current[key])
+
+    for app in ("qt5ct", "qt6ct"):
+        folder = CONFIG / app
+        add(f"{app} palette", "yes", "yes" if read_text(folder / "colors/ForgeGlass.conf") == qt_scheme(t) else "no")
+        add(f"{app} uses it", str(folder / "colors/ForgeGlass.conf"),
+            ini_value(folder / f"{app}.conf", "Appearance", "color_scheme_path"))
+
+    term = terminal_palette(accent, t["dark"])
+    sh = dict(re.findall(r"^(\w+)='([^']*)'$", read_text(SHELL), re.M))
+    add("prompt colours", f"{accent} {'1' if t['dark'] else '0'}",
+        f"{sh.get('FORGE_ACCENT', 'missing')} {sh.get('FORGE_DARK', '?')}")
+    if t.get("terminalPalette") != "classic":
+        add("terminal palette", " ".join([term["background"], term["foreground"], *term["ansi"]]),
+            " ".join([sh.get("FORGE_TERM_BG", "?"), sh.get("FORGE_TERM_FG", "?"),
+                      *(sh.get(f"FORGE_ANSI_{i}", "?") for i in range(16))]))
+    fetch = "\n".join(line for line in read_text(FASTFETCH).splitlines() if not line.startswith("//"))
+    try:
+        fetch_accent = json.loads(fetch).get("accent", "missing")
+    except ValueError:
+        fetch_accent = "missing"
+    add("fastfetch accent", accent, fetch_accent)
+    add("portal light/dark", scheme, portal_scheme())
+    return out
+
+
+def check(t):
+    print(f"theme: {'dark' if t['dark'] else 'light'}, accent {t['accent']} (forge-theme-sync {VERSION})")
+    good = True
+    for place, expected, actual in checks(t):
+        if actual is None:
+            print(f"SKIP   {place}: can't be read here")
+        elif str(expected) == str(actual):
+            print(f"OK     {place}")
+        else:
+            good = False
+            print(f"WRONG  {place}: expected {expected}, got {actual}")
+    other = shadowing()
+    if other:
+        print(f"WARN   {other} is a different forge-theme-sync and is first on PATH")
+    # Root's: reported apart, never changed or asked for here.
+    if LOGIN.parent.is_dir():
+        have = dict(line.split("=", 1) for line in read_text(LOGIN).splitlines() if "=" in line)
+        ok = have.get("accent", "").upper() == t["accent"] and have.get("dark") == ("true" if t["dark"] else "false")
+        print(f"login screen (needs root): {'OK' if ok else 'not in step'}")
+    else:
+        print("login screen (needs root): no forge-glass login theme")
+    return good
 
 
 def status(t):
@@ -472,6 +897,9 @@ def status(t):
 
 
 def main(argv):
+    if "--version" in argv:
+        print(f"forge-theme-sync {VERSION}")
+        return True
     if "--palette-vectors" in argv:
         # For apps/forge-terminal/tests/palette-vectors.json.
         print(json.dumps(palette_vectors(), indent=2))
@@ -480,7 +908,13 @@ def main(argv):
     if "--status" in argv:
         status(t)
         return True
-    for name, target in TARGETS.items():
+    if "--check" in argv:
+        return check(t)
+    other = shadowing()
+    if other:
+        print(f"warning: {other} is a different forge-theme-sync and is first on PATH", file=sys.stderr)
+    targets = {"login": login} if "--login-only" in argv else TARGETS
+    for name, target in targets.items():
         if name == "login" and ("--no-login" in argv or "--session" in argv or "--hyprland" in argv):
             continue
         if name == "hyprland" and ("--session" in argv or "--hyprland" in argv):

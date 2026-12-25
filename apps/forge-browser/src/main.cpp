@@ -8,160 +8,82 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
-#include <QFile>
-#include <QLocalServer>
-#include <QLocalSocket>
-#include <QRegularExpression>
 #include <QSettings>
-#include <QStandardPaths>
-#include <QWebEngineDownloadRequest>
-#include <QWebEngineProfile>
-#include <QWebEngineSettings>
 
-#include <unistd.h>
+#include <cstdio>
 
-#include "adblock.h"
+#include "app.h"
 #include "browserwindow.h"
+#include "launch.h"
 #include "newtab.h"
+#include "policy.h"
 
 namespace {
 
-QString socketName() {
-  return QString("forge-browser-%1").arg(getuid());
-}
-
-// Already running? Pass it the URLs (or "" for a new window) and stop.
-bool forwardToRunning(const QStringList& urls) {
-  QLocalSocket socket;
-  socket.connectToServer(socketName());
-  if (!socket.waitForConnected(300)) return false;
-  socket.write((urls.isEmpty() ? QStringList{""} : urls).join('\n').toUtf8());
-  socket.waitForBytesWritten(1000);
-  socket.disconnectFromServer();
-  return true;
-}
-
-BrowserWindow* activeWindow() {
-  if (auto* w = qobject_cast<BrowserWindow*>(QApplication::activeWindow())) {
-    return w;
-  }
-  for (QWidget* w : QApplication::topLevelWidgets()) {
-    if (auto* b = qobject_cast<BrowserWindow*>(w); b && b->isVisible()) return b;
-  }
-  return nullptr;
-}
-
-// Widevine (Netflix, Spotify, Prime Video): Arch's chromium-widevine puts
-// the CDM in /usr/lib/chromium, which Qt WebEngine doesn't search on its
-// own (only Chrome's paths and ~/.config/{chromium,google-chrome}), so
-// point it at the first CDM found: chromium-widevine's, Google Chrome's,
-// or one a user dropped in ~/.local/lib. Must happen before WebEngine starts.
-void useSystemWidevine() {
-  QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-  if (flags.contains("--widevine-path")) return;
-  const QString tail = "WidevineCdm/_platform_specific/linux_x64/libwidevinecdm.so";
-  const QStringList candidates = {
-      "/usr/lib/chromium/" + tail,
-      "/opt/google/chrome/" + tail,
-      QDir::homePath() + "/.local/lib/" + tail,
-  };
-  for (const QString& cdm : candidates) {
-    if (!QFile::exists(cdm)) continue;
-    if (!flags.isEmpty()) flags += ' ';
-    flags += "--widevine-path=" + QFile::encodeName(cdm);
-    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
-    return;
-  }
-}
-
-}  // namespace
-
-int main(int argc, char* argv[]) {
-  useSystemWidevine();
-  ForgeScheme::registerScheme();
-  QApplication::setOrganizationName("forgeos");
-  QApplication::setApplicationName("forge-browser");
-  QApplication::setApplicationDisplayName("Forge Browser");
-  QApplication::setDesktopFileName("org.forgeos.browser");
-  QApplication app(argc, argv);
-
+int browse(QApplication& app) {
   QCommandLineParser cli;
   cli.setApplicationDescription("Forge OS web browser");
   cli.addHelpOption();
+  cli.addOption({"private", "Open in a private window"});
+  cli.addOption({"allow-unsafe-flags", "For development: allow engine switches "
+                                       "that weaken security"});
   cli.addPositionalArgument("urls", "Pages to open", "[url...]");
   cli.process(app);
   QStringList urls;
   for (const QString& arg : cli.positionalArguments()) {
     urls << BrowserWindow::fromUserInput(arg).toString();
   }
-  if (forwardToRunning(urls)) return 0;
+  urls = launch::acceptedUrls(urls.join('\n').toUtf8());
+  const bool isPrivate = cli.isSet("private");
+  // One process: two would write the same profile.
+  if (launch::forwardToRunning(urls, isPrivate)) return 0;
 
-  // Persistent profile: cookies, cache, logins and site permissions survive
-  // restarts (in ~/.local/share/forgeos/forge-browser).
-  auto* profile = new QWebEngineProfile("default", &app);
-  profile->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
-  // Sites like Google serve degraded pages to "QtWebEngine" user agents;
-  // present as the Chromium it is.
-  QString agent = profile->httpUserAgent();
-  agent.remove(QRegularExpression(" QtWebEngine/[^ ]+"));
-  profile->setHttpUserAgent(agent);
-  auto* s = profile->settings();
-  s->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, true);
-  s->setAttribute(QWebEngineSettings::ScrollAnimatorEnabled, true);
-  s->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, true);
-  s->setAttribute(QWebEngineSettings::DnsPrefetchEnabled, true);
-  s->setAttribute(QWebEngineSettings::PdfViewerEnabled, true);
-
-  auto* blocker = new adblock::Blocker(&app);
-  blocker->install(profile);
-  profile->installUrlSchemeHandler("forge", new ForgeScheme(blocker, &app));
-
-  QObject::connect(profile, &QWebEngineProfile::downloadRequested,
-                   [](QWebEngineDownloadRequest* download) {
-                     download->setDownloadDirectory(QStandardPaths::writableLocation(
-                         QStandardPaths::DownloadLocation));
-                     download->accept();
-                     if (auto* w = activeWindow()) w->trackDownload(download);
-                   });
-
-  auto openWindow = [profile, blocker](const QStringList& pages) {
-    auto* w = new BrowserWindow(profile, blocker);
-    if (pages.isEmpty()) {
-      w->addTab();
-    } else {
-      w->addTab(QUrl(pages.first()));
-      for (const QString& u : pages.mid(1)) w->addTab(QUrl(u), true);
-    }
-    w->show();
-    return w;
-  };
-
-  // Later invocations: their URLs become tabs here.
-  QLocalServer::removeServer(socketName());
-  auto* server = new QLocalServer(&app);
-  server->setSocketOptions(QLocalServer::UserAccessOption);
-  server->listen(socketName());
-  QObject::connect(server, &QLocalServer::newConnection, [server, openWindow] {
-    QLocalSocket* socket = server->nextPendingConnection();
-    QObject::connect(socket, &QLocalSocket::disconnected, socket,
-                     &QObject::deleteLater);
-    QObject::connect(socket, &QLocalSocket::readyRead, [socket, openWindow] {
-      const QStringList got =
-          QString::fromUtf8(socket->readAll()).split('\n', Qt::SkipEmptyParts);
-      BrowserWindow* w = activeWindow();
-      if (w == nullptr || got.isEmpty()) {
-        w = openWindow(got);
-      } else {
-        for (const QString& u : got) w->addTab(QUrl(u));
-      }
-      w->raise();
-      w->activateWindow();
-    });
-  });
-
+  App browser;
+  browser.serve();
   // First window: the URLs asked for, else the tabs from last time.
   QStringList pages = urls;
-  if (pages.isEmpty()) pages = QSettings().value("session/tabs").toStringList();
-  openWindow(pages);
+  if (pages.isEmpty() && !isPrivate) {
+    pages = launch::acceptedUrls(
+        QSettings().value("session/tabs").toStringList().join('\n').toUtf8());
+  }
+  browser.openWindow(pages, isPrivate);
   return app.exec();
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+  QStringList raw;
+  for (int i = 1; i < argc; i++) raw << QString::fromLocal8Bit(argv[i]);
+  if (const QString bad = launch::unsafeRequest(raw); !bad.isEmpty()) {
+    std::fprintf(stderr,
+                 "forge-browser: refusing to start: %s is not a switch known to "
+                 "keep the browser secure (developers: --allow-unsafe-flags).\n",
+                 qPrintable(bad));
+    return 2;
+  }
+  launch::useSystemWidevine();
+  launch::setChromiumFlags();
+  ForgeScheme::registerScheme();
+  QApplication::setOrganizationName("forgeos");
+  QApplication::setApplicationName("forge-browser");
+  QApplication::setApplicationDisplayName("Forge Browser");
+  QApplication::setDesktopFileName("org.forgeos.browser");
+  // In its own scope: the engine has stopped writing once the application is
+  // gone, and only then can a clear-on-exit leave nothing behind.
+  int code = 0;
+  QString storage, cache;
+  {
+    QApplication app(argc, argv);
+    code = browse(app);
+    if (Policy::instance()->get(Policy::ClearOnExit)) {
+      storage = App::storageDir();
+      cache = App::cacheDir();
+    }
+  }
+  if (!storage.isEmpty()) {
+    QDir(storage).removeRecursively();
+    QDir(cache).removeRecursively();
+  }
+  return code;
 }

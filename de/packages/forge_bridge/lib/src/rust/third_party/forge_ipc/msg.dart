@@ -126,11 +126,26 @@ class Battery {
 class Bluetooth {
   final bool available;
   final bool enabled;
+
+  /// Looking for new devices right now.
+  final bool scanning;
+
+  /// Visible to other devices.
+  final bool discoverable;
+
+  /// The adapter's name.
+  final String name;
+
+  /// Paired and connected devices, then (when scanning) discovered ones
+  /// with `paired == false`.
   final List<BtDevice> devices;
 
   const Bluetooth({
     required this.available,
     required this.enabled,
+    required this.scanning,
+    required this.discoverable,
+    required this.name,
     required this.devices,
   });
 
@@ -138,7 +153,13 @@ class Bluetooth {
       RustLib.instance.api.forgeIpcMsgBluetoothDefault();
 
   @override
-  int get hashCode => available.hashCode ^ enabled.hashCode ^ devices.hashCode;
+  int get hashCode =>
+      available.hashCode ^
+      enabled.hashCode ^
+      scanning.hashCode ^
+      discoverable.hashCode ^
+      name.hashCode ^
+      devices.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -147,6 +168,9 @@ class Bluetooth {
           runtimeType == other.runtimeType &&
           available == other.available &&
           enabled == other.enabled &&
+          scanning == other.scanning &&
+          discoverable == other.discoverable &&
+          name == other.name &&
           devices == other.devices;
 }
 
@@ -183,6 +207,7 @@ class BtDevice {
   final String icon;
   final bool paired;
   final bool connected;
+  final bool trusted;
 
   /// Battery percent, when the device reports it.
   final int? battery;
@@ -193,6 +218,7 @@ class BtDevice {
     required this.icon,
     required this.paired,
     required this.connected,
+    required this.trusted,
     this.battery,
   });
 
@@ -203,6 +229,7 @@ class BtDevice {
       icon.hashCode ^
       paired.hashCode ^
       connected.hashCode ^
+      trusted.hashCode ^
       battery.hashCode;
 
   @override
@@ -215,6 +242,7 @@ class BtDevice {
           icon == other.icon &&
           paired == other.paired &&
           connected == other.connected &&
+          trusted == other.trusted &&
           battery == other.battery;
 }
 

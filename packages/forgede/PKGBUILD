@@ -13,8 +13,9 @@ license=('GPL-3.0-or-later')
 depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-shell'
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
          'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome'
-         'cliphist' 'wl-clip-persist' 'udiskie')
-makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+         'cliphist' 'wl-clip-persist' 'udiskie'
+         'python' 'kwin' 'kscreenlocker' 'libkscreen' 'slurp' 'kdecoration' 'kcoreaddons' 'breeze' 'qt6ct' 'adw-gtk-theme')
+makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf' 'wayland' 'wayland-protocols')
 # No LTO: makepkg's -flto turns ring's C code (rustls) into GCC LTO objects
 # the linker can't read (undefined ring_core_* symbols). No strip: the Flutter
 # bundles (shell, settings) break when stripped, as in the other Flutter apps.
@@ -24,7 +25,6 @@ optdepends=('gpu-screen-recorder: forge-record (screen recording)'
             'mpv: video live wallpapers (libmpv)'
             'chafa: the picture logo on the fetch screen (else the text emblem)'
             'grim: area screenshots'
-            'slurp: area screenshots'
             'forge-gaming: games library (forge-gamed runs in the session)')
 
 _de() { echo "${startdir}/../de"; }
@@ -39,7 +39,9 @@ build() {
     local de; de="$(_de)"
     cd "${de}"
     export CARGO_TARGET_DIR="${de}/target"
-    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal -p forge-fetch -p forge-livewall
+    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal -p forge-fetch -p forge-livewall -p forge-kwin
+    cmake -S kwin/forge-decoration -B kwin/forge-decoration/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build kwin/forge-decoration/build
     (cd shell && flutter build linux --release --no-tree-shake-icons)
     (cd settings && flutter build linux --release --no-tree-shake-icons)
 }

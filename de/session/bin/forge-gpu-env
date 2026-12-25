@@ -37,7 +37,16 @@ fi
 
 # Toolkits on Wayland, with X11 as the fallback.
 say QT_QPA_PLATFORM 'wayland;xcb'
-say QT_QPA_PLATFORMTHEME qt6ct
+# Forge's Qt palette is qt6ct's; without it Qt follows the GTK theme (which is
+# Forge's too). Naming a plugin that isn't there would leave Qt unthemed.
+qt_plugins="${FORGE_QT_PLUGIN_DIR:-/usr/lib/qt6/plugins}/platformthemes"
+if [[ -e "${qt_plugins}/libqt6ct.so" ]]; then
+    say QT_QPA_PLATFORMTHEME qt6ct
+elif [[ -e "${qt_plugins}/libqgtk3.so" ]]; then
+    say QT_QPA_PLATFORMTHEME gtk3
+else
+    echo "unset QT_QPA_PLATFORMTHEME"
+fi
 say QT_WAYLAND_DISABLE_WINDOWDECORATION 1
 say QT_AUTO_SCREEN_SCALE_FACTOR 1
 say GDK_BACKEND 'wayland,x11,*'

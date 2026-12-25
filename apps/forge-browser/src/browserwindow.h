@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QUrl>
 
 class QCompleter;
@@ -15,6 +16,7 @@ class QToolButton;
 class QWebEngineDownloadRequest;
 class QWebEngineFullScreenRequest;
 class QWebEngineProfile;
+class App;
 class QWebEngineView;
 class QWidget;
 class TabSidebar;
@@ -27,7 +29,12 @@ class Blocker;
 class BrowserWindow : public QMainWindow {
   Q_OBJECT
  public:
-  BrowserWindow(QWebEngineProfile* profile, adblock::Blocker* blocker);
+  BrowserWindow(App* app, bool isPrivate);
+
+  bool isPrivate() const { return private_; }
+  QWebEngineView* current() const;
+  // Redraws what was made from the old palette.
+  void themeChanged();
 
   QWebEngineView* addTab(const QUrl& url = QUrl(), bool background = false,
                          WebPage* page = nullptr);
@@ -45,15 +52,16 @@ class BrowserWindow : public QMainWindow {
 
  protected:
   void closeEvent(QCloseEvent* event) override;
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
  private:
-  QWebEngineView* current() const;
   QWebEngineView* viewAt(int index) const;
   int indexOf(QWebEngineView* view) const;
   void closeTab(int index);
   void currentChanged(int index);
   void updateChrome();
   void updateShield();
+  void updateSecurity(const QUrl& url);
   void navigate();
   void suggest(const QString& text);
   void toggleBookmark();
@@ -61,15 +69,18 @@ class BrowserWindow : public QMainWindow {
   void find(bool backwards = false);
   void zoom(int step);  // 0 resets
   void openDevTools();
-  void fullScreen(QWebEngineFullScreenRequest request);
+  void fullScreen(QWebEngineView* view, QWebEngineFullScreenRequest request);
   void buildMenu();
   void buildShieldMenu();
   void addShortcuts();
   // Tabs in a sidebar on the left (TabSidebar) instead of across the top.
   void setVerticalTabs(bool vertical);
 
+  App* app_;
+  bool private_;
   QWebEngineProfile* profile_;
   adblock::Blocker* blocker_;
+  QLabel* security_;
   QTabBar* tabs_;
   QStackedWidget* stack_;
   QWidget* chrome_;  // tab bar + toolbar, hidden in full screen
@@ -81,6 +92,8 @@ class BrowserWindow : public QMainWindow {
   QToolButton* forward_;
   QToolButton* reload_;
   QLineEdit* address_;
+  QPointer<QWebEngineView> shown_;  // the tab the address bar is about
+  QLabel* fullScreenNotice_ = nullptr;
   QStringListModel* suggestions_;
   QCompleter* completer_;
   QToolButton* shield_;

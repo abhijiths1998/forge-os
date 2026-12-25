@@ -8,7 +8,9 @@
 #pragma once
 
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -108,21 +110,26 @@ class Blocker : public QWebEngineUrlRequestInterceptor {
  public:
   explicit Blocker(QObject* parent = nullptr);
 
+  // Element hiding for `profile`; requests come through interceptRequest.
   void install(QWebEngineProfile* profile);
   void interceptRequest(QWebEngineUrlRequestInfo& info) override;
+  void filter(QWebEngineUrlRequestInfo& info, bool privately);
 
   bool enabled() const { return enabled_; }
   void setEnabled(bool on);
 
   // Per-site switch (the shield in the toolbar).
-  bool allowedOn(const QString& host) const;
-  void setAllowedOn(const QString& host, bool allowed);
+  bool allowedOn(const QString& host, bool privately = false) const;
+  void setAllowedOn(const QString& host, bool allowed, bool persist = true);
+  // A private window's choice: only private windows see it.
+  void setPrivateAllowedOn(const QString& host, bool allowed);
+  void forgetPrivate();
 
   // Requests blocked for pages on `host` since it was last reset.
   int blockedCount(const QString& host) const;
   void resetCount(const QString& host);
 
-  QString cssFor(const QString& host) const;
+  QString cssFor(const QString& host, bool privately = false) const;
   size_t ruleCount() const;
   QString lastUpdated() const;
 
@@ -139,12 +146,14 @@ class Blocker : public QWebEngineUrlRequestInterceptor {
 
   std::shared_ptr<const Engine> engine() const;
 
-  QWebEngineProfile* profile_ = nullptr;
+  QList<QPointer<QWebEngineProfile>> profiles_;
   QNetworkAccessManager* net_ = nullptr;
   mutable std::mutex mutex_;
   std::shared_ptr<const Engine> engine_;
   std::atomic<bool> enabled_{true};
   QSet<QString> allowed_sites_;  // guarded by mutex_
+  QSet<QString> saved_sites_;    // without this run's unsaved choices
+  QHash<QString, bool> private_sites_;  // site -> allowed; guarded by mutex_
   QHash<QString, int> counts_;   // guarded by mutex_
   int pending_downloads_ = 0;
 };

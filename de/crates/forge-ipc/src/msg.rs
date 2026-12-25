@@ -129,6 +129,17 @@ pub enum Request {
     WifiScan,
     SetBluetooth { enabled: bool },
     BluetoothConnect { address: String, connect: bool },
+    /// Start or stop looking for new devices (stops by itself after a minute).
+    BluetoothScan { enabled: bool },
+    /// Pair, trust and connect a (discovered) device.
+    BluetoothPair { address: String },
+    /// Unpair and remove a device.
+    BluetoothForget { address: String },
+    BluetoothTrust { address: String, trusted: bool },
+    /// Let other devices find this computer.
+    BluetoothDiscoverable { enabled: bool },
+    /// The adapter's name as other devices see it.
+    BluetoothRename { alias: String },
     SetDnd { enabled: bool },
     SetDark { enabled: bool },
     Media { action: MediaAction },
@@ -309,6 +320,17 @@ pub struct WifiNetwork {
 pub struct Bluetooth {
     pub available: bool,
     pub enabled: bool,
+    /// Looking for new devices right now.
+    #[serde(default)]
+    pub scanning: bool,
+    /// Visible to other devices.
+    #[serde(default)]
+    pub discoverable: bool,
+    /// The adapter's name.
+    #[serde(default)]
+    pub name: String,
+    /// Paired and connected devices, then (when scanning) discovered ones
+    /// with `paired == false`.
     pub devices: Vec<BtDevice>,
 }
 
@@ -319,6 +341,8 @@ pub struct BtDevice {
     pub icon: String,
     pub paired: bool,
     pub connected: bool,
+    #[serde(default)]
+    pub trusted: bool,
     /// Battery percent, when the device reports it.
     pub battery: Option<u32>,
 }

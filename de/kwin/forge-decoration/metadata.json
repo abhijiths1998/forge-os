@@ -1,0 +1,11 @@
+{
+    "KPlugin": {
+        "Id": "org.forgeos.decoration",
+        "Name": "Forge",
+        "Description": "Forge's title bars: theme.json's accent, light or dark and corners"
+    },
+    "org.kde.kdecoration3": {
+        "blur": false,
+        "kcmodule": false
+    }
+}

@@ -1,7 +1,9 @@
 [Unit]
 Description=ForgeDE: a new wallpaper at login, if the rotation says so
 PartOf=forgede-session.target
-After=forgede-daemon.service
+# After the target too: without it the target waits for this, this for the
+# daemon and the daemon for the target, and systemd drops this job.
+After=forgede-session.target forgede-daemon.service
 
 [Service]
 Type=oneshot

@@ -32,6 +32,7 @@ pub fn forged_json(s: &DaemonState, wifi_busy: Option<&str>, bt_busy: &HashSet<S
         let devices: Vec<Json> = b
             .devices
             .iter()
+            .filter(|d| d.paired || d.connected)
             .map(|d| json!({"name": d.name, "address": d.address, "connected": d.connected, "icon": d.icon, "battery": d.battery, "busy": bt_busy.contains(&d.address)}))
             .collect();
         let connected: Vec<&str> = b.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();

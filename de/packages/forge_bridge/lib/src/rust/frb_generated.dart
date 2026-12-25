@@ -1127,12 +1127,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Bluetooth dco_decode_bluetooth(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return Bluetooth(
       available: dco_decode_bool(arr[0]),
       enabled: dco_decode_bool(arr[1]),
-      devices: dco_decode_list_bt_device(arr[2]),
+      scanning: dco_decode_bool(arr[2]),
+      discoverable: dco_decode_bool(arr[3]),
+      name: dco_decode_String(arr[4]),
+      devices: dco_decode_list_bt_device(arr[5]),
     );
   }
 
@@ -1249,15 +1252,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BtDevice dco_decode_bt_device(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return BtDevice(
       address: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       icon: dco_decode_String(arr[2]),
       paired: dco_decode_bool(arr[3]),
       connected: dco_decode_bool(arr[4]),
-      battery: dco_decode_opt_box_autoadd_u_32(arr[5]),
+      trusted: dco_decode_bool(arr[5]),
+      battery: dco_decode_opt_box_autoadd_u_32(arr[6]),
     );
   }
 
@@ -2055,47 +2059,62 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           connect: dco_decode_bool(raw[2]),
         );
       case 41:
-        return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
+        return Request_BluetoothScan(enabled: dco_decode_bool(raw[1]));
       case 42:
-        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+        return Request_BluetoothPair(address: dco_decode_String(raw[1]));
       case 43:
-        return Request_Media(action: dco_decode_media_action(raw[1]));
+        return Request_BluetoothForget(address: dco_decode_String(raw[1]));
       case 44:
-        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+        return Request_BluetoothTrust(
+          address: dco_decode_String(raw[1]),
+          trusted: dco_decode_bool(raw[2]),
+        );
       case 45:
+        return Request_BluetoothDiscoverable(enabled: dco_decode_bool(raw[1]));
+      case 46:
+        return Request_BluetoothRename(alias: dco_decode_String(raw[1]));
+      case 47:
+        return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
+      case 48:
+        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+      case 49:
+        return Request_Media(action: dco_decode_media_action(raw[1]));
+      case 50:
+        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+      case 51:
         return Request_NotificationAction(
           id: dco_decode_u_32(raw[1]),
           action: dco_decode_String(raw[2]),
         );
-      case 46:
-        return Request_NotificationClearAll();
-      case 47:
-        return Request_Power(action: dco_decode_power_action(raw[1]));
-      case 48:
-        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
-      case 49:
-        return Request_WallpaperNext();
-      case 50:
-        return Request_WallpaperPrev();
-      case 51:
-        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
       case 52:
-        return Request_WallpaperCurrent();
+        return Request_NotificationClearAll();
       case 53:
+        return Request_Power(action: dco_decode_power_action(raw[1]));
+      case 54:
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
+      case 55:
+        return Request_WallpaperNext();
+      case 56:
+        return Request_WallpaperPrev();
+      case 57:
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+      case 58:
+        return Request_WallpaperCurrent();
+      case 59:
         return Request_WallpaperFavourite(
           path: dco_decode_String(raw[1]),
           favourite: dco_decode_bool(raw[2]),
         );
-      case 54:
+      case 60:
         return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
-      case 55:
+      case 61:
         return Request_WallpaperSearch(
           source: dco_decode_String(raw[1]),
           query: dco_decode_String(raw[2]),
           anime: dco_decode_bool(raw[3]),
           page: dco_decode_u_32(raw[4]),
         );
-      case 56:
+      case 62:
         return Request_WallpaperDownload(
           item: dco_decode_box_autoadd_online_item(raw[1]),
         );
@@ -2436,10 +2455,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_available = sse_decode_bool(deserializer);
     var var_enabled = sse_decode_bool(deserializer);
+    var var_scanning = sse_decode_bool(deserializer);
+    var var_discoverable = sse_decode_bool(deserializer);
+    var var_name = sse_decode_String(deserializer);
     var var_devices = sse_decode_list_bt_device(deserializer);
     return Bluetooth(
       available: var_available,
       enabled: var_enabled,
+      scanning: var_scanning,
+      discoverable: var_discoverable,
+      name: var_name,
       devices: var_devices,
     );
   }
@@ -2571,6 +2596,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_icon = sse_decode_String(deserializer);
     var var_paired = sse_decode_bool(deserializer);
     var var_connected = sse_decode_bool(deserializer);
+    var var_trusted = sse_decode_bool(deserializer);
     var var_battery = sse_decode_opt_box_autoadd_u_32(deserializer);
     return BtDevice(
       address: var_address,
@@ -2578,6 +2604,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       icon: var_icon,
       paired: var_paired,
       connected: var_connected,
+      trusted: var_trusted,
       battery: var_battery,
     );
   }
@@ -3667,48 +3694,70 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 41:
         var var_enabled = sse_decode_bool(deserializer);
-        return Request_SetDnd(enabled: var_enabled);
+        return Request_BluetoothScan(enabled: var_enabled);
       case 42:
+        var var_address = sse_decode_String(deserializer);
+        return Request_BluetoothPair(address: var_address);
+      case 43:
+        var var_address = sse_decode_String(deserializer);
+        return Request_BluetoothForget(address: var_address);
+      case 44:
+        var var_address = sse_decode_String(deserializer);
+        var var_trusted = sse_decode_bool(deserializer);
+        return Request_BluetoothTrust(
+          address: var_address,
+          trusted: var_trusted,
+        );
+      case 45:
+        var var_enabled = sse_decode_bool(deserializer);
+        return Request_BluetoothDiscoverable(enabled: var_enabled);
+      case 46:
+        var var_alias = sse_decode_String(deserializer);
+        return Request_BluetoothRename(alias: var_alias);
+      case 47:
+        var var_enabled = sse_decode_bool(deserializer);
+        return Request_SetDnd(enabled: var_enabled);
+      case 48:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetDark(enabled: var_enabled);
-      case 43:
+      case 49:
         var var_action = sse_decode_media_action(deserializer);
         return Request_Media(action: var_action);
-      case 44:
+      case 50:
         var var_id = sse_decode_u_32(deserializer);
         return Request_NotificationDismiss(id: var_id);
-      case 45:
+      case 51:
         var var_id = sse_decode_u_32(deserializer);
         var var_action = sse_decode_String(deserializer);
         return Request_NotificationAction(id: var_id, action: var_action);
-      case 46:
+      case 52:
         return Request_NotificationClearAll();
-      case 47:
+      case 53:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
-      case 48:
+      case 54:
         var var_target = sse_decode_String(deserializer);
         return Request_WallpaperSet(target: var_target);
-      case 49:
+      case 55:
         return Request_WallpaperNext();
-      case 50:
+      case 56:
         return Request_WallpaperPrev();
-      case 51:
+      case 57:
         var var_folder = sse_decode_opt_String(deserializer);
         return Request_WallpaperList(folder: var_folder);
-      case 52:
+      case 58:
         return Request_WallpaperCurrent();
-      case 53:
+      case 59:
         var var_path = sse_decode_String(deserializer);
         var var_favourite = sse_decode_bool(deserializer);
         return Request_WallpaperFavourite(
           path: var_path,
           favourite: var_favourite,
         );
-      case 54:
+      case 60:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
-      case 55:
+      case 61:
         var var_source = sse_decode_String(deserializer);
         var var_query = sse_decode_String(deserializer);
         var var_anime = sse_decode_bool(deserializer);
@@ -3719,7 +3768,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           anime: var_anime,
           page: var_page,
         );
-      case 56:
+      case 62:
         var var_item = sse_decode_box_autoadd_online_item(deserializer);
         return Request_WallpaperDownload(item: var_item);
       default:
@@ -4063,6 +4112,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.available, serializer);
     sse_encode_bool(self.enabled, serializer);
+    sse_encode_bool(self.scanning, serializer);
+    sse_encode_bool(self.discoverable, serializer);
+    sse_encode_String(self.name, serializer);
     sse_encode_list_bt_device(self.devices, serializer);
   }
 
@@ -4202,6 +4254,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.icon, serializer);
     sse_encode_bool(self.paired, serializer);
     sse_encode_bool(self.connected, serializer);
+    sse_encode_bool(self.trusted, serializer);
     sse_encode_opt_box_autoadd_u_32(self.battery, serializer);
   }
 
@@ -5052,48 +5105,70 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(40, serializer);
         sse_encode_String(address, serializer);
         sse_encode_bool(connect, serializer);
-      case Request_SetDnd(enabled: final enabled):
+      case Request_BluetoothScan(enabled: final enabled):
         sse_encode_i_32(41, serializer);
         sse_encode_bool(enabled, serializer);
-      case Request_SetDark(enabled: final enabled):
+      case Request_BluetoothPair(address: final address):
         sse_encode_i_32(42, serializer);
+        sse_encode_String(address, serializer);
+      case Request_BluetoothForget(address: final address):
+        sse_encode_i_32(43, serializer);
+        sse_encode_String(address, serializer);
+      case Request_BluetoothTrust(
+        address: final address,
+        trusted: final trusted,
+      ):
+        sse_encode_i_32(44, serializer);
+        sse_encode_String(address, serializer);
+        sse_encode_bool(trusted, serializer);
+      case Request_BluetoothDiscoverable(enabled: final enabled):
+        sse_encode_i_32(45, serializer);
+        sse_encode_bool(enabled, serializer);
+      case Request_BluetoothRename(alias: final alias):
+        sse_encode_i_32(46, serializer);
+        sse_encode_String(alias, serializer);
+      case Request_SetDnd(enabled: final enabled):
+        sse_encode_i_32(47, serializer);
+        sse_encode_bool(enabled, serializer);
+      case Request_SetDark(enabled: final enabled):
+        sse_encode_i_32(48, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_Media(action: final action):
-        sse_encode_i_32(43, serializer);
+        sse_encode_i_32(49, serializer);
         sse_encode_media_action(action, serializer);
       case Request_NotificationDismiss(id: final id):
-        sse_encode_i_32(44, serializer);
+        sse_encode_i_32(50, serializer);
         sse_encode_u_32(id, serializer);
       case Request_NotificationAction(id: final id, action: final action):
-        sse_encode_i_32(45, serializer);
+        sse_encode_i_32(51, serializer);
         sse_encode_u_32(id, serializer);
         sse_encode_String(action, serializer);
       case Request_NotificationClearAll():
-        sse_encode_i_32(46, serializer);
+        sse_encode_i_32(52, serializer);
       case Request_Power(action: final action):
-        sse_encode_i_32(47, serializer);
+        sse_encode_i_32(53, serializer);
         sse_encode_power_action(action, serializer);
       case Request_WallpaperSet(target: final target):
-        sse_encode_i_32(48, serializer);
+        sse_encode_i_32(54, serializer);
         sse_encode_String(target, serializer);
       case Request_WallpaperNext():
-        sse_encode_i_32(49, serializer);
+        sse_encode_i_32(55, serializer);
       case Request_WallpaperPrev():
-        sse_encode_i_32(50, serializer);
+        sse_encode_i_32(56, serializer);
       case Request_WallpaperList(folder: final folder):
-        sse_encode_i_32(51, serializer);
+        sse_encode_i_32(57, serializer);
         sse_encode_opt_String(folder, serializer);
       case Request_WallpaperCurrent():
-        sse_encode_i_32(52, serializer);
+        sse_encode_i_32(58, serializer);
       case Request_WallpaperFavourite(
         path: final path,
         favourite: final favourite,
       ):
-        sse_encode_i_32(53, serializer);
+        sse_encode_i_32(59, serializer);
         sse_encode_String(path, serializer);
         sse_encode_bool(favourite, serializer);
       case Request_WallpaperPalette(path: final path):
-        sse_encode_i_32(54, serializer);
+        sse_encode_i_32(60, serializer);
         sse_encode_String(path, serializer);
       case Request_WallpaperSearch(
         source: final source,
@@ -5101,13 +5176,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         anime: final anime,
         page: final page,
       ):
-        sse_encode_i_32(55, serializer);
+        sse_encode_i_32(61, serializer);
         sse_encode_String(source, serializer);
         sse_encode_String(query, serializer);
         sse_encode_bool(anime, serializer);
         sse_encode_u_32(page, serializer);
       case Request_WallpaperDownload(item: final item):
-        sse_encode_i_32(56, serializer);
+        sse_encode_i_32(62, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
   }

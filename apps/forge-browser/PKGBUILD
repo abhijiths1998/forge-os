@@ -7,9 +7,9 @@ pkgdesc="Forge OS web browser (Qt WebEngine) with built-in ad and tracker blocki
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('qt6-base' 'qt6-webengine' 'xdg-utils')
+depends=('qt6-base' 'qt6-webengine' 'libpsl' 'xdg-utils')
 optdepends=('chromium-widevine: DRM video and music (Netflix, Spotify, Prime Video)')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'pkgconf')
 options=('!debug')
 
 build() {

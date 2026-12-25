@@ -15,7 +15,10 @@ Future<void> main(List<String> args) async {
   await RustLib.init();
   final model = SettingsModel();
   await model.load();
-  runApp(SettingsApp(model: model, initialPage: args.isNotEmpty ? args.first : null));
+  // `forge-de-settings bluetooth` or `forge-de-settings --page bluetooth`.
+  final i = args.indexOf('--page');
+  final page = i >= 0 && i + 1 < args.length ? args[i + 1] : (args.isNotEmpty ? args.first : null);
+  runApp(SettingsApp(model: model, initialPage: page));
 }
 
 /// The config being edited, the live system, and saving.
@@ -89,6 +92,16 @@ class SettingsModel extends ChangeNotifier {
     try {
       await daemonRequest(req: r);
     } catch (_) {}
+  }
+
+  /// Like [daemon], but returns the error text (null when it worked).
+  Future<String?> daemonResult(Request r) async {
+    try {
+      await daemonRequest(req: r);
+      return null;
+    } catch (e) {
+      return e.toString().replaceFirst(RegExp(r'^\w*Exception:\s*'), '');
+    }
   }
 
   Future<void> comp(Request r) async {

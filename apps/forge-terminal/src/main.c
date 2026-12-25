@@ -127,6 +127,9 @@ static void apply_css(void)
 
     g_autofree char *text = g_strdup_printf(
         "window.forge-term { background: transparent; box-shadow: none; color: %s; }\n"
+        /* Translucent: ask the compositor to blur what's behind (GTK 4.22 and
+         * later send ext-background-effect for this; older ones ignore it). */
+        "%s"
         /* The GTK theme gives the terminal widget an opaque view colour; VTE
          * draws its own (translucent) background, so the theme's goes. */
         "vte-terminal { background-color: transparent; padding: %dpx; }\n"
@@ -142,7 +145,7 @@ static void apply_css(void)
         ".forge-search { background-color: %s; padding: 5px 8px; border-top: 1px solid %s; }\n"
         "paned > separator { min-width: 1px; min-height: 1px; background-color: %s; }\n"
         "paned > separator { background-clip: border-box; }\n",
-        fg, the_settings.padding, bg, acc_line, fg_dim, acc_hover, acc_bg, fg, fg_dim, acc_hover, acc, bg_solid, acc_line,
+        fg, a < 1.0 ? "window.forge-term { backdrop-filter: blur(12px); }\n" : "", the_settings.padding, bg, acc_line, fg_dim, acc_hover, acc_bg, fg, fg_dim, acc_hover, acc, bg_solid, acc_line,
         acc_line);
     gtk_css_provider_load_from_string(css, text);
 

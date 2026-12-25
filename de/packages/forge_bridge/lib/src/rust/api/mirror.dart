@@ -132,6 +132,20 @@ sealed class Request with _$Request {
     required String address,
     required bool connect,
   }) = Request_BluetoothConnect;
+  const factory Request.bluetoothScan({required bool enabled}) =
+      Request_BluetoothScan;
+  const factory Request.bluetoothPair({required String address}) =
+      Request_BluetoothPair;
+  const factory Request.bluetoothForget({required String address}) =
+      Request_BluetoothForget;
+  const factory Request.bluetoothTrust({
+    required String address,
+    required bool trusted,
+  }) = Request_BluetoothTrust;
+  const factory Request.bluetoothDiscoverable({required bool enabled}) =
+      Request_BluetoothDiscoverable;
+  const factory Request.bluetoothRename({required String alias}) =
+      Request_BluetoothRename;
   const factory Request.setDnd({required bool enabled}) = Request_SetDnd;
   const factory Request.setDark({required bool enabled}) = Request_SetDark;
   const factory Request.media({required MediaAction action}) = Request_Media;

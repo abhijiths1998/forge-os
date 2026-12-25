@@ -23,6 +23,7 @@
 //!   forgectl brightness <0-100|+N|-N>
 //!   forgectl power-profile <name>    forgectl thermal <profile>
 //!   forgectl wifi on|off|scan        forgectl bluetooth on|off
+//!   forgectl bluetooth scan on|off | pair <addr> | forget <addr>
 //!   forgectl dnd on|off              forgectl dark on|off
 //!   forgectl media play-pause|next|previous|stop
 //!   forgectl power suspend|hibernate|reboot|shutdown|logout|lock
@@ -167,7 +168,12 @@ fn run(args: &[String]) -> Result<(), String> {
         "thermal" => (Target::Daemon, R::SetThermalProfile { profile: a(1).ok_or("which profile?")?.clone() }),
         "wifi" if a(1).map(String::as_str) == Some("scan") => (Target::Daemon, R::WifiScan),
         "wifi" => (Target::Daemon, R::SetWifi { enabled: on_off(a(1))? }),
-        "bluetooth" => (Target::Daemon, R::SetBluetooth { enabled: on_off(a(1))? }),
+        "bluetooth" => match a(1).map(String::as_str) {
+            Some("scan") => (Target::Daemon, R::BluetoothScan { enabled: on_off(a(2))? }),
+            Some("pair") => (Target::Daemon, R::BluetoothPair { address: a(2).ok_or("which address?")?.clone() }),
+            Some("forget") => (Target::Daemon, R::BluetoothForget { address: a(2).ok_or("which address?")?.clone() }),
+            _ => (Target::Daemon, R::SetBluetooth { enabled: on_off(a(1))? }),
+        },
         "dnd" => (Target::Daemon, R::SetDnd { enabled: on_off(a(1))? }),
         "dark" => (Target::Daemon, R::SetDark { enabled: on_off(a(1))? }),
         "media" => {

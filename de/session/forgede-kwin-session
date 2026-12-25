@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# forgede-kwin-session: what the login manager starts for "ForgeDE (KWin)".
+#
+# KWin is the compositor (under kwin_wayland_wrapper, which restarts it if it
+# crashes without losing the Wayland socket); forge-kwin serves forge.sock on
+# top of it, and forgede-session.target brings up the same daemon and shell as
+# the "ForgeDE" session, which stays installed as the fallback.
+#
+# KWin runs this script again, with FORGE_KWIN_STARTUP=1, once it's up.
+set -u
+
+runtime=${XDG_RUNTIME_DIR:?}
+pidfile="$runtime/forge-kwin-session.pid"
+log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/forge"
+
+# ---- inside KWin: the bridge and the session's units -------------------------
+if [[ -n ${FORGE_KWIN_STARTUP:-} ]]; then
+    unset FORGE_KWIN_STARTUP
+    # KWin reads its own config folder; everything else reads the user's.
+    if [[ -n ${FORGE_USER_CONFIG_HOME:-} ]]; then
+        export XDG_CONFIG_HOME=$FORGE_USER_CONFIG_HOME
+    else
+        unset XDG_CONFIG_HOME
+    fi
+    unset FORGE_USER_CONFIG_HOME
+    # KWin's own driver list (below) isn't the apps'.
+    for v in ${FORGE_KWIN_ONLY_ENV:-}; do
+        unset "$v"
+    done
+    unset FORGE_KWIN_ONLY_ENV
+    export QT_QPA_PLATFORM='wayland;xcb'
+    vars="PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"
+    [[ -n ${QT_QPA_PLATFORMTHEME:-} ]] && vars+=" QT_QPA_PLATFORMTHEME"
+    # A restarted KWin runs this again: one keeper is enough.
+    exec 9>"$runtime/forge-kwin-session.lock"
+    flock -n 9 || exit 0
+    echo $$ >"$pidfile"
+    # shellcheck disable=SC2086
+    systemctl --user import-environment $vars
+    # shellcheck disable=SC2086
+    dbus-update-activation-environment --systemd $vars
+    child=
+    wall=
+    trap 'kill "$child" $wall 2>/dev/null; wait "$child" 2>/dev/null; exit 0' TERM INT HUP
+    # The theme everywhere, from the packaged copy (an old one on PATH must not
+    # win); then KWin draws no wallpaper, so ForgeDE's own client does.
+    for sync in /usr/bin/forge-theme-sync /usr/local/bin/forge-theme-sync; do
+        if grep -q '^VERSION = ' "$sync" 2>/dev/null; then
+            "$sync" --session >"$log_dir/theme-sync.log" 2>&1 9>&- &
+            break
+        fi
+    done
+    if command -v forge-livewall >/dev/null; then
+        (
+            still=
+            trap 'kill "$still" 2>/dev/null; exit 0' TERM
+            for _ in 1 2 3 4 5; do
+                forge-livewall --still &
+                still=$!
+                wait "$still" && break
+                sleep 1
+            done
+        ) 9>&- &
+        wall=$!
+    fi
+    forge-kwin 9>&- &
+    child=$!
+    systemctl --user start forgede-session.target 9>&-
+    # A crashed bridge comes back; a clean exit (log out) ends it. One that
+    # crashes five times a minute never will: back to the login screen.
+    crashes=()
+    until wait "$child"; do
+        recent=("$SECONDS")
+        for t in "${crashes[@]}"; do
+            ((SECONDS - t < 60)) && recent+=("$t")
+        done
+        crashes=("${recent[@]}")
+        if ((${#crashes[@]} >= 5)); then
+            echo "forgede-kwin-session: forge-kwin keeps crashing: ending the session"
+            [[ -n ${FORGE_SESSION_PID:-} ]] && kill -USR1 "$FORGE_SESSION_PID"
+            break
+        fi
+        sleep 1
+        forge-kwin 9>&- &
+        child=$!
+    done
+    [[ -n $wall ]] && kill "$wall" 2>/dev/null
+    exit 0
+fi
+
+# ---- the session --------------------------------------------------------------
+export XDG_CURRENT_DESKTOP=Forge
+export XDG_SESSION_DESKTOP=forge
+export XDG_SESSION_TYPE=wayland
+export MOZ_ENABLE_WAYLAND=1
+export SDL_VIDEODRIVER='wayland,x11'
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+export _JAVA_AWT_WM_NONREPARENTING=1
+# Login managers start sessions with a bare system PATH; Forge's own apps
+# (forge-terminal, forge-files, …) live in ~/.local/bin.
+for d in "$HOME/bin" "$HOME/.local/bin"; do
+    [[ -d "$d" && ":$PATH:" != *":$d:"* ]] && PATH="$d:$PATH"
+done
+export PATH
+# NVIDIA: GBM backend and explicit sync (driver 555+).
+if [[ -e /proc/driver/nvidia/version ]]; then
+    export GBM_BACKEND=nvidia-drm
+    export __GLX_VENDOR_LIBRARY_NAME=nvidia
+    export LIBVA_DRIVER_NAME=nvidia
+fi
+# Forge's own helpers (forge-gpu-env picks the right GPU on hybrid laptops).
+command -v forge-gpu-env >/dev/null 2>&1 && eval "$(forge-gpu-env 2>/dev/null)"
+
+mkdir -p "$log_dir"
+[[ -f "$log_dir/session.log" ]] && mv -f "$log_dir/session.log" "$log_dir/session.prev.log"
+
+# KWin gets a config folder of its own, so ForgeDE never touches ~/.config/kwinrc.
+export FORGE_USER_CONFIG_HOME=${XDG_CONFIG_HOME:-}
+export FORGE_KWIN_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/forge/kwin"
+export FORGE_SOCK="$runtime/forge.sock"
+: >"$log_dir/session.log"
+log() { echo "forgede-kwin-session: $*" >>"$log_dir/session.log"; }
+# Anything wrong ends here, back at the login screen, where the "ForgeDE"
+# session is still to be had.
+if ! command -v kwin_wayland_wrapper >/dev/null; then
+    log "KWin isn't installed (no kwin_wayland_wrapper)"
+    exit 127
+fi
+if ! forge-kwin --write-config "$FORGE_KWIN_CONFIG" >>"$log_dir/session.log" 2>&1; then
+    log "forge-kwin can't write KWin's config"
+    exit 1
+fi
+
+systemctl --user reset-failed forgede-session.target forgede-daemon.service forgede-shell.service 2>/dev/null || true
+# A lock left over from an earlier session says nothing about this one.
+rm -f "$pidfile" "$runtime/forge-kwin.locked"
+self=$(command -v "$0")
+# With only NVIDIA GPUs, KWin needn't load Mesa (and LLVM) just to find that
+# out: about 85 MB less. Any other GPU (hybrid mode) and nothing is narrowed.
+only_nvidia() {
+    local vendor found=
+    for vendor in /sys/class/drm/card*/device/vendor; do
+        [[ -r $vendor ]] || continue
+        [[ $(<"$vendor") == 0x10de ]] || return 1
+        found=1
+    done
+    [[ -n $found ]]
+}
+# The lock screen reads theme.json and the wallpaper's name (KWin's greeter
+# inherits this; apps don't).
+export QML_XHR_ALLOW_FILE_READ=1
+kwin_only=QML_XHR_ALLOW_FILE_READ
+narrow() { # variable, the NVIDIA driver file
+    [[ -z ${!1:-} && -f $2 ]] || return 0
+    export "$1=$2"
+    kwin_only+=" $1"
+}
+if only_nvidia; then
+    narrow __EGL_VENDOR_LIBRARY_FILENAMES /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+    narrow VK_DRIVER_FILES /usr/share/vulkan/icd.d/nvidia_icd.json
+fi
+export FORGE_KWIN_ONLY_ENV=$kwin_only
+
+export FORGE_SESSION_PID=$$
+wrapper=
+killer=
+gave_up=
+stop() {
+    log "$1"
+    gave_up=1
+    kill -TERM "$wrapper" 2>/dev/null
+    (sleep 10 && kill -KILL "$wrapper" 2>/dev/null) &
+    killer=$!
+}
+# USR1: the bridge (or its keeper) found a crash loop. USR2: the watchdog.
+trap 'stop "giving up: KWin or forge-kwin keeps crashing"' USR1
+trap 'stop "KWin did not start in time"' USR2
+trap 'kill -TERM "$wrapper" 2>/dev/null' TERM INT HUP
+# (The wrapper finds KWin on PATH: ours first, see forge-kwin --write-config.)
+FORGE_KWIN_STARTUP=1 XDG_CONFIG_HOME="$FORGE_KWIN_CONFIG" PATH="$FORGE_KWIN_CONFIG/bin:$PATH" \
+    kwin_wayland_wrapper --xwayland --no-kactivities "$self" >>"$log_dir/session.log" 2>&1 &
+wrapper=$!
+# KWin runs this script once it's up; if it never does, don't sit there black.
+(
+    trap 'kill "$timer" 2>/dev/null; exit 0' TERM
+    sleep "${FORGE_KWIN_START_TIMEOUT:-45}" &
+    timer=$!
+    wait "$timer"
+    [[ -f $pidfile ]] || kill -USR2 "$FORGE_SESSION_PID"
+) &
+watchdog=$!
+# A trapped signal interrupts wait: go on until KWin is really gone.
+while :; do
+    wait "$wrapper"
+    status=$?
+    kill -0 "$wrapper" 2>/dev/null || break
+done
+kill "$watchdog" $killer 2>/dev/null
+if [[ ! -f $pidfile ]]; then
+    log "KWin failed to start (status $status): back to the login screen"
+    ((status)) || status=1
+fi
+[[ -n $gave_up ]] && status=1
+
+[[ -f $pidfile ]] && kill "$(<"$pidfile")" 2>/dev/null
+rm -f "$pidfile"
+systemctl --user stop forgede-session.target 2>/dev/null || true
+systemctl --user unset-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY XAUTHORITY 2>/dev/null || true
+exit $status

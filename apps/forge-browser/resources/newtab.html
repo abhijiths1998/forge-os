@@ -2,27 +2,17 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}'; img-src forge:; form-action https://duckduckgo.com; base-uri 'none'">
 <title>New Tab</title>
-<style>
-  /* Forge Glass, from branding-source/glass/colors.py. */
-  :root {
-    --text: #1E2140; --dim: #6E7391; --accent: #6C7CF0;
-    --glass: rgba(251, 251, 254, 0.55); --rim: rgba(255, 255, 255, 0.6);
-    --shade: rgba(243, 242, 250, 0.25);
-    color-scheme: light;
-  }
-  :root.dark {
-    --text: #E4E6F4; --dim: #9296B5; --accent: #7F8EF5;
-    --glass: rgba(26, 28, 51, 0.5); --rim: rgba(255, 255, 255, 0.14);
-    --shade: rgba(18, 20, 42, 0.35);
-    color-scheme: dark;
-  }
+<style nonce="{{NONCE}}">
+  /* The desktop theme's palette, filled in by newtab.cpp. */
+  :root { {{COLORS}} }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
     font-family: "Plus Jakarta Sans", system-ui, sans-serif;
     color: var(--text);
-    background: #232640 url("forge://wallpaper/{{VARIANT}}") center / cover no-repeat fixed;
+    background: var(--back) url("forge://wallpaper/{{VARIANT}}") center / cover no-repeat fixed;
     display: flex; align-items: center; justify-content: center;
   }
   body::before {
@@ -58,7 +48,7 @@
   .tiles a:hover { transform: translateY(-2px); border-color: var(--accent); }
   .tiles b {
     width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
-    background: var(--accent); color: #fff; font-size: 17px; font-weight: 700;
+    background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700;
   }
   .tiles span {
     font-size: 13px; font-weight: 600; max-width: 100%;
@@ -79,8 +69,7 @@
   <div class="tiles">{{TILES}}</div>
   <div class="shield">{{SHIELD}}</div>
 </main>
-<script>
-  if ("{{VARIANT}}" === "dark") document.documentElement.classList.add("dark");
+<script nonce="{{NONCE}}">
   const tick = () => {
     const now = new Date();
     document.getElementById("clock").textContent =

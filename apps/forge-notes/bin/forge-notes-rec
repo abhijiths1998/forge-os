@@ -81,6 +81,7 @@ ai_backend() {
   if [[ $a == auto ]]; then
     if command -v claude >/dev/null; then a=claude
     elif curl -sf -m 2 "$OLLAMA/api/version" >/dev/null; then a=ollama
+    elif [[ -n "$(conf nvidia_api_key "")" ]]; then a=nvidia
     else a=none; fi
   fi
   echo "$a"
@@ -94,6 +95,8 @@ cmd_doctor() {
   echo "screen=$(has_gsr && echo yes || echo no)"
   echo "claude=$(command -v claude >/dev/null && echo yes || echo no)"
   echo "ollama=$(curl -sf -m 2 "$OLLAMA/api/version" >/dev/null && echo yes || echo no)"
+  local nvidia_key=$(conf nvidia_api_key "")
+  echo "nvidia_key=$( [[ -n "$nvidia_key" ]] && echo yes || echo no)"
   echo "ai=$(ai_backend)"
 }
 
@@ -120,7 +123,7 @@ start_segment() {  # audio mode: each pause/resume makes a new segment
   local args=(ffmpeg -hide_banner -loglevel error -nostdin -f pulse -i "@DEFAULT_MONITOR@")
   [[ $(st mic) == 1 ]] && args+=(-f pulse -i "@DEFAULT_SOURCE@" -filter_complex "amix=inputs=2:duration=longest:normalize=0")
   args+=(-ac 1 -ar 16000 -c:a libopus -b:a 32k -application voip "$out")
-  setsid "${args[@]}" >>"$dir/record.log" 2>&1 </dev/null &
+  "${args[@]}" >>"$dir/record.log" 2>&1 </dev/null &
   put pid $!
 }
 
@@ -166,7 +169,7 @@ cmd_start() {
       local out; out=$(hyprctl monitors -j | jq -r ".[] | select(.focused) | .name")
       [[ -n "$out" ]] && target=(-w "$out")
     fi
-    setsid gpu-screen-recorder "${target[@]}" -c mp4 -k h264 -f 30 -q high \
+    gpu-screen-recorder "${target[@]}" -c mp4 -k h264 -f 30 -q high \
       -a "$audio" -o "$dir/screen.mp4" >>"$dir/record.log" 2>&1 </dev/null &
     put pid $!
   else
@@ -406,7 +409,19 @@ ollama_gen() {  # stdin = prompt; prints response
   jq -n --arg m "$model" --arg p "$prompt" --argjson c "$ctx" --argjson t "$think" \
     "{model:\$m, stream:false, think:\$t, messages:[{role:\"user\", content:\$p}], options:{num_ctx:\$c, temperature:0.3}}" \
     | curl -sf -m 1800 "$OLLAMA/api/chat" -d @- \
-    | jq -r ".message.content" | sed "/<think>/,/<\\/think>/d"  # thinking comes back separately
+    | jq -r ".message.content" | sed "/think/,/<\\/think>/d"  # thinking comes back separately
+}
+
+nvidia_gen() {  # stdin = prompt; prints response
+  local model; model=$(conf nvidia_model "nvidia/nemotron")
+  local key; key=$(conf nvidia_api_key "")
+  [[ -z "$key" ]] && { say "NVIDIA API key not set"; return 1; }
+  local prompt; prompt=$(cat)
+  jq -n --arg m "$model" --arg p "$prompt" \
+    '{model:$m, messages:[{role:"user", content:$p}], max_tokens:2048, temperature:0.3}' \
+    | curl -sf -m 1800 -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
+      -d @- "https://api.nvidia.com/v1/chat/completions" \
+    | jq -r ".choices[0].message.content"
 }
 
 summarize() {
@@ -436,6 +451,8 @@ summarize() {
           | ollama_gen >"$out" && ok=1
         rm -f "$parts"
       fi ;;
+    nvidia)
+      { summary_prompt; echo; echo "TRANSCRIPT:"; cat "$dir/transcript.txt"; } | nvidia_gen >"$out" && ok=1 ;;
   esac
   if ((ok)) && [[ -s "$out" ]]; then
     { echo "<!-- forge-notes ai=$ai -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"

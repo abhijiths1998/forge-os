@@ -7,7 +7,11 @@
 
 prefix := "/usr"
 
-build: rust shell settings
+build: rust shell settings decoration
+
+decoration:
+    cmake -S kwin/forge-decoration -B kwin/forge-decoration/build -G Ninja
+    cmake --build kwin/forge-decoration/build
 
 rust:
     cargo build --release

@@ -176,7 +176,7 @@ String? claudeExe() {
 Future<String> aiBackend() async {
   var a = conf('ai', 'auto');
   if (a == 'auto') {
-    a = claudeExe() != null ? 'claude' : (await ollamaUp() ? 'ollama' : 'none');
+    a = claudeExe() != null ? 'claude' : (await ollamaUp() ? 'ollama' : (nvidiaApiKey()?.isNotEmpty ?? false ? 'nvidia' : 'none'));
   }
   return a;
 }
@@ -781,6 +781,36 @@ Future<String?> _claude(String prompt) async {
   return code == 0 ? await out : null;
 }
 
+/// Generate text using NVIDIA API.
+Future<String?> nvidiaGen(String prompt) async {
+  final model = p.basename(nvidiaModel());
+  final key = nvidiaApiKey();
+  if (key == null || key.isEmpty) return null;
+  final c = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+  try {
+    final rq = await c.postUrl(Uri.parse('https://api.nvidia.com/v1/chat/completions'));
+    rq.headers.contentType = ContentType.json;
+    rq.write(jsonEncode({
+      'model': model,
+      'messages': [
+        {'role': 'user', 'content': prompt},
+      ],
+      'max_tokens': 2048,
+      'temperature': 0.3,
+    }));
+    final rs = await rq.close();
+    final text = await rs.transform(utf8.decoder).join().timeout(const Duration(seconds: 60));
+    if (rs.statusCode != 200) return null;
+    final decoded = jsonDecode(text);
+    final out = decoded['choices']?[0]?['message']?['content'] as String?;
+    return out?.trim();
+  } catch (_) {
+    return null;
+  } finally {
+    c.close(force: true);
+  }
+}
+
 Future<void> summarize(String dir) async {
   final ai = await aiBackend();
   if (ai == 'none') {
@@ -810,6 +840,8 @@ Future<void> summarize(String dir) async {
       }
       out = await ollamaGen('$summaryPrompt\nThese are notes taken from consecutive parts of the recording, merge them:\n$parts');
     }
+  } else if (ai == 'nvidia') {
+    out = await nvidiaGen('$summaryPrompt\nTRANSCRIPT:\n$transcript');
   }
   if (out != null && out.trim().isNotEmpty) {
     File(p.join(dir, 'summary.md')).writeAsStringSync('<!-- forge-notes ai=$ai -->\n${out.trim()}\n');
