@@ -52,6 +52,8 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
     state.output = Some(output.clone());
+    // forge.toml's scale, as on real hardware (udev.rs).
+    state.apply_output_configs();
 
     state.render_ctx = Some(smithay::backend::renderer::Renderer::context_id(backend.renderer()));
     // dmabuf v4 with the GPU named (Mesa clients need it or they fall back

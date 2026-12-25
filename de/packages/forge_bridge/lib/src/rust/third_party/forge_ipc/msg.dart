@@ -364,6 +364,11 @@ class Media {
   final bool canNext;
   final bool canPrevious;
 
+  /// Where the track was, and how long it is, in ms, when this was sent
+  /// (0: the player doesn't say).
+  final BigInt positionMs;
+  final BigInt lengthMs;
+
   const Media({
     required this.player,
     required this.title,
@@ -373,6 +378,8 @@ class Media {
     required this.playing,
     required this.canNext,
     required this.canPrevious,
+    required this.positionMs,
+    required this.lengthMs,
   });
 
   @override
@@ -384,7 +391,9 @@ class Media {
       artUrl.hashCode ^
       playing.hashCode ^
       canNext.hashCode ^
-      canPrevious.hashCode;
+      canPrevious.hashCode ^
+      positionMs.hashCode ^
+      lengthMs.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -398,7 +407,9 @@ class Media {
           artUrl == other.artUrl &&
           playing == other.playing &&
           canNext == other.canNext &&
-          canPrevious == other.canPrevious;
+          canPrevious == other.canPrevious &&
+          positionMs == other.positionMs &&
+          lengthMs == other.lengthMs;
 }
 
 class Network {

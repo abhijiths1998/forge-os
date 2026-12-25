@@ -351,6 +351,7 @@ impl Forge {
                 }
             }
             R::Lock => self.lock_screen(),
+            R::DockTargets { targets } => self.dock_targets = targets.into_iter().map(|t| (t.window, t.rect)).collect(),
             R::Lid { closed } => self.lid_switch(closed),
             R::OnBattery { on_battery } => self.set_on_battery(on_battery),
             R::SetKeepAwake { enabled } => self.set_keep_awake(enabled),

@@ -28,7 +28,7 @@ use crate::{
 
 impl Forge {
     pub fn switch_workspace(&mut self, ws: u32) {
-        let ws = ws.clamp(1, self.workspace_count());
+        let ws = ws.clamp(1, crate::state::MAX_WORKSPACES);
         if ws == self.active_workspace {
             return;
         }
@@ -81,7 +81,7 @@ impl Forge {
     }
 
     pub fn move_to_workspace(&mut self, window: &Window, ws: u32) {
-        let ws = ws.clamp(1, self.workspace_count());
+        let ws = ws.clamp(1, crate::state::MAX_WORKSPACES);
         let old = win_data(window, |d| std::mem::replace(&mut d.workspace, ws));
         if old == ws {
             return;

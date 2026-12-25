@@ -68,6 +68,13 @@ fn to_media(c: &Candidate) -> Media {
         playing: c.playing,
         can_next: pget::<bool>(&c.props, "CanGoNext").unwrap_or(false),
         can_previous: pget::<bool>(&c.props, "CanGoPrevious").unwrap_or(false),
+        // MPRIS counts in microseconds.
+        position_ms: (pget::<i64>(&c.props, "Position").unwrap_or(0).max(0) / 1000) as u64,
+        length_ms: (pget::<i64>(&meta, "mpris:length")
+            .or_else(|| pget::<u64>(&meta, "mpris:length").and_then(|v| i64::try_from(v).ok()))
+            .unwrap_or(0)
+            .max(0)
+            / 1000) as u64,
     }
 }
 

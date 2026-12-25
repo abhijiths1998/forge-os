@@ -114,6 +114,8 @@ pub struct Forge {
     pub screencopies: Vec<crate::capture::PendingCopy>,
     /// Windows and shell layers on their way out (closing, minimising).
     pub ghosts: Vec<crate::anim::Ghost>,
+    /// Each window's icon in the dock (surface-local), from forge-shell.
+    pub dock_targets: std::collections::HashMap<u32, forge_ipc::Rect>,
     /// The renderer's context, for keeping a closing window's textures.
     pub render_ctx: Option<smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>>,
     /// When the last frame was drawn (for animations that follow time).
@@ -193,6 +195,8 @@ pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
     f(&mut map.get::<RefCell<WinData>>().unwrap().borrow_mut())
 }
 
+pub const MAX_WORKSPACES: u32 = 10;
+
 impl Forge {
     pub fn new(event_loop: &mut EventLoop<'static, Forge>, display: Display<Forge>, nested: bool) -> Self {
         let dh = display.handle();
@@ -268,6 +272,7 @@ impl Forge {
             screencopy_state: crate::capture::ScreencopyState::new(&dh),
             screencopies: Vec::new(),
             ghosts: Vec::new(),
+            dock_targets: Default::default(),
             render_ctx: None,
             last_frame: Instant::now(),
             frame_now: Instant::now(),
@@ -326,8 +331,11 @@ impl Forge {
         self.all_windows().find(|w| w.wl_surface().is_some_and(|s| *s == *surface)).cloned()
     }
 
+    /// The configured workspaces, and more while they're in use (the
+    /// panel's plus opens up to ten).
     pub fn workspace_count(&self) -> u32 {
-        self.config.workspaces.count.clamp(1, 9)
+        let used = self.all_windows().map(|w| win_data(w, |d| d.workspace)).max().unwrap_or(1);
+        self.config.workspaces.count.clamp(1, 9).max(used).max(self.active_workspace).min(MAX_WORKSPACES)
     }
 
     /// Something on screen changed; draw again.

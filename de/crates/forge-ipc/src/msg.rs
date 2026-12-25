@@ -440,6 +440,12 @@ pub struct Media {
     pub playing: bool,
     pub can_next: bool,
     pub can_previous: bool,
+    /// Where the track was, and how long it is, in ms, when this was sent
+    /// (0: the player doesn't say).
+    #[serde(default)]
+    pub position_ms: u64,
+    #[serde(default)]
+    pub length_ms: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

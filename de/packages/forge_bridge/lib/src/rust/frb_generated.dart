@@ -1678,8 +1678,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Media dco_decode_media(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return Media(
       player: dco_decode_String(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -1689,6 +1689,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playing: dco_decode_bool(arr[5]),
       canNext: dco_decode_bool(arr[6]),
       canPrevious: dco_decode_bool(arr[7]),
+      positionMs: dco_decode_u_64(arr[8]),
+      lengthMs: dco_decode_u_64(arr[9]),
     );
   }
 
@@ -2242,6 +2244,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
   }
 
   @protected
@@ -3246,6 +3254,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_playing = sse_decode_bool(deserializer);
     var var_canNext = sse_decode_bool(deserializer);
     var var_canPrevious = sse_decode_bool(deserializer);
+    var var_positionMs = sse_decode_u_64(deserializer);
+    var var_lengthMs = sse_decode_u_64(deserializer);
     return Media(
       player: var_player,
       title: var_title,
@@ -3255,6 +3265,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playing: var_playing,
       canNext: var_canNext,
       canPrevious: var_canPrevious,
+      positionMs: var_positionMs,
+      lengthMs: var_lengthMs,
     );
   }
 
@@ -3970,6 +3982,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
+  }
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
@@ -4822,6 +4840,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.playing, serializer);
     sse_encode_bool(self.canNext, serializer);
     sse_encode_bool(self.canPrevious, serializer);
+    sse_encode_u_64(self.positionMs, serializer);
+    sse_encode_u_64(self.lengthMs, serializer);
   }
 
   @protected
@@ -5394,6 +5414,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint32(self);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected

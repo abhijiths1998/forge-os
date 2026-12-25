@@ -212,7 +212,7 @@ impl Forge {
             self.ghosts.retain(|g| g.window() != Some(&window));
             self.move_window(&window, loc, true);
             if let Some(frame) = self.frame(&window) {
-                let from = from.unwrap_or_else(|| anim::shrunk_at(frame.to_f64(), self.dock_point(frame)));
+                let from = from.unwrap_or_else(|| anim::shrunk_at(frame.to_f64(), self.dock_point(win_data(&window, |d| d.id), frame)));
                 self.animate(&window, anim::Kind::Restore { from }, anim::RESTORE_MS);
             }
         }
@@ -272,13 +272,20 @@ impl Forge {
         self.animate(window, anim::Kind::Morph { from, to: to.to_f64() }, anim::MORPH_MS);
     }
 
-    /// Where minimised windows go: the dock's middle, or the bottom of the
-    /// screen without one.
-    pub fn dock_point(&self, fallback: Rectangle<i32, Logical>) -> Point<f64, Logical> {
+    /// Where a minimised window goes: its icon in the dock (the shell says
+    /// where each is), else the dock's middle, else the screen's bottom.
+    pub fn dock_point(&self, window: u32, fallback: Rectangle<i32, Logical>) -> Point<f64, Logical> {
         let Some(output) = self.output.as_ref() else { return fallback.loc.to_f64() };
         let out = self.space.output_geometry(output).unwrap_or_default();
         match crate::render::find_layer(output, "forge-dock") {
-            Some((_, g)) => Point::from((out.loc.x as f64 + g.loc.x as f64 + g.size.w as f64 / 2.0, out.loc.y as f64 + g.loc.y as f64 + g.size.h as f64 / 2.0)),
+            Some((_, g)) => {
+                // Icon places are relative to the dock's surface.
+                let (x, y) = match self.dock_targets.get(&window) {
+                    Some(r) => (r.x as f64 + r.w as f64 / 2.0, r.y as f64 + r.h as f64 / 2.0),
+                    None => (g.size.w as f64 / 2.0, g.size.h as f64 / 2.0),
+                };
+                Point::from(((out.loc.x + g.loc.x) as f64 + x, (out.loc.y + g.loc.y) as f64 + y))
+            }
             None => Point::from((out.loc.x as f64 + out.size.w as f64 / 2.0, (out.loc.y + out.size.h) as f64)),
         }
     }

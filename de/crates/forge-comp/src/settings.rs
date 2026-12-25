@@ -93,14 +93,16 @@ impl Forge {
             self.tiled_workspaces = self.config.workspaces.tiled.iter().copied().collect();
         }
         // Fewer workspaces: windows on removed ones move to the last.
-        let count = self.workspace_count();
-        for w in self.all_windows().cloned().collect::<Vec<_>>() {
-            if crate::state::win_data(&w, |d| d.workspace) > count {
-                self.move_to_workspace(&w, count);
+        if self.config.workspaces.count < old.workspaces.count {
+            let count = self.config.workspaces.count.clamp(1, 9);
+            for w in self.all_windows().cloned().collect::<Vec<_>>() {
+                if crate::state::win_data(&w, |d| d.workspace) > count {
+                    self.move_to_workspace(&w, count);
+                }
             }
-        }
-        if self.active_workspace > count {
-            self.switch_workspace(count);
+            if self.active_workspace > count {
+                self.switch_workspace(count);
+            }
         }
         if old.outputs != self.config.outputs {
             self.apply_output_configs();

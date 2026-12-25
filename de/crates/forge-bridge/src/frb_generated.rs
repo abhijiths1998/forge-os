@@ -1304,6 +1304,8 @@ const _: fn() = || {
         let _: bool = Media.playing;
         let _: bool = Media.can_next;
         let _: bool = Media.can_previous;
+        let _: u64 = Media.position_ms;
+        let _: u64 = Media.length_ms;
     }
     {
         let Network = None::<forge_ipc::msg::Network>.unwrap();
@@ -2585,6 +2587,8 @@ impl SseDecode for forge_ipc::msg::Media {
         let mut var_playing = <bool>::sse_decode(deserializer);
         let mut var_canNext = <bool>::sse_decode(deserializer);
         let mut var_canPrevious = <bool>::sse_decode(deserializer);
+        let mut var_positionMs = <u64>::sse_decode(deserializer);
+        let mut var_lengthMs = <u64>::sse_decode(deserializer);
         return forge_ipc::msg::Media {
             player: var_player,
             title: var_title,
@@ -2594,6 +2598,8 @@ impl SseDecode for forge_ipc::msg::Media {
             playing: var_playing,
             can_next: var_canNext,
             can_previous: var_canPrevious,
+            position_ms: var_positionMs,
+            length_ms: var_lengthMs,
         };
     }
 }
@@ -3509,6 +3515,13 @@ impl SseDecode for u32 {
     }
 }
 
+impl SseDecode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4344,6 +4357,8 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::Media> {
             self.0.playing.into_into_dart().into_dart(),
             self.0.can_next.into_into_dart().into_dart(),
             self.0.can_previous.into_into_dart().into_dart(),
+            self.0.position_ms.into_into_dart().into_dart(),
+            self.0.length_ms.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5929,6 +5944,8 @@ impl SseEncode for forge_ipc::msg::Media {
         <bool>::sse_encode(self.playing, serializer);
         <bool>::sse_encode(self.can_next, serializer);
         <bool>::sse_encode(self.can_previous, serializer);
+        <u64>::sse_encode(self.position_ms, serializer);
+        <u64>::sse_encode(self.length_ms, serializer);
     }
 }
 
@@ -6657,6 +6674,13 @@ impl SseEncode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u64::<NativeEndian>(self).unwrap();
     }
 }
 
