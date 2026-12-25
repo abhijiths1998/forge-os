@@ -58,15 +58,16 @@ class _ToolbarState extends State<Toolbar> {
           right: 26,
           top: 16,
           height: 36,
-          child: Row(children: [
+          // In a narrow window the search field gives way to the path.
+          child: LayoutBuilder(builder: (context, box) => Row(children: [
             _Btn(p, Icons.chevron_left, 'Back (Alt+Left)', c.canBack ? c.back : null),
             _Btn(p, Icons.chevron_right, 'Forward (Alt+Right)', c.canForward ? c.forward : null),
             const SizedBox(width: 10),
             Expanded(child: widget.pathEditing ? _pathField(p) : _crumbs(c, p)),
             _menu(c, p),
             const SizedBox(width: 4),
-            SizedBox(width: 220, child: _searchField(c, p)),
-          ]),
+            SizedBox(width: (box.maxWidth - 240).clamp(120, 220).toDouble(), child: _searchField(c, p)),
+          ])),
         ),
       ]),
     );

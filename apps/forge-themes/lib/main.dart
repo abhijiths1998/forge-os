@@ -204,16 +204,21 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
           _Rail(palette: p, page: _page, onPage: (pg) => setState(() => _page = pg)),
           Expanded(
             child: switch (_page) {
-              Page.themes => Row(children: [
-                  _Gallery(
-                    palette: p,
-                    selectedId: _selectedId,
-                    saved: _saved,
-                    onPick: _pick,
-                    onDelete: _delete,
-                  ),
-                  Expanded(child: _themeDetail(p)),
-                ]),
+              // In a narrow window the gallery gives way, so the theme's
+              // own side stays readable.
+              Page.themes => LayoutBuilder(
+                  builder: (context, box) => Row(children: [
+                    _Gallery(
+                      width: (box.maxWidth - 300).clamp(170, 300).toDouble(),
+                      palette: p,
+                      selectedId: _selectedId,
+                      saved: _saved,
+                      onPick: _pick,
+                      onDelete: _delete,
+                    ),
+                    Expanded(child: _themeDetail(p)),
+                  ]),
+                ),
               Page.wallpapers => WallpapersPage(theme: _theme, onColourFromWallpaper: _colourFromWallpaper),
               Page.live => LivePage(palette: p),
               Page.colours => _controls(p),
@@ -232,20 +237,30 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
     t.writeTo(ForgeTheme.currentFile);
   }
 
+  /// The theme's name and "Save as theme", which drops below it when there
+  /// isn't room for both.
+  Widget _head(ForgePalette p, String name, String line) => SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 10,
+          children: [
+            Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: p.text)),
+              Text(line, style: TextStyle(fontSize: 13, color: p.dimText)),
+            ]),
+            PillButton(palette: p, label: 'Save as theme', icon: Icons.bookmark_add_rounded, filled: true, onTap: _saveAs),
+          ],
+        ),
+      );
+
   /// The Themes page's right side: the theme, its preview and wallpaper.
   Widget _themeDetail(ForgePalette p) {
     final t = _theme;
     return ListView(padding: const EdgeInsets.fromLTRB(28, 22, 28, 28), children: [
-      Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(t.name, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: p.text)),
-            Text(_busy ? 'Applying…' : 'Pick a theme on the left; it applies at once',
-                style: TextStyle(fontSize: 13, color: p.dimText)),
-          ]),
-        ),
-        PillButton(palette: p, label: 'Save as theme', icon: Icons.bookmark_add_rounded, filled: true, onTap: _saveAs),
-      ]),
+      _head(p, t.name, _busy ? 'Applying…' : 'Pick a theme on the left; it applies at once'),
       const SizedBox(height: 16),
       _Preview(theme: t),
       const SizedBox(height: 12),
@@ -277,22 +292,7 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(28, 22, 28, 12),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t.name,
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: p.text)),
-              Text(_busy ? 'Applying…' : 'Applied to the desktop as you change it',
-                  style: TextStyle(fontSize: 13, color: p.dimText)),
-            ]),
-          ),
-          PillButton(
-              palette: p,
-              label: 'Save as theme',
-              icon: Icons.bookmark_add_rounded,
-              filled: true,
-              onTap: _saveAs),
-        ]),
+        child: _head(p, t.name, _busy ? 'Applying…' : 'Applied to the desktop as you change it'),
       ),
       Expanded(
         child: ListView(
@@ -586,6 +586,7 @@ class _Preview extends StatelessWidget {
 /// The themes: built-in ones and the user's own.
 class _Gallery extends StatelessWidget {
   const _Gallery({
+    required this.width,
     required this.palette,
     required this.selectedId,
     required this.saved,
@@ -598,12 +599,13 @@ class _Gallery extends StatelessWidget {
   final List<ForgeTheme> saved;
   final void Function(ForgeTheme) onPick;
   final void Function(ForgeTheme) onDelete;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
     final p = palette;
     Widget grid(List<ForgeTheme> themes, {bool deletable = false}) => GridView.count(
-          crossAxisCount: 2,
+          crossAxisCount: width < 230 ? 1 : 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 10,
@@ -621,7 +623,7 @@ class _Gallery extends StatelessWidget {
           ],
         );
     return Container(
-      width: 300,
+      width: width,
       color: p.sidebar,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 22, 18, 22),
