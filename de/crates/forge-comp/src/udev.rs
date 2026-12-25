@@ -12,6 +12,7 @@
 use std::{collections::HashMap, time::Duration};
 
 use smithay::{
+    input::pointer::CursorIcon,
     backend::{
         allocator::{
             Fourcc,
@@ -490,8 +491,9 @@ impl Forge {
                 self.cursor_status = CursorImageStatus::default_named();
             }
         }
-        match &self.cursor_status {
-            CursorImageStatus::Hidden => Vec::new(),
+        let icon = match &self.cursor_status {
+            // A client that asked for no pointer gets none.
+            CursorImageStatus::Hidden => return Vec::new(),
             CursorImageStatus::Surface(surface) => {
                 let hotspot = with_states(surface, |s| {
                     s.data_map
@@ -500,21 +502,28 @@ impl Forge {
                         .unwrap_or_default()
                 });
                 let at = (local - hotspot.to_f64()).to_physical(scale).to_i32_round();
-                render_elements_from_surface_tree(renderer, surface, at, scale, 1.0, Kind::Cursor)
+                let drawn: Vec<ForgeElement> = render_elements_from_surface_tree(renderer, surface, at, scale, 1.0, Kind::Cursor)
                     .into_iter()
                     .map(ForgeElement::Surface)
-                    .collect()
+                    .collect();
+                if !drawn.is_empty() {
+                    return drawn;
+                }
+                // No buffer, or one that wouldn't import.
+                cursors.warn_once("a client's cursor has nothing to draw; showing the arrow");
+                CursorIcon::Default
             }
-            CursorImageStatus::Named(icon) => {
-                let mut names = vec![icon.name()];
-                names.extend(icon.alt_names());
-                let Some((buffer, hotspot)) = cursors.get(&names) else { return Vec::new() };
-                let at = (local - Point::from((hotspot.x as f64, hotspot.y as f64))).to_physical(scale);
-                MemoryRenderBufferRenderElement::from_buffer(renderer, at, &buffer, None, None, None, Kind::Cursor)
-                    .ok()
-                    .map(ForgeElement::Bar)
-                    .into_iter()
-                    .collect()
+            CursorImageStatus::Named(icon) => *icon,
+        };
+        let mut names = vec![icon.name()];
+        names.extend(icon.alt_names());
+        let Some((buffer, hotspot)) = cursors.get(&names) else { return Vec::new() };
+        let at = (local - Point::from((hotspot.x as f64, hotspot.y as f64))).to_physical(scale);
+        match MemoryRenderBufferRenderElement::from_buffer(renderer, at, &buffer, None, None, None, Kind::Cursor) {
+            Ok(e) => vec![ForgeElement::Bar(e)],
+            Err(_) => {
+                cursors.warn_once("the pointer's image would not import");
+                Vec::new()
             }
         }
     }
