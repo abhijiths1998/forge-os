@@ -6,6 +6,7 @@ license.workspace = true
 description = "ForgeDE system-services daemon: notifications, network, audio, power, thermal, stats"
 
 [dependencies]
+libc = "0.2"
 forge-wallpaper = { path = "../forge-wallpaper" }
 forge-ipc.workspace = true
 serde.workspace = true

@@ -25,6 +25,7 @@ mod input;
 mod ipc;
 mod layout;
 mod lock;
+mod mem;
 mod panes;
 mod protocols;
 mod render;
@@ -59,6 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "profile")]
     tracy_client::Client::start();
     rlimit::raise();
+    mem::settle_allocator();
 
     let mut startup = Vec::new();
     let mut nested = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
@@ -107,6 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TimeoutAction::Drop
     })?;
     watchdog::start(&event_loop)?;
+    mem::start(&event_loop)?;
     event_loop.run(None, &mut state, |state| {
         state.winit_maybe_render();
         state.udev_maybe_render();

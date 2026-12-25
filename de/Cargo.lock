@@ -959,6 +959,7 @@ dependencies = [
  "forge_ipc",
  "futures-util",
  "inotify",
+ "libc",
  "libpulse-binding",
  "nvml-wrapper",
  "png 0.18.1",

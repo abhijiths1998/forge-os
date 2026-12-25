@@ -85,6 +85,10 @@ async fn own_name(conn: &zbus::Connection, name: &str, replace: bool) -> bool {
 }
 
 fn main() {
+    // Decoded pictures (the wallpaper's colours, thumbnails, icons) go back
+    // to the system when freed, instead of staying in a thread's arena.
+    // SAFETY: a setting of the allocator, made before any other thread.
+    unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 4 << 20) };
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).init();
     let args = parse_args();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
