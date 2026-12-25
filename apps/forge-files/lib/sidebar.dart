@@ -21,10 +21,13 @@ class Sidebar extends StatelessWidget {
     final p = palette;
     final marks = bookmarks();
     return Container(
-      width: 220,
+      width: 212,
       color: p.sidebar,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(10, 14, 10, 14),
+      child: Column(children: [
+        SidebarHead(palette: p),
+        Expanded(
+          child: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 2, 12, 14),
         children: [
           for (final pl in places)
             _Item(
@@ -41,7 +44,7 @@ class Sidebar extends StatelessWidget {
             for (final b in marks)
               _Item(
                 palette: p,
-                icon: Icons.bookmark_rounded,
+                icon: Icons.bookmark_outline,
                 label: b.name,
                 selected: c.path == b.path,
                 dropTo: b.path,
@@ -67,7 +70,7 @@ class Sidebar extends StatelessWidget {
           _Header('Drives', palette: p),
           _Item(
             palette: p,
-            icon: Icons.dns_rounded,
+            icon: Icons.dns_outlined,
             label: 'This computer',
             selected: c.path == '/',
             c: c,
@@ -76,7 +79,7 @@ class Sidebar extends StatelessWidget {
           for (final d in c.drives)
             _Item(
               palette: p,
-              icon: d.removable ? Icons.usb_rounded : Icons.storage_rounded,
+              icon: d.removable ? Icons.usb : Icons.storage_outlined,
               label: d.label,
               dim: !d.mounted,
               selected: d.mounted && c.path == d.mountpoint,
@@ -97,7 +100,7 @@ class Sidebar extends StatelessWidget {
           const SizedBox(height: 10),
           _Item(
             palette: p,
-            icon: Icons.delete_rounded,
+            icon: Icons.delete_outline,
             label: 'Trash',
             selected: c.inTrash,
             dropTo: trashFolder,
@@ -106,6 +109,8 @@ class Sidebar extends StatelessWidget {
           ),
         ],
       ),
+        ),
+      ]),
     );
   }
 }
@@ -118,8 +123,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 16, 0, 6),
-        child: Text(text.toUpperCase(),
-            style: TextStyle(color: palette.dimText, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+        child: Text(text, style: TextStyle(color: palette.dimText, fontSize: 12.5, fontWeight: FontWeight.w600)),
       );
 }
 
@@ -151,41 +155,41 @@ class _Item extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = palette;
+    final ink = selected ? p.text : p.dimText.withValues(alpha: dim ? 0.45 : p.dimText.a);
     Widget row(bool hovering) => Material(
           color: hovering
               ? p.accent.withValues(alpha: 0.3)
               : selected
-                  ? p.accent.withValues(alpha: 0.2)
+                  ? p.selected
                   : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(11),
           child: InkWell(
             onTap: onTap,
             onSecondaryTapDown: onSecondary == null ? null : (d) => onSecondary!(d.globalPosition),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(11),
             hoverColor: p.hover,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: SizedBox(
+              height: 37,
+              child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(children: [
-                Icon(icon, size: 18, color: selected ? p.accent : p.text.withValues(alpha: dim ? 0.45 : 0.75)),
+                Icon(icon, size: 17, color: ink),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(label,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.text.withValues(alpha: dim ? 0.55 : 1),
-                        fontSize: 13.5,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      )),
+                      style: TextStyle(color: ink, fontSize: 14, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
                 ),
                 ?trailing,
               ]),
+              ),
             ),
           ),
         );
     final to = dropTo;
-    if (to == null) return Padding(padding: const EdgeInsets.only(bottom: 2), child: row(false));
+    if (to == null) return Padding(padding: const EdgeInsets.only(bottom: 3), child: row(false));
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: const EdgeInsets.only(bottom: 3),
       child: DragTarget<List<String>>(
         onWillAcceptWithDetails: (d) => !d.data.contains(to),
         onAcceptWithDetails: (d) => c.drop(d.data, to, copy: HardwareKeyboard.instance.isControlPressed),

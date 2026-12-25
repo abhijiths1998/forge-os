@@ -57,16 +57,19 @@ class Content extends StatelessWidget {
       );
 
   Widget _grid(BuildContext context) {
-    final tile = 112.0 * c.zoom;
+    // The design's cell: 173 x 153, 18 and 22 apart, stretched to fill.
+    final zoom = c.zoom;
     return LayoutBuilder(builder: (context, box) {
-      final columns = ((box.maxWidth - 24) / tile).floor().clamp(1, 100);
+      final columns = ((box.maxWidth - 52 + 18) / (191 * zoom)).floor().clamp(1, 100);
       WidgetsBinding.instance.addPostFrameCallback((_) => onColumns(columns));
       return GridView.builder(
         controller: scroll,
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        padding: const EdgeInsets.fromLTRB(26, 34, 26, 24),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          mainAxisExtent: tile * 1.12,
+          crossAxisSpacing: 18,
+          mainAxisSpacing: 22,
+          mainAxisExtent: 67 + 86 * zoom,
         ),
         itemCount: c.entries.length,
         itemBuilder: (context, i) => _Item(
@@ -75,41 +78,39 @@ class Content extends StatelessWidget {
           palette: palette,
           places: places,
           onMenu: onMenu,
-          builder: (selected, hover, drop) => _gridTile(c.entries[i], selected, hover, drop, tile),
+          builder: (selected, hover, drop) => _gridTile(c.entries[i], selected, hover, drop, zoom),
         ),
       );
     });
   }
 
-  Widget _gridTile(Entry e, bool selected, bool hover, bool drop, double tile) {
+  Widget _gridTile(Entry e, bool selected, bool hover, bool drop, double zoom) {
     final p = palette;
-    final icon = tile * 0.52;
     return Container(
-      margin: const EdgeInsets.all(3),
-      padding: const EdgeInsets.fromLTRB(6, 8, 6, 4),
+      padding: const EdgeInsets.fromLTRB(10, 20, 10, 6),
       decoration: BoxDecoration(
         color: drop
             ? p.accent.withValues(alpha: 0.35)
             : selected
-                ? p.accent.withValues(alpha: 0.22)
+                ? p.selected
                 : hover
-                    ? p.hover
+                    ? p.card
                     : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(children: [
         Opacity(
           opacity: e.hidden || c.isCut(e.path) ? 0.55 : 1,
-          child: FileThumb(entry: e, size: icon, accent: p.accent, badge: e.isDir ? folderBadge(e.path, places) : null),
+          child: FileThumb(entry: e, size: 86 * zoom, width: 142 * zoom, accent: p.accent, badge: e.isDir ? folderBadge(e.path, places) : null),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 13),
         Expanded(
           child: Text(
             e.name,
             textAlign: TextAlign.center,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: p.text, fontSize: 12.5, height: 1.25, fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
+            style: TextStyle(color: p.text, fontSize: 14, height: 1.3, fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
           ),
         ),
       ]),
@@ -147,7 +148,6 @@ class Content extends StatelessWidget {
           headCell('Kind', SortBy.type, flex: 2),
         ]),
       ),
-      Container(height: 1, color: p.rim, margin: const EdgeInsets.symmetric(horizontal: 18)),
       Expanded(
         child: ListView.builder(
           controller: scroll,
@@ -169,13 +169,11 @@ class Content extends StatelessWidget {
                   color: drop
                       ? p.accent.withValues(alpha: 0.35)
                       : selected
-                          ? p.accent.withValues(alpha: 0.22)
+                          ? p.selected
                           : hover
-                              ? p.hover
-                              : i.isOdd
-                                  ? p.text.withValues(alpha: 0.02)
-                                  : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
+                              ? p.card
+                              : Colors.transparent,
+                  borderRadius: BorderRadius.circular(11),
                 ),
                 child: Row(children: [
                   Opacity(

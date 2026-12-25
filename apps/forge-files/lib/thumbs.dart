@@ -69,10 +69,13 @@ class Thumbnails {
 
 /// A file's thumbnail if it has one, else its icon.
 class FileThumb extends StatefulWidget {
-  const FileThumb({super.key, required this.entry, required this.size, required this.accent, this.badge});
+  const FileThumb({super.key, required this.entry, required this.size, required this.accent, this.badge, this.width});
 
   final Entry entry;
   final double size;
+
+  /// The grid's picture card, when wider than the icon.
+  final double? width;
   final Color accent;
   final IconData? badge;
 
@@ -109,23 +112,35 @@ class _ThumbState extends State<FileThumb> {
   Widget build(BuildContext context) {
     final icon = FileIcon(entry: widget.entry, size: widget.size, accent: widget.accent, badge: widget.badge);
     final p = _path;
-    if (p == null) return SizedBox(width: widget.size, height: widget.size, child: Center(child: icon));
+    final wide = widget.width ?? widget.size;
+    if (p == null) return SizedBox(width: wide, height: widget.size, child: Center(child: icon));
     final video = _videoExts.contains(widget.entry.ext);
     final dpr = MediaQuery.devicePixelRatioOf(context);
+    // In the grid the picture fills the design's 142 x 86 card.
+    final card = widget.width != null;
+    final radius = BorderRadius.circular(card ? 11 : widget.size * 0.12);
     return SizedBox(
-      width: widget.size,
+      width: wide,
       height: widget.size,
       child: Center(
         child: Stack(alignment: Alignment.center, children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(widget.size * 0.08),
-            child: Image.file(
-              File(p),
-              cacheWidth: (widget.size * dpr * 1.5).round(),
-              fit: BoxFit.contain,
-              filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => icon,
+          DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: card ? const [BoxShadow(color: Color(0x550B1024), blurRadius: 14, offset: Offset(0, 4))] : null,
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Image.file(
+                File(p),
+                width: card ? wide : null,
+                height: card ? widget.size : null,
+                cacheWidth: (wide * dpr * 1.5).round(),
+                fit: card ? BoxFit.cover : BoxFit.contain,
+                filterQuality: FilterQuality.medium,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => icon,
+              ),
             ),
           ),
           if (video)

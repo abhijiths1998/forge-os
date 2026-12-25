@@ -48,25 +48,26 @@ class _ToolbarState extends State<Toolbar> {
   Widget build(BuildContext context) {
     final c = widget.c;
     final p = widget.palette;
-    return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: Row(children: [
-        _Btn(p, Icons.arrow_back_rounded, 'Back (Alt+Left)', c.canBack ? c.back : null),
-        _Btn(p, Icons.arrow_forward_rounded, 'Forward (Alt+Right)', c.canForward ? c.forward : null),
-        _Btn(p, Icons.arrow_upward_rounded, 'Up (Alt+Up)', c.canUp ? c.up : null),
-        const SizedBox(width: 6),
-        Expanded(child: widget.pathEditing ? _pathField(p) : _crumbs(c, p)),
-        const SizedBox(width: 8),
-        SizedBox(width: 220, child: _searchField(c, p)),
-        const SizedBox(width: 6),
-        _Btn(
-          p,
-          c.view == ViewMode.grid ? Icons.view_list_rounded : Icons.grid_view_rounded,
-          c.view == ViewMode.grid ? 'List (Ctrl+2)' : 'Icons (Ctrl+1)',
-          () => c.setView(c.view == ViewMode.grid ? ViewMode.list : ViewMode.grid),
+    // 16 px above the row, as the dots' head; the empty parts drag the window.
+    return SizedBox(
+      height: 52,
+      child: Stack(children: [
+        const Positioned.fill(child: WindowDragArea()),
+        Positioned(
+          left: 20,
+          right: 26,
+          top: 16,
+          height: 36,
+          child: Row(children: [
+            _Btn(p, Icons.chevron_left, 'Back (Alt+Left)', c.canBack ? c.back : null),
+            _Btn(p, Icons.chevron_right, 'Forward (Alt+Right)', c.canForward ? c.forward : null),
+            const SizedBox(width: 10),
+            Expanded(child: widget.pathEditing ? _pathField(p) : _crumbs(c, p)),
+            _menu(c, p),
+            const SizedBox(width: 4),
+            SizedBox(width: 220, child: _searchField(c, p)),
+          ]),
         ),
-        _menu(c, p),
       ]),
     );
   }
@@ -74,7 +75,7 @@ class _ToolbarState extends State<Toolbar> {
   Widget _pathField(ForgePalette p) => Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(12)),
         alignment: Alignment.centerLeft,
         child: CallbackShortcuts(
           bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => widget.onPathEditing(false)},
@@ -106,60 +107,54 @@ class _ToolbarState extends State<Toolbar> {
         parts.add((seg, acc));
       }
     }
-    return GestureDetector(
-      onTap: () => widget.onPathEditing(true),
-      child: Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(10)),
-        child: Row(children: [
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              reverse: true,
-              child: Row(children: [
-                for (var i = 0; i < parts.length; i++) ...[
-                  if (i > 0) Icon(Icons.chevron_right_rounded, size: 16, color: p.dimText),
-                  DragTarget<List<String>>(
-                    onWillAcceptWithDetails: (d) => !c.inTrash && !d.data.contains(parts[i].$2),
-                    onAcceptWithDetails: (d) =>
-                        c.drop(d.data, parts[i].$2, copy: HardwareKeyboard.instance.isControlPressed),
-                    builder: (context, cand, _) => InkWell(
-                      onTap: () => c.go(parts[i].$2),
+    return Row(children: [
+      Flexible(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          reverse: true,
+          child: Row(children: [
+            for (var i = 0; i < parts.length; i++) ...[
+              if (i > 0) Icon(Icons.chevron_right_rounded, size: 16, color: p.dimText),
+              DragTarget<List<String>>(
+                onWillAcceptWithDetails: (d) => !c.inTrash && !d.data.contains(parts[i].$2),
+                onAcceptWithDetails: (d) => c.drop(d.data, parts[i].$2, copy: HardwareKeyboard.instance.isControlPressed),
+                builder: (context, cand, _) => InkWell(
+                  onTap: () => c.go(parts[i].$2),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: cand.isNotEmpty ? p.accent.withValues(alpha: 0.3) : Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: cand.isNotEmpty ? p.accent.withValues(alpha: 0.3) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(parts[i].$1,
-                            style: TextStyle(
-                              color: i == parts.length - 1 ? p.text : p.dimText,
-                              fontSize: 13.5,
-                              fontWeight: i == parts.length - 1 ? FontWeight.w600 : FontWeight.w500,
-                            )),
-                      ),
                     ),
+                    child: Text(parts[i].$1,
+                        style: i == parts.length - 1
+                            ? weighted(650, size: 17, color: p.text)
+                            : weighted(500, size: 15, color: p.dimText)),
                   ),
-                ],
-              ]),
-            ),
-          ),
-          // The empty part of the bar: click to type a path.
-          const SizedBox(width: 24),
-        ]),
+                ),
+              ),
+            ],
+          ]),
+        ),
       ),
-    );
+      // Next to the path: click to type one.
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => widget.onPathEditing(true),
+        child: const SizedBox(width: 48, height: 36),
+      ),
+      const Spacer(),
+    ]);
   }
 
   Widget _searchField(FilesController c, ForgePalette p) => Container(
-        height: 36,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(10)),
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(12)),
         child: Row(children: [
-          Icon(Icons.search_rounded, size: 18, color: p.dimText),
-          const SizedBox(width: 6),
+          Icon(Icons.search, size: 15, color: p.dimText),
+          const SizedBox(width: 8),
           Expanded(
             child: CallbackShortcuts(
               bindings: {
@@ -172,12 +167,12 @@ class _ToolbarState extends State<Toolbar> {
               child: TextField(
                 controller: _search,
                 focusNode: widget.searchFocus,
-                style: TextStyle(color: p.text, fontSize: 13.5),
+                style: TextStyle(color: p.text, fontSize: 14),
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
-                  hintText: c.inTrash ? 'Search the trash' : 'Search ${basename(c.path) == '/' ? 'everywhere' : basename(c.path)}',
-                  hintStyle: TextStyle(color: p.dimText, fontSize: 13.5),
+                  hintText: c.inTrash ? 'Search the trash' : 'Search',
+                  hintStyle: TextStyle(color: p.dimText, fontSize: 14),
                 ),
                 onChanged: c.setQuery,
               ),
@@ -208,11 +203,21 @@ class _ToolbarState extends State<Toolbar> {
     String arrow(SortBy by) => c.sortBy == by ? (c.descending ? '  ↓' : '  ↑') : '';
     return PopupMenuButton<VoidCallback>(
       tooltip: 'View',
-      icon: Icon(Icons.more_vert_rounded, color: p.text.withValues(alpha: 0.8), size: 20),
+      icon: Icon(Icons.more_horiz, color: p.dimText, size: 18),
       color: p.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       onSelected: (f) => f(),
       itemBuilder: (_) => [
+        PopupMenuItem(
+          enabled: c.canUp,
+          value: c.up,
+          height: 36,
+          child: Row(children: [
+            const SizedBox(width: 22),
+            Expanded(child: Text('Go up', style: TextStyle(color: p.text, fontSize: 13))),
+            Text('Alt+Up', style: TextStyle(color: p.dimText, fontSize: 12)),
+          ]),
+        ),
         check('Icons', c.view == ViewMode.grid, () => c.setView(ViewMode.grid), keys: 'Ctrl+1'),
         check('List', c.view == ViewMode.list, () => c.setView(ViewMode.list), keys: 'Ctrl+2'),
         const PopupMenuDivider(height: 8),
@@ -242,10 +247,11 @@ class _Btn extends StatelessWidget {
         waitDuration: const Duration(milliseconds: 600),
         child: InkResponse(
           onTap: onTap,
-          radius: 18,
-          child: Padding(
-            padding: const EdgeInsets.all(7),
-            child: Icon(icon, size: 20, color: p.text.withValues(alpha: onTap == null ? 0.3 : 0.85)),
+          radius: 16,
+          child: SizedBox(
+            width: 29,
+            height: 29,
+            child: Icon(icon, size: 20, color: p.text.withValues(alpha: onTap == null ? 0.35 : 1)),
           ),
         ),
       );
