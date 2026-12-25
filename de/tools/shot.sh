@@ -11,6 +11,11 @@
 #     --light | --dark   the theme's mode (default dark)
 #     --theme FILE       a theme.json
 #     --config FILE      a forge.toml (idle lock and suspend are turned off)
+#     --size WxH         the screen's size (default 1920x1080)
+#     --new-user         no theme.json and no wallpaper chosen: what a first
+#                        login gets (rotate --login is run, as the session does)
+#
+# The Forge wallpapers are the repo's (session/wallpapers), not the system's.
 #     --wait SECS        how long the desktop gets to settle (default 5)
 #     --hook CMD         run by bash inside the session before the picture, with
 #                        forgectl on PATH: forgectl launch …, forgectl test …
@@ -59,15 +64,16 @@ stop_run() {
     done
 }
 
-out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=() host=0
+out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=() host=0 new_user=0 size=1920x1080
 while (($#)); do
     case $1 in
     --light) mode=light ;;
     --dark) mode=dark ;;
     --bench) bench=1 ;;
     --host-shot) host=1 ;;
+    --new-user) new_user=1 ;;
     --keep) keep=1 ;;
-    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop)
+    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop | --size)
         (($# > 1)) || die "$1 needs a value"
         case $1 in
         --out) out=$2 ;;
@@ -77,6 +83,7 @@ while (($#)); do
         --wait) wait=$2 ;;
         --hook) hook=$2 ;;
         --compare) compare=$2 ;;
+        --size) size=$2 ;;
         --env) extra+=("$2") ;;
         --stop)
             [[ -f $2/shot-run ]] || die "$2 is not a shot.sh run"
@@ -128,13 +135,15 @@ if [[ -n $config ]]; then cp "$config" "$toml"; else "$B/forgectl" config defaul
 # A locked or suspended picture is of no use, and nothing may ask for a password.
 sed -i 's/^\(lock_after_secs\|screen_off_after_secs\|suspend_after_secs\) *=.*/\1 = 0/; s/^lock_on_suspend *=.*/lock_on_suspend = false/' "$toml"
 [[ -n $theme ]] && cp "$theme" "$W/config/forge/theme.json"
-python3 - "$toml" "$W/config/forge/theme.json" "$mode" "$wallpaper" <<'EOF' || die "config"
+python3 - "$toml" "$W/config/forge/theme.json" "$mode" "$wallpaper" "$new_user" <<'EOF' || die "config"
 import json, pathlib, re, sys
 toml, theme, mode, wallpaper = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+new_user = sys.argv[5] == "1"
 data = json.loads(theme.read_text()) if theme.exists() else {"dark": True, "accent": "#7F8EF5"}
 if mode:
     data["dark"] = mode == "dark"
-theme.write_text(json.dumps(data))
+if not new_user:
+    theme.write_text(json.dumps(data))
 text = toml.read_text()
 def appearance(key, value):
     global text
@@ -171,6 +180,7 @@ session=(env -i "PATH=$B:$PATH" "LANG=${LANG:-C.UTF-8}" "USER=${USER:-$(id -un)}
     "HOME=$W/home" "XDG_RUNTIME_DIR=$W/run" "XDG_CONFIG_HOME=$W/config" "XDG_DATA_HOME=$W/data"
     "XDG_CACHE_HOME=$W/cache" "XDG_STATE_HOME=$W/state" "FORGE_CONFIG=$toml" "FORGE_SHOT_ID=$W"
     "DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus" "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$W/no-system-bus"
+    "FORGE_SYSTEM_WALLPAPERS=$D/session/wallpapers"
     XDG_CURRENT_DESKTOP=Forge XDG_SESSION_TYPE=wayland GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 NO_COLOR=1)
 [[ -e /proc/driver/nvidia/version ]] && session+=(GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia)
 
@@ -189,7 +199,7 @@ wait_for "the session bus" test -S "$W/run/bus"
 debug=()
 ((host)) && debug=(--debug) # lets weston-screenshooter read the screen
 setsid "${session[@]}" weston "${debug[@]}" --backend=headless --renderer=gl --shell=kiosk --no-config --idle-time=0 \
-    --width=1920 --height=1080 --socket=forge-host </dev/null >"$W/weston.log" 2>&1 &
+    --width="${size%x*}" --height="${size#*x}" --socket=forge-host </dev/null >"$W/weston.log" 2>&1 &
 wait_for "weston" test -S "$W/run/forge-host"
 
 comp_env=(WAYLAND_DISPLAY=forge-host FORGE_TEST_INPUT=1 "RUST_LOG=forge_comp=info,smithay=info,warn")
@@ -209,6 +219,7 @@ setsid "${inside[@]}" "$B/forge-daemon" --no-notifications --no-forged-compat --
 wait_for "forge-daemon" test -S "$W/run/daemon.sock"
 setsid "${inside[@]}" "$SHELL_BIN" </dev/null >"$W/shell.log" 2>&1 &
 shell_pid=$!
+((new_user)) && { "${inside[@]}" "$B/forgectl" wallpaper rotate --login </dev/null >"$W/login.log" 2>&1 || die "rotate --login"; }
 sleep "$wait"
 kill -0 "$shell_pid" 2>/dev/null || die "forge-shell exited"
 
