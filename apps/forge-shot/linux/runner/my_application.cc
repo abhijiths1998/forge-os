@@ -213,7 +213,7 @@ static void create_window(MyApplication* self, const char* mode) {
   if (editor) {
     // A glass title bar: Hyprland draws none.
     forge_add_titlebar(window, "Forge Shot");
-    gtk_window_set_default_size(window, 1180, 780);
+    gtk_window_set_default_size(window, 1270, 780);
   } else {
     gtk_window_set_decorated(window, FALSE);
     gtk_window_set_skip_taskbar_hint(window, TRUE);
@@ -257,6 +257,7 @@ static void create_window(MyApplication* self, const char* mode) {
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
+  forge_window_channel(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();

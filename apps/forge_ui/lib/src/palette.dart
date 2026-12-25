@@ -171,30 +171,38 @@ class ForgePalette {
 
   ForgeTheme get theme => colours.theme;
   bool get dark => theme.dark;
-  int get _alpha => colours.windowAlpha;
 
-  Color _a(Color c, int alpha) => c.withAlpha(alpha.clamp(0, 255));
+  /// Under ForgeDE the window's glass (its tint too) is forge-comp's, so the
+  /// app paints none of its own; elsewhere it brings the design's tint.
+  static final bool onForgeGlass = Platform.environment['XDG_CURRENT_DESKTOP'] == 'Forge';
 
-  /// App window background: translucent, so Hyprland's blur frosts it.
-  Color get window => _a(colours.tint(colours.base.window.$1), _alpha + 40);
+  // The Still Water table (de/docs/design/still-water): tint, ink and the two
+  // white fills. No lines: things are set apart by space and fills.
+  Color get _tint => dark ? const Color.fromRGBO(24, 28, 52, 1) : const Color.fromRGBO(244, 249, 246, 1);
+  Color _white(double onDark, double onLight) => Colors.white.withValues(alpha: dark ? onDark : onLight);
 
-  /// A floating card (the launcher): a little more solid than a window.
-  Color get surface => _a(colours.tint(colours.base.window.$1), _alpha + 53);
-  Color get sidebar => dark
-      ? _a(colours.tint(colours.base.complementary.$1), 0x40)
-      : _a(colours.tint(colours.base.window.$2), 0x4D);
-  Color get card => dark
-      ? _a(colours.base.windowFg, 0x14)
-      : _a(colours.tint(colours.base.view.$1), 0x8C);
-  Color get text => colours.base.windowFg;
-  Color get dimText => colours.tint(colours.base.inactiveFg);
+  /// App window background.
+  Color get window => onForgeGlass ? Colors.transparent : _tint.withValues(alpha: dark ? 0.72 : 0.80);
+
+  /// Menus, dialogs and toasts: the app can't blur what is under them, so
+  /// they are nearly solid.
+  Color get surface => _tint.withValues(alpha: 0.95);
+
+  /// A shade lighter than the window.
+  Color get sidebar => _white(0.05, 0.20);
+  Color get card => _white(0.10, 0.35);
+
+  /// The selected row or tile.
+  Color get selected => _white(0.18, 0.55);
+  Color get hover => _white(0.08, 0.30);
+  Color get text => dark ? const Color(0xFFF3F1F6) : const Color(0xFF14302F);
+  Color get dimText => text.withValues(alpha: dark ? 0.72 : 0.77);
   Color get accent => colours.accent;
   /// White, or a dark ink on a light accent (the wallpaper's peach or sky).
   Color get onAccent => accent.computeLuminance() > 0.35 ? const Color(0xFF2A1A22) : Colors.white;
 
-  /// Hairlines inside a surface (dividers), never around it.
-  Color get rim => dark ? const Color(0x22FFFFFF) : const Color(0x70FFFFFF);
-  Color get hover => _a(text, 0x14);
+  /// Kept for code that draws a separator: nothing.
+  Color get rim => Colors.transparent;
   Color get positive => colours.base.positive;
   Color get negative => colours.base.negative;
   int get cornerRadius => theme.cornerRadius;
@@ -212,6 +220,17 @@ class ForgePalette {
         surface: Colors.transparent,
       ),
       scaffoldBackgroundColor: Colors.transparent,
+      dividerTheme: const DividerThemeData(color: Colors.transparent),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        elevation: 8,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: TextStyle(fontFamily: fontFamily, fontSize: 13, fontWeight: FontWeight.w500, color: text),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: accent,
         selectionColor: accent.withValues(alpha: 0.35),
@@ -222,7 +241,7 @@ class ForgePalette {
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: accent,
-        inactiveTrackColor: _a(text, 0x26),
+        inactiveTrackColor: text.withValues(alpha: 0.15),
         thumbColor: Colors.white,
         overlayColor: accent.withValues(alpha: 0.16),
         trackHeight: 4,

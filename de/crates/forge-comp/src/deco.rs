@@ -2,26 +2,31 @@
 //! (server-side decorations), as one image per window, redrawn only when
 //! its title, width, focus, hover or the theme change.
 //!
-//!   ┌──────────────────── Konsole ──────────────── (−) (+) (×) ┐
+//!   ┌ ● ○ ○ ──────────────── Konsole ───────────────────────────┐
 //!
 //! On the window's glass pane, the title centred in Plus Jakarta Sans, and
-//! round minimise / maximise / close buttons on the right, as on Plasma.
-//! Their glyphs show while the pointer is over any of them.
+//! three plain dots at the top left: close (in the accent), minimise,
+//! maximise. Their symbols show while the pointer is over any of them.
+//! Forge's own apps draw the same dots (forge_ui's WindowDots).
 
 use std::sync::OnceLock;
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::{Logical, Point, Rectangle, Transform},
+    utils::{Logical, Point, Transform},
 };
 use tiny_skia::{FillRule, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform as Tf};
 
 use crate::theme::{Rgba, Theme};
 
 pub const BAR_HEIGHT: i32 = 36;
-const BUTTON: f32 = 14.0;
-const BUTTON_GAP: f32 = 9.0;
-const PADDING: f32 = 14.0;
+const DOT: f32 = 12.0;
+const DOT_GAP: f32 = 9.0;
+/// The first dot's centre, from the bar's left edge.
+const DOT_X: f32 = 28.0;
+/// A dot's hit area is 28 px high and reaches as far sideways, up to half way
+/// to its neighbour.
+const HIT: f64 = 28.0;
 const TITLE_SIZE: f32 = 13.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,27 +36,23 @@ pub enum Button {
     Minimize,
 }
 
-/// Right to left, as they sit on the bar.
-const BUTTONS: [Button; 3] = [Button::Close, Button::Maximize, Button::Minimize];
+/// Left to right, as they sit on the bar.
+const BUTTONS: [Button; 3] = [Button::Close, Button::Minimize, Button::Maximize];
 
-/// A button's circle in bar coordinates.
-fn button_rect(bar_width: i32, i: usize) -> Rectangle<f64, Logical> {
-    let x = bar_width as f64 - PADDING as f64 - BUTTON as f64 - i as f64 * (BUTTON + BUTTON_GAP) as f64;
-    let y = (BAR_HEIGHT as f64 - BUTTON as f64) / 2.0;
-    Rectangle::new((x, y).into(), (BUTTON as f64, BUTTON as f64).into())
+/// The centre of the `i`th dot in bar coordinates.
+fn dot_centre(i: usize) -> (f32, f32) {
+    (DOT_X + i as f32 * (DOT + DOT_GAP), BAR_HEIGHT as f32 / 2.0)
 }
 
-/// The button under a point in bar coordinates, with a little slack around
-/// each circle so they're easy to hit.
+/// The button under a point in bar coordinates.
 pub fn button_at(bar_width: i32, p: Point<f64, Logical>) -> Option<Button> {
+    let pitch = (DOT + DOT_GAP) as f64;
     BUTTONS.iter().enumerate().find_map(|(i, &b)| {
-        let r = button_rect(bar_width, i);
-        let slack = 4.0;
-        let hit = p.x >= r.loc.x - slack
-            && p.x <= r.loc.x + r.size.w + slack
-            && p.y >= r.loc.y - slack
-            && p.y <= r.loc.y + r.size.h + slack;
-        hit.then_some(b)
+        let (cx, cy) = dot_centre(i);
+        let (dx, dy) = (p.x - cx as f64, p.y - cy as f64);
+        let left = if i == 0 { HIT / 2.0 } else { pitch / 2.0 };
+        let right = if i == BUTTONS.len() - 1 { HIT / 2.0 } else { pitch / 2.0 };
+        (p.x < bar_width as f64 && dx >= -left && dx < right && dy.abs() <= HIT / 2.0).then_some(b)
     })
 }
 
@@ -126,55 +127,62 @@ fn draw(look: &BarLook) -> Option<MemoryRenderBuffer> {
     // No fill: the bar is part of the window's one sheet of glass, which the
     // compositor draws behind it (tint, rim and all).
 
-    // Buttons: coloured when the window is focused, quiet grey otherwise;
-    // their glyphs while the pointer is over the group.
-    let colours = t.buttons();
-    let show_glyphs = look.hover.is_some();
+    // The dots: close in the accent, the others a faint fill; quieter on a
+    // window that isn't focused. Their symbols while the pointer is over them.
+    let dark = t.darkness() > 0.5;
+    let faint = Rgba(1.0, 1.0, 1.0, if dark { 0.18 } else { 0.55 });
     for (i, &b) in BUTTONS.iter().enumerate() {
-        let rect = button_rect(look.width, i);
-        let (cx, cy) = (rect.loc.x as f32 + BUTTON / 2.0, rect.loc.y as f32 + BUTTON / 2.0);
-        let fill = if look.focused || look.hover.is_some() {
-            colours[i]
-        } else {
-            t.dim_text().with_alpha(0.35)
+        let (cx, cy) = dot_centre(i);
+        let mut fill = match b {
+            Button::Close => t.accent,
+            _ => faint,
         };
-        let fill = if look.hover == Some(b) { fill } else { fill.with_alpha(fill.3 * 0.92) };
-        if let Some(circle) = PathBuilder::from_circle(cx, cy, BUTTON / 2.0) {
+        if !look.focused && look.hover.is_none() {
+            fill = fill.with_alpha(fill.3 * if b == Button::Close { 0.5 } else { 0.7 });
+        }
+        if let Some(circle) = PathBuilder::from_circle(cx, cy, DOT / 2.0) {
             pixmap.fill_path(&circle, &paint(fill), FillRule::Winding, to, None);
         }
-        if show_glyphs {
-            let ink = Rgba(0.0, 0.0, 0.0, 0.55);
-            let a = 3.4;
-            let mut g = PathBuilder::new();
-            match b {
-                Button::Close => {
-                    g.move_to(cx - a, cy - a);
-                    g.line_to(cx + a, cy + a);
-                    g.move_to(cx + a, cy - a);
-                    g.line_to(cx - a, cy + a);
-                }
-                Button::Maximize => {
-                    g.move_to(cx - a, cy);
-                    g.line_to(cx + a, cy);
-                    g.move_to(cx, cy - a);
-                    g.line_to(cx, cy + a);
-                }
-                Button::Minimize => {
-                    g.move_to(cx - a, cy);
-                    g.line_to(cx + a, cy);
-                }
+        if look.hover.is_none() {
+            continue;
+        }
+        // Dark ink on the accent (bright at dusk), the text colour on the
+        // faint ones.
+        let ink = match b {
+            Button::Close if dark => Rgba(0.16, 0.10, 0.13, 0.9),
+            Button::Close => Rgba(1.0, 1.0, 1.0, 0.95),
+            _ => t.text().with_alpha(0.9),
+        };
+        let a = 2.6;
+        let mut g = PathBuilder::new();
+        match b {
+            Button::Close => {
+                g.move_to(cx - a, cy - a);
+                g.line_to(cx + a, cy + a);
+                g.move_to(cx + a, cy - a);
+                g.line_to(cx - a, cy + a);
             }
-            if let Some(path) = g.finish() {
-                let stroke = Stroke { width: 1.6, line_cap: LineCap::Round, ..Stroke::default() };
-                pixmap.stroke_path(&path, &paint(ink), &stroke, to, None);
+            Button::Maximize => {
+                g.move_to(cx - a, cy);
+                g.line_to(cx + a, cy);
+                g.move_to(cx, cy - a);
+                g.line_to(cx, cy + a);
             }
+            Button::Minimize => {
+                g.move_to(cx - a, cy);
+                g.line_to(cx + a, cy);
+            }
+        }
+        if let Some(path) = g.finish() {
+            let stroke = Stroke { width: 1.4, line_cap: LineCap::Round, ..Stroke::default() };
+            pixmap.stroke_path(&path, &paint(ink), &stroke, to, None);
         }
     }
 
-    // The title, centred on the whole bar, cut short before the buttons.
-    let buttons_width = PADDING + 3.0 * BUTTON + 2.0 * BUTTON_GAP + PADDING;
-    let room = w - 2.0 * buttons_width;
-    let ink = if look.focused { t.text() } else { t.dim_text() };
+    // The title, centred on the whole bar, cut short before the dots.
+    let dots_width = DOT_X + 2.0 * (DOT + DOT_GAP) + DOT + 8.0;
+    let room = w - 2.0 * dots_width;
+    let ink = t.text().with_alpha(if look.focused { 0.86 } else { 0.62 });
     if let Some(font) = font() {
         if room > 20.0 {
             draw_text(&mut pixmap, font, &look.title, w / 2.0, h / 2.0, room, s, ink);
@@ -258,4 +266,33 @@ pub fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<tiny_skia:
     pb.quad_to(x, y, x + r, y);
     pb.close();
     pb.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(x: f64, y: f64) -> Option<Button> {
+        button_at(600, (x, y).into())
+    }
+
+    #[test]
+    fn dots_sit_at_the_left_close_first() {
+        assert_eq!(at(28.0, 18.0), Some(Button::Close));
+        assert_eq!(at(49.0, 18.0), Some(Button::Minimize));
+        assert_eq!(at(70.0, 18.0), Some(Button::Maximize));
+        assert_eq!(at(580.0, 18.0), None);
+    }
+
+    #[test]
+    fn dots_are_easy_to_hit() {
+        // 28 px high, out to 14 px past the end dots, no gaps between.
+        assert_eq!(at(14.0, 4.0), Some(Button::Close));
+        assert_eq!(at(38.4, 31.0), Some(Button::Close));
+        assert_eq!(at(38.6, 18.0), Some(Button::Minimize));
+        assert_eq!(at(83.9, 18.0), Some(Button::Maximize));
+        assert_eq!(at(84.1, 18.0), None);
+        assert_eq!(at(13.9, 18.0), None);
+        assert_eq!(at(28.0, 33.0), None);
+    }
 }

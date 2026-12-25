@@ -61,7 +61,7 @@ impl Default for Theme {
         Theme {
             dark: true,
             accent: Rgba::hex("#7F8EF5", 1.0).unwrap(),
-            corner_radius: 14.0,
+            corner_radius: 18.0,
             window_opacity: defaults::WINDOW_OPACITY,
             menu_opacity: defaults::MENU_OPACITY,
             blur: defaults::BLUR,
@@ -93,27 +93,9 @@ impl Theme {
 
     pub fn text(&self) -> Rgba {
         if self.dark {
-            Rgba::hex("#E4E6F4", 1.0).unwrap()
+            Rgba::hex("#F3F1F6", 1.0).unwrap()
         } else {
-            Rgba::hex("#1E2140", 1.0).unwrap()
-        }
-    }
-
-    pub fn dim_text(&self) -> Rgba {
-        if self.dark {
-            Rgba::hex("#9296B5", 1.0).unwrap()
-        } else {
-            Rgba::hex("#6E7391", 1.0).unwrap()
-        }
-    }
-
-    /// Close, maximise, minimise: forge_ui's negative, positive and neutral.
-    pub fn buttons(&self) -> [Rgba; 3] {
-        let c = |h| Rgba::hex(h, 1.0).unwrap();
-        if self.dark {
-            [c("#F28B9B"), c("#8FD3A8"), c("#F6CFA8")]
-        } else {
-            [c("#D9576E"), c("#3E9E6C"), c("#D98A3E")]
+            Rgba::hex("#14302F", 1.0).unwrap()
         }
     }
 }

@@ -404,7 +404,9 @@ impl Forge {
             let Some(frame) = self.frame(window) else { continue };
             let loc = self.space.element_location(window).unwrap();
             let bar = self.has_bar(window);
-            let resizable = bar && win_data(window, |d| d.restore.is_none());
+            // Forge's own apps draw no frame at all, so their edges are ours too.
+            let framed = bar || (crate::render::is_forge_app(window) && win_data(window, |d| !d.fullscreen));
+            let resizable = framed && win_data(window, |d| d.restore.is_none());
 
             // Content (and popups, which can reach outside the frame).
             let origin = (loc - window.geometry().loc).to_f64();

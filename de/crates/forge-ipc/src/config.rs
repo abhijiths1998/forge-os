@@ -305,7 +305,7 @@ impl Default for Appearance {
             follow_forge_theme: true,
             dark: true,
             accent: "#7F8EF5".into(),
-            corner_radius: 12,
+            corner_radius: 18,
             border_width: 1,
             gaps: 8,
             titlebar_height: 34,

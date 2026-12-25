@@ -50,35 +50,5 @@ class TitleStrip extends StatelessWidget {
   final List<Widget> trailing;
 
   @override
-  Widget build(BuildContext context) {
-    Widget button(IconData icon, String tip, String method, Color hover) => ExcludeFocus(
-          child: IconButton(
-            tooltip: tip,
-            iconSize: 17,
-            color: palette.dimText,
-            hoverColor: hover,
-            icon: Icon(icon),
-            onPressed: () => windowCall(method),
-          ),
-        );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onPanStart: (_) => windowCall('startDrag'),
-      child: SizedBox(
-        height: 46,
-        child: Row(children: [
-          const SizedBox(width: 20),
-          Icon(Icons.sports_esports_rounded, size: 19, color: palette.accent),
-          const SizedBox(width: 10),
-          Text('Forge Gaming',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: palette.text, letterSpacing: 0.2)),
-          const Spacer(),
-          ...trailing,
-          button(Icons.remove_rounded, 'Minimise', 'minimize', palette.hover),
-          button(Icons.close_rounded, 'Close', 'close', palette.negative.withValues(alpha: 0.3)),
-          const SizedBox(width: 8),
-        ]),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => WindowBar(palette: palette, title: 'Forge Gaming', trailing: trailing);
 }

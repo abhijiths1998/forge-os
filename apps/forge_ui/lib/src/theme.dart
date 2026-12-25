@@ -26,7 +26,7 @@ class ForgeTheme {
     this.menuOpacity = 50,
     this.terminalOpacity = 64,
     this.terminalPalette = 'accent',
-    this.cornerRadius = 14,
+    this.cornerRadius = 18,
     this.accentFromWallpaper = false,
     this.followWallpaperBrightness = false,
     this.wallpaper,

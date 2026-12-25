@@ -7,3 +7,4 @@ export 'src/palette.dart';
 export 'src/still_water.dart';
 export 'src/theme.dart';
 export 'src/widgets.dart';
+export 'src/window.dart';

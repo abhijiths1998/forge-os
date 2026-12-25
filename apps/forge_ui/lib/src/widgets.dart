@@ -14,7 +14,7 @@ class GlassCard extends StatelessWidget {
     this.onTap,
     this.padding = const EdgeInsets.all(16),
     this.selected = false,
-    this.radius = 14,
+    this.radius = 16,
   });
 
   final ForgePalette palette;
@@ -27,13 +27,8 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? palette.accent.withValues(alpha: 0.22) : palette.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(radius),
-        side: selected
-            ? BorderSide(color: palette.accent, width: 2)
-            : BorderSide.none,
-      ),
+      color: selected ? palette.selected : palette.card,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -86,7 +81,7 @@ class PillButton extends StatelessWidget {
   }
 }
 
-/// A small upper-case heading over a group of controls.
+/// A small quiet heading over a group of controls.
 class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key, required this.palette});
 
@@ -97,12 +92,7 @@ class SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 22, bottom: 8),
-      child: Text(text.toUpperCase(),
-          style: TextStyle(
-              fontSize: 11,
-              letterSpacing: 0.8,
-              fontWeight: FontWeight.w700,
-              color: palette.dimText)),
+      child: Text(text, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: palette.dimText)),
     );
   }
 }
@@ -220,14 +210,14 @@ class Segmented<T> extends StatelessWidget {
               duration: const Duration(milliseconds: 140),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
               decoration: BoxDecoration(
-                color: e.key == value ? palette.accent : Colors.transparent,
+                color: e.key == value ? palette.selected : Colors.transparent,
                 borderRadius: BorderRadius.circular(9),
               ),
               child: Text(e.value,
                   style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: e.key == value ? palette.onAccent : palette.text)),
+                      color: palette.text)),
             ),
           ),
       ]),

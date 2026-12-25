@@ -134,7 +134,7 @@ static void apply_css(void)
          * draws its own (translucent) background, so the theme's goes. */
         "vte-terminal { background-color: transparent; padding: %dpx; }\n"
         "window.forge-term.dropdown { border-radius: 0 0 14px 14px; }\n"
-        ".forge-strip { background-color: %s; padding: 5px 8px; border-bottom: 1px solid %s; }\n"
+        ".forge-strip { background-color: %s; padding: 5px 8px; border-bottom: 0 solid %s; }\n"
         ".forge-tab { padding: 3px 4px 3px 10px; border-radius: 8px; color: %s; }\n"
         ".forge-tab:hover { background-color: %s; }\n"
         ".forge-tab.active { background-color: %s; color: %s; }\n"
@@ -142,10 +142,23 @@ static void apply_css(void)
         ".forge-strip button { min-height: 0; min-width: 0; padding: 1px 8px; border-radius: 8px;"
         "  background: none; box-shadow: none; border: none; color: %s; }\n"
         ".forge-strip button:hover { background-color: %s; color: %s; }\n"
+        /* 12 px dots in 21 x 28 hit areas: the border is the slack. */
+        ".forge-strip .forge-dot { min-width: 12px; min-height: 12px; padding: 0;"
+        "  border: solid transparent; border-width: 8px 4.5px; border-radius: 10.5px / 14px;"
+        "  background-clip: padding-box; background-color: alpha(white, %s); color: transparent;"
+        "  font-size: 10px; line-height: 12px; }\n"
+        ".forge-strip .forge-dot.close { background-color: %s; }\n"
+        ".forge-strip .forge-dot:hover { background-color: alpha(white, %s); }\n"
+        ".forge-strip .forge-dot.close:hover { background-color: %s; }\n"
+        ".forge-strip .forge-dots:hover .forge-dot { color: %s; }\n"
+        ".forge-strip .forge-dots:hover .forge-dot.close { color: #2a1a22; }\n"
+        "window:backdrop .forge-dot { opacity: 0.6; }\n"
         ".forge-search { background-color: %s; padding: 5px 8px; border-top: 1px solid %s; }\n"
         "paned > separator { min-width: 1px; min-height: 1px; background-color: %s; }\n"
         "paned > separator { background-clip: border-box; }\n",
-        fg, a < 1.0 ? "window.forge-term { backdrop-filter: blur(12px); }\n" : "", the_settings.padding, bg, acc_line, fg_dim, acc_hover, acc_bg, fg, fg_dim, acc_hover, acc, bg_solid, acc_line,
+        fg, a < 1.0 ? "window.forge-term { backdrop-filter: blur(12px); }\n" : "", the_settings.padding, bg, acc_line, fg_dim, acc_hover, acc_bg, fg, fg_dim, acc_hover, acc,
+        the_theme.dark ? "0.18" : "0.55", acc, the_theme.dark ? "0.18" : "0.55", acc, fg,
+        bg_solid, acc_line,
         acc_line);
     gtk_css_provider_load_from_string(css, text);
 
@@ -1044,6 +1057,22 @@ static void on_new_tab_clicked(GtkButton *b, gpointer data)
     new_tab_here(data);
 }
 
+static void on_minimise_clicked(GtkButton *b, gpointer data)
+{
+    (void)b;
+    gtk_window_minimize(((Win *)data)->window);
+}
+
+static void on_maximise_clicked(GtkButton *b, gpointer data)
+{
+    (void)b;
+    GtkWindow *window = ((Win *)data)->window;
+    if (gtk_window_is_maximized(window))
+        gtk_window_unmaximize(window);
+    else
+        gtk_window_maximize(window);
+}
+
 static void on_close_clicked(GtkButton *b, gpointer data)
 {
     (void)b;
@@ -1091,14 +1120,28 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
     g_signal_connect(plus, "clicked", G_CALLBACK(on_new_tab_clicked), w);
     GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_hexpand(spacer, TRUE);
-    GtkWidget *close = gtk_button_new_with_label("×");
-    gtk_widget_set_focusable(close, FALSE);
-    gtk_widget_set_tooltip_text(close, dropdown ? "Hide" : "Close window");
-    g_signal_connect(close, "clicked", G_CALLBACK(on_close_clicked), w);
+    /* The design's three dots at the left (the drop-down only closes). */
+    GtkWidget *dots = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(dots, "forge-dots");
+    static const struct { const char *cls, *symbol, *tip; GCallback press; } buttons[] = {
+        { "close", "×", "Close window", G_CALLBACK(on_close_clicked) },
+        { "minimise", "−", "Minimise", G_CALLBACK(on_minimise_clicked) },
+        { "maximise", "+", "Maximise", G_CALLBACK(on_maximise_clicked) },
+    };
+    for (int i = 0; i < (dropdown ? 1 : 3); i++) {
+        GtkWidget *dot = gtk_button_new_with_label(buttons[i].symbol);
+        gtk_widget_set_focusable(dot, FALSE);
+        gtk_widget_set_valign(dot, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(dot, dropdown ? "Hide" : buttons[i].tip);
+        gtk_widget_add_css_class(dot, "forge-dot");
+        gtk_widget_add_css_class(dot, buttons[i].cls);
+        g_signal_connect(dot, "clicked", buttons[i].press, w);
+        gtk_box_append(GTK_BOX(dots), dot);
+    }
+    gtk_box_append(GTK_BOX(strip), dots);
     gtk_box_append(GTK_BOX(strip), w->tabbox);
     gtk_box_append(GTK_BOX(strip), plus);
     gtk_box_append(GTK_BOX(strip), spacer);
-    gtk_box_append(GTK_BOX(strip), close);
     GtkWidget *handle = gtk_window_handle_new();
     gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle), strip);
     GtkGesture *dbl = gtk_gesture_click_new();

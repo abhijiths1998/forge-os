@@ -48,7 +48,7 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "Forge Files");
   forge_add_titlebar(window, "Forge Files");
   gtk_window_set_icon_name(window, "org.forgeos.files");
-  gtk_window_set_default_size(window, 1100, 700);
+  gtk_window_set_default_size(window, 1010, 640);
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
@@ -72,6 +72,7 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
+  forge_window_channel(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();

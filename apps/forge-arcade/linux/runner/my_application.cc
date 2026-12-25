@@ -2,6 +2,8 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include "../../../forge_ui/linux/forge_titlebar.h"
+
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
@@ -53,7 +55,7 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "Forge Arcade");
   gtk_window_set_icon_name(window, "org.forgeos.arcade");
   gtk_window_set_default_size(window, 1120, 720);
-  gtk_window_set_decorated(window, FALSE);
+  forge_add_titlebar(window, "Forge Arcade");
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
@@ -87,6 +89,7 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->window_channel, window_call_cb, window, nullptr);
 
+  forge_window_channel(window, view);
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 

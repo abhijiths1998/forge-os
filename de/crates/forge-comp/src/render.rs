@@ -604,7 +604,7 @@ fn pane_at(
 }
 
 /// Forge's own apps: they draw no frame, so Forge rounds them.
-fn is_forge_app(window: &Window) -> bool {
+pub fn is_forge_app(window: &Window) -> bool {
     crate::win::app_id(window).starts_with("org.forgeos.")
 }
 

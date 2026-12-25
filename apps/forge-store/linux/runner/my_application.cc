@@ -61,6 +61,7 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
+  forge_window_channel(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   pamac_channel_register(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), window);

@@ -86,6 +86,7 @@ static void create_window(MyApplication* self) {
                            self);
   g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
   gtk_widget_realize(GTK_WIDGET(view));
+  forge_window_channel(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(
