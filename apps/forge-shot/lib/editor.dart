@@ -302,66 +302,80 @@ class _EditorState extends State<Editor> {
     );
   }
 
+  /// The tools in groups: one row when there is room, folding onto more as
+  /// the window narrows, so nothing is ever cut off.
   Widget _toolbar(ForgePalette p) {
-    Widget sep() => Container(width: 1, height: 26, margin: const EdgeInsets.symmetric(horizontal: 8), color: p.rim);
+    Widget group(List<Widget> children) => Row(mainAxisSize: MainAxisSize.min, children: children);
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       color: p.sidebar,
-      child: Row(children: [
-        WindowDots(palette: p),
-        const SizedBox(width: 12),
-        for (final (tool, icon, tip) in _toolInfo)
-          _ToolButton(
-            palette: p, icon: icon, tooltip: tip, selected: _tool == tool,
-            onTap: () {
-              _commitText();
-              setState(() => _tool = tool);
-            },
-          ),
-        sep(),
-        for (final c in _colours)
-          GestureDetector(
-            onTap: () => setState(() => _colour = c),
-            child: Container(
-              width: 22, height: 22,
-              margin: const EdgeInsets.symmetric(horizontal: 3),
-              decoration: BoxDecoration(
-                color: c, shape: BoxShape.circle,
-                border: Border.all(color: c == _colour ? p.accent : p.rim, width: c == _colour ? 3 : 1),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 18,
+        runSpacing: 6,
+        children: [
+          group([
+            WindowDots(palette: p),
+            const SizedBox(width: 12),
+            for (final (tool, icon, tip) in _toolInfo)
+              _ToolButton(
+                palette: p, icon: icon, tooltip: tip, selected: _tool == tool,
+                onTap: () {
+                  _commitText();
+                  setState(() => _tool = tool);
+                },
               ),
-            ),
-          ),
-        sep(),
-        for (final w in _widths.entries)
-          Tooltip(
-            message: w.key,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => setState(() => _width = w.value),
-              child: Container(
-                width: 30, height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: _width == w.value ? p.accent.withValues(alpha: 0.2) : null,
-                  borderRadius: BorderRadius.circular(8),
+          ]),
+          group([
+            for (final c in _colours)
+              GestureDetector(
+                onTap: () => setState(() => _colour = c),
+                child: Container(
+                  width: 22, height: 22,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: c, shape: BoxShape.circle,
+                    border: Border.all(color: c == _colour ? p.accent : p.rim, width: c == _colour ? 3 : 1),
+                  ),
                 ),
-                child: Container(width: 6 + w.value, height: 6 + w.value,
-                    decoration: BoxDecoration(color: p.text, shape: BoxShape.circle)),
               ),
-            ),
-          ),
-        sep(),
-        _ToolButton(palette: p, icon: Icons.undo_rounded, tooltip: 'Undo (Ctrl+Z)', onTap: _undo.isEmpty ? null : _undoOne),
-        _ToolButton(palette: p, icon: Icons.redo_rounded, tooltip: 'Redo (Ctrl+Shift+Z)', onTap: _redo.isEmpty ? null : _redoOne),
-        const Spacer(),
-        _ToolButton(palette: p, icon: Icons.text_snippet_rounded, tooltip: 'Copy the text in it', onTap: _copyText),
-        const SizedBox(width: 6),
-        PillButton(palette: p, label: 'Copy', icon: Icons.content_copy_rounded, onTap: _copy),
-        const SizedBox(width: 6),
-        PillButton(palette: p, label: 'Save as…', onTap: _saveAs),
-        const SizedBox(width: 6),
-        PillButton(palette: p, label: 'Save', icon: Icons.save_alt_rounded, filled: true, onTap: _save),
-      ]),
+          ]),
+          group([
+            for (final w in _widths.entries)
+              Tooltip(
+                message: w.key,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _width = w.value),
+                  child: Container(
+                    width: 30, height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _width == w.value ? p.accent.withValues(alpha: 0.2) : null,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Container(width: 6 + w.value, height: 6 + w.value,
+                        decoration: BoxDecoration(color: p.text, shape: BoxShape.circle)),
+                  ),
+                ),
+              ),
+            const SizedBox(width: 10),
+            _ToolButton(palette: p, icon: Icons.undo_rounded, tooltip: 'Undo (Ctrl+Z)', onTap: _undo.isEmpty ? null : _undoOne),
+            _ToolButton(palette: p, icon: Icons.redo_rounded, tooltip: 'Redo (Ctrl+Shift+Z)', onTap: _redo.isEmpty ? null : _redoOne),
+          ]),
+          group([
+            _ToolButton(palette: p, icon: Icons.text_snippet_rounded, tooltip: 'Copy the text in it', onTap: _copyText),
+            const SizedBox(width: 6),
+            PillButton(palette: p, label: 'Copy', icon: Icons.content_copy_rounded, onTap: _copy),
+            const SizedBox(width: 6),
+            PillButton(palette: p, label: 'Save as…', onTap: _saveAs),
+            const SizedBox(width: 6),
+            PillButton(palette: p, label: 'Save', icon: Icons.save_alt_rounded, filled: true, onTap: _save),
+          ]),
+        ],
+      ),
     );
   }
 
