@@ -135,22 +135,38 @@ impl Forge {
         w.last_render = Instant::now();
         let stats = w.stats;
         let output = w.output.clone();
+        // FORGE_FRAME_STATS: where the time goes (since the frame started).
+        let start = w.last_render;
+        let ms = move || start.elapsed().as_secs_f64() * 1000.0;
         if let Some(g) = w.glass.as_mut() {
             g.panes_on = self.blur_enabled();
             if g.panes_on {
                 render::update_glass(self, w.backend.renderer(), &output, g);
             }
         }
+        let glass_done = ms();
         let age = if stats { 0 } else { w.backend.buffer_age().unwrap_or(0) };
         let damage = match w.backend.bind() {
             Ok((renderer, mut framebuffer)) => {
+                let bound = ms();
                 let elements = render::elements(self, renderer, &output, w.glass.as_ref(), w.flip);
+                let built = ms();
                 let clear = clear_colour(self);
                 match w.damage_tracker.render_output(renderer, &mut framebuffer, age, &elements, clear) {
                     Ok(result) => {
                         if stats {
+                            // The draw calls return once the host has handed
+                            // over a buffer; the fence then waits for the GPU.
+                            let drawn = ms();
                             let _ = result.sync.wait();
-                            tracing::info!("frame {:.3} ms", w.last_render.elapsed().as_secs_f64() * 1000.0);
+                            let done = ms();
+                            tracing::info!(
+                                "frame {done:.3} ms (glass {glass_done:.3}, bind {:.3}, elements {:.3}, draw {:.3}, gpu {:.3})",
+                                bound - glass_done,
+                                built - bound,
+                                drawn - built,
+                                done - drawn
+                            );
                         }
                         result.damage.cloned()
                     }
