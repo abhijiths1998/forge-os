@@ -1,7 +1,10 @@
 //! System load for the panel, sampled every 2 s only while a client is
 //! subscribed; one 30 s housekeeping tick otherwise.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use forge_ipc::SystemStats;
 
@@ -13,6 +16,8 @@ use crate::{
 
 const TICK: Duration = Duration::from_secs(2);
 const IDLE_TICK: Duration = Duration::from_secs(30);
+/// How long nobody must watch before the GPU is let go.
+const RELEASE_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct CpuTimes {
@@ -120,10 +125,15 @@ pub async fn run(ctx: Arc<Ctx>) {
     let mut reader = ThermalReader { sensors: crate::thermal::Sensors::discover(), gpu: crate::thermal::Gpu::new(), profiles: ctx.hub.read(|s| s.thermal.profiles.clone()) };
     let mut sub = ctx.hub.subscribers.subscribe();
     let mut prev: Option<(CpuTimes, Vec<CpuTimes>)> = None;
+    let mut unwatched: Option<Instant> = None;
     loop {
         if *sub.borrow() == 0 {
             prev = None;
-            reader.gpu.release();
+            // Not at once: a shell that is only reconnecting must not open
+            // NVML anew, as each opening leaks a descriptor in the driver.
+            if unwatched.get_or_insert_with(Instant::now).elapsed() >= RELEASE_AFTER {
+                reader.gpu.release();
+            }
             housekeeping(&ctx, &mut reader, &GpuReading::default());
             tokio::select! {
                 _ = tokio::time::sleep(IDLE_TICK) => {}
@@ -131,6 +141,7 @@ pub async fn run(ctx: Arc<Ctx>) {
             }
             continue;
         }
+        unwatched = None;
         let base = match prev.take() {
             Some(p) => p,
             None => {
