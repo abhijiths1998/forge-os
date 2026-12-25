@@ -230,7 +230,7 @@ class AppearancePage extends StatelessWidget {
       ]),
       Section(m: m, title: 'Windows', children: [
         slider(m, 'Corner radius', a.cornerRadius.toDouble(), 0, 24, (v) => a.cornerRadius = v.round(), divisions: 24),
-        slider(m, 'Gaps (snapping and tiling)', a.gaps.toDouble(), 0, 32, (v) => a.gaps = v.round(), divisions: 32),
+        slider(m, 'Gaps (maximising, snapping and tiling)', a.gaps.toDouble(), 0, 32, (v) => a.gaps = v.round(), divisions: 32),
         toggle(m, 'Title bars drawn by ForgeDE', 'For apps that let the desktop draw them', m.config.general.serverSideDecorations, (v) => m.config.general.serverSideDecorations = v),
       ]),
       Section(m: m, title: 'Effects', children: [

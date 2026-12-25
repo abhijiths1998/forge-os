@@ -3,6 +3,7 @@
 //! raised and focused by a click, minimised out of the space (the dock
 //! brings them back), maximised to the free area and back.
 
+use forge_ipc::SnapEdge;
 use smithay::{
     desktop::{
         PopupKind, Window, WindowSurfaceType, find_popup_root_surface, get_popup_toplevel_coords,
@@ -232,7 +233,8 @@ impl Forge {
         win::close(window);
     }
 
-    /// Fills the free area (title bar included), or goes back to where it
+    /// Fills the free area (title bar included), as clear of the bar, the
+    /// dock and the sides as snapped windows are, or goes back to where it
     /// was before.
     pub fn toggle_maximize(&mut self, window: &Window) {
         if win_data(window, |d| d.snapped.is_some()) {
@@ -249,7 +251,8 @@ impl Forge {
             None => {
                 let Some(loc) = self.space.element_location(window) else { return };
                 win_data(window, |d| d.restore = Some(Rectangle::new(loc, window.geometry().size)));
-                let zone = self.usable_area();
+                let zone = self.snap_rect(SnapEdge::Top);
+                self.fitted = zone;
                 let bar = if self.has_bar(window) { BAR_HEIGHT } else { 0 };
                 let at = Point::from((zone.loc.x, zone.loc.y + bar));
                 win::set_state(window, win::State::Maximized, true);

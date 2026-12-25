@@ -196,6 +196,10 @@ impl Forge {
             }
         }
         drop(map);
+        // The dock or bar took or gave back room.
+        if self.refit() {
+            self.relayout();
+        }
         // A layer that wants the keyboard when it appears (a launcher) gets
         // it; one that stops wanting it gives it back.
         self.focus_exclusive_layer();
@@ -500,6 +504,9 @@ impl WlrLayerShellHandler for Forge {
             if let Some(layer) = layer {
                 map.unmap_layer(&layer);
             }
+        }
+        if self.refit() {
+            self.relayout();
         }
         // Whatever had the keyboard before a launcher-like layer gets it back.
         if let Some(top) = self.space.elements().last().cloned() {

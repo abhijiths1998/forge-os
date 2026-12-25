@@ -131,25 +131,44 @@ impl Forge {
     /// Where a window snapped to `edge` goes: its whole frame, title bar
     /// included, in the free area of the output it's on, less the gaps.
     pub fn snap_rect(&self, edge: SnapEdge) -> Rectangle<i32, Logical> {
-        let zone = self.usable_area();
-        let g = self.config.appearance.gaps as i32;
-        let (x, y, w, h) = (zone.loc.x + g, zone.loc.y + g, zone.size.w - 2 * g, zone.size.h - 2 * g);
-        let (hw, hh) = ((w - g) / 2, (h - g) / 2);
-        let (rx, by) = (x + w - hw, y + h - hh);
-        let r = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
-        match edge {
-            SnapEdge::Left => r(x, y, hw, h),
-            SnapEdge::Right => r(rx, y, hw, h),
-            SnapEdge::Top | SnapEdge::Restore => r(x, y, w, h),
-            SnapEdge::TopLeft => r(x, y, hw, hh),
-            SnapEdge::TopRight => r(rx, y, hw, hh),
-            SnapEdge::BottomLeft => r(x, by, hw, hh),
-            SnapEdge::BottomRight => r(rx, by, hw, hh),
-            SnapEdge::Center => {
-                let (cw, ch) = (w * 2 / 3, h * 3 / 4);
-                r(x + (w - cw) / 2, y + (h - ch) / 2, cw, ch)
+        frame_in(self.usable_area(), self.config.appearance.gaps as i32, edge)
+    }
+
+    /// A maximised window that stands clear of the screen's edges keeps its
+    /// corners, rim and shadow.
+    pub fn edge_to_edge(&self) -> bool {
+        self.config.appearance.gaps == 0
+    }
+
+    /// Puts maximised and snapped windows back in the free area after it
+    /// changed (the dock shown or hidden, the screen's scale or size, the
+    /// gaps). True if it had.
+    pub fn refit(&mut self) -> bool {
+        let area = self.snap_rect(SnapEdge::Top);
+        if area == self.fitted {
+            return false;
+        }
+        self.fitted = area;
+        for window in self.all_windows().cloned().collect::<Vec<_>>() {
+            let (held, snapped, tiled) = win_data(&window, |d| {
+                (d.restore.is_some() && !d.fullscreen, d.snapped, self.tiled_workspaces.contains(&d.workspace) && !d.floating)
+            });
+            if !held || tiled {
+                continue;
+            }
+            let frame = snapped.map_or(area, |edge| self.snap_rect(edge));
+            let bar = if self.has_bar(&window) { BAR_HEIGHT } else { 0 };
+            let loc = Point::from((frame.loc.x, frame.loc.y + bar));
+            win::configure(&window, loc, Some((frame.size.w.max(1), (frame.size.h - bar).max(1)).into()));
+            if self.space.elements().any(|w| *w == window) {
+                self.move_window(&window, loc, false);
+            } else if self.minimized.contains(&window) {
+                win_data(&window, |d| d.parked = Some(loc));
+            } else {
+                win_data(&window, |d| d.ws_loc = Some(loc));
             }
         }
+        true
     }
 
     pub fn snap(&mut self, window: &Window, edge: SnapEdge) {
@@ -301,6 +320,7 @@ impl Forge {
 
     /// Lays out the active workspace if it's tiled.
     pub fn relayout(&mut self) {
+        self.refit();
         let ws = self.active_workspace;
         if !self.tiled_workspaces.contains(&ws) {
             return;
@@ -381,4 +401,53 @@ pub fn is_dialog(w: &Window) -> bool {
     }
     let (min, max) = win::size_limits(w);
     min.w > 0 && min == max
+}
+
+/// The frame `edge` gives in the free area `zone`, `g` clear of its sides.
+/// Maximising is `Top`.
+fn frame_in(zone: Rectangle<i32, Logical>, g: i32, edge: SnapEdge) -> Rectangle<i32, Logical> {
+    let (x, y, w, h) = (zone.loc.x + g, zone.loc.y + g, zone.size.w - 2 * g, zone.size.h - 2 * g);
+    let (hw, hh) = ((w - g) / 2, (h - g) / 2);
+    let (rx, by) = (x + w - hw, y + h - hh);
+    let r = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+    match edge {
+        SnapEdge::Left => r(x, y, hw, h),
+        SnapEdge::Right => r(rx, y, hw, h),
+        SnapEdge::Top | SnapEdge::Restore => r(x, y, w, h),
+        SnapEdge::TopLeft => r(x, y, hw, hh),
+        SnapEdge::TopRight => r(rx, y, hw, hh),
+        SnapEdge::BottomLeft => r(x, by, hw, hh),
+        SnapEdge::BottomRight => r(rx, by, hw, hh),
+        SnapEdge::Center => {
+            let (cw, ch) = (w * 2 / 3, h * 3 / 4);
+            r(x + (w - cw) / 2, y + (h - ch) / 2, cw, ch)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The free area with the bar (50) and the dock (92) out of it, on
+    /// screens of several scales, and with the dock hidden.
+    #[test]
+    fn maximised_and_snapped_windows_stay_clear_of_the_dock() {
+        let edges = [SnapEdge::Top, SnapEdge::Left, SnapEdge::Right, SnapEdge::TopLeft, SnapEdge::TopRight, SnapEdge::BottomLeft, SnapEdge::BottomRight, SnapEdge::Center];
+        for (w, h) in [(1920, 1080), (1536, 864), (1280, 720), (960, 540)] {
+            for dock in [92, 0] {
+                let zone = Rectangle::<i32, Logical>::new((0, 50).into(), (w, h - 50 - dock).into());
+                for g in [0, 8, 24] {
+                    for edge in edges {
+                        let f = frame_in(zone, g, edge);
+                        assert!(f.loc.x >= g && f.loc.x + f.size.w <= w - g, "{w}x{h} {edge:?} {f:?}");
+                        assert!(f.loc.y >= 50 + g && f.loc.y + f.size.h <= h - dock - g, "{w}x{h} dock {dock} {edge:?} {f:?}");
+                    }
+                    // Maximised: exactly the gap above the dock.
+                    let max = frame_in(zone, g, SnapEdge::Top);
+                    assert_eq!(h - dock - (max.loc.y + max.size.h), g);
+                }
+            }
+        }
+    }
 }

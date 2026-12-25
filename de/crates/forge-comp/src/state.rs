@@ -126,6 +126,8 @@ pub struct Forge {
     pub redraw: bool,
     /// While a window is dragged towards an edge: where it would snap.
     pub snap_preview: Option<(Rectangle<i32, Logical>, forge_ipc::SnapEdge)>,
+    /// Where maximised windows were last put (`refit`).
+    pub fitted: Rectangle<i32, Logical>,
     pub switcher: crate::switcher::Switcher,
     pub lock: LockState,
     pub wallpaper: crate::wallpaper::Wallpaper,
@@ -282,6 +284,7 @@ impl Forge {
             frame_now: Instant::now(),
             redraw: true,
             snap_preview: None,
+            fitted: Default::default(),
             switcher: Default::default(),
             lock: LockState::default(),
             wallpaper,

@@ -382,6 +382,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         let (fullscreen, maximized, moving) =
             win_data(&window, |d| (d.fullscreen, d.restore.is_some() && d.snapped.is_none() && (!tiled_ws || d.floating), d.moving));
         let bar = state.has_bar(&window);
+        let maximized = maximized && state.edge_to_edge();
         let r = if fullscreen || maximized { 0.0 } else { radius };
         let frame = state.frame(&window).unwrap_or_default();
 
@@ -827,7 +828,7 @@ pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
         origin: loc - geo.loc,
         bar,
         key: surface.id(),
-        radius: if fullscreen || maximized { 0.0 } else { state.theme.theme.corner_radius },
+        radius: if fullscreen || (maximized && state.edge_to_edge()) { 0.0 } else { state.theme.theme.corner_radius },
         glass: (!fullscreen).then_some(Thickness::Regular),
         own: !win_data(window, |d| d.ssd) && is_forge_app(window),
         from,
