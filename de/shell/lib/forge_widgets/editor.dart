@@ -2,6 +2,7 @@
 // to add one, and the options sheet.
 
 import 'package:flutter/material.dart';
+import 'package:forge_ui/forge_ui.dart';
 
 import '../services/panes.dart';
 import '../services/shell_state.dart';
@@ -102,7 +103,7 @@ class Gallery extends StatelessWidget {
       onClose: onClose,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), shrinkWrap: true, children: [
         for (final g in order) ...[
-          Padding(padding: const EdgeInsets.fromLTRB(4, 12, 0, 8), child: Text(g, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText))),
+          Padding(padding: const EdgeInsets.fromLTRB(4, 12, 0, 8), child: Text(g, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: StillWater.of(p).dim))),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final k in groups[g]!) _KindTile(kind: k, onTap: () => onPick(k)),
           ]),
@@ -153,7 +154,7 @@ class _KindTileState extends State<_KindTile> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(widget.kind.name, style: TextStyle(fontWeight: FontWeight.w600, color: p.text)),
-                Text(widget.kind.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.dimText)),
+                Text(widget.kind.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: StillWater.of(p).dim)),
               ]),
             ),
           ]),
@@ -185,7 +186,7 @@ class OptionsSheet extends StatelessWidget {
       width: 440,
       onClose: onClose,
       child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 18), shrinkWrap: true, children: [
-        if (kind == null || kind.options.isEmpty) Text('Nothing to set for this one.', style: TextStyle(color: p.dimText)),
+        if (kind == null || kind.options.isEmpty) Text('Nothing to set for this one.', style: TextStyle(color: StillWater.of(p).dim)),
         for (final o in kind?.options ?? const <WidgetOption>[])
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -194,7 +195,7 @@ class OptionsSheet extends StatelessWidget {
               // Chips, not a drop-down: its menu would fall outside the pane.
               OptionType.choice => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(o.label, style: TextStyle(color: p.text)),
-                  if (o.help != null) Text(o.help!, style: TextStyle(fontSize: 11, color: p.dimText)),
+                  if (o.help != null) Text(o.help!, style: TextStyle(fontSize: 11, color: StillWater.of(p).dim)),
                   const SizedBox(height: 6),
                   Wrap(spacing: 6, runSpacing: 6, children: [
                     for (final e in o.choices.entries)
@@ -239,7 +240,7 @@ class _Labeled extends StatelessWidget {
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(o.label, style: TextStyle(color: p.text)),
-          if (o.help != null) Text(o.help!, style: TextStyle(fontSize: 11, color: p.dimText)),
+          if (o.help != null) Text(o.help!, style: TextStyle(fontSize: 11, color: StillWater.of(p).dim)),
         ]),
       ),
       control,
@@ -272,7 +273,7 @@ class _TextOptionState extends State<_TextOption> {
     final long = widget.o.type == OptionType.longText;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(widget.o.label, style: TextStyle(color: p.text)),
-      if (widget.o.help != null) Text(widget.o.help!, style: TextStyle(fontSize: 11, color: p.dimText)),
+      if (widget.o.help != null) Text(widget.o.help!, style: TextStyle(fontSize: 11, color: StillWater.of(p).dim)),
       const SizedBox(height: 6),
       TextField(
         controller: _c,
