@@ -136,7 +136,7 @@ mod tests {
 
     /// Where panes pop up on a 1920x1080 screen: quick settings, launcher,
     /// toasts, the centre, the power menu, the dock's menu, the OSD.
-    const PLACES: [[u32; 4]; 7] = [
+    const PLACES: [[u32; 4]; 10] = [
         [1522, 62, 383, 430],
         [620, 250, 680, 588],
         [1500, 56, 406, 344],
@@ -144,6 +144,10 @@ mod tests {
         [700, 350, 520, 350],
         [640, 780, 260, 200],
         [800, 880, 320, 100],
+        // The shortcut panel, the switcher and the widget board.
+        [570, 193, 780, 694],
+        [680, 474, 560, 132],
+        [14, 62, 400, 1006],
     ];
 
     /// The Still Water wallpapers leave the design's tint alone: dark glass

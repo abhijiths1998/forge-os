@@ -84,15 +84,15 @@ class ShortcutPanel extends StatelessWidget {
                 child: Press(
                   onTap: enabled ? onTap : null,
                   radius: 16,
-                  width: 116,
+                  width: 141,
                   height: 92,
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                   child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                     LineIcon(icon, size: 24, color: style.ink),
                     const SizedBox(height: 8),
                     Text(label, textAlign: TextAlign.center, style: style.small.copyWith(color: style.ink), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    if (action != null && _keyFor(action) != null)
-                      Text(_keyFor(action)!, style: style.small.copyWith(fontSize: 10.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    // A line even without a binding, so the icons line up.
+                    Text((action == null ? null : _keyFor(action)) ?? '', style: style.small.copyWith(fontSize: 10.5), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
                 ),
               ),
@@ -102,7 +102,7 @@ class ShortcutPanel extends StatelessWidget {
     return GlassPanel(
       id: PaneId.shortcuts,
       palette: p,
-      width: 660,
+      width: 780,
       radius: 28,
       padding: const EdgeInsets.all(18),
       child: Column(

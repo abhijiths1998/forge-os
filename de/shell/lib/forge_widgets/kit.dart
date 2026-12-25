@@ -111,21 +111,21 @@ class WidgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = ShellState.instance.palette;
-    final own = solid || opaque;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: own ? p.window.withValues(alpha: solid ? 0.97 : 0.72) : null,
+        // On a pane, a faint fill: the glass and its rim are forge-comp's.
+        color: solid ? p.window.withValues(alpha: 0.97) : (opaque ? StillWater.of(p).fill : null),
         borderRadius: BorderRadius.circular(widgetRadius),
         // Clear on the glass, not absent: the border also insets the content.
-        border: Border.all(color: highlight ? p.accent : (own ? p.rim : Colors.transparent), width: highlight ? 1.5 : 1),
+        border: Border.all(color: highlight ? p.accent : (solid ? p.rim : Colors.transparent), width: highlight ? 1.5 : 1),
       ),
       child: DefaultTextStyle.merge(style: TextStyle(color: p.text), child: IconTheme.merge(data: IconThemeData(color: p.text), child: child)),
     );
   }
 }
 
-/// A widget's small caps header: icon, title, something on the right.
+/// A widget's header: icon, title, something on the right.
 class WidgetHeader extends StatelessWidget {
   const WidgetHeader({super.key, required this.icon, required this.title, this.trailing});
   final IconData icon;
@@ -136,10 +136,10 @@ class WidgetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ShellState.instance.palette;
     return Row(children: [
-      Icon(icon, size: 14, color: p.accent),
-      const SizedBox(width: 6),
+      Icon(icon, size: 15, color: p.accent),
+      const SizedBox(width: 7),
       Expanded(
-        child: Text(title.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, letterSpacing: 1.2, fontWeight: FontWeight.w600, color: p.dimText)),
+        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 12.5, color: p.dimText)),
       ),
       if (trailing != null) DefaultTextStyle.merge(style: TextStyle(fontSize: 11, color: p.dimText), child: trailing!),
     ]);

@@ -15,6 +15,8 @@ use crate::{
 };
 
 const ROW: f32 = 46.0;
+/// The rows' gap to the pane's edge: concentric with its corners.
+const INSET: f32 = 12.0;
 const WIDTH: f32 = 560.0;
 const MAX_ROWS: usize = 10;
 pub const RADIUS: f32 = 26.0;
@@ -119,7 +121,24 @@ impl Forge {
 
 /// The switcher's logical size for `n` windows.
 pub fn size(n: usize) -> (i32, i32) {
-    (WIDTH as i32, (24.0 + ROW * n.min(MAX_ROWS) as f32 + 16.0) as i32)
+    (WIDTH as i32, (2.0 * INSET - 6.0 + ROW * n.min(MAX_ROWS) as f32) as i32)
+}
+
+/// "org.forgeos.files" as people say it: "Files".
+fn app_name(id: &str) -> String {
+    let last = id.rsplit('.').find(|p| !p.is_empty() && *p != "desktop").unwrap_or(id);
+    let mut c = last.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn app_ids_read_as_names() {
+        for (id, name) in [("org.forgeos.files", "Files"), ("firefox", "Firefox"), ("org.gnome.Nautilus", "Nautilus"), ("x.desktop", "X"), ("", "")] {
+            assert_eq!(super::app_name(id), name);
+        }
+    }
 }
 
 fn draw(key: &Key, theme: &Theme) -> Option<MemoryRenderBuffer> {
@@ -140,19 +159,25 @@ fn draw(key: &Key, theme: &Theme) -> Option<MemoryRenderBuffer> {
     let selected = Rgba(1.0, 1.0, 1.0, if key.dark { 0.18 } else { 0.55 });
     let first = key.index.saturating_sub(MAX_ROWS - 1);
     for (i, (title, app, ws)) in key.rows.iter().enumerate().skip(first).take(MAX_ROWS) {
-        let y = 16.0 + (i - first) as f32 * ROW;
+        let y = INSET + (i - first) as f32 * ROW;
         if i == key.index {
-            rect(&mut pixmap, 12.0, y, w as f32 - 24.0, ROW - 6.0, 14.0, selected);
+            rect(&mut pixmap, INSET, y, w as f32 - 2.0 * INSET, ROW - 6.0, RADIUS - INSET, selected);
         }
         let base = if key.dark { Rgba::hex("#F3F1F6", 1.0) } else { Rgba::hex("#14302F", 1.0) }.unwrap_or_else(|| theme.text());
         let soft = base.with_alpha(if key.dark { 0.72 } else { 0.77 });
         let ink = if i == key.index { base } else { soft };
-        draw_text_sized(&mut pixmap, font, title, w as f32 / 2.0 - 30.0, y + ROW / 2.0 - 7.0, w as f32 - 140.0, s, ink, 14.0);
-        let tag = format!("{}  ·  {}", app, ws);
-        draw_text_sized(&mut pixmap, font, &tag, w as f32 / 2.0 - 30.0, y + ROW / 2.0 + 10.0, w as f32 - 140.0, s, soft, 10.5);
+        // The app under the title, unless the title already says it.
+        let name = app_name(app);
+        let one = name.eq_ignore_ascii_case(title) || title == app;
+        let title = if title == app { &name } else { title };
+        let mid = y + ROW / 2.0 - 3.0;
+        draw_text_sized(&mut pixmap, font, title, w as f32 / 2.0 - 30.0, if one { mid } else { mid - 8.0 }, w as f32 - 140.0, s, ink, 14.0);
+        if !one {
+            draw_text_sized(&mut pixmap, font, &name, w as f32 / 2.0 - 30.0, mid + 9.0, w as f32 - 140.0, s, soft, 11.5);
+        }
         // The workspace number as a badge on the right.
-        rect(&mut pixmap, w as f32 - 62.0, y + 9.0, 34.0, 24.0, 8.0, if i == key.index { theme.accent } else { selected });
-        draw_text_sized(&mut pixmap, font, &ws.to_string(), w as f32 - 45.0, y + 21.0, 30.0, s, if i == key.index { Rgba(0.165, 0.102, 0.133, 1.0) } else { base }, 12.0);
+        rect(&mut pixmap, w as f32 - 62.0, y + 8.0, 34.0, 24.0, 8.0, if i == key.index { theme.accent } else { selected });
+        draw_text_sized(&mut pixmap, font, &ws.to_string(), w as f32 - 45.0, y + 20.0, 30.0, s, if i == key.index { Rgba(0.165, 0.102, 0.133, 1.0) } else { base }, 12.0);
     }
     let (pw, ph) = (pixmap.width() as i32, pixmap.height() as i32);
     let mut buffer = MemoryRenderBuffer::new(Fourcc::Abgr8888, (pw, ph), key.scale, Transform::Normal, None);
