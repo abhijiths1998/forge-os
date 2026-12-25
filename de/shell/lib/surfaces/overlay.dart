@@ -3,6 +3,8 @@
 // The glass under each panel, and its coming and going, is forge-comp's
 // (services/panes.dart).
 
+import 'dart:io';
+
 import 'package:flutter/material.dart' hide Notification;
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
@@ -207,12 +209,22 @@ class NotificationBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
-    final image = n.image ?? (n.appIcon.startsWith('/') ? n.appIcon : null);
+    // A file, or an icon's name (notify-send -i files) which we know by the
+    // app it belongs to.
+    final named = n.image ?? n.appIcon;
+    final image = named.startsWith('/') ? named : s.apps.where((a) => a.id == named).firstOrNull?.iconPath;
+    // Icons are tiles; anything else is a picture, cropped to the square.
+    final icon = image != null && (image.endsWith('.svg') || image.contains('/icons/') || image.contains('/pixmaps/'));
     final critical = n.urgency >= 2;
     final actions = [for (final a in n.actions) if (a.key != 'default') a];
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (image != null)
+      if (image != null && icon)
         AppTile(path: image, name: n.appName, size: 40)
+      else if (image != null)
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Image.file(File(image), width: 40, height: 40, fit: BoxFit.cover, cacheHeight: 120, errorBuilder: (_, _, _) => const SizedBox(width: 40, height: 40)),
+        )
       else
         Container(
           width: 40,

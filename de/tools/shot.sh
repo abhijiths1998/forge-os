@@ -26,6 +26,8 @@
 #     --stub CMD         run by bash in the session before forge-daemon, to
 #                        stand in for hardware: the daemon's system bus is
 #                        then the session's private one
+#     --notifications    forge-daemon serves notifications, on the private
+#                        session bus (notify-send then shows toasts)
 #     --daemon-env NAME=VALUE, --shell-env NAME=VALUE
 #                        for forge-daemon's or forge-shell's environment
 #     --host-shot        also <out>-host.png: what the host got on screen, so
@@ -72,13 +74,14 @@ stop_run() {
 }
 
 out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=() host=0 new_user=0 size=1920x1080
-datadir="" stub="" daemon_env=() shell_env=()
+datadir="" stub="" daemon_env=() shell_env=() no_notif=--no-notifications
 while (($#)); do
     case $1 in
     --light) mode=light ;;
     --dark) mode=dark ;;
     --bench) bench=1 ;;
     --host-shot) host=1 ;;
+    --notifications) no_notif="" ;;
     --new-user) new_user=1 ;;
     --keep) keep=1 ;;
     --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop | --size | --data | --stub | --daemon-env | --shell-env)
@@ -237,7 +240,7 @@ if [[ -n $stub ]]; then
 fi
 # With stand-ins for hardware, the daemon finds them on the session's bus.
 [[ -n $stub ]] && daemon_env+=("DBUS_SYSTEM_BUS_ADDRESS=unix:path=$W/run/bus")
-setsid "${inside[@]}" ${daemon_env[@]+"${daemon_env[@]}"} "$B/forge-daemon" --no-notifications --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
+setsid "${inside[@]}" ${daemon_env[@]+"${daemon_env[@]}"} "$B/forge-daemon" ${no_notif:+"$no_notif"} --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
 wait_for "forge-daemon" test -S "$W/run/daemon.sock"
 setsid "${inside[@]}" ${shell_env[@]+"${shell_env[@]}"} "$SHELL_BIN" </dev/null >"$W/shell.log" 2>&1 &
 shell_pid=$!
