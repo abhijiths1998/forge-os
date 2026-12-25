@@ -180,6 +180,10 @@ pub struct WinData {
     /// What it last showed and its geometry then, for the close animation
     /// of an app that just hangs up: its surfaces are gone before anyone
     /// hears the window closed.
+    ///
+    /// Textures only, no wl_buffer (a client gets its buffers back as ever),
+    /// replaced each frame, and dropped when the window leaves the screen:
+    /// at most one set for each window on show.
     pub last: Option<(Vec<crate::anim::Snap>, Rectangle<i32, Logical>)>,
 }
 

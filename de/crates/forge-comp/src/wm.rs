@@ -206,6 +206,7 @@ impl Forge {
         win_data(window, |d| d.parked = Some(loc));
         window.set_activated(false);
         self.space.unmap_elem(window);
+        win_data(window, |d| d.last = None);
         self.minimized.push(window.clone());
         match self.top_window() {
             Some(top) => self.focus_window(&top),

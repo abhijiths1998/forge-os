@@ -52,6 +52,7 @@ impl Forge {
             w.set_activated(false);
             win::send(&w);
             self.space.unmap_elem(&w);
+            win_data(&w, |d| d.last = None);
             self.offscreen.push(w);
         }
         let (arriving, staying): (Vec<Window>, Vec<Window>) =
@@ -109,6 +110,7 @@ impl Forge {
             window.set_activated(false);
             win::send(window);
             self.space.unmap_elem(window);
+            win_data(window, |d| d.last = None);
             self.offscreen.push(window.clone());
             if let Some(top) = self.top_window() {
                 self.focus_window(&top);
