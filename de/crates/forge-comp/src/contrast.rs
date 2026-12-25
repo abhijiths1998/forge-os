@@ -1,11 +1,22 @@
 //! The contrast guard: how opaque a pane's tint has to be for its text to
-//! keep 4.5:1 over what is really behind it. Never an outline; the glass
+//! stay readable over what is really behind it. Never an outline; the glass
 //! just gets a shade denser. Sums only, so it can be tested.
+//!
+//! It acts only when the design's own tint would leave primary text under
+//! 4.5:1, or secondary text clearly under what the reference pictures give it
+//! (about 2.9:1 over the dusk sky). Once it acts it brings secondary text to
+//! 4.5:1 where that can be reached.
 
 use crate::material::Material;
 
 /// What WCAG asks of body text.
 pub const WANTED: f32 = 4.5;
+/// Secondary text under this makes it act. A little under the reference's
+/// ~2.9:1, so the Still Water wallpapers keep the design's tint.
+pub const SECONDARY_FLOOR: f32 = 2.55;
+/// Once raised, the backdrop has to be this much better than the triggers
+/// before the tint comes down, so it doesn't flicker around them.
+const RELEASE: f32 = 0.2;
 /// Past this it would stop being glass.
 pub const MAX_ALPHA: f32 = 0.93;
 /// The design's inks and their secondary alphas (PROMPT.md, Colour and type).
@@ -28,13 +39,24 @@ fn mix(under: [f32; 3], over: [f32; 3], a: f32) -> [f32; 3] {
     [0, 1, 2].map(|i| under[i] + (over[i] - under[i]) * a)
 }
 
-/// The secondary text's contrast on a pane of tint `alpha` over `behind`,
-/// on a tile (white 10 % in the dark, where it costs contrast).
-pub fn secondary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 {
-    // The pane shader's saturation, its tint, a little of the sheen.
+/// The pane's own colour: the shader's saturation, its tint, a little of the
+/// sheen.
+fn pane(behind: [f32; 3], m: &Material, alpha: f32) -> [f32; 3] {
     let grey = 0.213 * behind[0] + 0.715 * behind[1] + 0.072 * behind[2];
     let vivid = behind.map(|c| (grey + (c - grey) * m.saturation).clamp(0.0, 1.0));
-    let mut bg = mix(mix(vivid, m.tint, alpha), [1.0; 3], 0.04);
+    mix(mix(vivid, m.tint, alpha), [1.0; 3], 0.04)
+}
+
+/// The primary text's contrast on a pane of tint `alpha` over `behind`.
+pub fn primary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 {
+    let ink = if dark { INK_DARK.0 } else { INK_LIGHT.0 };
+    ratio(luminance(ink), luminance(pane(behind, m, alpha)))
+}
+
+/// The secondary text's contrast on a tile of that pane (white 10 % in the
+/// dark, where it costs contrast).
+pub fn secondary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 {
+    let mut bg = pane(behind, m, alpha);
     let (ink, a) = if dark { INK_DARK } else { INK_LIGHT };
     if dark {
         bg = mix(bg, [1.0; 3], 0.10);
@@ -43,8 +65,9 @@ pub fn secondary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 
 }
 
 /// The tint alpha the worst of `samples` needs: 0 if the material's own is
-/// enough. A few stray pixels (the worst fiftieth) don't count.
-pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool) -> f32 {
+/// enough. `raised` says the guard is already acting on this pane. A few stray
+/// pixels (the worst fiftieth) don't count.
+pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool) -> f32 {
     if samples.is_empty() {
         return 0.0;
     }
@@ -55,8 +78,12 @@ pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool) -> f32 {
         if dark { o.reverse() } else { o }
     });
     let worst = sorted[sorted.len() / 50];
-    if secondary(worst, m, m.tint_alpha, dark) >= WANTED {
+    let spare = if raised { RELEASE } else { 0.0 };
+    if primary(worst, m, m.tint_alpha, dark) >= WANTED + spare && secondary(worst, m, m.tint_alpha, dark) >= SECONDARY_FLOOR + spare {
         return 0.0;
+    }
+    if secondary(worst, m, MAX_ALPHA, dark) <= WANTED {
+        return MAX_ALPHA;
     }
     let (mut lo, mut hi) = (m.tint_alpha, MAX_ALPHA);
     for _ in 0..8 {
@@ -70,7 +97,7 @@ pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool) -> f32 {
 /// up at once when it needs clearly more, down only when it needs much
 /// less, so a flickering backdrop doesn't make the glass flicker.
 pub fn settle(current: f32, needed: f32) -> f32 {
-    if needed > current + 0.02 || needed < current - 0.08 || (needed == 0.0 && current > 0.0 && current < 0.6) {
+    if needed > current + 0.02 || needed < current - 0.08 || needed == 0.0 {
         needed
     } else {
         current
@@ -90,31 +117,81 @@ mod tests {
     fn white_behind_dark_glass_needs_more_tint() {
         let m = thick(true);
         let white = [[1.0; 3]; 100];
-        let a = needed(&white, &m, true);
+        let a = needed(&white, &m, true, false);
         assert!(a > m.tint_alpha && a <= MAX_ALPHA, "{a}");
         assert!(secondary(white[0], &m, a, true) >= WANTED - 0.05);
+        assert!(primary(white[0], &m, a, true) >= WANTED);
         // The base tint alone would not do.
-        assert!(secondary(white[0], &m, m.tint_alpha, true) < WANTED);
+        assert!(primary(white[0], &m, m.tint_alpha, true) < WANTED);
     }
 
     #[test]
     fn black_behind_light_glass_needs_more_tint() {
         let m = thick(false);
         let black = [[0.0; 3]; 100];
-        let a = needed(&black, &m, false);
+        let a = needed(&black, &m, false, false);
         assert!(a > m.tint_alpha && a <= MAX_ALPHA, "{a}");
         assert!(secondary(black[0], &m, a, false) >= WANTED - 0.05);
     }
 
+    /// Where panes pop up on a 1920x1080 screen: quick settings, launcher,
+    /// toasts, the centre, the power menu, the dock's menu, the OSD.
+    const PLACES: [[u32; 4]; 7] = [
+        [1522, 62, 383, 430],
+        [620, 250, 680, 588],
+        [1500, 56, 406, 344],
+        [700, 50, 520, 650],
+        [700, 350, 520, 350],
+        [640, 780, 260, 200],
+        [800, 880, 320, 100],
+    ];
+
+    /// The Still Water wallpapers leave the design's tint alone: dark glass
+    /// over dusk and night, light over dawn and day.
+    #[test]
+    fn still_water_keeps_the_design() {
+        for (name, dark) in [("dawn", false), ("day", false), ("dusk", true), ("night", true)] {
+            let path = format!("{}/../../session/wallpapers/ForgeStillWater/contents/times/{name}.jpg", env!("CARGO_MANIFEST_DIR"));
+            let picture = image::open(path).unwrap().resize_exact(480, 270, image::imageops::FilterType::Triangle);
+            // Sigma 20 on the screen, at a quarter of its size.
+            let picture = picture.blur(5.0).to_rgb8();
+            for place in PLACES {
+                let [x, y, w, h] = place.map(|v| v / 4);
+                let part = image::imageops::crop_imm(&picture, x, y, w, h).to_image();
+                let probe = image::imageops::resize(&part, 16, 16, image::imageops::FilterType::Triangle);
+                let samples: Vec<[f32; 3]> = probe.pixels().map(|p| p.0.map(|c| c as f32 / 255.0)).collect();
+                assert_eq!(needed(&samples, &thick(dark), dark, false), 0.0, "{name} at {place:?}");
+            }
+        }
+    }
+
     #[test]
     fn calm_backdrops_keep_the_design() {
-        assert_eq!(needed(&[[0.1, 0.1, 0.2]; 64], &thick(true), true), 0.0);
-        assert_eq!(needed(&[[0.8, 0.85, 0.9]; 64], &thick(false), false), 0.0);
-        assert_eq!(needed(&[], &thick(true), true), 0.0);
+        assert_eq!(needed(&[[0.1, 0.1, 0.2]; 64], &thick(true), true, false), 0.0);
+        assert_eq!(needed(&[[0.8, 0.85, 0.9]; 64], &thick(false), false, false), 0.0);
+        assert_eq!(needed(&[], &thick(true), true, false), 0.0);
         // One bright speck isn't a bright backdrop.
         let mut speck = [[0.05; 3]; 256];
         speck[0] = [1.0; 3];
-        assert_eq!(needed(&speck, &thick(true), true), 0.0);
+        assert_eq!(needed(&speck, &thick(true), true, false), 0.0);
+    }
+
+    #[test]
+    fn hovering_around_the_threshold_does_not_flicker() {
+        let m = thick(true);
+        // The dimmest grey that makes it act.
+        let edge = (0..=1000).map(|i| i as f32 / 1000.0).find(|&v| needed(&[[v; 3]; 64], &m, true, false) > 0.0).unwrap();
+        let mut tint = 0.0;
+        let mut changes = 0;
+        for i in 0..20 {
+            let v = edge + if i % 2 == 0 { 0.005 } else { -0.005 };
+            let next = settle(tint, needed(&[[v; 3]; 64], &m, true, tint > 0.0));
+            changes += (next != tint) as u32;
+            tint = next;
+        }
+        assert_eq!(changes, 1);
+        // Clearly better lets it go.
+        assert_eq!(settle(tint, needed(&[[0.1; 3]; 64], &m, true, true)), 0.0);
     }
 
     #[test]

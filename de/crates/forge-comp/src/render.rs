@@ -511,8 +511,8 @@ fn popup_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Outpu
         }
         for (pane, samples) in report.samples {
             let Some(want) = wants.iter().find(|w| w.id == pane) else { continue };
-            let needed = contrast::needed(&samples, &want.thickness.material(&theme), theme.dark);
             let was = if pane == SWITCHER { state.switcher.tint as f64 } else { state.panes.tint_target(pane) };
+            let needed = contrast::needed(&samples, &want.thickness.material(&theme), theme.dark, was > 0.0);
             let tint = contrast::settle(was as f32, needed);
             if (tint as f64 - was).abs() > 1e-6 {
                 state.animating_now = true;
