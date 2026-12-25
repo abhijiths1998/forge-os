@@ -100,7 +100,7 @@ impl Forge {
         // A window that opened bigger than the free area (Chromium, or a
         // large one at a high scale) is asked to fit it: else it runs under
         // the dock. One that can't be that small keeps its own size.
-        let gap = self.config.appearance.gaps as i32;
+        let gap = self.gaps();
         let room: smithay::utils::Size<i32, Logical> = (zone.size.w - gap * 2, zone.size.h - gap * 2 - bar).into();
         if !win_data(window, |d| d.fullscreen) && (size.w > zone.size.w || size.h + bar > zone.size.h) {
             size = (size.w.min(room.w), size.h.min(room.h)).into();

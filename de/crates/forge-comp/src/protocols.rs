@@ -219,7 +219,10 @@ impl PointerConstraintsHandler for Forge {
             .and_then(|w| self.space.element_location(w).map(|l| l - w.geometry().loc))
             .unwrap_or_default()
             .to_f64();
-        pointer.set_location(origin + location);
+        // A hint off every screen would leave the pointer out of sight.
+        let to = origin + location;
+        let screens: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
+        pointer.set_location(crate::recovery::pointer_home(to, &screens).unwrap_or(to));
     }
 }
 delegate_pointer_constraints!(Forge);

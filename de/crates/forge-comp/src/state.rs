@@ -68,6 +68,8 @@ pub struct Forge {
     pub offscreen: Vec<Window>,
     /// The output the pointer is on: new windows open there.
     pub output: Option<Output>,
+    /// Shell surfaces with no screen to be on yet.
+    pub pending_layers: Vec<smithay::desktop::LayerSurface>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -91,6 +93,8 @@ pub struct Forge {
     pub tiled_workspaces: BTreeSet<u32>,
     /// The title-bar button the pointer is over.
     pub hover: Option<(Window, Button)>,
+    /// Pointer buttons held down (evdev codes).
+    pub buttons_down: Vec<u32>,
     /// Super is down and nothing else has happened since: releasing it
     /// opens the launcher.
     pub super_alone: bool,
@@ -252,6 +256,7 @@ impl Forge {
             minimized: Vec::new(),
             offscreen: Vec::new(),
             output: None,
+            pending_layers: Vec::new(),
             compositor_state,
             xdg_shell_state,
             xdg_decoration_state,
@@ -270,6 +275,7 @@ impl Forge {
             active_workspace: 1,
             tiled_workspaces,
             hover: None,
+            buttons_down: Vec::new(),
             super_alone: false,
             last_bar_click: None,
             ipc,

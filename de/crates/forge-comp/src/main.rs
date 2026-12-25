@@ -16,6 +16,8 @@ mod focus;
 mod glass;
 mod material;
 mod grabs;
+mod outputs;
+mod recovery;
 mod handlers;
 mod idle;
 mod input;

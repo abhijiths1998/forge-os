@@ -91,7 +91,7 @@ impl Forge {
 
     pub fn cycle_workspace(&mut self, delta: i32) {
         let n = self.workspace_count() as i32;
-        let next = (self.active_workspace as i32 - 1 + delta).rem_euclid(n) + 1;
+        let next = (i64::from(self.active_workspace) - 1 + i64::from(delta)).rem_euclid(i64::from(n)) + 1;
         self.switch_workspace(next as u32);
     }
 
@@ -131,7 +131,12 @@ impl Forge {
     /// Where a window snapped to `edge` goes: its whole frame, title bar
     /// included, in the free area of the output it's on, less the gaps.
     pub fn snap_rect(&self, edge: SnapEdge) -> Rectangle<i32, Logical> {
-        frame_in(self.usable_area(), self.config.appearance.gaps as i32, edge)
+        frame_in(self.usable_area(), self.gaps(), edge)
+    }
+
+    /// forge.toml's gaps, kept to something a screen can hold.
+    pub fn gaps(&self) -> i32 {
+        self.config.appearance.gaps.min(200) as i32
     }
 
     /// A maximised window that stands clear of the screen's edges keeps its
@@ -144,6 +149,10 @@ impl Forge {
     /// changed (the dock shown or hidden, the screen's scale or size, the
     /// gaps). True if it had.
     pub fn refit(&mut self) -> bool {
+        // With no screen there is no free area: windows keep their places.
+        if self.output.is_none() {
+            return false;
+        }
         let area = self.snap_rect(SnapEdge::Top);
         if area == self.fitted {
             return false;
@@ -322,7 +331,7 @@ impl Forge {
     pub fn relayout(&mut self) {
         self.refit();
         let ws = self.active_workspace;
-        if !self.tiled_workspaces.contains(&ws) {
+        if self.output.is_none() || !self.tiled_workspaces.contains(&ws) {
             return;
         }
         let tiles: Vec<Window> = self
@@ -342,7 +351,7 @@ impl Forge {
         let mut ordered = tiles.clone();
         ordered.sort_by_key(|w| win_data(w, |d| d.id));
         let zone = self.usable_area();
-        let g = self.config.appearance.gaps as i32;
+        let g = self.gaps();
         let (x, y, w, h) = (zone.loc.x + g, zone.loc.y + g, zone.size.w - 2 * g, zone.size.h - 2 * g);
         let n = ordered.len() as i32;
         let ratio = self.config.workspaces.master_ratio.clamp(0.2, 0.8);
@@ -364,7 +373,7 @@ impl Forge {
                 let sx = x + mw + g;
                 let sw = w - mw - g;
                 let count = n - 1;
-                let sh = (h - g * (count - 1)) / count;
+                let sh = ((h - g * (count - 1)) / count).max(1);
                 Rectangle::new((sx, y + (i - 1) * (sh + g)).into(), (sw, sh).into())
             };
             self.place_frame(win, rect, &TILED);

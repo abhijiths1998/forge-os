@@ -16,6 +16,7 @@ use smithay::{
         EventLoop,
         timer::{TimeoutAction, Timer},
     },
+    reexports::wayland_server::backend::GlobalId,
     utils::{Physical, Rectangle, Size, Transform},
 };
 
@@ -26,6 +27,8 @@ pub struct Winit {
     damage_tracker: OutputDamageTracker,
     glass: Option<crate::glass::Glass>,
     output: Output,
+    /// The output's global; None while the test has it unplugged.
+    global: Option<GlobalId>,
     last_render: Instant,
     scheduled: bool,
     /// FORGE_FRAME_STATS=1 (tools/shot.sh --bench): every frame is drawn in
@@ -46,7 +49,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
         "nested".to_string(),
         PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Forge".into(), model: "Nested".into() },
     );
-    let _global = output.create_global::<Forge>(&state.display_handle);
+    let global = Some(output.create_global::<Forge>(&state.display_handle));
     output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
@@ -77,7 +80,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     }
     let glass = Some(crate::glass::Glass::new(backend.renderer()));
     let damage_tracker = OutputDamageTracker::from_output(&output);
-    state.winit = Some(Winit { backend, damage_tracker, glass, output, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, global, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => state.winit_resized(size),
@@ -93,7 +96,7 @@ impl Forge {
     /// Called after every event-loop dispatch: draws if something changed,
     /// at most once per 60 Hz frame.
     pub fn winit_maybe_render(&mut self) {
-        if !self.redraw || self.winit.is_none() {
+        if !self.redraw || self.winit.as_ref().is_none_or(|w| w.global.is_none()) {
             return;
         }
         // Idle "screens off" draws nothing here either, as on a real screen.
@@ -208,10 +211,27 @@ impl Forge {
     }
 
     /// Test input: the screen at another size. The host's window stays as it
-    /// is, so only what fits is seen.
+    /// is, so only what fits is seen. 0x0 unplugs the screen, the next size
+    /// plugs it in again.
     pub fn test_output_size(&mut self, width: i32, height: i32) -> Result<(), String> {
-        if self.winit.is_none() || !(320..=7680).contains(&width) || !(240..=4320).contains(&height) {
+        let unplug = (width, height) == (0, 0);
+        if self.winit.is_none() || !(unplug || ((320..=7680).contains(&width) && (240..=4320).contains(&height))) {
             return Err("test size needs a nested screen and a sane size".into());
+        }
+        let Some(w) = self.winit.as_mut() else { return Ok(()) };
+        let output = w.output.clone();
+        if unplug {
+            if let Some(global) = w.global.take() {
+                self.display_handle.remove_global::<Forge>(global);
+                self.output_removed(&output);
+            }
+            return Ok(());
+        }
+        if w.global.is_none() {
+            w.global = Some(output.create_global::<Forge>(&self.display_handle));
+            output.change_current_state(Some(Mode { size: (width, height).into(), refresh: 60_000 }), None, None, None);
+            self.space.map_output(&output, (0, 0));
+            self.output_added(&output);
         }
         self.winit_resized((width, height).into());
         Ok(())

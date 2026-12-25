@@ -136,6 +136,17 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Forge {
 }
 
 impl Forge {
+    /// `output` is gone: its waiting copies will never be drawn.
+    pub fn fail_screencopies(&mut self, output: &Output) {
+        self.screencopies.retain(|c| {
+            let gone = &c.output == output;
+            if gone && c.frame.is_alive() {
+                c.frame.failed();
+            }
+            !gone
+        });
+    }
+
     /// Answers the copies waiting on `output`. Called by the backends after
     /// a frame, with the renderer free.
     pub fn fulfil_screencopies(&mut self, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>) {

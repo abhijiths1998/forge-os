@@ -484,20 +484,25 @@ impl WlrLayerShellHandler for Forge {
     }
 
     fn new_layer_surface(&mut self, surface: WlrLayerSurface, output: Option<WlOutput>, _layer: Layer, namespace: String) {
+        let layer = LayerSurface::new(surface, namespace);
         let Some(output) = output
             .as_ref()
             .and_then(Output::from_resource)
+            .filter(|o| self.space.outputs().any(|mapped| mapped == o))
             .or_else(|| self.space.outputs().next().cloned())
         else {
+            // No screen just now: it gets the next one.
+            self.pending_layers.push(layer);
             return;
         };
         let mut map = layer_map_for_output(&output);
-        if let Err(e) = map.map_layer(&LayerSurface::new(surface, namespace)) {
+        if let Err(e) = map.map_layer(&layer) {
             tracing::warn!("layer surface refused: {e}");
         }
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        self.pending_layers.retain(|l| l.layer_surface() != &surface);
         for output in self.space.outputs() {
             let mut map = layer_map_for_output(output);
             let layer = map.layers().find(|l| l.layer_surface() == &surface).cloned();

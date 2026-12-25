@@ -11,12 +11,21 @@ use smithay::{
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform as Tf};
 use xcursor::{CursorTheme, parser::parse_xcursor};
 
+/// Does what a client asked the pointer to look like (its own image, or
+/// none) still count? Only while its surface lives and the pointer is its:
+/// otherwise the pointer could stay invisible for good.
+pub fn client_still_decides(surface_alive: bool, has_pointer: bool, grabbed: bool) -> bool {
+    surface_alive && (has_pointer || grabbed)
+}
+
 pub struct Cursors {
     theme: CursorTheme,
     size: u32,
     cache: HashMap<String, Option<(MemoryRenderBuffer, Point<i32, Logical>)>>,
     /// What has been warned about already.
     warned: HashSet<&'static str>,
+    /// Our own arrow, once it has been needed.
+    own: Option<MemoryRenderBuffer>,
 }
 
 /// The arrow drawn here, for when nothing else can be: a pointer that can't
@@ -42,7 +51,7 @@ impl Cursors {
     pub fn new() -> Self {
         let name = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "Adwaita".into());
         let size = std::env::var("XCURSOR_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or(24);
-        Cursors { theme: CursorTheme::load(&name), size, cache: HashMap::new(), warned: HashSet::new() }
+        Cursors { theme: CursorTheme::load(&name), size, cache: HashMap::new(), warned: HashSet::new(), own: None }
     }
 
     /// The image and its hotspot for a cursor name, trying the theme's
@@ -54,10 +63,11 @@ impl Cursors {
             }
         }
         self.warn_once("the cursor theme has no arrow; drawing our own");
-        let map = arrow()?;
-        // Premultiplied, which is what tiny-skia keeps.
-        let buffer = MemoryRenderBuffer::from_slice(map.data(), Fourcc::Abgr8888, (24, 24), 1, Transform::Normal, None);
-        Some((buffer, Point::from((2, 1))))
+        if self.own.is_none() {
+            // Premultiplied, which is what tiny-skia keeps.
+            self.own = Some(MemoryRenderBuffer::from_slice(arrow()?.data(), Fourcc::Abgr8888, (24, 24), 1, Transform::Normal, None));
+        }
+        Some((self.own.clone()?, Point::from((2, 1))))
     }
 
     pub fn warn_once(&mut self, what: &'static str) {
@@ -71,7 +81,11 @@ impl Cursors {
             return cached.clone();
         }
         let Some(path) = self.theme.load_icon(name) else {
-            self.cache.insert(name.to_string(), None);
+            // An arrow that wasn't found (a moment without file descriptors
+            // or memory) is looked for again, not given up on for the session.
+            if !matches!(name, "default" | "left_ptr") {
+                self.cache.insert(name.to_string(), None);
+            }
             return None;
         };
         // A file that didn't read is tried again, not remembered as missing.
@@ -97,12 +111,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_client_decides_the_pointer_only_while_it_has_it() {
+        assert!(client_still_decides(true, true, false));
+        assert!(client_still_decides(true, false, true), "drag and drop");
+        assert!(!client_still_decides(true, false, false), "hidden by a window the pointer left");
+        assert!(!client_still_decides(false, true, true), "a dead cursor surface");
+    }
+
+    #[test]
     fn there_is_always_an_arrow() {
         let map = arrow().unwrap();
         let alpha = |x: u32, y: u32| map.pixel(x, y).unwrap().alpha();
         assert!(alpha(4, 8) == 255, "solid where the arrow is");
         assert!(alpha(20, 3) == 0, "clear beside it");
-        let mut none = Cursors { theme: CursorTheme::load("no-such-theme"), size: 24, cache: HashMap::new(), warned: HashSet::new() };
+        let mut none = Cursors { theme: CursorTheme::load("no-such-theme"), size: 24, cache: HashMap::new(), warned: HashSet::new(), own: None };
         for name in ["default", "left_ptr", "text"] {
             none.cache.insert(name.into(), None);
         }

@@ -159,6 +159,29 @@ impl Forge {
         }
     }
 
+    /// Lets go of every key and button we think is held, and drops any drag:
+    /// their releases may have gone to another VT, or come before a sleep.
+    pub fn reset_input(&mut self) {
+        self.super_alone = false;
+        self.held = Held::default();
+        self.switcher.close();
+        let time = self.start_time.elapsed().as_millis() as u32;
+        if let Some(keyboard) = self.seat.get_keyboard() {
+            for code in keyboard.pressed_keys() {
+                keyboard.input(self, code, KeyState::Released, SERIAL_COUNTER.next_serial(), time, |_, _, _| FilterResult::<()>::Forward);
+            }
+        }
+        if let Some(pointer) = self.seat.get_pointer() {
+            for button in std::mem::take(&mut self.buttons_down) {
+                let serial = SERIAL_COUNTER.next_serial();
+                pointer.button(self, &ButtonEvent { button, state: ButtonState::Released, serial, time });
+            }
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+            pointer.frame(self);
+        }
+        self.request_redraw_all();
+    }
+
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         let activity = !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. });
         if activity {
@@ -520,7 +543,7 @@ impl Forge {
         self.on_button(if right { BTN_RIGHT } else { BTN_LEFT }, state, time);
     }
 
-    fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
+    pub(crate) fn pointer_to(&mut self, pos: Point<f64, Logical>, time: u32) {
         let pointer = self.seat.get_pointer().unwrap();
         // The output under the pointer is where new windows open.
         if let Some(o) = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(pos))).cloned() {
@@ -587,6 +610,10 @@ impl Forge {
         let serial = SERIAL_COUNTER.next_serial();
         let pressed = state == ButtonState::Pressed;
         self.super_alone = false;
+        self.buttons_down.retain(|b| *b != button);
+        if pressed {
+            self.buttons_down.push(button);
+        }
         if self.lock.is_locked() {
             if self.lock.external {
                 pointer.button(self, &ButtonEvent { button, state, serial, time });
