@@ -25,6 +25,10 @@ const _surfaces = MethodChannel('forge/surfaces');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // A steady caret. Each blink was a frame of the whole engine, so every
+  // surface committed twice a second and the live glass under an open popup
+  // was blurred again for nothing.
+  EditableText.debugDeterministicCursor = true;
   await RustLib.init();
   final roles = <int, String>{};
   try {

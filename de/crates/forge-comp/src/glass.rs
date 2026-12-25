@@ -889,7 +889,7 @@ impl Glass {
         let mut all: Vec<Uniform<'static>> = uniforms.into_iter().map(|(n, v)| Uniform::new(n, v)).collect();
         all.push(Uniform::new("size", [rect.size.w as f32, rect.size.h as f32]));
         all.push(Uniform::new("edge", [0.5 / tsize.w as f32, 0.5 / tsize.h as f32]));
-        ForgeElement::Glass(TextureShaderElement::new(inner, program, all))
+        ForgeElement::Glass(Liquid { id: inner.id().clone(), inner: TextureShaderElement::new(inner, program, all) })
     }
 
     /// The id for a pane that looks like this.
@@ -1086,6 +1086,62 @@ fn pass(renderer: &mut GlesRenderer, src: &GlesTexture, dst: &GlesTexture, progr
     }
     let _sync = frame.finish()?;
     Ok(())
+}
+
+/// A liquid pane. `TextureShaderElement` makes itself a new id every time,
+/// which the damage tracker takes for a new element: every pane repainted
+/// every frame, and the live blur under an open popup never at rest. This
+/// keeps the pane's own id (`id_for`).
+#[derive(Debug)]
+pub struct Liquid {
+    id: Id,
+    inner: TextureShaderElement,
+}
+
+impl Element for Liquid {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.inner.current_commit()
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.inner.src()
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.inner.geometry(scale)
+    }
+    fn location(&self, scale: Scale<f64>) -> Point<i32, Physical> {
+        self.inner.location(scale)
+    }
+    fn transform(&self) -> Transform {
+        self.inner.transform()
+    }
+    fn damage_since(&self, scale: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+        self.inner.damage_since(scale, commit)
+    }
+    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        self.inner.opaque_regions(scale)
+    }
+    fn alpha(&self) -> f32 {
+        self.inner.alpha()
+    }
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+}
+
+impl RenderElement<GlesRenderer> for Liquid {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+    ) -> Result<(), GlesError> {
+        RenderElement::<GlesRenderer>::draw(&self.inner, frame, src, dst, damage, opaque_regions)
+    }
 }
 
 /// A window's surface drawn through the corner-rounding shader.

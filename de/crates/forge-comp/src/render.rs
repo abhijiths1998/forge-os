@@ -23,7 +23,7 @@ use smithay::{
             texture::TextureRenderElement,
             utils::{CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement},
         },
-        gles::{GlesPixelProgram, GlesRenderer, GlesTexture, element::TextureShaderElement},
+        gles::{GlesPixelProgram, GlesRenderer, GlesTexture},
     },
     desktop::{LayerSurface, PopupManager, Window, layer_map_for_output},
     output::Output,
@@ -36,7 +36,7 @@ use crate::{
     anim::{self, Anim, Body, Ghost, Look, RectF},
     contrast,
     deco::{BAR_HEIGHT, BarLook},
-    glass::{Glass, Pane, Part, Rounded, Want},
+    glass::{Glass, Liquid, Pane, Part, Rounded, Want},
     material::Thickness,
     state::{Forge, win_data},
 };
@@ -54,7 +54,7 @@ render_elements! {
     pub ForgeElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Bar=MemoryRenderBufferRenderElement<GlesRenderer>,
-    Glass=TextureShaderElement,
+    Glass=Liquid,
     Inner=InnerElement,
     Warped=RelocateRenderElement<RescaleRenderElement<InnerElement>>,
     Cropped=CropRenderElement<RelocateRenderElement<RescaleRenderElement<InnerElement>>>,

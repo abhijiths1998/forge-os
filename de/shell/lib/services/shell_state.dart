@@ -174,7 +174,14 @@ class ShellState extends ChangeNotifier {
         _shellAction(action);
       case Event_Daemon(:final state):
         StatsHistory.instance.add(state);
-        final quiet = popup == Popup.none && _sameAtAGlance(system, state);
+        // These show the numbers or the player's progress as they move. Any
+        // other popup doesn't, and a repaint of the shell under open glass
+        // blurs it again.
+        const live = {Popup.quickSettings, Popup.widgets, Popup.notifications};
+        final quiet = popup == Popup.none
+            ? _sameAtAGlance(system, state)
+            // Under open glass the panel's CPU figure can wait.
+            : !live.contains(popup) && system != null && _glance(system!) == _glance(state);
         if (state.media != system?.media) mediaAt = DateTime.now();
         system = state;
         daemonConnected = true;
