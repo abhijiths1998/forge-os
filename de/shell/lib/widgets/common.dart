@@ -9,6 +9,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import '../services/panes.dart';
+import '../services/svg_css.dart';
 import 'lucide.g.dart';
 
 /// Counts the times forge-daemon has rewritten Forge's icons (they follow the
@@ -21,7 +22,19 @@ void iconsChanged() {
   svg.cache.clear();
   PaintingBinding.instance.imageCache.clear();
   AppTile._full.clear();
+  _styled.clear();
 }
+
+/// Path -> an SVG icon's text, styles inlined; null if it can't be drawn right.
+final _styled = <String, String?>{};
+
+String? _svgText(String path) => _styled.putIfAbsent(path, () {
+      try {
+        return inlineSvgStyles(File(path).readAsStringSync());
+      } catch (_) {
+        return null;
+      }
+    });
 
 /// One of the Lucide line icons (lucide.g.dart).
 class LineIcon extends StatelessWidget {
@@ -73,7 +86,9 @@ class AppTile extends StatefulWidget {
     try {
       final ui.Image image;
       if (path.endsWith('.svg')) {
-        final info = await vg.loadPicture(SvgFileLoader(File(path)), null);
+        final text = _svgText(path);
+        if (text == null) return false;
+        final info = await vg.loadPicture(SvgStringLoader(text), null);
         final recorder = ui.PictureRecorder();
         final canvas = Canvas(recorder);
         canvas.scale(side / info.size.width, side / info.size.height);
@@ -161,8 +176,9 @@ class AppIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (path.endsWith('.svg')) {
-      return SvgPicture.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size);
+    final svgText = path.endsWith('.svg') ? _svgText(path) : null;
+    if (svgText != null) {
+      return SvgPicture.string(svgText, key: ValueKey('$iconGeneration $path'), width: size, height: size);
     }
     if (path.endsWith('.png')) {
       // Decoded at the screen's own pixels: crisp at any scale.
