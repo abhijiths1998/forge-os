@@ -41,17 +41,17 @@ pub async fn signals_from(conn: &Connection, sender: &str) -> zbus::Result<Messa
 }
 
 /// Run `f` after a burst of messages on `stream` has been quiet for `delay`.
-/// Returns when the stream ends.
+/// Returns when the stream ends or errors (the bus is gone).
 pub async fn watch<F, Fut>(mut stream: MessageStream, delay: Duration, mut f: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = ()>,
 {
-    while stream.next().await.is_some() {
+    while let Some(Ok(_)) = stream.next().await {
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(delay) => break,
-                m = stream.next() => if m.is_none() { return },
+                m = stream.next() => if !matches!(m, Some(Ok(_))) { return },
             }
         }
         f().await;

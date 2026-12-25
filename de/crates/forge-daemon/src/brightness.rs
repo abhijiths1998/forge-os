@@ -88,6 +88,6 @@ impl Ctx {
 
     pub async fn change_brightness(&self, delta: i32) -> Result<(), String> {
         let now = self.hub.read(|s| s.brightness.percent) as i32;
-        self.set_brightness((now + delta).clamp(1, 100) as u32).await
+        self.set_brightness(now.saturating_add(delta).clamp(1, 100) as u32).await
     }
 }

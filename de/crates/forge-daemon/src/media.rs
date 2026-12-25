@@ -106,23 +106,27 @@ pub async fn run(ctx: Arc<Ctx>) {
     loop {
         if !first {
             // A burst of signals (a track change sends several) settles first.
-            let mut changed = false;
+            // A stream that ends or errors means the bus is gone: stop, or
+            // the select below would spin on it for ever.
             let msg = tokio::select! { m = props_s.next() => (m, true), m = owner_s.next() => (m, false) };
-            if let (Some(Ok(m)), is_props) = msg {
-                changed = true;
-                if is_props && let Some(s) = m.header().sender() {
-                    tick += 1;
-                    recent.insert(s.to_string(), tick);
-                }
-            } else if msg.0.is_none() {
-                return;
+            let (Some(Ok(m)), is_props) = msg else { return };
+            if is_props && let Some(s) = m.header().sender() {
+                tick += 1;
+                recent.insert(s.to_string(), tick);
             }
-            let _ = changed;
             loop {
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_millis(120)) => break,
-                    m = props_s.next() => if let Some(Ok(m)) = m && let Some(s) = m.header().sender() { tick += 1; recent.insert(s.to_string(), tick); },
-                    _ = owner_s.next() => {},
+                    m = props_s.next() => {
+                        let Some(Ok(m)) = m else { return };
+                        if let Some(s) = m.header().sender() {
+                            tick += 1;
+                            recent.insert(s.to_string(), tick);
+                        }
+                    }
+                    m = owner_s.next() => {
+                        let Some(Ok(_)) = m else { return };
+                    }
                 }
             }
         }

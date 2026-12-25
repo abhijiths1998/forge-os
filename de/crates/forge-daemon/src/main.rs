@@ -119,6 +119,7 @@ async fn run(args: Args) -> Result<(), String> {
         }
     };
     let thermal_tool = util::find_tool("forge-thermal");
+    let system_bus = system.clone();
     let ctx = Arc::new(Ctx { hub: hub.clone(), session: session.clone(), system, audio: audio.clone(), thermal_tool: thermal_tool.clone(), sync_theme: args.forged_compat || args.theme_sync });
 
     // Thermal profiles are static; load them before anyone connects.
@@ -164,11 +165,21 @@ async fn run(args: Args) -> Result<(), String> {
 
     tracing::info!("listening on {}", sock.display());
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).map_err(|e| e.to_string())?;
-    tokio::select! {
-        _ = ipc::serve(ctx.clone(), listener) => {}
-        _ = term.recv() => {}
-        _ = tokio::signal::ctrl_c() => {}
-    }
+    // Without its bus the daemon can do nothing: end with an error, and
+    // systemd starts a fresh one.
+    let system_gone = async {
+        match &system_bus {
+            Some(c) => c.closed().await,
+            None => std::future::pending().await,
+        }
+    };
+    let result = tokio::select! {
+        _ = ipc::serve(ctx.clone(), listener) => Ok(()),
+        _ = term.recv() => Ok(()),
+        _ = tokio::signal::ctrl_c() => Ok(()),
+        _ = session.closed() => Err("the session bus went away".to_string()),
+        _ = system_gone => Err("the system bus went away".to_string()),
+    };
     let _ = std::fs::remove_file(&sock);
-    Ok(())
+    result
 }

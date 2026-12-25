@@ -126,7 +126,7 @@ impl Ctx {
 
     pub async fn change_volume(&self, delta: i32) -> Result<(), String> {
         let now = self.audio.volume_percent() as i32;
-        let target = (now + delta).clamp(0, MAX_PERCENT as i32) as u32;
+        let target = now.saturating_add(delta).clamp(0, MAX_PERCENT as i32) as u32;
         self.audio.set_volume(target)?;
         self.osd_volume_if_same(now as u32, target);
         Ok(())
