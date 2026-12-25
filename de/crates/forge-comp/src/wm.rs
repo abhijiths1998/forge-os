@@ -103,7 +103,13 @@ impl Forge {
         while self.space.elements().any(|w| w != window && self.space.element_location(w) == Some(loc)) {
             loc += Point::from((28, 28));
         }
-        self.move_window(window, loc, true);
+        // Asked for the whole screen before it had a size: it stays there,
+        // and `loc` is where leaving fullscreen puts it.
+        if win_data(window, |d| d.fullscreen) {
+            win_data(window, |d| d.parked = Some(loc));
+        } else {
+            self.move_window(window, loc, true);
+        }
         self.animate(window, anim::Kind::Open, anim::OPEN_MS);
         if let Some(ws) = rule.and_then(|r| r.workspace) {
             self.move_to_workspace(window, ws);

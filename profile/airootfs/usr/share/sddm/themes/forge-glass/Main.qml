@@ -1,13 +1,14 @@
 /*
- * Forge Glass SDDM theme (Qt 6 greeter).
+ * Forge Glass SDDM theme (Qt 6 greeter): the desktop's lock screen.
  *
- * Big thin clock over the wallpaper, and one frosted-glass card holding the
- * user, password and session fields. The session picker matters: it's how
- * people reach the Gamescope/Steam session.
+ * The wallpaper, the big thin clock and one glass password pill, with small
+ * shapes picked at random standing for what's typed. The user, the session,
+ * the keyboard layout and the power buttons stay small and quiet. The session
+ * picker matters: it's how people reach the Gamescope/Steam session.
  *
  * Light or dark and the accent follow the desktop's Forge theme:
  * forge-theme-sync writes them (accent=, dark=, background=) to
- * theme.conf.user. Without it, this is stock Forge Glass light.
+ * theme.conf.user.
  */
 import QtQuick
 import QtQuick.Controls.Basic
@@ -17,25 +18,29 @@ Rectangle {
     id: root
     width: 1920
     height: 1080
-    color: dark ? "#16182E" : "#EEEEF8"
+    color: dark ? "#1A1C33" : "#738C91"
 
     // SDDM hands config values over as strings (or, in some versions, booleans).
     readonly property bool dark: String(config.dark) === "true"
-    readonly property color ink: dark ? "#E4E6F4" : "#1E2140"
-    readonly property color soft: dark ? "#9296B5" : "#6E7391"
-    readonly property color accent: config.accent ? config.accent : "#6C7CF0"
-    readonly property color danger: dark ? "#F28B9B" : "#D9576E"
-    // The glass's own colour: white over the light wallpaper, deep navy over
-    // the dark one.
-    readonly property color pane: dark ? "#1A1C33" : "#FFFFFF"
-    function glass(alpha) { return Qt.rgba(pane.r, pane.g, pane.b, alpha) }
+    readonly property color accent: config.accent ? config.accent : "#F4B08F"
+    readonly property color ink: "#F3F1F6"
+    readonly property color fieldInk: dark ? "#F3F1F6" : "#14302F"
+    readonly property color pane: dark ? "#1F223D" : "#F4F9F8"
+    function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
     readonly property real u: Math.max(1, height / 1080)   // 1 unit = 1px at 1080p
     property date now: new Date()
+    property bool checking: false
+    property string problem: ""
+    // One shape per character, picked at random: they say nothing about it.
+    property var shapes: []
 
     Timer {
         interval: 1000; running: true; repeat: true
         onTriggered: root.now = new Date()
     }
+    Timer { id: forget; interval: 3000; onTriggered: root.problem = "" }
+    // Never stuck on "Checking" if the daemon says nothing.
+    Timer { interval: 30000; running: root.checking; onTriggered: root.checking = false }
 
     Image {
         id: bg
@@ -46,209 +51,282 @@ Rectangle {
         sourceSize.height: root.height
     }
 
-    // --- Clock ---------------------------------------------------------
-    Column {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: root.height * 0.16
-        spacing: 6 * u
+    component Words: Text {
+        color: root.ink
+        font.family: config.font
+        style: Text.Raised
+        styleColor: "#401A1F44"
+    }
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatTime(root.now, "hh:mm")
-            font.family: config.font
-            font.weight: Font.Thin
-            font.pixelSize: 150 * u
-            color: "white"
-            style: Text.Raised
-            styleColor: "#221E2140"
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Qt.formatDate(root.now, "dddd, MMMM d")
-            font.family: config.font
-            font.weight: Font.Medium
-            font.pixelSize: 22 * u
-            color: "white"
-            style: Text.Raised
-            styleColor: "#221E2140"
+    // A small quiet thing to click.
+    component Quiet: Words {
+        id: quiet
+        signal clicked
+        font.pixelSize: 14 * root.u
+        opacity: area.containsMouse || activeFocus ? 1 : 0.82
+        activeFocusOnTab: true
+        Keys.onReturnPressed: clicked()
+        Keys.onSpacePressed: clicked()
+        scale: area.pressed ? 0.97 : 1
+        Behavior on opacity { NumberAnimation { duration: 120 } }
+        Behavior on scale { NumberAnimation { duration: 120 } }
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            anchors.margins: -8 * root.u
+            hoverEnabled: true
+            onClicked: quiet.clicked()
         }
     }
 
-    // --- Glass card ----------------------------------------------------
-    Item {
-        id: card
-        width: 380 * u
-        height: fields.implicitHeight + 48 * u
+    // --- Clock ---------------------------------------------------------
+    // Where the desktop and lock screen put it: digits centred 229 px down.
+    Words {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: root.height * 0.56
+        y: Math.min(149 * u, root.height * 0.14) + 80 * u - height / 2
+        text: Qt.formatTime(root.now, "hh:mm")
+        font.weight: Font.Light
+        font.pixelSize: 148 * u
+        font.letterSpacing: -148 * u * 0.045
+    }
+    Words {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.min(149 * u, root.height * 0.14) + 171 * u - height / 2
+        text: Qt.formatDate(root.now, "dddd, d MMMM")
+        font.weight: Font.Medium
+        font.pixelSize: 21 * u
+    }
+
+    // --- Who -------------------------------------------------------------
+    TextInput {
+        id: userField
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: pill.y - height - 16 * u
+        text: userModel.lastUser
+        color: root.ink
+        font.family: config.font
+        font.pixelSize: 16 * u
+        font.weight: Font.Medium
+        horizontalAlignment: TextInput.AlignHCenter
+        selectionColor: root.accent
+        activeFocusOnTab: true
+        onAccepted: passwordField.forceActiveFocus()
+        Words {
+            anchors.centerIn: parent
+            visible: userField.text.length === 0 && !userField.activeFocus
+            text: "Username"
+            font.pixelSize: 16 * u
+            opacity: 0.6
+        }
+    }
+
+    // --- The glass pill ------------------------------------------------
+    Item {
+        id: pill
+        width: 300 * u
+        height: 52 * u
+        property real shake: 0
+        x: Math.round((root.width - width) / 2) + shake
+        y: Math.round(root.height * 0.64 - height / 2)
 
         ShaderEffectSource {
             id: behind
             sourceItem: bg
-            sourceRect: Qt.rect(card.x, card.y, card.width, card.height)
+            sourceRect: Qt.rect(pill.x, pill.y, pill.width, pill.height)
             visible: false
         }
         Rectangle {
-            id: cardMask
+            id: pillMask
             anchors.fill: parent
-            radius: 26 * u
+            radius: height / 2
             visible: false
             layer.enabled: true
         }
+        // Without a GPU this draws nothing, and the tint below carries it.
         MultiEffect {
             anchors.fill: parent
             source: behind
             blurEnabled: true
             autoPaddingEnabled: false
             blur: 1.0
-            blurMax: 64
-            blurMultiplier: 1.5
-            saturation: 0.2
+            blurMax: 48
+            saturation: 0.3
             maskEnabled: true
-            maskSource: cardMask
+            maskSource: pillMask
         }
         Rectangle {
             anchors.fill: parent
-            radius: 26 * u
-            color: root.glass(0.5)
-            border.color: root.glass(0.7)
+            radius: height / 2
+            color: root.alpha(root.pane, root.dark ? 0.38 : 0.55)
+            border.color: passwordField.activeFocus ? root.alpha(root.accent, 0.7) : "#40FFFFFF"
             border.width: 1
         }
 
-        Column {
-            id: fields
+        TextInput {
+            id: passwordField
+            anchors.fill: parent
+            // Typed into, never shown: the shapes stand for it.
+            echoMode: TextInput.Password
+            passwordMaskDelay: 0
+            color: "transparent"
+            selectionColor: "transparent"
+            selectedTextColor: "transparent"
+            cursorDelegate: Item {}
+            readOnly: root.checking
+            focus: true
+            activeFocusOnTab: true
+            onAccepted: root.doLogin()
+            onTextChanged: {
+                var s = root.shapes.slice(0, text.length)
+                while (s.length < text.length)
+                    s.push(Math.floor(Math.random() * 5))
+                root.shapes = s
+                if (text.length > 0)
+                    root.problem = ""
+            }
+        }
+
+        Text {
             anchors.centerIn: parent
-            width: parent.width - 48 * u
-            spacing: 12 * u
+            visible: root.shapes.length === 0
+            text: "Password"
+            color: root.alpha(root.fieldInk, 0.6)
+            font.family: config.font
+            font.pixelSize: 15 * u
+        }
 
-            Image {
-                anchors.horizontalCenter: parent.horizontalCenter
-                source: "logo.png"
-                width: 64 * u
-                height: width
-                sourceSize.width: width
-                sourceSize.height: height
-            }
-
-            GlassField {
-                id: userField
-                width: parent.width
-                text: userModel.lastUser
-                placeholderText: "Username"
-                onAccepted: passwordField.forceActiveFocus()
-            }
-
-            Row {
-                width: parent.width
-                spacing: 8 * u
-
-                GlassField {
-                    id: passwordField
-                    width: parent.width - goButton.width - parent.spacing
-                    echoMode: TextInput.Password
-                    placeholderText: "Password"
-                    focus: true
-                    onAccepted: root.doLogin()
-                }
-
-                Button {
-                    id: goButton
-                    width: 44 * u
-                    height: passwordField.height
-                    onClicked: root.doLogin()
-                    contentItem: Text {
-                        text: "→"
-                        color: "white"
-                        font.pixelSize: 20 * u
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+        // Circle, rounded square, triangle, diamond, spark; the last 13.
+        Canvas {
+            id: marks
+            anchors.fill: parent
+            property var shapes: root.shapes
+            onShapesChanged: requestPaint()
+            onPaint: {
+                var c = getContext("2d")
+                c.reset()
+                c.fillStyle = root.fieldInk
+                var shown = shapes.slice(-13), step = 20 * root.u, r = 6 * root.u
+                var x = width / 2 - step * (shown.length - 1) / 2, y = height / 2
+                for (var i = 0; i < shown.length; i++, x += step) {
+                    c.beginPath()
+                    if (shown[i] === 0) {
+                        c.arc(x, y, r * 0.92, 0, 2 * Math.PI)
+                    } else if (shown[i] === 1) {
+                        c.roundedRect(x - r * 0.83, y - r * 0.83, r * 1.66, r * 1.66, r * 0.4, r * 0.4)
+                    } else if (shown[i] === 2) {
+                        c.moveTo(x, y - r); c.lineTo(x + r * 1.05, y + r * 0.82); c.lineTo(x - r * 1.05, y + r * 0.82)
+                    } else if (shown[i] === 3) {
+                        c.moveTo(x, y - r * 1.12); c.lineTo(x + r * 1.12, y); c.lineTo(x, y + r * 1.12); c.lineTo(x - r * 1.12, y)
+                    } else {
+                        var s = r * 1.3
+                        c.moveTo(x, y - s)
+                        c.quadraticCurveTo(x, y, x + s, y); c.quadraticCurveTo(x, y, x, y + s)
+                        c.quadraticCurveTo(x, y, x - s, y); c.quadraticCurveTo(x, y, x, y - s)
                     }
-                    background: Rectangle {
-                        radius: 12 * u
-                        color: goButton.down ? Qt.darker(root.accent, 1.15) : root.accent
-                    }
+                    c.closePath()
+                    c.fill()
                 }
             }
+        }
 
-            ComboBox {
-                id: session
-                width: parent.width
-                height: 36 * u
-                model: sessionModel
-                textRole: "name"
-                currentIndex: sessionModel.lastIndex
-                font.family: config.font
-                font.pixelSize: 13 * u
-                contentItem: Text {
-                    leftPadding: 14 * u
-                    text: session.displayText
-                    font: session.font
-                    color: root.soft
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                }
-                background: Rectangle {
-                    radius: 12 * u
-                    color: root.glass(0.25)
-                    border.color: root.glass(0.5)
-                }
-            }
-
-            Text {
-                id: message
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                font.family: config.font
-                font.pixelSize: 13 * u
-                color: root.danger
-                text: ""
-                visible: text.length > 0
-            }
+        SequentialAnimation {
+            id: shaking
+            NumberAnimation { target: pill; property: "shake"; to: 11 * root.u; duration: 50 }
+            NumberAnimation { target: pill; property: "shake"; to: -9 * root.u; duration: 80 }
+            NumberAnimation { target: pill; property: "shake"; to: 6 * root.u; duration: 80 }
+            NumberAnimation { target: pill; property: "shake"; to: -3 * root.u; duration: 80 }
+            NumberAnimation { target: pill; property: "shake"; to: 0; duration: 80 }
         }
     }
 
-    // --- Power ---------------------------------------------------------
+    // One plain line.
+    Words {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: pill.y + pill.height + 18 * u
+        font.pixelSize: 14 * u
+        text: root.checking ? "Checking…"
+            : root.problem !== "" ? root.problem
+            : keyboard.capsLock ? "Caps Lock is on" : ""
+    }
+
+    // --- Session, keyboard and power -----------------------------------
+    ComboBox {
+        id: session
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 22 * u
+        width: 220 * u
+        height: 34 * u
+        model: sessionModel
+        textRole: "name"
+        currentIndex: sessionModel.lastIndex
+        font.family: config.font
+        font.pixelSize: 14 * u
+        indicator: Item {}
+        contentItem: Words {
+            leftPadding: 10 * u
+            text: session.displayText + "  ▾"
+            font: session.font
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: height / 2
+            color: session.hovered || session.activeFocus || session.popup.visible ? root.alpha(root.pane, 0.35) : "transparent"
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
+    }
+
     Row {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: 28 * u
-        spacing: 18 * u
+        anchors.margins: 30 * u
+        spacing: 22 * u
 
-        Repeater {
-            model: [
-                { label: "Sleep", enabled: sddm.canSuspend, act: function() { sddm.suspend() } },
-                { label: "Restart", enabled: sddm.canReboot, act: function() { sddm.reboot() } },
-                { label: "Shut down", enabled: sddm.canPowerOff, act: function() { sddm.powerOff() } }
-            ]
-            delegate: Text {
-                visible: modelData.enabled
-                text: modelData.label
-                font.family: config.font
-                font.pixelSize: 14 * u
-                color: mouse.containsMouse ? "white" : "#E6FFFFFF"
-                style: Text.Raised
-                styleColor: "#331E2140"
-                MouseArea {
-                    id: mouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: modelData.act()
-                }
-            }
+        Quiet {
+            readonly property var layouts: keyboard.layouts
+            readonly property var layout: layouts && layouts.length > 0 ? layouts[keyboard.currentLayout] : null
+            visible: layout !== null && layout !== undefined
+            text: visible ? layout.shortName.toUpperCase() : ""
+            onClicked: keyboard.currentLayout = (keyboard.currentLayout + 1) % layouts.length
         }
+        Quiet { text: "Sleep"; visible: sddm.canSuspend; onClicked: sddm.suspend() }
+        Quiet { text: "Restart"; visible: sddm.canReboot; onClicked: sddm.reboot() }
+        Quiet { text: "Shut down"; visible: sddm.canPowerOff; onClicked: sddm.powerOff() }
     }
 
     function doLogin() {
-        message.text = ""
+        if (root.checking || passwordField.text.length === 0)
+            return
+        root.problem = ""
+        root.checking = true
         sddm.login(userField.text, passwordField.text, session.currentIndex)
+    }
+
+    function fail(line) {
+        root.checking = false
+        root.problem = line
+        passwordField.text = ""
+        passwordField.forceActiveFocus()
+        shaking.restart()
+        forget.restart()
     }
 
     Connections {
         target: sddm
+        ignoreUnknownSignals: true
         function onLoginFailed() {
-            message.text = "That didn't work. Try again?"
-            passwordField.text = ""
-            passwordField.forceActiveFocus()
+            // Keep faillock's line if it was the one that just came.
+            root.fail(root.problem.indexOf("Too many") === 0 ? root.problem : "Wrong password")
+        }
+        function onLoginSucceeded() { root.checking = false }
+        // PAM's own messages (SDDM 0.19 on): faillock says how long.
+        function onInformationMessage(message) {
+            var m = /(\d+) minutes? left to unlock/.exec(message)
+            if (m)
+                root.problem = "Too many tries. Try again in " + m[1] + " min"
+            else if (message.indexOf("account is locked") >= 0)
+                root.problem = "Too many tries. Try again later"
         }
     }
 
