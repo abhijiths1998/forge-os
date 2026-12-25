@@ -75,4 +75,30 @@ refuses "a missing binary" "$W/target"
 cp -p "$t/forge-comp" "$W/target/release/"
 touch -d "2000-01-01" "$W/target/release/forge-comp"
 refuses "a stale binary" "$W/target"
+
+# The bundles' age, on a copy of the tree with stand-in bundles.
+T=$W/tree/de
+mkdir -p "$T/tools" "$W/tree/apps/forge_ui/lib"
+cp "$D/tools/install.sh" "$T/tools/"
+for f in crates session docs README.md; do ln -s "$D/$f" "$T/$f"; done
+ln -s "$D/../profile" "$W/tree/profile"
+for app in shell settings; do
+    mkdir -p "$T/$app/lib" "$T/$app/build/linux/x64/release/bundle/lib"
+    touch -d "2001-01-01" "$T/$app/build/linux/x64/release/bundle/lib/libapp.so"
+    touch -d "2003-01-01" "$T/$app/build/linux/x64/release/install_manifest.txt"
+    # Changed after libapp.so was written, built again since.
+    touch -d "2002-01-01" "$T/$app/lib/main.dart"
+done
+tree() { CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$D/target} "$T/tools/install.sh" /usr "$W/$1" >"$W/tree.log" 2>&1; }
+if tree fresh && [[ -f $W/fresh/usr/lib/forgede/shell/lib/libapp.so ]]; then
+    pass "installs a bundle flutter found unchanged"
+else
+    fail "a fresh bundle refused: $(tail -2 "$W/tree.log")"
+fi
+touch -d "2004-01-01" "$T/shell/lib/main.dart"
+if ! tree stale && [[ ! -e $W/stale ]] && grep -q "the shell bundle" "$W/tree.log"; then
+    pass "refuses a stale bundle, writing nothing"
+else
+    fail "a stale bundle: $(tail -2 "$W/tree.log")"
+fi
 exit $failed

@@ -26,8 +26,13 @@ for b in "${bins[@]}"; do
 done
 # The Flutter bundles keep their lib/ and data/ beside the binary.
 for app in shell settings; do
-    so="$D/$app/build/linux/x64/release/bundle/lib/libapp.so"
-    if [ ! -f "$so" ] || [ -n "$(find "$D/$app/lib" "$D/../apps/forge_ui/lib" -name '*.dart' -newer "$so" -print -quit 2>/dev/null)" ]; then
+    out="$D/$app/build/linux/x64/release"
+    so="$out/bundle/lib/libapp.so"
+    # When the last build succeeded: cmake rewrites its manifest every time,
+    # while flutter leaves libapp.so's time alone if nothing in it changed.
+    built=$so
+    [[ $out/install_manifest.txt -nt $built ]] && built=$out/install_manifest.txt
+    if [ ! -f "$so" ] || [ -n "$(find "$D/$app/lib" "$D/../apps/forge_ui/lib" -name '*.dart' -newer "$built" -print -quit 2>/dev/null)" ]; then
         stale "the $app bundle"
     fi
 done
