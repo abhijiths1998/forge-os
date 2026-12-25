@@ -216,7 +216,10 @@ class _LauncherState extends State<Launcher> {
           ),
       for (final a in _apps())
         LauncherItem(
-          leading: AppTile(path: a.iconPath, name: a.name, size: 40),
+          leading: DecoratedBox(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(40 * AppTile.radius), boxShadow: const [BoxShadow(color: Color(0x330B1024), blurRadius: 6, offset: Offset(0, 2))]),
+            child: AppTile(path: a.iconPath, name: a.name, size: 40),
+          ),
           title: a.name,
           subtitle: a.comment.isNotEmpty ? a.comment : (a.genericName.isNotEmpty ? a.genericName : 'App'),
           run: () => s.launch(a),
@@ -275,7 +278,7 @@ class _LauncherState extends State<Launcher> {
           Padding(
             padding: EdgeInsets.fromLTRB(16, 14, 16, items.isEmpty && !_all ? 14 : 20),
             child: Row(children: [
-              LineIcon('search', size: 20, color: style.ink),
+              LineIcon('search', size: 23, color: style.ink),
               const SizedBox(width: 15),
               Expanded(
                 child: CallbackShortcuts(
@@ -392,8 +395,8 @@ class _Row extends StatelessWidget {
           const SizedBox(width: 15),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15.5, color: style.ink, height: 1.3)),
-              if (item.subtitle.isNotEmpty) Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small.copyWith(height: 1.3)),
+              Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15.5, color: style.ink, height: 1.35)),
+              if (item.subtitle.isNotEmpty) Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small.copyWith(height: 1.35)),
             ]),
           ),
           if (selected) LineIcon('corner-down-left', size: 14, color: style.dim),
