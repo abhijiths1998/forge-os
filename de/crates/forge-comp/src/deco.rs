@@ -130,7 +130,8 @@ fn draw(look: &BarLook) -> Option<MemoryRenderBuffer> {
     // The dots: close in the accent, the others a faint fill; quieter on a
     // window that isn't focused. Their symbols while the pointer is over them.
     let dark = t.darkness() > 0.5;
-    let faint = Rgba(1.0, 1.0, 1.0, if dark { 0.18 } else { 0.55 });
+    // (White all but vanishes on light glass: a little of the ink there.)
+    let faint = if dark { Rgba(1.0, 1.0, 1.0, 0.18) } else { t.text().with_alpha(0.2) };
     for (i, &b) in BUTTONS.iter().enumerate() {
         let (cx, cy) = dot_centre(i);
         let mut fill = match b {

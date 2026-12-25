@@ -66,7 +66,9 @@ class _WindowDotsState extends State<WindowDots> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final p = widget.palette;
     final dark = p.theme.dark;
-    final faint = Colors.white.withValues(alpha: dark ? 0.18 : 0.55);
+    // The mockup's white at 55 % all but vanishes on light glass: the light
+    // theme takes a little of the ink instead, so the dots can be found.
+    final faint = dark ? Colors.white.withValues(alpha: 0.18) : p.text.withValues(alpha: 0.2);
     Widget dot(int i, String label, IconData symbol, VoidCallback onTap) {
       final close = i == 0;
       var fill = close ? p.accent : faint;

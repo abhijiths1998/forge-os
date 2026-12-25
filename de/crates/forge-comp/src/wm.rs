@@ -92,11 +92,20 @@ impl Forge {
             win_data(window, |d| d.floating = true);
         }
         let zone = self.usable_area();
-        let size = match rule.as_ref().and_then(|r| r.size) {
+        let mut size = match rule.as_ref().and_then(|r| r.size) {
             Some((w, h)) => (w, h).into(),
             None => window.geometry().size,
         };
         let bar = if self.has_bar(window) { BAR_HEIGHT } else { 0 };
+        // A window that opened bigger than the free area (Chromium, or a
+        // large one at a high scale) is asked to fit it: else it runs under
+        // the dock. One that can't be that small keeps its own size.
+        let gap = self.config.appearance.gaps as i32;
+        let room: smithay::utils::Size<i32, Logical> = (zone.size.w - gap * 2, zone.size.h - gap * 2 - bar).into();
+        if !win_data(window, |d| d.fullscreen) && (size.w > zone.size.w || size.h + bar > zone.size.h) {
+            size = (size.w.min(room.w), size.h.min(room.h)).into();
+            win::configure(window, self.space.element_location(window).unwrap_or_default(), Some(size));
+        }
         let mut loc = Point::<i32, Logical>::from((
             zone.loc.x + (zone.size.w - size.w).max(0) / 2,
             zone.loc.y + bar + (zone.size.h - size.h - bar).max(0) / 2,
