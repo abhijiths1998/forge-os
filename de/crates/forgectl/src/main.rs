@@ -28,7 +28,7 @@
 //!   forgectl media play-pause|next|previous|stop
 //!   forgectl power suspend|hibernate|reboot|shutdown|logout|lock
 //!   forgectl config path|print|defaults
-//!   forgectl test pointer x y | button press|release [right] | key <evdev>[+<evdev>…]
+//!   forgectl test pointer x y | button press|release [right] | key <evdev>[+<evdev>…] | hold|let-go <evdev>
 //!
 //! Output is human-readable; `--json` is not offered (use the forge-ipc
 //! crate for programs).
@@ -234,7 +234,9 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
                 return Ok(());
             }
-            _ => return Err("test pointer|button|key".into()),
+            Some("hold") => (Target::Comp, R::TestKey { code: num::<u32>(a(2), "key")? | TEST_KEY_PRESS }),
+            Some("let-go") => (Target::Comp, R::TestKey { code: num::<u32>(a(2), "key")? | TEST_KEY_RELEASE }),
+            _ => return Err("test pointer|button|key|hold|let-go".into()),
         },
         _ => {
             print!("{}", include_str!("main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| format!("{}\n", l.trim_start_matches("//!").trim_start_matches(' '))).collect::<String>());

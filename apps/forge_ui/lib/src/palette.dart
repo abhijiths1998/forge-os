@@ -148,7 +148,7 @@ class ThemeColours {
   Color get link => role(base.link);
   Color get visited => role(base.visited);
 
-  // Background alpha, from the window opacity: Forge Glass's 41% gives
+  // Background alpha, from the window opacity: 41% gives
   // colors.py's window 105, header 95, titlebar 100, view 145, tooltip 170.
   int get windowAlpha => (theme.windowOpacity * 2.55).round().clamp(20, 255);
   int get headerAlpha => (windowAlpha - 10).clamp(20, 255);

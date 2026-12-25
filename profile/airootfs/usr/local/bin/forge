@@ -100,7 +100,7 @@ PY
 # a gentle one, bold a brighter one and a stronger blur.
 declare -A GLASS=(
     [calm]='{"glassPreset": "calm", "blur": 11, "saturation": 1.8, "lensWidth": 1.2, "lensStrength": 5}'
-    [liquid]='{"glassPreset": "liquid", "blur": 7, "saturation": 1.7, "lensWidth": 2.5, "lensStrength": 10}'
+    [liquid]='{"glassPreset": "liquid", "blur": 7, "saturation": 1.45, "lensWidth": 2.4, "lensStrength": 10}'
     [bold]='{"glassPreset": "bold", "blur": 6, "saturation": 1.9, "lensWidth": 3, "lensStrength": 14}'
 )
 

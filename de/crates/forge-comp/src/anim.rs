@@ -246,7 +246,10 @@ pub struct Ghost {
     pub bar: Option<MemoryRenderBuffer>,
     pub key: ObjectId,
     pub radius: f32,
-    pub glass: bool,
+    /// The glass behind it, if any.
+    pub glass: Option<crate::material::Thickness>,
+    /// A Forge app that draws no frame: all its corners are rounded.
+    pub own: bool,
     pub to: RectF,
     pub anim: Anim,
     pub minimizing: bool,

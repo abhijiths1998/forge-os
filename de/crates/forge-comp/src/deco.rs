@@ -4,7 +4,7 @@
 //!
 //!   ┌──────────────────── Konsole ──────────────── (−) (+) (×) ┐
 //!
-//! Glass in the window colour, the title centred in Plus Jakarta Sans, and
+//! On the window's glass pane, the title centred in Plus Jakarta Sans, and
 //! round minimise / maximise / close buttons on the right, as on Plasma.
 //! Their glyphs show while the pointer is over any of them.
 
@@ -123,20 +123,8 @@ fn draw(look: &BarLook) -> Option<MemoryRenderBuffer> {
     let t = &look.theme;
     let to = Tf::from_scale(s, s);
 
-    // The glass: the window colour, rounded at the top (square when
-    // maximised, as it meets the screen edge), over the compositor's
-    // frosted pane, as see-through as the theme's windows.
-    let glass = t.window().with_alpha((t.glass + 0.12).clamp(0.3, 0.92));
-    let r = if look.maximized { 0.0 } else { t.corner_radius.clamp(0.0, h) };
-    let mut pb = PathBuilder::new();
-    pb.move_to(0.0, h);
-    pb.line_to(0.0, r);
-    pb.quad_to(0.0, 0.0, r, 0.0);
-    pb.line_to(w - r, 0.0);
-    pb.quad_to(w, 0.0, w, r);
-    pb.line_to(w, h);
-    pb.close();
-    pixmap.fill_path(&pb.finish()?, &paint(glass), FillRule::Winding, to, None);
+    // No fill: the bar is part of the window's one sheet of glass, which the
+    // compositor draws behind it (tint, rim and all).
 
     // Buttons: coloured when the window is focused, quiet grey otherwise;
     // their glyphs while the pointer is over the group.

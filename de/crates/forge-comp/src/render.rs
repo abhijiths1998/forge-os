@@ -21,7 +21,7 @@ use smithay::{
             texture::TextureRenderElement,
             utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
         },
-        gles::{GlesRenderer, GlesTexture, element::TextureShaderElement},
+        gles::{GlesPixelProgram, GlesRenderer, GlesTexture, element::TextureShaderElement},
     },
     desktop::{LayerSurface, PopupManager, Window, layer_map_for_output},
     output::Output,
@@ -33,7 +33,8 @@ use smithay::{
 use crate::{
     anim::{self, Anim, Body, Ghost, Look, RectF},
     deco::{BAR_HEIGHT, BarLook},
-    glass::{Glass, Rounded},
+    glass::{Glass, Pane, Part, Rounded},
+    material::Thickness,
     state::{Forge, win_data},
 };
 
@@ -57,16 +58,17 @@ render_elements! {
     Shadow=smithay::backend::renderer::gles::element::PixelShaderElement,
 }
 
-/// The shell's surfaces that sit on glass, and their corner radii
-/// (top-left, top-right, bottom-right, bottom-left), as Forge Shell, Forge
-/// Control and Forge Terminal's drop-down draw them.
-fn shell_glass(namespace: &str, theme_radius: f32) -> Option<[f32; 4]> {
+/// The shell's surfaces that sit on glass: their corner radii (top-left,
+/// top-right, bottom-right, bottom-left), as Forge Shell, Forge Control and
+/// Forge Terminal's drop-down draw them, and how thick their glass is.
+fn shell_glass(namespace: &str, theme_radius: f32) -> Option<([f32; 4], Thickness)> {
     match namespace {
-        "forge-bar" => Some([theme_radius.clamp(6.0, 17.0); 4]),
-        "forge-dock" => Some([22.0; 4]),
-        "forge-control" => Some([20.0; 4]),
-        // Square where it meets the top, round at the bottom.
-        "forge-terminal" => Some([0.0, 0.0, 14.0, 14.0]),
+        "forge-bar" => Some(([theme_radius.clamp(6.0, 17.0); 4], Thickness::Thin)),
+        "forge-dock" => Some(([22.0; 4], Thickness::Thin)),
+        // Quick settings.
+        "forge-control" => Some(([20.0; 4], Thickness::Thick)),
+        // A window in a layer's clothes: square where it meets the top.
+        "forge-terminal" => Some(([0.0, 0.0, 14.0, 14.0], Thickness::Regular)),
         _ => None,
     }
 }
@@ -157,6 +159,15 @@ impl Warp {
 /// before the output's own framebuffer is bound: drawing into the glass's
 /// textures in the middle of a frame loses the window surface.
 pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: &mut Glass) {
+    glass.blur_on = state.blur_enabled();
+    glass.retain_panes(|id| {
+        state.space.elements().any(|w| crate::win::surface(w).is_some_and(|s| &s.id() == id))
+            || state.ghosts.iter().any(|g| &g.key == id)
+            || layer_map_for_output(output).layers().any(|l| &l.wl_surface().id() == id)
+    });
+    if !glass.wants_backdrop() {
+        return;
+    }
     let scale = output.current_scale().fractional_scale();
     let size = output.current_mode().map(|m| m.size).unwrap_or_default();
     let map = layer_map_for_output(output);
@@ -173,19 +184,23 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
     if let Some(e) = state.wallpaper_element(renderer, size) {
         wallpaper.push(ForgeElement::Inner(InnerElement::Snapshot(e)));
     }
-    if let Err(e) = glass.update(renderer, size, scale, &wallpaper) {
+    if let Err(e) = glass.update(renderer, size, scale, &state.theme.theme, &wallpaper) {
         tracing::warn!("glass: {e}");
     }
-    glass.retain_panes(|id| {
-        state.space.elements().any(|w| crate::win::surface(w).is_some_and(|s| &s.id() == id))
-            || state.ghosts.iter().any(|g| &g.key == id)
-            || layer_map_for_output(output).layers().any(|l| &l.wl_surface().id() == id)
-    });
-    if let Some(dir) = state.glass_dump.take() {
-        if let Err(e) = glass.dump(renderer, &dir) {
-            tracing::warn!("glass dump: {e}");
-        }
+}
+
+/// The shadow program, compiled once; None with shadows off or if it
+/// wouldn't compile (said once).
+fn shadow_program(state: &mut Forge, renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
+    if !state.config.effects.shadows {
+        return None;
     }
+    state.shadow_shader.get_or_insert_with(|| crate::shadow::compile(renderer)).clone()
+}
+
+/// An output-pixel rect in output-local logical pixels.
+fn logical(rect: Rectangle<i32, Physical>, scale: f64) -> Rectangle<i32, Logical> {
+    rect.to_f64().to_logical(scale).to_i32_round()
 }
 
 /// A layer's open animation, kept in its user data: started when it first
@@ -238,6 +253,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     state.last_frame = now;
     let mut out: Vec<ForgeElement> = Vec::new();
 
+    let shadow = shadow_program(state, renderer);
     let layer_anim = std::cell::Cell::new(false);
     let layer_elements = |renderer: &mut GlesRenderer, which: &[Layer], glass: Option<&Glass>| -> Vec<ForgeElement> {
         let mut v = Vec::new();
@@ -273,21 +289,38 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             let rect_global = Rectangle::new(look.rect.loc + out_loc.to_f64(), look.rect.size);
             let warp = Warp::new(global, rect_global, scale, out_loc);
             v.extend(elems.into_iter().map(|e| warp.wrap(e)));
+            let Some(glass) = glass else { continue };
+            // A floating panel's pills, the desktop widgets: a piece of
+            // glass behind each, nothing in the gaps. Else one pane behind
+            // the whole surface.
             let parts = glass_parts(layer, geo.size);
-            if let (Some(glass), false) = (glass, parts.is_empty()) {
-                // A floating panel's pills, the desktop widgets: a piece of
-                // glass behind each, nothing in the gaps.
-                for (i, (r, round)) in parts.iter().enumerate() {
-                    let part = Rectangle::new(r.loc + global.loc, r.size);
-                    let rect = warp.rect_px(part);
-                    let rs = warp.radius(*round) * scale as f32;
-                    v.extend(glass.pane_part(renderer, &layer.wl_surface().id(), i, rect, [rs; 4], &theme, 0.22, look.alpha).map(ForgeElement::Glass));
+            let panes: Vec<(Rectangle<i32, Physical>, [f32; 4], Thickness)> = if parts.is_empty() {
+                shell_glass(layer.namespace(), radius).map(|(r, t)| (warp.rect_px(global), r, t)).into_iter().collect()
+            } else {
+                parts.iter().map(|(r, round)| (warp.rect_px(Rectangle::new(r.loc + global.loc, r.size)), [*round; 4], Thickness::Thin)).collect()
+            };
+            let key = layer.wl_surface().id();
+            let mut shadows = Vec::new();
+            for (i, (rect, radii, thickness)) in panes.into_iter().enumerate() {
+                let pane = Pane {
+                    rect,
+                    radii: radii.map(|r| warp.radius(r) * scale as f32),
+                    thickness,
+                    alpha: look.alpha,
+                    focused: true,
+                    rim: 1.0,
+                    part: Part::Whole,
+                };
+                v.extend(glass.pane(renderer, &key, i, pane, &theme));
+                if let Some(shader) = &shadow {
+                    let mut slots = glass.shadows.borrow_mut();
+                    let mut slot = slots.remove(&(key.clone(), i));
+                    let e = crate::shadow::element(&mut slot, shader, logical(rect, scale), warp.radius(radii[2]), thickness, true, look.alpha);
+                    slots.extend(slot.map(|s| ((key.clone(), i), s)));
+                    shadows.push(ForgeElement::Shadow(e));
                 }
-            } else if let (Some(glass), Some(radii)) = (glass, shell_glass(layer.namespace(), radius)) {
-                let rect = warp.rect_px(global);
-                let radii = radii.map(|r| warp.radius(r) * scale as f32);
-                v.extend(glass.pane(renderer, &layer.wl_surface().id(), rect, radii, &theme, 0.22, look.alpha).map(ForgeElement::Glass));
             }
+            v.extend(shadows);
         }
         v
     };
@@ -355,7 +388,29 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         out.extend(popups(renderer, &window, (origin - out_loc).to_physical_precise_round(scale), scale, look.alpha).into_iter().map(|e| content_warp.wrap(e)));
 
         let Some(surface) = crate::win::surface(&window) else { continue };
-        out.extend(content(renderer, &surface, origin, content_rect, glass, bar && r > 0.0, r, &content_warp, scale, out_loc, fb_h, flip, look.alpha));
+        // Forge rounds what it frames, and its own apps, which draw no
+        // frame; other clients that draw their own decide their corners.
+        let own = !bar && is_forge_app(&window);
+        let round = (bar || own) && r > 0.0;
+        let is_focused = focused.as_ref() == Some(&window);
+        let pane = glass.filter(|_| !fullscreen).map(|g| {
+            let pane = Pane {
+                rect: frame_warp.rect_px(frame),
+                radii: [frame_warp.radius(r) * scale as f32; 4],
+                thickness: Thickness::Regular,
+                alpha: look.alpha,
+                focused: is_focused,
+                rim: if r > 0.0 { 1.0 } else { 0.0 },
+                // The rim lights the edge over the content where Forge has
+                // cut the content to the pane's shape.
+                part: if round && g.can_clip() { Part::Body } else { Part::Whole },
+            };
+            (g, pane)
+        });
+        if let Some((g, pane)) = pane.filter(|(_, p)| p.part == Part::Body) {
+            out.extend(g.pane(renderer, &surface.id(), 0, Pane { part: Part::Rim, ..pane }, &theme));
+        }
+        out.extend(content(renderer, &surface, origin, content_rect, glass, round, own, r, &content_warp, scale, out_loc, fb_h, flip, look.alpha));
 
         if bar {
             let at = if morph { look.rect.loc } else { frame.loc.to_f64() };
@@ -364,23 +419,15 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                 out.push(if morph { ForgeElement::Bar(e) } else { frame_warp.wrap(e) });
             }
         }
-        if let Some(g) = glass {
-            if !fullscreen {
-                let rect = frame_warp.rect_px(frame);
-                let rs = frame_warp.radius(r) * scale as f32;
-                out.extend(g.pane(renderer, &surface.id(), rect, [rs; 4], &theme, 0.30, look.alpha).map(ForgeElement::Glass));
-            }
+        if let Some((g, pane)) = pane {
+            out.extend(g.pane(renderer, &surface.id(), 0, pane, &theme));
         }
         // The shadow, behind everything of this window.
         let tiled_here = state.tiled_workspaces.contains(&state.active_workspace) && !win_data(&window, |d| d.floating);
-        if state.config.effects.shadows && !fullscreen && !maximized && !tiled_here && !crate::win::is_override_redirect(&window) {
-            if state.shadow_shader.is_none() {
-                state.shadow_shader = crate::shadow::compile(renderer);
-            }
-            if let Some(shader) = state.shadow_shader.clone() {
+        if !fullscreen && !maximized && !tiled_here && !crate::win::is_override_redirect(&window) {
+            if let Some(shader) = &shadow {
                 let r_local = Rectangle::<f64, Logical>::new(look.rect.loc - out_loc.to_f64(), look.rect.size).to_i32_round();
-                let is_focused = focused.as_ref() == Some(&window);
-                let e = win_data(&window, |d| crate::shadow::element(&mut d.shadow, &shader, r_local, r, scale, is_focused, look.alpha));
+                let e = win_data(&window, |d| crate::shadow::element(&mut d.shadow, shader, r_local, r, Thickness::Regular, is_focused, look.alpha));
                 out.push(ForgeElement::Shadow(e));
             }
         }
@@ -399,9 +446,13 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     out
 }
 
-/// A window's content: its surface tree, with its corners rounded when
-/// Forge draws its title bar (clients that draw their own decide their own
-/// corners).
+/// Forge's own apps: they draw no frame, so Forge rounds them.
+fn is_forge_app(window: &Window) -> bool {
+    crate::win::app_id(window).starts_with("org.forgeos.")
+}
+
+/// A window's content: its surface tree, with its corners rounded if asked
+/// (all four with `top`, else the title bar has the top ones).
 #[allow(clippy::too_many_arguments)]
 fn content(
     renderer: &mut GlesRenderer,
@@ -410,6 +461,7 @@ fn content(
     content_rect: Rectangle<i32, Logical>,
     glass: Option<&Glass>,
     round: bool,
+    top: bool,
     r: f32,
     warp: &Warp,
     scale: f64,
@@ -424,7 +476,10 @@ fn content(
         Some(g) if round => {
             let rect = warp.rect_px(content_rect);
             let rs = warp.radius(r) * scale as f32;
-            elems.into_iter().map(|e| warp.wrap(g.clip(e, rect, rs, fb_h, flip))).collect()
+            elems.into_iter().map(|e| match g.clip(e, rect, rs, top, fb_h, flip) {
+                Ok(e) => warp.wrap(e),
+                Err(e) => warp.wrap(e),
+            }).collect()
         }
         _ => elems.into_iter().map(|e| warp.wrap(e)).collect(),
     }
@@ -445,13 +500,29 @@ fn ghost_elements(
 ) -> Vec<ForgeElement> {
     let look = ghost.look(now);
     let warp = Warp::new(ghost.frame, look.rect, scale, out_loc);
-    let round = ghost.bar.is_some() && ghost.radius > 0.0;
+    let own = ghost.own;
+    let round = (ghost.bar.is_some() || own) && ghost.radius > 0.0;
     let mut v = Vec::new();
+    let pane = glass.zip(ghost.glass).map(|(g, thickness)| {
+        let pane = Pane {
+            rect: warp.rect_px(ghost.frame),
+            radii: [warp.radius(ghost.radius) * scale as f32; 4],
+            thickness,
+            alpha: look.alpha,
+            focused: true,
+            rim: if ghost.radius > 0.0 { 1.0 } else { 0.0 },
+            part: if round && g.can_clip() && thickness == Thickness::Regular { Part::Body } else { Part::Whole },
+        };
+        (g, pane)
+    });
+    if let Some((g, pane)) = pane.filter(|(_, p)| p.part == Part::Body) {
+        v.extend(g.pane(renderer, &ghost.key, 0, Pane { part: Part::Rim, ..pane }, theme));
+    }
     match &ghost.body {
         Body::Live(window) => {
             if let Some(surface) = crate::win::surface(window) {
                 if surface.is_alive() {
-                    v.extend(content(renderer, &surface, ghost.origin, ghost.content, glass, round, ghost.radius, &warp, scale, out_loc, fb_h, flip, look.alpha));
+                    v.extend(content(renderer, &surface, ghost.origin, ghost.content, glass, round, own, ghost.radius, &warp, scale, out_loc, fb_h, flip, look.alpha));
                 }
             }
         }
@@ -474,7 +545,10 @@ fn ghost_elements(
                     Kind::Unspecified,
                 );
                 match glass {
-                    Some(g) if round => v.push(warp.wrap(g.clip(e, content_px, rs, fb_h, flip))),
+                    Some(g) if round => v.push(match g.clip(e, content_px, rs, own, fb_h, flip) {
+                        Ok(e) => warp.wrap(e),
+                        Err(e) => warp.wrap(e),
+                    }),
                     _ => v.push(warp.wrap(e)),
                 }
             }
@@ -486,10 +560,8 @@ fn ghost_elements(
             v.push(warp.wrap(e));
         }
     }
-    if let (Some(g), true) = (glass, ghost.glass) {
-        let rect = warp.rect_px(ghost.frame);
-        let rs = warp.radius(ghost.radius) * scale as f32;
-        v.extend(g.pane(renderer, &ghost.key, rect, [rs; 4], theme, 0.30, look.alpha).map(ForgeElement::Glass));
+    if let Some((g, pane)) = pane {
+        v.extend(g.pane(renderer, &ghost.key, 0, pane, theme));
     }
     v
 }
@@ -592,7 +664,8 @@ pub fn start_ghost(state: &mut Forge, window: &Window, minimizing: bool) {
         bar,
         key: surface.id(),
         radius: if fullscreen || maximized { 0.0 } else { state.theme.theme.corner_radius },
-        glass: !fullscreen,
+        glass: (!fullscreen).then_some(Thickness::Regular),
+        own: !win_data(window, |d| d.ssd) && is_forge_app(window),
         to,
         anim,
         minimizing,
@@ -627,8 +700,9 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
         origin: global.loc,
         bar: None,
         key: layer.wl_surface().id(),
-        radius: glass.map(|r| r[2]).unwrap_or(0.0),
-        glass: glass.is_some(),
+        radius: glass.map(|(r, _)| r[2]).unwrap_or(0.0),
+        glass: glass.map(|(_, t)| t),
+        own: false,
         to,
         anim,
         minimizing: false,

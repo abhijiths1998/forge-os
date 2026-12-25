@@ -14,6 +14,8 @@
 #     --wait SECS        how long the desktop gets to settle (default 5)
 #     --hook CMD         run by bash inside the session before the picture, with
 #                        forgectl on PATH: forgectl launch …, forgectl test …
+#     --env NAME=VALUE   for forge-comp's environment (repeatable), e.g.
+#                        FORGE_GLASS_FAIL=shader or FORGE_GLASS_DUMP=DIR
 #     --compare REF      also write <out>-compare.png: REF left, result right
 #     --bench            also report frame times and the frames an idle
 #                        desktop draws in 10 s
@@ -53,14 +55,14 @@ stop_run() {
     done
 }
 
-out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0
+out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=()
 while (($#)); do
     case $1 in
     --light) mode=light ;;
     --dark) mode=dark ;;
     --bench) bench=1 ;;
     --keep) keep=1 ;;
-    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --stop)
+    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop)
         (($# > 1)) || die "$1 needs a value"
         case $1 in
         --out) out=$2 ;;
@@ -70,6 +72,7 @@ while (($#)); do
         --wait) wait=$2 ;;
         --hook) hook=$2 ;;
         --compare) compare=$2 ;;
+        --env) extra+=("$2") ;;
         --stop)
             [[ -f $2/shot-run ]] || die "$2 is not a shot.sh run"
             stop_run "$2"
@@ -184,6 +187,7 @@ wait_for "weston" test -S "$W/run/forge-host"
 
 comp_env=(WAYLAND_DISPLAY=forge-host FORGE_TEST_INPUT=1 "RUST_LOG=forge_comp=info,smithay=info,warn")
 ((bench)) && comp_env+=(FORGE_FRAME_STATS=1)
+((${#extra[@]})) && comp_env+=("${extra[@]}")
 setsid "${session[@]}" "${comp_env[@]}" "$B/forge-comp" --nested </dev/null >"$W/comp.log" 2>&1 &
 echo $! >"$W/comp.pid"
 wait_for "forge-comp" grep -q 'ForgeDE on ' "$W/comp.log"

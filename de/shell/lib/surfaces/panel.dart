@@ -11,7 +11,9 @@
 //   pills     a capsule per module
 //   minimal   one slim centred capsule: workspaces, clock, status
 // Outside classic, the panel reports each capsule to the runner (input
-// region), and forge-comp draws a glass capsule behind each one.
+// region), and forge-comp draws a glass capsule behind each one. The glass,
+// its tint and its lit rim are all forge-comp's: the panel paints no fill
+// or border of its own, only what sits on the glass.
 
 import 'dart:async';
 import 'dart:io';
@@ -46,9 +48,9 @@ class PanelSurface extends StatelessWidget {
     };
     WidgetsBinding.instance.addPostFrameCallback((_) => _Capsule.report());
     return Material(
-      // Transparent: the compositor draws frosted glass behind "forge-bar"
-      // (the whole bar in classic, each capsule otherwise).
-      color: style == 'classic' ? p.window.withValues(alpha: 0.55) : Colors.transparent,
+      // The compositor draws the glass behind "forge-bar" (the whole bar in
+      // classic, each capsule otherwise).
+      color: Colors.transparent,
       child: DefaultTextStyle(
         style: TextStyle(color: p.text, fontSize: 13),
         child: IconTheme(data: IconThemeData(color: p.text, size: 18), child: body),
@@ -221,8 +223,8 @@ class _Gap extends StatelessWidget {
   Widget build(BuildContext context) => const SizedBox(width: 6);
 }
 
-/// One capsule of the panel. Its shape matches the glass forge-comp draws
-/// behind it (radius = half its height); the fill only tints that glass.
+/// One capsule of the panel: where forge-comp draws a glass capsule (radius
+/// half its height).
 class _Capsule extends StatelessWidget {
   _Capsule({required this.name, required this.child, this.expand = false}) : super(key: keys.putIfAbsent(name, GlobalKey.new));
   final String name;
@@ -248,15 +250,10 @@ class _Capsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     used.add(name);
-    final p = ShellState.instance.palette;
     return Container(
       height: double.infinity,
       width: expand ? double.infinity : null,
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      decoration: ShapeDecoration(
-        color: p.window.withValues(alpha: 0.55),
-        shape: StadiumBorder(side: BorderSide(color: p.rim)),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       // widthFactor 1: as wide as the modules (a Container's own alignment
       // would fill the whole Expanded side of islands/pills).
       child: Center(widthFactor: expand ? null : 1, child: child),

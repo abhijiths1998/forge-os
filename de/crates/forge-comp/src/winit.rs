@@ -70,13 +70,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
         // EGL's own wl_drm too, for older clients.
         let _ = backend.renderer().bind_wl_display(&state.display_handle);
     }
-    let glass = match crate::glass::Glass::new(backend.renderer()) {
-        Ok(g) => Some(g),
-        Err(e) => {
-            tracing::warn!("no glass (shaders didn't compile): {e}");
-            None
-        }
-    };
+    let glass = Some(crate::glass::Glass::new(backend.renderer()));
     // The nested window's framebuffer runs bottom-up (Flipped180 output).
     let flip = std::env::var_os("FORGE_FLIP").map(|v| v != "0").unwrap_or(true);
     let damage_tracker = OutputDamageTracker::from_output(&output);
@@ -139,13 +133,12 @@ impl Forge {
         let start = w.last_render;
         let ms = move || start.elapsed().as_secs_f64() * 1000.0;
         if let Some(g) = w.glass.as_mut() {
-            g.panes_on = self.blur_enabled();
-            if g.panes_on {
-                render::update_glass(self, w.backend.renderer(), &output, g);
-            }
+            render::update_glass(self, w.backend.renderer(), &output, g);
         }
         let glass_done = ms();
-        let age = if stats { 0 } else { w.backend.buffer_age().unwrap_or(0) };
+        // Asked with the window's surface current: the glass binds textures,
+        // and EGL then can't say (it logged BAD_SURFACE and redrew it all).
+        let age = if stats || w.backend.bind().is_err() { 0 } else { w.backend.buffer_age().unwrap_or(0) };
         let damage = match w.backend.bind() {
             Ok((renderer, mut framebuffer)) => {
                 let bound = ms();
@@ -161,11 +154,12 @@ impl Forge {
                             let _ = result.sync.wait();
                             let done = ms();
                             tracing::info!(
-                                "frame {done:.3} ms (glass {glass_done:.3}, bind {:.3}, elements {:.3}, draw {:.3}, gpu {:.3})",
+                                "frame {done:.3} ms (glass {glass_done:.3}, bind {:.3}, elements {:.3}, draw {:.3}, gpu {:.3}, blur passes so far {})",
                                 bound - glass_done,
                                 built - bound,
                                 drawn - built,
-                                done - drawn
+                                done - drawn,
+                                w.glass.as_ref().map_or(0, |g| g.blur_passes())
                             );
                         }
                         result.damage.cloned()

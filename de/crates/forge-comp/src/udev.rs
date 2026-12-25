@@ -315,7 +315,7 @@ impl Forge {
                 return;
             }
         };
-        let glass = Glass::new(&mut udev.renderer).inspect_err(|e| tracing::warn!("no glass: {e}")).ok();
+        let glass = Some(Glass::new(&mut udev.renderer));
         tracing::info!("screen {name}: {}x{}@{}", wl_mode.size.w, wl_mode.size.h, wl_mode.refresh / 1000);
         udev.screens.insert(crtc, Screen { output: output.clone(), drm, global, glass, queued: false, dirty: true });
         if self.output.is_none() {
@@ -421,10 +421,7 @@ impl Forge {
         }
         let output = screen.output.clone();
         if let Some(glass) = screen.glass.as_mut() {
-            glass.panes_on = self.blur_enabled();
-            if glass.panes_on {
-                render::update_glass(self, &mut udev.renderer, &output, glass);
-            }
+            render::update_glass(self, &mut udev.renderer, &output, glass);
         }
         let mut elements = self.cursor_elements(&mut udev.renderer, &mut udev.cursors, &output);
         elements.extend(render::elements(self, &mut udev.renderer, &output, screen.glass.as_ref(), false));

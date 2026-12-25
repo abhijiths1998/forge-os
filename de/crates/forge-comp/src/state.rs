@@ -99,8 +99,6 @@ pub struct Forge {
     pub ipc: Ipc,
     /// Where to save the next frame as a PNG, and which part (IPC).
     pub screenshot: Option<(std::path::PathBuf, Option<forge_ipc::Rect>)>,
-    /// Where to save the glass's textures next frame (debug).
-    pub glass_dump: Option<std::path::PathBuf>,
     /// What the pointer looks like, as the client under it asked.
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
@@ -136,7 +134,7 @@ pub struct Forge {
     pub winit: Option<crate::winit::Winit>,
     /// Set while drawing if something is mid-animation: draw again next frame.
     pub animating_now: bool,
-    pub shadow_shader: Option<smithay::backend::renderer::gles::GlesPixelProgram>,
+    pub shadow_shader: Option<Option<smithay::backend::renderer::gles::GlesPixelProgram>>,
 }
 
 /// Forge's own data for a window, kept in its user data.
@@ -162,7 +160,7 @@ pub struct WinData {
     pub floating: bool,
     /// Where it was on its workspace while that workspace is hidden.
     pub ws_loc: Option<Point<i32, Logical>>,
-    pub shadow: Option<smithay::backend::renderer::gles::element::PixelShaderElement>,
+    pub shadow: Option<crate::shadow::Slot>,
 }
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
@@ -259,7 +257,6 @@ impl Forge {
             last_bar_click: None,
             ipc,
             screenshot: None,
-            glass_dump: None,
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             dmabuf: None,
             udev: None,

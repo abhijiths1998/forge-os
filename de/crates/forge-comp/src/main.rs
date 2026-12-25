@@ -12,6 +12,7 @@ mod cursor;
 mod deco;
 mod focus;
 mod glass;
+mod material;
 mod grabs;
 mod handlers;
 mod idle;

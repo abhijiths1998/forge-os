@@ -15,15 +15,15 @@ class ForgeTheme {
     this.tintHue = referenceHue,
     this.tintStrength = 1.0,
     this.blur = 7,
-    this.saturation = 1.7,
-    this.lensWidth = 2.5,
+    this.saturation = 1.45,
+    this.lensWidth = 2.4,
     this.lensStrength = 10,
     this.bevel = 7,
     this.innerBend = 0,
     this.colourSplit = 0,
     this.grain = 0,
-    this.windowOpacity = 41,
-    this.menuOpacity = 58,
+    this.windowOpacity = 42,
+    this.menuOpacity = 50,
     this.terminalOpacity = 64,
     this.terminalPalette = 'accent',
     this.cornerRadius = 14,
@@ -50,9 +50,12 @@ class ForgeTheme {
   /// How coloured the glass is: 0 neutral grey, 1 Forge Glass, 2 vivid.
   final double tintStrength;
 
-  // --- Liquid glass (Hyprland's blur, through forge-session's theme.lua;
-  // the lens is drawn as a lit edge, and bevel, inner bend and colour split
-  // have no Hyprland equivalent, so the Theming Kit hides them)
+  // --- Liquid glass. ForgeDE's compositor draws it (docs/design/still-water):
+  // these are knobs around its table, which is exactly right at the defaults
+  // here (forge-comp's material.rs has the same numbers). The Hyprland session
+  // gets its blur through forge-session's theme.lua; there the lens is drawn
+  // as a lit edge, and bevel, inner bend and colour split have no
+  // equivalent, so the Theming Kit hides them.
   final int blur; // BlurStrength, 1-15
   final double saturation; // vibrancy, 0.5-2.5
   final double lensWidth; // RefractionEdgeSize, x10 px

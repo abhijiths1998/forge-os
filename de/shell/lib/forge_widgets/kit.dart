@@ -87,8 +87,8 @@ final widgetKinds = <String, WidgetKind>{};
 /// The gallery's sections, in order.
 const widgetGroups = ['Time', 'System', 'Media', 'Productivity', 'Gaming', 'Custom'];
 
-/// The glass card a widget sits in. The fill only tints the glass forge-comp
-/// draws behind it (on the desktop); the board draws its own.
+/// The card a widget sits in. On the desktop it is forge-comp's glass, so it
+/// paints no fill or rim there; the board and edit mode draw their own.
 class WidgetCard extends StatelessWidget {
   const WidgetCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.opaque = false, this.solid = false, this.highlight = false});
   final Widget child;
@@ -107,12 +107,14 @@ class WidgetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = ShellState.instance.palette;
+    final own = solid || opaque;
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: p.window.withValues(alpha: solid ? 0.97 : (opaque ? 0.72 : 0.38)),
+        color: own ? p.window.withValues(alpha: solid ? 0.97 : 0.72) : null,
         borderRadius: BorderRadius.circular(widgetRadius),
-        border: Border.all(color: highlight ? p.accent : p.rim, width: highlight ? 1.5 : 1),
+        // Clear on the glass, not absent: the border also insets the content.
+        border: Border.all(color: highlight ? p.accent : (own ? p.rim : Colors.transparent), width: highlight ? 1.5 : 1),
       ),
       child: DefaultTextStyle.merge(style: TextStyle(color: p.text), child: IconTheme.merge(data: IconThemeData(color: p.text), child: child)),
     );
