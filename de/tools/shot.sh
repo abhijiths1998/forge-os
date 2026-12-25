@@ -30,7 +30,7 @@ die() { echo "shot.sh: $*" >&2; exit 1; }
 # FORGE_SHOT_ID=<its folder> in their environment.
 stop_run() {
     local id=$1 sig p pids
-    for sig in TERM TERM KILL; do
+    for sig in TERM 0 0 0 0 KILL; do # 0 = only wait
         pids=()
         for p in /proc/[0-9]*; do
             grep -qzxF "FORGE_SHOT_ID=$id" "$p/environ" 2>/dev/null && pids+=("${p#/proc/}")
