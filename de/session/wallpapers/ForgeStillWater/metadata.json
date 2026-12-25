@@ -1,0 +1,51 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "forge-os"
+            }
+        ],
+        "Id": "ForgeStillWater",
+        "License": "CC-BY-SA-4.0",
+        "Name": "Still Water"
+    },
+    "X-Forge": {
+        "times": {
+            "morning": "dawn",
+            "day": "day",
+            "evening": "dusk",
+            "night": "night"
+        },
+        "tintHue": 235,
+        "pictures": {
+            "dawn": {
+                "dark": false,
+                "accent": {
+                    "light": "#9A4560",
+                    "dark": "#F0ACBD"
+                }
+            },
+            "day": {
+                "dark": false,
+                "accent": {
+                    "light": "#1F6D6B",
+                    "dark": "#8AD0C9"
+                }
+            },
+            "dusk": {
+                "dark": true,
+                "accent": {
+                    "light": "#9A4A2E",
+                    "dark": "#F4B08F"
+                }
+            },
+            "night": {
+                "dark": true,
+                "accent": {
+                    "light": "#3D5894",
+                    "dark": "#AAC1F0"
+                }
+            }
+        }
+    }
+}
