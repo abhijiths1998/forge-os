@@ -137,6 +137,11 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Forge {
             _ => return,
         };
         state.screencopies.push(PendingCopy { frame: frame.clone(), output: data.output.clone(), region: data.region, buffer, with_damage });
+        // A plain copy is wanted now, and an idle screen draws nothing by
+        // itself. (With damage, it waits for some.)
+        if !with_damage {
+            state.request_redraw_all();
+        }
     }
 }
 
