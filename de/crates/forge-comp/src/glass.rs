@@ -273,6 +273,10 @@ struct Blur {
 }
 
 pub struct Glass {
+    /// The blur failing is logged once.
+    blur_warned: bool,
+    /// With FORGE_GLASS_DUMP: where each pane was last logged.
+    dumped: RefCell<HashMap<(ObjectId, usize), Rectangle<i32, Physical>>>,
     gauss: Option<GlesTexProgram>,
     pane: Option<GlesTexProgram>,
     clip: Option<GlesTexProgram>,
@@ -344,6 +348,8 @@ impl Glass {
             .ok();
         let blank = renderer.import_memory(&[0, 0, 0, 255], Fourcc::Abgr8888, (1, 1).into(), false).ok();
         Glass {
+            blur_warned: false,
+            dumped: Default::default(),
             gauss,
             pane,
             clip,
@@ -372,13 +378,22 @@ impl Glass {
         self.blur_on && self.pane.is_some() && self.gauss.is_some()
     }
 
-    /// Draws the wallpaper elements and, if they or the theme's blur
-    /// changed, blurs them again for each thickness. Nothing otherwise.
-    pub fn update<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64, theme: &Theme, wallpaper: &[E]) -> Result<(), GlesError> {
-        if size != self.size || scale != self.scale || self.background.is_none() {
+    /// The screen the panes are on. Every pane needs it, the plain ones and
+    /// those drawn without the blur included.
+    pub fn set_output(&mut self, size: Size<i32, Physical>, scale: f64) {
+        if size != self.size || scale != self.scale {
             self.size = size;
             self.scale = scale;
             self.background = None;
+            self.blur = None;
+        }
+    }
+
+    /// Draws the wallpaper elements and, if they or the theme's blur
+    /// changed, blurs them again for each thickness. Nothing otherwise.
+    pub fn update<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64, theme: &Theme, wallpaper: &[E]) -> Result<(), GlesError> {
+        self.set_output(size, scale);
+        if self.background.is_none() {
             self.blur = None;
             let tex: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
             clamp_edges(renderer, &tex)?;
@@ -410,7 +425,9 @@ impl Glass {
             Ok(()) => self.generation += 1,
             Err(e) => {
                 // Plain panes until something changes again.
-                tracing::warn!("no glass blur: {e}; plain panes instead");
+                if !std::mem::replace(&mut self.blur_warned, true) {
+                    tracing::warn!("no glass blur: {e}; plain panes instead");
+                }
                 self.blur = Some(Blur { levels: Vec::new(), result: [None, None, None], made: sigmas });
                 self.generation += 1;
             }
@@ -562,8 +579,10 @@ impl Glass {
         let generation = if samples && pane.part != Part::Rim { self.generation } else { 0 };
         let id = self.id_for(key, index, pane.part, look(generation, &uniforms));
         if self.dump_to.is_some() && pane.part != Part::Rim {
-            // For tools/glass-ref.py: where the panes are.
-            tracing::debug!("pane {:?} {} {} {} {} {}", pane.thickness, rect.loc.x, rect.loc.y, rect.size.w, rect.size.h, pane.radii[2]);
+            // For tools/glass-ref.py: where the panes are, when one moves.
+            if self.dumped.borrow_mut().insert((key.clone(), index), rect) != Some(rect) {
+                tracing::debug!("pane {:?} {} {} {} {} {}", pane.thickness, rect.loc.x, rect.loc.y, rect.size.w, rect.size.h, pane.radii[2]);
+            }
         }
         let inner = TextureRenderElement::from_static_texture(
             id,

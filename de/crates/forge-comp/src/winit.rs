@@ -177,11 +177,15 @@ impl Forge {
                 None
             }
         };
-        match w.backend.submit(damage.as_deref()) {
-            Ok(()) => w.age = w.backend.buffer_age().unwrap_or(0),
-            Err(e) => {
-                w.age = 0;
-                tracing::warn!("submit failed: {e}");
+        // Nothing drawn, nothing to swap (and the window's surface may not be
+        // current then, which EGL takes badly).
+        if let Some(damage) = damage {
+            match w.backend.submit(Some(&damage)) {
+                Ok(()) => w.age = w.backend.buffer_age().unwrap_or(0),
+                Err(e) => {
+                    w.age = 0;
+                    tracing::warn!("submit failed: {e}");
+                }
             }
         }
         if let Some((path, region)) = self.screenshot.take() {

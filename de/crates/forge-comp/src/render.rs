@@ -165,11 +165,12 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
             || state.ghosts.iter().any(|g| &g.key == id)
             || layer_map_for_output(output).layers().any(|l| &l.wl_surface().id() == id)
     });
+    let scale = output.current_scale().fractional_scale();
+    let size = output.current_mode().map(|m| m.size).unwrap_or_default();
+    glass.set_output(size, scale);
     if !glass.wants_backdrop() {
         return;
     }
-    let scale = output.current_scale().fractional_scale();
-    let size = output.current_mode().map(|m| m.size).unwrap_or_default();
     let map = layer_map_for_output(output);
     let mut wallpaper: Vec<ForgeElement> = Vec::new();
     // A live wallpaper (forge-livewall) is left out: the glass blurs its
