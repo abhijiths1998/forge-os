@@ -66,7 +66,7 @@ class _ToolbarState extends State<Toolbar> {
             Expanded(child: widget.pathEditing ? _pathField(p) : _crumbs(c, p)),
             _menu(c, p),
             const SizedBox(width: 4),
-            SizedBox(width: (box.maxWidth - 240).clamp(120, 220).toDouble(), child: _searchField(c, p)),
+            SizedBox(width: (box.maxWidth - 260).clamp(96, 220).toDouble(), child: _searchField(c, p)),
           ])),
         ),
       ]),
@@ -108,8 +108,10 @@ class _ToolbarState extends State<Toolbar> {
         parts.add((seg, acc));
       }
     }
-    return Row(children: [
-      Flexible(
+    return LayoutBuilder(builder: (context, box) => Row(children: [
+      // The path takes what it needs, up to all but the spot to click.
+      ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: (box.maxWidth - 16).clamp(0, double.infinity)),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           reverse: true,
@@ -140,13 +142,14 @@ class _ToolbarState extends State<Toolbar> {
         ),
       ),
       // Next to the path: click to type one.
-      GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => widget.onPathEditing(true),
-        child: const SizedBox(width: 48, height: 36),
+      Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.onPathEditing(true),
+          child: const SizedBox(height: 36),
+        ),
       ),
-      const Spacer(),
-    ]);
+    ]));
   }
 
   Widget _searchField(FilesController c, ForgePalette p) => Container(
