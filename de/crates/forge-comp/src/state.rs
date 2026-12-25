@@ -118,6 +118,8 @@ pub struct Forge {
     pub render_ctx: Option<smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>>,
     /// When the last frame was drawn (for animations that follow time).
     pub last_frame: Instant,
+    /// The time this frame's wallpaper fade is drawn at.
+    pub frame_now: Instant,
     /// Something changed: the outputs draw a new frame.
     pub redraw: bool,
     /// While a window is dragged towards an edge: where it would snap.
@@ -268,6 +270,7 @@ impl Forge {
             ghosts: Vec::new(),
             render_ctx: None,
             last_frame: Instant::now(),
+            frame_now: Instant::now(),
             redraw: true,
             snap_preview: None,
             switcher: Default::default(),

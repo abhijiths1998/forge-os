@@ -288,6 +288,11 @@ pub struct Glass {
     blur: Option<Blur>,
     /// Counts the blurs; a pane whose blur is out of date is redrawn.
     generation: u64,
+    /// While the wallpaper fades: the old picture's blurs, their generation,
+    /// which fade it is and how much of the new one shows.
+    from: Option<([Option<GlesTexture>; 3], u64)>,
+    fade: u64,
+    mix: f32,
     /// Blur passes drawn since the start: none while the wallpaper and the
     /// theme stay as they are.
     passes: u64,
@@ -357,6 +362,9 @@ impl Glass {
             background: None,
             blur: None,
             generation: 0,
+            from: None,
+            fade: 0,
+            mix: 1.0,
             passes: 0,
             ids: RefCell::default(),
             plain: RefCell::default(),
@@ -386,12 +394,16 @@ impl Glass {
             self.scale = scale;
             self.background = None;
             self.blur = None;
+            self.from = None;
         }
     }
 
     /// Draws the wallpaper elements and, if they or the theme's blur
     /// changed, blurs them again for each thickness. Nothing otherwise.
-    pub fn update<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64, theme: &Theme, wallpaper: &[E]) -> Result<(), GlesError> {
+    /// `fading` is the wallpaper's crossfade (which one, how far): the old
+    /// blurs are kept and mixed with the new ones by the panes, so no frame
+    /// of it blurs anything.
+    pub fn update<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64, theme: &Theme, wallpaper: &[E], fading: Option<(u64, f32)>) -> Result<(), GlesError> {
         self.set_output(size, scale);
         if self.background.is_none() {
             self.blur = None;
@@ -415,8 +427,20 @@ impl Glass {
                 })?;
             result.damage.is_some_and(|d| !d.is_empty())
         };
+        let mut captured = false;
+        match fading {
+            Some((fade, mix)) => {
+                if fade != self.fade {
+                    self.fade = fade;
+                    captured = self.keep_blurs(renderer)?;
+                }
+                self.mix = mix;
+            }
+            None => self.from = None,
+        }
+        let (bg, _, _) = self.background.as_ref().unwrap();
         let sigmas = THICKNESSES.map(|t| t.material(theme).sigma * scale as f32);
-        let stale = self.blur.as_ref().is_none_or(|b| b.made != sigmas);
+        let stale = captured || self.blur.as_ref().is_none_or(|b| b.made != sigmas);
         if !changed && !stale {
             return Ok(());
         }
@@ -438,6 +462,32 @@ impl Glass {
             }
         }
         Ok(())
+    }
+
+    /// A new fade: what the panes show now becomes what they fade from. A
+    /// fade cut short is mixed down first (a copy, not a blur). True if the
+    /// new blurs have to be made again.
+    fn keep_blurs(&mut self, renderer: &mut GlesRenderer) -> Result<bool, GlesError> {
+        let Some(blur) = self.blur.as_mut().filter(|b| b.result.iter().any(Option::is_some)) else { return Ok(false) };
+        match self.from.as_mut() {
+            Some((from, generation)) => {
+                for (from, now) in from.iter_mut().zip(&blur.result) {
+                    if let (Some(a), Some(b)) = (from.as_mut(), now.as_ref()) {
+                        if a.size() == b.size() {
+                            draw_over(renderer, a, b, self.mix)?;
+                            continue;
+                        }
+                    }
+                    *from = now.clone();
+                }
+                self.generation += 1;
+                *generation = self.generation;
+                // The old results are read by nothing now; new ones are made.
+                blur.result = [None, None, None];
+            }
+            None => self.from = Some((std::mem::take(&mut blur.result), self.generation)),
+        }
+        Ok(true)
     }
 
     fn reblur(&mut self, renderer: &mut GlesRenderer, bg: &GlesTexture, sigmas: [f32; 3]) -> Result<(), GlesError> {
@@ -522,9 +572,12 @@ impl Glass {
 
     /// The element for a pane behind (or, for Part::Rim, over) the surface
     /// `key`; `index` tells a surface's pieces apart.
-    pub fn pane(&self, renderer: &mut GlesRenderer, key: &ObjectId, index: usize, pane: Pane, theme: &Theme) -> Option<ForgeElement> {
+    ///
+    /// Front first; two while the wallpaper fades (the new blur at its share
+    /// over the old one).
+    pub fn pane(&self, renderer: &mut GlesRenderer, key: &ObjectId, index: usize, pane: Pane, theme: &Theme) -> Vec<ForgeElement> {
         if pane.rect.size.w <= 0 || pane.rect.size.h <= 0 || self.size.w <= 0 {
-            return None;
+            return Vec::new();
         }
         let material = pane.thickness.material(theme);
         let half = pane.rect.size.w.min(pane.rect.size.h) as f32 / 2.0;
@@ -541,13 +594,26 @@ impl Glass {
             None => None,
         };
         match shaded {
-            Some((program, texture, samples)) => Some(self.liquid(renderer, key, index, pane, &material, program, texture, samples)),
-            None => self.plain(renderer, key, index, pane, &material),
+            Some((program, texture, samples)) => {
+                // A rim alone samples nothing: nothing to mix.
+                let old = self.from.as_ref().filter(|_| samples && pane.part != Part::Rim);
+                match old.and_then(|(t, generation)| Some((t[which].clone()?, *generation))) {
+                    Some((from, generation)) => {
+                        let new = Pane { alpha: pane.alpha * self.mix, ..pane };
+                        vec![
+                            self.liquid(renderer, key, index, new, &material, program.clone(), texture, samples, self.generation),
+                            self.liquid(renderer, key, index | OLD_PANE, pane, &material, program, from, samples, generation),
+                        ]
+                    }
+                    None => vec![self.liquid(renderer, key, index, pane, &material, program, texture, samples, self.generation)],
+                }
+            }
+            None => self.plain(renderer, key, index, pane, &material).into_iter().collect(),
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn liquid(&self, renderer: &mut GlesRenderer, key: &ObjectId, index: usize, pane: Pane, m: &Material, program: GlesTexProgram, texture: GlesTexture, samples: bool) -> ForgeElement {
+    fn liquid(&self, renderer: &mut GlesRenderer, key: &ObjectId, index: usize, pane: Pane, m: &Material, program: GlesTexProgram, texture: GlesTexture, samples: bool, blurred: u64) -> ForgeElement {
         let scale = self.scale as f32;
         let rect = pane.rect;
         let (ow, oh) = (self.size.w as f64, self.size.h as f64);
@@ -576,7 +642,7 @@ impl Glass {
             ("parts", [(pane.part != Part::Rim) as u8 as f32, (pane.part != Part::Body) as u8 as f32, samples as u8 as f32, 0.0]),
         ];
         // A rim alone samples nothing, so a new blur doesn't change it.
-        let generation = if samples && pane.part != Part::Rim { self.generation } else { 0 };
+        let generation = if samples && pane.part != Part::Rim { blurred } else { 0 };
         let id = self.id_for(key, index, pane.part, look(generation, &uniforms));
         if self.dump_to.is_some() && pane.part != Part::Rim {
             // For tools/glass-ref.py: where the panes are, when one moves.
@@ -593,7 +659,8 @@ impl Glass {
             Transform::Normal,
             Some(pane.alpha),
             Some(src),
-            Some((rect.size.w, rect.size.h).into()),
+            // Logical: the renderer scales it up again.
+            Some(rect.size.to_f64().to_logical(self.scale).to_i32_round()),
             None,
             Kind::Unspecified,
         );
@@ -653,6 +720,40 @@ impl Glass {
     pub fn can_clip(&self) -> bool {
         self.clip.is_some()
     }
+}
+
+/// Marks the element ids of the panes showing the old blur.
+const OLD_PANE: usize = 1 << 16;
+
+/// `over` drawn onto `under` at `alpha` (two textures of one size).
+fn draw_over(renderer: &mut GlesRenderer, under: &mut GlesTexture, over: &GlesTexture, alpha: f32) -> Result<(), GlesError> {
+    let size = under.size();
+    let whole: Rectangle<i32, Physical> = Rectangle::from_size((size.w, size.h).into());
+    let src_size = over.size();
+    let mut target = renderer.bind(under)?;
+    let mut frame = renderer.render(&mut target, (size.w, size.h).into(), Transform::Normal)?;
+    frame.render_texture_from_to(over, Rectangle::<f64, Buffer>::from_size((src_size.w as f64, src_size.h as f64).into()), whole, &[whole], &[], Transform::Normal, alpha, None, &[])?;
+    let _sync = frame.finish()?;
+    Ok(())
+}
+
+/// A new texture of `size`: `under` with `over` at `alpha` on it, both scaled
+/// to cover. The wallpaper as it looks part of the way through a fade.
+pub fn composite(renderer: &mut GlesRenderer, size: (i32, i32), under: &GlesTexture, over: &GlesTexture, alpha: f32) -> Result<GlesTexture, GlesError> {
+    let mut dst: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, size.into())?;
+    clamp_edges(renderer, &dst)?;
+    let whole: Rectangle<i32, Physical> = Rectangle::from_size(size.into());
+    let mut target = renderer.bind(&mut dst)?;
+    let mut frame = renderer.render(&mut target, size.into(), Transform::Normal)?;
+    for (tex, alpha) in [(under, 1.0), (over, alpha)] {
+        let t = tex.size();
+        let part = crate::wallpaper::cover((t.w, t.h), size);
+        let src = Rectangle::<f64, Buffer>::new((part.loc.x, part.loc.y).into(), (part.size.w, part.size.h).into());
+        frame.render_texture_from_to(tex, src, whole, &[whole], &[], Transform::Normal, alpha, None, &[])?;
+    }
+    let _sync = frame.finish()?;
+    drop(target);
+    Ok(dst)
 }
 
 /// The tint's opacity with no blur behind it.

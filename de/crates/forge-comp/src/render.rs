@@ -168,6 +168,7 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
     let scale = output.current_scale().fractional_scale();
     let size = output.current_mode().map(|m| m.size).unwrap_or_default();
     glass.set_output(size, scale);
+    state.wallpaper_prepare(renderer);
     if !glass.wants_backdrop() {
         return;
     }
@@ -182,10 +183,11 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
         wallpaper.extend(layer.render_elements::<ForgeElement>(renderer, geo.loc.to_physical_precise_round(scale), scale.into(), 1.0));
     }
     drop(map);
-    if let Some(e) = state.wallpaper_element(renderer, size) {
-        wallpaper.push(ForgeElement::Inner(InnerElement::Snapshot(e)));
-    }
-    if let Err(e) = glass.update(renderer, size, scale, &state.theme.theme, &wallpaper) {
+    // The new picture whole, not the mix on screen: it's blurred once, and
+    // the panes mix the two blurs.
+    let (picture, fading) = state.wallpaper_target(renderer, size, scale);
+    wallpaper.extend(picture.map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))));
+    if let Err(e) = glass.update(renderer, size, scale, &state.theme.theme, &wallpaper, fading) {
         tracing::warn!("glass: {e}");
     }
 }
@@ -441,9 +443,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     if layer_anim.get() {
         state.animating_now = true;
     }
-    if let Some(e) = wallpaper_element(state, renderer, output) {
-        out.push(e);
-    }
+    out.extend(wallpaper_elements(state, renderer, output));
     out
 }
 
@@ -710,10 +710,11 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
     });
 }
 
-/// The wallpaper picture, at the very back.
-fn wallpaper_element(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output) -> Option<ForgeElement> {
-    let size = output.current_mode()?.size;
-    state.wallpaper_element(renderer, size).map(|e| ForgeElement::Inner(InnerElement::Snapshot(e)))
+/// The wallpaper picture (two while fading), at the very back.
+fn wallpaper_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output) -> Vec<ForgeElement> {
+    let Some(size) = output.current_mode().map(|m| m.size) else { return Vec::new() };
+    let scale = output.current_scale().fractional_scale();
+    state.wallpaper_elements(renderer, size, scale).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))).collect()
 }
 
 /// What the compositor draws over everything: the alt-tab switcher and,
@@ -767,8 +768,6 @@ fn lock_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output
     }
     let id = state.lock_dim_id.clone();
     out.push(ForgeElement::Solid(SolidColorRenderElement::new(id, Rectangle::from_size(size), 0usize, [0.0, 0.0, 0.0, 0.5], Kind::Unspecified)));
-    if let Some(e) = wallpaper_element(state, renderer, output) {
-        out.push(e);
-    }
+    out.extend(wallpaper_elements(state, renderer, output));
     out
 }

@@ -10,6 +10,7 @@ mod apps;
 mod capture;
 mod cursor;
 mod deco;
+mod fade;
 mod focus;
 mod glass;
 mod material;

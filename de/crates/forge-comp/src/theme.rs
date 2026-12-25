@@ -3,9 +3,15 @@
 //! see-through the glass is. Re-read every couple of seconds, so a theme
 //! change reaches the title bars without a restart.
 
-use std::{path::PathBuf, time::SystemTime};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime},
+};
 
-use crate::material::defaults;
+use crate::{
+    fade::{Tone, ToneFade},
+    material::defaults,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rgba(pub f32, pub f32, pub f32, pub f32);
@@ -45,6 +51,8 @@ pub struct Theme {
     /// How fast windows animate: 1 normal, 0 off (theme.json `animations`,
     /// a number or true/false; Forge Settings sets it).
     pub animations: f32,
+    /// Between light and dark while they blend (1 dark); None otherwise.
+    pub mix: Option<f32>,
 }
 
 impl Default for Theme {
@@ -63,11 +71,17 @@ impl Default for Theme {
             bevel: defaults::BEVEL,
             grain: defaults::GRAIN,
             animations: 1.0,
+            mix: None,
         }
     }
 }
 
 impl Theme {
+    /// How dark: 1 dark, 0 light, between while the two blend.
+    pub fn darkness(&self) -> f32 {
+        self.mix.unwrap_or(if self.dark { 1.0 } else { 0.0 })
+    }
+
     /// colors.py's window colour for the mode.
     pub fn window(&self) -> Rgba {
         if self.dark {
@@ -126,6 +140,7 @@ impl Theme {
                 serde_json::Value::Bool(on) => if *on { 1.0 } else { 0.0 },
                 v => v.as_f64().map(|v| v.clamp(0.0, 4.0) as f32).unwrap_or(d.animations),
             },
+            mix: None,
         }
     }
 }
@@ -143,11 +158,13 @@ pub struct ThemeWatch {
     /// As theme.json has it, before forge.toml's overrides.
     pub base: Theme,
     seen: Option<SystemTime>,
+    /// The accent and light/dark on their way to `theme`'s.
+    fade: Option<ToneFade>,
 }
 
 impl ThemeWatch {
     pub fn new() -> Self {
-        let mut watch = ThemeWatch { theme: Theme::default(), base: Theme::default(), seen: None };
+        let mut watch = ThemeWatch { theme: Theme::default(), base: Theme::default(), seen: None, fade: None };
         watch.reload();
         watch
     }
@@ -171,6 +188,34 @@ impl ThemeWatch {
         self.base = theme.clone();
         self.theme = theme;
         changed
+    }
+
+    /// `theme` now holds new colours (from theme.json or forge.toml): they
+    /// are blended to from what's on screen (at once, the first time).
+    pub fn retarget(&mut self) {
+        let to = Tone { accent: self.theme.accent, dark: if self.theme.dark { 1.0 } else { 0.0 } };
+        match &mut self.fade {
+            Some(fade) => {
+                fade.retarget(to, Instant::now());
+                let shown = fade.shown();
+                self.show(shown);
+            }
+            None => self.fade = Some(ToneFade::new(to)),
+        }
+    }
+
+    /// The blend moved on for this frame; true while it needs more frames.
+    pub fn step(&mut self, now: Instant, picture_pending: bool, picture_left: Option<Duration>, full: Duration) -> bool {
+        let Some(fade) = &mut self.fade else { return false };
+        let (tone, more) = fade.step(now, picture_pending, picture_left, full);
+        self.show(tone);
+        more
+    }
+
+    fn show(&mut self, tone: Tone) {
+        self.theme.accent = tone.accent;
+        self.theme.dark = tone.dark >= 0.5;
+        self.theme.mix = (tone.dark > 0.0 && tone.dark < 1.0).then_some(tone.dark);
     }
 }
 

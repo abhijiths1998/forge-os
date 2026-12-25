@@ -87,6 +87,7 @@ impl Forge {
         if old.appearance.wallpaper != self.config.appearance.wallpaper {
             let wp = self.config.appearance.wallpaper.clone();
             self.wallpaper.set_path(&wp);
+            self.request_redraw_all();
         }
         if old.workspaces.tiled != self.config.workspaces.tiled {
             self.tiled_workspaces = self.config.workspaces.tiled.iter().copied().collect();
@@ -147,6 +148,7 @@ impl Forge {
             // animation_speed is a duration factor; theme.animations a speed.
             t.animations = (t.animations.max(0.01) as f64 / fx.animation_speed).clamp(0.1, 4.0) as f32;
         }
+        self.theme.retarget();
     }
 
     pub fn blur_enabled(&self) -> bool {

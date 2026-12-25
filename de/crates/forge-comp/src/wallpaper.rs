@@ -1,39 +1,58 @@
 //! The desktop wallpaper, drawn by the compositor (cheaper than a
 //! full-screen shell surface, and the glass blurs it directly). The picture
 //! is decoded and scaled to each screen's size on a thread, uploaded once,
-//! and the decoded pixels dropped.
+//! and the decoded pixels dropped. A new picture crossfades in over the old
+//! one, which stays until the new one is on the GPU (fade.rs has the rules).
 //!
 //! Which picture: forge.toml's appearance.wallpaper, else the one Forge
 //! Wallpapers / `forge-wallpaper set` saved (~/.local/state/forge/wallpaper),
-//! else Forge's default. Live wallpapers (video, shaders) are background
-//! layer surfaces from Forge Wallpapers and draw over this.
+//! else Still Water for the time of day, else Forge's old default. Live
+//! wallpapers (video, shaders) are background layer surfaces from Forge
+//! Wallpapers and draw over this.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
+use chrono::Timelike;
 use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            element::{Kind, texture::{TextureBuffer, TextureRenderElement}},
+            ImportMem, Renderer,
+            element::{Id, Kind, texture::TextureRenderElement},
             gles::{GlesRenderer, GlesTexture},
         },
     },
     reexports::calloop::channel::{Event as ChannelEvent, channel},
-    utils::{Physical, Size, Transform},
+    utils::{Logical, Physical, Rectangle, Size, Transform},
 };
 
-use crate::state::Forge;
+use crate::{
+    fade::{self, Job, Outcome, Pictures, Source, Stamp},
+    state::Forge,
+};
 
-type Key = (i32, i32);
+pub type Key = (i32, i32);
+
+/// A picture on the GPU, with the id the damage tracker follows it by.
+#[derive(Clone)]
+pub struct Picture {
+    id: Id,
+    pub tex: GlesTexture,
+}
 
 #[derive(Default)]
 pub struct Wallpaper {
-    path: Option<PathBuf>,
-    /// Bumped on every change, so late decodes of an old picture are dropped.
-    generation: u64,
-    pending: HashMap<Key, u64>,
-    decoded: HashMap<Key, (u64, Vec<u8>)>,
-    textures: HashMap<Key, TextureBuffer<GlesTexture>>,
+    pub pictures: Pictures<Key, Vec<u8>, Picture>,
+    /// forge.toml's setting.
+    configured: String,
+    /// Uploaded last frame, shown in this one: the upload and the new blur
+    /// don't land on the same frame.
+    staged: Option<(Job<Key>, Picture)>,
+    /// When the file asked for was last looked at.
+    checked: Option<Instant>,
 }
 
 /// Writes the state file (atomically), as forge-wallpaper does.
@@ -55,91 +74,267 @@ fn state_file() -> PathBuf {
     base.join("forge/wallpaper")
 }
 
-/// The picture to show, given forge.toml's setting.
-pub fn resolve(configured: &str) -> Option<PathBuf> {
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    meta.is_file().then(|| Stamp { modified: meta.modified().ok(), len: meta.len() })
+}
+
+/// The pictures that would do, best first, given forge.toml's setting.
+fn candidates(configured: &str) -> Vec<Source> {
+    use forge_ipc::wallpapers as wp;
     let expand = |p: &str| -> PathBuf {
         match p.strip_prefix("~/") {
             Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
             None => PathBuf::from(p),
         }
     };
-    let candidates = [
+    let paths = [
         (!configured.is_empty()).then(|| expand(configured)),
         std::fs::read_to_string(state_file()).ok().map(|s| expand(s.trim())),
+        wp::dynamic_picture(&wp::system_dir().join(wp::DEFAULT_DYNAMIC), chrono::Local::now().hour()),
         Some(PathBuf::from("/usr/share/backgrounds/forge-os/wallpaper.png")),
     ];
-    candidates.into_iter().flatten().find(|p| p.is_file())
+    let mut out: Vec<Source> = Vec::new();
+    for path in paths.into_iter().flatten() {
+        if let Some(stamp) = stamp(&path).filter(|_| out.iter().all(|s| s.path != path)) {
+            out.push(Source { path, stamp });
+        }
+    }
+    out
 }
 
 impl Wallpaper {
     pub fn new(configured: &str) -> Self {
-        Wallpaper { path: resolve(configured), ..Default::default() }
+        let mut wp = Wallpaper { configured: configured.to_string(), ..Default::default() };
+        wp.pictures.set(candidates(configured));
+        wp
     }
 
     pub fn set_path(&mut self, configured: &str) {
-        let path = resolve(configured);
-        if path != self.path {
-            self.path = path;
-            self.generation += 1;
-            self.pending.clear();
-            self.decoded.clear();
-            self.textures.clear();
+        self.configured = configured.to_string();
+        self.pictures.set(candidates(configured));
+    }
+
+    /// Looks, at most once a second and only while frames are drawn, whether
+    /// the file asked for was written again.
+    fn check_file(&mut self, now: Instant) {
+        if self.checked.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1)) {
+            return;
+        }
+        self.checked = Some(now);
+        let changed = self.pictures.asked().is_some_and(|s| stamp(&s.path).is_some_and(|new| new != s.stamp));
+        if changed {
+            self.pictures.set(candidates(&self.configured));
         }
     }
+}
+
+/// The part of a `tex`-sized picture that covers `size`, and no more.
+pub fn cover(tex: (i32, i32), size: (i32, i32)) -> Rectangle<f64, Logical> {
+    let (tw, th, w, h) = (tex.0 as f64, tex.1 as f64, size.0.max(1) as f64, size.1.max(1) as f64);
+    let s = (w / tw).max(h / th);
+    let (cw, ch) = (w / s, h / s);
+    Rectangle::new(((tw - cw) / 2.0, (th - ch) / 2.0).into(), (cw, ch).into())
+}
+
+fn element(renderer: &GlesRenderer, picture: &Picture, size: Size<i32, Physical>, scale: f64, alpha: Option<f32>) -> TextureRenderElement<GlesTexture> {
+    use smithay::backend::renderer::Texture;
+    let t = picture.tex.size();
+    // The element's size is logical: the renderer scales it up again.
+    let logical: Size<i32, Logical> = size.to_f64().to_logical(scale).to_i32_round();
+    TextureRenderElement::from_static_texture(
+        picture.id.clone(),
+        renderer.context_id(),
+        (0.0, 0.0),
+        picture.tex.clone(),
+        1,
+        Transform::Normal,
+        alpha,
+        Some(cover((t.w, t.h), (size.w, size.h))),
+        Some(logical),
+        None,
+        Kind::Unspecified,
+    )
 }
 
 impl Forge {
-    /// The wallpaper element for an output of `size` pixels; None while it's
-    /// still being decoded (the clear colour shows) or with no picture.
-    pub fn wallpaper_element(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Option<TextureRenderElement<GlesTexture>> {
-        let key = (size.w, size.h);
-        let wp = &mut self.wallpaper;
-        let path = wp.path.clone()?;
-        if !wp.textures.contains_key(&key) {
-            if let Some((generation, rgba)) = wp.decoded.remove(&key) {
-                if generation == wp.generation {
-                    match TextureBuffer::from_memory(renderer, &rgba, Fourcc::Abgr8888, (size.w, size.h), false, 1, Transform::Normal, None) {
-                        Ok(t) => {
-                            wp.textures.insert(key, t);
-                        }
-                        Err(e) => tracing::warn!("wallpaper upload: {e}"),
-                    }
-                }
-            } else if wp.pending.get(&key) != Some(&wp.generation) {
-                wp.pending.insert(key, wp.generation);
-                let generation = wp.generation;
-                let (tx, rx) = channel::<Option<Vec<u8>>>();
-                let _ = self.loop_handle.insert_source(rx, move |event, _, state| {
-                    if let ChannelEvent::Msg(result) = event {
-                        state.wallpaper.pending.remove(&key);
-                        if let Some(rgba) = result {
-                            state.wallpaper.decoded.insert(key, (generation, rgba));
-                            state.request_redraw_all();
-                        }
-                    }
-                });
-                std::thread::Builder::new()
-                    .name("wallpaper".into())
-                    .spawn(move || {
-                        let out = decode_cover(&path, key.0 as u32, key.1 as u32);
-                        if out.is_none() {
-                            tracing::warn!("couldn't load wallpaper {}", path.display());
-                        }
-                        let _ = tx.send(out);
-                    })
-                    .ok();
-                return None;
+    /// The sizes the screens are now.
+    fn wallpaper_sizes(&self) -> Vec<Key> {
+        self.space.outputs().filter_map(|o| o.current_mode()).map(|m| (m.size.w, m.size.h)).collect()
+    }
+
+    /// Once a frame, before anything is drawn: uploads a decoded picture,
+    /// starts the next decode, and moves the fade and the colours on.
+    pub fn wallpaper_prepare(&mut self, renderer: &mut GlesRenderer) {
+        let now = Instant::now();
+        self.frame_now = now;
+        let keys = self.wallpaper_sizes();
+        let speed = self.theme.theme.animations;
+        self.wallpaper.check_file(now);
+        if let Some((job, picture)) = self.wallpaper.staged.take() {
+            self.show_wallpaper(renderer, job, picture, &keys, now, fade::duration(speed));
+        } else if let Some((job, rgba)) = self.wallpaper.pictures.take_ready() {
+            self.upload(renderer, job, rgba);
+        }
+        if let Some(job) = self.wallpaper.pictures.next_job(&keys) {
+            self.decode(job);
+        }
+        if self.wallpaper.pictures.tick(now) {
+            self.animating_now = true;
+        }
+        let pending = self.wallpaper.pictures.pending(&keys);
+        let left = self.wallpaper.pictures.left(now);
+        if self.theme.step(now, pending, left, fade::duration(speed)) {
+            self.animating_now = true;
+        }
+    }
+
+    fn upload(&mut self, renderer: &mut GlesRenderer, job: Job<Key>, rgba: Vec<u8>) {
+        let (w, h) = job.key;
+        let start = Instant::now();
+        match renderer.import_memory(&rgba, Fourcc::Abgr8888, (w, h).into(), false) {
+            Ok(tex) => {
+                tracing::info!("wallpaper {w}x{h} uploaded in {:.1} ms: {}", start.elapsed().as_secs_f64() * 1000.0, job.source.path.display());
+                self.wallpaper.staged = Some((job, Picture { id: Id::new(), tex }));
+                // Another frame, to show it.
+                self.animating_now = true;
+            }
+            Err(e) => {
+                tracing::warn!("wallpaper upload failed, keeping the old picture: {e}");
+                self.wallpaper.pictures.failed(job.source);
             }
         }
-        let tex = self.wallpaper.textures.get(&key)?;
-        Some(TextureRenderElement::from_texture_buffer((0.0, 0.0), tex, None, None, None, Kind::Unspecified))
+    }
+
+    fn show_wallpaper(&mut self, renderer: &mut GlesRenderer, job: Job<Key>, picture: Picture, keys: &[Key], now: Instant, dur: Duration) {
+        self.wallpaper.pictures.show(job, picture, keys, now, dur, |from, to, t| {
+            use smithay::backend::renderer::Texture;
+            let size = to.tex.size();
+            crate::glass::composite(renderer, (size.w, size.h), &from.tex, &to.tex, t)
+                .inspect_err(|e| tracing::warn!("wallpaper mix: {e}"))
+                .ok()
+                .map(|tex| Picture { id: Id::new(), tex })
+        });
+        // The colours start with it.
+        self.animating_now = true;
+    }
+
+    fn decode(&mut self, job: Job<Key>) {
+        let (w, h) = job.key;
+        let path = job.source.path.clone();
+        let (tx, rx) = channel::<Option<Vec<u8>>>();
+        let watched = path.clone();
+        let mut answered = false;
+        let source = self.loop_handle.insert_source(rx, move |event, _, state| {
+            let decoded = match event {
+                ChannelEvent::Msg(d) => d,
+                // The thread went without a word.
+                ChannelEvent::Closed if !answered => None,
+                ChannelEvent::Closed => return,
+            };
+            answered = true;
+            state.wallpaper_decoded(decoded, stamp(&watched));
+        });
+        let spawned = source.is_ok()
+            && std::thread::Builder::new()
+                .name("wallpaper".into())
+                .spawn(move || {
+                    let out = std::panic::catch_unwind(|| decode_cover(&path, w as u32, h as u32)).unwrap_or_else(|_| Err("the decoder panicked".into()));
+                    if let Err(e) = &out {
+                        tracing::warn!("couldn't load wallpaper {}: {e}", path.display());
+                    }
+                    let _ = tx.send(out.ok());
+                })
+                .inspect_err(|e| tracing::warn!("no thread to load the wallpaper: {e}"))
+                .is_ok();
+        if !spawned {
+            let now = stamp(&job.source.path);
+            self.wallpaper_decoded(None, now);
+        }
+    }
+
+    fn wallpaper_decoded(&mut self, decoded: Option<Vec<u8>>, now: Option<Stamp>) {
+        if let Outcome::Failed(path) = self.wallpaper.pictures.finished(decoded, now) {
+            tracing::warn!("keeping the previous wallpaper: {} can't be shown (tried again when it changes)", path.display());
+        }
+        self.request_redraw_all();
+    }
+
+    /// The wallpaper for a screen of `size` pixels, front first: the new
+    /// picture at its share of the fade over the old one. Empty only before
+    /// the first picture is decoded (the clear colour shows).
+    pub fn wallpaper_elements(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64) -> Vec<TextureRenderElement<GlesTexture>> {
+        let Some((_, view)) = self.wallpaper.pictures.view((size.w, size.h), self.frame_now) else { return Vec::new() };
+        match view.from {
+            Some(from) => vec![element(renderer, view.to, size, scale, Some(view.t)), element(renderer, from, size, scale, None)],
+            None => vec![element(renderer, view.to, size, scale, None)],
+        }
+    }
+
+    /// For the glass: the picture being shown or faded to, whole, and where
+    /// the fade is (which one, how far).
+    pub fn wallpaper_target(&mut self, renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64) -> (Option<TextureRenderElement<GlesTexture>>, Option<(u64, f32)>) {
+        match self.wallpaper.pictures.view((size.w, size.h), self.frame_now) {
+            Some((_, view)) => (Some(element(renderer, view.to, size, scale, None)), view.from.map(|_| (view.serial, view.t))),
+            None => (None, None),
+        }
     }
 }
 
-/// Decodes `path` and scales it to cover w×h (cropping the overflow), as
-/// RGBA rows.
-fn decode_cover(path: &std::path::Path, w: u32, h: u32) -> Option<Vec<u8>> {
-    let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
-    let img = img.resize_to_fill(w, h, image::imageops::FilterType::Triangle);
-    Some(img.to_rgba8().into_raw())
+/// Decodes `path` and scales the middle of it to cover w×h, as RGBA rows.
+/// Cropped first, so an odd shape can't ask for a huge picture on the way,
+/// and within limits, so a huge file is refused rather than loaded.
+fn decode_cover(path: &Path, w: u32, h: u32) -> Result<Vec<u8>, String> {
+    let e = |e: &dyn std::fmt::Display| e.to_string();
+    let mut reader = image::ImageReader::open(path).map_err(|x| e(&x))?.with_guessed_format().map_err(|x| e(&x))?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    limits.max_alloc = Some(512 << 20);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|x| e(&x))?;
+    if img.width() == 0 || img.height() == 0 || w == 0 || h == 0 {
+        return Err("an empty picture".into());
+    }
+    let part = cover((img.width() as i32, img.height() as i32), (w as i32, h as i32));
+    let (cw, ch) = ((part.size.w.round() as u32).clamp(1, img.width()), (part.size.h.round() as u32).clamp(1, img.height()));
+    let cropped = if (cw, ch) == (img.width(), img.height()) { img } else { img.crop_imm((img.width() - cw) / 2, (img.height() - ch) / 2, cw, ch) };
+    let sized = if (cw, ch) == (w, h) { cropped } else { cropped.resize_exact(w, h, image::imageops::FilterType::Triangle) };
+    Ok(sized.into_rgba8().into_raw())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn covers() {
+        let r = cover((3840, 2160), (1920, 1080));
+        assert_eq!((r.loc.x, r.loc.y, r.size.w, r.size.h), (0.0, 0.0, 3840.0, 2160.0));
+        let r = cover((3840, 2160), (1080, 1080));
+        assert_eq!((r.loc.x, r.size.w, r.size.h), (840.0, 2160.0, 2160.0));
+    }
+
+    #[test]
+    fn broken_and_odd_files() {
+        let dir = std::env::temp_dir().join(format!("forge-comp-wp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |n: &str, bytes: &[u8]| {
+            let p = dir.join(n);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        assert!(decode_cover(&file("empty.png", b""), 64, 36).is_err());
+        assert!(decode_cover(&file("junk.jpg", b"not a picture"), 64, 36).is_err());
+        assert!(decode_cover(&dir.join("gone.png"), 64, 36).is_err());
+        // A PNG header claiming 100000 x 100000: refused, not allocated.
+        let mut huge = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        huge.extend([0, 1, 0x86, 0xa0, 0, 1, 0x86, 0xa0, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(decode_cover(&file("huge.png", &huge), 64, 36).is_err());
+        // A very thin one is cropped before it's scaled.
+        let thin = dir.join("thin.png");
+        image::RgbImage::new(4000, 1).save(&thin).unwrap();
+        assert_eq!(decode_cover(&thin, 64, 36).unwrap().len(), 64 * 36 * 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
