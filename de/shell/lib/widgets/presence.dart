@@ -11,6 +11,10 @@ import '../services/panes.dart';
 /// A little longer than the compositor's close.
 const linger = Duration(milliseconds: 220);
 
+/// How much slower than usual the compositor animates (forge.toml's duration
+/// factor): content stays that much longer, or it vanishes out of its glass.
+double slowdown = 1;
+
 class PresenceItem {
   const PresenceItem(this.key, this.child, {this.zone});
   final Object key;
@@ -69,7 +73,7 @@ class _PresenceState extends State<Presence> {
         k.open = k.content = true;
       } else if (k.open) {
         k.open = false;
-        k.leaving = Timer(linger, () {
+        k.leaving = Timer(linger * slowdown, () {
           if (mounted) setState(() => _kept.remove(k));
         });
       }

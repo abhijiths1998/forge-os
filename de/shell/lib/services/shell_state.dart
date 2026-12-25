@@ -10,6 +10,7 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
 import '../widgets/common.dart';
+import '../widgets/presence.dart';
 import 'dock_model.dart';
 import 'stats_history.dart';
 
@@ -89,6 +90,7 @@ class ShellState extends ChangeNotifier {
   Future<void> start() async {
     HardwareKeyboard.instance.addHandler(_onKey);
     config = await loadConfig();
+    _applyPace();
     _comp = compEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('comp stream: $e'));
     _daemon = daemonEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('daemon stream: $e'));
     _watchTheme();
@@ -124,10 +126,13 @@ class ShellState extends ChangeNotifier {
         notifyListeners();
       } else if (name == 'forge.toml') {
         config = await loadConfig();
+        _applyPace();
         notifyListeners();
       }
     });
   }
+
+  void _applyPace() => slowdown = (config?.effects.animationSpeed ?? 1).clamp(1.0, 10.0).toDouble();
 
   void _applyComp(CompState s) {
     workspaces = s.workspaces;
@@ -286,7 +291,7 @@ class ShellState extends ChangeNotifier {
       _overlayHide = null;
       _overlayShown = true;
     } else if (_overlayShown) {
-      _overlayHide ??= Timer(_fade, () {
+      _overlayHide ??= Timer(_fade * slowdown, () {
         _overlayHide = null;
         _overlayShown = false;
         syncOverlay();

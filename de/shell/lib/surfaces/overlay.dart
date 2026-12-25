@@ -54,17 +54,20 @@ class OverlaySurface extends StatelessWidget {
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): s.closePopup},
         child: Focus(
           autofocus: true,
+          // Keyed: the click catcher comes and goes, and unkeyed siblings
+          // would be rebuilt with it, dropping what is still fading out.
           child: Stack(
             children: [
               if (s.popup != Popup.none)
-                Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: s.closePopup)),
+                Positioned.fill(key: const ValueKey('away'), child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: s.closePopup)),
               Positioned.fill(
+                key: const ValueKey('panels'),
                 child: Presence(
                   items: popups,
                   builder: (children) => Stack(children: [for (final c in children) Positioned.fill(key: c.key, child: c)]),
                 ),
               ),
-              Positioned(top: top, right: side, child: Toasts(p: p)),
+              Positioned(key: const ValueKey('toasts'), top: top, right: side, child: Toasts(p: p)),
             ],
           ),
         ),
