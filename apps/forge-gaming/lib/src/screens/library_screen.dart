@@ -154,8 +154,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
           padding: const EdgeInsets.only(left: 8, bottom: 10),
-          child: Text('LIBRARY',
-              style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800, color: p.dimText)),
+          child: Text('Library',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
         ),
         for (final (f, icon) in _shelves)
           if (_shelfShown(f))
@@ -274,8 +274,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
               Row(children: [
                 Icon(sourceIcon(g.source), size: 14, color: p.dimText),
                 const SizedBox(width: 6),
-                Text(g.source.label.toUpperCase(),
-                    style: TextStyle(fontSize: 11, letterSpacing: 1, color: p.dimText, fontWeight: FontWeight.w700)),
+                Text(g.source.label,
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
                 if (g.running) ...[
                   const SizedBox(width: 10),
                   Text('● PLAYING',

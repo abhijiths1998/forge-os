@@ -111,8 +111,8 @@ class GameScreen extends StatelessWidget {
         Row(children: [
           Icon(sourceIcon(g.source), size: 16 * big, color: p.dimText),
           const SizedBox(width: 8),
-          Text(g.source.label.toUpperCase(),
-              style: TextStyle(fontSize: 12 * big, letterSpacing: 1.2, color: p.dimText, fontWeight: FontWeight.w700)),
+          Text(g.source.label,
+              style: TextStyle(fontSize: 13 * big, color: p.dimText, fontWeight: FontWeight.w600)),
         ]),
         const SizedBox(height: 8),
         Text(g.title,
@@ -217,7 +217,7 @@ class GameScreen extends StatelessWidget {
               Icon(Icons.auto_awesome_rounded, size: 18, color: p.accent),
               const SizedBox(width: 8),
               Text('GAME PROFILE',
-                  style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800, color: p.dimText)),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
               const Spacer(),
               if (g.running && !prof.isDefault)
                 Text('● in use', style: TextStyle(fontSize: 12, color: p.positive, fontWeight: FontWeight.w700)),

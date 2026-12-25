@@ -156,34 +156,39 @@ class _SettingsHomeState extends State<SettingsHome> {
         body: Row(
           children: [
             Container(
-              width: 228,
+              width: 212,
               color: p.sidebar,
-              child: ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
-                    child: Row(children: [
-                      Icon(Icons.local_fire_department_rounded, color: p.accent),
-                      const SizedBox(width: 8),
-                      Text('ForgeDE Settings', style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
-                    ]),
+              child: Column(children: [
+                SidebarHead(palette: p),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(11, 0, 11, 12),
+                    children: [
+                      for (final (i, page) in pages.indexed)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: ListTile(
+                            dense: true,
+                            visualDensity: const VisualDensity(vertical: -2),
+                            horizontalTitleGap: 11,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 13),
+                            selected: i == _page,
+                            selectedTileColor: p.selected,
+                            hoverColor: p.hover,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                            leading: Icon(page.icon, size: 18, color: i == _page ? p.text : p.dimText),
+                            title: Text(page.title,
+                                style: TextStyle(
+                                    color: i == _page ? p.text : p.dimText,
+                                    fontSize: 13.5,
+                                    fontWeight: i == _page ? FontWeight.w700 : FontWeight.w500)),
+                            onTap: () => setState(() => _page = i),
+                          ),
+                        ),
+                    ],
                   ),
-                  for (final (i, page) in pages.indexed)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: ListTile(
-                        dense: true,
-                        selected: i == _page,
-                        selectedTileColor: p.accent.withValues(alpha: 0.18),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        leading: Icon(page.icon, color: i == _page ? p.accent : p.dimText),
-                        title: Text(page.title, style: TextStyle(color: p.text)),
-                        onTap: () => setState(() => _page = i),
-                      ),
-                    ),
-                ],
-              ),
+                ),
+              ]),
             ),
             Expanded(
               child: Column(children: [
@@ -194,18 +199,22 @@ class _SettingsHomeState extends State<SettingsHome> {
                   ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(32, 28, 32, 32),
+                    padding: const EdgeInsets.fromLTRB(32, 0, 32, 32),
                     children: [
-                      Row(children: [
-                        Text(pages[_page].title, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: p.text)),
+                      // The page's head drags the window.
+                      SizedBox(height: 62, child: Stack(children: [
+                        const Positioned.fill(child: WindowDragArea()),
+                        Row(children: [
+                        Text(pages[_page].title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text)),
                         const Spacer(),
                         AnimatedOpacity(
                           opacity: m.saved ? 0.6 : 1,
                           duration: const Duration(milliseconds: 200),
                           child: Text(m.saved ? 'Saved · applies at once' : 'Saving…', style: TextStyle(color: p.dimText, fontSize: 12)),
                         ),
-                      ]),
-                      const SizedBox(height: 20),
+                        ]),
+                      ])),
+                      const SizedBox(height: 8),
                       pages[_page].build(m),
                     ],
                   ),

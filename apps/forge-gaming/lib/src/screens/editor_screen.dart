@@ -324,8 +324,8 @@ class _EditorScreenState extends State<EditorScreen> {
           child: Glass(
             palette: p,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(title.toUpperCase(),
-                  style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800, color: p.dimText)),
+              Text(title,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
               const SizedBox(height: 12),
               ...children,
             ]),

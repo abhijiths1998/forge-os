@@ -425,7 +425,8 @@ class _CalendarAppState extends State<CalendarApp> {
               _sidebar(p),
               Expanded(
                 child: Column(children: [
-                  _header(p),
+                  // The empty parts of the header drag the window.
+                  Stack(children: [const Positioned.fill(child: WindowDragArea()), _header(p)]),
                   Expanded(child: _body(p)),
                 ]),
               ),
@@ -465,8 +466,11 @@ class _CalendarAppState extends State<CalendarApp> {
     return Container(
       width: 260,
       color: p.sidebar,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+      child: Column(children: [
+        SidebarHead(palette: p),
+        Expanded(
+          child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
         children: [
           SizedBox(
             height: 40,
@@ -574,6 +578,8 @@ class _CalendarAppState extends State<CalendarApp> {
               style: TextStyle(color: p.dimText.withValues(alpha: 0.7), fontSize: 11)),
         ],
       ),
+        ),
+      ]),
     );
   }
 
@@ -618,7 +624,7 @@ class _CalendarAppState extends State<CalendarApp> {
 
   Widget _label(ForgePalette p, String t) => Padding(
         padding: const EdgeInsets.only(bottom: 6, left: 4),
-        child: Text(t.toUpperCase(), style: TextStyle(color: p.dimText, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+        child: Text(t, style: TextStyle(color: p.dimText, fontSize: 12.5, fontWeight: FontWeight.w600)),
       );
 
   Widget _header(ForgePalette p) => Container(

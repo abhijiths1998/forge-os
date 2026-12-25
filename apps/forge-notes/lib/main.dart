@@ -262,8 +262,10 @@ class _NotesAppState extends State<NotesApp> {
         : notes.where((n) => n.title.toLowerCase().contains(q) || readNote(n).toLowerCase().contains(q)).toList();
     return Container(
       color: p.sidebar,
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+      padding: EdgeInsets.fromLTRB(12, isWin ? 14 : 0, 12, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Windows draws its own title bar.
+        if (!isWin) Transform.translate(offset: const Offset(-12, 0), child: SidebarHead(palette: p)),
         Row(children: [
           Icon(Icons.edit_note_rounded, color: p.accent),
           const SizedBox(width: 8),

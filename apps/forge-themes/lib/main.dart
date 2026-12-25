@@ -772,8 +772,8 @@ class _Rail extends StatelessWidget {
     return Container(
       width: 92,
       color: p.sidebar,
-      padding: const EdgeInsets.only(top: 18),
       child: Column(children: [
+        SidebarHead(palette: p),
         for (final MapEntry(key: pg, value: (icon, label)) in _items.entries)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

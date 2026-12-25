@@ -51,8 +51,9 @@ class _WelcomeHomeState extends State<WelcomeHome> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          WindowBar(palette: p),
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 22, 28, 14),
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -321,7 +322,8 @@ class SettingToggle extends StatelessWidget {
             Switch(
               value: value,
               onChanged: onChanged,
-              activeColor: palette.accent,
+              thumbColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected) ? palette.onAccent : palette.dimText),
               trackColor: WidgetStateProperty.resolveWith((states) =>
                   states.contains(WidgetState.selected) ? palette.accent : palette.hover),
             ),

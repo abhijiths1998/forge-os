@@ -294,7 +294,7 @@ class _EditorState extends State<Editor> {
       child: Scaffold(
         backgroundColor: p.window,
         body: Column(children: [
-          _toolbar(p),
+          Stack(children: [const Positioned.fill(child: WindowDragArea()), _toolbar(p)]),
           Expanded(child: _canvas(p)),
           _statusBar(p),
         ]),
@@ -308,6 +308,8 @@ class _EditorState extends State<Editor> {
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
       color: p.sidebar,
       child: Row(children: [
+        WindowDots(palette: p),
+        const SizedBox(width: 12),
         for (final (tool, icon, tip) in _toolInfo)
           _ToolButton(
             palette: p, icon: icon, tooltip: tip, selected: _tool == tool,

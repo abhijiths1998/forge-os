@@ -65,9 +65,9 @@ class MonthView extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(shortDay(addDays(start, i).weekday).toUpperCase(),
+                child: Text(shortDay(addDays(start, i).weekday),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: p.dimText, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+                    style: TextStyle(color: p.dimText, fontSize: 12.5, fontWeight: FontWeight.w600)),
               ),
             ),
         ]),
@@ -307,8 +307,8 @@ class _TimelineViewState extends State<TimelineView> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Column(children: [
-                    Text(shortDay(addDays(first, i).weekday).toUpperCase(),
-                        style: TextStyle(color: p.dimText, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+                    Text(shortDay(addDays(first, i).weekday),
+                        style: TextStyle(color: p.dimText, fontSize: 12, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 2),
                     Container(
                       width: 32,

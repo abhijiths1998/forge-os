@@ -148,8 +148,8 @@ class _RunnersScreenState extends State<RunnersScreen> {
 
   Widget _heading(String t) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: Text(t.toUpperCase(),
-            style: TextStyle(fontSize: 11, letterSpacing: 1, fontWeight: FontWeight.w800, color: p.dimText)),
+        child: Text(t,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.dimText)),
       );
 }
 

@@ -137,8 +137,11 @@ class _ThermalAppState extends State<ThermalApp> {
       theme: p.materialTheme(),
       home: Scaffold(
         backgroundColor: p.window,
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(28, 22, 28, 28),
+        body: Column(children: [
+          WindowBar(palette: p),
+          Expanded(
+            child: ListView(
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 28),
           children: [
             _header(p),
             _lostLimits(p),
@@ -152,6 +155,8 @@ class _ThermalAppState extends State<ThermalApp> {
             _customEditor(p),
           ],
         ),
+          ),
+        ]),
       ),
     );
   }

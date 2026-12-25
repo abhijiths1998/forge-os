@@ -254,8 +254,8 @@ class _CouchScreenState extends State<CouchScreen> {
         Row(children: [
           Icon(sourceIcon(g.source), size: 18, color: Colors.white70),
           const SizedBox(width: 8),
-          Text(g.source.label.toUpperCase(),
-              style: const TextStyle(color: Colors.white70, letterSpacing: 1.4, fontWeight: FontWeight.w700)),
+          Text(g.source.label,
+              style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600)),
           if (g.running) ...[
             const SizedBox(width: 14),
             Text('● PLAYING NOW', style: TextStyle(color: p.positive, fontWeight: FontWeight.w800)),

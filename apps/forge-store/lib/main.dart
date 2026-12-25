@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:forge_ui/forge_ui.dart' show SidebarHead;
 
 import 'pages.dart';
 import 'palette.dart';
@@ -125,7 +126,6 @@ class _StoreAppState extends State<StoreApp> {
         body: Row(
           children: [
             _sidebar(p),
-            VerticalDivider(width: 1, thickness: 1, color: p.rim),
             Expanded(
               child: Column(
                 children: [
@@ -177,7 +177,7 @@ class _StoreAppState extends State<StoreApp> {
 
   Widget _topBar(Palette p) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 18, 28, 0),
+      padding: const EdgeInsets.fromLTRB(28, 16, 28, 0),
       child: TextField(
         controller: _search,
         onChanged: _onSearch,
@@ -192,7 +192,7 @@ class _StoreAppState extends State<StoreApp> {
           contentPadding: const EdgeInsets.symmetric(vertical: 12),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: p.rim),
+            borderSide: BorderSide.none,
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
@@ -209,7 +209,7 @@ class _StoreAppState extends State<StoreApp> {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
         child: Material(
-          color: selected ? p.accent.withValues(alpha: 0.88) : Colors.transparent,
+          color: selected ? p.selected : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
@@ -220,7 +220,7 @@ class _StoreAppState extends State<StoreApp> {
               child: Row(
                 children: [
                   Icon(icon,
-                      size: 19, color: selected ? p.onAccent : p.dimText),
+                      size: 18, color: selected ? p.text : p.dimText),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(label,
@@ -229,21 +229,21 @@ class _StoreAppState extends State<StoreApp> {
                             fontSize: 13.5,
                             fontWeight:
                                 selected ? FontWeight.w600 : FontWeight.w500,
-                            color: selected ? p.onAccent : p.text)),
+                            color: selected ? p.text : p.dimText)),
                   ),
                   if (badge > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 7, vertical: 1),
                       decoration: BoxDecoration(
-                        color: selected ? p.onAccent : p.accent,
+                        color: p.accent,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text('$badge',
                           style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: selected ? p.accent : p.onAccent)),
+                              color: p.onAccent)),
                     ),
                 ],
               ),
@@ -257,8 +257,11 @@ class _StoreAppState extends State<StoreApp> {
     return Container(
       width: 236,
       color: p.sidebar,
-      child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 18),
+      child: Column(children: [
+        SidebarHead(palette: p),
+        Expanded(
+          child: ListView(
+        padding: const EdgeInsets.only(top: 4, bottom: 18),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
@@ -282,11 +285,10 @@ class _StoreAppState extends State<StoreApp> {
               badge: _updates),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 6),
-            child: Text('CATEGORIES',
+            child: Text('Categories',
                 style: TextStyle(
                     fontSize: 11,
-                    letterSpacing: 0.8,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     color: p.dimText)),
           ),
           for (final (name, icon) in categories)
@@ -295,6 +297,8 @@ class _StoreAppState extends State<StoreApp> {
                 () => _go(Section.category, category: name)),
         ],
       ),
+        ),
+      ]),
     );
   }
 }
