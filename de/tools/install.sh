@@ -46,6 +46,9 @@ done
 for f in "$D"/crates/forge-livewall/shaders/*.frag; do
     install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
+# The default wallpaper, at dawn, by day, at dusk and by night
+# (branding-source/wallpapers/still_water.py draws them).
+(cd "$D/session/wallpapers" && find . -type f -exec install -Dm644 {} "$r/share/wallpapers/{}" \;)
 install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
 # An earlier install may have left the KWin session here: without this its
 # login-screen entry would stay.

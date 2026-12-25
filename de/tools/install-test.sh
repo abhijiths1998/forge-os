@@ -39,6 +39,9 @@ for f in "${old[@]}" share/plasma/shells/org.forgeos.lockscreen; do
 done
 ((ok)) && pass "an earlier install's KWin session is removed" || fail "old KWin files"
 
+diff -rq "$D/session/wallpapers/ForgeStillWater" "$r/share/wallpapers/ForgeStillWater" >/dev/null &&
+    pass "the Still Water wallpaper" || fail "wallpaper"
+
 ok=1
 same "$D/session/forgede-session" "$r/bin/forgede-session" || ok=0
 same "$D/session/forgede.desktop" "$r/share/wayland-sessions/forgede.desktop" || ok=0

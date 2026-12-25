@@ -42,6 +42,10 @@ forgectl wallpaper set ~/Pictures/x.jpg   # next, prev, list, fav, palette
 forgectl volume +5 ; forgectl thermal cool ; forgectl system
 ```
 
+The default wallpaper, Still Water (`session/wallpapers/`), changes with the
+time of day: a new picture crossfades in and the accent follows it. Its
+pictures come from `branding-source/wallpapers/still_water.py`.
+
 ## Building
 ```sh
 just build      # cargo build --release + both Flutter apps
