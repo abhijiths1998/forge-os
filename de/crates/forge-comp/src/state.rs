@@ -171,6 +171,10 @@ pub struct WinData {
     /// Where it was on its workspace while that workspace is hidden.
     pub ws_loc: Option<Point<i32, Logical>>,
     pub shadow: Option<crate::shadow::Slot>,
+    /// What it last showed and its geometry then, for the close animation
+    /// of an app that just hangs up: its surfaces are gone before anyone
+    /// hears the window closed.
+    pub last: Option<(Vec<crate::anim::Snap>, Rectangle<i32, Logical>)>,
 }
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
@@ -196,6 +200,7 @@ pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
             floating: false,
             ws_loc: None,
             shadow: None,
+            last: None,
         })
     });
     f(&mut map.get::<RefCell<WinData>>().unwrap().borrow_mut())

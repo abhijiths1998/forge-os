@@ -438,6 +438,12 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             out.extend(g.pane(renderer, &surface.id(), 0, Pane { part: Part::Rim, ..pane }, &theme));
         }
         out.extend(content(renderer, &surface, origin, content_rect, glass, round, own, r, &content_warp, scale, out_loc, fb_h, look.alpha));
+        if let Some(ctx) = &state.render_ctx {
+            let snaps = anim::snapshot(&surface, ctx);
+            if !snaps.is_empty() {
+                win_data(&window, |d| d.last = Some((snaps, geo)));
+            }
+        }
 
         if bar {
             let at = if morph { look.rect.loc } else { frame.loc.to_f64() };
@@ -796,10 +802,23 @@ pub enum Leave {
 /// Call while it is still in the space.
 pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
     let speed = state.theme.theme.animations as f64;
-    let Some(frame) = state.frame(window) else { return };
+    let Some(mut frame) = state.frame(window) else { return };
     let Some(loc) = state.space.element_location(window) else { return };
     let Some(surface) = crate::win::surface(window) else { return };
-    let geo = window.geometry();
+    let mut geo = window.geometry();
+    let mut snaps = Vec::new();
+    if leave == Leave::Close {
+        let Some(ctx) = state.render_ctx.clone() else { return };
+        snaps = anim::snapshot(&surface, &ctx);
+        // A client that hung up has lost some or all of its surfaces
+        // already: what was last on screen stands in.
+        if let Some((last, was)) = win_data(window, |d| d.last.take()) {
+            if last.len() > snaps.len() {
+                frame.size = (was.size.w, was.size.h + frame.size.h - geo.size.h).into();
+                (snaps, geo) = (last, was);
+            }
+        }
+    }
     let (fullscreen, maximized) = win_data(window, |d| (d.fullscreen, d.restore.is_some() && d.snapped.is_none()));
     let from = anim::window_look(frame, win_data(window, |d| d.anim).as_ref(), 0.0, Instant::now());
     let to = match leave {
@@ -811,8 +830,6 @@ pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
         let ms = if leave == Leave::Minimize { anim::MINIMIZE_MS } else { anim::SLIDE_MS };
         (Body::Live(window.clone()), ms)
     } else {
-        let Some(ctx) = state.render_ctx.clone() else { return };
-        let snaps = anim::snapshot(&surface, &ctx);
         if snaps.is_empty() {
             return;
         }
