@@ -21,6 +21,13 @@
 #                        forgectl on PATH: forgectl launch …, forgectl test …
 #     --env NAME=VALUE   for forge-comp's environment (repeatable), e.g.
 #                        FORGE_GLASS_FAIL=shader or FORGE_GLASS_DUMP=DIR
+#     --data DIR         more system data (applications/, icons/) for the
+#                        session, before the machine's own
+#     --stub CMD         run by bash in the session before forge-daemon, to
+#                        stand in for hardware: the daemon's system bus is
+#                        then the session's private one
+#     --daemon-env NAME=VALUE, --shell-env NAME=VALUE
+#                        for forge-daemon's or forge-shell's environment
 #     --host-shot        also <out>-host.png: what the host got on screen, so
 #                        with partial redraws (stale pixels show; the other
 #                        picture is always drawn afresh). $HOST_SHOT in --hook
@@ -65,6 +72,7 @@ stop_run() {
 }
 
 out="$D/target/shot.png" wallpaper="" mode="" theme="" config="" wait=5 hook="" compare="" bench=0 keep=0 extra=() host=0 new_user=0 size=1920x1080
+datadir="" stub="" daemon_env=() shell_env=()
 while (($#)); do
     case $1 in
     --light) mode=light ;;
@@ -73,7 +81,7 @@ while (($#)); do
     --host-shot) host=1 ;;
     --new-user) new_user=1 ;;
     --keep) keep=1 ;;
-    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop | --size)
+    --out | --wallpaper | --theme | --config | --wait | --hook | --compare | --env | --stop | --size | --data | --stub | --daemon-env | --shell-env)
         (($# > 1)) || die "$1 needs a value"
         case $1 in
         --out) out=$2 ;;
@@ -85,6 +93,10 @@ while (($#)); do
         --compare) compare=$2 ;;
         --size) size=$2 ;;
         --env) extra+=("$2") ;;
+        --data) datadir=$2 ;;
+        --stub) stub=$2 ;;
+        --daemon-env) daemon_env+=("$2") ;;
+        --shell-env) shell_env+=("$2") ;;
         --stop)
             [[ -f $2/shot-run ]] || die "$2 is not a shot.sh run"
             stop_run "$2"
@@ -116,6 +128,8 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/forge-shot.XXXXXX") || die "mktemp"
 : >"$W/shot-run"
 mkdir -p "$W/home" "$W/config/forge" "$W/data" "$W/cache" "$W/state"
 mkdir -m 700 "$W/run"
+mkdir -p "$W/system"
+[[ -n $datadir ]] && { cp -r "$datadir/." "$W/system/" || die "--data"; }
 ok=0
 cleanup() {
     [[ -f $W/comp.log ]] && cp "$W/comp.log" "${out%.png}.log"
@@ -181,6 +195,8 @@ session=(env -i "PATH=$B:$PATH" "LANG=${LANG:-C.UTF-8}" "USER=${USER:-$(id -un)}
     "XDG_CACHE_HOME=$W/cache" "XDG_STATE_HOME=$W/state" "FORGE_CONFIG=$toml" "FORGE_SHOT_ID=$W"
     "DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus" "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$W/no-system-bus"
     "FORGE_SYSTEM_WALLPAPERS=$D/session/wallpapers"
+    "XDG_DATA_DIRS=$W/system:/usr/local/share:/usr/share"
+    ${TZ:+"TZ=$TZ"}
     XDG_CURRENT_DESKTOP=Forge XDG_SESSION_TYPE=wayland GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 NO_COLOR=1)
 [[ -e /proc/driver/nvidia/version ]] && session+=(GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia)
 
@@ -215,9 +231,15 @@ inside=("${session[@]}" "WAYLAND_DISPLAY=$wl" "FORGE_SOCK=$sock" "FORGE_DAEMON_S
 # weston-screenshooter writes into the folder it runs in.
 ((host)) && inside+=("HOST_SHOT=cd $W && WAYLAND_DISPLAY=forge-host weston-screenshooter")
 
-setsid "${inside[@]}" "$B/forge-daemon" --no-notifications --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
+if [[ -n $stub ]]; then
+    setsid "${inside[@]}" bash -c "$stub" </dev/null >"$W/stub.log" 2>&1 &
+    sleep 1.5
+fi
+# With stand-ins for hardware, the daemon finds them on the session's bus.
+[[ -n $stub ]] && daemon_env+=("DBUS_SYSTEM_BUS_ADDRESS=unix:path=$W/run/bus")
+setsid "${inside[@]}" ${daemon_env[@]+"${daemon_env[@]}"} "$B/forge-daemon" --no-notifications --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
 wait_for "forge-daemon" test -S "$W/run/daemon.sock"
-setsid "${inside[@]}" "$SHELL_BIN" </dev/null >"$W/shell.log" 2>&1 &
+setsid "${inside[@]}" ${shell_env[@]+"${shell_env[@]}"} "$SHELL_BIN" </dev/null >"$W/shell.log" 2>&1 &
 shell_pid=$!
 ((new_user)) && { "${inside[@]}" "$B/forgectl" wallpaper rotate --login </dev/null >"$W/login.log" 2>&1 || die "rotate --login"; }
 sleep "$wait"
