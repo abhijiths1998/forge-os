@@ -9,6 +9,24 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'mirror.freezed.dart';
 
+class DockTarget {
+  final int window;
+  final Rect rect;
+
+  const DockTarget({required this.window, required this.rect});
+
+  @override
+  int get hashCode => window.hashCode ^ rect.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DockTarget &&
+          runtimeType == other.runtimeType &&
+          window == other.window &&
+          rect == other.rect;
+}
+
 @freezed
 sealed class Event with _$Event {
   const Event._();
@@ -25,6 +43,7 @@ sealed class Event with _$Event {
   const factory Event.locked({required bool locked}) = Event_Locked;
   const factory Event.keepAwake({required bool enabled}) = Event_KeepAwake;
   const factory Event.configReloaded() = Event_ConfigReloaded;
+  const factory Event.iconsChanged() = Event_IconsChanged;
   const factory Event.daemon({required DaemonState state}) = Event_Daemon;
   const factory Event.notification({required Notification notification}) =
       Event_Notification;
@@ -91,6 +110,8 @@ sealed class Request with _$Request {
   const factory Request.windowSwitcher({required bool show_}) =
       Request_WindowSwitcher;
   const factory Request.lock() = Request_Lock;
+  const factory Request.dockTargets({required List<DockTarget> targets}) =
+      Request_DockTargets;
   const factory Request.lid({required bool closed}) = Request_Lid;
   const factory Request.onBattery({required bool onBattery}) =
       Request_OnBattery;

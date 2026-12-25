@@ -213,6 +213,7 @@ class AppearancePage extends StatelessWidget {
           toggle(m, 'Dark', null, a.dark, (v) => a.dark = v),
           TextSetting(m: m, title: 'Accent colour', value: a.accent, hint: '#7F8EF5', set: (v) => a.accent = v),
         ],
+        choice<String>(m, 'App icons', a.appIcons, const {'accent': 'Follow the accent colour', 'original': 'Original colours'}, (v) => a.appIcons = v),
         ListTile(
           title: const Text('Theming Kit'),
           subtitle: Text('Presets, accent, glass and fonts for every Forge app', style: TextStyle(color: p.dimText, fontSize: 12)),

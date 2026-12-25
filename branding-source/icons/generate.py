@@ -13,9 +13,9 @@ icon has one owner, the package of its app, so no two packages ship a file:
   de/session/icons
       forgede's own two: ForgeDE Settings and the generic music tile
   de/crates/forge-daemon/icons
-      the apps' drawings with @FROM@/@TO@ for colours; forge-daemon fills them
-      from the accent (icons.rs) into the user's ~/.local/share/icons. Games
-      are not there: they keep their colours.
+      every app's and game's drawing with @FROM@/@TO@ for colours; forge-daemon
+      fills them from the accent (icons.rs) into the user's
+      ~/.local/share/icons
   branding-source/icons/files
       folder, document and code file (wired into Forge Files later)
 """
@@ -137,9 +137,8 @@ def main():
             write(base / "scalable/apps" / f"{name}.svg", tile(glyph, start, end, game=game))
             for size in SIZES:
                 png(tile(glyph, start, end, small=size <= 24, game=game), base / f"{size}x{size}/apps" / f"{name}.png", size)
-            if not game:
-                write(TEMPLATES / f"{name}.svg", tile(glyph, "@FROM@", "@TO@"))
-                write(TEMPLATES / f"{name}.small.svg", tile(glyph, "@FROM@", "@TO@", small=True))
+            write(TEMPLATES / f"{name}.svg", tile(glyph, "@FROM@", "@TO@", game=game))
+            write(TEMPLATES / f"{name}.small.svg", tile(glyph, "@FROM@", "@TO@", small=True, game=game))
     write(HERE / "files/folder.svg", folder("#f4b08f", "#ffd9bf"))
     write(HERE / "files/document.svg", document("file-text"))
     write(HERE / "files/code.svg", document("file-code"))

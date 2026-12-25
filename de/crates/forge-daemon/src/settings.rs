@@ -81,6 +81,9 @@ pub async fn run(ctx: Arc<Ctx>) {
     }
     let Ok(mut events) = inotify.into_event_stream([0u8; 2048]) else { return };
     let mut sync_at: Option<tokio::time::Instant> = None;
+    // Forge's app icons follow the accent: now, and after the theme or the
+    // settings change (once they stop changing).
+    let mut icons_at = Some(tokio::time::Instant::now());
     let sync_tool = theme_sync();
     if let Some(t) = &sync_tool {
         warn_shadowed(t);
@@ -92,7 +95,20 @@ pub async fn run(ctx: Arc<Ctx>) {
                 None => std::future::pending().await,
             }
         };
+        let icons = async {
+            match icons_at {
+                Some(t) => tokio::time::sleep_until(t).await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
+            _ = icons => {
+                icons_at = None;
+                // Off the one runtime thread, and one at a time.
+                if tokio::task::spawn_blocking(crate::icons::refresh).await.unwrap_or(false) {
+                    ctx.hub.emit(forge_ipc::Event::IconsChanged);
+                }
+            }
             ev = events.next() => {
                 let Some(Ok(ev)) = ev else { return };
                 let name = ev.name.map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -100,6 +116,9 @@ pub async fn run(ctx: Arc<Ctx>) {
                     continue;
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
+                if matches!(name.as_str(), "theme.json" | "forge.toml") {
+                    icons_at = Some(tokio::time::Instant::now() + Duration::from_millis(700));
+                }
                 if name == "forge.toml" {
                     tokio::task::spawn_blocking(crate::power_policy::apply_battery_care);
                     continue;

@@ -6,6 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+/// Counts the times forge-daemon has rewritten Forge's icons (they follow the
+/// accent): the same path then holds a new picture.
+int iconGeneration = 0;
+
+/// Forget every decoded icon.
+void iconsChanged() {
+  iconGeneration++;
+  svg.cache.clear();
+  PaintingBinding.instance.imageCache.clear();
+}
+
 /// An app icon from a file path (svg or png), or a letter tile.
 class AppIcon extends StatelessWidget {
   const AppIcon({super.key, required this.path, required this.name, this.size = 24});
@@ -16,10 +27,10 @@ class AppIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (path.endsWith('.svg')) {
-      return SvgPicture.file(File(path), width: size, height: size);
+      return SvgPicture.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size);
     }
     if (path.endsWith('.png')) {
-      return Image.file(File(path), width: size, height: size, cacheWidth: (size * 2).round(), filterQuality: FilterQuality.medium);
+      return Image.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size, cacheWidth: (size * 2).round(), filterQuality: FilterQuality.medium);
     }
     final p = Theme.of(context).colorScheme;
     return Container(

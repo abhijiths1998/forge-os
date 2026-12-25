@@ -120,6 +120,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DesktopApp dco_decode_desktop_app(dynamic raw);
 
   @protected
+  Dock dco_decode_dock(dynamic raw);
+
+  @protected
+  DockTarget dco_decode_dock_target(dynamic raw);
+
+  @protected
   Effects dco_decode_effects(dynamic raw);
 
   @protected
@@ -160,6 +166,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DesktopApp> dco_decode_list_desktop_app(dynamic raw);
+
+  @protected
+  List<DockTarget> dco_decode_list_dock_target(dynamic raw);
 
   @protected
   List<FileHit> dco_decode_list_file_hit(dynamic raw);
@@ -247,6 +256,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   WallpaperPalette? dco_decode_opt_box_autoadd_wallpaper_palette(dynamic raw);
+
+  @protected
+  List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
   OsdKind dco_decode_osd_kind(dynamic raw);
@@ -439,6 +451,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DesktopApp sse_decode_desktop_app(SseDeserializer deserializer);
 
   @protected
+  Dock sse_decode_dock(SseDeserializer deserializer);
+
+  @protected
+  DockTarget sse_decode_dock_target(SseDeserializer deserializer);
+
+  @protected
   Effects sse_decode_effects(SseDeserializer deserializer);
 
   @protected
@@ -479,6 +497,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DesktopApp> sse_decode_list_desktop_app(SseDeserializer deserializer);
+
+  @protected
+  List<DockTarget> sse_decode_list_dock_target(SseDeserializer deserializer);
 
   @protected
   List<FileHit> sse_decode_list_file_hit(SseDeserializer deserializer);
@@ -578,6 +599,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WallpaperPalette? sse_decode_opt_box_autoadd_wallpaper_palette(
     SseDeserializer deserializer,
   );
+
+  @protected
+  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
   OsdKind sse_decode_osd_kind(SseDeserializer deserializer);
@@ -790,6 +814,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_desktop_app(DesktopApp self, SseSerializer serializer);
 
   @protected
+  void sse_encode_dock(Dock self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dock_target(DockTarget self, SseSerializer serializer);
+
+  @protected
   void sse_encode_effects(Effects self, SseSerializer serializer);
 
   @protected
@@ -834,6 +864,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_desktop_app(
     List<DesktopApp> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dock_target(
+    List<DockTarget> self,
     SseSerializer serializer,
   );
 
@@ -968,6 +1004,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     WallpaperPalette? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_osd_kind(OsdKind self, SseSerializer serializer);

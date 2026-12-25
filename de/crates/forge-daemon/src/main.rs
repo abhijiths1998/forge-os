@@ -5,6 +5,7 @@ mod audio;
 mod bluetooth;
 mod brightness;
 mod forged_compat;
+mod icons;
 mod ipc;
 mod media;
 mod network;

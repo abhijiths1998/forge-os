@@ -19,6 +19,7 @@ class Appearance {
   int cursorSize;
   String font;
   String iconTheme;
+  String appIcons;
 
   Appearance({
     required this.followForgeTheme,
@@ -33,6 +34,7 @@ class Appearance {
     required this.cursorSize,
     required this.font,
     required this.iconTheme,
+    required this.appIcons,
   });
 
   @override
@@ -48,7 +50,8 @@ class Appearance {
       cursorTheme.hashCode ^
       cursorSize.hashCode ^
       font.hashCode ^
-      iconTheme.hashCode;
+      iconTheme.hashCode ^
+      appIcons.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -66,7 +69,8 @@ class Appearance {
           cursorTheme == other.cursorTheme &&
           cursorSize == other.cursorSize &&
           font == other.font &&
-          iconTheme == other.iconTheme;
+          iconTheme == other.iconTheme &&
+          appIcons == other.appIcons;
 }
 
 class BatteryIdle {
@@ -107,6 +111,7 @@ class Config {
   List<OutputConfig> outputs;
   DefaultApps defaultApps;
   Panel panel;
+  Dock dock;
   List<Keybind> keybinds;
   List<String> autostart;
   List<WindowRule> windowRules;
@@ -122,6 +127,7 @@ class Config {
     required this.outputs,
     required this.defaultApps,
     required this.panel,
+    required this.dock,
     required this.keybinds,
     required this.autostart,
     required this.windowRules,
@@ -139,6 +145,7 @@ class Config {
       outputs.hashCode ^
       defaultApps.hashCode ^
       panel.hashCode ^
+      dock.hashCode ^
       keybinds.hashCode ^
       autostart.hashCode ^
       windowRules.hashCode;
@@ -158,6 +165,7 @@ class Config {
           outputs == other.outputs &&
           defaultApps == other.defaultApps &&
           panel == other.panel &&
+          dock == other.dock &&
           keybinds == other.keybinds &&
           autostart == other.autostart &&
           windowRules == other.windowRules;
@@ -224,6 +232,37 @@ class DefaultApps {
           games == other.games &&
           arcade == other.arcade &&
           screenshot == other.screenshot;
+}
+
+class Dock {
+  bool enabled;
+  bool autohide;
+  int iconSize;
+  List<String>? pinned;
+
+  Dock({
+    required this.enabled,
+    required this.autohide,
+    required this.iconSize,
+    this.pinned,
+  });
+
+  @override
+  int get hashCode =>
+      enabled.hashCode ^
+      autohide.hashCode ^
+      iconSize.hashCode ^
+      pinned.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Dock &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          autohide == other.autohide &&
+          iconSize == other.iconSize &&
+          pinned == other.pinned;
 }
 
 class Effects {

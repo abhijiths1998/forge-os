@@ -30,6 +30,8 @@ pub struct _Config {
     #[frb(non_final)]
     pub panel: Panel,
     #[frb(non_final)]
+    pub dock: Dock,
+    #[frb(non_final)]
     pub keybinds: Vec<Keybind>,
     #[frb(non_final)]
     pub autostart: Vec<String>,
@@ -77,6 +79,8 @@ pub struct _Appearance {
     pub font: String,
     #[frb(non_final)]
     pub icon_theme: String,
+    #[frb(non_final)]
+    pub app_icons: String,
 }
 #[frb(mirror(Effects))]
 pub struct _Effects {
@@ -204,6 +208,17 @@ pub struct _Panel {
     pub pinned: Vec<String>,
     #[frb(non_final)]
     pub shortcut_dock: bool,
+}
+#[frb(mirror(Dock))]
+pub struct _Dock {
+    #[frb(non_final)]
+    pub enabled: bool,
+    #[frb(non_final)]
+    pub autohide: bool,
+    #[frb(non_final)]
+    pub icon_size: u32,
+    #[frb(non_final)]
+    pub pinned: Option<Vec<String>>,
 }
 #[frb(mirror(WindowRule))]
 pub struct _WindowRule {

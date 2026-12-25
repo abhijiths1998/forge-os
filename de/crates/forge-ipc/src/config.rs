@@ -25,6 +25,9 @@ pub struct Config {
     pub outputs: Vec<OutputConfig>,
     pub default_apps: DefaultApps,
     pub panel: Panel,
+    /// The dock along the bottom (with the "still-water" panel style or any
+    /// other).
+    pub dock: Dock,
     /// "Super+T" = "spawn terminal" (a table in the file); see
     /// [`crate::Binding`] for the actions.
     #[serde(with = "crate::config_io::keybind_table")]
@@ -66,6 +69,9 @@ pub struct Appearance {
     pub cursor_size: u32,
     pub font: String,
     pub icon_theme: String,
+    /// Forge's own app icons: "accent" (coloured from the accent, written
+    /// per user by forge-daemon) or "original" (the packaged colours).
+    pub app_icons: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -230,7 +236,8 @@ pub struct DefaultApps {
 #[serde(default)]
 pub struct Panel {
     pub height: u32,
-    /// The look: "classic" (full width), "floating" (one detached bar),
+    /// The look: "still-water" (three pills with the workspace minimap),
+    /// "classic" (full width), "floating" (one detached bar),
     /// "islands" (left, centre and right groups), "pills" (every module on
     /// its own) or "minimal" (a slim centred strip). Colours always follow
     /// the Forge theme.
@@ -244,6 +251,26 @@ pub struct Panel {
     pub pinned: Vec<String>,
     /// The dock-style shortcut panel along the bottom edge.
     pub shortcut_dock: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Dock {
+    pub enabled: bool,
+    /// Hidden until the pointer touches the bottom edge. Off: always shown,
+    /// and maximised or snapped windows stop above it.
+    pub autohide: bool,
+    /// Icon size in logical pixels.
+    pub icon_size: u32,
+    /// Desktop file ids, in order. Unset: picked from what is installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<Vec<String>>,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Dock { enabled: true, autohide: false, icon_size: 50, pinned: None }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -287,6 +314,7 @@ impl Default for Appearance {
             cursor_size: 24,
             font: "Inter".into(),
             icon_theme: "Papirus-Dark".into(),
+            app_icons: "accent".into(),
         }
     }
 }
@@ -383,7 +411,7 @@ impl Default for Panel {
     fn default() -> Self {
         Panel {
             height: 36,
-            style: "classic".into(),
+            style: "still-water".into(),
             position: "top".into(),
             show_system_stats: true,
             show_temperature: true,
@@ -414,6 +442,7 @@ impl Default for Config {
             outputs: Vec::new(),
             default_apps: DefaultApps::default(),
             panel: Panel::default(),
+            dock: Dock::default(),
             keybinds: default_keybinds(),
             autostart: Vec::new(),
             window_rules: vec![

@@ -34,6 +34,12 @@ pub enum _PowerAction {
     Reboot,
     Shutdown,
 }
+#[frb(mirror(DockTarget))]
+pub struct _DockTarget {
+    pub window: u32,
+    pub rect: Rect,
+}
+
 #[frb(mirror(Request))]
 pub enum _Request {
     CompState,
@@ -52,6 +58,7 @@ pub enum _Request {
     SetWallpaper { path: String },
     WindowSwitcher { show: bool },
     Lock,
+    DockTargets { targets: Vec<DockTarget> },
     Lid { closed: bool },
     OnBattery { on_battery: bool },
     SetKeepAwake { enabled: bool },
@@ -138,6 +145,7 @@ pub enum _Event {
     Locked { locked: bool },
     KeepAwake { enabled: bool },
     ConfigReloaded,
+    IconsChanged,
     Daemon { state: DaemonState },
     Notification { notification: Notification },
     NotificationClosed { id: u32 },

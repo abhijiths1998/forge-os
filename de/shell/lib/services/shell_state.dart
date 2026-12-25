@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
+import '../widgets/common.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
@@ -136,6 +137,10 @@ class ShellState extends ChangeNotifier {
       // bring arrives through theme.json.
       case Event_WallpaperChanged():
         return;
+      case Event_IconsChanged():
+        iconsChanged();
+        // Also picks up icons that appeared where there was none before.
+        unawaited(reloadApps());
       case Event_ConfigReloaded():
         loadConfig().then((c) {
           config = c;

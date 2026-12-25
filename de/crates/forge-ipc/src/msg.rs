@@ -67,6 +67,12 @@ pub struct Rect {
     pub h: i32,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DockTarget {
+    pub window: u32,
+    pub rect: Rect,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Request {
     // ---- compositor (forge.sock) ----
@@ -93,6 +99,9 @@ pub enum Request {
     /// Show or hide the compositor's alt-tab switcher.
     WindowSwitcher { show: bool },
     Lock,
+    /// forge-shell: where each window's dock icon is (logical px on the
+    /// screen), so it minimises into it. Replaces the earlier list.
+    DockTargets { targets: Vec<DockTarget> },
     /// forge-daemon: the lid closed or opened (logind leaves it to the desktop).
     Lid { closed: bool },
     /// forge-daemon: plugged in or unplugged (picks the idle timers).
@@ -212,6 +221,8 @@ pub enum Event {
     ConfigReloaded,
 
     // ---- daemon ----
+    /// Forge's app icons were written anew (the accent or mode changed).
+    IconsChanged,
     /// The whole system state, after anything in it changed.
     Daemon { state: DaemonState },
     /// A new notification to pop up (also in `DaemonState::notifications`).
