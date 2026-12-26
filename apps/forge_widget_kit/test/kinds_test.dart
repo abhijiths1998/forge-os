@@ -1,0 +1,113 @@
+// Every kind at every size draws without overflowing, empty and filled.
+
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
+
+import 'fake.dart';
+
+Future<void> host(WidgetTester t, WidgetSpec spec, Size size, {WidgetPlace place = WidgetPlace.desktop, bool dark = true}) async {
+  await t.pumpWidget(MaterialApp(
+    theme: WidgetData.instance.palette.materialTheme(),
+    home: Material(child: Center(child: SizedBox.fromSize(size: size, child: WidgetHost(spec: spec, place: place)))),
+  ));
+  await t.pump();
+}
+
+void main() {
+  late Directory home;
+  late FakeData data;
+
+  setUpAll(() async {
+    final font = File('../../de/shell/fonts/PlusJakartaSans-Variable.ttf').readAsBytesSync();
+    await (FontLoader('Plus Jakarta Sans')..addFont(Future.value(ByteData.sublistView(font)))).load();
+    registerWidgets();
+  });
+
+  setUp(() {
+    home = tempHome();
+    data = FakeData();
+    WidgetData.instance = data;
+    ErrorWidget.builder = (d) => Text(d.exceptionAsString());
+  });
+  tearDown(() => home.deleteSync(recursive: true));
+
+  Map<String, dynamic> filled(String kind) => switch (kind) {
+        'countdown' => {'name': 'A trip somewhere far away', 'date': '2031-03-25'},
+        'worldclock' => {'city1': 'Tokyo', 'city2': 'London', 'city3': 'New York', 'city4': 'Nowhere'},
+        'todo' => {'list': 'full'},
+        'note' => {'name': 'full'},
+        _ => {},
+      };
+
+  void fill() {
+    final list = TodoList.of('full');
+    for (var i = 0; i < 12; i++) {
+      list.add('Task number $i, with rather a long description to it');
+    }
+    list.setDone(list.items.first.id, true);
+    Note.of('full')
+      ..edit('A line of the note.\n' * 30)
+      ..flush();
+    final dir = Directory('${home.path}/data/forgeos/calendar')..createSync(recursive: true);
+    File('${dir.path}/calendars.json').writeAsStringSync('[{"id":"a","name":"A","colour":1}]');
+    File('${dir.path}/a.ics').writeAsStringSync('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nSUMMARY:A meeting with a long name\r\nLOCATION:Room 2\r\nDTSTART:20270101T100000\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n');
+    Agenda.instance.load();
+  }
+
+  for (final full in [false, true]) {
+    testWidgets('every kind at every size, ${full ? 'filled' : 'empty'}', (t) async {
+      await t.runAsync(() async {
+        if (full) fill();
+      });
+      // The older kinds were never laid out for their smallest size.
+      const older = {'bigclock', 'clock', 'system', 'thermal', 'storage', 'battery'};
+      for (final kind in widgetKinds.values.where((k) => !older.contains(k.id))) {
+        final spec = WidgetSpec(id: 'x', kind: kind.id, options: full ? filled(kind.id) : {});
+        for (final (size, place) in [(kind.min, WidgetPlace.desktop), (kind.small, WidgetPlace.desktop), (kind.size, WidgetPlace.desktop), (kind.large, WidgetPlace.desktop), (Size(376, kind.size.height), WidgetPlace.board)]) {
+          await host(t, spec, size, place: place);
+          expect(t.takeException(), null, reason: '${kind.id} at $size');
+        }
+      }
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('the older kinds draw at their own size', (t) async {
+    // Not storage: it runs df.
+    for (final id in ['bigclock', 'clock', 'system', 'thermal', 'battery']) {
+      await host(t, WidgetSpec(id: 'x', kind: id), widgetKinds[id]!.size);
+      expect(t.takeException(), null, reason: id);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tapping a widget\'s one next step', (t) async {
+    await host(t, WidgetSpec(id: 'w', kind: 'worldclock'), const Size(320, 230));
+    await t.tap(find.text('Choose a city'));
+    await host(t, WidgetSpec(id: 'c', kind: 'countdown'), const Size(320, 230));
+    await t.tap(find.text('Pick a date'));
+    expect(data.said, ['options worldclock', 'options countdown']);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a desktop field wants the keyboard only while used', (t) async {
+    await host(t, WidgetSpec(id: 't', kind: 'todo', options: {'list': 'typing'}), const Size(320, 300));
+    expect(data.wanting, isEmpty);
+    await t.tap(find.byType(TextField));
+    await t.pump();
+    expect(data.wanting, hasLength(1));
+    await t.enterText(find.byType(TextField), 'Milk');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(TodoList.of('typing').items.single.text, 'Milk');
+    expect(data.wanting, hasLength(1));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    expect(data.wanting, isEmpty);
+    await t.pumpWidget(const SizedBox());
+  });
+}
