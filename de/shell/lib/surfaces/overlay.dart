@@ -15,6 +15,7 @@ import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 import '../widgets/presence.dart';
+import 'calendar.dart';
 import 'dock.dart' show DockMenu;
 import 'launcher.dart';
 import 'panel.dart' show panelHeight, panelStyle;
@@ -40,6 +41,7 @@ class OverlaySurface extends StatelessWidget {
     final popups = <PresenceItem>[
       if (s.popup == Popup.launcher) item(Popup.launcher, 'centre', Positioned(top: launcherTop(screen), left: 0, right: 0, child: Center(child: Launcher()))),
       if (s.popup == Popup.shortcuts) item(Popup.shortcuts, 'centre', Center(child: ShortcutPanel())),
+      if (s.popup == Popup.calendar) item(Popup.calendar, 'centre', Positioned(top: top, left: 0, right: 0, child: Center(child: CalendarPopup()))),
       if (s.popup == Popup.power) item(Popup.power, 'centre', Center(child: PowerMenu(p: p))),
       if (s.popup == Popup.dockMenu && s.dockMenu != null) item((Popup.dockMenu, s.dockMenu!.id), 'dock', DockMenu(menu: s.dockMenu!)),
       if (s.popup == Popup.widgets) item(Popup.widgets, 'board', Positioned(top: top, left: side, bottom: 12, child: WidgetBoard())),

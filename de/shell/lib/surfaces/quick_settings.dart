@@ -614,6 +614,7 @@ class _More extends StatelessWidget {
           Future.delayed(const Duration(milliseconds: 300), () => s.comp(const Request.screenshot()));
         },
       ),
+      _Line(style: style, icon: 'bell', title: 'Notifications', detail: 'Super+N', onTap: () => s.toggle(Popup.notifications)),
       _Line(style: style, icon: 'keyboard', title: 'Shortcut panel', detail: 'Super+K', onTap: () => s.toggle(Popup.shortcuts)),
       _Line(style: style, icon: 'settings', title: 'Settings', onTap: () => s.runRole('settings')),
       _Line(style: style, icon: 'lock', title: 'Lock', onTap: () => s.comp(const Request.lock())),

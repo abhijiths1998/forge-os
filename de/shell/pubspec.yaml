@@ -14,6 +14,8 @@ dependencies:
   forge_ui:
     path: ../../apps/forge_ui
   # The desktop widgets, shared with the Forge Widgets app.
+  forge_calendar:
+    path: ../../apps/forge-calendar
   forge_widget_kit:
     path: ../../apps/forge_widget_kit
   flutter_svg: ^2.0.10

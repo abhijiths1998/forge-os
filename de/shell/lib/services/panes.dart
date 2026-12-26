@@ -14,7 +14,7 @@ import 'package:forge_bridge/forge_bridge.dart' as bridge;
 
 /// One number per panel that can be on screen.
 abstract final class PaneId {
-  static const launcher = 1, shortcuts = 2, quickSettings = 3, notifications = 4, power = 5, dockMenu = 6, board = 7, gallery = 8, options = 9, osd = 10;
+  static const launcher = 1, shortcuts = 2, quickSettings = 3, notifications = 4, power = 5, dockMenu = 6, board = 7, gallery = 8, options = 9, osd = 10, calendar = 11;
   static int toast(int notification) => 1000 + notification % 1000000;
 }
 

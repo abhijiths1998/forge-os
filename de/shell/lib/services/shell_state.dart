@@ -16,7 +16,7 @@ import 'dock_model.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu }
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar }
 
 /// Which dock icon's menu is open, and where (logical px: the icon's centre,
 /// and how far the dock reaches up from the bottom).

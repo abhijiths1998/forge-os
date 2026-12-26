@@ -7,9 +7,11 @@ import 'package:forge_bridge/forge_bridge.dart' show RustLib;
 import 'package:forge_bridge/src/rust/frb_generated.dart' show RustLibApi;
 import 'package:forge_shell/services/panes.dart';
 import 'package:forge_shell/services/shell_state.dart';
+import 'package:forge_shell/surfaces/calendar.dart';
 import 'package:forge_shell/surfaces/launcher.dart';
 import 'package:forge_shell/surfaces/overlay.dart';
 import 'package:forge_shell/surfaces/quick_settings.dart';
+import 'package:forge_shell/surfaces/still_water_bar.dart';
 
 bridge.DesktopApp app(String id, String name) => bridge.DesktopApp(
     id: id, name: name, genericName: '', comment: '', exec: 'true', iconPath: '', keywords: const [], categories: const [], terminal: false, wmClass: '');
@@ -114,5 +116,30 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the middle pill opens the calendar, not notifications', (t) async {
+    await screen(t);
+    await t.pumpWidget(host(StillWaterBar(leftKey: GlobalKey(), centreKey: GlobalKey(), rightKey: GlobalKey())));
+    await frames(t);
+    await t.tapAt(const Offset(960, 31));
+    await frames(t);
+    expect(s.popup, Popup.calendar);
+  });
+
+  testWidgets('the calendar sits in the middle and reaches notifications', (t) async {
+    await screen(t);
+    s.popup = Popup.calendar;
+    await t.pumpWidget(overlay());
+    await frames(t);
+    expect(find.byType(CalendarPopup), findsOneWidget);
+    expect(find.text('Notifications'), findsOneWidget); // the button inside the calendar
+    final pane = panes.singleWhere((p) => p.id == PaneId.calendar);
+    expect((pane.rect.x + pane.rect.w / 2).round(), 960);
+    expect(pane.rect.y, greaterThan(50));
+
+    await t.tap(find.byKey(const ValueKey('calendar-notifications')));
+    await frames(t);
+    expect(s.popup, Popup.notifications);
   });
 }

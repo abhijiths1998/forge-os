@@ -56,7 +56,7 @@ class StillWaterBar extends StatelessWidget {
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/// "Fri 25 Dec" and the time; a click opens the notifications.
+/// "Fri 25 Dec" and the time; a click opens the calendar in the middle.
 class _Centre extends StatefulWidget {
   const _Centre({super.key, required this.style});
   final StillWater style;
@@ -95,7 +95,7 @@ class _CentreState extends State<_Centre> with Ticking {
     final unread = s.system?.notifications.length ?? 0;
     final text = style.body.copyWith(fontSize: 14.5);
     return _Pressable(
-      onTap: () => s.toggle(Popup.notifications),
+      onTap: () => s.toggle(Popup.calendar),
       // A pixel more below: the mockup sits the text that much higher.
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 2),
       child: Row(mainAxisSize: MainAxisSize.min, children: [

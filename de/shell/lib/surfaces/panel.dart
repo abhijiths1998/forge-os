@@ -518,9 +518,9 @@ class _ClockState extends State<_Clock> {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     final unread = s.system?.notifications.length ?? 0;
     return HoverButton(
-      tooltip: 'Notifications (Super+N)',
-      selected: s.popup == Popup.notifications,
-      onTap: () => s.toggle(Popup.notifications),
+      tooltip: 'Calendar',
+      selected: s.popup == Popup.calendar,
+      onTap: () => s.toggle(Popup.calendar),
       child: Row(children: [
         if (!widget.compact)
           Text('${days[_now.weekday - 1]} ${_now.day} ${months[_now.month - 1]}  ', style: TextStyle(color: s.palette.dimText)),
