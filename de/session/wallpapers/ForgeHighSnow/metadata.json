@@ -1,0 +1,31 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "forge-os"
+            }
+        ],
+        "Id": "ForgeHighSnow",
+        "License": "CC-BY-SA-4.0",
+        "Name": "High Snow"
+    },
+    "X-Forge": {
+        "tintHue": 208,
+        "pictures": {
+            "light": {
+                "dark": false,
+                "accent": {
+                    "light": "#0A678C",
+                    "dark": "#84D5F3"
+                }
+            },
+            "dark": {
+                "dark": true,
+                "accent": {
+                    "light": "#0A678C",
+                    "dark": "#84D5F3"
+                }
+            }
+        }
+    }
+}
