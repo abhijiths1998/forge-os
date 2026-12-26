@@ -256,6 +256,9 @@ pub enum Event {
     /// Keep awake (no lock, screen off or sleep) turned on or off.
     KeepAwake { enabled: bool },
     ConfigReloaded,
+    /// A window poured, shrank or spun into its dock icon: the icon gives,
+    /// over `ms`.
+    DockLanded { window: u32, ms: u32 },
 
     // ---- daemon ----
     /// Forge's app icons were written anew (the accent or mode changed).

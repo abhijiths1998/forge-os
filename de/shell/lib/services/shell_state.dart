@@ -41,6 +41,9 @@ class OsdInfo {
 }
 
 class ShellState extends ChangeNotifier {
+  /// The window that last landed in the dock (forge-comp's window motion).
+  final landed = ValueNotifier<({int window, int ms, int seq})?>(null);
+
   ShellState._();
   static final ShellState instance = ShellState._();
 
@@ -181,6 +184,10 @@ class ShellState extends ChangeNotifier {
       // Nothing in the shell shows the wallpaper yet; the accent it may
       // bring arrives through theme.json.
       case Event_WallpaperChanged():
+        return;
+      // Only the icon it landed in moves: no repaint of anything else.
+      case Event_DockLanded(:final window, :final ms):
+        landed.value = (window: window, ms: ms, seq: (landed.value?.seq ?? 0) + 1);
         return;
       case Event_IconsChanged():
         iconsChanged();

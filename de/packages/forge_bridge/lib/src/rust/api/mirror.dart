@@ -43,6 +43,8 @@ sealed class Event with _$Event {
   const factory Event.locked({required bool locked}) = Event_Locked;
   const factory Event.keepAwake({required bool enabled}) = Event_KeepAwake;
   const factory Event.configReloaded() = Event_ConfigReloaded;
+  const factory Event.dockLanded({required int window, required int ms}) =
+      Event_DockLanded;
   const factory Event.iconsChanged() = Event_IconsChanged;
   const factory Event.daemon({required DaemonState state}) = Event_Daemon;
   const factory Event.notification({required Notification notification}) =

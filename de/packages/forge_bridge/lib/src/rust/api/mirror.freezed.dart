@@ -55,7 +55,7 @@ extension EventPatterns on Event {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Event_Workspaces value)?  workspaces,TResult Function( Event_Toplevels value)?  toplevels,TResult Function( Event_Outputs value)?  outputs,TResult Function( Event_Shell value)?  shell,TResult Function( Event_Locked value)?  locked,TResult Function( Event_KeepAwake value)?  keepAwake,TResult Function( Event_ConfigReloaded value)?  configReloaded,TResult Function( Event_IconsChanged value)?  iconsChanged,TResult Function( Event_Daemon value)?  daemon,TResult Function( Event_Notification value)?  notification,TResult Function( Event_NotificationClosed value)?  notificationClosed,TResult Function( Event_Osd value)?  osd,TResult Function( Event_WallpaperChanged value)?  wallpaperChanged,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Event_Workspaces value)?  workspaces,TResult Function( Event_Toplevels value)?  toplevels,TResult Function( Event_Outputs value)?  outputs,TResult Function( Event_Shell value)?  shell,TResult Function( Event_Locked value)?  locked,TResult Function( Event_KeepAwake value)?  keepAwake,TResult Function( Event_ConfigReloaded value)?  configReloaded,TResult Function( Event_DockLanded value)?  dockLanded,TResult Function( Event_IconsChanged value)?  iconsChanged,TResult Function( Event_Daemon value)?  daemon,TResult Function( Event_Notification value)?  notification,TResult Function( Event_NotificationClosed value)?  notificationClosed,TResult Function( Event_Osd value)?  osd,TResult Function( Event_WallpaperChanged value)?  wallpaperChanged,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
@@ -65,7 +65,8 @@ return outputs(_that);case Event_Shell() when shell != null:
 return shell(_that);case Event_Locked() when locked != null:
 return locked(_that);case Event_KeepAwake() when keepAwake != null:
 return keepAwake(_that);case Event_ConfigReloaded() when configReloaded != null:
-return configReloaded(_that);case Event_IconsChanged() when iconsChanged != null:
+return configReloaded(_that);case Event_DockLanded() when dockLanded != null:
+return dockLanded(_that);case Event_IconsChanged() when iconsChanged != null:
 return iconsChanged(_that);case Event_Daemon() when daemon != null:
 return daemon(_that);case Event_Notification() when notification != null:
 return notification(_that);case Event_NotificationClosed() when notificationClosed != null:
@@ -89,7 +90,7 @@ return wallpaperChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Event_Workspaces value)  workspaces,required TResult Function( Event_Toplevels value)  toplevels,required TResult Function( Event_Outputs value)  outputs,required TResult Function( Event_Shell value)  shell,required TResult Function( Event_Locked value)  locked,required TResult Function( Event_KeepAwake value)  keepAwake,required TResult Function( Event_ConfigReloaded value)  configReloaded,required TResult Function( Event_IconsChanged value)  iconsChanged,required TResult Function( Event_Daemon value)  daemon,required TResult Function( Event_Notification value)  notification,required TResult Function( Event_NotificationClosed value)  notificationClosed,required TResult Function( Event_Osd value)  osd,required TResult Function( Event_WallpaperChanged value)  wallpaperChanged,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Event_Workspaces value)  workspaces,required TResult Function( Event_Toplevels value)  toplevels,required TResult Function( Event_Outputs value)  outputs,required TResult Function( Event_Shell value)  shell,required TResult Function( Event_Locked value)  locked,required TResult Function( Event_KeepAwake value)  keepAwake,required TResult Function( Event_ConfigReloaded value)  configReloaded,required TResult Function( Event_DockLanded value)  dockLanded,required TResult Function( Event_IconsChanged value)  iconsChanged,required TResult Function( Event_Daemon value)  daemon,required TResult Function( Event_Notification value)  notification,required TResult Function( Event_NotificationClosed value)  notificationClosed,required TResult Function( Event_Osd value)  osd,required TResult Function( Event_WallpaperChanged value)  wallpaperChanged,}){
 final _that = this;
 switch (_that) {
 case Event_Workspaces():
@@ -99,7 +100,8 @@ return outputs(_that);case Event_Shell():
 return shell(_that);case Event_Locked():
 return locked(_that);case Event_KeepAwake():
 return keepAwake(_that);case Event_ConfigReloaded():
-return configReloaded(_that);case Event_IconsChanged():
+return configReloaded(_that);case Event_DockLanded():
+return dockLanded(_that);case Event_IconsChanged():
 return iconsChanged(_that);case Event_Daemon():
 return daemon(_that);case Event_Notification():
 return notification(_that);case Event_NotificationClosed():
@@ -119,7 +121,7 @@ return wallpaperChanged(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Event_Workspaces value)?  workspaces,TResult? Function( Event_Toplevels value)?  toplevels,TResult? Function( Event_Outputs value)?  outputs,TResult? Function( Event_Shell value)?  shell,TResult? Function( Event_Locked value)?  locked,TResult? Function( Event_KeepAwake value)?  keepAwake,TResult? Function( Event_ConfigReloaded value)?  configReloaded,TResult? Function( Event_IconsChanged value)?  iconsChanged,TResult? Function( Event_Daemon value)?  daemon,TResult? Function( Event_Notification value)?  notification,TResult? Function( Event_NotificationClosed value)?  notificationClosed,TResult? Function( Event_Osd value)?  osd,TResult? Function( Event_WallpaperChanged value)?  wallpaperChanged,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Event_Workspaces value)?  workspaces,TResult? Function( Event_Toplevels value)?  toplevels,TResult? Function( Event_Outputs value)?  outputs,TResult? Function( Event_Shell value)?  shell,TResult? Function( Event_Locked value)?  locked,TResult? Function( Event_KeepAwake value)?  keepAwake,TResult? Function( Event_ConfigReloaded value)?  configReloaded,TResult? Function( Event_DockLanded value)?  dockLanded,TResult? Function( Event_IconsChanged value)?  iconsChanged,TResult? Function( Event_Daemon value)?  daemon,TResult? Function( Event_Notification value)?  notification,TResult? Function( Event_NotificationClosed value)?  notificationClosed,TResult? Function( Event_Osd value)?  osd,TResult? Function( Event_WallpaperChanged value)?  wallpaperChanged,}){
 final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
@@ -129,7 +131,8 @@ return outputs(_that);case Event_Shell() when shell != null:
 return shell(_that);case Event_Locked() when locked != null:
 return locked(_that);case Event_KeepAwake() when keepAwake != null:
 return keepAwake(_that);case Event_ConfigReloaded() when configReloaded != null:
-return configReloaded(_that);case Event_IconsChanged() when iconsChanged != null:
+return configReloaded(_that);case Event_DockLanded() when dockLanded != null:
+return dockLanded(_that);case Event_IconsChanged() when iconsChanged != null:
 return iconsChanged(_that);case Event_Daemon() when daemon != null:
 return daemon(_that);case Event_Notification() when notification != null:
 return notification(_that);case Event_NotificationClosed() when notificationClosed != null:
@@ -152,7 +155,7 @@ return wallpaperChanged(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int active,  List<Workspace> workspaces)?  workspaces,TResult Function( List<Toplevel> toplevels)?  toplevels,TResult Function( List<OutputInfo> outputs)?  outputs,TResult Function( ShellAction action)?  shell,TResult Function( bool locked)?  locked,TResult Function( bool enabled)?  keepAwake,TResult Function()?  configReloaded,TResult Function()?  iconsChanged,TResult Function( DaemonState state)?  daemon,TResult Function( Notification notification)?  notification,TResult Function( int id)?  notificationClosed,TResult Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,TResult Function( String path,  WallpaperPalette? palette)?  wallpaperChanged,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( int active,  List<Workspace> workspaces)?  workspaces,TResult Function( List<Toplevel> toplevels)?  toplevels,TResult Function( List<OutputInfo> outputs)?  outputs,TResult Function( ShellAction action)?  shell,TResult Function( bool locked)?  locked,TResult Function( bool enabled)?  keepAwake,TResult Function()?  configReloaded,TResult Function( int window,  int ms)?  dockLanded,TResult Function()?  iconsChanged,TResult Function( DaemonState state)?  daemon,TResult Function( Notification notification)?  notification,TResult Function( int id)?  notificationClosed,TResult Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,TResult Function( String path,  WallpaperPalette? palette)?  wallpaperChanged,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
 return workspaces(_that.active,_that.workspaces);case Event_Toplevels() when toplevels != null:
@@ -161,7 +164,8 @@ return outputs(_that.outputs);case Event_Shell() when shell != null:
 return shell(_that.action);case Event_Locked() when locked != null:
 return locked(_that.locked);case Event_KeepAwake() when keepAwake != null:
 return keepAwake(_that.enabled);case Event_ConfigReloaded() when configReloaded != null:
-return configReloaded();case Event_IconsChanged() when iconsChanged != null:
+return configReloaded();case Event_DockLanded() when dockLanded != null:
+return dockLanded(_that.window,_that.ms);case Event_IconsChanged() when iconsChanged != null:
 return iconsChanged();case Event_Daemon() when daemon != null:
 return daemon(_that.state);case Event_Notification() when notification != null:
 return notification(_that.notification);case Event_NotificationClosed() when notificationClosed != null:
@@ -185,7 +189,7 @@ return wallpaperChanged(_that.path,_that.palette);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int active,  List<Workspace> workspaces)  workspaces,required TResult Function( List<Toplevel> toplevels)  toplevels,required TResult Function( List<OutputInfo> outputs)  outputs,required TResult Function( ShellAction action)  shell,required TResult Function( bool locked)  locked,required TResult Function( bool enabled)  keepAwake,required TResult Function()  configReloaded,required TResult Function()  iconsChanged,required TResult Function( DaemonState state)  daemon,required TResult Function( Notification notification)  notification,required TResult Function( int id)  notificationClosed,required TResult Function( OsdKind kind,  int value,  bool muted,  String label)  osd,required TResult Function( String path,  WallpaperPalette? palette)  wallpaperChanged,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( int active,  List<Workspace> workspaces)  workspaces,required TResult Function( List<Toplevel> toplevels)  toplevels,required TResult Function( List<OutputInfo> outputs)  outputs,required TResult Function( ShellAction action)  shell,required TResult Function( bool locked)  locked,required TResult Function( bool enabled)  keepAwake,required TResult Function()  configReloaded,required TResult Function( int window,  int ms)  dockLanded,required TResult Function()  iconsChanged,required TResult Function( DaemonState state)  daemon,required TResult Function( Notification notification)  notification,required TResult Function( int id)  notificationClosed,required TResult Function( OsdKind kind,  int value,  bool muted,  String label)  osd,required TResult Function( String path,  WallpaperPalette? palette)  wallpaperChanged,}) {final _that = this;
 switch (_that) {
 case Event_Workspaces():
 return workspaces(_that.active,_that.workspaces);case Event_Toplevels():
@@ -194,7 +198,8 @@ return outputs(_that.outputs);case Event_Shell():
 return shell(_that.action);case Event_Locked():
 return locked(_that.locked);case Event_KeepAwake():
 return keepAwake(_that.enabled);case Event_ConfigReloaded():
-return configReloaded();case Event_IconsChanged():
+return configReloaded();case Event_DockLanded():
+return dockLanded(_that.window,_that.ms);case Event_IconsChanged():
 return iconsChanged();case Event_Daemon():
 return daemon(_that.state);case Event_Notification():
 return notification(_that.notification);case Event_NotificationClosed():
@@ -214,7 +219,7 @@ return wallpaperChanged(_that.path,_that.palette);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int active,  List<Workspace> workspaces)?  workspaces,TResult? Function( List<Toplevel> toplevels)?  toplevels,TResult? Function( List<OutputInfo> outputs)?  outputs,TResult? Function( ShellAction action)?  shell,TResult? Function( bool locked)?  locked,TResult? Function( bool enabled)?  keepAwake,TResult? Function()?  configReloaded,TResult? Function()?  iconsChanged,TResult? Function( DaemonState state)?  daemon,TResult? Function( Notification notification)?  notification,TResult? Function( int id)?  notificationClosed,TResult? Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,TResult? Function( String path,  WallpaperPalette? palette)?  wallpaperChanged,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( int active,  List<Workspace> workspaces)?  workspaces,TResult? Function( List<Toplevel> toplevels)?  toplevels,TResult? Function( List<OutputInfo> outputs)?  outputs,TResult? Function( ShellAction action)?  shell,TResult? Function( bool locked)?  locked,TResult? Function( bool enabled)?  keepAwake,TResult? Function()?  configReloaded,TResult? Function( int window,  int ms)?  dockLanded,TResult? Function()?  iconsChanged,TResult? Function( DaemonState state)?  daemon,TResult? Function( Notification notification)?  notification,TResult? Function( int id)?  notificationClosed,TResult? Function( OsdKind kind,  int value,  bool muted,  String label)?  osd,TResult? Function( String path,  WallpaperPalette? palette)?  wallpaperChanged,}) {final _that = this;
 switch (_that) {
 case Event_Workspaces() when workspaces != null:
 return workspaces(_that.active,_that.workspaces);case Event_Toplevels() when toplevels != null:
@@ -223,7 +228,8 @@ return outputs(_that.outputs);case Event_Shell() when shell != null:
 return shell(_that.action);case Event_Locked() when locked != null:
 return locked(_that.locked);case Event_KeepAwake() when keepAwake != null:
 return keepAwake(_that.enabled);case Event_ConfigReloaded() when configReloaded != null:
-return configReloaded();case Event_IconsChanged() when iconsChanged != null:
+return configReloaded();case Event_DockLanded() when dockLanded != null:
+return dockLanded(_that.window,_that.ms);case Event_IconsChanged() when iconsChanged != null:
 return iconsChanged();case Event_Daemon() when daemon != null:
 return daemon(_that.state);case Event_Notification() when notification != null:
 return notification(_that.notification);case Event_NotificationClosed() when notificationClosed != null:
@@ -684,6 +690,74 @@ String toString() {
 
 
 
+
+/// @nodoc
+
+
+class Event_DockLanded extends Event {
+  const Event_DockLanded({required this.window, required this.ms}): super._();
+  
+
+ final  int window;
+ final  int ms;
+
+/// Create a copy of Event
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Event_DockLandedCopyWith<Event_DockLanded> get copyWith => _$Event_DockLandedCopyWithImpl<Event_DockLanded>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Event_DockLanded&&(identical(other.window, window) || other.window == window)&&(identical(other.ms, ms) || other.ms == ms));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,window,ms);
+
+@override
+String toString() {
+  return 'Event.dockLanded(window: $window, ms: $ms)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $Event_DockLandedCopyWith<$Res> implements $EventCopyWith<$Res> {
+  factory $Event_DockLandedCopyWith(Event_DockLanded value, $Res Function(Event_DockLanded) _then) = _$Event_DockLandedCopyWithImpl;
+@useResult
+$Res call({
+ int window, int ms
+});
+
+
+
+
+}
+/// @nodoc
+class _$Event_DockLandedCopyWithImpl<$Res>
+    implements $Event_DockLandedCopyWith<$Res> {
+  _$Event_DockLandedCopyWithImpl(this._self, this._then);
+
+  final Event_DockLanded _self;
+  final $Res Function(Event_DockLanded) _then;
+
+/// Create a copy of Event
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? window = null,Object? ms = null,}) {
+  return _then(Event_DockLanded(
+window: null == window ? _self.window : window // ignore: cast_nullable_to_non_nullable
+as int,ms: null == ms ? _self.ms : ms // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+
+}
 
 /// @nodoc
 

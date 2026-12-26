@@ -657,6 +657,10 @@ pub fn meshes(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
         let frame = sub.frame;
         let id = show.window.as_ref().map_or(0, |w| win_data(w, |d| d.id));
         if show.clock.done() && hold.is_none() {
+            if show.role == Role::Minimise && show.clock.to == 1.0 {
+                // The page's dock icon gives for .42 s.
+                state.ipc_event(forge_ipc::Event::DockLanded { window: id, ms: (420.0 / pace) as u32 });
+            }
             continue;
         }
         state.animating_now = true;

@@ -1500,6 +1500,10 @@ const _: fn() = || {
             let _: bool = enabled;
         }
         crate::api::mirror::Event::ConfigReloaded => {}
+        crate::api::mirror::Event::DockLanded { window, ms } => {
+            let _: u32 = window;
+            let _: u32 = ms;
+        }
         crate::api::mirror::Event::IconsChanged => {}
         crate::api::mirror::Event::Daemon { state } => {
             let _: forge_ipc::msg::DaemonState = state;
@@ -2538,23 +2542,31 @@ impl SseDecode for crate::api::mirror::Event {
                 return crate::api::mirror::Event::ConfigReloaded;
             }
             7 => {
-                return crate::api::mirror::Event::IconsChanged;
+                let mut var_window = <u32>::sse_decode(deserializer);
+                let mut var_ms = <u32>::sse_decode(deserializer);
+                return crate::api::mirror::Event::DockLanded {
+                    window: var_window,
+                    ms: var_ms,
+                };
             }
             8 => {
+                return crate::api::mirror::Event::IconsChanged;
+            }
+            9 => {
                 let mut var_state = <forge_ipc::msg::DaemonState>::sse_decode(deserializer);
                 return crate::api::mirror::Event::Daemon { state: var_state };
             }
-            9 => {
+            10 => {
                 let mut var_notification = <forge_ipc::msg::Notification>::sse_decode(deserializer);
                 return crate::api::mirror::Event::Notification {
                     notification: var_notification,
                 };
             }
-            10 => {
+            11 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Event::NotificationClosed { id: var_id };
             }
-            11 => {
+            12 => {
                 let mut var_kind = <crate::api::mirror::OsdKind>::sse_decode(deserializer);
                 let mut var_value = <u32>::sse_decode(deserializer);
                 let mut var_muted = <bool>::sse_decode(deserializer);
@@ -2566,7 +2578,7 @@ impl SseDecode for crate::api::mirror::Event {
                     label: var_label,
                 };
             }
-            12 => {
+            13 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 let mut var_palette =
                     <Option<forge_ipc::msg::WallpaperPalette>>::sse_decode(deserializer);
@@ -4756,15 +4768,21 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
                 [5.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::ConfigReloaded => [6.into_dart()].into_dart(),
-            crate::api::mirror::Event::IconsChanged => [7.into_dart()].into_dart(),
+            crate::api::mirror::Event::DockLanded { window, ms } => [
+                7.into_dart(),
+                window.into_into_dart().into_dart(),
+                ms.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::mirror::Event::IconsChanged => [8.into_dart()].into_dart(),
             crate::api::mirror::Event::Daemon { state } => {
-                [8.into_dart(), state.into_into_dart().into_dart()].into_dart()
+                [9.into_dart(), state.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::Notification { notification } => {
-                [9.into_dart(), notification.into_into_dart().into_dart()].into_dart()
+                [10.into_dart(), notification.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::NotificationClosed { id } => {
-                [10.into_dart(), id.into_into_dart().into_dart()].into_dart()
+                [11.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::Osd {
                 kind,
@@ -4772,7 +4790,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
                 muted,
                 label,
             } => [
-                11.into_dart(),
+                12.into_dart(),
                 kind.into_into_dart().into_dart(),
                 value.into_into_dart().into_dart(),
                 muted.into_into_dart().into_dart(),
@@ -4780,7 +4798,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
             ]
             .into_dart(),
             crate::api::mirror::Event::WallpaperChanged { path, palette } => [
-                12.into_dart(),
+                13.into_dart(),
                 path.into_into_dart().into_dart(),
                 palette.into_into_dart().into_dart(),
             ]
@@ -6356,19 +6374,24 @@ impl SseEncode for crate::api::mirror::Event {
             crate::api::mirror::Event::ConfigReloaded => {
                 <i32>::sse_encode(6, serializer);
             }
-            crate::api::mirror::Event::IconsChanged => {
+            crate::api::mirror::Event::DockLanded { window, ms } => {
                 <i32>::sse_encode(7, serializer);
+                <u32>::sse_encode(window, serializer);
+                <u32>::sse_encode(ms, serializer);
+            }
+            crate::api::mirror::Event::IconsChanged => {
+                <i32>::sse_encode(8, serializer);
             }
             crate::api::mirror::Event::Daemon { state } => {
-                <i32>::sse_encode(8, serializer);
+                <i32>::sse_encode(9, serializer);
                 <forge_ipc::msg::DaemonState>::sse_encode(state, serializer);
             }
             crate::api::mirror::Event::Notification { notification } => {
-                <i32>::sse_encode(9, serializer);
+                <i32>::sse_encode(10, serializer);
                 <forge_ipc::msg::Notification>::sse_encode(notification, serializer);
             }
             crate::api::mirror::Event::NotificationClosed { id } => {
-                <i32>::sse_encode(10, serializer);
+                <i32>::sse_encode(11, serializer);
                 <u32>::sse_encode(id, serializer);
             }
             crate::api::mirror::Event::Osd {
@@ -6377,14 +6400,14 @@ impl SseEncode for crate::api::mirror::Event {
                 muted,
                 label,
             } => {
-                <i32>::sse_encode(11, serializer);
+                <i32>::sse_encode(12, serializer);
                 <crate::api::mirror::OsdKind>::sse_encode(kind, serializer);
                 <u32>::sse_encode(value, serializer);
                 <bool>::sse_encode(muted, serializer);
                 <String>::sse_encode(label, serializer);
             }
             crate::api::mirror::Event::WallpaperChanged { path, palette } => {
-                <i32>::sse_encode(12, serializer);
+                <i32>::sse_encode(13, serializer);
                 <String>::sse_encode(path, serializer);
                 <Option<forge_ipc::msg::WallpaperPalette>>::sse_encode(palette, serializer);
             }

@@ -48,6 +48,22 @@ double dockPillHeight(double icon) => icon + dockPadTop + dockPadBottom;
   );
 }
 
+/// An icon `t` of the way through its give: wide and low, then up and tall,
+/// then itself (the motion page's keyframes, eased out as a whole).
+Matrix4 dockBump(double t) {
+  if (t <= 0 || t >= 1) return Matrix4.identity();
+  final p = Curves.easeOut.transform(t);
+  // (at, lift, width, height)
+  const keys = [(0.0, 0.0, 1.0, 1.0), (0.25, 0.0, 1.16, 0.88), (0.55, -7.0, 0.96, 1.05), (1.0, 0.0, 1.0, 1.0)];
+  final i = keys.indexWhere((k) => k.$1 >= p).clamp(1, keys.length - 1);
+  final a = keys[i - 1], b = keys[i];
+  final f = (p - a.$1) / (b.$1 - a.$1);
+  double mix(double from, double to) => from + (to - from) * f;
+  return Matrix4.identity()
+    ..translateByDouble(0, mix(a.$2, b.$2), 0, 1)
+    ..scaleByDouble(mix(a.$3, b.$3), mix(a.$4, b.$4), 1, 1);
+}
+
 class DockSurface extends StatefulWidget {
   const DockSurface({super.key});
 
@@ -228,8 +244,31 @@ class _DockIcon extends StatefulWidget {
   State<_DockIcon> createState() => _DockIconState();
 }
 
-class _DockIconState extends State<_DockIcon> {
+class _DockIconState extends State<_DockIcon> with SingleTickerProviderStateMixin {
   bool _hover = false, _down = false;
+
+  /// The give as a window lands (the motion page's bump).
+  late final _bump = AnimationController(vsync: this);
+
+  @override
+  void initState() {
+    super.initState();
+    ShellState.instance.landed.addListener(_landed);
+  }
+
+  @override
+  void dispose() {
+    ShellState.instance.landed.removeListener(_landed);
+    _bump.dispose();
+    super.dispose();
+  }
+
+  void _landed() {
+    final at = ShellState.instance.landed.value;
+    if (at == null || !widget.entry.windows.any((w) => w.id == at.window)) return;
+    _bump.duration = Duration(milliseconds: at.ms);
+    _bump.forward(from: 0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -278,12 +317,20 @@ class _DockIconState extends State<_DockIcon> {
               child: AnimatedScale(
                 duration: const Duration(milliseconds: 90),
                 scale: _down ? 0.97 : 1,
-                child: Draggable<String>(
-                  data: e.id,
-                  axis: Axis.horizontal,
-                  feedback: AppTile(path: e.icon, name: e.name, size: size),
-                  childWhenDragging: Opacity(opacity: 0.3, child: tile),
-                  child: tile,
+                child: AnimatedBuilder(
+                  animation: _bump,
+                  builder: (context, child) => Transform(
+                    alignment: Alignment.center,
+                    transform: dockBump(_bump.value),
+                    child: child,
+                  ),
+                  child: Draggable<String>(
+                    data: e.id,
+                    axis: Axis.horizontal,
+                    feedback: AppTile(path: e.icon, name: e.name, size: size),
+                    childWhenDragging: Opacity(opacity: 0.3, child: tile),
+                    child: tile,
+                  ),
                 ),
               ),
             ),

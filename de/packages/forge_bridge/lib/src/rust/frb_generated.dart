@@ -1769,23 +1769,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 6:
         return Event_ConfigReloaded();
       case 7:
-        return Event_IconsChanged();
+        return Event_DockLanded(
+          window: dco_decode_u_32(raw[1]),
+          ms: dco_decode_u_32(raw[2]),
+        );
       case 8:
-        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+        return Event_IconsChanged();
       case 9:
+        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+      case 10:
         return Event_Notification(
           notification: dco_decode_box_autoadd_notification(raw[1]),
         );
-      case 10:
-        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
       case 11:
+        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
+      case 12:
         return Event_Osd(
           kind: dco_decode_osd_kind(raw[1]),
           value: dco_decode_u_32(raw[2]),
           muted: dco_decode_bool(raw[3]),
           label: dco_decode_String(raw[4]),
         );
-      case 12:
+      case 13:
         return Event_WallpaperChanged(
           path: dco_decode_String(raw[1]),
           palette: dco_decode_opt_box_autoadd_wallpaper_palette(raw[2]),
@@ -3348,19 +3353,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 6:
         return Event_ConfigReloaded();
       case 7:
-        return Event_IconsChanged();
+        var var_window = sse_decode_u_32(deserializer);
+        var var_ms = sse_decode_u_32(deserializer);
+        return Event_DockLanded(window: var_window, ms: var_ms);
       case 8:
+        return Event_IconsChanged();
+      case 9:
         var var_state = sse_decode_box_autoadd_daemon_state(deserializer);
         return Event_Daemon(state: var_state);
-      case 9:
+      case 10:
         var var_notification = sse_decode_box_autoadd_notification(
           deserializer,
         );
         return Event_Notification(notification: var_notification);
-      case 10:
+      case 11:
         var var_id = sse_decode_u_32(deserializer);
         return Event_NotificationClosed(id: var_id);
-      case 11:
+      case 12:
         var var_kind = sse_decode_osd_kind(deserializer);
         var var_value = sse_decode_u_32(deserializer);
         var var_muted = sse_decode_bool(deserializer);
@@ -3371,7 +3380,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           muted: var_muted,
           label: var_label,
         );
-      case 12:
+      case 13:
         var var_path = sse_decode_String(deserializer);
         var var_palette = sse_decode_opt_box_autoadd_wallpaper_palette(
           deserializer,
@@ -5132,16 +5141,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_bool(enabled, serializer);
       case Event_ConfigReloaded():
         sse_encode_i_32(6, serializer);
-      case Event_IconsChanged():
+      case Event_DockLanded(window: final window, ms: final ms):
         sse_encode_i_32(7, serializer);
-      case Event_Daemon(state: final state):
+        sse_encode_u_32(window, serializer);
+        sse_encode_u_32(ms, serializer);
+      case Event_IconsChanged():
         sse_encode_i_32(8, serializer);
+      case Event_Daemon(state: final state):
+        sse_encode_i_32(9, serializer);
         sse_encode_box_autoadd_daemon_state(state, serializer);
       case Event_Notification(notification: final notification):
-        sse_encode_i_32(9, serializer);
+        sse_encode_i_32(10, serializer);
         sse_encode_box_autoadd_notification(notification, serializer);
       case Event_NotificationClosed(id: final id):
-        sse_encode_i_32(10, serializer);
+        sse_encode_i_32(11, serializer);
         sse_encode_u_32(id, serializer);
       case Event_Osd(
         kind: final kind,
@@ -5149,13 +5162,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         muted: final muted,
         label: final label,
       ):
-        sse_encode_i_32(11, serializer);
+        sse_encode_i_32(12, serializer);
         sse_encode_osd_kind(kind, serializer);
         sse_encode_u_32(value, serializer);
         sse_encode_bool(muted, serializer);
         sse_encode_String(label, serializer);
       case Event_WallpaperChanged(path: final path, palette: final palette):
-        sse_encode_i_32(12, serializer);
+        sse_encode_i_32(13, serializer);
         sse_encode_String(path, serializer);
         sse_encode_opt_box_autoadd_wallpaper_palette(palette, serializer);
     }

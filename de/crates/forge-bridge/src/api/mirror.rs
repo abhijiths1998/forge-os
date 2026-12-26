@@ -166,6 +166,7 @@ pub enum _Event {
     Locked { locked: bool },
     KeepAwake { enabled: bool },
     ConfigReloaded,
+    DockLanded { window: u32, ms: u32 },
     IconsChanged,
     Daemon { state: DaemonState },
     Notification { notification: Notification },
