@@ -12,20 +12,26 @@ epoxy = dependency('epoxy')
 gdkpixbuf = dependency('gdk-pixbuf-2.0')
 m = meson.get_compiler('c').find_library('m', required: false)
 
-add_project_arguments('-DFORGE_VERSION="@0@"'.format(meson.project_version()), language: 'c')
+add_project_arguments('-DFORGE_VERSION="@0@"'.format(meson.project_version()),
+  '-DFORGE_TERMINAL_DATADIR="@0@"'.format(get_option('datadir') / 'forge-terminal'),
+  language: 'c')
 
 theme = static_library('forge-theme', 'src/theme.c', dependencies: [gtk, json, m])
+meniscus = static_library('meniscus', 'src/meniscus.c',
+  dependencies: [epoxy, m, dependency('glib-2.0'), gtk, json])
 
 meniscus_gl = static_library('meniscus-gl', 'src/meniscus-gl.c',
   dependencies: [epoxy, m, dependency('glib-2.0')])
 
 executable('forge-terminal', 'src/main.c',
-  link_with: theme,
+  link_with: [theme, meniscus, meniscus_gl],
   dependencies: [layer, gtk, vte, json],
   install: true)
 
 install_data('data/org.forgeos.terminal.desktop', install_dir: get_option('datadir') / 'applications')
 install_subdir('data/icons/hicolor', install_dir: get_option('datadir') / 'icons')
+install_data(['data/fonts/MartianMono.ttf', 'data/fonts/MartianMono-OFL.txt'],
+  install_dir: get_option('datadir') / 'forge-terminal' / 'fonts')
 
 test_theme = executable('test-theme', 'tests/test-theme.c', link_with: theme, dependencies: [gtk, json, m])
 # The palette vectors are shared with forge-theme-sync and Forge Code
@@ -39,3 +45,9 @@ meniscus_shot = executable('meniscus-shot', 'tests/meniscus-shot.c',
   install: false)
 
 test('meniscus renderer', meniscus_shot, args: ['--check'])
+
+test_meniscus = executable('test-meniscus', 'tests/test-meniscus.c',
+  link_with: [meniscus, meniscus_gl],
+  dependencies: [epoxy, gtk, json, m],
+  install: false)
+test('meniscus palettes', test_meniscus)

@@ -11,6 +11,7 @@
 #include <vte/vte.h>
 
 #include "theme.h"
+#include "meniscus.h"
 
 #define APP_ID "org.forgeos.terminal"
 #define DROPDOWN_ID "org.forgeos.terminal.dropdown"
@@ -27,7 +28,7 @@ static const char HELP[] =
     "    forge-terminal - Forge OS's terminal (GTK4 + VTE)\n"
     "\n"
     "SYNOPSIS\n"
-    "    forge-terminal [--workdir DIR] [--hold] [-e COMMAND [ARG...]]\n"
+    "    forge-terminal [--meniscus] [--workdir DIR] [--hold] [-e COMMAND [ARG...]]\n"
     "    forge-terminal [DIR]\n"
     "    forge-terminal --dropdown\n"
     "    forge-terminal --help | --version\n"
@@ -37,6 +38,7 @@ static const char HELP[] =
     "    -e, -x COMMAND...   run COMMAND instead of the login shell; the rest\n"
     "                        of the line is its arguments\n"
     "        --hold          keep the tab open after the command exits\n"
+    "        --meniscus      open the Meniscus glass terminal look\n"
     "        --dropdown      toggle the drop-down terminal: a layer-shell surface,\n"
     "                        60% of the screen high, sliding in from the top. The\n"
     "                        first call starts it, later calls hide and show it\n"
@@ -73,7 +75,8 @@ struct _Win {
     GtkWidget *tabbox, *stack, *search_bar, *search_entry;
     GPtrArray *tabs;
     Tab *current;
-    gboolean dropdown, hold;
+    gboolean dropdown, hold, meniscus;
+    MeniscusDesk *desk;
     gboolean closing; /* the user confirmed; skip the prompt */
     char *workdir;
     /* drop-down slide */
@@ -133,6 +136,9 @@ static void apply_css(void)
         /* The GTK theme gives the terminal widget an opaque view colour; VTE
          * draws its own (translucent) background, so the theme's goes. */
         "vte-terminal { background-color: transparent; padding: %dpx; }\n"
+        "window.forge-term.meniscus { background: transparent; backdrop-filter: none; }\n"
+        "window.forge-term.meniscus vte-terminal { padding: 0; }\n"
+        "window.forge-term.meniscus .forge-search { background-color: rgba(0,0,0,0.45); border-top: 1px solid rgba(255,255,255,0.18); }\n"
         "window.forge-term.dropdown { border-radius: 0 0 14px 14px; }\n"
         ".forge-strip { background-color: %s; padding: 5px 8px; border-bottom: 0 solid %s; }\n"
         ".forge-tab { padding: 3px 4px 3px 10px; border-radius: 8px; color: %s; }\n"
@@ -173,6 +179,35 @@ static void apply_css(void)
     }
 }
 
+static void style_meniscus_terminal(Win *w, VteTerminal *t)
+{
+    ForgePalette p;
+    meniscus_theme_palette(w->desk ? meniscus_desk_get_theme(w->desk) : "reef", &p);
+    vte_terminal_set_colors(t, &p.fg, &p.bg, p.ansi, 16);
+    vte_terminal_set_color_cursor(t, &p.cursor);
+    vte_terminal_set_color_cursor_foreground(t, &p.cursor_fg);
+    vte_terminal_set_color_highlight(t, &p.selection);
+    vte_terminal_set_color_highlight_foreground(t, NULL);
+    vte_terminal_set_cursor_shape(t, VTE_CURSOR_SHAPE_BLOCK);
+
+    PangoFontDescription *fd = meniscus_font_description();
+    vte_terminal_set_font(t, fd);
+    double scale = 1.0;
+    PangoContext *pc = gtk_widget_get_pango_context(GTK_WIDGET(t));
+    if (pc) {
+        PangoFontMetrics *m = pango_context_get_metrics(pc, fd, NULL);
+        if (m) {
+            double h = (pango_font_metrics_get_ascent(m) + pango_font_metrics_get_descent(m)) / (double)PANGO_SCALE;
+            if (h > 1.0)
+                scale = CLAMP(22.1 / h, 1.0, 2.0);
+            pango_font_metrics_unref(m);
+        }
+    }
+    vte_terminal_set_cell_height_scale(t, scale);
+    pango_font_description_free(fd);
+    vte_terminal_set_scrollback_lines(t, the_settings.scrollback);
+}
+
 static void style_terminal(VteTerminal *t)
 {
     const ForgePalette *p = &the_palette;
@@ -204,8 +239,17 @@ static void for_each_term(GtkWidget *w, void (*fn)(VteTerminal *, gpointer), gpo
 
 static void style_cb(VteTerminal *t, gpointer data)
 {
-    (void)data;
-    style_terminal(t);
+    Win *w = data;
+    if (w && w->meniscus)
+        style_meniscus_terminal(w, t);
+    else
+        style_terminal(t);
+}
+
+static void restyle_window(Win *w)
+{
+    for (guint i = 0; i < w->tabs->len; i++)
+        for_each_term(((Tab *)g_ptr_array_index(w->tabs, i))->page, style_cb, w);
 }
 
 static void restyle_all(void)
@@ -216,9 +260,17 @@ static void restyle_all(void)
         Win *w = g_object_get_data(G_OBJECT(l->data), "forge-win");
         if (!w)
             continue;
-        for (guint i = 0; i < w->tabs->len; i++)
-            for_each_term(((Tab *)g_ptr_array_index(w->tabs, i))->page, style_cb, NULL);
+        restyle_window(w);
     }
+}
+
+static void on_meniscus_theme_changed(MeniscusDesk *desk, const char *name, gpointer data)
+{
+    (void)desk; (void)name;
+    Win *w = data;
+    restyle_window(w);
+    if (w->current && w->current->focus)
+        gtk_widget_grab_focus(GTK_WIDGET(w->current->focus));
 }
 
 static void reload_config(void)
@@ -333,6 +385,21 @@ static void tab_select(Win *w, Tab *tab);
 static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command, gboolean fetch);
 static void tab_close_now(Tab *tab);
 
+static char *format_where(const char *dir)
+{
+    if (!dir || !*dir)
+        return g_strdup("~");
+    const char *home = g_get_home_dir();
+    if (home && *home) {
+        size_t len = strlen(home);
+        if (!strcmp(dir, home))
+            return g_strdup("~");
+        if (!strncmp(dir, home, len) && dir[len] == '/')
+            return g_strdup_printf("~%s", dir + len);
+    }
+    return g_strdup(dir);
+}
+
 static void update_title(Tab *tab)
 {
     const char *t = tab->focus ? vte_terminal_get_termprop_string_by_id(
@@ -341,6 +408,10 @@ static void update_title(Tab *tab)
     g_autofree char *dir = dir_of(tab->focus);
     g_autofree char *base = dir ? g_path_get_basename(dir) : NULL;
     gtk_label_set_text(GTK_LABEL(tab->label), (t && *t) ? t : (base ? base : "Terminal"));
+    if (tab->win->meniscus && tab->win->desk && tab == tab->win->current) {
+        g_autofree char *pretty = format_where(dir ? dir : tab->win->workdir);
+        meniscus_desk_set_where(tab->win->desk, pretty);
+    }
 }
 
 static void on_termprop(VteTerminal *t, const char *prop, gpointer data)
@@ -388,14 +459,24 @@ static void replace_child(GtkWidget *old, GtkWidget *repl)
     g_object_unref(old);
 }
 
+static void on_child_exited(VteTerminal *t, int status, gpointer data);
+
+static void detach_exit_cb(VteTerminal *t, gpointer data)
+{
+    g_signal_handlers_disconnect_by_func(t, on_child_exited, data);
+}
+
 static void close_pane(VteTerminal *t)
 {
     Tab *tab = g_object_get_data(G_OBJECT(t), "forge-tab");
+    if (!tab || !tab->win || tab->win->closing)
+        return;
     GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(t));
     if (!GTK_IS_PANED(parent)) {
         tab_close_now(tab);
         return;
     }
+    g_signal_handlers_disconnect_by_func(t, on_child_exited, tab->win);
     GtkPaned *p = GTK_PANED(parent);
     GtkWidget *sib = gtk_paned_get_start_child(p) == GTK_WIDGET(t) ? gtk_paned_get_end_child(p)
                                                                    : gtk_paned_get_start_child(p);
@@ -415,7 +496,7 @@ static void on_child_exited(VteTerminal *t, int status, gpointer data)
 {
     Win *w = data;
     (void)status;
-    if (w->hold)
+    if (w->hold || w->closing)
         return;
     close_pane(t);
 }
@@ -590,6 +671,53 @@ static gboolean fetch_begin(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+static void meniscus_ripple_at_cursor(Win *w, VteTerminal *t, double amp)
+{
+    if (!w || !w->meniscus || !w->desk)
+        return;
+    glong col = 0, row = 0;
+    vte_terminal_get_cursor_position(t, &col, &row);
+    GtkAdjustment *vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(t));
+    double vrow = vadj ? (double)row - gtk_adjustment_get_value(vadj) : (double)row;
+    double cw = (double)vte_terminal_get_char_width(t);
+    double ch = (double)vte_terminal_get_char_height(t);
+    graphene_point_t pt = GRAPHENE_POINT_INIT((float)(col * cw + cw * 0.5),
+                                              (float)(vrow * ch + ch * 0.5));
+    graphene_point_t out;
+    if (gtk_widget_compute_point(GTK_WIDGET(t), GTK_WIDGET(w->desk), &pt, &out))
+        meniscus_desk_ripple(w->desk, out.x, out.y, amp);
+    else
+        meniscus_desk_poke(w->desk);
+}
+
+static gboolean on_meniscus_key_pressed(GtkEventControllerKey *c, guint keyval,
+                                        guint keycode, GdkModifierType state, gpointer data)
+{
+    (void)keycode;
+    Win *w = data;
+    VteTerminal *t = VTE_TERMINAL(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(c)));
+    if (!w || !w->meniscus || !w->desk)
+        return FALSE;
+    meniscus_desk_poke(w->desk);
+    if (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter) {
+        meniscus_ripple_at_cursor(w, t, 1.3);
+    } else if (!(state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK))) {
+        gunichar ch = gdk_keyval_to_unicode(keyval);
+        if ((ch >= 0x20 && ch != 0x7f) || keyval == GDK_KEY_BackSpace
+            || keyval == GDK_KEY_Delete || keyval == GDK_KEY_Tab)
+            meniscus_ripple_at_cursor(w, t, 0.4);
+    }
+    return FALSE;
+}
+
+static void on_meniscus_contents_changed(VteTerminal *t, gpointer data)
+{
+    (void)t;
+    Win *w = data;
+    if (w && w->meniscus && w->desk)
+        meniscus_desk_poke(w->desk);
+}
+
 static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command, gboolean fetch)
 {
     GtkWidget *w_t = vte_terminal_new();
@@ -597,7 +725,10 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     gtk_widget_set_hexpand(w_t, TRUE);
     gtk_widget_set_vexpand(w_t, TRUE);
     g_object_set_data(G_OBJECT(t), "forge-tab", tab);
-    style_terminal(t);
+    if (w->meniscus)
+        style_meniscus_terminal(w, t);
+    else
+        style_terminal(t);
 
     vte_terminal_set_allow_hyperlink(t, TRUE);
     vte_terminal_set_audible_bell(t, FALSE);
@@ -618,6 +749,14 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     g_signal_connect(click, "pressed", G_CALLBACK(on_click), NULL);
     gtk_widget_add_controller(w_t, GTK_EVENT_CONTROLLER(click));
 
+    if (w->meniscus) {
+        GtkEventController *kc = gtk_event_controller_key_new();
+        gtk_event_controller_set_propagation_phase(kc, GTK_PHASE_CAPTURE);
+        g_signal_connect(kc, "key-pressed", G_CALLBACK(on_meniscus_key_pressed), w);
+        gtk_widget_add_controller(w_t, kc);
+        g_signal_connect(t, "contents-changed", G_CALLBACK(on_meniscus_contents_changed), w);
+    }
+
     g_signal_connect(t, "termprop-changed", G_CALLBACK(on_termprop), tab);
     g_signal_connect(t, "child-exited", G_CALLBACK(on_child_exited), w);
 
@@ -631,11 +770,15 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     env = g_environ_unsetenv(env, "TERM_PROGRAM");
     /* So forge-fetch (and anything else) can tell it's in Forge Terminal. */
     env = g_environ_setenv(env, "FORGE_TERMINAL", FORGE_VERSION, TRUE);
-    PangoFontDescription *fdesc = pango_font_description_from_string(font_name);
-    const char *family = pango_font_description_get_family(fdesc);
-    if (family)
-        env = g_environ_setenv(env, "FORGE_TERMINAL_FONT", family, TRUE);
-    pango_font_description_free(fdesc);
+    if (w->meniscus) {
+        env = g_environ_setenv(env, "FORGE_TERMINAL_FONT", "Martian Mono", TRUE);
+    } else {
+        PangoFontDescription *fdesc = pango_font_description_from_string(font_name);
+        const char *family = pango_font_description_get_family(fdesc);
+        if (family)
+            env = g_environ_setenv(env, "FORGE_TERMINAL_FONT", family, TRUE);
+        pango_font_description_free(fdesc);
+    }
     const char *dir = (workdir && g_file_test(workdir, G_FILE_TEST_IS_DIR)) ? workdir : g_get_home_dir();
 
     Start *st = g_new0(Start, 1);
@@ -643,7 +786,7 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     st->argv = g_strdupv(argv);
     st->env = g_strdupv(env);
     st->dir = g_strdup(dir);
-    g_autofree char *fetch_path = fetch ? g_find_program_in_path("forge-fetch") : NULL;
+    g_autofree char *fetch_path = (fetch && !w->meniscus) ? g_find_program_in_path("forge-fetch") : NULL;
     if (fetch_path) {
         /* Once the tab is on screen (so its width is known); and never
          * longer than FETCH_WAIT_MS before the shell starts. */
@@ -685,6 +828,12 @@ static void split(Win *w, GtkOrientation o)
     gtk_widget_grab_focus(GTK_WIDGET(nt));
 }
 
+static void update_meniscus_tabs(Win *w)
+{
+    if (w->meniscus && w->tabbox)
+        gtk_widget_set_visible(w->tabbox, w->tabs->len >= 2);
+}
+
 static void tab_select(Win *w, Tab *tab)
 {
     if (w->current && w->current->button)
@@ -692,6 +841,7 @@ static void tab_select(Win *w, Tab *tab)
     w->current = tab;
     gtk_widget_add_css_class(tab->button, "active");
     gtk_stack_set_visible_child(GTK_STACK(w->stack), tab->page);
+    update_title(tab);
     VteTerminal *t = tab->focus ? tab->focus : first_term(tab->page);
     if (t)
         gtk_widget_grab_focus(GTK_WIDGET(t));
@@ -714,8 +864,10 @@ static void tab_close_now(Tab *tab)
     if (i < 0)
         return;
     g_ptr_array_remove_index(w->tabs, i);
+    for_each_term(tab->page, detach_exit_cb, w);
     gtk_box_remove(GTK_BOX(w->tabbox), tab->button);
     gtk_stack_remove(GTK_STACK(w->stack), tab->page);
+    update_meniscus_tabs(w);
     if (w->current == tab)
         w->current = NULL;
     g_free(tab);
@@ -802,6 +954,7 @@ static Tab *new_tab(Win *w, const char *workdir, char **command)
     VteTerminal *t = new_pane(w, tab, workdir, command, !command && !w->dropdown && the_settings.fetch_on_start);
     tab->focus = t;
     gtk_box_append(GTK_BOX(tab->page), GTK_WIDGET(t));
+    update_meniscus_tabs(w);
     tab_select(w, tab);
     return tab;
 }
@@ -1046,6 +1199,9 @@ static void on_window_destroy(GtkWidget *widget, gpointer data)
 {
     (void)widget;
     Win *w = data;
+    w->closing = TRUE;
+    for (guint i = 0; i < w->tabs->len; i++)
+        for_each_term(((Tab *)g_ptr_array_index(w->tabs, i))->page, detach_exit_cb, w);
     g_ptr_array_free(w->tabs, TRUE); /* tab structs are leaked with the window: it's closing */
     g_free(w->workdir);
     g_free(w);
@@ -1093,34 +1249,27 @@ static void on_strip_pressed(GtkGestureClick *g, int n, double x, double y, gpoi
     }
 }
 
-static Win *build_window(GtkApplication *app, gboolean dropdown)
+static Win *build_window(GtkApplication *app, gboolean dropdown, gboolean meniscus)
 {
     Win *w = g_new0(Win, 1);
     w->tabs = g_ptr_array_new();
     w->dropdown = dropdown;
+    w->meniscus = meniscus;
     w->window = GTK_WINDOW(gtk_window_new());
     gtk_window_set_application(w->window, app);
-    gtk_window_set_title(w->window, "Forge Terminal");
+    gtk_window_set_title(w->window, meniscus ? "Meniscus" : "Forge Terminal");
     gtk_window_set_icon_name(w->window, "org.forgeos.terminal");
     gtk_window_set_decorated(w->window, FALSE);
-    gtk_window_set_default_size(w->window, 920, 580);
     gtk_widget_add_css_class(GTK_WIDGET(w->window), "forge-term");
     if (dropdown)
         gtk_widget_add_css_class(GTK_WIDGET(w->window), "dropdown");
+    if (meniscus)
+        gtk_widget_add_css_class(GTK_WIDGET(w->window), "meniscus");
     g_object_set_data(G_OBJECT(w->window), "forge-win", w);
 
-    /* The title strip: tabs, new tab, spacer, close. The handle moves the
-     * window when dragged anywhere that isn't a button. */
-    GtkWidget *strip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_widget_add_css_class(strip, "forge-strip");
     w->tabbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
-    GtkWidget *plus = gtk_button_new_with_label("+");
-    gtk_widget_set_focusable(plus, FALSE);
-    gtk_widget_set_tooltip_text(plus, "New tab (Ctrl+Shift+T)");
-    g_signal_connect(plus, "clicked", G_CALLBACK(on_new_tab_clicked), w);
-    GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_hexpand(spacer, TRUE);
-    /* The design's three dots at the left (the drop-down only closes). */
+
+    /* The design's three dots (the drop-down only closes). */
     GtkWidget *dots = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(dots, "forge-dots");
     static const struct { const char *cls, *symbol, *tip; GCallback press; } buttons[] = {
@@ -1138,15 +1287,6 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
         g_signal_connect(dot, "clicked", buttons[i].press, w);
         gtk_box_append(GTK_BOX(dots), dot);
     }
-    gtk_box_append(GTK_BOX(strip), dots);
-    gtk_box_append(GTK_BOX(strip), w->tabbox);
-    gtk_box_append(GTK_BOX(strip), plus);
-    gtk_box_append(GTK_BOX(strip), spacer);
-    GtkWidget *handle = gtk_window_handle_new();
-    gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle), strip);
-    GtkGesture *dbl = gtk_gesture_click_new();
-    g_signal_connect(dbl, "pressed", G_CALLBACK(on_strip_pressed), w);
-    gtk_widget_add_controller(spacer, GTK_EVENT_CONTROLLER(dbl));
 
     w->stack = gtk_stack_new();
     gtk_widget_set_vexpand(w->stack, TRUE);
@@ -1170,11 +1310,51 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
     g_signal_connect(prev, "clicked", G_CALLBACK(search_prev), w);
     g_signal_connect(next, "clicked", G_CALLBACK(search_next), w);
 
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_box_append(GTK_BOX(box), handle);
-    gtk_box_append(GTK_BOX(box), w->stack);
-    gtk_box_append(GTK_BOX(box), w->search_bar);
-    gtk_window_set_child(w->window, box);
+    if (meniscus) {
+        gtk_window_set_default_size(w->window, 1000, 720);
+        w->desk = MENISCUS_DESK(meniscus_desk_new());
+        g_signal_connect(w->desk, "theme-changed", G_CALLBACK(on_meniscus_theme_changed), w);
+        gtk_widget_add_css_class(w->tabbox, "meniscus-no-drag");
+        gtk_widget_set_visible(w->tabbox, FALSE);
+        GtkWidget *header_end = meniscus_desk_get_header_end(w->desk);
+        gtk_box_append(GTK_BOX(header_end), w->tabbox);
+        gtk_box_append(GTK_BOX(header_end), dots);
+        GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_widget_set_hexpand(content, TRUE);
+        gtk_widget_set_vexpand(content, TRUE);
+        gtk_box_append(GTK_BOX(content), w->stack);
+        gtk_box_append(GTK_BOX(content), w->search_bar);
+        meniscus_desk_set_content(w->desk, content);
+        gtk_window_set_child(w->window, GTK_WIDGET(w->desk));
+    } else {
+        gtk_window_set_default_size(w->window, 920, 580);
+
+        /* The title strip: tabs, new tab, spacer, close. The handle moves the
+         * window when dragged anywhere that isn't a button. */
+        GtkWidget *strip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        gtk_widget_add_css_class(strip, "forge-strip");
+        GtkWidget *plus = gtk_button_new_with_label("+");
+        gtk_widget_set_focusable(plus, FALSE);
+        gtk_widget_set_tooltip_text(plus, "New tab (Ctrl+Shift+T)");
+        g_signal_connect(plus, "clicked", G_CALLBACK(on_new_tab_clicked), w);
+        GtkWidget *spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_hexpand(spacer, TRUE);
+        gtk_box_append(GTK_BOX(strip), dots);
+        gtk_box_append(GTK_BOX(strip), w->tabbox);
+        gtk_box_append(GTK_BOX(strip), plus);
+        gtk_box_append(GTK_BOX(strip), spacer);
+        GtkWidget *handle = gtk_window_handle_new();
+        gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle), strip);
+        GtkGesture *dbl = gtk_gesture_click_new();
+        g_signal_connect(dbl, "pressed", G_CALLBACK(on_strip_pressed), w);
+        gtk_widget_add_controller(spacer, GTK_EVENT_CONTROLLER(dbl));
+
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_append(GTK_BOX(box), handle);
+        gtk_box_append(GTK_BOX(box), w->stack);
+        gtk_box_append(GTK_BOX(box), w->search_bar);
+        gtk_window_set_child(w->window, box);
+    }
 
     add_shortcuts(w);
     g_signal_connect(w->window, "close-request", G_CALLBACK(on_close_request), w);
@@ -1277,7 +1457,7 @@ static void dropdown_hide(Win *w)
 static void dropdown_toggle(GtkApplication *app)
 {
     if (!dropdown_win) {
-        Win *w = build_window(app, TRUE);
+        Win *w = build_window(app, TRUE, FALSE);
         dropdown_win = w;
         w->dd_height = primary_monitor_height() * 60 / 100;
         gtk_window_set_default_size(w->window, -1, w->dd_height);
@@ -1311,7 +1491,8 @@ static void dropdown_toggle(GtkApplication *app)
 
 static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpointer data)
 {
-    gboolean dropdown = GPOINTER_TO_INT(data);
+    gboolean dropdown = GPOINTER_TO_INT(data) == 2;
+    gboolean meniscus = GPOINTER_TO_INT(data) == 1;
     int argc;
     g_auto(GStrv) argv = g_application_command_line_get_arguments(cl, &argc);
     const char *cwd = g_application_command_line_get_cwd(cl);
@@ -1333,6 +1514,10 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpoin
             workdir = g_strdup(a + 10);
         } else if (!strcmp(a, "--hold")) {
             hold = TRUE;
+        } else if (!strcmp(a, "--meniscus")) {
+            meniscus = TRUE;
+        } else if (!strcmp(a, "--dropdown")) {
+            /* handled by app id */
         } else if (a[0] != '-' && !workdir) {
             workdir = g_strdup(a);
         }
@@ -1350,7 +1535,7 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpoin
             g_application_hold(app); /* stay alive while it is hidden */
         dropdown_toggle(GTK_APPLICATION(app));
     } else {
-        Win *w = build_window(GTK_APPLICATION(app), FALSE);
+        Win *w = build_window(GTK_APPLICATION(app), FALSE, meniscus);
         w->workdir = workdir;
         workdir = NULL;
         w->hold = hold;
@@ -1380,6 +1565,7 @@ static void on_startup(GApplication *app, gpointer data)
 int main(int argc, char **argv)
 {
     gboolean dropdown = FALSE;
+    gboolean meniscus = FALSE;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-e") || !strcmp(argv[i], "-x") || !strcmp(argv[i], "--command"))
             break;
@@ -1395,15 +1581,19 @@ int main(int argc, char **argv)
         }
         if (!strcmp(argv[i], "--dropdown"))
             dropdown = TRUE;
+        if (!strcmp(argv[i], "--meniscus"))
+            meniscus = TRUE;
     }
 
     /* The drop-down is its own application id, so a second call finds the
-     * running one and toggles it, and ordinary windows are left alone. */
+     * running one and toggles it, and ordinary windows are left alone.
+     * --meniscus opens the glass desk look instead of the normal window. */
     GtkApplication *app = gtk_application_new(dropdown ? DROPDOWN_ID : APP_ID,
                                               G_APPLICATION_HANDLES_COMMAND_LINE);
     the_app = G_APPLICATION(app);
     g_signal_connect(app, "startup", G_CALLBACK(on_startup), NULL);
-    g_signal_connect(app, "command-line", G_CALLBACK(on_command_line), GINT_TO_POINTER(dropdown));
+    g_signal_connect(app, "command-line", G_CALLBACK(on_command_line),
+                     GINT_TO_POINTER(dropdown ? 2 : meniscus));
     int status = g_application_run(the_app, argc, argv);
     g_object_unref(app);
     return status;
