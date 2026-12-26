@@ -1,0 +1,31 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "forge-os"
+            }
+        ],
+        "Id": "ForgeMonsoon",
+        "License": "CC-BY-SA-4.0",
+        "Name": "Monsoon"
+    },
+    "X-Forge": {
+        "tintHue": 248,
+        "pictures": {
+            "light": {
+                "dark": false,
+                "accent": {
+                    "light": "#514A9E",
+                    "dark": "#BCB8F8"
+                }
+            },
+            "dark": {
+                "dark": true,
+                "accent": {
+                    "light": "#514A9E",
+                    "dark": "#BCB8F8"
+                }
+            }
+        }
+    }
+}

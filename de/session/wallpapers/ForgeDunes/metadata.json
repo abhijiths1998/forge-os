@@ -1,0 +1,31 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "forge-os"
+            }
+        ],
+        "Id": "ForgeDunes",
+        "License": "CC-BY-SA-4.0",
+        "Name": "Dunes"
+    },
+    "X-Forge": {
+        "tintHue": 35,
+        "pictures": {
+            "light": {
+                "dark": false,
+                "accent": {
+                    "light": "#805500",
+                    "dark": "#F2C560"
+                }
+            },
+            "dark": {
+                "dark": true,
+                "accent": {
+                    "light": "#805500",
+                    "dark": "#F2C560"
+                }
+            }
+        }
+    }
+}
