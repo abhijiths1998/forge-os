@@ -1,5 +1,6 @@
 // The launcher (Super, or the Forge button): fuzzy app search, a
-// calculator, recent files and file search, and every app one key away.
+// calculator, recent files, file search (by name and by what is inside),
+// Ask (the local model) and every app one key away.
 
 import 'dart:async';
 import 'dart:io';
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/ask.dart';
 import '../services/panes.dart';
 import '../services/recent.dart';
 import '../services/shell_state.dart';
@@ -50,9 +52,15 @@ extension<T> on T {
 
 /// One line of the results.
 class LauncherItem {
-  const LauncherItem({required this.leading, required this.title, required this.subtitle, required this.run});
+  const LauncherItem({required this.leading, required this.title, required this.subtitle, required this.run, this.aside = '', this.marked});
   final Widget leading;
   final String title, subtitle;
+
+  /// Quiet, after the title: the folder.
+  final String aside;
+
+  /// The subtitle with the match marked: what is before it, it, and after.
+  final (String, String, String)? marked;
   final VoidCallback run;
 }
 
@@ -82,7 +90,14 @@ class _LauncherState extends State<Launcher> {
   /// "wallpaper words": matching pictures from the wallpaper library.
   List<WallpaperItem> _walls = const [];
   List<WallpaperItem>? _library;
-  Timer? _fileTimer;
+  Timer? _fileTimer, _textTimer;
+
+  /// Lines inside files that match; [_searches] numbers the keys typed.
+  List<TextHit> _texts = const [];
+  static int _searches = 0;
+  final _ask = AskController();
+
+  Search? get _settings => ShellState.instance.config?.search;
 
   static String? _wallpaperWords(String q) {
     final t = q.trimLeft();
@@ -96,7 +111,32 @@ class _LauncherState extends State<Launcher> {
     loadRecent().then((r) {
       if (mounted) setState(() => _recent = r);
     });
+    _ask.addListener(_answered);
+    ShellState.instance.holdEscape = _holdEscape;
   }
+
+  void _answered() {
+    if (!mounted) return;
+    // Rows under the answer start at the first one.
+    setState(() {
+      if (_ask.running) _selected = 0;
+    });
+  }
+
+  bool _holdEscape() {
+    if (!mounted || !_ask.running) return false;
+    _ask.stop();
+    return true;
+  }
+
+  /// Nothing goes on once the launcher is closed, and nothing is kept.
+  void _forget() {
+    _textTimer?.cancel();
+    _stopTextSearch();
+    _ask.clear();
+  }
+
+  void _stopTextSearch() => cancelTextSearch(seq: BigInt.from(++_searches));
 
   /// Takes the keyboard whenever it is (re)opened; autofocus alone would
   /// lose to whatever the overlay focused before.
@@ -107,11 +147,18 @@ class _LauncherState extends State<Launcher> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
       });
+    } else if (_ask.active || _texts.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _forget();
+      });
     }
   }
 
   @override
   void dispose() {
+    _ask.removeListener(_answered);
+    if (ShellState.instance.holdEscape == _holdEscape) ShellState.instance.holdEscape = null;
+    _forget();
     _query.dispose();
     _focus.dispose();
     _fileTimer?.cancel();
@@ -152,8 +199,18 @@ class _LauncherState extends State<Launcher> {
   void _changed(String _) {
     setState(() => _selected = 0);
     _fileTimer?.cancel();
+    _textTimer?.cancel();
+    _stopTextSearch();
     final q = _query.text.trim();
     final words = _wallpaperWords(_query.text);
+    if (_texts.isNotEmpty) setState(() => _texts = const []);
+    if (words == null && q.length >= 3 && (_settings?.files ?? true)) {
+      final seq = _searches;
+      _textTimer = Timer(const Duration(milliseconds: 300), () async {
+        final hits = await searchText(seq: BigInt.from(seq), query: q, skip: _settings?.skip ?? const [], limit: 6);
+        if (mounted && seq == _searches) setState(() => _texts = hits);
+      });
+    }
     if (words != null) {
       setState(() => _files = const []);
       _searchWallpapers(words);
@@ -175,6 +232,66 @@ class _LauncherState extends State<Launcher> {
     ShellState.instance.closePopup();
   }
 
+  void _askNow() {
+    final q = _query.text.trim();
+    if (q.isEmpty || !(_settings?.ask ?? true)) return;
+    _textTimer?.cancel();
+    _fileTimer?.cancel();
+    _stopTextSearch();
+    _query.clear();
+    setState(() {
+      _selected = 0;
+      _all = false;
+      _files = const [];
+      _texts = const [];
+      _walls = const [];
+    });
+    _ask.ask(q, model: _settings?.model ?? '', skip: _settings?.skip ?? const []);
+  }
+
+  void _openHit(TextHit h) {
+    final s = ShellState.instance;
+    openAt(path: h.path, line: h.line, editor: s.defaultApp('editor'), terminal: s.defaultApp('terminal'));
+    s.closePopup();
+  }
+
+  /// The answer stays up while the box is empty, or holds what can only be
+  /// a follow-up (no app is called that).
+  bool get _conversing => _ask.active && (_query.text.trim().isEmpty || _apps().isEmpty);
+
+  LauncherItem _askRow(StillWater style, String q) => LauncherItem(
+        leading: _glyph(style, 'circle-help'),
+        title: 'Ask: $q',
+        subtitle: '${_ask.active ? 'A follow-up' : 'The model on this computer'} · Ctrl+Enter',
+        run: _askNow,
+      );
+
+  LauncherItem _hitRow(StillWater style, TextHit h) => LauncherItem(
+        leading: _glyph(style, 'file-text'),
+        title: h.name,
+        aside: h.folder,
+        subtitle: '',
+        marked: (h.before, h.matched, h.after),
+        run: () => _openHit(h),
+      );
+
+  /// Under an answer: the one next step, if there is one, and the sources.
+  List<LauncherItem> _answerItems(StillWater style) {
+    LauncherItem step(String icon, String title, String subtitle, VoidCallback run) =>
+        LauncherItem(leading: _glyph(style, icon), title: title, subtitle: subtitle, run: run);
+    return [
+      if (_ask.phase == AskKind.noOllama)
+        step('terminal', _ask.installed ? 'Copy the command that starts Ollama' : 'Copy the command that installs Ollama', _ask.detail, () {
+          Clipboard.setData(ClipboardData(text: _ask.detail));
+          ShellState.instance.closePopup();
+        }),
+      if (_ask.phase == AskKind.noModel) step('download', 'Download ${_ask.detail}', 'A download of ${_ask.size}, by Ollama', _ask.download),
+      if (_ask.phase == AskKind.busy) step('cpu', 'Answer on the processor (slower)', 'The graphics card is left alone', () => _ask.again(processor: true)),
+      if (_ask.phase == AskKind.failed) step('rotate-ccw', 'Try again', 'Ask the same question', _ask.again),
+      for (final h in _ask.sources) _hitRow(style, h),
+    ];
+  }
+
   Widget _glyph(StillWater style, String icon) => Container(
         width: 40,
         height: 40,
@@ -192,6 +309,7 @@ class _LauncherState extends State<Launcher> {
     final words = _wallpaperWords(_query.text);
     final recent = q.length < 2 || words != null ? const <RecentFile>[] : [for (final r in _recent) if (r.name.toLowerCase().contains(lower)) r].take(4).toList();
     final now = DateTime.now();
+    if (_conversing) return q.isEmpty || !(_settings?.ask ?? true) ? _answerItems(style) : [_askRow(style, q)];
     final items = <LauncherItem>[
       if (calc != null)
         LauncherItem(
@@ -228,17 +346,24 @@ class _LauncherState extends State<Launcher> {
       for (final f in _files)
         if (!recent.any((r) => r.path == f.path))
           LauncherItem(leading: _glyph(style, f.isDir ? 'folder' : 'file'), title: f.name, subtitle: f.path, run: () => _open(f.path)),
+      for (final h in _texts)
+        if (!recent.any((r) => r.path == h.path) && !_files.any((f) => f.path == h.path)) _hitRow(style, h),
       if (words == null && lower.length >= 2 && ('find a wallpaper'.contains(lower)))
         LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Forge Themes', run: () => s.runRole('wallpapers')),
     ];
     if (items.isEmpty && q.isNotEmpty && words == null) {
       items.add(LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)));
     }
+    if ((_settings?.ask ?? true) && words == null && calc == null && q.length >= 3) {
+      // First for a question, unless it is also the name of an app.
+      final first = readsLikeQuestion(q) && (q.endsWith('?') || _apps().isEmpty);
+      items.insert(first ? 0 : items.length, _askRow(style, q));
+    }
     return items;
   }
 
   void _move(int by, int count) {
-    if (_query.text.trim().isEmpty && !_all) {
+    if (_query.text.trim().isEmpty && !_all && !_ask.active) {
       setState(() {
         _all = true;
         _selected = 0;
@@ -261,10 +386,13 @@ class _LauncherState extends State<Launcher> {
     final screen = MediaQuery.sizeOf(context);
     final items = _items(style);
     final selected = items.isEmpty ? 0 : _selected.clamp(0, items.length - 1);
-    final collapsed = _query.text.trim().isEmpty && !_all;
+    final conversing = _conversing;
+    final collapsed = _query.text.trim().isEmpty && !_all && !conversing;
     // Eight rows, or what a small screen has room for.
     final room = (screen.height - launcherTop(screen) - 12 - 68 - 12 - 24).clamp(62.0, 496.0);
     final input = weighted(500, size: 25, color: style.ink, height: 1.35);
+    // Under an answer, three rows at most: the rest of the room is its text's.
+    final rows = conversing ? room.clamp(62.0, 186.0) : room;
     return GlassPanel(
       id: PaneId.launcher,
       palette: p,
@@ -276,7 +404,7 @@ class _LauncherState extends State<Launcher> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, items.isEmpty && !_all ? 14 : 20),
+            padding: EdgeInsets.fromLTRB(16, 14, 16, items.isEmpty && !_all && !conversing ? 14 : 20),
             child: Row(children: [
               LineIcon('search', size: 23, color: style.ink),
               const SizedBox(width: 15),
@@ -287,6 +415,10 @@ class _LauncherState extends State<Launcher> {
                     const SingleActivator(LogicalKeyboardKey.arrowUp): () => _move(-1, items.length),
                     const SingleActivator(LogicalKeyboardKey.tab): () => _move(1, items.length),
                     const SingleActivator(LogicalKeyboardKey.tab, shift: true): () => _move(-1, items.length),
+                    const SingleActivator(LogicalKeyboardKey.enter, control: true): _askNow,
+                    const SingleActivator(LogicalKeyboardKey.numpadEnter, control: true): _askNow,
+                    // While an answer is coming, Esc stops it, not the launcher.
+                    if (_ask.running) const SingleActivator(LogicalKeyboardKey.escape): _ask.stop,
                   },
                   child: TextField(
                     controller: _query,
@@ -302,7 +434,7 @@ class _LauncherState extends State<Launcher> {
                     cursorColor: style.accent,
                     cursorWidth: 2,
                     cursorHeight: 28,
-                    decoration: bareField.copyWith(hintText: 'Search apps, files, or type a sum', hintStyle: input.copyWith(color: style.dim)),
+                    decoration: bareField.copyWith(hintText: _ask.active ? 'Ask a follow-up, or search' : 'Search apps, files, or type a sum', hintStyle: input.copyWith(color: style.dim)),
                   ),
                 ),
               ),
@@ -317,9 +449,10 @@ class _LauncherState extends State<Launcher> {
             ]),
           ),
           if (_all && _query.text.trim().isEmpty) _ForgeRow(style: style),
+          if (conversing) _Answer(style: style, ask: _ask, room: (room - rows).clamp(72.0, 300.0), below: items.isNotEmpty),
           if (items.isNotEmpty)
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: room),
+              constraints: BoxConstraints(maxHeight: rows),
               child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   for (final (i, item) in items.indexed)
@@ -374,6 +507,67 @@ class _ForgeRow extends StatelessWidget {
   }
 }
 
+/// The answer, on the launcher's own glass: what was asked, the model's
+/// words as plain text (nothing in them can be opened or run), and one line
+/// that says where things stand.
+class _Answer extends StatelessWidget {
+  const _Answer({required this.style, required this.ask, required this.room, required this.below});
+  final StillWater style;
+  final AskController ask;
+  final double room;
+  final bool below;
+
+  String get _status {
+    final maybe = ask.fromFiles ? 'From your files · may be wrong' : 'Local model, may be wrong';
+    return switch (ask.phase) {
+      null => '',
+      AskKind.searching => 'Looking in your files… Esc stops',
+      AskKind.sources || AskKind.thinking => 'Thinking… Esc stops',
+      AskKind.loading => 'Loading the model… Esc stops',
+      AskKind.chunk => 'Answering… Esc stops',
+      AskKind.done => maybe,
+      AskKind.stopped => 'Stopped. Type to ask again.',
+      AskKind.nothingFound => 'Nothing about this in your files. Try a word the file holds; PDF and Office files are not read.',
+      AskKind.noOllama => ask.installed ? 'Ollama, which runs the model, is not running.' : 'Ollama, which runs the model, is not installed.',
+      AskKind.noModel => 'The model ${ask.detail} is not on this computer yet.',
+      AskKind.notLocal => 'Ask is off: Ollama is set to ${ask.detail}, which is not this computer. Set OLLAMA_HOST (or ollama= in mind.conf) to 127.0.0.1.',
+      AskKind.busy => ask.detail == 'game'
+          ? 'A game is running, so the model stays off the graphics card.'
+          : 'The graphics card has too little free memory for the model.',
+      AskKind.pulling => ask.total == BigInt.zero ? 'Starting the download… Esc stops' : 'Downloading: ${progressText(ask.done, ask.total)} · Esc stops',
+      AskKind.pulled => 'Downloaded.',
+      AskKind.failed => 'The model did not answer: ${ask.detail}',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, below ? 14 : 8),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(ask.question, maxLines: 2, overflow: TextOverflow.ellipsis, style: style.small),
+          if (ask.answer.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: room),
+                // Holds to the newest words as they arrive.
+                child: SingleChildScrollView(
+                  reverse: true,
+                  child: SizedBox(width: double.infinity, child: Text(ask.answer.trimRight(), style: weighted(500, size: 15.5, color: style.ink, height: 1.5))),
+                ),
+              ),
+            ),
+          const SizedBox(height: 8),
+          Text(_status, key: const ValueKey('ask-status'), maxLines: 3, overflow: TextOverflow.ellipsis, style: style.small),
+        ]),
+      ),
+    );
+  }
+}
+
 class _Row extends StatelessWidget {
   const _Row({super.key, required this.style, required this.item, required this.selected});
   final StillWater style;
@@ -395,8 +589,24 @@ class _Row extends StatelessWidget {
           const SizedBox(width: 15),
           Expanded(
             child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15.5, color: style.ink, height: 1.35)),
+              Text.rich(
+                TextSpan(text: item.title, children: [if (item.aside.isNotEmpty) TextSpan(text: '  ${item.aside}', style: style.small)]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: weighted(650, size: 15.5, color: style.ink, height: 1.35),
+              ),
               if (item.subtitle.isNotEmpty) Text(item.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.small.copyWith(height: 1.35)),
+              if (item.marked case (final before, final matched, final after))
+                Text.rich(
+                  TextSpan(text: before, children: [
+                    // The match, in full ink on the accent's wash.
+                    TextSpan(text: matched, style: weighted(700, size: 12.5, color: style.ink).copyWith(backgroundColor: style.accent.withValues(alpha: 0.28))),
+                    TextSpan(text: after),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.small.copyWith(height: 1.35),
+                ),
             ]),
           ),
           if (selected) LineIcon('corner-down-left', size: 14, color: style.dim),

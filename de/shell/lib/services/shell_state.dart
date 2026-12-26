@@ -80,10 +80,15 @@ class ShellState extends ChangeNotifier {
   StreamSubscription<Event>? _comp;
   StreamSubscription<Event>? _daemon;
 
+  /// What is open may take an Escape for itself (the launcher stops an
+  /// answer before it closes).
+  bool Function()? holdEscape;
+
   /// Escape closes whatever is open. Not left to focus: the surfaces share one
   /// focus tree, and the overlay's `autofocus` only fires the first time.
   bool _onKey(KeyEvent e) {
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape || popup == Popup.none) return false;
+    if (holdEscape?.call() ?? false) return true;
     closePopup();
     return true;
   }

@@ -29,10 +29,12 @@ final daemon = bridge.DaemonState(
   notifications: const [],
 );
 
-// The one bridge call the launcher makes while you type a letter.
+// The bridge calls the launcher makes while you type a letter.
 class _Api extends Fake implements RustLibApi {
   @override
   String? crateApiCalcCalculate({required String expr}) => null;
+  @override
+  void crateApiAskCancelTextSearch({required BigInt seq}) {}
 }
 
 void main() {
