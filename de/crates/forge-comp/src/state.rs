@@ -171,6 +171,8 @@ pub struct WinData {
     pub fullscreen: bool,
     pub bar: TitleBar,
     pub anim: Option<crate::anim::Anim>,
+    /// The spring, the lean and the drag's speed (motion_draw.rs).
+    pub motion: crate::motion_draw::Glide,
     pub moving: bool,
     pub lift: f64,
     pub workspace: u32,
@@ -206,6 +208,7 @@ pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
             fullscreen: false,
             bar: TitleBar::new(),
             anim: None,
+            motion: Default::default(),
             moving: false,
             lift: 0.0,
             workspace: ACTIVE_WS.load(Ordering::Relaxed),

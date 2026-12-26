@@ -28,7 +28,7 @@ use crate::{
     anim::{self, Body, Ghost, Look, Subject},
     glass::Glass,
     material::{self, Thickness},
-    motion::{self, Box4, Choice, Clock, Effect, Picker, Piece, Rng, Scene, Shape},
+    motion::{self, Box4, Choice, Clock, Effect, Lean, Picker, Piece, Rng, Scene, Shape, Spring},
     render,
     state::{Forge, win_data},
 };
@@ -260,6 +260,177 @@ fn triangles(pieces: &[Piece], margin: f64, scale: f64, tex: Size<i32, Physical>
     (vertices, area)
 }
 
+// --- Spring, lean, throw ----------------------------------------------------------------
+
+/// What a window keeps for the page's spring and its drag.
+#[derive(Debug, Default)]
+pub struct Glide {
+    spring: Option<Spring>,
+    /// Where it is going, while its app has yet to take that size; None:
+    /// wherever it really is.
+    to: Option<Rectangle<i32, Logical>>,
+    /// Where it is drawn this frame, when not where it is.
+    pub drawn: Option<anim::RectF>,
+    lean: Lean,
+    drag: Drag,
+}
+
+impl Glide {
+    pub fn forget_drag(&mut self) {
+        self.drag = Drag::default();
+    }
+
+    /// The window is being resized by hand: nothing springs.
+    pub fn stop(&mut self) {
+        (self.spring, self.to, self.drawn) = (None, None, None);
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Drag {
+    /// The pointer's last place and time (ms), and its speed.
+    at: (f64, f64),
+    time: u32,
+    speed: (f64, f64),
+    moved: Option<Instant>,
+    /// Where across the window it was taken hold of, 0..1.
+    fx: f64,
+}
+
+impl Drag {
+    /// Still for 60-70 ms: not moving.
+    fn speed(&self, within: f64) -> (f64, f64) {
+        match self.moved {
+            Some(t) if t.elapsed().as_secs_f64() < within => self.speed,
+            _ => (0.0, 0.0),
+        }
+    }
+}
+
+fn rect4(r: Rectangle<i32, Logical>) -> [f64; 4] {
+    [r.loc.x as f64, r.loc.y as f64, r.size.w as f64, r.size.h as f64]
+}
+
+impl Forge {
+    /// The spring, the lean and the throw are on (theme.json has `bounce`).
+    pub fn springy(&self) -> Option<f64> {
+        self.theme.theme.motion.bounce.filter(|_| self.motion_pace() > 0.0)
+    }
+
+    /// The window was given a new place and size (`to`): it springs there
+    /// from where it is drawn. False: it moves as it always has.
+    pub fn spring_to(&mut self, window: &Window, before: Rectangle<i32, Logical>, to: Rectangle<i32, Logical>) -> bool {
+        if self.springy().is_none() {
+            return false;
+        }
+        win_data(window, |d| {
+            d.anim = None;
+            d.motion.spring.get_or_insert_with(|| Spring::new(rect4(before)));
+            d.motion.to = Some(to);
+            d.motion.drawn = d.motion.spring.map(|s| area4(s.at));
+        });
+        true
+    }
+
+    /// A move by the pointer began, at `pointer`.
+    pub fn drag_start(&mut self, window: &Window, pointer: Point<f64, Logical>, time: u32) {
+        let Some(frame) = self.frame(window) else { return };
+        win_data(window, |d| {
+            // A window just unsnapped is already placed for its new width.
+            let w = d.motion.to.map_or(frame.size.w, |to| to.size.w).max(1) as f64;
+            let fx = ((pointer.x - frame.loc.x as f64) / w).clamp(0.0, 1.0);
+            d.motion.drag = Drag { at: (pointer.x, pointer.y), time, fx, ..Drag::default() };
+        });
+    }
+
+    pub fn drag_motion(&mut self, window: &Window, pointer: Point<f64, Logical>, time: u32) {
+        win_data(window, |d| {
+            let drag = &mut d.motion.drag;
+            let dt = time.wrapping_sub(drag.time).max(1) as f64 / 1000.0;
+            drag.speed = (motion::smoothed(drag.speed.0, pointer.x - drag.at.0, dt), motion::smoothed(drag.speed.1, pointer.y - drag.at.1, dt));
+            (drag.at, drag.time, drag.moved) = ((pointer.x, pointer.y), time, Some(Instant::now()));
+        });
+    }
+
+    /// Let go: a window still on the move carries on a little (its real place
+    /// moves at once; only the drawing takes its time).
+    pub fn drag_throw(&mut self, window: &Window) {
+        let drag = win_data(window, |d| std::mem::take(&mut d.motion.drag));
+        if self.springy().is_none() {
+            return;
+        }
+        let (vx, vy) = drag.speed(0.06);
+        if vx == 0.0 && vy == 0.0 {
+            return;
+        }
+        let (Some(frame), Some(loc)) = (self.frame(window), self.space.element_location(window)) else { return };
+        let Some(out) = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).find(|g| g.to_f64().contains((drag.at.0, drag.at.1))) else { return };
+        let at = ((frame.loc.x - out.loc.x) as f64, (frame.loc.y - out.loc.y) as f64);
+        let (x, y) = motion::throw(at, (vx, vy), frame.size.w as f64, (out.size.w as f64, out.size.h as f64));
+        // The title bar stays below the top bar.
+        let top = self.usable_area().loc.y;
+        let to: Point<i32, Logical> = ((x.round() as i32) + out.loc.x, ((y.round() as i32) + out.loc.y).max(top)).into();
+        let by = to - frame.loc;
+        if by.x == 0 && by.y == 0 {
+            return;
+        }
+        win_data(window, |d| {
+            let spring = d.motion.spring.get_or_insert_with(|| Spring::new(rect4(frame)));
+            (spring.vel[0], spring.vel[1]) = (vx.clamp(-2600.0, 2600.0), vy.clamp(-2600.0, 2600.0));
+            d.motion.to = None;
+        });
+        self.move_window(window, loc + by, true);
+    }
+}
+
+fn area4(v: [f64; 4]) -> anim::RectF {
+    Rectangle::new((v[0], v[1]).into(), (v[2].max(1.0), v[3].max(1.0)).into())
+}
+
+/// Moves every window's spring and lean on by `dt` seconds. True while any of
+/// them needs more frames.
+pub fn glide(state: &mut Forge, dt: f64) -> bool {
+    let bounce = state.springy();
+    let dt = dt.min(0.034) * state.motion_pace();
+    let windows: Vec<Window> = state.space.elements().cloned().collect();
+    let mut busy = false;
+    for window in windows {
+        let frame = state.frame(&window);
+        let lean = win_data(&window, |d| {
+            let g = &mut d.motion;
+            let (Some(bounce), Some(real), false) = (bounce, frame, d.fullscreen) else {
+                (g.spring, g.to, g.drawn, g.lean) = (None, None, None, Lean::default());
+                return 0.0;
+            };
+            let mut vx = if d.moving { g.drag.speed(0.07).0 } else { 0.0 };
+            if let Some(spring) = &mut g.spring {
+                let mut to = rect4(g.to.unwrap_or(real));
+                if d.moving {
+                    // Under the pointer at once; only its size springs.
+                    spring.at[0] = real.loc.x as f64 + (to[2] - spring.at[2]) * g.drag.fx;
+                    spring.at[1] = real.loc.y as f64;
+                    (spring.vel[0], spring.vel[1]) = (0.0, 0.0);
+                    (to[0], to[1]) = (spring.at[0], spring.at[1]);
+                }
+                let moving = spring.step(to, dt, bounce);
+                busy |= moving;
+                if moving || d.moving {
+                    g.drawn = Some(area4(spring.at));
+                    if !d.moving {
+                        vx = spring.vel[0];
+                    }
+                } else {
+                    (g.spring, g.to, g.drawn) = (None, None, None);
+                }
+            }
+            busy |= g.lean.step(vx, dt, bounce);
+            g.lean.k
+        });
+        state.stage.lean(&window, lean);
+    }
+    busy
+}
+
 // --- One window in motion -------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,6 +439,8 @@ enum Role {
     Appear,
     /// To the dock or back.
     Minimise,
+    /// Dragged or thrown, leaning: no clock.
+    Lean,
 }
 
 struct Show {
@@ -357,6 +530,23 @@ impl Stage {
         self.made
     }
 
+    /// A window leans (or no longer does): a lean needs the mesh. An effect
+    /// on its way has the window to itself.
+    fn lean(&mut self, window: &Window, degrees: f64) {
+        match self.find(window) {
+            Some(i) if self.shows[i].role == Role::Lean && degrees == 0.0 => {
+                self.shows.remove(i);
+            }
+            None if degrees != 0.0 && self.ready() => {
+                let seed = self.seed();
+                // Its clock is never read.
+                let clock = Clock { effect: Effect::Pop, p: 0.0, to: 0.0, into: false };
+                self.add(Show::new(Role::Lean, Some(window.clone()), None, clock, seed));
+            }
+            _ => {}
+        }
+    }
+
     fn add(&mut self, show: Show) {
         self.shows.push(show);
     }
@@ -393,6 +583,7 @@ impl Forge {
 
     /// A new window. False: it moves as usual.
     pub fn show_open(&mut self, window: &Window) -> bool {
+        self.stage.lean(window, 0.0);
         if let Some(i) = self.stage.find(window) {
             // Back before it had gone.
             self.stage.shows[i].clock.to = 0.0;
@@ -408,6 +599,7 @@ impl Forge {
     /// A window closing, `sub` what it last showed. Given back if it is to
     /// leave as usual.
     pub fn show_close(&mut self, window: &Window, sub: Subject) -> Result<(), Subject> {
+        self.stage.lean(window, 0.0);
         if self.motion_pace() <= 0.0 {
             return Err(sub);
         }
@@ -439,6 +631,7 @@ impl Forge {
 
     /// Going to the dock. Given back if it is to go as usual.
     pub fn show_minimise(&mut self, window: &Window, sub: Subject) -> Result<(), Subject> {
+        self.stage.lean(window, 0.0);
         if self.motion_pace() <= 0.0 {
             return Err(sub);
         }
@@ -460,6 +653,7 @@ impl Forge {
 
     /// Back from the dock (call when it is on screen again).
     pub fn show_restore(&mut self, window: &Window) -> bool {
+        self.stage.lean(window, 0.0);
         if let Some(i) = self.stage.find(window) {
             let show = &mut self.stage.shows[i];
             if show.role == Role::Minimise {
@@ -645,27 +839,29 @@ pub fn meshes(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
                 }
             }
         }
-        if !show.fresh {
+        let lean = show.role == Role::Lean;
+        if !show.fresh && !lean {
             show.clock.step(since.min(0.034) * pace);
         }
         if rushed {
             show.clock.p = show.clock.to;
         }
-        if let Some(p) = hold {
+        if let Some(p) = hold.filter(|_| !lean) {
             show.clock.p = p.clamp(0.0, 1.0);
         }
         show.fresh = false;
         let Some(sub) = &show.sub else { continue };
         let frame = sub.frame;
         let id = show.window.as_ref().map_or(0, |w| win_data(w, |d| d.id));
-        if show.clock.done() && hold.is_none() {
+        if !lean && show.clock.done() && hold.is_none() {
             if show.role == Role::Minimise && show.clock.to == 1.0 {
                 // The page's dock icon gives for .42 s.
                 state.ipc_event(forge_ipc::Event::DockLanded { window: id, ms: (420.0 / pace) as u32 });
             }
             continue;
         }
-        state.animating_now = true;
+        // A lean asks for frames itself, while it lasts (glide()).
+        state.animating_now |= !lean;
 
         let shadow = !show.clock.effect.pieces() && shadowed(state, show.window.as_ref(), sub);
         // On screen it follows what the window shows; else it is drawn once.
@@ -684,15 +880,21 @@ pub fn meshes(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
             show.cut_for = Some(cut_for);
         }
         let local = Rectangle::new(frame.loc - out_geo.loc, frame.size);
+        let (tilt, drawn_at) = show.window.as_ref().map_or((0.0, None), |w| win_data(w, |d| (d.motion.lean.k, d.motion.drawn)));
         let scene = Scene {
             window: Box4 { x: local.loc.x as f64, y: local.loc.y as f64, w: local.size.w as f64, h: local.size.h as f64 },
             icon: icon_box(state, id, frame, out_geo.loc),
             screen_h: out_geo.size.h as f64,
             bounce,
-            lean: 0.0,
+            lean: tilt,
             margin: margin as f64,
         };
-        let pieces = motion::frame(&show.clock, &scene, &show.cuts);
+        let pieces = if lean {
+            let at = drawn_at.map_or(scene.window, |r| Box4 { x: r.loc.x - out_geo.loc.x as f64, y: r.loc.y - out_geo.loc.y as f64, w: r.size.w, h: r.size.h });
+            motion::leaning(&scene, at)
+        } else {
+            motion::frame(&show.clock, &scene, &show.cuts)
+        };
         let (vertices, area) = triangles(&pieces, margin as f64, scale, size, screen);
         if drawn || *show.vertices != vertices {
             show.vertices = Rc::new(vertices);

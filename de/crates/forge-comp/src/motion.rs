@@ -467,20 +467,28 @@ const BLEED: f64 = 2.0;
 fn whole(s: &Scene, alpha: f64, glow: f64, place: impl Fn(V3) -> V3) -> Vec<Piece> {
     let Box4 { w, h, .. } = s.window;
     let m = s.margin;
-    let skew = s.lean.to_radians().tan();
     let src = vec![[-m, -m], [w + m, -m], [w + m, h + m], [-m, h + m]];
-    let dst = src.iter().map(|p| {
-        let (x, y) = (p[0] - w / 2.0, p[1] - h / 2.0);
-        place([x + skew * y, y, 0.0])
-    });
+    let dst = src.iter().map(|p| place([p[0] - w / 2.0, p[1] - h / 2.0, 0.0]));
     let dst = dst.collect();
     vec![Piece { src, dst, alpha: alpha as f32, glow: glow as f32 }]
 }
 
-/// The window as it rests (leaning, if dragged).
+/// The window as it rests.
 pub fn at_rest(s: &Scene) -> Vec<Piece> {
     let c = (s.window.x + s.window.w / 2.0, s.window.y + s.window.h / 2.0);
     whole(s, 1.0, 0.0, |p| project(p, c, 0.0, 1.0))
+}
+
+/// The window drawn over `drawn` (the spring has it there), leaning as the
+/// page's skewX: about its middle, after any stretch.
+pub fn leaning(s: &Scene, drawn: Box4) -> Vec<Piece> {
+    let c = (drawn.x + drawn.w / 2.0, drawn.y + drawn.h / 2.0);
+    let (kx, ky) = (drawn.w / s.window.w.max(1.0), drawn.h / s.window.h.max(1.0));
+    let skew = s.lean.to_radians().tan();
+    whole(s, 1.0, 0.0, |p| {
+        let (x, y) = (p[0] * kx, p[1] * ky);
+        project([x + skew * y, y, 0.0], c, 0.0, 1.0)
+    })
 }
 
 /// The frame of `clock` in `scene`, back to front. Empty when gone.
@@ -850,5 +858,25 @@ mod tests {
             assert!(frames < 600);
         }
         assert_eq!(lean.k, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod lean_tests {
+    use super::*;
+
+    #[test]
+    fn a_leaning_window_skews_about_its_middle_where_the_spring_has_it() {
+        let window = Box4 { x: 0.0, y: 0.0, w: 600.0, h: 400.0 };
+        let mut s = Scene { window, icon: window, screen_h: 1080.0, bounce: 42.0, lean: 0.0, margin: 0.0 };
+        assert_eq!(leaning(&s, window)[0].dst, at_rest(&s)[0].dst);
+        s.lean = 7.0;
+        let k = 7f64.to_radians().tan();
+        let drawn = Box4 { x: 100.0, y: 50.0, w: 1200.0, h: 800.0 };
+        let dst = &leaning(&s, drawn)[0].dst;
+        // Top left and bottom left: the top goes one way, the bottom the other.
+        for (got, want) in [(dst[0], [100.0 - 400.0 * k, 50.0, 1.0]), (dst[3], [100.0 + 400.0 * k, 850.0, 1.0])] {
+            assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?} {want:?}");
+        }
     }
 }

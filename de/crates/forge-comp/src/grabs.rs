@@ -110,6 +110,7 @@ pub fn start_move(state: &mut Forge, window: &Window, serial: Serial) {
     }
     let Some(initial) = state.space.element_location(window) else { return };
     win_data(window, |d| d.moving = true);
+    state.drag_start(window, pointer_at, state.start_time.elapsed().as_millis() as u32);
     let grab = MoveGrab { start: start_data(state), window: window.clone(), initial };
     let pointer = state.seat.get_pointer().unwrap();
     pointer.set_grab(state, grab, serial, Focus::Clear);
@@ -121,6 +122,7 @@ pub fn start_resize(state: &mut Forge, window: &Window, edges: ResizeEdge, seria
     }
     let Some(loc) = state.space.element_location(window) else { return };
     let initial = Rectangle::new(loc, window.geometry().size);
+    win_data(window, |d| d.motion.stop());
     win::set_state(window, win::State::Resizing, true);
     win::send(window);
     if let Some(t) = window.toplevel() {
@@ -150,6 +152,7 @@ impl PointerGrab<Forge> for MoveGrab {
         let bar = if data.has_bar(&self.window) { crate::deco::BAR_HEIGHT } else { 0 };
         loc.y = loc.y.max(zone.loc.y + bar);
         data.move_window(&self.window, loc, true);
+        data.drag_motion(&self.window, event.location, event.time);
         let target = data.snap_target(event.location);
         let preview = target.map(|e| (data.snap_rect(e), e));
         if preview != data.snap_preview {
@@ -172,7 +175,10 @@ impl PointerGrab<Forge> for MoveGrab {
     fn unset(&mut self, data: &mut Forge) {
         win_data(&self.window, |d| d.moving = false);
         if let Some((_, edge)) = data.snap_preview.take() {
+            win_data(&self.window, |d| d.motion.forget_drag());
             data.snap(&self.window, edge);
+        } else {
+            data.drag_throw(&self.window);
         }
         data.request_redraw_all();
     }

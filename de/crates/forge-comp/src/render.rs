@@ -402,6 +402,9 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     state.ghosts = ghosts;
     // Windows moving with an effect: those still on screen are drawn in
     // their place below, the rest over the windows.
+    if crate::motion_draw::glide(state, dt) {
+        state.animating_now = true;
+    }
     let mut moving_windows = Vec::new();
     for (window, mesh) in crate::motion_draw::meshes(state, renderer, output, glass) {
         match window {
@@ -425,18 +428,23 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         let frame = state.frame(&window).unwrap_or_default();
 
         // This frame's look: its animation (dropped once done) and lift.
-        let (anim, lift) = win_data(&window, |d| {
+        // With the page's spring there is no lift: a dragged window leans.
+        let lifted = moving && state.springy().is_none();
+        let (anim, lift, sprung) = win_data(&window, |d| {
             if d.anim.is_some_and(|a| a.done(now)) {
                 d.anim = None;
             }
-            d.lift = anim::step_lift(d.lift, if moving { 1.0 } else { 0.0 }, dt, speed);
-            (d.anim, d.lift)
+            d.lift = anim::step_lift(d.lift, if lifted { 1.0 } else { 0.0 }, dt, speed);
+            (d.anim, d.lift, d.motion.drawn)
         });
-        let look = anim::window_look(frame, anim.as_ref(), lift, now);
-        if anim.is_some() || (lift - if moving { 1.0 } else { 0.0 }).abs() > 0.002 {
+        let mut look = anim::window_look(frame, anim.as_ref(), lift, now);
+        if let Some(rect) = sprung {
+            look.rect = rect;
+        }
+        if anim.is_some() || (lift - if lifted { 1.0 } else { 0.0 }).abs() > 0.002 {
             state.animating_now = true;
         }
-        let morph = matches!(anim.map(|a| a.kind), Some(anim::Kind::Morph { .. }));
+        let morph = sprung.is_some() || matches!(anim.map(|a| a.kind), Some(anim::Kind::Morph { .. }));
         let frame_warp = Warp::new(frame, look.rect, scale, out_loc);
         // A gliding frame keeps its title bar's height: the content fills
         // the rest.

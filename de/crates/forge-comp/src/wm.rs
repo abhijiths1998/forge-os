@@ -289,6 +289,9 @@ impl Forge {
         };
         let bar = if self.has_bar(window) { BAR_HEIGHT } else { 0 };
         let to = Rectangle::<i32, Logical>::new((loc.x, loc.y - bar).into(), (size.w, size.h + bar).into());
+        if self.spring_to(window, before, to) {
+            return;
+        }
         // Mid-glide: from where it's drawn now.
         let now = std::time::Instant::now();
         let from = match win_data(window, |d| d.anim) {
