@@ -331,6 +331,10 @@ impl XdgShellHandler for Forge {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        // Gone while minimised or on its way: its effect goes on without it.
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.space.element_location(w).is_none()) {
+            self.show_orphan(&window);
+        }
         self.minimized.retain(|w| w.toplevel().is_none_or(|t| t != &surface));
         self.offscreen.retain(|w| w.toplevel().is_none_or(|t| t != &surface));
         self.ghosts.retain(|g| g.window().and_then(|w| w.toplevel()) != Some(&surface));

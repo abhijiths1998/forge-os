@@ -17,7 +17,7 @@ use smithay::{
     backend::renderer::{
         element::{
             AsRenderElements, Kind,
-            memory::MemoryRenderBufferRenderElement,
+            memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
             render_elements,
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             texture::TextureRenderElement,
@@ -34,7 +34,7 @@ use smithay::{
 
 use crate::{
     lock::{CLOCK_SIZE, LINE_SIZE, PILL_SIZE, Piece},
-    anim::{self, Anim, Body, Ghost, Look, RectF},
+    anim::{self, Anim, Body, Ghost, Look, RectF, Subject},
     contrast,
     deco::{BAR_HEIGHT, BarLook},
     glass::{Glass, Liquid, Pane, Part, Rounded, Want},
@@ -61,6 +61,7 @@ render_elements! {
     Cropped=CropRenderElement<RelocateRenderElement<RescaleRenderElement<InnerElement>>>,
     Solid=smithay::backend::renderer::element::solid::SolidColorRenderElement,
     Shadow=smithay::backend::renderer::gles::element::PixelShaderElement,
+    Mesh=crate::motion_draw::Mesh,
 }
 
 /// The shell's surfaces that sit on glass: their corner radii (top-left,
@@ -192,7 +193,8 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
     glass.retain_panes(|id| {
         id.is_null()
             || state.space.elements().any(|w| crate::win::surface(w).is_some_and(|s| &s.id() == id))
-            || state.ghosts.iter().any(|g| &g.key == id)
+            || state.ghosts.iter().any(|g| &g.sub.key == id)
+            || state.stage.has(id)
             || layer_map_for_output(output).layers().any(|l| &l.wl_surface().id() == id)
     });
     let scale = output.current_scale().fractional_scale();
@@ -224,7 +226,7 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
 
 /// The shadow program, compiled once; None with shadows off or if it
 /// wouldn't compile (said once).
-fn shadow_program(state: &mut Forge, renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
+pub fn shadow_program(state: &mut Forge, renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
     if !state.config.effects.shadows {
         return None;
     }
@@ -273,6 +275,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         if let Some(g) = glass {
             g.live_off();
         }
+        state.stage.clear();
         return lock_elements(state, renderer, output, glass);
     }
 
@@ -394,9 +397,18 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     }
     let ghosts = std::mem::take(&mut state.ghosts);
     for ghost in ghosts.iter().rev() {
-        out.extend(ghost_elements(renderer, ghost, glass, &theme, scale, out_loc, fb_h, now));
+        out.extend(subject_elements(renderer, &ghost.sub, ghost.look(now), 0, glass, &theme, scale, out_loc, fb_h));
     }
     state.ghosts = ghosts;
+    // Windows moving with an effect: those still on screen are drawn in
+    // their place below, the rest over the windows.
+    let mut moving_windows = Vec::new();
+    for (window, mesh) in crate::motion_draw::meshes(state, renderer, output, glass) {
+        match window {
+            Some(window) => moving_windows.push((window, mesh)),
+            None => out.push(ForgeElement::Mesh(mesh)),
+        }
+    }
 
     let focused = state.focused_window();
     let windows: Vec<_> = state.space.elements().rev().cloned().collect();
@@ -437,6 +449,18 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             frame_warp
         };
         out.extend(popups(renderer, &window, (origin - out_loc).to_physical_precise_round(scale), scale, look.alpha).into_iter().map(|e| content_warp.wrap(e)));
+
+        if let Some(i) = moving_windows.iter().position(|(w, _)| w == &window) {
+            out.push(ForgeElement::Mesh(moving_windows.swap_remove(i).1));
+            // A client that hangs up needs what it last showed.
+            if let (Some(ctx), Some(surface)) = (&state.render_ctx, crate::win::surface(&window)) {
+                let snaps = anim::snapshot(&surface, ctx);
+                if !snaps.is_empty() {
+                    win_data(&window, |d| d.last = Some((snaps, geo)));
+                }
+            }
+            continue;
+        }
 
         let Some(surface) = crate::win::surface(&window) else { continue };
         // Forge rounds what it frames, and its own apps, which draw no
@@ -682,31 +706,33 @@ fn content(
     }
 }
 
-/// A closing or minimising window, where its animation has got to.
+/// A window drawn from what `sub` holds, at `look`: one closing or
+/// minimising, or (identity look, its own origin) into a motion texture.
+/// `pane` numbers its glass pane.
 #[allow(clippy::too_many_arguments)]
-fn ghost_elements(
+pub fn subject_elements(
     renderer: &mut GlesRenderer,
-    ghost: &Ghost,
+    sub: &Subject,
+    look: Look,
+    index: usize,
     glass: Option<&Glass>,
     theme: &crate::theme::Theme,
     scale: f64,
     out_loc: Point<i32, Logical>,
     fb_h: i32,
-    now: Instant,
 ) -> Vec<ForgeElement> {
-    let look = ghost.look(now);
-    let warp = Warp::new(ghost.frame, look.rect, scale, out_loc);
-    let own = ghost.own;
-    let round = (ghost.bar.is_some() || own) && ghost.radius > 0.0;
+    let warp = Warp::new(sub.frame, look.rect, scale, out_loc);
+    let own = sub.own;
+    let round = (sub.bar.is_some() || own) && sub.radius > 0.0;
     let mut v = Vec::new();
-    let pane = glass.zip(ghost.glass).map(|(g, thickness)| {
+    let pane = glass.zip(sub.glass).map(|(g, thickness)| {
         let pane = Pane {
-            rect: warp.rect_px(ghost.frame),
-            radii: [warp.radius(ghost.radius) * scale as f32; 4],
+            rect: warp.rect_px(sub.frame),
+            radii: [warp.radius(sub.radius) * scale as f32; 4],
             thickness,
             alpha: look.alpha,
-            focused: true,
-            rim: if ghost.radius > 0.0 { 1.0 } else { 0.0 },
+            focused: sub.focused,
+            rim: if sub.radius > 0.0 { 1.0 } else { 0.0 },
             part: if round && g.can_clip() && thickness == Thickness::Regular { Part::Body } else { Part::Whole },
             live: false,
             floor: 0.0,
@@ -714,21 +740,21 @@ fn ghost_elements(
         (g, pane)
     });
     if let Some((g, pane)) = pane.filter(|(_, p)| p.part == Part::Body) {
-        v.extend(g.pane(renderer, &ghost.key, 0, Pane { part: Part::Rim, ..pane }, theme));
+        v.extend(g.pane(renderer, &sub.key, index, Pane { part: Part::Rim, ..pane }, theme));
     }
-    match &ghost.body {
+    match &sub.body {
         Body::Live(window) => {
             if let Some(surface) = crate::win::surface(window) {
                 if surface.is_alive() {
-                    v.extend(content(renderer, &surface, ghost.origin, ghost.content, glass, round, own, ghost.radius, &warp, scale, out_loc, fb_h, look.alpha));
+                    v.extend(content(renderer, &surface, sub.origin, sub.content, glass, round, own, sub.radius, &warp, scale, out_loc, fb_h, look.alpha));
                 }
             }
         }
         Body::Snapshot(snaps) => {
-            let content_px = warp.rect_px(ghost.content);
-            let rs = warp.radius(ghost.radius) * scale as f32;
+            let content_px = warp.rect_px(sub.content);
+            let rs = warp.radius(sub.radius) * scale as f32;
             for s in snaps {
-                let at = (ghost.origin + s.offset - out_loc).to_f64().to_physical(scale);
+                let at = (sub.origin + s.offset - out_loc).to_f64().to_physical(scale);
                 let e = TextureRenderElement::from_static_texture(
                     s.id.clone(),
                     smithay::backend::renderer::Renderer::context_id(renderer),
@@ -752,14 +778,14 @@ fn ghost_elements(
             }
         }
     }
-    if let Some(bar) = &ghost.bar {
-        let at = (ghost.frame.loc - out_loc).to_f64().to_physical(scale);
+    if let Some(bar) = &sub.bar {
+        let at = (sub.frame.loc - out_loc).to_f64().to_physical(scale);
         if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at, bar, Some(look.alpha), None, None, Kind::Unspecified) {
             v.push(warp.wrap(e));
         }
     }
     if let Some((g, pane)) = pane {
-        v.extend(g.pane(renderer, &ghost.key, 0, pane, theme));
+        v.extend(g.pane(renderer, &sub.key, index, pane, theme));
     }
     v
 }
@@ -788,6 +814,12 @@ fn title_bar(
     focused: bool,
     alpha: f32,
 ) -> Option<MemoryRenderBufferRenderElement<GlesRenderer>> {
+    let buffer = bar_buffer(state, window, width, int_scale, focused)?;
+    MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_physical(scale), &buffer, Some(alpha), None, None, Kind::Unspecified).ok()
+}
+
+/// A window's title bar painted for this width and focus.
+pub fn bar_buffer(state: &Forge, window: &Window, width: i32, int_scale: i32, focused: bool) -> Option<MemoryRenderBuffer> {
     let title = crate::win::title(window);
     let look = BarLook {
         title,
@@ -798,11 +830,10 @@ fn title_bar(
         maximized: win_data(window, |d| d.restore.is_some() && d.snapped.is_none()),
         theme: state.theme.theme.clone(),
     };
-    let buffer = win_data(window, |d| {
+    win_data(window, |d| {
         d.bar.update(look);
         d.bar.buffer.clone()
-    })?;
-    MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_physical(scale), &buffer, Some(alpha), None, None, Kind::Unspecified).ok()
+    })
 }
 
 /// The layer surfaces of `output` whose namespace is `ns`.
@@ -861,10 +892,9 @@ pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
         }
         (Body::Snapshot(snaps), anim::CLOSE_MS)
     };
-    let Some(anim) = Anim::new(anim::Kind::Open, ms, speed) else { return };
     let bar = if state.has_bar(window) { win_data(window, |d| d.bar.buffer.clone()) } else { None };
     state.ghosts.retain(|g| g.window() != Some(window));
-    state.ghosts.push(Ghost {
+    let sub = Subject {
         body,
         frame,
         content: Rectangle::new(loc, geo.size),
@@ -874,6 +904,18 @@ pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
         radius: if fullscreen || (maximized && state.edge_to_edge()) { 0.0 } else { state.theme.theme.corner_radius },
         glass: (!fullscreen).then_some(Thickness::Regular),
         own: !win_data(window, |d| d.ssd) && is_forge_app(window),
+        focused: true,
+    };
+    // theme.json's effects, where it names one; else as below.
+    let sub = match leave {
+        Leave::Close => state.show_close(window, sub),
+        Leave::Minimize => state.show_minimise(window, sub),
+        Leave::Slide(_) => Err(sub),
+    };
+    let Err(sub) = sub else { return };
+    let Some(anim) = Anim::new(anim::Kind::Open, ms, speed) else { return };
+    state.ghosts.push(Ghost {
+        sub,
         from,
         to,
         anim,
@@ -905,15 +947,18 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
     };
     let glass = shell_glass(layer.namespace(), state.theme.theme.corner_radius);
     state.ghosts.push(Ghost {
-        body: Body::Snapshot(snaps),
-        frame: global,
-        content: global,
-        origin: global.loc,
-        bar: None,
-        key: layer.wl_surface().id(),
-        radius: glass.map(|(r, _)| r[2]).unwrap_or(0.0),
-        glass: glass.map(|(_, t)| t),
-        own: false,
+        sub: Subject {
+            body: Body::Snapshot(snaps),
+            frame: global,
+            content: global,
+            origin: global.loc,
+            bar: None,
+            key: layer.wl_surface().id(),
+            radius: glass.map(|(r, _)| r[2]).unwrap_or(0.0),
+            glass: glass.map(|(_, t)| t),
+            own: false,
+            focused: true,
+        },
         from,
         to,
         anim,

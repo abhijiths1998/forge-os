@@ -427,6 +427,9 @@ pub struct Glass {
     pub shadows: RefCell<HashMap<(ObjectId, usize), crate::shadow::Slot>>,
     size: Size<i32, Physical>,
     scale: f64,
+    /// Added to a pane's place to find what is behind it on the screen: set
+    /// while a window is drawn into a texture of its own (motion_draw.rs).
+    pub shift: Cell<Point<i32, Physical>>,
     /// effects.blur: off draws tinted panes that sample nothing.
     pub blur_on: bool,
     /// Where to save the textures whenever they are made (debug).
@@ -494,6 +497,7 @@ impl Glass {
             shadows: RefCell::default(),
             size: Size::default(),
             scale: 1.0,
+            shift: Cell::default(),
             blur_on: true,
             dump_to: std::env::var_os("FORGE_GLASS_DUMP").map(Into::into),
         }
@@ -933,10 +937,11 @@ impl Glass {
         let scale = self.scale as f32;
         let rect = pane.rect;
         let (ow, oh) = (self.size.w as f64, self.size.h as f64);
-        let uv = [(rect.loc.x as f64 / ow) as f32, (rect.loc.y as f64 / oh) as f32, (rect.size.w as f64 / ow) as f32, (rect.size.h as f64 / oh) as f32];
+        let at = rect.loc + self.shift.get();
+        let uv = [(at.x as f64 / ow) as f32, (at.y as f64 / oh) as f32, (rect.size.w as f64 / ow) as f32, (rect.size.h as f64 / oh) as f32];
         let tsize = texture.size();
         let src: Rectangle<f64, Logical> = Rectangle::new(
-            (rect.loc.x as f64 / ow * tsize.w as f64, rect.loc.y as f64 / oh * tsize.h as f64).into(),
+            (at.x as f64 / ow * tsize.w as f64, at.y as f64 / oh * tsize.h as f64).into(),
             (rect.size.w as f64 / ow * tsize.w as f64, rect.size.h as f64 / oh * tsize.h as f64).into(),
         );
         let glow = pane.thickness.glow();

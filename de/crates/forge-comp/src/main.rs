@@ -27,6 +27,7 @@ mod layout;
 mod lock;
 mod mem;
 mod motion;
+mod motion_draw;
 mod panes;
 mod protocols;
 mod render;

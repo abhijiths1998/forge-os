@@ -203,6 +203,9 @@ impl XwmHandler for Forge {
     }
 
     fn destroyed_window(&mut self, _xwm: XwmId, surface: X11Surface) {
+        if let Some(window) = self.minimized.iter().find(|w| w.x11_surface() == Some(&surface)).cloned() {
+            self.show_orphan(&window);
+        }
         self.minimized.retain(|w| w.x11_surface() != Some(&surface));
         self.offscreen.retain(|w| w.x11_surface() != Some(&surface));
         self.relayout();

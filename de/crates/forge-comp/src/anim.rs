@@ -237,8 +237,8 @@ pub enum Body {
     Snapshot(Vec<Snap>),
 }
 
-/// A window on its way out: closing, or minimising to the dock.
-pub struct Ghost {
+/// What it takes to draw a window as it is (or last was), wherever that is.
+pub struct Subject {
     pub body: Body,
     /// The whole frame, title bar included, when it started.
     pub frame: Rectangle<i32, Logical>,
@@ -254,6 +254,12 @@ pub struct Ghost {
     pub glass: Option<crate::material::Thickness>,
     /// A Forge app that draws no frame: all its corners are rounded.
     pub own: bool,
+    pub focused: bool,
+}
+
+/// A window on its way out: closing, or minimising to the dock.
+pub struct Ghost {
+    pub sub: Subject,
     /// How it was drawn when it left: an interrupted animation goes on
     /// from there.
     pub from: Look,
@@ -274,7 +280,7 @@ impl Ghost {
     }
 
     pub fn window(&self) -> Option<&Window> {
-        match &self.body {
+        match &self.sub.body {
             Body::Live(w) => Some(w),
             Body::Snapshot(_) => None,
         }

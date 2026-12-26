@@ -118,6 +118,8 @@ pub struct Forge {
     pub screencopies: Vec<crate::capture::PendingCopy>,
     /// Windows and shell layers on their way out (closing, minimising).
     pub ghosts: Vec<crate::anim::Ghost>,
+    /// Windows moving with a theme.json effect (motion_draw.rs).
+    pub stage: crate::motion_draw::Stage,
     /// Each window's icon in the dock (surface-local), from forge-shell.
     pub dock_targets: std::collections::HashMap<u32, forge_ipc::Rect>,
     /// The renderer's context, for keeping a closing window's textures.
@@ -295,6 +297,7 @@ impl Forge {
             screencopy_state: crate::capture::ScreencopyState::new(&dh),
             screencopies: Vec::new(),
             ghosts: Vec::new(),
+            stage: crate::motion_draw::Stage::new(),
             dock_targets: Default::default(),
             render_ctx: None,
             last_frame: Instant::now(),

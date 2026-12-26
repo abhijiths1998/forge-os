@@ -120,7 +120,9 @@ impl Forge {
         } else {
             self.move_window(window, loc, true);
         }
-        self.animate(window, anim::Kind::Open, anim::OPEN_MS);
+        if !self.show_open(window) {
+            self.animate(window, anim::Kind::Open, anim::OPEN_MS);
+        }
         if let Some(ws) = rule.and_then(|r| r.workspace) {
             self.move_to_workspace(window, ws);
         }
@@ -228,7 +230,9 @@ impl Forge {
             let from = self.ghosts.iter().find(|g| g.window() == Some(&window)).map(|g| g.look(std::time::Instant::now()));
             self.ghosts.retain(|g| g.window() != Some(&window));
             self.move_window(&window, loc, true);
-            if let Some(frame) = self.frame(&window) {
+            if self.show_restore(&window) {
+                win_data(&window, |d| d.anim = None);
+            } else if let Some(frame) = self.frame(&window) {
                 let from = from.unwrap_or_else(|| {
                     let at = self.dock_point(win_data(&window, |d| d.id), frame);
                     anim::Look { rect: anim::shrunk_at(frame.to_f64(), at), alpha: 0.0 }
