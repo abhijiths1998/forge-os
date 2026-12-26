@@ -26,6 +26,7 @@ final pages = <PageDef>[
   PageDef('shortcuts', 'Shortcuts', Icons.keyboard_rounded, (m) => ShortcutsPage(m: m)),
   PageDef('input', 'Keyboard & mouse', Icons.mouse_rounded, (m) => InputPage(m: m)),
   PageDef('panel', 'Panel', Icons.view_day_rounded, (m) => PanelPage(m: m)),
+  PageDef('search', 'Search & Ask', Icons.search_rounded, (m) => SearchPage(m: m)),
   PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
   PageDef('network', 'Network', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
   PageDef('bluetooth', 'Bluetooth', Icons.bluetooth_rounded, (m) => BluetoothPage(m: m)),
@@ -163,6 +164,37 @@ Widget dropdown<T>(SettingsModel m, T value, Map<T, String> options, void Functi
     );
 
 String _minutes(int secs) => secs == 0 ? 'Never' : secs < 60 ? '${secs}s' : '${secs ~/ 60} min';
+
+// ---- Search & Ask ------------------------------------------------------------------------
+
+class SearchPage extends StatelessWidget {
+  const SearchPage({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = m.config.search;
+    final dim = TextStyle(color: m.palette.dimText, fontSize: 12);
+    return Column(children: [
+      Section(m: m, title: 'Search inside files', children: [
+        toggle(m, 'Search inside files', 'Plain text only (notes, Markdown, code, CSV), not PDF or Office files', s.files, (v) => s.files = v),
+        TextSetting(
+          m: m,
+          title: 'Folders to leave out',
+          value: s.skip.join(', '),
+          hint: 'Work/private, Documents/taxes',
+          set: (v) => s.skip = [for (final f in v.split(',')) if (f.trim().isNotEmpty) f.trim()],
+        ),
+        ListTile(subtitle: Text('Hidden files, keys, password stores, .env files and browser profiles are never searched or read.', style: dim)),
+      ]),
+      Section(m: m, title: 'Ask', children: [
+        toggle(m, 'Ask the local model', 'In the launcher: the "Ask" row, or Ctrl+Enter. Nothing leaves this computer.', s.ask, (v) => s.ask = v),
+        TextSetting(m: m, title: 'Model', value: s.model, hint: 'empty: Forge Mind\'s (qwen3:4b)', set: (v) => s.model = v.trim()),
+        ListTile(subtitle: Text('A small model is good at finding and summing up, weak at facts and arithmetic.', style: dim)),
+      ]),
+    ]);
+  }
+}
 
 // ---- Displays ---------------------------------------------------------------------------
 
