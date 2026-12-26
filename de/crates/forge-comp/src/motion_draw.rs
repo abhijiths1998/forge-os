@@ -595,7 +595,9 @@ fn icon_box(state: &Forge, id: u32, fallback: Rectangle<i32, Logical>, out_loc: 
 
 /// What this frame draws of the windows in motion: each with the window it
 /// stands for if that is on screen (drawn in its place), else to go on top.
-pub fn meshes(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>) -> Vec<(Option<Window>, Mesh)> {
+/// A window on screen with no mesh is wholly gone for now (the start of its
+/// opening): nothing of it is drawn.
+pub fn meshes(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>) -> Vec<(Option<Window>, Option<Mesh>)> {
     if state.stage.program.is_none() {
         let program = compile(renderer);
         if program.is_none() {
@@ -696,10 +698,9 @@ pub fn meshes(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
             show.vertices = Rc::new(vertices);
             show.commit.increment();
         }
-        if !area.is_empty() {
-            let mesh = Mesh { id: show.id.clone(), commit: show.commit, texture, program: program.clone(), vertices: show.vertices.clone(), area };
-            out.push((show.window.clone().filter(|_| mapped), mesh));
-        }
+        let mesh = (!area.is_empty())
+            .then(|| Mesh { id: show.id.clone(), commit: show.commit, texture, program: program.clone(), vertices: show.vertices.clone(), area });
+        out.push((show.window.clone().filter(|_| mapped), mesh));
         state.stage.shows.push(show);
     }
     out

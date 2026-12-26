@@ -406,7 +406,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     for (window, mesh) in crate::motion_draw::meshes(state, renderer, output, glass) {
         match window {
             Some(window) => moving_windows.push((window, mesh)),
-            None => out.push(ForgeElement::Mesh(mesh)),
+            None => out.extend(mesh.map(ForgeElement::Mesh)),
         }
     }
 
@@ -451,7 +451,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         out.extend(popups(renderer, &window, (origin - out_loc).to_physical_precise_round(scale), scale, look.alpha).into_iter().map(|e| content_warp.wrap(e)));
 
         if let Some(i) = moving_windows.iter().position(|(w, _)| w == &window) {
-            out.push(ForgeElement::Mesh(moving_windows.swap_remove(i).1));
+            out.extend(moving_windows.swap_remove(i).1.map(ForgeElement::Mesh));
             // A client that hangs up needs what it last showed.
             if let (Some(ctx), Some(surface)) = (&state.render_ctx, crate::win::surface(&window)) {
                 let snaps = anim::snapshot(&surface, ctx);
