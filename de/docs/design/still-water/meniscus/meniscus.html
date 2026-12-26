@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meniscus glass terminal</title>
+<meta name="claude:search" content="A futuristic liquid glass terminal that runs in the browser: a large glass pane and a small glass bar over slow flowing light. Type shell commands, pipe them and edit a small in-memory file system, run fastfetch for device details beside smooth, glossy logos, pick one of five colour themes, and drag the two pieces of glass until they fuse. Similar to a sci-fi console with a glassmorphism look.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wdth,wght@75..112.5,200..700&display=swap">
+<style>
+:root{color-scheme:dark;--c0:#04252e;--c1:#0b7f86;--c2:#ff6848;--c3:#ffe6c8;--hi:#ffd9b8;--ink:#fff;--soft:#ffffffc9}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--c0);color:var(--ink);font:400 13px/1.7 "Martian Mono",ui-monospace,Menlo,Consolas,monospace;font-stretch:87.5%;overflow:hidden}
+button,input{font:inherit;font-stretch:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--hi);outline-offset:2px}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+#desk{position:relative;height:100%;padding:clamp(16px,3.2vw,40px);display:grid;gap:20px;grid-template:minmax(0,600px) auto/minmax(0,920px);place-content:center}
+.pane{position:relative;border-radius:30px;padding:18px 24px 22px;will-change:transform;text-shadow:0 1px 3px #0007}
+.grip{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.grip:active{cursor:grabbing}
+.nogl .pane{background:#0006;backdrop-filter:blur(22px) saturate(1.5);box-shadow:inset 0 1px 1px #fff9,inset 0 0 0 1px #fff3,0 20px 50px #0006}
+.nogl body{background:linear-gradient(130deg,var(--c0),var(--c1) 45%,var(--c2) 75%,var(--c3))}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<main id="desk">
+<style>
+#term{display:flex;flex-direction:column}
+#term header{display:flex;align-items:center;gap:12px;min-height:44px;margin-bottom:6px}
+#term h1{font-size:15px;font-weight:600;margin:0}
+#where{color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#out{flex:1;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#fff5 transparent;mask:linear-gradient(transparent,#000 22px);padding-top:18px}
+#out div{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.7em}
+#out .cmd{font-weight:600;margin-top:12px}
+#out .cmd::before,#ask label{content:"❯ ";color:var(--hi)}
+#out .hi{color:var(--hi)}#out .err{color:#fff;text-decoration:underline wavy var(--hi) 1px;text-underline-offset:5px}
+#out .art{white-space:pre;overflow-wrap:normal;line-height:1.35}
+#ask{display:flex;align-items:center;gap:10px;margin-top:10px}
+#ask label{font-size:18px;line-height:1}
+#cmd{flex:1;background:none;border:0;outline:0;font-size:16px;font-weight:500;height:44px;padding:0;caret-color:var(--hi);caret-shape:block}
+</style>
+<section class="pane" id="term" aria-label="Terminal">
+<header class="grip"><h1>Meniscus</h1><span id="where">~</span></header>
+<div id="out" role="log" aria-live="polite" tabindex="0" aria-label="Output"></div>
+<form id="ask"><label for="cmd" aria-label="Command">❯</label><input id="cmd" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></form>
+</section>
+<style>
+#bar{justify-self:center;display:flex;align-items:center;gap:20px;padding:6px 12px 6px 26px;border-radius:29px;max-width:100%}
+#clock{font-size:20px;font-weight:300;font-variant-numeric:tabular-nums}
+#day{color:var(--soft);white-space:nowrap}
+#sw{display:flex}
+#sw button{width:44px;height:44px;padding:11px;border-radius:50%}
+#sw i{display:block;height:100%;border-radius:50%;box-shadow:inset 0 0 0 1px #fff6}
+#sw [aria-pressed=true] i{box-shadow:0 0 0 2px #0006,0 0 0 4px #fff}
+#out .bar i{display:inline-block;height:.8em;border-radius:3px 6px 6px 3px;vertical-align:-1px;margin:0 1ch;background:linear-gradient(90deg,var(--c1),var(--c2) 60%,var(--c3));box-shadow:inset 0 1px 0 #fff8}
+@media(max-width:560px){#day{display:none}#bar{gap:10px;padding-left:20px}}
+#out .fetch{display:flex;flex-wrap:wrap;align-items:center;gap:14px 34px;padding:8px 0 4px}
+#out .fetch .logo{display:block;width:240px;height:240px}
+@media(max-width:560px){#out .fetch{gap:4px 20px;padding-top:0}#out .fetch .logo{width:140px;height:140px}}
+#out .fetch dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 18px;flex:1 1 270px}
+#out .fetch dt{color:var(--hi);font-weight:600}#out .fetch dd{margin:0}
+#out .fetch dd.who{grid-column:1/-1;font-weight:600;font-size:15px;margin-bottom:4px}
+#out .fetch dd.pal{grid-column:1/-1;display:flex;margin-top:10px}
+#out .fetch .pal i{width:34px;height:14px;box-shadow:inset 0 1px 0 #fff6}#out .fetch .pal i:first-child{border-radius:7px 0 0 7px}#out .fetch .pal i:last-child{border-radius:0 7px 7px 0}
+#out figure{margin:0}#out .fetch figure .logo{width:170px;height:170px}#out figcaption{text-align:center;color:var(--hi)}
+</style>
+<section class="pane grip" id="bar" aria-label="Clock and theme"><span id="clock">00:00</span><span id="day"></span><div id="sw" role="group" aria-label="Theme"></div></section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),desk=$('desk'),root=document.documentElement;
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem('meniscus.'+k))??d}catch{return d}},set(k,v){try{localStorage.setItem('meniscus.'+k,JSON.stringify(v))}catch{}}};
+const THEMES={
+ reef:['#04252e','#0b7f86','#ff6848','#ffe6c8'],
+ ember:['#2b0611','#b3163b','#ff8324','#ffeab5'],
+ glacier:['#062043','#2b78d0','#93d5ee','#ffffff'],
+ kelp:['#0b2513','#347f38','#d3e048','#fff7cf'],
+ ink:['#080808','#4c4c4c','#b5b5b5','#ffffff']};
+let theme=store.get('theme','reef');if(!THEMES[theme])theme='reef';
+const glass={bend:54,rainbow:26,frost:42,tension:34};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+let pal=THEMES[theme].map(rgb);
+
+$('sw').innerHTML=Object.entries(THEMES).map(([k,c])=>`<button data-t="${k}" aria-label="${k}" title="${k}"><i style="background:linear-gradient(135deg,${c[0]} 8%,${c[1]} 40%,${c[2]} 70%,${c[3]})"></i></button>`).join('');
+function setTheme(t){theme=t;store.set('theme',t);THEMES[t].forEach((c,i)=>root.style.setProperty('--c'+i,c));root.style.setProperty('--hi',THEMES[t][3]);for(const b of $('sw').children)b.setAttribute('aria-pressed',b.dataset.t===t)}
+setTheme(theme);
+$('sw').onclick=e=>{const b=e.target.closest('button');if(b){setTheme(b.dataset.t);repaint();ripple(...mid(b),1.3);inp.focus({preventScroll:true})}};
+const mid=el=>{const r=el.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]};
+
+/* panes: springy glass bodies that the shader draws */
+const panes=['term','bar'].map(id=>({el:$(id),x:0,y:0,tx:0,ty:0,vx:0,vy:0,b:[0,0,0,0],r:null,rv:[0,0,0,0]}));
+function measure(){for(const p of panes){const e=p.el,on=e.offsetWidth>0;
+ if(on)p.b=[e.offsetLeft+e.offsetWidth/2,e.offsetTop+e.offsetHeight/2,e.offsetWidth/2,e.offsetHeight/2];
+ else p.b=[p.b[0]||innerWidth-140,p.b[1]||innerHeight/2,-60,-60];
+ if(!p.r)p.r=[...p.b]}}
+new ResizeObserver(measure).observe(desk);for(const p of panes){const ro=new ResizeObserver(measure);ro.observe(p.el)}
+for(const p of panes){
+ const h=p.el.matches('.grip')?p.el:p.el.querySelector('.grip');if(!h)continue;
+ h.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.button)return;h.setPointerCapture(e.pointerId);
+  const sx=e.clientX-p.tx,sy=e.clientY-p.ty;
+  const mv=e=>{p.tx=Math.max(60-p.b[0]-p.b[2],Math.min(innerWidth-60-p.b[0]+p.b[2],e.clientX-sx));p.ty=Math.max(8-p.b[1]+p.b[3],Math.min(innerHeight-60-p.b[1]+p.b[3],e.clientY-sy))};
+  const up=()=>{h.removeEventListener('pointermove',mv);h.removeEventListener('pointerup',up);h.removeEventListener('pointercancel',up)};
+  h.addEventListener('pointermove',mv);h.addEventListener('pointerup',up);h.addEventListener('pointercancel',up)});
+ h.addEventListener('dblclick',e=>{if(!e.target.closest('button'))p.tx=p.ty=0});
+}
+/* ripples and droplets */
+const rip=[];let clockNow=0;
+function ripple(x,y,a){if(calm.matches)return;rip.push({x,y,a,t:clockNow});if(rip.length>8)rip.shift()}
+
+/* WebGL */
+const VS=`#version 300 es
+in vec2 a;void main(){gl_Position=vec4(a,0,1);}`;
+const BG=`#version 300 es
+precision highp float;out vec4 o;uniform vec2 R;uniform float T,S;uniform vec3 C[4];uniform vec4 P[8];
+void main(){vec2 p=vec2(gl_FragCoord.x,gl_FragCoord.y)/S;p.y=R.y-p.y;float lit=0.;
+for(int i=0;i<8;i++){if(P[i].w<=0.)continue;vec2 d=p-P[i].xy;float r=length(d)+.01,q=(r-P[i].z*430.)/34.;
+ float w=exp(-q*q)*P[i].w*exp(-P[i].z*1.7);p-=d/r*w*30.*q;lit+=w*.2;}
+vec2 q=(p-.5*R)/max(R.x,R.y*1.1)*2.2;
+for(int i=1;i<5;i++){float f=float(i);q.x+=.62/f*sin(f*1.55*q.y+T*.14+f*1.3);q.y+=.55/f*cos(f*1.4*q.x+T*.11+f*2.1);}
+float f=.5+.5*sin(q.x*1.9+q.y*1.5+.6);
+vec3 c=mix(C[0],C[1],smoothstep(.02,.45,f));c=mix(c,C[2],smoothstep(.5,.78,f));c=mix(c,C[3],smoothstep(.88,1.,f));
+float g=.5+.5*sin(q.y*4.6-q.x*2.7);c*=.66+.42*g;c=mix(C[0],c,.82);
+o=vec4(c+C[3]*lit,1);}`;
+const FG=`#version 300 es
+precision highp float;out vec4 o;uniform vec2 R;uniform float S,K,B,D,F;uniform vec4 N[4];uniform float Q[4];uniform vec3 E[8];uniform sampler2D X;uniform vec3 C0;
+float box(vec2 p,vec2 b,float r){vec2 q=abs(p)-b+r;return min(max(q.x,q.y),0.)+length(max(q,0.))-r;}
+float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float sd(vec2 p){float d=1e4;
+for(int i=0;i<4;i++)if(N[i].z>1.&&N[i].w>1.)d=sm(d,box(p-N[i].xy,N[i].zw,min(Q[i],min(N[i].z,N[i].w))),K);
+for(int i=0;i<8;i++)if(E[i].z>0.)d=sm(d,length(p-E[i].xy)-E[i].z,K+18.);return d;}
+vec3 tx(vec2 p,float l){vec2 u=vec2(p.x,R.y-p.y)/R;return textureLod(X,u,l).rgb;}
+vec3 soft(vec2 p,float l){if(l<.2)return tx(p,0.);float s=exp2(l)*1.1;
+return(tx(p+vec2(s,s*.4),l)+tx(p+vec2(-s*.4,s),l)+tx(p-vec2(s,s*.4),l)+tx(p+vec2(s*.4,-s),l))*.25;}
+void main(){vec2 p=gl_FragCoord.xy/S;p.y=R.y-p.y;float d=sd(p);
+float sh=sd(p-vec2(0,16));vec3 bg=tx(p,0.)*(1.-.32*exp(-max(sh,0.)/26.));
+if(d>1.5){o=vec4(bg,1);return;}
+vec2 e=vec2(1.,0);vec2 n=vec2(sd(p+e.xy)-sd(p-e.xy),sd(p+e.yx)-sd(p-e.yx));n/=max(length(n),1e-3);
+const float W=30.;float t=clamp(-d/W,0.,1.),u=1.-t;
+float bend=B*u*u*(1.6-.6*u)*1.5;
+float body=smoothstep(.1,1.,t);float l=F*(.35+.65*body);
+vec3 g;g.r=soft(p-n*bend*(1.-D),l).r;g.g=soft(p-n*bend,l).g;g.b=soft(p-n*bend*(1.+D),l).b;
+g=mix(g*1.06,mix(g,C0,.28)*.46,body);
+vec2 L=normalize(vec2(-.55,-.83));float a=dot(n,L);
+float rim=smoothstep(2.1,.3,abs(d+1.2));
+float spec=pow(max(a,0.),2.2)+.65*pow(max(-a,0.),3.);
+g+=rim*(.1+.85*spec);
+g+=smoothstep(.0,.55,u)*u*u*u*.24*spec;
+float inner=exp(-pow((d+13.)/3.4,2.));g+=inner*.16*pow(max(-a,0.),2.);
+g*=1.-.16*exp(-pow((d+7.)/5.,2.))*max(a,0.);
+o=vec4(mix(g,bg,smoothstep(-.7,.7,d)),1);}`;
+const cv=$('gl');let gl=null,G=null,scale=Math.min(devicePixelRatio||1,1.5);
+function initGL(){
+ gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!gl)throw Error('WebGL 2 is off');
+ const mk=src=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,src]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS)&&!gl.isContextLost())throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+  gl.bindAttribLocation(p,0,'a');gl.linkProgram(p);const c={};return{p,u:n=>c[n]??=gl.getUniformLocation(p,n)}};
+ G={bg:mk(BG),fg:mk(FG),tex:gl.createTexture(),fb:gl.createFramebuffer(),w:0,h:0};
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+}
+try{initGL()}catch(e){console.warn(e);gl=null;root.classList.add('nogl')}
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();gl=null;root.classList.add('nogl')});
+cv.addEventListener('webglcontextrestored',()=>{try{initGL();root.classList.remove('nogl')}catch{gl=null}});
+const rects=new Float32Array(16),rads=new Float32Array(4),bd=new Float32Array(24),rp=new Float32Array(32);
+function draw(T){
+ const W=innerWidth,H=innerHeight,w=Math.round(W*scale),h=Math.round(H*scale);
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ const bs=Math.min(1,scale*.6),bw=Math.max(2,Math.round(W*bs)),bh=Math.max(2,Math.round(H*bs));
+ gl.bindTexture(gl.TEXTURE_2D,G.tex);
+ if(G.w!==bw||G.h!==bh){G.w=bw;G.h=bh;gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,bw,bh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.MIRRORED_REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.MIRRORED_REPEAT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,G.fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,G.tex,0)}
+ gl.bindFramebuffer(gl.FRAMEBUFFER,G.fb);gl.viewport(0,0,bw,bh);let u=G.bg.u;gl.useProgram(G.bg.p);
+ gl.uniform2f(u('R'),W,H);gl.uniform1f(u('T'),T);gl.uniform1f(u('S'),bs);gl.uniform3fv(u('C[0]'),pal.flat());gl.uniform4fv(u('P[0]'),rp);gl.drawArrays(gl.TRIANGLES,0,3);
+ gl.generateMipmap(gl.TEXTURE_2D);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);u=G.fg.u;gl.useProgram(G.fg.p);
+ gl.uniform2f(u('R'),W,H);gl.uniform1f(u('S'),scale);gl.uniform1f(u('K'),Math.max(.5,glass.tension*.95));gl.uniform1f(u('B'),glass.bend);gl.uniform1f(u('D'),glass.rainbow/260);gl.uniform1f(u('F'),glass.frost/16);
+ gl.uniform4fv(u('N[0]'),rects);gl.uniform1fv(u('Q[0]'),rads);gl.uniform3fv(u('E[0]'),bd);gl.uniform3fv(u('C0'),pal[0]);gl.drawArrays(gl.TRIANGLES,0,3);
+}
+
+/* frame loop */
+let last=0,slow=0,T=8;
+function frame(ms){
+ requestAnimationFrame(frame);
+ const raw=ms-last;last=ms;const dt=Math.min(.033,Math.max(.001,raw/1000));clockNow+=Math.min(raw,100)/1000;if(!calm.matches)T+=dt;
+ THEMES[theme].map(rgb).forEach((c,i)=>c.forEach((v,j)=>pal[i][j]+=(v-pal[i][j])*Math.min(1,dt*4)));
+ panes.forEach((p,i)=>{
+  if(calm.matches){p.x=p.tx;p.y=p.ty;p.vx=p.vy=0;p.r=[...p.b]}
+  else{p.vx+=((p.tx-p.x)*260-p.vx*21)*dt;p.vy+=((p.ty-p.y)*260-p.vy*21)*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+   for(let k=0;k<4;k++){p.rv[k]+=((p.b[k]-p.r[k])*300-p.rv[k]*25)*dt;p.r[k]+=p.rv[k]*dt}}
+  const tf=Math.abs(p.x)+Math.abs(p.y)<.05?'':`translate(${p.x.toFixed(2)}px,${p.y.toFixed(2)}px)`;if(tf!==p.tf)p.el.style.transform=p.tf=tf;
+  const s=v=>Math.max(-16,Math.min(16,v*.012)),ax=Math.abs(s(p.vx)),ay=Math.abs(s(p.vy));
+  rects.set([p.r[0]+p.x,p.r[1]+p.y,p.r[2]+ax-ay*.5,p.r[3]+ay-ax*.5],i*4);rads[i]=i?29:30});
+ bd.fill(0);
+ rp.fill(0);rip.forEach((r,i)=>{const age=clockNow-r.t;if(age<3)rp.set([r.x,r.y,age,r.a],i*4)});
+ if(gl)draw(T);
+ if(raw<250){slow=raw>26?slow+1:Math.max(0,slow-2);if(slow>50&&scale>.6){scale=Math.max(.6,scale*.8);slow=0}}
+}
+
+function time(){const d=new Date();$('clock').textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});$('day').textContent=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'})}
+time();setInterval(time,1000);
+/* logos: shapes lit at 960 x 960, coloured from the theme and scaled down for smooth edges.
+   A shape is a list of spheres [x,y,z,radius], or a function of x,y giving brightness. Below 0 is empty, above 1 is a white highlight. */
+const lit=(x,y,z)=>.07+.8*Math.max(0,-.5*x+.6*y+.62*z)+.95*Math.max(0,-.29*x+.34*y+.895*z)**46+.3*(1-z)**3*(.5+.5*y);
+const path=(n,rad,at)=>Array.from({length:n},(_,i)=>[...at(i/n),rad]);
+const TAU=Math.PI*2,twist=(y,o)=>[Math.sin(y*4.4+o)*.5,y*.84,Math.cos(y*4.4+o)*.5];
+const GEM=(()=>{const T=[[-.52,.56],[0,.56],[.52,.56]],G=[[-.95,.2],[-.42,.2],[.42,.2],[.95,.2]],C=[0,-.86];
+ return[[T[0],G[0],G[1],.72],[T[0],G[1],T[1],.98],[T[1],G[1],G[2],.62],[T[1],G[2],T[2],.8],[T[2],G[2],G[3],.36],[G[0],G[1],C,.56],[G[1],[0,.2],C,.86],[[0,.2],G[2],C,.42],[G[2],G[3],C,.2]]})();
+const LOGOS={
+ planet:(x,y)=>{const c=.93,k=.36,u=x*c+y*k,v=y*c-x*k,q=Math.hypot(u,v/.27),b=.56,d=x*x+y*y;
+  if(q>.72&&q<1.03&&!(q>.885&&q<.91)&&(v<0||d>b*b)){const shade=v>0?1-.5*Math.exp(-(((x-.42)/.2)**4)):1;return(.5+.16*Math.sin(q*95)+.12*Math.sin(q*41)-.35*(q>.91)*(q-.91)/.12+.35*Math.max(0,-u)**2)*shade}
+  if(d>b*b)return-1;const z=Math.sqrt(1-d/b/b),w=v/b+.05*Math.sin(u*9);let o=lit(x/b,y/b,z)*(.86+.13*Math.sin(w*13)+.07*Math.sin(w*31+1));
+  const sh=Math.hypot(u,(v+.1)/.27);if(v<.06&&sh>.72&&sh<1.03)o*=.5;return o},
+ knot:path(1400,.2,f=>{const t=f*TAU;return[(Math.sin(t)+2*Math.sin(2*t))*.285,(Math.cos(t)-2*Math.cos(2*t))*.285+.05,-Math.sin(3*t)*.3]}),
+ drop:(x,y)=>{const t=(y+.95)/1.9;if(t<=0||t>=1)return-1;const w=1.62*Math.sqrt(t)*(1-t)**.95,n=x/w,a=Math.abs(n);if(a>1)return-1;
+  const m=(y+.3)/.75,g=Math.exp(-(((x+.23)/.075)**2)-((y+.12)/.2)**2),g2=Math.exp(-(((x+.2)/.045)**2)-((y+.46)/.05)**2);
+  return .12+.42*Math.max(0,n*.55-m*.6)+.22*Math.max(0,1-Math.hypot(x-.14,(y+.62)*1.5)/.45)+.55*a**7+1.5*g+.8*g2},
+ gem:(x,y)=>{for(const[A,B,C,k]of GEM){const D=(B[1]-C[1])*(A[0]-C[0])+(C[0]-B[0])*(A[1]-C[1]),a=((B[1]-C[1])*(x-C[0])+(C[0]-B[0])*(y-C[1]))/D,b=((C[1]-A[1])*(x-C[0])+(A[0]-C[0])*(y-C[1]))/D,c=1-a-b;
+  if(a<0||b<0||c<0)continue;const L=Math.abs(D),e=Math.min(a*L/Math.hypot(B[0]-C[0],B[1]-C[1]),b*L/Math.hypot(A[0]-C[0],A[1]-C[1]),c*L/Math.hypot(A[0]-B[0],A[1]-B[1]));
+  return k*(.72+.4*a-.22*b)+.75*Math.exp(-((e/.009)**2))}return-1},
+ helix:[...[0,Math.PI].flatMap(o=>path(900,.1,f=>twist(f*2-1,o))),...Array.from({length:11},(_,i)=>{const y=(i-5)/5.6,p=twist(y,0),q=twist(y,Math.PI);return path(320,.034,f=>p.map((v,k)=>v+(q[k]-v)*f))}).flat()]
+};
+const N=960,inked={};
+function ink(name){if(inked[name])return inked[name];const S=LOGOS[name],o=new Float32Array(N*N).fill(-1),px=i=>(i+.5)/N*2-1;
+ if(typeof S==='function'){for(let j=0;j<N;j++)for(let i=0;i<N;i++)o[j*N+i]=S(px(i),-px(j))}
+ else{const Z=new Float32Array(N*N).fill(-9),at=v=>(v+1)*N/2;
+  for(const[a,b,c,R]of S)for(let j=Math.max(0,Math.floor(at(-b-R)));j<Math.min(N,at(R-b));j++)for(let i=Math.max(0,Math.floor(at(a-R)));i<Math.min(N,at(a+R));i++){
+   const dx=px(i)-a,dy=-px(j)-b,q=R*R-dx*dx-dy*dy;if(q<=0)continue;const h=Math.sqrt(q),k=j*N+i;if(c+h>Z[k]){Z[k]=c+h;o[k]=lit(dx/R,dy/R,h/R)*(.82+.4*c)}}}
+ return inked[name]=o}
+function paint(cv){const o=ink(cv.dataset.logo),P=THEMES[theme].map(rgb),mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),stops=[[0,mix(P[0],P[1],.28)],[.3,P[1]],[.62,P[2]],[.95,P[3]],[1.25,[1,1,1]]];
+ const lut=Array.from({length:256},(_,i)=>{const v=i/255*1.25;let k=1;while(k<4&&v>stops[k][0])k++;const[a,A]=stops[k-1],[b,B]=stops[k];return mix(A,B,Math.min(1,(v-a)/(b-a))).map(c=>c*255)});
+ const big=document.createElement('canvas');big.width=big.height=N;const g=big.getContext('2d'),im=g.createImageData(N,N),d=im.data;
+ for(let k=0;k<o.length;k++){if(o[k]<0)continue;const c=lut[Math.min(255,o[k]/1.25*255|0)],q=k*4;d[q]=c[0];d[q+1]=c[1];d[q+2]=c[2];d[q+3]=255}
+ g.putImageData(im,0,0);const w=cv.clientWidth||240,z=Math.min(N,Math.round(w*Math.max(2,devicePixelRatio||1)));cv.width=cv.height=z;const t=cv.getContext('2d');t.imageSmoothingQuality='high';t.drawImage(big,0,0,z,z)}
+const repaint=()=>document.querySelectorAll('canvas.logo').forEach(paint);
+let logo=store.get('logo','planet');if(!Object.prototype.hasOwnProperty.call(LOGOS,logo))logo='planet';
+function specs(){const n=navigator,ua=n.userAgent,find=o=>Object.keys(o).find(k=>o[k].test(ua))||'Unknown';
+ let gpu='Not available';if(gl)try{const e=gl.getExtension('WEBGL_debug_renderer_info'),g=String(gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER)),m=/^ANGLE \((.*)\)$/.exec(g);
+  gpu=(m?m[1].split(', ')[1]||m[1]:g).replace(/^ANGLE Metal Renderer: /,'').replace(/ (Direct3D|OpenGL|vs_|\(0x).*$/,'').trim()||gpu}catch{}
+ const up=Math.floor(performance.now()/1000),ver=/(?:Edg|OPR|Firefox|Chrome|Version)\/(\d+)/.exec(/Edg|OPR/.test(ua)?ua.slice(ua.search(/Edg|OPR/)):ua);
+ return[['OS',find({Android:/Android/,iOS:/iPhone|iPad/,Windows:/Windows/,macOS:/Mac OS/,ChromeOS:/CrOS/,Linux:/Linux/})],
+ ['Browser',find({Edge:/Edg/,Opera:/OPR/,Firefox:/Firefox/,Chrome:/Chrome/,Safari:/Safari/})+(ver?' '+ver[1]:'')],
+ ['Shell','meniscus, '+Object.keys(CMDS).length+' commands'],['Uptime',(up>=3600?Math.floor(up/3600)+' h ':'')+(up>=60?Math.floor(up/60)%60+' min ':'')+up%60+' s'],
+ ['Display',`${screen.width} x ${screen.height} at ${+(devicePixelRatio||1).toFixed(2)}x`],['GPU',gpu],['CPU',n.hardwareConcurrency?n.hardwareConcurrency+' threads':'Not shared'],
+ ['Memory',n.deviceMemory?(n.deviceMemory>=8?'8 GB or more':'About '+n.deviceMemory+' GB'):'Not shared'],
+ ['Theme',theme],['Locale',n.language+', '+(Intl.DateTimeFormat().resolvedOptions().timeZone||'')]]}
+function drawFetch(d,o){const mk=(t,x,c)=>{const e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e};
+ const pic=k=>{const p=mk('canvas','','logo');p.dataset.logo=k;p.setAttribute('role','img');p.setAttribute('aria-label',k+' logo');return p};
+ if(o.all){for(const k of Object.keys(LOGOS)){const f=mk('figure');f.append(pic(k),mk('figcaption',k));d.append(f)}return}
+ const l=mk('dl');l.append(mk('dd','guest@meniscus','who'));for(const[a,b]of o.rows)l.append(mk('dt',a),mk('dd',b));
+ const p=mk('dd','','pal');for(let i=0;i<4;i++){const c=mk('i');c.style.background=`var(--c${i})`;p.append(c)}l.append(p);d.append(pic(Object.hasOwn(LOGOS,o.logo)?o.logo:'planet'),l)}
+const plain=x=>{if(x.c!=='fetch')return[x];const o=JSON.parse(x.t);return o.all?Object.keys(LOGOS):o.rows.map(([a,b])=>a.padEnd(10)+b)};
+const ALIAS={neofetch:'fastfetch',fetch:'fastfetch',about:'fastfetch'};
+
+/* shell */
+let fs={'readme.txt':'A small terminal in a pane of glass.\nFiles here live in memory and vanish when you close the page.',
+ 'notes':{'ideas.md':'- a shelf by the window\n- soup on Sundays\n- learn one song on the guitar',
+  'todo.txt':'water the fern\nbook the train\nfix the kitchen tap\nbuy lamp oil'},
+ 'data':{'tides.csv':'hour,level\n00,1.2\n04,3.8\n08,2.1\n12,0.9\n16,3.6\n20,2.4','colours.txt':Object.keys(THEMES).join('\n')}};
+let cwd=[],hist=[],hp=0,log=[];const out=$('out'),inp=$('cmd');
+class Oops extends Error{}
+const oops=m=>{throw new Oops(m)},isDir=n=>typeof n==='object',own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const parts=s=>{const a=/^[~/]/.test(s)?[]:[...cwd];for(const x of s.replace(/^~/,'').split('/')){if(!x||x==='.')continue;x==='..'?a.pop():a.push(x)}return a};
+const node=a=>a.reduce((n,k)=>isDir(n)&&own(n,k)?n[k]:oops(`Nothing at ~/${a.join('/')}. Try ls to see what is here.`),fs);
+const spot=s=>{const a=parts(s),k=a.pop();if(!k||k==='__proto__')oops('Give a file name.');const d=node(a);if(!isDir(d))oops(`~/${a.join('/')} is a file, not a folder.`);return[d,k]};
+const read=s=>{const n=node(parts(s));return isDir(n)?oops(`${s} is a folder. Use ls ${s}.`):n.split('\n')};
+const src=(a,inn,i=0)=>a[i]!==undefined?read(a[i]):inn||oops('Give a file, or pipe something in.');
+const L=x=>typeof x==='string'?x:x.c==='bar'?x.t.replace(/\t.*\t/,','):x.t;
+function calc(s){let i=0;s=s.replace(/\s+/g,'');const bad=()=>oops('Use numbers with + - * / % ^ and brackets, like calc (3+4)*2.');
+ const atom=()=>{if(s[i]==='-'){i++;return-pow()}if(s[i]==='('){i++;const v=add();if(s[i++]!==')')bad();return v}const m=/^\d*\.?\d+/.exec(s.slice(i));if(!m)bad();i+=m[0].length;return+m[0]};
+ const pow=()=>{const b=atom();if(s[i]==='^'){i++;return b**pow()}return b};
+ const mul=()=>{let v=pow();while('*/%'.includes(s[i]||'x')){const o=s[i++],r=pow();v=o==='*'?v*r:o==='/'?v/r:v%r}return v};
+ const add=()=>{let v=mul();while('+-'.includes(s[i]||'x')){const o=s[i++],r=mul();v=o==='+'?v+r:v-r}return v};
+ const v=add();if(i<s.length)bad();return String(+v.toPrecision(12))}
+const CMDS={
+ help:['List every command',()=>Object.entries(CMDS).map(([k,v])=>k.padEnd(11)+v[0]).concat('',{t:'Join commands with |, save with >, complete with Tab, recall with the up arrow.',c:'hi'})],
+ ls:['Show a folder',a=>{const n=node(parts(a[0]||''));if(!isDir(n))return[a[0]];const k=Object.keys(n).sort();return k.length?k.map(x=>isDir(n[x])?{t:x+'/',c:'hi'}:x):[{t:'Empty folder.'}]}],
+ cd:['Change folder',a=>{const p=parts(a[0]||'~');if(!isDir(node(p)))oops(`${a[0]} is a file. Use cat ${a[0]}.`);cwd=p;$('where').textContent='~'+p.map(x=>'/'+x).join('');return[]}],
+ tree:['Draw the folder tree',()=>{const o=[{t:'~/'+cwd.join('/'),c:'hi'}];const w=(n,p)=>Object.keys(n).sort().forEach((k,i,a)=>{const e=i===a.length-1;o.push(p+(e?'└─ ':'├─ ')+k);if(isDir(n[k]))w(n[k],p+(e?'   ':'│  '))});w(node(cwd),'');return o}],
+ cat:['Read a file',(a,i)=>src(a,i)],
+ echo:['Print text',a=>[a.join(' ')]],
+ grep:['Keep lines that match',(a,i)=>{if(!a[0])oops('Give a word to look for, like grep lamp notes/todo.txt.');return src(a,i,1).filter(x=>L(x).toLowerCase().includes(a[0].toLowerCase()))}],
+ sort:['Sort lines',(a,i)=>[...src(a,i)].sort((x,y)=>L(x).localeCompare(L(y),undefined,{numeric:true}))],
+ head:['First lines, 5 by default',(a,i)=>{const n=/^\d+$/.test(a[0]||'')?+a.shift():5;return src(a,i).slice(0,n)}],
+ wc:['Count lines and words',(a,i)=>{const s=src(a,i).map(L);return[`${s.length} lines, ${s.join(' ').split(/\s+/).filter(Boolean).length} words`]}],
+ chart:['Draw bars from numbers or a csv',(a,i)=>{const rows=a.length&&a.every(x=>!isNaN(x))?a.map((v,j)=>[String(j+1),+v]):src(a,i).map(x=>L(x).split(',')).map(r=>[r[0],parseFloat(r[r.length-1])]).filter(r=>!isNaN(r[1]));
+  if(!rows.length)oops('No numbers found. Try chart data/tides.csv.');const m=Math.max(...rows.map(r=>Math.abs(r[1])))||1,w=Math.max(...rows.map(r=>r[0].length));return rows.map(([k,v])=>({t:k.padStart(w)+'\t'+Math.abs(v)/m+'\t'+v,c:'bar'}))}],
+ calc:['Work out a sum',a=>[calc(a.join(''))]],
+ touch:['Make an empty file',a=>{const[d,k]=spot(a[0]||'');if(!own(d,k))d[k]='';return[]}],
+ mkdir:['Make a folder',a=>{const[d,k]=spot(a[0]||'');if(own(d,k))oops(`${a[0]} already exists.`);d[k]={};return[]}],
+ rm:['Delete a file or folder',a=>{const[d,k]=spot(a[0]||'');if(!own(d,k))oops(`Nothing called ${a[0]} here.`);delete d[k];try{node(cwd)}catch{CMDS.cd[1]([])}return[]}],
+ date:['Date and time',()=>[new Date().toString()]],
+ history:['Commands you have run',()=>hist.map((h,i)=>String(i+1).padStart(3)+'  '+h)],
+ theme:['Change the light: '+Object.keys(THEMES).join(', '),a=>{const k=Object.keys(THEMES),t=a[0]||k[(k.indexOf(theme)+1)%k.length];if(!own(THEMES,t))oops(`Themes are ${k.join(', ')}.`);setTheme(t);repaint();return[`Light set to ${t}.`]}],
+ fastfetch:['Your device beside a logo: '+Object.keys(LOGOS).join(', ')+', or all',a=>{if(a[0]==='all')return[{c:'fetch',t:'{"all":1}'}];if(a[0]){if(!own(LOGOS,a[0]))oops(`Logos are ${Object.keys(LOGOS).join(', ')}. Use fastfetch all to see them.`);logo=a[0];store.set('logo',logo)}
+  return[{c:'fetch',t:JSON.stringify({logo,rows:specs()})}]}],
+ clear:['Wipe the screen',()=>{out.textContent='';log=[];return[]}]
+};
+function put(t,c=''){const d=document.createElement('div');if(c)d.className=c;if(c==='fetch')drawFetch(d,JSON.parse(t));else if(c==='bar'){const[k,f,v]=t.split('\t'),b=document.createElement('i');b.style.width=`calc((100% - 18ch)*${+f||.01})`;d.append(k,b,v)}else d.textContent=t;out.append(d);d.querySelectorAll('canvas.logo').forEach(paint);log.push([t,c]);if(log.length>400){log.shift();out.firstChild.remove()}}
+const split=s=>{const o=[[]];for(const m of s.matchAll(/"([^"]*)"|'([^']*)'|([|>])|([^\s"'|>]+)/g)){if(m[3])o.push(m[3],[]);else o[o.length-1].push(m[1]??m[2]??m[4])}return o};
+function run(s){s=s.trim();put(s,'cmd');if(s){if(hist[hist.length-1]!==s)hist.push(s);hp=hist.length;
+ try{const t=split(s);let io=null;
+  for(let i=0;i<t.length;i+=2){const a=t[i];if(t[i-1]==='>'){if(!a[0])oops('Say which file to save to.');const[d,k]=spot(a[0]);if(own(d,k)&&isDir(d[k]))oops(`${a[0]} is a folder.`);d[k]=(io||[]).flatMap(plain).map(L).join('\n');io=[`Saved to ${a[0]}.`];continue}
+   let c=a.shift();if(c&&own(ALIAS,c))c=ALIAS[c];if(!c)oops('A command is missing next to | or >.');if(!own(CMDS,c)){const near=Object.keys(CMDS).find(k=>k[0]===c[0]&&Math.abs(k.length-c.length)<3);oops(`No command called ${c}. ${near?`Did you mean ${near}?`:'Type help for the list.'}`)}
+   io=CMDS[c][1](a,io&&io.flatMap(plain))}
+  for(const l of io||[])typeof l==='string'?put(l):put(l.t,l.c)}
+ catch(e){put(e instanceof Oops?e.message:'That did not work: '+e.message,'err')}}
+ out.scrollTop=out.scrollHeight;ripple(...mid(inp),1.3)}
+const caret=()=>{const b=inp.getBoundingClientRect();return[Math.min(b.right,b.left+inp.value.length*10),b.top+22]};
+inp.addEventListener('input',()=>ripple(...caret(),.4));
+$('ask').onsubmit=e=>{e.preventDefault();const v=inp.value;inp.value='';run(v)};
+inp.addEventListener('keydown',e=>{
+ if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();hp=Math.max(0,Math.min(hist.length,hp+(e.key==='ArrowUp'?-1:1)));inp.value=hist[hp]||''}
+ else if(e.key==='Tab'&&!e.shiftKey&&(inp.value||!out.dataset.tab)){e.preventDefault();out.dataset.tab=1;
+  const m=/(^|.*[\s|>])([^\s|>]*)$/.exec(inp.value),w=m[2],first=/(^|\|)\s*$/.test(m[1]);let opts=[],base='';
+  if(first)opts=Object.keys(CMDS).map(k=>k+' ');
+  else if(/(^|\|)\s*theme\s+$/.test(m[1]))opts=Object.keys(THEMES);
+  else if(/(^|\|)\s*(fast|neo)?fetch\s+$/.test(m[1]))opts=[...Object.keys(LOGOS),'all'];
+  else{base=w.slice(0,w.lastIndexOf('/')+1);try{const n=node(parts(base));opts=Object.keys(n).map(k=>base+k+(isDir(n[k])?'/':''))}catch{}}
+  opts=opts.filter(o=>o.startsWith(w));if(!opts.length)return;
+  let p=opts[0];for(const o of opts)while(!o.startsWith(p))p=p.slice(0,-1);
+  if(p.length>w.length)inp.value=m[1]+p;else if(opts.length>1){put(opts.map(o=>o.trim()).join('   '),'hi');out.scrollTop=out.scrollHeight}}
+ else if(e.ctrlKey&&e.key==='l'){e.preventDefault();CMDS.clear[1]()}
+ else if(e.ctrlKey&&e.key==='c'&&inp.selectionStart===inp.selectionEnd){e.preventDefault();put(inp.value+' ^C','cmd');inp.value='';hp=hist.length}
+});
+out.addEventListener('click',()=>{if(!String(getSelection())&&matchMedia('(pointer:fine)').matches)inp.focus()});
+
+function start(s){
+ if(s&&s.v===3){fs=s.fs;cwd=s.cwd;hist=s.hist;hp=hist.length;$('where').textContent='~'+cwd.map(x=>'/'+x).join('');s.log.forEach(l=>put(...l));inp.value=s.typed||'';if(!s.f)run('fastfetch')}
+ else{run('fastfetch');put('');put('Type help to see the commands.','hi')}
+ out.scrollTop=out.scrollHeight;measure();
+ if(matchMedia('(pointer:fine)').matches)inp.focus({preventScroll:true});requestAnimationFrame(frame)}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({v:3,f:1,log,fs,cwd,hist,typed:inp.value}));
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script>
+</body>
+</html>
