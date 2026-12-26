@@ -163,6 +163,9 @@ class RoundButton extends StatelessWidget {
   }
 }
 
+/// A line of text in a field.
+const fieldLine = 20.0;
+
 /// A text field on a widget. On the desktop the widgets' surface has no
 /// keyboard until the pointer is on a field; Esc or a click elsewhere gives
 /// it back.
@@ -237,8 +240,23 @@ class _WidgetFieldState extends State<WidgetField> {
       maxLines: widget.multiline ? null : 1,
       textAlignVertical: widget.multiline ? TextAlignVertical.top : TextAlignVertical.center,
       cursorColor: s.accent,
-      style: widget.multiline ? s.body.copyWith(height: 1.45) : s.body,
-      decoration: InputDecoration.collapsed(hintText: widget.hint, hintStyle: s.body.copyWith(color: s.dim)),
+      // Every line the same height, so whole ones can be shown.
+      style: s.body.copyWith(height: fieldLine / s.body.fontSize!, leadingDistribution: TextLeadingDistribution.even),
+      strutStyle: StrutStyle(fontFamily: s.body.fontFamily, fontSize: s.body.fontSize, height: fieldLine / s.body.fontSize!, leadingDistribution: TextLeadingDistribution.even, forceStrutHeight: true),
+      // None of the app theme's box: the widget draws its own, or none.
+      decoration: InputDecoration(
+        isCollapsed: true,
+        // The desktop's compact density would push the line off centre.
+        visualDensity: VisualDensity.standard,
+        filled: false,
+        contentPadding: EdgeInsets.zero,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        hintText: widget.hint,
+        hintMaxLines: widget.multiline ? 3 : 1,
+        hintStyle: s.body.copyWith(height: fieldLine / s.body.fontSize!, leadingDistribution: TextLeadingDistribution.even, color: s.dim),
+      ),
       onChanged: widget.onChanged,
       onTapOutside: (_) => _focus.unfocus(),
       // Enter keeps the field: the next task can be typed at once.
@@ -254,7 +272,13 @@ class _WidgetFieldState extends State<WidgetField> {
           onHover: (_) => _point(true),
           onExit: (_) => _point(false),
           child: widget.multiline
-              ? field
+              // As tall as whole lines, so none is cut in half.
+              ? LayoutBuilder(
+                  builder: (context, c) => Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(height: (c.maxHeight / fieldLine).floor() * fieldLine, child: ClipRect(child: field)),
+                  ),
+                )
               : AnimatedContainer(
                   duration: const Duration(milliseconds: 120),
                   height: 34,

@@ -117,7 +117,7 @@ class _WorldState extends State<_World> with Ticking {
           child: LayoutBuilder(builder: (context, b) {
             // As many as fit, none cut off.
             final fit = (b.maxHeight / 36).floor().clamp(1, cities.length);
-            return Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [for (final city in cities.take(fit)) _row(city)]);
+            return Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [for (final city in cities.take(fit)) _row(city, narrow: b.maxWidth < 240)]);
           }),
         ),
       ]);
@@ -140,10 +140,14 @@ class _WorldState extends State<_World> with Ticking {
     ]);
   }
 
-  Widget _row(_City city) {
+  Widget _row(_City city, {required bool narrow}) {
     final s = still;
     final z = city.zone;
     final there = z?.at(now);
+    final day = there == null ? '' : dayText(there, now);
+    final off = there == null ? '' : offsetText(z!.offsetAt(now), now.timeZoneOffset);
+    // Little room: the day only when it isn't today.
+    final under = there == null ? 'City not found' : (narrow ? (day == 'Today' ? off : day) : '$day · $off');
     final night = there != null && (there.hour < 6 || there.hour >= 19);
     return SizedBox(
       height: 36,
@@ -153,7 +157,7 @@ class _WorldState extends State<_World> with Ticking {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             Text(city.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 14, color: s.ink, height: 1.2)),
-            Text(there == null ? 'City not found' : '${dayText(there, now)} · ${offsetText(z!.offsetAt(now), now.timeZoneOffset)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.dim, height: 1.25)),
+            Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.dim, height: 1.25)),
           ]),
         ),
         const SizedBox(width: 8),

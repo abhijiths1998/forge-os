@@ -65,7 +65,10 @@ class _TodoState extends State<_Todo> {
             Expanded(
               child: items.isEmpty
                   ? const EmptyState(icon: Icons.task_alt_rounded, title: 'Nothing to do', message: 'Type a task below and press Enter.')
-                  : ReorderableListView.builder(
+                  // As tall as whole rows, so none is cut in half.
+                  : LayoutBuilder(builder: (context, b) => Align(
+                      alignment: Alignment.topCenter,
+                      child: SizedBox(height: (b.maxHeight / _rowHeight).floor() * _rowHeight, child: ReorderableListView.builder(
                       padding: EdgeInsets.zero,
                       buildDefaultDragHandles: false,
                       proxyDecorator: (child, _, _) => Material(color: s.selected, borderRadius: BorderRadius.circular(10), child: child),
@@ -75,7 +78,7 @@ class _TodoState extends State<_Todo> {
                         list.move(items[from].id, to < rest.length ? rest[to].id : null);
                       },
                       itemBuilder: (context, i) => _Row(key: ValueKey(items[i].id), list: list, item: items[i], index: i),
-                    ),
+                    )))),
             ),
             // Only the tall one has room for it beside the field.
             if (list.done > 0 && c.maxHeight >= 250)
@@ -89,6 +92,8 @@ class _TodoState extends State<_Todo> {
         }),
       );
 }
+
+const _rowHeight = 32.0;
 
 class _Row extends StatefulWidget {
   const _Row({super.key, required this.list, required this.item, required this.index});
@@ -111,7 +116,7 @@ class _RowState extends State<_Row> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: SizedBox(
-        height: 32,
+        height: _rowHeight,
         child: Row(children: [
           Semantics(
             checked: item.done,
