@@ -28,6 +28,12 @@
 # 61 MB in use after start, 65 after the first lock loads its fonts; about
 # 17 MB anonymous, no more once big blocks were no longer kept in arenas).
 #
+# Big blocks of the compositor are traced (soak-big.c). NVIDIA's driver keeps
+# up to a few full-screen buffers of its own, made inside eglSwapBuffers for
+# the nested window; the real screen path (GBM and DRM) never calls that. Those
+# blocks, and only those, are left out of the slopes, by their backtrace. They
+# are still in the RSS that is judged, and are listed in the summary.
+#
 # SOAK_FAULT=kill-daemon|leak|slow-leak|stuck|ticking makes a fault on
 # purpose, to show that it is caught (slow-leak: 16 KB a second inside the
 # compositor, which only the slope sees). SOAK_ACTIONS sets the actions in a cycle (default 30).
@@ -67,8 +73,12 @@ ln -sfn "$D/target/fake/debug/forge-comp" "$bin/forge-comp"
 
 [[ ${SOAK_FAULT:-} == slow-leak ]] && SOAK_COMP_ENV=FORGE_TEST_LEAK_KB=16
 
+cc -O1 -shared -fPIC -o "$out/soak-big.so" "$D/tools/soak-big.c" || die "soak-big.c didn't build"
+: >"$out/big.log"
+
 echo "starting the rig..."
 CARGO_TARGET_DIR=${bin%/release} "$D/tools/shot.sh" --keep --new-user --notifications --env FORGE_FRAME_STATS=1 --env FORGE_MEM_STATS=2 \
+    --env "LD_PRELOAD=$out/soak-big.so" --env "BIG_LOG=$out/big.log" \
     ${SOAK_COMP_ENV:+--env "$SOAK_COMP_ENV"} \
     --wait 8 --out "$out/start.png" >"$out/rig.log" 2>&1 || { tail -n 30 "$out/rig.log" >&2; die "the rig didn't start"; }
 W=$(sed -n 's/^stop it with: .* --stop //p' "$out/rig.log")
@@ -92,11 +102,12 @@ ACTIONS = int(os.environ.get("SOAK_ACTIONS", "30"))
 # The most a process may have grown by (last third against first third) before
 # it counts as a leak. Both the amount and the share must be passed for memory.
 #                 RSS MB, RSS share, fds, threads, GPU MB
-# The shell's RSS is judged on its floor (see growth): Flutter's collector
-# swings it between 310 and 475 MB, and two high rests at the end read as
-# 145 MB of growth in a run where it was back at 310 afterwards.
+# The shell's RSS is judged on its floor over all samples, busy ones too:
+# Flutter's collector swings it between 310 and 475 MB, but it comes back to
+# about 310 in all 24 long lives seen, the floor rising 12 MB at most; a leak
+# lifts the floor. RSS and anonymous memory include what is swapped out.
 LIMITS = {"comp": (60, 0.15, 24, 6, 150),
-          "shell": (150, 0.25, 40, 12, 200),
+          "shell": (30, 0.05, 40, 12, 200),
           "daemon": (30, 0.20, 16, 6, 0),
           "leaker": (60, 0.15, 24, 6, 0)}
 # The slope (Theil-Sen: the median of all pairs' slopes, so one odd sample
@@ -114,6 +125,7 @@ SLOPE_RESTS = 6     # in the last half, to judge
 SLOPE_SPAN = 300    # seconds they must cover
 WARMUP = 2          # rests of a process before it is judged
 ENOUGH = 4          # rests after the warm-up needed to judge
+FLOOR_ENOUGH = 20   # samples needed to judge a floor
 MAX_CORES = 1.7     # average; it slows down above this
 rng = random.Random(SEED)
 start = time.time()
@@ -421,19 +433,39 @@ def gpu_memory():
     rows = (line.split() for line in text.splitlines() if not line.startswith("#"))
     return {int(r[1]): int(r[3]) for r in rows if len(r) > 3 and r[1].isdigit() and r[3].isdigit()}
 
+def swap_buffers():
+    """(blocks, MB) alive now that the driver made inside eglSwapBuffers."""
+    held, block = {}, None
+    with open(f"{OUT}/big.log", errors="replace") as f:
+        for line in f:
+            if line.startswith("BIG "):
+                _, _, at, size, *_ = line.split()
+                block = [at, int(size), False]
+            elif line.startswith("BIGEND") and block:
+                if block[2]:
+                    held[block[0]] = block[1]
+                block = None
+            elif line.startswith("BIGFREE"):
+                held.pop(line.split()[1], None)
+            elif block and "libnvidia-egl-wayland" in line:
+                block[2] = True
+    return len(held), sum(held.values()) / (1 << 20)
+
 def measure(pid, gpu):
     status = open(f"/proc/{pid}/status").read()
     get = lambda k: int(re.search(rf"^{k}:\s+(\d+)", status, re.M)[1])
     roll = open(f"/proc/{pid}/smaps_rollup").read()
-    anon = int(re.search(r"(?m)^Anonymous:\s+(\d+)", roll)[1]) / 1024
+    swapped = int(re.search(r"(?m)^Swap:\s+(\d+)", roll)[1]) / 1024
+    anon = int(re.search(r"(?m)^Anonymous:\s+(\d+)", roll)[1]) / 1024 + swapped
     used = kept = None
+    swaps, swap = swap_buffers() if pid == comp else (0, 0.0)
     if pid == comp:
         # The allocator's own count, logged every 2 s (FORGE_MEM_STATS).
         with open(f"{W}/comp.log", errors="replace") as f:
             said = re.findall(r"memory: ([\d.]+) MB in use, ([\d.]+) MB kept", f.read())
         if said:
             used, kept = map(float, said[-1])
-    return {"at": time.time(), "anon_mb": anon, "used_mb": used, "kept_mb": kept, "rss_mb": get("VmRSS") / 1024, "fds": len(os.listdir(f"/proc/{pid}/fd")), "threads": get("Threads"), "gpu_mb": gpu.get(pid)}
+    return {"at": time.time(), "anon_mb": anon, "used_mb": used, "kept_mb": kept, "swaps": swaps, "swap_mb": swap, "rss_mb": get("VmRSS") / 1024 + swapped, "fds": len(os.listdir(f"/proc/{pid}/fd")), "threads": get("Threads"), "gpu_mb": gpu.get(pid)}
 
 cgroup = "/sys/fs/cgroup" + open("/proc/self/cgroup").read().strip().split(":", 2)[2] + "/cpu.stat"
 
@@ -446,8 +478,9 @@ def cpu_seconds():
 cpu0 = cpu_seconds()
 out_csv = open(f"{OUT}/samples.csv", "w", newline="", buffering=1)
 table = csv.writer(out_csv)
-table.writerow(["seconds", "cycle", "kind", "process", "pid", "rss_mb", "fds", "threads", "gpu_mb", "windows", "frames", "anon_mb", "used_mb", "kept_mb"])
+table.writerow(["seconds", "cycle", "kind", "process", "pid", "rss_mb", "fds", "threads", "gpu_mb", "windows", "frames", "anon_mb", "used_mb", "kept_mb", "swap_mb"])
 rests = {}      # (process, pid) -> rows measured at rest
+shell_rss = {}  # pid -> the shell's RSS in every sample
 leaker = None
 cycle = 0
 idle_checks = 0
@@ -461,7 +494,9 @@ def sample(kind):
             m = measure(pid, gpu)
         except (OSError, TypeError):
             raise Fail(f"{name} died")
-        table.writerow([round(time.time() - start, 1), cycle, kind, name, pid, round(m["rss_mb"], 1), m["fds"], m["threads"], m["gpu_mb"] if m["gpu_mb"] is not None else "", windows, count_frames(), round(m["anon_mb"], 1), m["used_mb"], m["kept_mb"]])
+        table.writerow([round(time.time() - start, 1), cycle, kind, name, pid, round(m["rss_mb"], 1), m["fds"], m["threads"], m["gpu_mb"] if m["gpu_mb"] is not None else "", windows, count_frames(), round(m["anon_mb"], 1), m["used_mb"], m["kept_mb"], round(m["swap_mb"], 1)])
+        if name == "shell":
+            shell_rss.setdefault(pid, []).append(m["rss_mb"])
         if kind == "rest":
             # What the anonymous memory is in, for when it grows.
             with open(f"{OUT}/maps-{name}.txt", "a") as f:
@@ -483,20 +518,23 @@ def sample(kind):
                         pass
             rests.setdefault((name, pid), []).append(m)
 
-def growth(rows, key_, floor=False):
-    """(growth, where it started) from the first third of the rests to the
-    last; with floor, from the lowest of the first half to the lowest of the
-    last, for memory that swings and comes back."""
+def growth(rows, key_):
+    """(growth, where it started) from the first third of the rests to the last."""
     values = [r[key_] for r in rows if r[key_] is not None]
     if len(values) < ENOUGH:
         return None
-    if floor:
-        half = len(values) // 2
-        first = min(values[:half])
-        return min(values[-half:]) - first, first
     third = max(2, len(values) // 3)
     first = statistics.median(values[:third])
     return statistics.median(values[-third:]) - first, first
+
+def floor_growth(values):
+    """(growth, where it started) from the lowest of the first half to the
+    lowest of the last, for memory that swings and comes back."""
+    if len(values) < FLOOR_ENOUGH:
+        return None
+    half = len(values) // 2
+    first = min(values[:half])
+    return min(values[half:]) - first, first
 
 def theil_sen(points):
     """The median slope of all pairs of (seconds, value), per hour."""
@@ -506,7 +544,7 @@ def slope(rows, key_):
     """(MB an hour, the rise in MB, the lesser slope of the two quarters)
     over the last half, or None. A step taken once, in the middle, looks
     like a slope to the whole half; a leak climbs in both of its parts."""
-    half = [(r["at"], r[key_]) for r in rows[len(rows) // 2:] if r[key_] is not None]
+    half = [(r["at"], r[key_] - r["swap_mb"]) for r in rows[len(rows) // 2:] if r[key_] is not None]
     if len(half) < SLOPE_RESTS or half[-1][0] - half[0][0] < SLOPE_SPAN:
         return None
     rate = theil_sen(half)
@@ -525,7 +563,7 @@ def judge():
         cells = [f"{name:7} {pid:>7} {len(rows):>4}"]
         for key_, limit in (("rss_mb", rss_limit), ("fds", fd_limit), ("threads", thread_limit), ("gpu_mb", gpu_limit)):
             last = rows[-1][key_]
-            g = growth(rows, key_, floor=name == "shell" and key_ == "rss_mb")
+            g = floor_growth(shell_rss[pid]) if name == "shell" and key_ == "rss_mb" else growth(rows, key_)
             if g is None:
                 cells.append(f"{'-' if last is None else round(last):>6} {'?':>7}")
                 continue
@@ -545,6 +583,8 @@ def judge():
             limit, noise = SLOPES[(name, key_)]
             if rate > limit and rise > noise and sustained > limit / 2:
                 bad.append(f"{name} {key_} is climbing at {rate:.0f} MB an hour ({rise:.0f} MB over the last half; limit {limit} MB/h)")
+        if rows[-1]["swaps"] or any(r["swaps"] for r in rows):
+            cells.append(f"(without the driver's swap buffers: {rows[-1]['swaps']} now, {max(r['swaps'] for r in rows)} at most, {rows[-1]['swap_mb']:.0f} MB)")
         lines.append(" ".join(cells))
     return lines, bad
 
