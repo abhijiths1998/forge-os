@@ -101,7 +101,10 @@ LIMITS = {"comp": (60, 0.15, 24, 6, 150),
 # and the rise over that half below which it is noise. "used" is the
 # allocator's count of memory in use (compositor only), "anon" the process's
 # anonymous memory, which also sees what the allocator keeps. The shell is
-# left out: Flutter's collector moves it by 100 MB.
+# left out: Flutter's collector moves it by 100 MB. It fails only if each
+# quarter of that half climbs too, at half the limit: a one-off of 8 MB
+# (the NVIDIA driver's own buffer for the nested window's swaps, seen once in
+# a run) must not read as a leak.
 #          MB/hour, noise MB
 SLOPES = {("comp", "used_mb"): (6, 3), ("comp", "anon_mb"): (15, 8), ("daemon", "anon_mb"): (15, 8)}
 SLOPE_RESTS = 6     # in the last half, to judge
@@ -457,6 +460,16 @@ def sample(kind):
             raise Fail(f"{name} died")
         table.writerow([round(time.time() - start, 1), cycle, kind, name, pid, round(m["rss_mb"], 1), m["fds"], m["threads"], m["gpu_mb"] if m["gpu_mb"] is not None else "", windows, count_frames(), round(m["anon_mb"], 1), m["used_mb"], m["kept_mb"]])
         if kind == "rest":
+            # What the anonymous memory is in, for when it grows.
+            with open(f"{OUT}/maps-{name}.txt", "a") as f:
+                f.write(f"== cycle {cycle}\n")
+                where = ""
+                for line in open(f"/proc/{pid}/smaps"):
+                    if re.match(r"[0-9a-f]+-", line):
+                        part = line.split(maxsplit=5)
+                        where = f"{part[0]} {part[5].strip() if len(part) > 5 else '[anon]'}"
+                    elif line.startswith("Anonymous:") and int(line.split()[1]) >= 256:
+                        f.write(f"{line.split()[1]} kB {where}\n")
             # What the descriptors are, for when their number grows.
             with open(f"{OUT}/fds-{name}.txt", "a") as f:
                 f.write(f"== cycle {cycle}\n")
@@ -475,13 +488,21 @@ def growth(rows, key_):
     first = statistics.median(values[:third])
     return statistics.median(values[-third:]) - first, first
 
+def theil_sen(points):
+    """The median slope of all pairs of (seconds, value), per hour."""
+    return statistics.median((b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(points) for b in points[i + 1:]) * 3600
+
 def slope(rows, key_):
-    """(MB an hour, the rise in MB) over the last half, or None."""
+    """(MB an hour, the rise in MB, the lesser slope of the two quarters)
+    over the last half, or None. A step taken once, in the middle, looks
+    like a slope to the whole half; a leak climbs in both of its parts."""
     half = [(r["at"], r[key_]) for r in rows[len(rows) // 2:] if r[key_] is not None]
     if len(half) < SLOPE_RESTS or half[-1][0] - half[0][0] < SLOPE_SPAN:
         return None
-    per_second = statistics.median((b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(half) for b in half[i + 1:])
-    return per_second * 3600, per_second * (half[-1][0] - half[0][0])
+    rate = theil_sen(half)
+    middle = len(half) // 2
+    sustained = min(theil_sen(half[:middle + 1]), theil_sen(half[middle:]))
+    return rate, rate * (half[-1][0] - half[0][0]) / 3600, sustained
 
 def judge():
     """The growth of each process since its warm-up; (lines, failures)."""
@@ -509,10 +530,10 @@ def judge():
             if found is None:
                 cells.append(f"{key_[:-3]} ?")
                 continue
-            rate, rise = found
+            rate, rise, sustained = found
             cells.append(f"{key_[:-3]} {rows[-1][key_]:.0f} MB {rate:+.1f}/h")
             limit, noise = SLOPES[(name, key_)]
-            if rate > limit and rise > noise:
+            if rate > limit and rise > noise and sustained > limit / 2:
                 bad.append(f"{name} {key_} is climbing at {rate:.0f} MB an hour ({rise:.0f} MB over the last half; limit {limit} MB/h)")
         lines.append(" ".join(cells))
     return lines, bad
