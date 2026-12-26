@@ -37,6 +37,7 @@
 # SOAK_FAULT=kill-daemon|leak|slow-leak|stuck|ticking makes a fault on
 # purpose, to show that it is caught (slow-leak: 16 KB a second inside the
 # compositor, which only the slope sees). SOAK_ACTIONS sets the actions in a cycle (default 30).
+# SOAK_MOTION sets theme.json's window motion (MOTION.md) for the whole run.
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 minutes=120 seed=$((RANDOM * 32768 + RANDOM)) out=""
@@ -84,9 +85,23 @@ CARGO_TARGET_DIR=${bin%/release} "$D/tools/shot.sh" --keep --new-user --notifica
 W=$(sed -n 's/^stop it with: .* --stop //p' "$out/rig.log")
 [[ -n $W && -f $W/shot-run ]] || die "no rig folder"
 
+# SOAK_MOTION='{"open": "random", …}': theme.json's window motion, all through.
+theme=$W/config/forge/theme.json
+if [[ -n ${SOAK_MOTION:-} ]]; then
+    python3 -I - "$theme" "$SOAK_MOTION" <<'EOF' || die "SOAK_MOTION"
+import json, os, pathlib, sys
+f = pathlib.Path(sys.argv[1])
+theme = json.loads(f.read_text()) if f.exists() else {}
+theme["motion"] = json.loads(sys.argv[2])
+f.with_suffix(".new").write_text(json.dumps(theme))
+os.replace(f.with_suffix(".new"), f)
+EOF
+fi
+
 stop() {
     local f
     for f in "$W"/*.log; do [[ -f $f ]] && cp "$f" "$out/"; done
+    [[ -f $theme ]] && cp "$theme" "$out/theme-end.json"
     "$D/tools/shot.sh" --stop "$W"
 }
 trap stop EXIT
