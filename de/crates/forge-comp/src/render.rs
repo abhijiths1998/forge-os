@@ -98,14 +98,29 @@ fn glass_parts(layer: &LayerSurface, size: Size<i32, Logical>) -> Vec<(Rectangle
     with_states(layer.wl_surface(), |s| {
         let mut attrs = s.cached_state.get::<SurfaceAttributes>();
         attrs.current().input_region.as_ref().map_or_else(Vec::new, |r| {
-            r.rects
-                .iter()
-                .filter(|(k, r)| matches!(k, RectangleKind::Add) && r.size.w > 0 && r.size.h > 0 && !(r.size.w >= size.w && r.size.h >= size.h) && (r.size.h >= 8 || r.size.w < 8))
+            let added = r.rects.iter().filter(|(k, r)| matches!(k, RectangleKind::Add) && r.size.w > 0 && r.size.h > 0).map(|(_, r)| *r);
+            join_bands(added)
+                .into_iter()
+                .filter(|r| !(r.size.w >= size.w && r.size.h >= size.h) && (r.size.h >= 8 || r.size.w < 8))
                 .take(max)
-                .map(|(_, r)| (*r, round(*r)))
+                .map(|r| (r, round(r)))
                 .collect()
         })
     })
+}
+
+/// GTK hands an input region over in horizontal bands, top down: a card
+/// beside a shorter one arrives in slices. Slices with the same sides that
+/// sit on each other are one piece again.
+fn join_bands(bands: impl IntoIterator<Item = Rectangle<i32, Logical>>) -> Vec<Rectangle<i32, Logical>> {
+    let mut out: Vec<Rectangle<i32, Logical>> = Vec::new();
+    for r in bands {
+        match out.iter_mut().find(|o| o.loc.x == r.loc.x && o.size.w == r.size.w && o.loc.y + o.size.h == r.loc.y) {
+            Some(o) => o.size.h += r.size.h,
+            None => out.push(r),
+        }
+    }
+    out
 }
 
 /// The corner radius of forge-shell's widget cards (widgets/card.dart).
@@ -1012,4 +1027,17 @@ fn lock_layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, 
         out.push(ForgeElement::Solid(SolidColorRenderElement::new(id, Rectangle::from_size(size), 0, colour, Kind::Unspecified)));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_beside_a_shorter_one_is_one_piece_again() {
+        let r = |x, y, w, h| Rectangle::<i32, Logical>::new((x, y).into(), (w, h).into());
+        // A 300 high card and a 240 high one, as the region arrives.
+        let bands = [r(0, 0, 300, 240), r(400, 0, 200, 240), r(0, 240, 300, 60), r(0, 400, 300, 50)];
+        assert_eq!(join_bands(bands), [r(0, 0, 300, 300), r(400, 0, 200, 240), r(0, 400, 300, 50)]);
+    }
 }
