@@ -30,6 +30,7 @@
 #include <flutter_linux/flutter_linux.h>
 #include <gtk-layer-shell.h>
 
+#include <linux/close_range.h>
 #include <unistd.h>
 
 #include <cstring>
@@ -77,6 +78,9 @@ static char** restart_args = nullptr;
 static void restart(const char* why) {
   if (restart_args == nullptr) return;
   g_message("forge-shell starts over: %s", why);
+  // The engine and the GPU driver open descriptors that would otherwise live
+  // through the exec, four more with every change of screen.
+  close_range(3, ~0U, CLOSE_RANGE_CLOEXEC);
   execv("/proc/self/exe", restart_args);
   g_warning("forge-shell could not restart");
 }
