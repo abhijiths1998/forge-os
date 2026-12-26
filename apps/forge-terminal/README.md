@@ -11,6 +11,16 @@ Version 2 replaced the Flutter terminal of 1.x.
   terminal that slides in from the top, 60 % of the screen high. It's its
   own application id, so ordinary windows are left alone. Super+` opens it
   in both sessions (Hyprland and ForgeDE).
+- **Meniscus look.** `forge-terminal --meniscus` (or its launcher entry
+  "Meniscus", or `"look": "meniscus"` in `terminal.json`) opens the liquid
+  glass terminal from the Still Water design: two shader passes (flowing
+  light + refracted glass), two spring-driven panes that stretch and fuse,
+  ripples on typing/Enter/theme switch, Martian Mono 13 px on 1.7, five
+  saved themes (`reef`, `ember`, `glacier`, `kelp`, `ink`) plus `forge`
+  following the desktop accent, and a no-GL fallback. Companion CLI:
+  `meniscus theme|fetch|chart|calc`. The five lit logos render over
+  reserved rows and scroll cleanly with VTE. Your zsh dotfiles are never
+  modified.
 - **The theme, live.** `~/.config/forge/theme.json` is watched: dark/light,
   the accent and `terminalOpacity` restyle open windows at once. Missing
   fields fall back to Forge Glass.

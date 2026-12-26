@@ -197,7 +197,7 @@ static void test_settings(void)
     g_assert_false(s.fetch_on_start);
 
     /* Round trip. */
-    ForgeSettings a = { 12.0, 2000, g_strdup("Mono"), 4, FALSE }, b = { 0 };
+    ForgeSettings a = { 12.0, 2000, g_strdup("Mono"), 4, FALSE, g_strdup("meniscus") }, b = { 0 };
     char *json = forge_settings_to_json(&a);
     g_assert_true(forge_settings_parse(json, &b, NULL));
     g_assert_cmpfloat(b.font_size, ==, 12.0);
@@ -205,6 +205,7 @@ static void test_settings(void)
     g_assert_cmpstr(b.font, ==, "Mono");
     g_assert_cmpint(b.padding, ==, 4);
     g_assert_false(b.fetch_on_start);
+    g_assert_cmpstr(b.look, ==, "meniscus");
     g_free(json);
     forge_settings_clear(&a);
     forge_settings_clear(&b);

@@ -1,6 +1,7 @@
 /* Checks Meniscus theme palettes (contrast and required colours) without a display. */
 #include "../src/meniscus.h"
 #include "../src/meniscus-gl.h"
+#include "../src/meniscus-logos.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -85,9 +86,48 @@ static void test_palettes(void)
     }
 }
 
+static void test_logos(void)
+{
+    float pal[4][3];
+    meniscus_theme_raw_palette("reef", pal);
+    const int sz = 128;
+    guint8 *buf = g_malloc((size_t)sz * sz * 4);
+    for (int i = 0; i < MENISCUS_LOGO_COUNT; i++) {
+        g_assert_true(meniscus_logo_render_rgba(meniscus_logo_names[i], sz, pal, buf));
+        int opaque = 0;
+        for (int k = 0; k < sz * sz; k++)
+            if (buf[k * 4 + 3] > 200)
+                opaque++;
+        g_assert_cmpint(opaque, >, sz * sz / 8);
+        /* Top-left corner must be transparent. */
+        g_assert_cmpint(buf[3], ==, 0);
+        g_print("ok logo %s: %d opaque px\n", meniscus_logo_names[i], opaque);
+    }
+    g_assert_false(meniscus_logo_render_rgba("unknown", sz, pal, buf));
+    g_free(buf);
+}
+
+static void test_forge_theme(void)
+{
+    const GdkRGBA glass = { 0x26 / 255.0, 0x26 / 255.0, 0x2a / 255.0, 1.0 };
+    GdkRGBA acc = { 0.498, 0.557, 0.961, 1.0 };
+    meniscus_set_forge_accent(&acc);
+    ForgePalette p;
+    meniscus_theme_palette("forge", &p);
+    assert_near(p.bg.alpha, 0.0, "forge.bg.alpha");
+    for (int i = 0; i < 16; i++) {
+        double cr = contrast(p.ansi[i], glass);
+        double min_cr = (i == 8) ? 3.0 : 4.5;
+        g_assert_cmpfloat(cr, >=, min_cr);
+    }
+    g_print("ok forge theme contrast\n");
+}
+
 int main(int argc, char **argv)
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/meniscus/palettes", test_palettes);
+    g_test_add_func("/meniscus/forge-theme", test_forge_theme);
+    g_test_add_func("/meniscus/logos", test_logos);
     return g_test_run();
 }

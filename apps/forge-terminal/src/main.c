@@ -12,6 +12,7 @@
 
 #include "theme.h"
 #include "meniscus.h"
+#include "meniscus-logos.h"
 
 #define APP_ID "org.forgeos.terminal"
 #define DROPDOWN_ID "org.forgeos.terminal.dropdown"
@@ -206,6 +207,9 @@ static void style_meniscus_terminal(Win *w, VteTerminal *t)
     vte_terminal_set_cell_height_scale(t, scale);
     pango_font_description_free(fd);
     vte_terminal_set_scrollback_lines(t, the_settings.scrollback);
+    GtkWidget *layer = g_object_get_data(G_OBJECT(t), "meniscus-logo-layer");
+    if (layer)
+        gtk_widget_queue_draw(layer);
 }
 
 static void style_terminal(VteTerminal *t)
@@ -228,6 +232,10 @@ static void for_each_term(GtkWidget *w, void (*fn)(VteTerminal *, gpointer), gpo
 {
     if (VTE_IS_TERMINAL(w)) {
         fn(VTE_TERMINAL(w), data);
+    } else if (GTK_IS_OVERLAY(w)) {
+        GtkWidget *c = gtk_overlay_get_child(GTK_OVERLAY(w));
+        if (c)
+            for_each_term(c, fn, data);
     } else if (GTK_IS_PANED(w)) {
         for_each_term(gtk_paned_get_start_child(GTK_PANED(w)), fn, data);
         for_each_term(gtk_paned_get_end_child(GTK_PANED(w)), fn, data);
@@ -273,6 +281,175 @@ static void on_meniscus_theme_changed(MeniscusDesk *desk, const char *name, gpoi
         gtk_widget_grab_focus(GTK_WIDGET(w->current->focus));
 }
 
+/* ---- Meniscus logo overlay (draws lit 960px-downscaled logos over VTE) -- */
+
+typedef struct {
+    Win *win;
+    VteTerminal *term;
+    char theme[32];
+    int surf_size;
+    cairo_surface_t *surf[MENISCUS_LOGO_COUNT];
+} LogoLayer;
+
+static void logo_layer_free(gpointer data)
+{
+    LogoLayer *ll = data;
+    for (int i = 0; i < MENISCUS_LOGO_COUNT; i++)
+        if (ll->surf[i])
+            cairo_surface_destroy(ll->surf[i]);
+    g_free(ll);
+}
+
+static cairo_surface_t *logo_layer_get(LogoLayer *ll, const char *name, int px_size)
+{
+    int idx = -1;
+    for (int i = 0; i < MENISCUS_LOGO_COUNT; i++)
+        if (!strcmp(meniscus_logo_names[i], name))
+            idx = i;
+    if (idx < 0 || px_size <= 0)
+        return NULL;
+    const char *theme = (ll->win && ll->win->desk) ? meniscus_desk_get_theme(ll->win->desk) : "reef";
+    int sz = CLAMP(px_size, 64, 512);
+    if (strcmp(ll->theme, theme) != 0 || ll->surf_size != sz) {
+        for (int i = 0; i < MENISCUS_LOGO_COUNT; i++) {
+            if (ll->surf[i]) {
+                cairo_surface_destroy(ll->surf[i]);
+                ll->surf[i] = NULL;
+            }
+        }
+        g_strlcpy(ll->theme, theme, sizeof(ll->theme));
+        ll->surf_size = sz;
+    }
+    if (!ll->surf[idx]) {
+        float pal[4][3];
+        meniscus_theme_raw_palette(theme, pal);
+        guint8 *rgba = g_malloc((size_t)sz * sz * 4);
+        if (meniscus_logo_render_rgba(name, sz, pal, rgba)) {
+            cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, sz, sz);
+            unsigned char *dst = cairo_image_surface_get_data(s);
+            int stride = cairo_image_surface_get_stride(s);
+            for (int y = 0; y < sz; y++) {
+                guint32 *row = (guint32 *)(dst + y * stride);
+                const guint8 *src = rgba + (size_t)y * sz * 4;
+                for (int x = 0; x < sz; x++) {
+                    guint8 r = src[x * 4 + 0], g = src[x * 4 + 1];
+                    guint8 b = src[x * 4 + 2], a = src[x * 4 + 3];
+                    guint8 pr = (guint8)((r * a + 127) / 255);
+                    guint8 pg = (guint8)((g * a + 127) / 255);
+                    guint8 pb = (guint8)((b * a + 127) / 255);
+                    row[x] = ((guint32)a << 24) | ((guint32)pr << 16) | ((guint32)pg << 8) | pb;
+                }
+            }
+            cairo_surface_mark_dirty(s);
+            ll->surf[idx] = s;
+        }
+        g_free(rgba);
+    }
+    return ll->surf[idx];
+}
+
+static void logo_layer_draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data)
+{
+    (void)area; (void)width;
+    LogoLayer *ll = data;
+    if (!ll || !ll->term)
+        return;
+    double cw = (double)vte_terminal_get_char_width(ll->term);
+    double ch = (double)vte_terminal_get_char_height(ll->term);
+    if (cw < 1.0 || ch < 1.0)
+        return;
+    int vis_rows = (int)ceil(height / ch) + 1;
+    int dpr = MAX(1, gtk_widget_get_scale_factor(GTK_WIDGET(area)));
+
+    typedef struct { char name[16]; int col; int origin_row; char mode; } Hit;
+    Hit hits[16];
+    int nhits = 0;
+
+    static const int scan_cols[] = { 0, 20, 40, 60, 80 };
+    for (int ci = 0; ci < 5; ci++) {
+        int col = scan_cols[ci];
+        if (col * cw > width)
+            break;
+        for (int r = 0; r < vis_rows; r++) {
+            g_autofree char *uri = vte_terminal_check_hyperlink_at(
+                ll->term, col * cw + cw * 0.5, r * ch + ch * 0.5);
+            if (!uri || !g_str_has_prefix(uri, "meniscus-logo://"))
+                continue;
+            const char *rest = uri + strlen("meniscus-logo://");
+            char name[16] = { 0 };
+            int lrow = 0;
+            char mode = 'm';
+            if (sscanf(rest, "%15[^/]/%d/%c", name, &lrow, &mode) < 2)
+                continue;
+            int origin = r - lrow;
+            gboolean seen = FALSE;
+            for (int k = 0; k < nhits; k++) {
+                if (hits[k].col == col && hits[k].origin_row == origin
+                    && !strcmp(hits[k].name, name) && hits[k].mode == mode) {
+                    seen = TRUE;
+                    break;
+                }
+            }
+            if (!seen && nhits < 16) {
+                g_strlcpy(hits[nhits].name, name, sizeof(hits[nhits].name));
+                hits[nhits].col = col;
+                hits[nhits].origin_row = origin;
+                hits[nhits].mode = mode;
+                nhits++;
+            }
+        }
+    }
+
+    for (int k = 0; k < nhits; k++) {
+        double draw_sz = (hits[k].mode == 's') ? floor(6.2 * ch) : floor(10.6 * ch);
+        cairo_surface_t *s = logo_layer_get(ll, hits[k].name, (int)lrint(draw_sz * dpr));
+        if (!s)
+            continue;
+        double x = hits[k].col * cw;
+        double y = hits[k].origin_row * ch;
+        double sc = draw_sz / (double)cairo_image_surface_get_width(s);
+        cairo_save(cr);
+        cairo_translate(cr, x, y);
+        cairo_scale(cr, sc, sc);
+        cairo_set_source_surface(cr, s, 0, 0);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+        cairo_paint(cr);
+        cairo_restore(cr);
+    }
+}
+
+static void queue_logo_draw(gpointer unused, gpointer data)
+{
+    (void)unused;
+    if (GTK_IS_WIDGET(data))
+        gtk_widget_queue_draw(GTK_WIDGET(data));
+}
+
+static GtkWidget *wrap_with_logo_layer(Win *w, VteTerminal *t)
+{
+    GtkWidget *ov = gtk_overlay_new();
+    gtk_widget_set_hexpand(ov, TRUE);
+    gtk_widget_set_vexpand(ov, TRUE);
+    gtk_overlay_set_child(GTK_OVERLAY(ov), GTK_WIDGET(t));
+
+    GtkWidget *da = gtk_drawing_area_new();
+    gtk_widget_set_hexpand(da, TRUE);
+    gtk_widget_set_vexpand(da, TRUE);
+    gtk_widget_set_can_target(da, FALSE);
+    LogoLayer *ll = g_new0(LogoLayer, 1);
+    ll->win = w;
+    ll->term = t;
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(da), logo_layer_draw, ll, logo_layer_free);
+    gtk_overlay_add_overlay(GTK_OVERLAY(ov), da);
+    g_object_set_data(G_OBJECT(t), "meniscus-logo-layer", da);
+
+    g_signal_connect_swapped(t, "contents-changed", G_CALLBACK(gtk_widget_queue_draw), da);
+    GtkAdjustment *vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(t));
+    if (vadj)
+        g_signal_connect(vadj, "value-changed", G_CALLBACK(queue_logo_draw), da);
+    return ov;
+}
+
 static void reload_config(void)
 {
     g_autofree char *tp = forge_config_path("theme.json");
@@ -281,10 +458,18 @@ static void reload_config(void)
     forge_settings_clear(&the_settings);
     forge_settings_load(sp, &the_settings);
     forge_palette_for(&the_theme, &the_palette);
+    meniscus_set_forge_accent(&the_theme.accent);
     g_free(font_name);
     font_name = pick_font();
     apply_css();
     restyle_all();
+    if (the_app) {
+        for (GList *l = gtk_application_get_windows(GTK_APPLICATION(the_app)); l; l = l->next) {
+            Win *w = g_object_get_data(G_OBJECT(l->data), "forge-win");
+            if (w && w->meniscus && w->desk)
+                meniscus_desk_refresh_forge_accent(w->desk);
+        }
+    }
 }
 
 static void on_config_changed(GFileMonitor *m, GFile *f, GFile *o, GFileMonitorEvent ev, gpointer d)
@@ -432,6 +617,10 @@ static VteTerminal *first_term(GtkWidget *w)
 {
     if (VTE_IS_TERMINAL(w))
         return VTE_TERMINAL(w);
+    if (GTK_IS_OVERLAY(w)) {
+        GtkWidget *c = gtk_overlay_get_child(GTK_OVERLAY(w));
+        return c ? first_term(c) : NULL;
+    }
     if (GTK_IS_PANED(w)) {
         VteTerminal *t = first_term(gtk_paned_get_start_child(GTK_PANED(w)));
         return t ? t : first_term(gtk_paned_get_end_child(GTK_PANED(w)));
@@ -471,15 +660,20 @@ static void close_pane(VteTerminal *t)
     Tab *tab = g_object_get_data(G_OBJECT(t), "forge-tab");
     if (!tab || !tab->win || tab->win->closing)
         return;
-    GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(t));
+    GtkWidget *node = GTK_WIDGET(t);
+    GtkWidget *parent = gtk_widget_get_parent(node);
+    if (GTK_IS_OVERLAY(parent)) {
+        node = parent;
+        parent = gtk_widget_get_parent(node);
+    }
     if (!GTK_IS_PANED(parent)) {
         tab_close_now(tab);
         return;
     }
     g_signal_handlers_disconnect_by_func(t, on_child_exited, tab->win);
     GtkPaned *p = GTK_PANED(parent);
-    GtkWidget *sib = gtk_paned_get_start_child(p) == GTK_WIDGET(t) ? gtk_paned_get_end_child(p)
-                                                                   : gtk_paned_get_start_child(p);
+    GtkWidget *sib = gtk_paned_get_start_child(p) == node ? gtk_paned_get_end_child(p)
+                                                          : gtk_paned_get_start_child(p);
     g_object_ref(sib);
     gtk_paned_set_start_child(p, NULL);
     gtk_paned_set_end_child(p, NULL);
@@ -531,7 +725,7 @@ static void on_click(GtkGestureClick *g, int n, double x, double y, gpointer dat
         int tag;
         uri = vte_terminal_check_match_at(t, x, y, &tag);
     }
-    if (uri) {
+    if (uri && !g_str_has_prefix(uri, "meniscus-logo://")) {
         gtk_gesture_set_state(GTK_GESTURE(g), GTK_EVENT_SEQUENCE_CLAIMED);
         open_link(GTK_WIDGET(t), uri);
     }
@@ -555,6 +749,7 @@ typedef struct {
     gboolean waiting_for_map; /* the fetch hasn't started yet */
     gboolean started;         /* the shell */
     int refs;                 /* the timeout's and the fetch's */
+    char *fetch_cmd;
 } Start;
 
 static void start_unref(Start *st)
@@ -566,6 +761,7 @@ static void start_unref(Start *st)
     g_strfreev(st->argv);
     g_strfreev(st->env);
     g_free(st->dir);
+    g_free(st->fetch_cmd);
     g_free(st);
 }
 
@@ -659,7 +855,9 @@ static gboolean fetch_begin(gpointer data)
     g_subprocess_launcher_set_environ(l, st->env);
     g_subprocess_launcher_setenv(l, "COLUMNS", cols, TRUE);
     g_subprocess_launcher_set_cwd(l, st->dir);
-    const char *argv[] = { "forge-fetch", "--columns", cols, NULL };
+    const char *argv[] = { st->fetch_cmd ? st->fetch_cmd : "forge-fetch",
+                           st->fetch_cmd ? "fetch" : "--columns",
+                           st->fetch_cmd ? NULL : cols, NULL };
     st->fetch = g_subprocess_launcher_spawnv(l, argv, NULL);
     if (!st->fetch) {
         start_shell(st);
@@ -718,6 +916,83 @@ static void on_meniscus_contents_changed(VteTerminal *t, gpointer data)
         meniscus_desk_poke(w->desk);
 }
 
+static void setup_meniscus_shell_env(Win *w, GStrv *envp, const char *shell)
+{
+    *envp = g_environ_setenv(*envp, "MENISCUS", "1", TRUE);
+    g_autofree char *self_exe = g_file_read_link("/proc/self/exe", NULL);
+    g_autofree char *exe_dir = self_exe ? g_path_get_dirname(self_exe) : NULL;
+    const char *helper_dir = g_getenv("FORGE_TERMINAL_HELPERDIR");
+    const char *add_dir = (helper_dir && *helper_dir) ? helper_dir : exe_dir;
+    if (add_dir && *add_dir) {
+        const char *old_path = g_environ_getenv(*envp, "PATH");
+        g_autofree char *new_path = old_path ? g_strdup_printf("%s:%s", add_dir, old_path)
+                                             : g_strdup(add_dir);
+        *envp = g_environ_setenv(*envp, "PATH", new_path, TRUE);
+    }
+
+    ForgePalette p;
+    meniscus_theme_palette(w->desk ? meniscus_desk_get_theme(w->desk) : "reef", &p);
+    int hr = (int)CLAMP(floor(p.cursor.red * 255.0 + 0.5), 0, 255);
+    int hg = (int)CLAMP(floor(p.cursor.green * 255.0 + 0.5), 0, 255);
+    int hb = (int)CLAMP(floor(p.cursor.blue * 255.0 + 0.5), 0, 255);
+
+    g_autofree char *base = g_path_get_basename(shell);
+    if (!g_strcmp0(base, "zsh")) {
+        const char *orig_zdot = g_getenv("ZDOTDIR");
+        if (!orig_zdot || !*orig_zdot)
+            orig_zdot = g_get_home_dir();
+        g_autofree char *shim = g_build_filename(g_get_user_runtime_dir(),
+                                                 "forge-meniscus-zdot", NULL);
+        if (g_mkdir_with_parents(shim, 0700) == 0) {
+            g_autofree char *zshenv = g_strdup_printf(
+                "ZDOTDIR='%s'\n[ -f \"$ZDOTDIR/.zshenv\" ] && source \"$ZDOTDIR/.zshenv\"\n"
+                "ZDOTDIR='%s'\n", orig_zdot, shim);
+            g_autofree char *zprofile = g_strdup_printf(
+                "ZDOTDIR='%s'\n[ -f \"$ZDOTDIR/.zprofile\" ] && source \"$ZDOTDIR/.zprofile\"\n"
+                "ZDOTDIR='%s'\n", orig_zdot, shim);
+            g_autofree char *zshrc = g_strdup_printf(
+                "ZDOTDIR='%s'\n[ -f \"$ZDOTDIR/.zshrc\" ] && source \"$ZDOTDIR/.zshrc\"\n"
+                "PROMPT=$'%%{\\e[38;2;%d;%d;%dm%%}❯%%{\\e[0m%%} '\n"
+                "_meniscus_osc7() { printf '\\e]7;file://%%s%%s\\a' \"$HOST\" \"$PWD\"; }\n"
+                "autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook precmd _meniscus_osc7\n",
+                orig_zdot, hr, hg, hb);
+            g_autofree char *p1 = g_build_filename(shim, ".zshenv", NULL);
+            g_autofree char *p2 = g_build_filename(shim, ".zprofile", NULL);
+            g_autofree char *p3 = g_build_filename(shim, ".zshrc", NULL);
+            g_file_set_contents(p1, zshenv, -1, NULL);
+            g_file_set_contents(p2, zprofile, -1, NULL);
+            g_file_set_contents(p3, zshrc, -1, NULL);
+            *envp = g_environ_setenv(*envp, "ZDOTDIR", shim, TRUE);
+        }
+    } else {
+        g_autofree char *ps1 = g_strdup_printf("\\[\\e[38;2;%d;%d;%dm\\]❯\\[\\e[0m\\] ", hr, hg, hb);
+        *envp = g_environ_setenv(*envp, "PS1", ps1, TRUE);
+        *envp = g_environ_setenv(*envp, "PROMPT_COMMAND",
+                                 "printf '\\033]7;file://%s%s\\007' \"${HOSTNAME:-localhost}\" \"$PWD\"",
+                                 TRUE);
+    }
+}
+
+static char *find_meniscus_helper(void)
+{
+    const char *dir = g_getenv("FORGE_TERMINAL_HELPERDIR");
+    if (dir && *dir) {
+        char *p = g_build_filename(dir, "meniscus", NULL);
+        if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE))
+            return p;
+        g_free(p);
+    }
+    g_autofree char *self_exe = g_file_read_link("/proc/self/exe", NULL);
+    if (self_exe) {
+        g_autofree char *exe_dir = g_path_get_dirname(self_exe);
+        char *p = g_build_filename(exe_dir, "meniscus", NULL);
+        if (g_file_test(p, G_FILE_TEST_IS_EXECUTABLE))
+            return p;
+        g_free(p);
+    }
+    return g_find_program_in_path("meniscus");
+}
+
 static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **command, gboolean fetch)
 {
     GtkWidget *w_t = vte_terminal_new();
@@ -772,6 +1047,7 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     env = g_environ_setenv(env, "FORGE_TERMINAL", FORGE_VERSION, TRUE);
     if (w->meniscus) {
         env = g_environ_setenv(env, "FORGE_TERMINAL_FONT", "Martian Mono", TRUE);
+        setup_meniscus_shell_env(w, &env, shell);
     } else {
         PangoFontDescription *fdesc = pango_font_description_from_string(font_name);
         const char *family = pango_font_description_get_family(fdesc);
@@ -786,7 +1062,14 @@ static VteTerminal *new_pane(Win *w, Tab *tab, const char *workdir, char **comma
     st->argv = g_strdupv(argv);
     st->env = g_strdupv(env);
     st->dir = g_strdup(dir);
-    g_autofree char *fetch_path = (fetch && !w->meniscus) ? g_find_program_in_path("forge-fetch") : NULL;
+    g_autofree char *fetch_path = NULL;
+    if (w->meniscus && !command) {
+        fetch_path = find_meniscus_helper();
+        if (fetch_path)
+            st->fetch_cmd = g_strdup(fetch_path);
+    } else if (fetch && !w->meniscus) {
+        fetch_path = g_find_program_in_path("forge-fetch");
+    }
     if (fetch_path) {
         /* Once the tab is on screen (so its width is known); and never
          * longer than FETCH_WAIT_MS before the shell starts. */
@@ -819,12 +1102,15 @@ static void split(Win *w, GtkOrientation o)
     gtk_paned_set_shrink_end_child(GTK_PANED(paned), FALSE);
 
     GtkWidget *old = GTK_WIDGET(cur);
+    if (GTK_IS_OVERLAY(gtk_widget_get_parent(old)))
+        old = gtk_widget_get_parent(old);
     g_object_ref(old);
     replace_child(old, paned);
     gtk_paned_set_start_child(GTK_PANED(paned), old);
     g_object_unref(old);
     VteTerminal *nt = new_pane(w, tab, dir, NULL, FALSE);
-    gtk_paned_set_end_child(GTK_PANED(paned), GTK_WIDGET(nt));
+    GtkWidget *nw = w->meniscus ? wrap_with_logo_layer(w, nt) : GTK_WIDGET(nt);
+    gtk_paned_set_end_child(GTK_PANED(paned), nw);
     gtk_widget_grab_focus(GTK_WIDGET(nt));
 }
 
@@ -953,7 +1239,7 @@ static Tab *new_tab(Win *w, const char *workdir, char **command)
      * command given with -e. */
     VteTerminal *t = new_pane(w, tab, workdir, command, !command && !w->dropdown && the_settings.fetch_on_start);
     tab->focus = t;
-    gtk_box_append(GTK_BOX(tab->page), GTK_WIDGET(t));
+    gtk_box_append(GTK_BOX(tab->page), w->meniscus ? wrap_with_logo_layer(w, t) : GTK_WIDGET(t));
     update_meniscus_tabs(w);
     tab_select(w, tab);
     return tab;
@@ -1535,6 +1821,8 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpoin
             g_application_hold(app); /* stay alive while it is hidden */
         dropdown_toggle(GTK_APPLICATION(app));
     } else {
+        if (!meniscus && !g_strcmp0(the_settings.look, "meniscus"))
+            meniscus = TRUE;
         Win *w = build_window(GTK_APPLICATION(app), FALSE, meniscus);
         w->workdir = workdir;
         workdir = NULL;

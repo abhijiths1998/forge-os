@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Meniscus
+GenericName=Terminal
+Comment=A liquid glass terminal with flowing light
+Exec=forge-terminal --meniscus
+Icon=org.forgeos.terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;meniscus;glass;console;command;prompt;cli;bash;zsh;
+StartupNotify=true
+StartupWMClass=org.forgeos.terminal
+X-TerminalArgExec=-e
+X-TerminalArgDir=--workdir
+X-TerminalArgHold=--hold

@@ -135,6 +135,37 @@ static GdkRGBA to_rgba(Rgb c, double alpha)
     return (GdkRGBA){ c.r, c.g, c.b, alpha };
 }
 
+/* Sixth theme: "forge", derived from the desktop's accent colour. */
+static char forge_hex[4][8] = { "#0e1226", "#7f8ef5", "#c3b7ee", "#f0f2ff" };
+static MeniscusTheme forge_theme_entry = {
+    "forge",
+    { forge_hex[0], forge_hex[1], forge_hex[2], forge_hex[3] }
+};
+
+static void rgb_to_hex(Rgb c, char out[8])
+{
+    int r = (int)CLAMP(floor(c.r * 255.0 + 0.5), 0, 255);
+    int g = (int)CLAMP(floor(c.g * 255.0 + 0.5), 0, 255);
+    int b = (int)CLAMP(floor(c.b * 255.0 + 0.5), 0, 255);
+    g_snprintf(out, 8, "#%02x%02x%02x", r, g, b);
+}
+
+void meniscus_set_forge_accent(const GdkRGBA *accent)
+{
+    if (!accent)
+        return;
+    Rgb acc = { accent->red, accent->green, accent->blue };
+    double h = hue_of(acc);
+    double hi = MAX(acc.r, MAX(acc.g, acc.b)), lo = MIN(acc.r, MIN(acc.g, acc.b));
+    double l = (hi + lo) * 0.5;
+    double s = (hi == lo) ? 0.0 : ((l > 0.5 ? (hi - lo) / (2.0 - hi - lo) : (hi - lo) / (hi + lo)) * 100.0);
+    double sat = CLAMP(s, 20.0, 90.0);
+    rgb_to_hex(hsl(h, MIN(sat, 55.0), 10.0), forge_hex[0]);
+    rgb_to_hex(hsl(h, sat, 44.0), forge_hex[1]);
+    rgb_to_hex(hsl(fmod(h + 38.0, 360.0), MIN(95.0, sat + 10.0), 66.0), forge_hex[2]);
+    rgb_to_hex(hsl(fmod(h + 24.0, 360.0), MIN(60.0, sat * 0.55), 92.0), forge_hex[3]);
+}
+
 static const MeniscusTheme *find_theme(const char *name)
 {
     if (!name)
@@ -142,7 +173,22 @@ static const MeniscusTheme *find_theme(const char *name)
     for (int i = 0; i < (int)G_N_ELEMENTS(meniscus_themes); i++)
         if (!g_strcmp0(meniscus_themes[i].name, name))
             return &meniscus_themes[i];
+    if (!g_strcmp0(name, "forge"))
+        return &forge_theme_entry;
     return NULL;
+}
+
+void meniscus_theme_raw_palette(const char *name, float out[4][3])
+{
+    const MeniscusTheme *t = find_theme(name);
+    if (!t)
+        t = &meniscus_themes[0];
+    for (int i = 0; i < 4; i++) {
+        Rgb c = rgb_hex(t->colours[i]);
+        out[i][0] = (float)c.r;
+        out[i][1] = (float)c.g;
+        out[i][2] = (float)c.b;
+    }
 }
 
 void meniscus_theme_palette(const char *name, ForgePalette *out)
@@ -203,7 +249,7 @@ typedef struct {
 struct _MeniscusDesk {
     GtkWidget parent_instance;
 
-    GtkWidget *gl, *term, *bar, *header, *where, *header_end, *content;
+    GtkWidget *gl, *term, *bar, *header, *where, *header_end, *content, *content_pad;
     GtkWidget *content_child, *clock, *day;
     GtkWidget *swatches[5];
     GtkCssProvider *css;
@@ -230,6 +276,7 @@ struct _MeniscusDesk {
     gint64 prev_tc;
     gboolean compact;
     guint active_id, suspended_id;
+    GFileMonitor *state_mon;
 };
 
 G_DEFINE_TYPE(MeniscusDesk, meniscus_desk, GTK_TYPE_WIDGET)
@@ -293,7 +340,8 @@ static char *make_css(const MeniscusTheme *t)
         ".meniscus-header { min-height: 44px; margin-bottom: 6px; }\n"
         ".meniscus-title { font-size: 15px; font-weight: 600; }\n"
         ".meniscus-where { color: rgba(255,255,255,0.79); }\n"
-        ".meniscus-content { padding-top: 18px; }\n"
+        ".meniscus-content { padding-top: 0; }\n"
+        ".meniscus-content-pad { padding-top: 18px; }\n"
         ".meniscus-bar { padding: 6px 12px 6px 26px; }\n"
         ".meniscus-bar.compact { padding-left: 20px; }\n"
         ".meniscus-clock { font-size: 20px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.2; }\n"
@@ -395,7 +443,25 @@ static void save_theme(const char *name)
         g_warning("meniscus: could not create %s", dir);
         return;
     }
-    g_autofree char *json = g_strdup_printf("{\"theme\":\"%s\"}\n", name);
+    g_autofree char *logo = NULL;
+    g_autofree char *existing = NULL;
+    if (g_file_get_contents(path, &existing, NULL, NULL)) {
+        g_autoptr(JsonParser) p = json_parser_new();
+        if (json_parser_load_from_data(p, existing, -1, NULL)) {
+            JsonNode *root = json_parser_get_root(p);
+            if (root && JSON_NODE_HOLDS_OBJECT(root)) {
+                JsonObject *o = json_node_get_object(root);
+                if (json_object_has_member(o, "logo")) {
+                    const char *lv = json_object_get_string_member(o, "logo");
+                    if (lv && *lv)
+                        logo = g_strdup(lv);
+                }
+            }
+        }
+    }
+    g_autofree char *json = logo
+        ? g_strdup_printf("{\"theme\":\"%s\",\"logo\":\"%s\"}\n", name, logo)
+        : g_strdup_printf("{\"theme\":\"%s\"}\n", name);
     GError *err = NULL;
     if (!g_file_set_contents(path, json, -1, &err)) {
         g_warning("meniscus: could not save %s: %s", path, err ? err->message : "unknown");
@@ -1007,6 +1073,7 @@ static void meniscus_desk_dispose(GObject *obj)
     }
     g_clear_handle_id(&self->clock_id, g_source_remove);
     g_clear_handle_id(&self->debug_id, g_source_remove);
+    g_clear_object(&self->state_mon);
     g_clear_pointer(&self->gl, gtk_widget_unparent);
     g_clear_pointer(&self->term, gtk_widget_unparent);
     g_clear_pointer(&self->bar, gtk_widget_unparent);
@@ -1062,6 +1129,25 @@ static void attach_pane_gestures(MeniscusDesk *self, GtkWidget *host, int pane)
     gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_PRIMARY);
     g_signal_connect(click, "pressed", G_CALLBACK(pane_dblclick), d);
     gtk_widget_add_controller(host, GTK_EVENT_CONTROLLER(click));
+}
+
+static void on_state_changed(GFileMonitor *m, GFile *f, GFile *o,
+                             GFileMonitorEvent ev, gpointer data)
+{
+    (void)m; (void)f; (void)o;
+    if (ev != G_FILE_MONITOR_EVENT_CHANGED && ev != G_FILE_MONITOR_EVENT_CREATED
+        && ev != G_FILE_MONITOR_EVENT_RENAMED && ev != G_FILE_MONITOR_EVENT_MOVED_IN
+        && ev != G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT)
+        return;
+    MeniscusDesk *self = data;
+    g_autofree char *saved = load_saved_theme();
+    if (saved && g_strcmp0(saved, self->theme) != 0) {
+        if (meniscus_desk_set_theme(self, saved)) {
+            int w = gtk_widget_get_width(GTK_WIDGET(self));
+            int h = gtk_widget_get_height(GTK_WIDGET(self));
+            meniscus_desk_ripple(self, w * 0.5, h * 0.5, 1.3);
+        }
+    }
 }
 
 static void meniscus_desk_init(MeniscusDesk *self)
@@ -1133,6 +1219,11 @@ static void meniscus_desk_init(MeniscusDesk *self)
     gtk_widget_add_css_class(self->content, "meniscus-content");
     gtk_widget_set_hexpand(self->content, TRUE);
     gtk_widget_set_vexpand(self->content, TRUE);
+    self->content_pad = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(self->content_pad, "meniscus-content-pad");
+    gtk_widget_set_hexpand(self->content_pad, TRUE);
+    gtk_widget_set_vexpand(self->content_pad, TRUE);
+    gtk_box_append(GTK_BOX(self->content), self->content_pad);
     gtk_box_append(GTK_BOX(self->term), self->content);
 
     /* Lower piece: clock, date and five theme discs. */
@@ -1196,6 +1287,14 @@ static void meniscus_desk_init(MeniscusDesk *self)
                          G_CALLBACK(settings_changed), self);
     }
     self->clock_id = g_timeout_add_seconds(1, clock_cb, self);
+    {
+        g_autofree char *dir = g_build_filename(g_get_user_state_dir(), "forge", NULL);
+        g_mkdir_with_parents(dir, 0755);
+        g_autoptr(GFile) df = g_file_new_for_path(dir);
+        self->state_mon = g_file_monitor_directory(df, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+        if (self->state_mon)
+            g_signal_connect(self->state_mon, "changed", G_CALLBACK(on_state_changed), self);
+    }
     if (self->debug) {
         self->debug_stamp = now_us();
         self->debug_id = g_timeout_add_seconds(1, debug_cb, self);
@@ -1217,10 +1316,10 @@ void meniscus_desk_set_content(MeniscusDesk *desk, GtkWidget *child)
     if (desk->content_child == child)
         return;
     if (desk->content_child)
-        gtk_box_remove(GTK_BOX(desk->content), desk->content_child);
+        gtk_box_remove(GTK_BOX(desk->content_pad), desk->content_child);
     desk->content_child = child;
     if (child)
-        gtk_box_append(GTK_BOX(desk->content), child);
+        gtk_box_append(GTK_BOX(desk->content_pad), child);
 }
 
 GtkWidget *meniscus_desk_get_header_end(MeniscusDesk *desk)
@@ -1271,4 +1370,19 @@ gboolean meniscus_desk_set_theme(MeniscusDesk *desk, const char *name)
     meniscus_desk_poke(desk);
     g_signal_emit(desk, signals[SIGNAL_THEME_CHANGED], 0, desk->theme);
     return TRUE;
+}
+
+void meniscus_desk_refresh_forge_accent(MeniscusDesk *desk)
+{
+    g_return_if_fail(MENISCUS_IS_DESK(desk));
+    if (g_strcmp0(desk->theme, "forge") != 0)
+        return;
+    load_css(desk);
+    if (desk->reduced) {
+        meniscus_theme_raw_palette("forge", desk->pal);
+        if (!desk->gl_failed)
+            gtk_gl_area_queue_render(GTK_GL_AREA(desk->gl));
+    }
+    meniscus_desk_poke(desk);
+    g_signal_emit(desk, signals[SIGNAL_THEME_CHANGED], 0, desk->theme);
 }

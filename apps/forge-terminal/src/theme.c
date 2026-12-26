@@ -279,11 +279,13 @@ void forge_settings_defaults(ForgeSettings *s)
     s->font = NULL;
     s->padding = FORGE_DEFAULT_PADDING;
     s->fetch_on_start = TRUE;
+    s->look = NULL;
 }
 
 void forge_settings_clear(ForgeSettings *s)
 {
     g_clear_pointer(&s->font, g_free);
+    g_clear_pointer(&s->look, g_free);
 }
 
 gboolean forge_settings_parse(const char *json, ForgeSettings *s, GError **error)
@@ -310,6 +312,12 @@ gboolean forge_settings_parse(const char *json, ForgeSettings *s, GError **error
         const char *f = json_node_get_string(font);
         if (f && *f)
             s->font = g_strdup(f);
+    }
+    JsonNode *look = json_object_get_member(o, "look");
+    if (look && JSON_NODE_HOLDS_VALUE(look) && json_node_get_value_type(look) == G_TYPE_STRING) {
+        const char *l = json_node_get_string(look);
+        if (l && *l)
+            s->look = g_strdup(l);
     }
     return TRUE;
 }
@@ -340,6 +348,10 @@ char *forge_settings_to_json(const ForgeSettings *s)
     if (s->font) {
         json_builder_set_member_name(b, "font");
         json_builder_add_string_value(b, s->font);
+    }
+    if (s->look) {
+        json_builder_set_member_name(b, "look");
+        json_builder_add_string_value(b, s->look);
     }
     json_builder_end_object(b);
     g_autoptr(JsonGenerator) g = json_generator_new();

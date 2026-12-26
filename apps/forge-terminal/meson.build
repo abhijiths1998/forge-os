@@ -19,16 +19,24 @@ add_project_arguments('-DFORGE_VERSION="@0@"'.format(meson.project_version()),
 theme = static_library('forge-theme', 'src/theme.c', dependencies: [gtk, json, m])
 meniscus = static_library('meniscus', 'src/meniscus.c',
   dependencies: [epoxy, m, dependency('glib-2.0'), gtk, json])
+meniscus_logos = static_library('meniscus-logos', 'src/meniscus-logos.c',
+  dependencies: [m, dependency('glib-2.0')])
 
 meniscus_gl = static_library('meniscus-gl', 'src/meniscus-gl.c',
   dependencies: [epoxy, m, dependency('glib-2.0')])
 
 executable('forge-terminal', 'src/main.c',
-  link_with: [theme, meniscus, meniscus_gl],
-  dependencies: [layer, gtk, vte, json],
+  link_with: [theme, meniscus, meniscus_gl, meniscus_logos],
+  dependencies: [layer, gtk, vte, json, m],
+  install: true)
+
+meniscus_cli = executable('meniscus', 'src/meniscus-cli.c',
+  link_with: [meniscus_gl, meniscus_logos],
+  dependencies: [dependency('glib-2.0'), json, epoxy, m],
   install: true)
 
 install_data('data/org.forgeos.terminal.desktop', install_dir: get_option('datadir') / 'applications')
+install_data('data/org.forgeos.meniscus.desktop', install_dir: get_option('datadir') / 'applications')
 install_subdir('data/icons/hicolor', install_dir: get_option('datadir') / 'icons')
 install_data(['data/fonts/MartianMono.ttf', 'data/fonts/MartianMono-OFL.txt'],
   install_dir: get_option('datadir') / 'forge-terminal' / 'fonts')
@@ -47,7 +55,7 @@ meniscus_shot = executable('meniscus-shot', 'tests/meniscus-shot.c',
 test('meniscus renderer', meniscus_shot, args: ['--check'])
 
 test_meniscus = executable('test-meniscus', 'tests/test-meniscus.c',
-  link_with: [meniscus, meniscus_gl],
+  link_with: [meniscus, meniscus_gl, meniscus_logos],
   dependencies: [epoxy, gtk, json, m],
   install: false)
 test('meniscus palettes', test_meniscus)

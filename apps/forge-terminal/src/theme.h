@@ -24,6 +24,7 @@ typedef struct {
     char *font; /* family override, or NULL for fontconfig's monospace */
     int padding; /* px around the text */
     gboolean fetch_on_start; /* run forge-fetch in new tabs */
+    char *look; /* optional: "meniscus" or NULL for default Forge look */
 } ForgeSettings;
 
 #define FORGE_DEFAULT_ACCENT "#7F8EF5"

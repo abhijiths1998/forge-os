@@ -25,5 +25,8 @@ gboolean meniscus_desk_set_theme(MeniscusDesk *desk, const char *name);
 void meniscus_load_font(void);
 PangoFontDescription *meniscus_font_description(void);
 void meniscus_theme_palette(const char *name, ForgePalette *out);
+void meniscus_theme_raw_palette(const char *name, float out[4][3]);
+void meniscus_set_forge_accent(const GdkRGBA *accent);
+void meniscus_desk_refresh_forge_accent(MeniscusDesk *desk);
 
 G_END_DECLS

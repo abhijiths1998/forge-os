@@ -8,7 +8,7 @@ pkgdesc="Forge OS Terminal: tabs, splits, a drop-down mode and the desktop's own
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('gtk4' 'vte4' 'gtk4-layer-shell' 'json-glib' 'glib2')
+depends=('gtk4' 'vte4' 'gtk4-layer-shell' 'json-glib' 'glib2' 'libepoxy')
 makedepends=('meson' 'ninja' 'pkgconf' 'gcc')
 optdepends=('ttf-jetbrains-mono-nerd: the default font'
             'fastfetch: the fetch screen in new tabs')
