@@ -190,6 +190,15 @@ void main() {
     await send(t, event(AskKind.chunk, text: 'Two months.'));
     await send(t, event(AskKind.done, fromFiles: true));
     expect(status(t), 'From your files · may be wrong');
+    // The arrows work under an answer, and searching still does.
+    api.hits = [hit];
+    await type(t, 'lease');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+    expect(find.byKey(const ValueKey('ask-status')), findsNothing);
+    expect(find.textContaining('lease.md', findRichText: true), findsOneWidget);
+    await type(t, '');
+    expect(status(t), 'From your files · may be wrong');
     await close(t);
     s.popup = Popup.none;
   });

@@ -117,10 +117,8 @@ class _LauncherState extends State<Launcher> {
 
   void _answered() {
     if (!mounted) return;
-    // Rows under the answer start at the first one.
-    setState(() {
-      if (_ask.running) _selected = 0;
-    });
+    // Not the selection: the arrows work while the words arrive.
+    setState(() {});
   }
 
   bool _holdEscape() {
@@ -255,9 +253,12 @@ class _LauncherState extends State<Launcher> {
     s.closePopup();
   }
 
-  /// The answer stays up while the box is empty, or holds what can only be
-  /// a follow-up (no app is called that).
-  bool get _conversing => _ask.active && (_query.text.trim().isEmpty || _apps().isEmpty);
+  /// The answer stays up while the box is empty, or holds a follow-up: no
+  /// app is called that, and it is a question or finds no file either.
+  bool get _conversing {
+    final q = _query.text.trim();
+    return _ask.active && (q.isEmpty || _apps().isEmpty && (readsLikeQuestion(q) || _files.isEmpty && _texts.isEmpty));
+  }
 
   LauncherItem _askRow(StillWater style, String q) => LauncherItem(
         leading: _glyph(style, 'circle-help'),
@@ -309,7 +310,13 @@ class _LauncherState extends State<Launcher> {
     final words = _wallpaperWords(_query.text);
     final recent = q.length < 2 || words != null ? const <RecentFile>[] : [for (final r in _recent) if (r.name.toLowerCase().contains(lower)) r].take(4).toList();
     final now = DateTime.now();
-    if (_conversing) return q.isEmpty || !(_settings?.ask ?? true) ? _answerItems(style) : [_askRow(style, q)];
+    if (_conversing) {
+      if (q.isEmpty) return _answerItems(style);
+      return [
+        if (_settings?.ask ?? true) _askRow(style, q),
+        if (!readsLikeQuestion(q)) LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)),
+      ];
+    }
     final items = <LauncherItem>[
       if (calc != null)
         LauncherItem(
@@ -351,7 +358,8 @@ class _LauncherState extends State<Launcher> {
       if (words == null && lower.length >= 2 && ('find a wallpaper'.contains(lower)))
         LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Forge Themes', run: () => s.runRole('wallpapers')),
     ];
-    if (items.isEmpty && q.isNotEmpty && words == null) {
+    // (A question is not a command, when it can be asked.)
+    if (items.isEmpty && q.isNotEmpty && words == null && !((_settings?.ask ?? true) && readsLikeQuestion(q))) {
       items.add(LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)));
     }
     if ((_settings?.ask ?? true) && words == null && calc == null && q.length >= 3) {
@@ -396,7 +404,8 @@ class _LauncherState extends State<Launcher> {
     return GlassPanel(
       id: PaneId.launcher,
       palette: p,
-      width: launcherWidth.clamp(0, screen.width - 24),
+      // A closed overlay shrinks to a pixel while this is still mounted.
+      width: launcherWidth.clamp(0, screen.width < 24 ? 0 : screen.width - 24),
       padding: const EdgeInsets.all(12),
       radius: 28,
       origin: Alignment.topCenter,
