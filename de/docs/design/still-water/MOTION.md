@@ -49,3 +49,32 @@ glass, dock, wallpaper or apps. Durations, curves and constants are copied.
 Every effect is compared with the page as strips at the same times (0, 20, 40,
 60, 80, 100 %), three rounds; interrupted halfway in both directions; ten windows
 closed at once; the soak test passes with Random everywhere.
+
+## theme.json
+
+```json
+"motion": {
+  "open": "drop",
+  "close": "shatter",
+  "minimise": "pour",
+  "bounce": 42,
+  "speed": 100
+}
+```
+
+- `open`, `close`: `pop`, `drop`, `fold`, `screen`, `blinds`, `slices`,
+  `shatter`, `swirl` or `random`.
+- `minimise` (and restore): `pour`, `shrink`, `fold`, `stream`, `spin` or
+  `random`.
+- `bounce`: 0 to 100 (the page: 42). Present, the spring for snap, tile,
+  maximise and restore, the drag lean and the throw are on; absent, those move
+  as they always have. Effects named without it use 42.
+- `speed`: 10 to 200 percent (100), over the effects and the spring only.
+- A key that is missing, or a value that isn't one of these, means today's
+  Still Water motion for that part. No `motion` at all: everything as before.
+- Forge Settings' animation switch and speed (and theme.json `animations`) come
+  first: off is off, and their speed multiplies `speed`.
+- Read live: a save applies to the next movement.
+
+Presets: Still Water = no `motion` key. Glass = the example above. Off =
+`"animations": false` (or Settings' switch).

@@ -51,6 +51,8 @@ pub struct Theme {
     /// How fast windows animate: 1 normal, 0 off (theme.json `animations`,
     /// a number or true/false; Forge Settings sets it).
     pub animations: f32,
+    /// theme.json `motion`: how windows move (motion.rs).
+    pub motion: crate::motion::Motion,
     /// Between light and dark while they blend (1 dark); None otherwise.
     pub mix: Option<f32>,
 }
@@ -71,6 +73,7 @@ impl Default for Theme {
             bevel: defaults::BEVEL,
             grain: defaults::GRAIN,
             animations: 1.0,
+            motion: Default::default(),
             mix: None,
         }
     }
@@ -122,6 +125,7 @@ impl Theme {
                 serde_json::Value::Bool(on) => if *on { 1.0 } else { 0.0 },
                 v => v.as_f64().map(|v| v.clamp(0.0, 4.0) as f32).unwrap_or(d.animations),
             },
+            motion: crate::motion::Motion::from_json(&json["motion"]),
             mix: None,
         }
     }

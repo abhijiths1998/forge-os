@@ -26,6 +26,7 @@ mod ipc;
 mod layout;
 mod lock;
 mod mem;
+mod motion;
 mod panes;
 mod protocols;
 mod render;
