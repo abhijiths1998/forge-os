@@ -108,6 +108,7 @@ class FocusTimer extends ChangeNotifier {
   }
 
   void _change(FocusState? Function(FocusState s) apply) {
+    final before = jsonEncode(state.toJson());
     try {
       locked(file, () {
         final was = _read() ?? const FocusState();
@@ -119,7 +120,7 @@ class FocusTimer extends ChangeNotifier {
       stderr.writeln('${file.path}: $e');
     }
     _wait();
-    notifyListeners();
+    if (jsonEncode(state.toJson()) != before) notifyListeners();
   }
 
   /// Wakes at the end; and every few seconds before it, as a timer doesn't
@@ -134,6 +135,11 @@ class FocusTimer extends ChangeNotifier {
 
   /// Moves on if the running phase is over.
   void check() {
+    // Not over yet: nothing to read or write (the file is watched).
+    if (!state.running || clock().isBefore(state.endsAt!)) {
+      _wait();
+      return;
+    }
     FocusPhase? ended;
     DateTime? at;
     _change((s) {

@@ -69,7 +69,9 @@ class _UpNextState extends State<_UpNext> with Ticking {
     super.dispose();
   }
 
-  void _changed() => setState(() {});
+  void _changed() {
+    if (!paused) setState(() {});
+  }
 
   String _clock(DateTime t) {
     final mm = '${t.minute}'.padLeft(2, '0');

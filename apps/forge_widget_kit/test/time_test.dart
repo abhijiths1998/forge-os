@@ -125,6 +125,19 @@ void main() {
       later.dispose();
     });
 
+    test('a running timer only tells when something changed', () {
+      final t = open()..start(25, 5);
+      var told = 0;
+      t.addListener(() => told++);
+      now = now.add(const Duration(minutes: 1));
+      t.check();
+      expect(told, 0);
+      now = now.add(const Duration(minutes: 30));
+      t.check();
+      expect(told, 1);
+      t.dispose();
+    });
+
     test('pause, resume, skip', () {
       final t = open()..start(25, 5);
       now = now.add(const Duration(minutes: 5));

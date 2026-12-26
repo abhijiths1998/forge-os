@@ -70,7 +70,8 @@ class _FocusState extends State<_Focus> {
 
   void _changed() {
     _tick();
-    setState(() {});
+    // Out of sight it waits for the rebuild that comes on uncovering.
+    if (!WidgetData.instance.covered(widget.place)) setState(() {});
   }
 
   /// One repaint a second, while running and in sight.

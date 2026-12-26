@@ -61,6 +61,8 @@ class Agenda extends ChangeNotifier {
   /// Occurrences not yet over, within [days], soonest first; a day's all-day
   /// events lead it.
   List<Occurrence> upcoming(DateTime now, {int days = 60}) {
+    // The calendar may have been opened for the first time since.
+    if (_watcher == null && dir.existsSync()) load();
     final to = DateTime(now.year, now.month, now.day + days);
     final out = [
       for (final e in _events)

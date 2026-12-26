@@ -191,7 +191,8 @@ class _WidgetFieldState extends State<WidgetField> {
   void initState() {
     super.initState();
     _focus.addListener(_onFocus);
-    _lost.addListener(_drop);
+    // The board is on the overlay, which keeps the keyboard itself.
+    if (widget.place == WidgetPlace.desktop) _lost.addListener(_drop);
   }
 
   void _want() {
