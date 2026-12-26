@@ -317,10 +317,18 @@ static void set_overlay_full(MyApplication* self, gboolean full) {
   if (!full) gtk_window_resize(w, 1, 1);
 }
 
-// Only the given rectangles of `window` take input; an empty list means none.
-static void set_input_regions(GtkWindow* window, FlValue* regions) {
+// The part of `window` that takes input (null: all of it). GDK hands it over
+// with the window's next drawing, and Flutter has often drawn its last frame
+// already: without one more, the glass (which follows it) keeps its old shape.
+static void set_input(GtkWindow* window, cairo_region_t* region) {
   GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(window));
   if (gw == nullptr) return;
+  gdk_window_input_shape_combine_region(gw, region, 0, 0);
+  gtk_widget_queue_draw(GTK_WIDGET(window));
+}
+
+// Only the given rectangles of `window` take input; an empty list means none.
+static void set_input_regions(GtkWindow* window, FlValue* regions) {
   cairo_region_t* region = cairo_region_create();
   if (regions != nullptr && fl_value_get_type(regions) == FL_VALUE_TYPE_LIST) {
     for (size_t i = 0; i < fl_value_get_length(regions); i++) {
@@ -335,7 +343,7 @@ static void set_input_regions(GtkWindow* window, FlValue* regions) {
       cairo_region_union_rectangle(region, &rect);
     }
   }
-  gdk_window_input_shape_combine_region(gw, region, 0, 0);
+  set_input(window, region);
   cairo_region_destroy(region);
 }
 
@@ -409,9 +417,8 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     gboolean show = visible != nullptr && fl_value_get_bool(visible);
     set_playing(self, show, integer(args, "width", 400), integer(args, "height", 82), integer(args, "bottom", 122));
     // The whole card takes clicks, or nothing does.
-    GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(self->playing));
-    if (show && gw != nullptr) {
-      gdk_window_input_shape_combine_region(gw, nullptr, 0, 0);
+    if (show) {
+      set_input(self->playing, nullptr);
     } else {
       set_input_regions(self->playing, nullptr);
     }
@@ -434,11 +441,10 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     // An empty list puts the whole bar back; no "regions" leaves it.
     FlValue* regions = lookup(args, "regions");
     if (regions != nullptr) {
-      GdkWindow* gw = gtk_widget_get_window(GTK_WIDGET(self->panel));
       if (fl_value_get_type(regions) == FL_VALUE_TYPE_LIST && fl_value_get_length(regions) > 0) {
         set_input_regions(self->panel, regions);
-      } else if (gw != nullptr) {
-        gdk_window_input_shape_combine_region(gw, nullptr, 0, 0);
+      } else {
+        set_input(self->panel, nullptr);
       }
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
