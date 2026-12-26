@@ -112,6 +112,7 @@ class Config {
   DefaultApps defaultApps;
   Panel panel;
   Dock dock;
+  Search search;
   List<Keybind> keybinds;
   List<String> autostart;
   List<WindowRule> windowRules;
@@ -128,6 +129,7 @@ class Config {
     required this.defaultApps,
     required this.panel,
     required this.dock,
+    required this.search,
     required this.keybinds,
     required this.autostart,
     required this.windowRules,
@@ -146,6 +148,7 @@ class Config {
       defaultApps.hashCode ^
       panel.hashCode ^
       dock.hashCode ^
+      search.hashCode ^
       keybinds.hashCode ^
       autostart.hashCode ^
       windowRules.hashCode;
@@ -166,6 +169,7 @@ class Config {
           defaultApps == other.defaultApps &&
           panel == other.panel &&
           dock == other.dock &&
+          search == other.search &&
           keybinds == other.keybinds &&
           autostart == other.autostart &&
           windowRules == other.windowRules;
@@ -613,6 +617,34 @@ class Power {
 }
 
 enum PowerChoice { nothing, lock, screenOff, suspend, shutdown, menu }
+
+class Search {
+  bool ask;
+  bool files;
+  List<String> skip;
+  String model;
+
+  Search({
+    required this.ask,
+    required this.files,
+    required this.skip,
+    required this.model,
+  });
+
+  @override
+  int get hashCode =>
+      ask.hashCode ^ files.hashCode ^ skip.hashCode ^ model.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Search &&
+          runtimeType == other.runtimeType &&
+          ask == other.ask &&
+          files == other.files &&
+          skip == other.skip &&
+          model == other.model;
+}
 
 class WindowRule {
   String appId;

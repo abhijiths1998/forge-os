@@ -32,6 +32,8 @@ pub struct _Config {
     #[frb(non_final)]
     pub dock: Dock,
     #[frb(non_final)]
+    pub search: Search,
+    #[frb(non_final)]
     pub keybinds: Vec<Keybind>,
     #[frb(non_final)]
     pub autostart: Vec<String>,
@@ -219,6 +221,17 @@ pub struct _Dock {
     pub icon_size: u32,
     #[frb(non_final)]
     pub pinned: Option<Vec<String>>,
+}
+#[frb(mirror(Search))]
+pub struct _Search {
+    #[frb(non_final)]
+    pub ask: bool,
+    #[frb(non_final)]
+    pub files: bool,
+    #[frb(non_final)]
+    pub skip: Vec<String>,
+    #[frb(non_final)]
+    pub model: String,
 }
 #[frb(mirror(WindowRule))]
 pub struct _WindowRule {

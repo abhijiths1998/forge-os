@@ -28,6 +28,8 @@ pub struct Config {
     /// The dock along the bottom (with the "still-water" panel style or any
     /// other).
     pub dock: Dock,
+    /// The launcher's search inside files and its questions.
+    pub search: Search,
     /// "Super+T" = "spawn terminal" (a table in the file); see
     /// [`crate::Binding`] for the actions.
     #[serde(with = "crate::config_io::keybind_table")]
@@ -273,6 +275,27 @@ impl Default for Dock {
     }
 }
 
+/// The launcher: text inside files (ripgrep) and Ask (the local model).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Search {
+    /// The "Ask" row and Ctrl+Enter.
+    pub ask: bool,
+    /// Search inside files as you type.
+    pub files: bool,
+    /// Folders neither searched nor read, from home ("Documents/private")
+    /// or absolute.
+    pub skip: Vec<String>,
+    /// The Ollama model; empty: Forge Mind's.
+    pub model: String,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        Search { ask: true, files: true, skip: Vec::new(), model: String::new() }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(default)]
 pub struct WindowRule {
@@ -443,6 +466,7 @@ impl Default for Config {
             default_apps: DefaultApps::default(),
             panel: Panel::default(),
             dock: Dock::default(),
+            search: Search::default(),
             keybinds: default_keybinds(),
             autostart: Vec::new(),
             window_rules: vec![

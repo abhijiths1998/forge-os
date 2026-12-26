@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/apps.dart';
+import 'api/ask.dart';
 import 'api/calc.dart';
 import 'api/config_mirror.dart';
 import 'api/ipc.dart';
@@ -27,6 +28,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<AskEvent> dco_decode_StreamSink_ask_event_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<Event> dco_decode_StreamSink_event_Sse(dynamic raw);
 
   @protected
@@ -34,6 +38,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Appearance dco_decode_appearance(dynamic raw);
+
+  @protected
+  AskEvent dco_decode_ask_event(dynamic raw);
+
+  @protected
+  AskKind dco_decode_ask_kind(dynamic raw);
+
+  @protected
+  AskTurn dco_decode_ask_turn(dynamic raw);
 
   @protected
   Audio dco_decode_audio(dynamic raw);
@@ -165,6 +178,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<AskTurn> dco_decode_list_ask_turn(dynamic raw);
+
+  @protected
   List<AudioDevice> dco_decode_list_audio_device(dynamic raw);
 
   @protected
@@ -208,6 +224,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<TextHit> dco_decode_list_text_hit(dynamic raw);
 
   @protected
   List<Toplevel> dco_decode_list_toplevel(dynamic raw);
@@ -306,6 +325,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Request dco_decode_request(dynamic raw);
 
   @protected
+  Search dco_decode_search(dynamic raw);
+
+  @protected
   ShellAction dco_decode_shell_action(dynamic raw);
 
   @protected
@@ -313,6 +335,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SystemStats dco_decode_system_stats(dynamic raw);
+
+  @protected
+  TextHit dco_decode_text_hit(dynamic raw);
 
   @protected
   Thermal dco_decode_thermal(dynamic raw);
@@ -360,6 +385,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<AskEvent> sse_decode_StreamSink_ask_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<Event> sse_decode_StreamSink_event_Sse(
     SseDeserializer deserializer,
   );
@@ -369,6 +399,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Appearance sse_decode_appearance(SseDeserializer deserializer);
+
+  @protected
+  AskEvent sse_decode_ask_event(SseDeserializer deserializer);
+
+  @protected
+  AskKind sse_decode_ask_kind(SseDeserializer deserializer);
+
+  @protected
+  AskTurn sse_decode_ask_turn(SseDeserializer deserializer);
 
   @protected
   Audio sse_decode_audio(SseDeserializer deserializer);
@@ -508,6 +547,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<AskTurn> sse_decode_list_ask_turn(SseDeserializer deserializer);
+
+  @protected
   List<AudioDevice> sse_decode_list_audio_device(SseDeserializer deserializer);
 
   @protected
@@ -555,6 +597,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<TextHit> sse_decode_list_text_hit(SseDeserializer deserializer);
 
   @protected
   List<Toplevel> sse_decode_list_toplevel(SseDeserializer deserializer);
@@ -661,6 +706,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Request sse_decode_request(SseDeserializer deserializer);
 
   @protected
+  Search sse_decode_search(SseDeserializer deserializer);
+
+  @protected
   ShellAction sse_decode_shell_action(SseDeserializer deserializer);
 
   @protected
@@ -668,6 +716,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SystemStats sse_decode_system_stats(SseDeserializer deserializer);
+
+  @protected
+  TextHit sse_decode_text_hit(SseDeserializer deserializer);
 
   @protected
   Thermal sse_decode_thermal(SseDeserializer deserializer);
@@ -718,6 +769,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_ask_event_Sse(
+    RustStreamSink<AskEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_event_Sse(
     RustStreamSink<Event> self,
     SseSerializer serializer,
@@ -728,6 +785,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_appearance(Appearance self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_event(AskEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_kind(AskKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ask_turn(AskTurn self, SseSerializer serializer);
 
   @protected
   void sse_encode_audio(Audio self, SseSerializer serializer);
@@ -886,6 +952,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_ask_turn(List<AskTurn> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_audio_device(
     List<AudioDevice> self,
     SseSerializer serializer,
@@ -965,6 +1034,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_text_hit(List<TextHit> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_toplevel(List<Toplevel> self, SseSerializer serializer);
@@ -1084,6 +1156,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_request(Request self, SseSerializer serializer);
 
   @protected
+  void sse_encode_search(Search self, SseSerializer serializer);
+
+  @protected
   void sse_encode_shell_action(ShellAction self, SseSerializer serializer);
 
   @protected
@@ -1091,6 +1166,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_system_stats(SystemStats self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_text_hit(TextHit self, SseSerializer serializer);
 
   @protected
   void sse_encode_thermal(Thermal self, SseSerializer serializer);

@@ -3,4 +3,5 @@
 //! flutter_rust_bridge v2; the types are forge-ipc's own).
 
 pub mod api;
+mod ask;
 mod frb_generated;

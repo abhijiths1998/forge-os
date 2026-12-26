@@ -1041,6 +1041,7 @@ dependencies = [
  "flutter_rust_bridge",
  "forge_ipc",
  "meval",
+ "serde_json",
 ]
 
 [[package]]

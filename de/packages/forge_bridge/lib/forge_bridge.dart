@@ -3,6 +3,7 @@
 library;
 
 export 'src/rust/api/apps.dart';
+export 'src/rust/api/ask.dart';
 export 'src/rust/api/calc.dart';
 export 'src/rust/api/config_mirror.dart';
 export 'src/rust/api/ipc.dart';
