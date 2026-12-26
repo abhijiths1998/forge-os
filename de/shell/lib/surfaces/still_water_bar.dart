@@ -1,7 +1,7 @@
 // The "still-water" panel (the default): three pills, 38 high, 12 from the
-// top and 14 from the sides. Left the Forge mark and the workspace minimap,
-// the date and time in the middle, the system's state on the right. The
-// glass under each is forge-comp's.
+// top and 14 from the sides. Left the Forge mark, the date and time in the
+// middle, the system's state on the right. Workspaces aren't shown (the user's
+// choice); their shortcuts still work. The glass under each is forge-comp's.
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +11,6 @@ import 'package:forge_widget_kit/forge_widget_kit.dart' show Ticking;
 
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
-import 'minimap.dart';
 
 /// Pill height, distance from the top and sides, and the strip the bar
 /// reserves (s.css .b1 .b2 .b3).
@@ -27,53 +26,31 @@ class StillWaterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = ShellState.instance;
     final style = StillWater.of(s.palette);
-    final width = MediaQuery.sizeOf(context).width;
-    // Half the screen, less half the clock's pill (at its widest) and the
-    // gaps: what the left pill may take.
-    final leftRoom = width / 2 - 120 - pillSide - 12;
     return DefaultTextStyle(
       style: style.body,
       child: Stack(children: [
-        Positioned(left: pillSide, top: pillTop, height: pillHeight, child: _left(s, style, leftRoom)),
+        Positioned(left: pillSide, top: pillTop, height: pillHeight, child: _left(s, style)),
         Positioned(left: 0, right: 0, top: pillTop, height: pillHeight, child: Center(child: _Centre(key: centreKey, style: style))),
         Positioned(right: pillSide, top: pillTop, height: pillHeight, child: _Right(key: rightKey, style: style)),
       ]),
     );
   }
 
-  Widget _left(ShellState s, StillWater style, double room) {
-    // 13 + the mark + its margin + the gap + 9.
-    const around = 13 + 17 + 4 + 7 + 9;
-    return Padding(
-      key: leftKey,
-      padding: const EdgeInsets.only(left: 13, right: 9),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        GestureDetector(
-          key: const ValueKey('forge-mark'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () => s.toggle(Popup.launcher),
-          onSecondaryTap: () => s.toggle(Popup.shortcuts),
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: SizedBox(height: pillHeight, child: Center(widthFactor: 1, child: LineIcon('flame', color: style.accent, stroke: 2))),
+  /// The Forge mark: a click opens the launcher, a right click the shortcuts.
+  Widget _left(ShellState s, StillWater style) => GestureDetector(
+        key: leftKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: () => s.toggle(Popup.launcher),
+        onSecondaryTap: () => s.toggle(Popup.shortcuts),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Padding(
+            key: const ValueKey('forge-mark'),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Center(widthFactor: 1, child: LineIcon('flame', color: style.accent, stroke: 2)),
           ),
         ),
-        const SizedBox(width: 11),
-        Minimap(
-          style: style,
-          room: room - around,
-          workspaces: mapWorkspaces(s.toplevels, s.activeWorkspace, (t) {
-            final app = s.appFor(t);
-            return (icon: app?.iconPath ?? '', name: app?.name ?? (t.appId.isEmpty ? t.title : t.appId));
-          }),
-          onSwitch: (w) => s.comp(Request.switchWorkspace(workspace: w)),
-          onFocus: (id) => s.comp(Request.focusWindow(window: id)),
-          onClose: (id) => s.comp(Request.closeWindow(window: id)),
-          onMove: (id, w) => s.comp(Request.moveToWorkspace(window: id, workspace: w)),
-        ),
-      ]),
-    );
-  }
+      );
 }
 
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

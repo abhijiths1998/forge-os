@@ -55,7 +55,7 @@ class LineIcon extends StatelessWidget {
       );
 }
 
-/// An app's icon as a squircle tile (dock, minimap): Forge's icons and other
+/// An app's icon as a squircle tile (dock): Forge's icons and other
 /// full tiles as they are; anything else (a round or free-form logo) set on a
 /// quiet squircle, at the same optical size.
 class AppTile extends StatefulWidget {
