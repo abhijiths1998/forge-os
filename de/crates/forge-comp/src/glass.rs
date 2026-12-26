@@ -46,7 +46,9 @@ use std::{
 use smithay::reexports::wayland_server::backend::ObjectId;
 
 use crate::{
+    contrast,
     material::{self, MAX_LEVELS, Material, THICKNESSES, Thickness},
+    panes::{OMEGA_TINT, Spring},
     render::ForgeElement,
     theme::{Rgba, Theme},
 };
@@ -315,6 +317,44 @@ struct Live {
 /// The side of the little picture the contrast guard reads.
 const PROBE: i32 = 16;
 
+/// Starts reading `rect` (screen pixels) of a blurred picture of the screen,
+/// shrunk to PROBE pixels a side.
+fn probe_rect(renderer: &mut GlesRenderer, texture: &GlesTexture, screen: Size<i32, Physical>, rect: Rectangle<i32, Physical>) -> Result<GlesMapping, GlesError> {
+    let size = texture.size();
+    let (kx, ky) = (size.w as f64 / screen.w as f64, size.h as f64 / screen.h as f64);
+    let src = Rectangle::<f64, Buffer>::new((rect.loc.x as f64 * kx, rect.loc.y as f64 * ky).into(), (rect.size.w as f64 * kx, rect.size.h as f64 * ky).into());
+    let mut small: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (PROBE, PROBE).into())?;
+    let whole: Rectangle<i32, Physical> = Rectangle::from_size((PROBE, PROBE).into());
+    let mut bound = renderer.bind(&mut small)?;
+    let mut frame = renderer.render(&mut bound, (PROBE, PROBE).into(), Transform::Normal)?;
+    frame.render_texture_from_to(texture, src, whole, &[whole], &[whole], Transform::Normal, 1.0, None, &[])?;
+    let _sync = frame.finish()?;
+    renderer.copy_framebuffer(&bound, Rectangle::from_size((PROBE, PROBE).into()), Fourcc::Abgr8888)
+}
+
+fn colours(bytes: &[u8]) -> Vec<[f32; 3]> {
+    bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]].map(|c| c as f32 / 255.0)).collect()
+}
+
+/// The contrast guard of one widget card (they have no panes of their own:
+/// they are pieces of the widgets' input region).
+struct Card {
+    rect: Rectangle<i32, Physical>,
+    /// Where and in which blur it was last read, and the read under way.
+    read: Option<(Rectangle<i32, Physical>, u64)>,
+    reading: Option<GlesMapping>,
+    answered: bool,
+    target: f32,
+    tint: Spring,
+}
+
+/// Which of `old` is the card now at `rect`: the one it covers most of. A
+/// card dragged or resized keeps its state.
+fn same_card(old: &[Rectangle<i32, Physical>], rect: Rectangle<i32, Physical>) -> Option<usize> {
+    let shared = |o: &Rectangle<i32, Physical>| o.intersection(rect).map_or(0, |i| i.size.w as i64 * i.size.h as i64);
+    old.iter().enumerate().map(|(i, o)| (i, shared(o))).filter(|(_, a)| *a > 0).max_by_key(|(_, a)| *a).map(|(i, _)| i)
+}
+
 fn inflate(r: Rectangle<i32, Physical>, by: i32) -> Rectangle<i32, Physical> {
     Rectangle::new((r.loc.x - by, r.loc.y - by).into(), (r.size.w + 2 * by, r.size.h + 2 * by).into())
 }
@@ -371,6 +411,7 @@ pub struct Glass {
     /// theme stay as they are and nothing moves under an open popup.
     passes: Cell<u64>,
     live: RefCell<Live>,
+    cards: RefCell<HashMap<ObjectId, Vec<Card>>>,
     /// Counts the live blurs, like `generation`.
     live_generation: Cell<u64>,
     live_warned: Cell<bool>,
@@ -445,6 +486,7 @@ impl Glass {
             mix: 1.0,
             passes: Cell::new(0),
             live: RefCell::default(),
+            cards: RefCell::default(),
             live_generation: Cell::new(1 << 63),
             live_warned: Cell::new(false),
             ids: RefCell::default(),
@@ -658,7 +700,7 @@ impl Glass {
         let live = &mut *self.live.borrow_mut();
         for (id, mapping) in live.reading.drain(..) {
             match renderer.map_texture(&mapping) {
-                Ok(bytes) => report.samples.push((id, bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]].map(|c| c as f32 / 255.0)).collect())),
+                Ok(bytes) => report.samples.push((id, colours(bytes))),
                 Err(e) => tracing::debug!("glass readback: {e}"),
             }
         }
@@ -744,19 +786,64 @@ impl Glass {
                 continue;
             }
             live.read.insert(want.id, (rect, generation));
-            let size = texture.size();
-            let (kx, ky) = (size.w as f64 / self.size.w as f64, size.h as f64 / self.size.h as f64);
-            let src = Rectangle::<f64, Buffer>::new((rect.loc.x as f64 * kx, rect.loc.y as f64 * ky).into(), (rect.size.w as f64 * kx, rect.size.h as f64 * ky).into());
-            let mut small: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (PROBE, PROBE).into())?;
-            let whole: Rectangle<i32, Physical> = Rectangle::from_size((PROBE, PROBE).into());
-            let mut bound = renderer.bind(&mut small)?;
-            let mut frame = renderer.render(&mut bound, (PROBE, PROBE).into(), Transform::Normal)?;
-            frame.render_texture_from_to(&texture, src, whole, &[whole], &[whole], Transform::Normal, 1.0, None, &[])?;
-            let _sync = frame.finish()?;
-            let mapping = renderer.copy_framebuffer(&bound, Rectangle::from_size((PROBE, PROBE).into()), Fourcc::Abgr8888)?;
+            let mapping = probe_rect(renderer, &texture, self.size, rect)?;
             live.reading.push((want.id, mapping));
         }
         Ok(())
+    }
+
+    /// The contrast guard for the widget cards behind the surface `key`: the
+    /// least tint each of `rects` may have. Each is read once for every
+    /// place it is in and every new wallpaper, a frame later and without
+    /// waiting. Also true while another frame is needed: an answer is on its
+    /// way or a tint still easing. Call outside a frame.
+    pub fn guard_cards(&self, renderer: &mut GlesRenderer, key: &ObjectId, rects: &[Rectangle<i32, Physical>], theme: &Theme, dt: f64) -> (Vec<f32>, bool) {
+        let mut all = self.cards.borrow_mut();
+        let mut old = all.remove(key).unwrap_or_default();
+        let which = index_of(Thickness::Thin);
+        let blurred = self.blur.as_ref().filter(|_| self.blur_on).and_then(|b| b.result[which].clone());
+        let material = Thickness::Thin.material(theme);
+        let mut floors = Vec::new();
+        let mut busy = false;
+        let mut cards = Vec::new();
+        for &rect in rects {
+            let was = same_card(&old.iter().map(|c| c.rect).collect::<Vec<_>>(), rect);
+            let mut card = match was {
+                Some(i) => old.swap_remove(i),
+                None => Card { rect, read: None, reading: None, answered: false, target: 0.0, tint: Spring::at(0.0) },
+            };
+            card.rect = rect;
+            if let Some(mapping) = card.reading.take() {
+                match renderer.map_texture(&mapping) {
+                    Ok(bytes) => {
+                        let needed = contrast::needed_on_card(&colours(bytes), &material, theme.dark, card.target > 0.0);
+                        card.target = contrast::settle(card.target, needed);
+                        // The first answer comes with the card: nothing to ease.
+                        if !std::mem::replace(&mut card.answered, true) {
+                            card.tint = Spring::at(card.target as f64);
+                        }
+                    }
+                    Err(e) => tracing::debug!("glass readback: {e}"),
+                }
+            }
+            busy |= card.tint.step(card.target as f64, OMEGA_TINT, dt.min(1.0 / 30.0), 0.004);
+            if let (Some(texture), Some(on_screen)) = (&blurred, rect.intersection(Rectangle::from_size(self.size))) {
+                if card.read != Some((rect, self.generation)) {
+                    card.read = Some((rect, self.generation));
+                    match probe_rect(renderer, texture, self.size, on_screen) {
+                        Ok(mapping) => {
+                            card.reading = Some(mapping);
+                            busy = true;
+                        }
+                        Err(e) => tracing::debug!("glass probe: {e}"),
+                    }
+                }
+            }
+            floors.push(card.tint.x as f32);
+            cards.push(card);
+        }
+        all.insert(key.clone(), cards);
+        (floors, busy)
     }
 
     /// Forgets the panes of surfaces that are gone.
@@ -764,6 +851,7 @@ impl Glass {
         self.ids.borrow_mut().retain(|k, _| alive(&k.0));
         self.plain.borrow_mut().retain(|k, _| alive(&k.0));
         self.shadows.borrow_mut().retain(|k, _| alive(&k.0));
+        self.cards.borrow_mut().retain(|k, _| alive(k));
     }
 
     /// Forgets the panels of `key` that have left the screen.
@@ -1229,6 +1317,15 @@ impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for Rounded<E> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_card_keeps_its_state_while_it_moves() {
+        let r = |x, y| Rectangle::<i32, Physical>::new((x, y).into(), (200, 100).into());
+        let old = [r(0, 0), r(400, 0)];
+        assert_eq!(super::same_card(&old, r(390, 20)), Some(1));
+        assert_eq!(super::same_card(&old, r(0, 0)), Some(0));
+        assert_eq!(super::same_card(&old, r(900, 600)), None);
+    }
+
     use super::*;
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {

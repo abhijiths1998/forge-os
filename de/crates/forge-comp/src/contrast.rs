@@ -56,8 +56,13 @@ pub fn primary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 {
 /// The secondary text's contrast on a tile of that pane (white 10 % in the
 /// dark, where it costs contrast).
 pub fn secondary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 {
+    on_tile(behind, m, alpha, dark, if dark { INK_DARK.1 } else { INK_LIGHT.1 })
+}
+
+/// The same for ink of any strength `a`.
+fn on_tile(behind: [f32; 3], m: &Material, alpha: f32, dark: bool, a: f32) -> f32 {
     let mut bg = pane(behind, m, alpha);
-    let (ink, a) = if dark { INK_DARK } else { INK_LIGHT };
+    let ink = if dark { INK_DARK.0 } else { INK_LIGHT.0 };
     if dark {
         bg = mix(bg, [1.0; 3], 0.10);
     }
@@ -68,6 +73,20 @@ pub fn secondary(behind: [f32; 3], m: &Material, alpha: f32, dark: bool) -> f32 
 /// enough. `raised` says the guard is already acting on this pane. A few stray
 /// pixels (the worst fiftieth) don't count.
 pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool) -> f32 {
+    let a = if dark { INK_DARK.1 } else { INK_LIGHT.1 };
+    guard(samples, m, dark, raised, a, SECONDARY_FLOOR)
+}
+
+/// The same for a widget card, where all text has to reach 4.5:1: in the
+/// dark it is all the full ink, in the light its quietest (a field's hint)
+/// is the secondary one.
+pub fn needed_on_card(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool) -> f32 {
+    guard(samples, m, dark, raised, if dark { 1.0 } else { INK_LIGHT.1 }, WANTED)
+}
+
+/// `ink` is how strong the quietest text is, `floor` what it may sink to
+/// before the tint is raised.
+fn guard(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool, ink: f32, floor: f32) -> f32 {
     if samples.is_empty() {
         return 0.0;
     }
@@ -79,16 +98,16 @@ pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool) -> f
     });
     let worst = sorted[sorted.len() / 50];
     let spare = if raised { RELEASE } else { 0.0 };
-    if primary(worst, m, m.tint_alpha, dark) >= WANTED + spare && secondary(worst, m, m.tint_alpha, dark) >= SECONDARY_FLOOR + spare {
+    if primary(worst, m, m.tint_alpha, dark) >= WANTED + spare && on_tile(worst, m, m.tint_alpha, dark, ink) >= floor + spare {
         return 0.0;
     }
-    if secondary(worst, m, MAX_ALPHA, dark) <= WANTED {
+    if on_tile(worst, m, MAX_ALPHA, dark, ink) <= WANTED {
         return MAX_ALPHA;
     }
     let (mut lo, mut hi) = (m.tint_alpha, MAX_ALPHA);
     for _ in 0..8 {
         let mid = (lo + hi) / 2.0;
-        if secondary(worst, m, mid, dark) >= WANTED { hi = mid } else { lo = mid }
+        if on_tile(worst, m, mid, dark, ink) >= WANTED { hi = mid } else { lo = mid }
     }
     hi
 }
@@ -167,6 +186,18 @@ mod tests {
                 assert_eq!(needed(&samples, &thick(dark), dark, false), 0.0, "{name} at {place:?}");
             }
         }
+    }
+
+    /// Over the sunlit pink of the dusk wallpaper a card's glass is a shade
+    /// denser, a pane's isn't; over a dark backdrop neither is.
+    #[test]
+    fn a_card_asks_more_than_a_pane() {
+        let m = Thickness::Thin.material(&Theme { dark: true, ..Theme::default() });
+        let pink = [[0.8, 0.52, 0.5]; 64];
+        let a = needed_on_card(&pink, &m, true, false);
+        assert!(a > m.tint_alpha && a < MAX_ALPHA, "{a}");
+        assert!(on_tile(pink[0], &m, a, true, 1.0) >= WANTED - 0.05);
+        assert_eq!(needed_on_card(&[[0.1, 0.1, 0.2]; 64], &m, true, false), 0.0);
     }
 
     #[test]

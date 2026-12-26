@@ -22,7 +22,7 @@ const OMEGA_IN: f64 = 24.0;
 const OMEGA_OUT: f64 = 36.0;
 const OMEGA_SIZE: f64 = 28.0;
 /// The tint a bright backdrop needs eases in over about this.
-const OMEGA_TINT: f64 = 18.0;
+pub const OMEGA_TINT: f64 = 18.0;
 /// A new pane waits this long at most for the content's first frame.
 pub const WAIT_MS: u128 = 80;
 /// A panel is this small when it starts to grow (scale).
@@ -38,18 +38,18 @@ pub fn spring(x: f64, v: f64, target: f64, omega: f64, dt: f64) -> (f64, f64) {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-struct Spring {
-    x: f64,
+pub struct Spring {
+    pub x: f64,
     v: f64,
 }
 
 impl Spring {
-    fn at(x: f64) -> Self {
+    pub fn at(x: f64) -> Self {
         Spring { x, v: 0.0 }
     }
 
     /// True while still on its way; snaps once within `near`.
-    fn step(&mut self, target: f64, omega: f64, dt: f64, near: f64) -> bool {
+    pub fn step(&mut self, target: f64, omega: f64, dt: f64, near: f64) -> bool {
         if (self.x - target).abs() < near && self.v.abs() < near * omega {
             *self = Spring::at(target);
             return false;

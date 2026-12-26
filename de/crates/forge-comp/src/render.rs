@@ -338,6 +338,17 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                 parts.iter().map(|(r, round)| (warp.rect_px(Rectangle::new(r.loc + global.loc, r.size)), [*round; 4], Thickness::Thin)).collect()
             };
             let key = layer.wl_surface().id();
+            // The widget cards' glass is as dense as their text needs.
+            let floors = if layer.namespace() == "forge-widgets" {
+                let rects: Vec<_> = panes.iter().map(|p| p.0).collect();
+                let (floors, busy) = glass.guard_cards(renderer, &key, &rects, &theme, dt);
+                if busy {
+                    layer_anim.set(true);
+                }
+                floors
+            } else {
+                Vec::new()
+            };
             let mut shadows = Vec::new();
             for (i, (rect, radii, thickness)) in panes.into_iter().enumerate() {
                 let pane = Pane {
@@ -349,7 +360,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                     rim: 1.0,
                     part: Part::Whole,
                     live: false,
-                    floor: 0.0,
+                    floor: floors.get(i).copied().unwrap_or(0.0),
                 };
                 v.extend(glass.pane(renderer, &key, i, pane, &theme));
                 if let Some(shader) = &shadow {
