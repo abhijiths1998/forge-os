@@ -92,6 +92,9 @@ ACTIONS = int(os.environ.get("SOAK_ACTIONS", "30"))
 # The most a process may have grown by (last third against first third) before
 # it counts as a leak. Both the amount and the share must be passed for memory.
 #                 RSS MB, RSS share, fds, threads, GPU MB
+# The shell's RSS is judged on its floor (see growth): Flutter's collector
+# swings it between 310 and 475 MB, and two high rests at the end read as
+# 145 MB of growth in a run where it was back at 310 afterwards.
 LIMITS = {"comp": (60, 0.15, 24, 6, 150),
           "shell": (150, 0.25, 40, 12, 200),
           "daemon": (30, 0.20, 16, 6, 0),
@@ -480,10 +483,17 @@ def sample(kind):
                         pass
             rests.setdefault((name, pid), []).append(m)
 
-def growth(rows, key_):
+def growth(rows, key_, floor=False):
+    """(growth, where it started) from the first third of the rests to the
+    last; with floor, from the lowest of the first half to the lowest of the
+    last, for memory that swings and comes back."""
     values = [r[key_] for r in rows if r[key_] is not None]
     if len(values) < ENOUGH:
         return None
+    if floor:
+        half = len(values) // 2
+        first = min(values[:half])
+        return min(values[-half:]) - first, first
     third = max(2, len(values) // 3)
     first = statistics.median(values[:third])
     return statistics.median(values[-third:]) - first, first
@@ -515,7 +525,7 @@ def judge():
         cells = [f"{name:7} {pid:>7} {len(rows):>4}"]
         for key_, limit in (("rss_mb", rss_limit), ("fds", fd_limit), ("threads", thread_limit), ("gpu_mb", gpu_limit)):
             last = rows[-1][key_]
-            g = growth(rows, key_)
+            g = growth(rows, key_, floor=name == "shell" and key_ == "rss_mb")
             if g is None:
                 cells.append(f"{'-' if last is None else round(last):>6} {'?':>7}")
                 continue
