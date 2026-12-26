@@ -4,9 +4,10 @@
 //   Colours & Glass   light/dark, accent (or colour from the wallpaper), glass,
 //                     surfaces, shape: glass and shape apply live as sliders
 //                     move, colours on release
+//   Motion            how windows open, close, minimise and settle (motion.dart)
 //   Terminal & Fetch  Forge Terminal's fetch screen (fetch.dart)
 //
-//   forge-themes [--page themes|wallpapers|live|colours|fetch]
+//   forge-themes [--page themes|wallpapers|live|colours|motion|fetch]
 //   forge-themes --apply <theme>  apply a built-in or saved theme (by id) or a
 //                                 theme .json file (and its wallpaper), and exit
 //   forge-themes --list           the themes, one "id<TAB>name" per line
@@ -22,9 +23,10 @@ import 'apply.dart';
 import 'engine.dart';
 import 'fetch.dart';
 import 'live.dart';
+import 'motion.dart';
 import 'wallpapers.dart';
 
-enum Page { themes, wallpapers, live, colours, fetch }
+enum Page { themes, wallpapers, live, colours, motion, fetch }
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,6 +48,11 @@ Future<void> main(List<String> args) async {
     await Applier().all(theme);
     stdout.writeln('applied ${theme.name}');
     exit(0);
+  }
+  final di = args.indexOf('--motion-demo');
+  if (di >= 0) {
+    runApp(MotionDemo(ms: (di + 1 < args.length ? int.tryParse(args[di + 1]) : null) ?? 1800));
+    return;
   }
   final pi = args.indexOf('--page');
   final page = pi >= 0 && pi + 1 < args.length
@@ -119,8 +126,9 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
   }
 
   static bool _same(ForgeTheme a, ForgeTheme b) {
-    final ja = a.toJson()..remove('name');
-    final jb = b.toJson()..remove('name');
+    // Motion is the desktop's, not the theme's.
+    Map<String, Object?> look(ForgeTheme t) => t.toJson()..removeWhere((k, _) => k == 'name' || motionKeys.contains(k));
+    final ja = look(a), jb = look(b);
     return ja.toString() == jb.toString();
   }
 
@@ -172,7 +180,7 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
     if (name == null || name.trim().isEmpty) return;
     final id = name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-');
     // A saved theme keeps the wallpaper it was made with.
-    final t = _theme.copyWith(id: 'user-$id', name: name.trim(), wallpaper: await Engine.current());
+    final t = keepMotion(_theme.copyWith(id: 'user-$id', name: name.trim(), wallpaper: await Engine.current()));
     t.writeTo(File('${ForgeTheme.savedDir.path}/${t.id}.json'));
     t.writeTo(ForgeTheme.currentFile);
     setState(() {
@@ -222,6 +230,7 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
               Page.wallpapers => WallpapersPage(theme: _theme, onColourFromWallpaper: _colourFromWallpaper),
               Page.live => LivePage(palette: p),
               Page.colours => _controls(p),
+              Page.motion => MotionPage(theme: _theme, onTheme: (t) => setState(() => _theme = t)),
               Page.fetch => FetchPage(palette: p),
             },
           ),
@@ -232,7 +241,7 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
 
   /// "Set + colour": the accent follows the wallpaper from now on.
   Future<void> _colourFromWallpaper() async {
-    final t = _theme.copyWith(accentFromWallpaper: true);
+    final t = keepMotion(_theme.copyWith(accentFromWallpaper: true));
     setState(() => _theme = t);
     t.writeTo(ForgeTheme.currentFile);
   }
@@ -778,6 +787,7 @@ class _Rail extends StatelessWidget {
     Page.wallpapers: (Icons.wallpaper_rounded, 'Wallpapers'),
     Page.live: (Icons.motion_photos_on_rounded, 'Live'),
     Page.colours: (Icons.tune_rounded, 'Colours\n& Glass'),
+    Page.motion: (Icons.animation_rounded, 'Motion'),
     Page.fetch: (Icons.terminal_rounded, 'Terminal\n& Fetch'),
   };
 
@@ -789,7 +799,7 @@ class _Rail extends StatelessWidget {
       color: p.sidebar,
       child: Column(children: [
         SidebarHead(palette: p),
-        // Scrolls in a window too short for all five.
+        // Scrolls in a window too short for them all.
         Expanded(
           child: ListView(padding: EdgeInsets.zero, children: [
         for (final MapEntry(key: pg, value: (icon, label)) in _items.entries)

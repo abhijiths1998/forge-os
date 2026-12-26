@@ -16,6 +16,7 @@ import 'dart:io';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'engine.dart';
+import 'motion.dart';
 
 /// ~/.config/forge/forge-themes.json: the app's own choices.
 File get _prefs => File('${ForgeTheme.currentFile.parent.path}/forge-themes.json');
@@ -57,8 +58,9 @@ class Applier {
   }
 
   /// `t` as it should be written: the wallpaper's colours (and the palette
-  /// the engine wrote) kept when they lead.
+  /// the engine wrote) kept when they lead, and always the desktop's motion.
   ForgeTheme _merged(ForgeTheme t) {
+    t = keepMotion(t);
     final now = ForgeTheme.current();
     if (!t.accentFromWallpaper || now == null || !now.accentFromWallpaper) return t;
     return t.copyWith(
@@ -82,7 +84,7 @@ class Applier {
 
   /// A whole theme: its look, and its wallpaper unless "keep my wallpaper".
   Future<void> all(ForgeTheme t) async {
-    t.writeTo(ForgeTheme.currentFile);
+    keepMotion(t).writeTo(ForgeTheme.currentFile);
     if (t.wallpaper != null && !keepWallpaper) await Engine.set(t.wallpaper!);
     await _run(themeSync, []);
   }
