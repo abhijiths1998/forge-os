@@ -62,3 +62,27 @@ Side by side with the page at the same size, theme and time value: shader
 output within 2 levels on average for each theme; layout within 1 px; at least
 three rounds of pictures; drag, fuse and theme changes checked as frame strips;
 vim, btop, a 100 000 line output, resize, tabs and splits all work.
+
+## How it is built (decided 26 December 2026)
+
+Branch `still-water/9-meniscus`, from 10-motion. The user moved this step ahead
+of the launcher (11). All in `apps/forge-terminal`, in C.
+
+- **The window is the page's viewport**: the light fills it, the two pieces of
+  glass float on it. Default size 1000x720. Dragging the bare light moves the
+  window; dragging the header or the bar moves the glass, as on the page.
+- **Header**: "Meniscus" and the folder, as on the page. With two or more tabs
+  their chips stand at its right end; the window dots fade in there only while
+  the pointer is over the header. At rest with one tab it looks like the page.
+- **Units**, each committed when it works:
+  1. `src/meniscus-gl.c/.h`: the two passes, ripples and quality step-down, with
+     no widgets, and `tests/meniscus-shot.c`, which draws a given state to a PNG.
+     Checked against the page in headless Brave.
+  2. `src/meniscus.c/.h`: the desk widget (GtkGLArea below, terminal pane and bar
+     above, moved with transforms), springs, dragging, themes, idle rules, the
+     ANSI colours, the font; `--meniscus` in main.c; plain fallback look.
+  3. The `meniscus` helper (theme, chart, calc, fetch), the five logos, the
+     prompt, the launcher entry, the `look` setting, packaging, README.
+  4. Pictures and strips against the page, vim/btop/100 000 lines, tabs, splits.
+- The normal look must not change by a pixel or a millisecond: every branch is
+  on the window's look, and the drop-down never uses it.
