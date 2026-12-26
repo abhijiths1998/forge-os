@@ -1,0 +1,27 @@
+name: forge_widget_kit
+description: "Forge Widgets: the kinds, the card and the widgets.json model the shell and the app share."
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.5
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # chmod for the files that hold what you typed.
+  ffi: ^2.1.0
+  forge_ui:
+    path: ../forge_ui
+  # The .ics parser (lib/ics.dart), for "Up next".
+  forge_calendar:
+    path: ../forge-calendar
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

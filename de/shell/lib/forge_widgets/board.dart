@@ -4,14 +4,12 @@
 // desktop" starts the desktop's edit mode.
 
 import 'package:flutter/material.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 import 'editor.dart';
-import 'kinds/clock.dart' show months;
-import 'kit.dart';
-import 'store.dart';
 
 const boardWidth = 400.0;
 
@@ -27,6 +25,26 @@ class _WidgetBoardState extends State<WidgetBoard> {
   bool _customize = false;
   bool _gallery = false;
   WidgetSpec? _options;
+
+  @override
+  void initState() {
+    super.initState();
+    _store.optionsRequest.addListener(_asked);
+  }
+
+  @override
+  void dispose() {
+    _store.optionsRequest.removeListener(_asked);
+    super.dispose();
+  }
+
+  /// A widget's own "choose…" button.
+  void _asked() {
+    final w = _store.optionsRequest.value;
+    if (w == null || !_store.board.contains(w)) return;
+    _store.optionsRequest.value = null;
+    setState(() => _options = w);
+  }
 
   void _add(WidgetKind k) {
     _store.board.add(WidgetSpec(id: WidgetsStore.newId(), kind: k.id, h: k.size.height));

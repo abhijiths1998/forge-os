@@ -3,43 +3,11 @@
 
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
-import 'kit.dart';
-import 'store.dart';
-
-/// A widget's content in its card. An unknown kind (a newer widgets.json)
-/// shows a placeholder (a widget that throws: see registerWidgets).
-class WidgetHost extends StatelessWidget {
-  const WidgetHost({super.key, required this.spec, required this.place, this.opaque = false, this.solid = false, this.highlight = false, this.interactive = true});
-  final WidgetSpec spec;
-  final WidgetPlace place;
-  final bool opaque;
-  final bool solid;
-  final bool highlight;
-
-  /// False in edit mode: the card moves, its buttons don't take clicks.
-  final bool interactive;
-
-  @override
-  Widget build(BuildContext context) {
-    final kind = widgetKinds[spec.kind];
-    Widget body;
-    if (kind == null) {
-      body = Center(child: Text('Unknown widget "${spec.kind}"', style: TextStyle(color: ShellState.instance.palette.dimText)));
-    } else {
-      body = Builder(builder: (context) => kind.build(context, spec, place));
-      if (kind.onTap != null && interactive) {
-        body = GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => kind.onTap!(spec), child: MouseRegion(cursor: SystemMouseCursors.click, child: body));
-      }
-    }
-    if ((kind?.bare ?? false) && !solid && !opaque) return IgnorePointer(ignoring: !interactive, child: body);
-    return WidgetCard(opaque: opaque, solid: solid, highlight: highlight, child: IgnorePointer(ignoring: !interactive, child: body));
-  }
-}
-
 
 /// A floating sheet (gallery, options) in the shell's style.
 class Sheet extends StatelessWidget {
@@ -220,6 +188,15 @@ class OptionsSheet extends StatelessWidget {
                     ),
                   ),
                 ),
+              OptionType.date => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(o.label, style: TextStyle(color: p.text)),
+                  CalendarDatePicker(
+                    initialDate: parseDay(spec.opt(o.key, '')) ?? DateTime.now(),
+                    firstDate: DateTime(1900),
+                    lastDate: DateTime(2200),
+                    onDateChanged: (d) => set(o.key, dayKey(d)),
+                  ),
+                ]),
               OptionType.text || OptionType.longText => _TextOption(o: o, initial: spec.opt(o.key, o.fallback as String), onChanged: (v) => set(o.key, v)),
             },
           ),

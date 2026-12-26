@@ -90,6 +90,9 @@ class ShellState extends ChangeNotifier {
 
   Future<void> start() async {
     HardwareKeyboard.instance.addHandler(_onKey);
+    _surfaces.setMethodCallHandler((call) async {
+      if (call.method == 'widgetsBlur') widgetsBlur.value++;
+    });
     config = await loadConfig();
     _applyPace();
     _comp = compEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('comp stream: $e'));
@@ -342,6 +345,11 @@ class ShellState extends ChangeNotifier {
   }
 
   String _lastWidgets = '';
+  Map<String, Object> _widgets = const {'visible': false, 'front': false, 'regions': <List<int>>[]};
+  bool _widgetsTyping = false;
+
+  /// The keyboard left the desktop's widgets (a click elsewhere).
+  final widgetsBlur = ValueNotifier<int>(0);
 
   /// The desktop widget layer: shown while there are widgets, over the
   /// windows in edit mode (`front`), and only `rects` (its cards, logical
@@ -351,10 +359,24 @@ class ShellState extends ChangeNotifier {
     final regions = [
       for (final r in rects) [r.left.round(), r.top.round(), r.width.round(), r.height.round()],
     ];
-    final key = '$visible $front $regions';
+    _widgets = {'visible': visible, 'front': front, 'regions': regions};
+    _sendWidgets();
+  }
+
+  /// A text field on the desktop is in use. Otherwise that layer has no
+  /// keyboard, so a click on a widget doesn't take it from the window.
+  void setWidgetsTyping(bool on) {
+    _widgetsTyping = on;
+    _sendWidgets();
+  }
+
+  void _sendWidgets() {
+    // Edit mode takes it for Esc and the options' fields.
+    final keyboard = _widgetsTyping || _widgets['front'] == true ? 'on_demand' : 'none';
+    final key = '$keyboard $_widgets';
     if (key == _lastWidgets) return;
     _lastWidgets = key;
-    _surfaces.invokeMethod('widgets', {'visible': visible, 'front': front, 'regions': regions}).catchError((_) {});
+    _surfaces.invokeMethod('widgets', {..._widgets, 'keyboard': keyboard}).catchError((_) {});
   }
 
   // ---- the dock ----

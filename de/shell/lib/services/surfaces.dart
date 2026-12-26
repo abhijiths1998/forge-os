@@ -3,10 +3,9 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:forge_bridge/forge_bridge.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import '../forge_widgets/gate.dart';
-import '../forge_widgets/kit.dart';
-import '../forge_widgets/store.dart';
 import '../surfaces/panel.dart';
 import '../widgets/common.dart';
 import 'selected.dart';

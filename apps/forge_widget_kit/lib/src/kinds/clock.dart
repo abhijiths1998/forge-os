@@ -1,15 +1,13 @@
 // The clock: big and quiet (digital), or a face (analog).
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
-import '../../services/shell_state.dart';
-import '../gate.dart';
 import '../kit.dart';
 import '../store.dart';
+import '../ticking.dart';
 
 const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -62,7 +60,7 @@ class _BigClockState extends State<_BigClock> with Ticking {
   bool get everySecond => false;
 
   @override
-  bool get paused => DesktopGate.skip(widget.onDesktop);
+  bool get paused => WidgetData.instance.covered(widget.onDesktop ? WidgetPlace.desktop : WidgetPlace.board);
 
   @override
   void initState() {
@@ -78,11 +76,11 @@ class _BigClockState extends State<_BigClock> with Ticking {
 
   @override
   Widget build(BuildContext context) {
-    final style = StillWater.of(ShellState.instance.palette);
+    final style = StillWater.of(WidgetData.instance.palette);
     final h24 = switch (widget.spec.opt('format', 'auto')) {
       '12' => false,
       '24' => true,
-      _ => ShellState.instance.config?.panel.clock24H ?? false,
+      _ => WidgetData.instance.clock24H,
     };
     final hour = h24 ? now.hour.toString().padLeft(2, '0') : '${now.hour % 12 == 0 ? 12 : now.hour % 12}';
     // .big: text-shadow 0 2px 30px #1a1f4455.
@@ -113,34 +111,6 @@ int isoWeek(DateTime d) {
   return thursday.difference(jan1).inDays ~/ 7 + 1;
 }
 
-/// Wakes on every second or minute boundary, for clocks and countdowns.
-mixin Ticking<T extends StatefulWidget> on State<T> {
-  Timer? _timer;
-  DateTime now = DateTime.now();
-  bool get everySecond;
-
-  /// Skip repaints (a covered desktop); the next rebuild catches up.
-  bool get paused => false;
-
-  void startTicking() {
-    now = DateTime.now();
-    _timer?.cancel();
-    final n = DateTime.now();
-    final wait = everySecond ? Duration(milliseconds: 1000 - n.millisecond) : Duration(seconds: 60 - n.second, milliseconds: -n.millisecond);
-    _timer = Timer(wait, () {
-      if (!mounted) return;
-      if (!paused) setState(() => now = DateTime.now());
-      startTicking();
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-}
-
 class _Clock extends StatefulWidget {
   const _Clock({required this.spec, required this.onDesktop});
   final WidgetSpec spec;
@@ -155,7 +125,7 @@ class _ClockState extends State<_Clock> with Ticking {
   bool get everySecond => widget.spec.opt('seconds', false);
 
   @override
-  bool get paused => DesktopGate.skip(widget.onDesktop);
+  bool get paused => WidgetData.instance.covered(widget.onDesktop ? WidgetPlace.desktop : WidgetPlace.board);
 
   @override
   void initState() {
@@ -172,7 +142,7 @@ class _ClockState extends State<_Clock> with Ticking {
   bool get _h24 => switch (widget.spec.opt('format', 'auto')) {
         '12' => false,
         '24' => true,
-        _ => ShellState.instance.config?.panel.clock24H ?? false,
+        _ => WidgetData.instance.clock24H,
       };
 
   @override
@@ -189,7 +159,7 @@ class _ClockState extends State<_Clock> with Ticking {
   }
 
   Widget _digital() {
-    final p = ShellState.instance.palette;
+    final p = WidgetData.instance.palette;
     final h24 = _h24;
     final hour = h24 ? now.hour.toString().padLeft(2, '0') : '${now.hour % 12 == 0 ? 12 : now.hour % 12}';
     final mm = now.minute.toString().padLeft(2, '0');
@@ -219,7 +189,7 @@ class _ClockState extends State<_Clock> with Ticking {
   }
 
   Widget _analog() {
-    final p = ShellState.instance.palette;
+    final p = WidgetData.instance.palette;
     return LayoutBuilder(builder: (context, c) {
       final face = math.min(c.maxHeight, c.maxWidth);
       final side = c.maxWidth - face >= 120;

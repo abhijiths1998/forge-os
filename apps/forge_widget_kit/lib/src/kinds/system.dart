@@ -5,15 +5,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 
-import '../../services/shell_state.dart';
-import '../../services/stats_history.dart';
-import '../gate.dart';
 import '../kit.dart';
 import '../store.dart';
 
-void _openThermal(WidgetSpec _) => ShellState.instance.runRole('thermal');
+void _openThermal(WidgetSpec _) => WidgetData.instance.openRole('thermal');
 
 final systemKind = WidgetKind(
   id: 'system',
@@ -29,9 +25,9 @@ final systemKind = WidgetKind(
     WidgetOption.toggle('temp', 'Temperature', true),
   ],
   onTap: _openThermal,
-  build: (context, spec, place) => ValueListenableBuilder(
-    valueListenable: place == WidgetPlace.desktop ? DesktopGate.instance.stats : StatsHistory.instance.tick,
-    builder: (context, _, _) => spec.opt('style', 'graphs') == 'rings' ? _Rings(spec: spec) : _Graphs(spec: spec),
+  build: (context, spec, place) => ListenableBuilder(
+    listenable: WidgetData.instance.readings(place),
+    builder: (context, _) => spec.opt('style', 'graphs') == 'rings' ? _Rings(spec: spec) : _Graphs(spec: spec),
   ),
 );
 
@@ -41,19 +37,19 @@ class _Graphs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = ShellState.instance;
-    final p = s.palette;
-    final sys = s.system;
-    final h = StatsHistory.instance;
-    if (sys == null) return const _Waiting();
-    final st = sys.system;
-    final t = sys.thermal.cpuTemp;
+    final d = WidgetData.instance;
+    final p = d.palette;
+    final st = d.system;
+    final h = d.history;
+    if (st == null) return const _Waiting();
+    final th = d.thermal ?? const ThermalSample();
+    final t = th.cpuTemp;
     final rows = <Widget>[
       _row('CPU', '${st.cpuPercent.round()}%', '${(st.cpuMhz / 1000).toStringAsFixed(1)} GHz', h.cpu, heat(p, st.cpuPercent, warm: 60, hot: 90)),
       _row('Memory', '${(st.memUsedMb * 100 / (st.memTotalMb == 0 ? 1 : st.memTotalMb)).round()}%', '${mb(st.memUsedMb)} of ${mb(st.memTotalMb)}', h.mem, p.accent),
       if (spec.opt('gpu', true) && st.gpuPercent != null)
         _row('GPU', '${st.gpuPercent}%', [if (st.gpuMemUsedMb != null) mb(st.gpuMemUsedMb!), if (st.gpuPowerW != null) '${st.gpuPowerW!.round()} W'].join(' · '), h.gpu, heat(p, st.gpuPercent!.toDouble(), warm: 60, hot: 90)),
-      if (spec.opt('temp', true) && t != null) _row('Temp', '${t.round()}°', sys.thermal.gpuTemp != null ? 'GPU ${sys.thermal.gpuTemp!.round()}°' : '', h.cpuTemp, heat(p, t), max: 105),
+      if (spec.opt('temp', true) && t != null) _row('Temp', '${t.round()}°', th.gpuTemp != null ? 'GPU ${th.gpuTemp!.round()}°' : '', h.cpuTemp, heat(p, t), max: 105),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       WidgetHeader(icon: Icons.monitor_heart_rounded, title: 'System', trailing: Text('up ${duration(st.uptimeSecs)} · load ${st.load1.toStringAsFixed(2)}', style: const TextStyle(fontFeatures: tabular))),
@@ -63,7 +59,7 @@ class _Graphs extends StatelessWidget {
   }
 
   Widget _row(String label, String value, String detail, List<double> series, Color color, {double max = 100}) {
-    final p = ShellState.instance.palette;
+    final p = WidgetData.instance.palette;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(children: [
@@ -79,7 +75,7 @@ class _Graphs extends StatelessWidget {
           ]),
         ),
         const SizedBox(width: 12),
-        Expanded(child: Sparkline(values: series, color: color, max: max, capacity: StatsHistory.length)),
+        Expanded(child: Sparkline(values: series, color: color, max: max, capacity: WidgetData.instance.history.capacity)),
       ]),
     );
   }
@@ -91,12 +87,11 @@ class _Rings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = ShellState.instance;
-    final p = s.palette;
-    final sys = s.system;
-    if (sys == null) return const _Waiting();
-    final st = sys.system;
-    final t = sys.thermal.cpuTemp;
+    final d = WidgetData.instance;
+    final p = d.palette;
+    final st = d.system;
+    if (st == null) return const _Waiting();
+    final t = d.thermal?.cpuTemp;
     final memPct = st.memTotalMb == 0 ? 0.0 : st.memUsedMb * 100 / st.memTotalMb;
     final rings = [
       ('CPU', st.cpuPercent, '${st.cpuPercent.round()}%', heat(p, st.cpuPercent, warm: 60, hot: 90)),
@@ -127,7 +122,7 @@ class _Rings extends StatelessWidget {
 class _Waiting extends StatelessWidget {
   const _Waiting();
   @override
-  Widget build(BuildContext context) => Center(child: Text('Waiting for forge-daemon…', style: TextStyle(color: ShellState.instance.palette.dimText)));
+  Widget build(BuildContext context) => Center(child: Text('Waiting for forge-daemon…', style: TextStyle(color: WidgetData.instance.palette.dimText)));
 }
 
 // ---- thermals ---------------------------------------------------------------------
@@ -148,9 +143,9 @@ class _Thermal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = ShellState.instance;
+    final s = WidgetData.instance;
     final p = s.palette;
-    final th = s.system?.thermal;
+    final th = s.thermal;
     if (th == null) return const _Waiting();
     Widget temp(String label, double? v) => Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -171,7 +166,7 @@ class _Thermal extends StatelessWidget {
           options: th.profiles,
           selected: th.profile,
           enabled: !th.heldByGame,
-          onSelect: (x) => s.daemon(Request.setThermalProfile(profile: x)),
+          onSelect: s.setThermalProfile,
         ),
     ]);
   }
@@ -187,7 +182,7 @@ class _Chips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = ShellState.instance.palette;
+    final p = WidgetData.instance.palette;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(children: [
@@ -291,7 +286,7 @@ class _StorageState extends State<_Storage> {
 
   @override
   Widget build(BuildContext context) {
-    final p = ShellState.instance.palette;
+    final p = WidgetData.instance.palette;
     return ValueListenableBuilder(
       valueListenable: _Disks.mounts,
       builder: (context, mounts, _) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -349,12 +344,11 @@ class _Battery extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = ShellState.instance;
+    final s = WidgetData.instance;
     final p = s.palette;
-    final sys = s.system;
-    if (sys == null) return const _Waiting();
-    final b = sys.battery;
-    final pw = sys.power;
+    final b = s.battery;
+    final pw = s.power;
+    if (b == null || pw == null) return const _Waiting();
     final state = !b.available
         ? 'On mains power'
         : b.charging
@@ -385,7 +379,7 @@ class _Battery extends StatelessWidget {
         ]),
       ),
       if (pw.available && pw.profiles.isNotEmpty)
-        _Chips(options: pw.profiles, selected: pw.active, onSelect: (x) => s.daemon(Request.setPowerProfile(profile: x))),
+        _Chips(options: pw.profiles, selected: pw.active, onSelect: s.setPowerProfile),
     ]);
   }
 }

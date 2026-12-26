@@ -6,10 +6,10 @@
 // again. (The board, on the overlay, is only up while you look at it.)
 
 import 'package:flutter/foundation.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import '../services/shell_state.dart';
 import '../services/stats_history.dart';
-import 'store.dart';
 
 class DesktopGate extends ChangeNotifier {
   DesktopGate._() {

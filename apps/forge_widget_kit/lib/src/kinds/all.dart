@@ -4,10 +4,16 @@ import 'package:flutter/material.dart';
 
 import '../kit.dart';
 import 'clock.dart';
+import 'countdown.dart';
+import 'focus.dart';
+import 'note.dart';
 import 'system.dart';
+import 'todo.dart';
+import 'upnext.dart';
+import 'world.dart';
 
 void registerWidgets() {
-  for (final k in [bigClockKind, clockKind, systemKind, thermalKind, storageKind, batteryKind]) {
+  for (final k in [bigClockKind, clockKind, worldKind, countdownKind, systemKind, thermalKind, storageKind, batteryKind, upNextKind, todoKind, noteKind, focusKind]) {
     widgetKinds[k.id] = k;
   }
   // A widget that throws while building shows a quiet note in its card

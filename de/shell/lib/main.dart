@@ -10,10 +10,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
 
+import 'forge_widgets/data.dart';
 import 'forge_widgets/desktop.dart';
-import 'forge_widgets/kinds/all.dart';
-import 'forge_widgets/store.dart';
 import 'services/shell_state.dart';
 import 'services/surfaces.dart';
 import 'surfaces/dock.dart';
@@ -38,9 +38,13 @@ Future<void> main() async {
     // Not under the ForgeDE runner (flutter test, a plain window): the one
     // view is the panel.
   }
+  final data = ShellWidgetData();
+  WidgetData.instance = data;
   registerWidgets();
   await WidgetsStore.instance.load();
   await ShellState.instance.start();
+  // The shell is who says a focus phase has ended.
+  FocusTimer.instance.arm(data.focusEnded);
   runWidget(ShellViews(roles: roles));
 }
 

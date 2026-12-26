@@ -7,8 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart' show Ticking;
 
-import '../forge_widgets/kinds/clock.dart' show Ticking;
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 import 'minimap.dart';

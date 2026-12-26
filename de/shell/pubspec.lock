@@ -122,10 +122,24 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  forge_calendar:
+    dependency: transitive
+    description:
+      path: "../../apps/forge-calendar"
+      relative: true
+    source: path
+    version: "1.0.0"
   forge_ui:
     dependency: "direct main"
     description:
       path: "../../apps/forge_ui"
+      relative: true
+    source: path
+    version: "1.0.0"
+  forge_widget_kit:
+    dependency: "direct main"
+    description:
+      path: "../../apps/forge_widget_kit"
       relative: true
     source: path
     version: "1.0.0"

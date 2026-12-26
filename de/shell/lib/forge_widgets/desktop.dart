@@ -9,11 +9,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import '../services/shell_state.dart';
 import 'editor.dart';
-import 'kit.dart';
-import 'store.dart';
 
 /// Positions snap to this grid.
 const _grid = 8.0;
@@ -31,6 +30,30 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
   bool _gallery = false;
   WidgetSpec? _options;
   Size _size = Size.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _store.optionsRequest.addListener(_asked);
+  }
+
+  @override
+  void dispose() {
+    _store.optionsRequest.removeListener(_asked);
+    super.dispose();
+  }
+
+  /// A widget's own "choose…" button: its options, in edit mode.
+  void _asked() {
+    final w = _store.optionsRequest.value;
+    if (w == null || !_store.desktop.contains(w)) return;
+    _store.optionsRequest.value = null;
+    setState(() {
+      _selected = w.id;
+      _options = w;
+    });
+    _store.setEditing(true);
+  }
 
   void _report() {
     if (!mounted) return;
