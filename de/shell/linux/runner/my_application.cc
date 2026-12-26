@@ -225,8 +225,18 @@ static void place_widgets(MyApplication* self) {
   gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_BOTTOM);
   // Exclusive zone 0: the area the panel leaves free.
   gtk_layer_set_exclusive_zone(w, 0);
-  // On demand: sticky notes and to-dos take typing once clicked.
-  gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+  // No keyboard until a text field is pointed at (or edit mode): a click on
+  // a widget leaves it with the window.
+  gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+}
+
+// The keyboard went elsewhere (a click on a window): a text field on a
+// widget drops its focus.
+static gboolean widgets_focus_out(GtkWidget*, GdkEventFocus*, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->channel != nullptr)
+    fl_method_channel_invoke_method(self->channel, "widgetsBlur", nullptr, nullptr, nullptr, nullptr);
+  return FALSE;
 }
 
 // Like the overlay, the widget layer is never unmapped (a hidden view would
@@ -381,6 +391,12 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       gtk_layer_set_layer(self->widgets, fl_value_get_bool(front) ? GTK_LAYER_SHELL_LAYER_TOP : GTK_LAYER_SHELL_LAYER_BOTTOM);
     }
     set_input_regions(self->widgets, show ? lookup(args, "regions") : nullptr);
+    FlValue* keyboard = lookup(args, "keyboard");
+    if (keyboard != nullptr && gtk_layer_is_supported()) {
+      gboolean take = strcmp(fl_value_get_string(keyboard), "none") != 0;
+      gtk_layer_set_keyboard_mode(self->widgets, take ? GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND : GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+      if (take) gtk_widget_grab_focus(GTK_WIDGET(self->widgets_view));
+    }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "dock") == 0) {
     FlValue* visible = lookup(args, "visible");
@@ -481,6 +497,7 @@ static void my_application_activate(GApplication* application) {
   place_widgets(self);
   self->widgets_view = add_view(self->widgets, fl_view_new_for_engine(engine));
   set_widgets_full(self, FALSE);
+  g_signal_connect(self->widgets, "focus-out-event", G_CALLBACK(widgets_focus_out), self);
   gtk_widget_show(GTK_WIDGET(self->widgets));
   set_input_regions(self->widgets, nullptr);
 
