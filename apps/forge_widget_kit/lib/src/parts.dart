@@ -2,6 +2,8 @@
 // next step, buttons, and a text field that takes the keyboard only while it
 // is being used. All in Still Water's colours.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
@@ -188,7 +190,10 @@ class WidgetField extends StatefulWidget {
 class _WidgetFieldState extends State<WidgetField> {
   final _focus = FocusNode();
   late final Listenable _lost = WidgetData.instance.keyboardLost;
-  bool _hover = false;
+  bool _over = false;
+
+  /// Just after Esc: the keyboard is being handed back.
+  Timer? _resting;
 
   @override
   void initState() {
@@ -199,7 +204,7 @@ class _WidgetFieldState extends State<WidgetField> {
   }
 
   void _want() {
-    if (widget.place == WidgetPlace.desktop) WidgetData.instance.wantKeyboard(this, _hover || _focus.hasFocus);
+    if (widget.place == WidgetPlace.desktop) WidgetData.instance.wantKeyboard(this, (_over && _resting == null) || _focus.hasFocus);
   }
 
   void _onFocus() {
@@ -208,8 +213,22 @@ class _WidgetFieldState extends State<WidgetField> {
     if (mounted) setState(() {});
   }
 
+  /// The keyboard went elsewhere.
   void _drop() {
-    _hover = false;
+    // After Esc that is this field's own doing: the pointer may still be on it.
+    if (_resting == null) _over = false;
+    _focus.unfocus();
+    _want();
+  }
+
+  /// Gives the keyboard back to the window. Ready again shortly, so that the
+  /// next click on the field takes it even if the pointer never moved.
+  void _escape() {
+    _resting?.cancel();
+    _resting = Timer(const Duration(milliseconds: 300), () {
+      _resting = null;
+      _want();
+    });
     _focus.unfocus();
     _want();
   }
@@ -218,15 +237,15 @@ class _WidgetFieldState extends State<WidgetField> {
   void dispose() {
     _lost.removeListener(_drop);
     _focus.removeListener(_onFocus);
-    _hover = false;
+    _resting?.cancel();
     if (widget.place == WidgetPlace.desktop) WidgetData.instance.wantKeyboard(this, false);
     _focus.dispose();
     super.dispose();
   }
 
   void _point(bool over) {
-    if (_hover == over) return;
-    _hover = over;
+    if (_over == over) return;
+    _over = over;
     _want();
   }
 
@@ -266,7 +285,7 @@ class _WidgetFieldState extends State<WidgetField> {
       label: widget.label ?? widget.hint,
       textField: true,
       child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _drop},
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _escape},
         child: MouseRegion(
           onEnter: (_) => _point(true),
           onHover: (_) => _point(true),

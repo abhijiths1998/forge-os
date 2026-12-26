@@ -2,6 +2,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,22 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a new task is scrolled into sight', (t) async {
+    final list = TodoList.of('long');
+    await t.runAsync(() async {
+      for (var i = 0; i < 9; i++) {
+        list.add('task $i');
+      }
+    });
+    await host(t, WidgetSpec(id: 't', kind: 'todo', options: {'list': 'long'}), const Size(320, 300));
+    await t.enterText(find.byType(TextField), 'the newest');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    await t.pump();
+    expect(find.text('the newest').hitTestable(), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a desktop field wants the keyboard only while used', (t) async {
     await host(t, WidgetSpec(id: 't', kind: 'todo', options: {'list': 'typing'}), const Size(320, 300));
     expect(data.wanting, isEmpty);
@@ -108,6 +125,22 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pump();
     expect(data.wanting, isEmpty);
+    // The surface then says the keyboard left it; the pointer is still here.
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: t.getCenter(find.byType(TextField)));
+    addTearDown(mouse.removePointer);
+    await mouse.moveBy(const Offset(1, 0));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    data.lost.value++;
+    await t.pump(const Duration(milliseconds: 400));
+    expect(data.wanting, hasLength(1));
+    // Ready again for a click with the pointer where it is.
+    await t.tap(find.byType(TextField));
+    await t.pump();
+    expect(data.wanting, hasLength(1));
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump(const Duration(milliseconds: 400));
     await t.pumpWidget(const SizedBox());
   });
 }

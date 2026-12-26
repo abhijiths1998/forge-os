@@ -35,16 +35,22 @@ class _Todo extends StatefulWidget {
 
 class _TodoState extends State<_Todo> {
   final _new = TextEditingController();
+  final _scroll = ScrollController();
 
   @override
   void dispose() {
     _new.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
   void _add(String text) {
     widget.list.add(text);
     _new.clear();
+    // The new task is at the end: show it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   @override
@@ -69,6 +75,7 @@ class _TodoState extends State<_Todo> {
                   : LayoutBuilder(builder: (context, b) => Align(
                       alignment: Alignment.topCenter,
                       child: SizedBox(height: (b.maxHeight / _rowHeight).floor() * _rowHeight, child: ReorderableListView.builder(
+                      scrollController: _scroll,
                       padding: EdgeInsets.zero,
                       buildDefaultDragHandles: false,
                       proxyDecorator: (child, _, _) => Material(color: s.selected, borderRadius: BorderRadius.circular(10), child: child),
