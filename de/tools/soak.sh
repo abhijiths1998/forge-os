@@ -22,8 +22,15 @@
 # with a stand-in password, on a debug build with fake-auth that this makes;
 # the real PAM path is not covered, nor are the real screen and input drivers.
 #
-# SOAK_FAULT=kill-daemon|leak|stuck|ticking makes a fault on purpose, to show
-# that it is caught. SOAK_ACTIONS sets the actions in a cycle (default 30).
+# A second check, for leaks too slow for that: the slope over the last half of
+# a process's rests (see SLOPES below). Memory at rest was flat after the
+# first minutes when each kind of action was repeated 100 times (compositor:
+# 61 MB in use after start, 65 after the first lock loads its fonts; about
+# 17 MB anonymous, no more once big blocks were no longer kept in arenas).
+#
+# SOAK_FAULT=kill-daemon|leak|slow-leak|stuck|ticking makes a fault on
+# purpose, to show that it is caught (slow-leak: 16 KB a second inside the
+# compositor, which only the slope sees). SOAK_ACTIONS sets the actions in a cycle (default 30).
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 minutes=120 seed=$((RANDOM * 32768 + RANDOM)) out=""
@@ -58,8 +65,11 @@ mkdir -p "$bin"
 for b in forge-daemon forgectl forge-fetch; do ln -sfn "$D/target/release/$b" "$bin/$b"; done
 ln -sfn "$D/target/fake/debug/forge-comp" "$bin/forge-comp"
 
+[[ ${SOAK_FAULT:-} == slow-leak ]] && SOAK_COMP_ENV=FORGE_TEST_LEAK_KB=16
+
 echo "starting the rig..."
-CARGO_TARGET_DIR=${bin%/release} "$D/tools/shot.sh" --keep --new-user --notifications --env FORGE_FRAME_STATS=1 \
+CARGO_TARGET_DIR=${bin%/release} "$D/tools/shot.sh" --keep --new-user --notifications --env FORGE_FRAME_STATS=1 --env FORGE_MEM_STATS=2 \
+    ${SOAK_COMP_ENV:+--env "$SOAK_COMP_ENV"} \
     --wait 8 --out "$out/start.png" >"$out/rig.log" 2>&1 || { tail -n 30 "$out/rig.log" >&2; die "the rig didn't start"; }
 W=$(sed -n 's/^stop it with: .* --stop //p' "$out/rig.log")
 [[ -n $W && -f $W/shot-run ]] || die "no rig folder"
@@ -86,6 +96,16 @@ LIMITS = {"comp": (60, 0.15, 24, 6, 150),
           "shell": (150, 0.25, 40, 12, 200),
           "daemon": (30, 0.20, 16, 6, 0),
           "leaker": (60, 0.15, 24, 6, 0)}
+# The slope (Theil-Sen: the median of all pairs' slopes, so one odd sample
+# doesn't move it) over the last half of the rests: MB an hour that is a leak,
+# and the rise over that half below which it is noise. "used" is the
+# allocator's count of memory in use (compositor only), "anon" the process's
+# anonymous memory, which also sees what the allocator keeps. The shell is
+# left out: Flutter's collector moves it by 100 MB.
+#          MB/hour, noise MB
+SLOPES = {("comp", "used_mb"): (6, 3), ("comp", "anon_mb"): (15, 8), ("daemon", "anon_mb"): (15, 8)}
+SLOPE_RESTS = 6     # in the last half, to judge
+SLOPE_SPAN = 300    # seconds they must cover
 WARMUP = 2          # rests of a process before it is judged
 ENOUGH = 4          # rests after the warm-up needed to judge
 MAX_CORES = 1.7     # average; it slows down above this
@@ -398,7 +418,16 @@ def gpu_memory():
 def measure(pid, gpu):
     status = open(f"/proc/{pid}/status").read()
     get = lambda k: int(re.search(rf"^{k}:\s+(\d+)", status, re.M)[1])
-    return {"rss_mb": get("VmRSS") / 1024, "fds": len(os.listdir(f"/proc/{pid}/fd")), "threads": get("Threads"), "gpu_mb": gpu.get(pid)}
+    roll = open(f"/proc/{pid}/smaps_rollup").read()
+    anon = int(re.search(r"(?m)^Anonymous:\s+(\d+)", roll)[1]) / 1024
+    used = kept = None
+    if pid == comp:
+        # The allocator's own count, logged every 2 s (FORGE_MEM_STATS).
+        with open(f"{W}/comp.log", errors="replace") as f:
+            said = re.findall(r"memory: ([\d.]+) MB in use, ([\d.]+) MB kept", f.read())
+        if said:
+            used, kept = map(float, said[-1])
+    return {"at": time.time(), "anon_mb": anon, "used_mb": used, "kept_mb": kept, "rss_mb": get("VmRSS") / 1024, "fds": len(os.listdir(f"/proc/{pid}/fd")), "threads": get("Threads"), "gpu_mb": gpu.get(pid)}
 
 cgroup = "/sys/fs/cgroup" + open("/proc/self/cgroup").read().strip().split(":", 2)[2] + "/cpu.stat"
 
@@ -411,7 +440,7 @@ def cpu_seconds():
 cpu0 = cpu_seconds()
 out_csv = open(f"{OUT}/samples.csv", "w", newline="", buffering=1)
 table = csv.writer(out_csv)
-table.writerow(["seconds", "cycle", "kind", "process", "pid", "rss_mb", "fds", "threads", "gpu_mb", "windows", "frames"])
+table.writerow(["seconds", "cycle", "kind", "process", "pid", "rss_mb", "fds", "threads", "gpu_mb", "windows", "frames", "anon_mb", "used_mb", "kept_mb"])
 rests = {}      # (process, pid) -> rows measured at rest
 leaker = None
 cycle = 0
@@ -426,7 +455,7 @@ def sample(kind):
             m = measure(pid, gpu)
         except (OSError, TypeError):
             raise Fail(f"{name} died")
-        table.writerow([round(time.time() - start, 1), cycle, kind, name, pid, round(m["rss_mb"], 1), m["fds"], m["threads"], m["gpu_mb"] if m["gpu_mb"] is not None else "", windows, count_frames()])
+        table.writerow([round(time.time() - start, 1), cycle, kind, name, pid, round(m["rss_mb"], 1), m["fds"], m["threads"], m["gpu_mb"] if m["gpu_mb"] is not None else "", windows, count_frames(), round(m["anon_mb"], 1), m["used_mb"], m["kept_mb"]])
         if kind == "rest":
             # What the descriptors are, for when their number grows.
             with open(f"{OUT}/fds-{name}.txt", "a") as f:
@@ -445,6 +474,14 @@ def growth(rows, key_):
     third = max(2, len(values) // 3)
     first = statistics.median(values[:third])
     return statistics.median(values[-third:]) - first, first
+
+def slope(rows, key_):
+    """(MB an hour, the rise in MB) over the last half, or None."""
+    half = [(r["at"], r[key_]) for r in rows[len(rows) // 2:] if r[key_] is not None]
+    if len(half) < SLOPE_RESTS or half[-1][0] - half[0][0] < SLOPE_SPAN:
+        return None
+    per_second = statistics.median((b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(half) for b in half[i + 1:])
+    return per_second * 3600, per_second * (half[-1][0] - half[0][0])
 
 def judge():
     """The growth of each process since its warm-up; (lines, failures)."""
@@ -465,6 +502,18 @@ def judge():
             cells.append(f"{round(last):>6} {grew:>+7.0f}")
             if limit and grew > limit and (key_ != "rss_mb" or grew > share * first):
                 bad.append(f"{name} {key_} grew by {grew:.0f} over {len(rows)} rests (limit {limit})")
+        for key_ in ("used_mb", "anon_mb"):
+            if (name, key_) not in SLOPES:
+                continue
+            found = slope(rows, key_)
+            if found is None:
+                cells.append(f"{key_[:-3]} ?")
+                continue
+            rate, rise = found
+            cells.append(f"{key_[:-3]} {rows[-1][key_]:.0f} MB {rate:+.1f}/h")
+            limit, noise = SLOPES[(name, key_)]
+            if rate > limit and rise > noise:
+                bad.append(f"{name} {key_} is climbing at {rate:.0f} MB an hour ({rise:.0f} MB over the last half; limit {limit} MB/h)")
         lines.append(" ".join(cells))
     return lines, bad
 
@@ -615,7 +664,7 @@ summary = [
     f"seed {SEED}   {elapsed / 60:.1f} of {MINUTES:g} minutes   {cycle} cycles   {done} actions   shell killed {shell_kills} times",
     f"idle checks passed: {idle_checks}   frames drawn: {count_frames()}   average CPU: {(cpu_seconds() - cpu0) / elapsed:.2f} cores",
     "",
-    "at rest, after warm-up (value at the end, growth first third to last third; ? = too few samples)",
+    "at rest, after warm-up (value at the end, growth first third to last third; then slopes over the last half; ? = too few samples)",
     f"{'process':7} {'pid':>7} {'n':>4} {'RSS MB':>6} {'grew':>7} {'fds':>6} {'grew':>7} {'thread':>6} {'grew':>7} {'GPU MB':>6} {'grew':>7}",
     *lines,
     "",
