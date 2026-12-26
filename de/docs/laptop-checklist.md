@@ -33,7 +33,7 @@ this list is for.
 2. Back up the desktop you have now, and your settings. In a terminal:
 
        sudo tar --ignore-failed-read -cpf ~/forgede-before.tar /usr/bin/forge-* /usr/bin/forgectl /usr/bin/forgede-* /usr/lib/forgede /usr/lib/systemd/user/forge* /usr/share/forge /usr/share/wayland-sessions/forge* /etc/pam.d/forge-lock /etc/gamemode.ini
-       tar -czf ~/forge-config-before.tar.gz -C ~ .config/forge
+       (cd ~ && tar -czf ~/forge-home-before.tar.gz .config/forge .local/lib/forge-* .local/bin/forge-* .local/share/applications/org.forgeos.* .local/share/icons/hicolor/scalable/apps/org.forgeos.notes.svg)
 
    You should see: no errors (a line about removing the leading `/` is fine),
    and `ls -lh ~/forgede-before.tar` shows a file of tens of MB.
@@ -52,18 +52,24 @@ this list is for.
        (cd shell && flutter build linux --release)
        (cd settings && flutter build linux --release)
 
-4. Optional, for the new look of the apps (Files, Notes and so on): for each
-   one you use, build it and copy it over your copy, for example:
+4. Install the apps, with their new look and icons. Close them first (Files,
+   Notes, Themes and so on): one that is open gets closed. As yourself, no sudo:
 
-       cd ~/Projects/forge-os-de/de/target/wt-final/apps/forge-files
-       flutter build linux --release
-       cp -r build/linux/x64/release/bundle/. ~/.local/lib/forge-files/
+       cd ~/Projects/forge-os-de/de/target/wt-final
+       mv ~/.local/share/icons/hicolor/scalable/apps/org.forgeos.notes.svg ~/org.forgeos.notes.old.svg
+       utils/dev-install-app.sh forge-files forge-themes forge-calendar forge-launcher forge-notes forge-shot forge-store forge-thermal forge-gaming forge-terminal
+
+   You should see: `installed in ...` ten times. (The `mv` puts the old Notes
+   icon aside: ForgeDE never replaces an icon it didn't make.)
+   To undo the apps: `tar -xzf ~/forge-home-before.tar.gz -C ~`.
 
 ## First login
 
 5. Log out. At the login screen pick **ForgeDE**, then log in.
    You should see: the wallpaper, a panel and a dock within a few seconds.
    If not: see "If something goes wrong".
+   For the new panel: Settings, Panel, Style, "Still Water". Your old settings
+   are kept, so it doesn't change by itself.
 6. **Pointer:** move the touchpad or mouse. You should see the pointer move
    smoothly over the desktop, over windows and over the panel.
    If there is no pointer, or it lags behind: run
