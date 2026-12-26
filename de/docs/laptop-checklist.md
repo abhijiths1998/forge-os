@@ -38,20 +38,24 @@ this list is for.
    You should see: no errors (a line about removing the leading `/` is fine),
    and `ls -lh ~/forgede-before.tar` shows a file of tens of MB.
    If it says a file is missing, that is fine; anything else, stop here.
-3. Build and install (10 minutes or more):
+3. Install. The finished version is built and tested already, in a folder of
+   its own (the project folder itself has unfinished work in it):
 
-       cd ~/Projects/forge-os-de/de
-       cargo build --release
-       (cd shell && flutter build linux --release)
-       (cd settings && flutter build linux --release)
+       cd ~/Projects/forge-os-de/de/target/wt-final/de
        sudo tools/install.sh /usr
 
    You should see: `ForgeDE installed under /usr`.
-   If it says something is "older than its sources", run the build lines again.
+   If it says something is "older than its sources", build it again there and
+   repeat the last line:
+
+       cargo build --release
+       (cd shell && flutter build linux --release)
+       (cd settings && flutter build linux --release)
+
 4. Optional, for the new look of the apps (Files, Notes and so on): for each
    one you use, build it and copy it over your copy, for example:
 
-       cd ~/Projects/forge-os-de/apps/forge-files
+       cd ~/Projects/forge-os-de/de/target/wt-final/apps/forge-files
        flutter build linux --release
        cp -r build/linux/x64/release/bundle/. ~/.local/lib/forge-files/
 
