@@ -32,7 +32,7 @@ for app in shell settings; do
     # while flutter leaves libapp.so's time alone if nothing in it changed.
     built=$so
     [[ $out/install_manifest.txt -nt $built ]] && built=$out/install_manifest.txt
-    if [ ! -f "$so" ] || [ -n "$(find "$D/$app/lib" "$D/../apps/forge_ui/lib" -name '*.dart' -newer "$built" -print -quit 2>/dev/null)" ]; then
+    if [ ! -f "$so" ] || [ -n "$(find "$D/$app/lib" "$D/../apps/forge_ui/lib" "$D/../apps/forge_widget_kit/lib" "$D/../apps/forge-calendar/lib" -name '*.dart' -newer "$built" -print -quit 2>/dev/null)" ]; then
         stale "the $app bundle"
     fi
 done
