@@ -30,7 +30,7 @@ class WidgetCard extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         // On a pane, a faint fill: the glass and its rim are forge-comp's.
-        color: solid ? p.window.withValues(alpha: 0.97) : (opaque ? StillWater.of(p).fill : null),
+        color: solid ? p.surface.withValues(alpha: 0.97) : (opaque ? StillWater.of(p).fill : null),
         borderRadius: BorderRadius.circular(widgetRadius),
         // Clear on the glass, not absent: the border also insets the content.
         border: Border.all(color: highlight ? p.accent : (solid ? p.rim : Colors.transparent), width: highlight ? 1.5 : 1),

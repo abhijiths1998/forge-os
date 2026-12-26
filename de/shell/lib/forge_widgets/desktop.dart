@@ -303,7 +303,7 @@ class _Toolbar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: p.window.withValues(alpha: 0.95),
+        color: p.surface,
         borderRadius: BorderRadius.circular(30),
         border: Border.all(color: p.rim),
         boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 24, offset: Offset(0, 8))],

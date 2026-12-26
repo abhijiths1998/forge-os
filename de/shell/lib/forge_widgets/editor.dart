@@ -42,7 +42,7 @@ class Sheet extends StatelessWidget {
     return Container(
       width: width,
       decoration: BoxDecoration(
-        color: p.window.withValues(alpha: 0.96),
+        color: p.surface.withValues(alpha: 0.96),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: p.rim),
       ),
