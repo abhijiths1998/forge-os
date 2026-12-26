@@ -34,6 +34,12 @@ class StillHeader extends StatelessWidget {
   }
 }
 
+/// A card's secondary text is told apart by size and weight, not by a
+/// weaker ink: on glass over a bright wallpaper a dimmed one can't be read.
+extension CardText on StillWater {
+  TextStyle get quiet => small.copyWith(color: ink);
+}
+
 /// Nothing to show yet: what this is, and the one thing to do about it.
 class EmptyState extends StatelessWidget {
   const EmptyState({super.key, required this.icon, required this.title, this.message, this.action, this.onAction});
@@ -56,7 +62,7 @@ class EmptyState extends StatelessWidget {
               if (tall) Icon(icon, size: roomy ? 28 : 20, color: s.accent),
               if (tall) SizedBox(height: roomy ? 10 : 6),
               Text(title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: s.strong),
-              if (roomy && message != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(message!, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: s.small)),
+              if (roomy && message != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(message!, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: s.quiet)),
               if (action != null) ...[SizedBox(height: roomy ? 12 : 8), WidgetPill(label: action!, primary: true, onTap: onAction)],
             ]),
           ),
@@ -192,6 +198,9 @@ class _WidgetFieldState extends State<WidgetField> {
   late final Listenable _lost = WidgetData.instance.keyboardLost;
   bool _over = false;
 
+  /// There is text below what shows.
+  bool _more = false;
+
   /// Just after Esc: the keyboard is being handed back.
   Timer? _resting;
 
@@ -242,6 +251,30 @@ class _WidgetFieldState extends State<WidgetField> {
     _focus.dispose();
     super.dispose();
   }
+
+  bool _measure(ScrollMetrics m) {
+    final more = m.extentAfter > 1;
+    if (more != _more) setState(() => _more = more);
+    return false;
+  }
+
+  /// The last line fades out while there is more to scroll to.
+  Widget _fading(Widget child) => NotificationListener<ScrollMetricsNotification>(
+        onNotification: (n) => _measure(n.metrics),
+        child: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (n) => _measure(n.metrics),
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (r) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.white, Colors.white, Colors.white.withValues(alpha: _more ? 0.15 : 1)],
+              stops: [0, (1 - fieldLine * 1.5 / r.height).clamp(0.0, 1.0), 1],
+            ).createShader(r),
+            child: child,
+          ),
+        ),
+      );
 
   void _point(bool over) {
     if (_over == over) return;
@@ -295,7 +328,7 @@ class _WidgetFieldState extends State<WidgetField> {
               ? LayoutBuilder(
                   builder: (context, c) => Align(
                     alignment: Alignment.topCenter,
-                    child: SizedBox(height: (c.maxHeight / fieldLine).floor() * fieldLine, child: ClipRect(child: field)),
+                    child: SizedBox(height: (c.maxHeight / fieldLine).floor() * fieldLine, child: ClipRect(child: _fading(field))),
                   ),
                 )
               : AnimatedContainer(

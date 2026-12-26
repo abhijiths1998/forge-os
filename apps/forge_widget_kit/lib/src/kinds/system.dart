@@ -44,34 +44,41 @@ class _Graphs extends StatelessWidget {
     if (st == null) return const _Waiting();
     final th = d.thermal ?? const ThermalSample();
     final t = th.cpuTemp;
-    final rows = <Widget>[
-      _row('CPU', '${st.cpuPercent.round()}%', '${(st.cpuMhz / 1000).toStringAsFixed(1)} GHz', h.cpu, heat(p, st.cpuPercent, warm: 60, hot: 90)),
-      _row('Memory', '${(st.memUsedMb * 100 / (st.memTotalMb == 0 ? 1 : st.memTotalMb)).round()}%', '${mb(st.memUsedMb)} of ${mb(st.memTotalMb)}', h.mem, p.accent),
+    final rows = <Widget Function(bool)>[
+      (short) => _row(short, 'CPU', '${st.cpuPercent.round()}%', '${(st.cpuMhz / 1000).toStringAsFixed(1)} GHz', h.cpu, heat(p, st.cpuPercent, warm: 60, hot: 90)),
+      (short) => _row(short, 'Memory', '${(st.memUsedMb * 100 / (st.memTotalMb == 0 ? 1 : st.memTotalMb)).round()}%', '${mb(st.memUsedMb)} of ${mb(st.memTotalMb)}', h.mem, p.accent),
       if (spec.opt('gpu', true) && st.gpuPercent != null)
-        _row('GPU', '${st.gpuPercent}%', [if (st.gpuMemUsedMb != null) mb(st.gpuMemUsedMb!), if (st.gpuPowerW != null) '${st.gpuPowerW!.round()} W'].join(' · '), h.gpu, heat(p, st.gpuPercent!.toDouble(), warm: 60, hot: 90)),
-      if (spec.opt('temp', true) && t != null) _row('Temp', '${t.round()}°', th.gpuTemp != null ? 'GPU ${th.gpuTemp!.round()}°' : '', h.cpuTemp, heat(p, t), max: 105),
+        (short) => _row(short, 'GPU', '${st.gpuPercent}%', [if (st.gpuMemUsedMb != null) mb(st.gpuMemUsedMb!), if (st.gpuPowerW != null) '${st.gpuPowerW!.round()} W'].join(' · '), h.gpu, heat(p, st.gpuPercent!.toDouble(), warm: 60, hot: 90)),
+      if (spec.opt('temp', true) && t != null) (short) => _row(short, 'Temp', '${t.round()}°', th.gpuTemp != null ? 'GPU ${th.gpuTemp!.round()}°' : '', h.cpuTemp, heat(p, t), max: 105),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       WidgetHeader(icon: Icons.monitor_heart_rounded, title: 'System', trailing: Text('up ${duration(st.uptimeSecs)} · load ${st.load1.toStringAsFixed(2)}', style: const TextStyle(fontFeatures: tabular))),
       const SizedBox(height: 8),
-      for (final r in rows) Expanded(child: r),
+      // A small card drops the second lines first, then whole rows.
+      Expanded(
+        child: LayoutBuilder(builder: (context, c) {
+          final short = c.maxHeight / rows.length < 40;
+          final fit = short ? (c.maxHeight / 20).floor().clamp(1, rows.length) : rows.length;
+          return Column(children: [for (final r in rows.take(fit)) Expanded(child: r(short))]);
+        }),
+      ),
     ]);
   }
 
-  Widget _row(String label, String value, String detail, List<double> series, Color color, {double max = 100}) {
+  Widget _row(bool short, String label, String value, String detail, List<double> series, Color color, {double max = 100}) {
     final p = WidgetData.instance.palette;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: EdgeInsets.symmetric(vertical: short ? 0 : 3),
       child: Row(children: [
         SizedBox(
           width: 96,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             Row(children: [
-              Text(label, style: TextStyle(fontSize: 11, color: p.dimText)),
+              Text(label, style: TextStyle(fontSize: 11, color: p.text)),
               const Spacer(),
               Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, fontFeatures: tabular)),
             ]),
-            if (detail.isNotEmpty) Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: p.dimText, fontFeatures: tabular)),
+            if (!short && detail.isNotEmpty) Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: p.text, fontFeatures: tabular)),
           ]),
         ),
         const SizedBox(width: 12),
@@ -100,7 +107,7 @@ class _Rings extends StatelessWidget {
       if (spec.opt('temp', true) && t != null) ('TEMP', t, '${t.round()}°', heat(p, t)),
     ];
     return LayoutBuilder(builder: (context, c) {
-      final size = ((c.maxWidth - 12 * (rings.length - 1)) / rings.length).clamp(40.0, (c.maxHeight - 18).clamp(40.0, 110.0));
+      final size = ((c.maxWidth - 12 * (rings.length - 1)) / rings.length).clamp(30.0, (c.maxHeight - 18).clamp(40.0, 110.0));
       return Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         for (final (label, v, text, color) in rings)
           Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -112,7 +119,7 @@ class _Rings extends StatelessWidget {
               child: Text(text, style: TextStyle(fontSize: size * 0.22, fontWeight: FontWeight.w600, fontFeatures: tabular)),
             ),
             const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 10, letterSpacing: 1.1, color: p.dimText)),
+            Text(label, style: TextStyle(fontSize: 10, letterSpacing: 1.1, color: p.text)),
           ]),
       ]);
     });
@@ -122,7 +129,7 @@ class _Rings extends StatelessWidget {
 class _Waiting extends StatelessWidget {
   const _Waiting();
   @override
-  Widget build(BuildContext context) => Center(child: Text('Waiting for forge-daemon…', style: TextStyle(color: WidgetData.instance.palette.dimText)));
+  Widget build(BuildContext context) => Center(child: Text('Waiting for forge-daemon…', style: TextStyle(color: WidgetData.instance.palette.text)));
 }
 
 // ---- thermals ---------------------------------------------------------------------
@@ -149,8 +156,8 @@ class _Thermal extends StatelessWidget {
     if (th == null) return const _Waiting();
     Widget temp(String label, double? v) => Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TextStyle(fontSize: 11, color: p.dimText)),
-            Text(v == null ? '–' : '${v.round()}°', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w300, color: v == null ? p.dimText : heat(p, v), fontFeatures: tabular)),
+            Text(label, style: TextStyle(fontSize: 11, color: p.text)),
+            Text(v == null ? '–' : '${v.round()}°', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w300, color: v == null ? p.text : heat(p, v), fontFeatures: tabular)),
           ]),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -300,7 +307,7 @@ class _StorageState extends State<_Storage> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: Text(m.target == '/' ? 'System' : m.target.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500))),
-                    Text('${_gb(m.size - m.used)} free of ${_gb(m.size)}', style: TextStyle(fontSize: 11, color: p.dimText, fontFeatures: tabular)),
+                    Text('${_gb(m.size - m.used)} free of ${_gb(m.size)}', style: TextStyle(fontSize: 11, color: p.text, fontFeatures: tabular)),
                   ]),
                   const SizedBox(height: 5),
                   ClipRRect(
@@ -373,7 +380,7 @@ class _Battery extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
               if (b.available) Text('${b.percent}%', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w300, fontFeatures: tabular)),
-              Text(state, style: TextStyle(fontSize: 12, color: p.dimText)),
+              Text(state, style: TextStyle(fontSize: 12, color: p.text)),
             ]),
           ),
         ]),

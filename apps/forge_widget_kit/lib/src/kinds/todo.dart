@@ -65,7 +65,7 @@ class _TodoState extends State<_Todo> {
             StillHeader(
               icon: Icons.checklist_rounded,
               title: title,
-              trailing: items.isEmpty ? null : Text(list.left == 0 ? 'All done' : '${list.left} left', style: s.small.copyWith(fontFeatures: tabularFigures)),
+              trailing: items.isEmpty ? null : Text(list.left == 0 ? 'All done' : '${list.left} left', style: s.quiet.copyWith(fontFeatures: tabularFigures)),
             ),
             const SizedBox(height: 8),
             Expanded(
@@ -165,7 +165,7 @@ class _RowState extends State<_Row> {
                     item.text,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: item.done ? s.body.copyWith(color: s.dim, decoration: TextDecoration.lineThrough, decorationColor: s.dim) : s.body,
+                    style: item.done ? s.body.copyWith(color: s.ink, decoration: TextDecoration.lineThrough, decorationColor: s.ink) : s.body,
                   ),
                 ),
               ),

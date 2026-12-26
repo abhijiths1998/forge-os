@@ -136,7 +136,7 @@ class _WorldState extends State<_World> with Ticking {
           child: Text(there == null ? '––:––' : _time(there), style: weighted(300, size: 46, color: s.ink, height: 1.15).copyWith(fontFeatures: tabularFigures)),
         ),
       ),
-      Text(there == null ? 'City not found' : '${dayText(there, now)} · ${offsetText(z!.offsetAt(now), now.timeZoneOffset)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: s.small),
+      Text(there == null ? 'City not found' : '${dayText(there, now)} · ${offsetText(z!.offsetAt(now), now.timeZoneOffset)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: s.quiet),
     ]);
   }
 
@@ -157,7 +157,7 @@ class _WorldState extends State<_World> with Ticking {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             Text(city.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 14, color: s.ink, height: 1.2)),
-            Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.dim, height: 1.25)),
+            Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.ink, height: 1.25)),
           ]),
         ),
         const SizedBox(width: 8),

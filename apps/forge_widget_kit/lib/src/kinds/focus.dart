@@ -159,7 +159,7 @@ class _FocusState extends State<_Focus> {
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
           Text(_status, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15.5, color: s.ink)),
-          Text(_rounds, maxLines: 1, overflow: TextOverflow.ellipsis, style: s.small),
+          Text(_rounds, maxLines: 1, overflow: TextOverflow.ellipsis, style: s.quiet),
           const SizedBox(height: 12),
           FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Row(mainAxisSize: MainAxisSize.min, children: _buttons(labelled: false))),
         ]),
@@ -174,7 +174,7 @@ class _FocusState extends State<_Focus> {
     return Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       Text(_status, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: big ? 15.5 : 12.5, color: s.ink)),
       _ring(ring),
-      if (big) Text(_rounds, style: s.small),
+      if (big) Text(_rounds, style: s.quiet),
       FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: _buttons(labelled: big))),
     ]);
   }

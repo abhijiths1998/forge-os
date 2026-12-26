@@ -177,12 +177,12 @@ class _ClockState extends State<_Clock> with Ticking {
             child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
               Text('$hour:$mm', style: TextStyle(fontSize: size, fontWeight: FontWeight.w200, height: 1.0, letterSpacing: -size * 0.03, fontFeatures: tabular)),
               if (everySecond) Text(':$ss', style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w300, color: p.accent, fontFeatures: tabular)),
-              if (!h24) Text(now.hour < 12 ? ' AM' : ' PM', style: TextStyle(fontSize: size * 0.22, fontWeight: FontWeight.w500, color: p.dimText)),
+              if (!h24) Text(now.hour < 12 ? ' AM' : ' PM', style: TextStyle(fontSize: size * 0.22, fontWeight: FontWeight.w500, color: p.text)),
             ]),
           ),
           SizedBox(height: size * 0.12),
           Text(_dateLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: (size * 0.2).clamp(12.0, 22.0), fontWeight: FontWeight.w500)),
-          if (details) Text(_details, maxLines: 1, style: TextStyle(fontSize: (size * 0.14).clamp(10.0, 15.0), color: p.dimText, fontFeatures: tabular)),
+          if (details) Text(_details, maxLines: 1, style: TextStyle(fontSize: (size * 0.14).clamp(10.0, 15.0), color: p.text, fontFeatures: tabular)),
         ],
       );
     });
@@ -202,7 +202,7 @@ class _ClockState extends State<_Clock> with Ticking {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             Text(_days[now.weekday - 1], style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w300)),
             Text('${now.day} ${months[now.month - 1]}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-            if (widget.spec.opt('details', true)) Text(_details, style: TextStyle(fontSize: 11, color: p.dimText)),
+            if (widget.spec.opt('details', true)) Text(_details, style: TextStyle(fontSize: 11, color: p.text)),
           ]),
         ),
       ]);

@@ -54,9 +54,9 @@ class WidgetHeader extends StatelessWidget {
       Icon(icon, size: 15, color: p.accent),
       const SizedBox(width: 7),
       Expanded(
-        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 12.5, color: p.dimText)),
+        child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 12.5, color: p.text)),
       ),
-      if (trailing != null) DefaultTextStyle.merge(style: TextStyle(fontSize: 11, color: p.dimText), child: trailing!),
+      if (trailing != null) DefaultTextStyle.merge(style: TextStyle(fontSize: 11, color: p.text), child: trailing!),
     ]);
   }
 }
@@ -79,7 +79,7 @@ class WidgetHost extends StatelessWidget {
     final kind = widgetKinds[spec.kind];
     Widget body;
     if (kind == null) {
-      body = Center(child: Text('Unknown widget "${spec.kind}"', style: TextStyle(color: WidgetData.instance.palette.dimText)));
+      body = Center(child: Text('Unknown widget "${spec.kind}"', style: TextStyle(color: WidgetData.instance.palette.text)));
     } else {
       body = Builder(builder: (context) => kind.build(context, spec, place));
       if (kind.onTap != null && interactive) {

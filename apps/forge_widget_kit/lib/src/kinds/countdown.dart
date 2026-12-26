@@ -108,8 +108,8 @@ class _CountdownState extends State<_Countdown> with Ticking {
           Flexible(child: big(96, Alignment.center)),
           if (unit.isNotEmpty) Text(unit, style: weighted(500, size: 14, color: s.ink)),
           const SizedBox(height: 10),
-          Text(when, style: s.small),
-          if (weeks > 0) Text('$weeks ${weeks == 1 ? 'week' : 'weeks'}${rest == 0 ? '' : ' and $rest ${rest == 1 ? 'day' : 'days'}'}', style: s.small),
+          Text(when, style: s.quiet),
+          if (weeks > 0) Text('$weeks ${weeks == 1 ? 'week' : 'weeks'}${rest == 0 ? '' : ' and $rest ${rest == 1 ? 'day' : 'days'}'}', style: s.quiet),
         ]);
       }
       if (c.maxWidth >= 240) {
@@ -120,8 +120,8 @@ class _CountdownState extends State<_Countdown> with Ticking {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
               heading,
               const SizedBox(height: 2),
-              if (unit.isNotEmpty) Text(unit, style: s.small.copyWith(color: s.ink)),
-              Text(when, maxLines: 2, overflow: TextOverflow.ellipsis, style: s.small),
+              if (unit.isNotEmpty) Text(unit, style: s.quiet.copyWith(color: s.ink)),
+              Text(when, maxLines: 2, overflow: TextOverflow.ellipsis, style: s.quiet),
             ]),
           ),
         ]);
@@ -129,7 +129,7 @@ class _CountdownState extends State<_Countdown> with Ticking {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
         Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 14, color: s.ink)),
         Flexible(child: big(52, Alignment.centerLeft)),
-        Text(unit.isEmpty ? when : unit, maxLines: 1, overflow: TextOverflow.ellipsis, style: s.small),
+        Text(unit.isEmpty ? when : unit, maxLines: 1, overflow: TextOverflow.ellipsis, style: s.quiet),
       ]);
     });
   }

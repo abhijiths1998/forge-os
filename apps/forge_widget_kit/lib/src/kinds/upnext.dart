@@ -107,7 +107,7 @@ class _UpNextState extends State<_UpNext> with Ticking {
           const Spacer(),
           Text(o.event.title, maxLines: c.maxHeight >= 112 ? 2 : 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15.5, color: s.ink, height: 1.25)),
           const SizedBox(height: 2),
-          Text('${relativeDay(o.start, now)} · ${_when(o)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: s.small),
+          Text('${relativeDay(o.start, now)} · ${_when(o)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: s.quiet),
         ]);
       }
       final places = c.maxHeight >= 320;
@@ -128,7 +128,7 @@ class _UpNextState extends State<_UpNext> with Ticking {
               room -= need;
               if (label != day) {
                 day = label;
-                rows.add(SizedBox(height: 24, child: Align(alignment: const Alignment(-1, 0.5), child: Text(label, style: weighted(650, size: 12.5, color: s.dim)))));
+                rows.add(SizedBox(height: 24, child: Align(alignment: const Alignment(-1, 0.5), child: Text(label, style: weighted(650, size: 12.5, color: s.ink)))));
               }
               rows.add(_row(o, first: i == 0, where: where));
             }
@@ -153,8 +153,8 @@ class _UpNextState extends State<_UpNext> with Ticking {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
             Text(o.event.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 13.5, color: s.ink, height: 1.25)),
-            Text(_when(o), maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.dim, height: 1.3).copyWith(fontFeatures: tabularFigures)),
-            if (where) Text(o.event.location, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.dim, height: 1.3)),
+            Text(_when(o), maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.ink, height: 1.3).copyWith(fontFeatures: tabularFigures)),
+            if (where) Text(o.event.location, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 11.5, color: s.ink, height: 1.3)),
           ]),
         ),
       ]),

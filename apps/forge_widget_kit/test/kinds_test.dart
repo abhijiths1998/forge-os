@@ -111,6 +111,14 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the system monitor fits its smallest size', (t) async {
+    for (final style in ['graphs', 'rings']) {
+      await host(t, WidgetSpec(id: 's', kind: 'system', options: {'style': style}), widgetKinds['system']!.min);
+      expect(t.takeException(), isNull, reason: style);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a desktop field wants the keyboard only while used', (t) async {
     await host(t, WidgetSpec(id: 't', kind: 'todo', options: {'list': 'typing'}), const Size(320, 300));
     expect(data.wanting, isEmpty);
