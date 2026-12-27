@@ -10,7 +10,7 @@ pkgdesc="Patina: themes, wallpapers, colour and liquid glass"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('gtk3' 'forgede')
+depends=('gtk3' 'hearth')
 # Was forge-themes; the Theming Kit and the wallpaper app before that.
 provides=('forge-themes' 'forge-themekit' 'forge-wallpapers')
 replaces=('forge-themes' 'forge-themekit' 'forge-wallpapers')

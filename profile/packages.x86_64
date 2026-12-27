@@ -160,7 +160,7 @@ gst-plugins-bad
 gst-plugins-ugly
 gst-libav
 
-# The desktop is ForgeDE (de/, packages/forgede). Hyprland and KDE are gone
+# The desktop is Hearth (de/, packages/hearth). Hyprland and KDE are gone
 # (docs/HYPRLAND.md is the history): Forge's own apps and these stopgaps
 # cover the rest, until Forge versions exist.
 gnome-text-editor
@@ -208,11 +208,11 @@ patina
 whitesur-icon-theme
 ttf-jetbrains-mono-nerd
 
-# ForgeDE (packages/forgede, built from de/): Forge's own desktop, a Rust
+# Hearth (packages/hearth, built from de/): Forge's own desktop, a Rust
 # compositor and daemon with a Flutter shell; the only session, and the one
 # SDDM logs into. It brings the portals, polkit agent, idle/lock, clipboard
 # history (cliphist), auto-mount (udiskie) and the wallpaper.
-forgede
+hearth
 xdg-desktop-portal-gtk
 qt6-wayland
 qt5-wayland

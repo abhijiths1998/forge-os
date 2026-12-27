@@ -1,15 +1,20 @@
-# ForgeDE: Forge's own desktop. A Rust compositor (forge-comp, Smithay), a
-# Rust system daemon (forge-daemon), a Flutter shell (forge-shell) and
-# settings app, forgectl and forge-portal. Built from de/ in this repo
+# Hearth (ForgeDE before 2.0): Forge's own desktop. A Rust compositor
+# (hearth-comp, Smithay), a Rust system daemon (hearth-daemon), a Flutter
+# shell (hearth-shell) and settings app, hearthctl and hearth-portal. Built from de/ in this repo
 # (apps/build-packages.sh copies it next to this directory as ../de).
 # The Forge OS desktop: the session SDDM logs into.
-pkgname=forgede
+pkgname=hearth
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="ForgeDE: Forge OS's own Wayland desktop (Rust compositor, Flutter shell)"
+pkgdesc="Hearth: Forge OS's own Wayland desktop (Rust compositor, Flutter shell)"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
+# Was forgede. The old commands stay as links (tools/install.sh), and a hidden
+# forgede.desktop keeps autologin and remembered sessions working.
+replaces=('forgede')
+provides=('forgede')
+conflicts=('forgede')
 depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-shell'
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
          'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome'
@@ -34,7 +39,7 @@ build() {
     local de; de="$(_de)"
     cd "${de}"
     export CARGO_TARGET_DIR="${de}/target"
-    cargo build --release --locked -p forge-comp -p forge-daemon -p forgectl -p forge-portal -p forge-fetch -p forge-livewall
+    cargo build --release --locked -p hearth-comp -p hearth-daemon -p hearthctl -p hearth-portal -p forge-fetch -p forge-livewall
     (cd shell && flutter build linux --release --no-tree-shake-icons)
     (cd settings && flutter build linux --release --no-tree-shake-icons)
 }
