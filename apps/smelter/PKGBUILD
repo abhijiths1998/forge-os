@@ -1,0 +1,46 @@
+# Smelter: opens downloaded packages and installs them the right way (Flutter,
+# forge_ui; the command line side is plain Dart).
+# Built from this directory, next to ../forge_ui, by apps/build-packages.sh
+# during the ISO build.
+pkgname=smelter
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS package opener: AppImage, Flatpak, Arch, Debian, RPM, Windows and Android packages"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('gtk3' 'polkit' 'bubblewrap' 'util-linux' 'pacman' 'coreutils' 'attr' 'gzip' 'bzip2' 'xz' 'zstd' 'libarchive' 'squashfs-tools')
+optdepends=('flatpak: Flatpak files'
+            'wine: Windows programs'
+            'waydroid: Android apps'
+            'fuse2: run AppImages without unpacking them first')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+# Stripping a compiled Dart program breaks it.
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release --no-tree-shake-icons
+    dart compile exe bin/smelter_cli.dart -o build/linux/x64/release/bundle/smelter-cli
+    cc ${CPPFLAGS} ${CFLAGS} -Wall -Wextra -Werror helper/smelter-root.c -o build/smelter-root ${LDFLAGS}
+    cc ${CPPFLAGS} ${CFLAGS} -Wall -Wextra -Werror helper/smelter-box.c -o build/linux/x64/release/bundle/smelter-box ${LDFLAGS}
+}
+
+check() {
+    cd "${startdir}"
+    flutter test
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/smelter" "${pkgdir}/usr/bin/smelter"
+    install -m755 build/smelter-root "${pkgdir}/usr/lib/${pkgname}/smelter-root"
+    install -Dm644 data/org.forgeos.smelter.policy \
+        "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.smelter.policy"
+    install -Dm644 data/org.forgeos.smelter.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.smelter.desktop"
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+}

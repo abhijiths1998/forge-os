@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Smelter
+GenericName=Package Installer
+Comment=Open a downloaded package and install it the right way
+Exec=smelter -- %f
+Icon=org.forgeos.smelter
+Terminal=false
+Categories=System;PackageManager;
+Keywords=install;package;appimage;deb;rpm;flatpak;exe;msi;apk;uninstall;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak;application/vnd.flatpak.ref;application/x-alpm-package;application/vnd.debian.binary-package;application/x-deb;application/x-rpm;application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-ne-executable;application/vnd.android.package-archive;application/x-apple-diskimage;application/x-xar;
+StartupNotify=true
+StartupWMClass=org.forgeos.smelter
