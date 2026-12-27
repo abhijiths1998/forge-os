@@ -76,15 +76,18 @@ class _BigClockState extends State<_BigClock> with Ticking {
 
   @override
   Widget build(BuildContext context) {
-    final style = StillWater.of(WidgetData.instance.palette);
+    final palette = WidgetData.instance.palette;
+    // On the bare wallpaper the picture says which ink; else the theme.
+    final light = WallpaperInk.of(context);
+    final style = light == null ? StillWater.of(palette) : StillWater(dark: light, accent: palette.accent);
     final h24 = switch (widget.spec.opt('format', 'auto')) {
       '12' => false,
       '24' => true,
       _ => WidgetData.instance.clock24H,
     };
     final hour = h24 ? now.hour.toString().padLeft(2, '0') : '${now.hour % 12 == 0 ? 12 : now.hour % 12}';
-    // .big: text-shadow 0 2px 30px #1a1f4455.
-    const shadow = [Shadow(color: Color(0x551A1F44), offset: Offset(0, 2), blurRadius: 25)];
+    // .big: text-shadow 0 2px 30px #1a1f4455. Dark ink gets a pale one.
+    final shadow = [Shadow(color: light == false ? const Color(0x55FFFFFF) : const Color(0x551A1F44), offset: const Offset(0, 2), blurRadius: 25)];
     TextStyle text(double size, double weight, {double spacing = 0, double height = 1}) =>
         weighted(weight, size: size, color: style.ink, height: height, letterSpacing: spacing).copyWith(shadows: shadow, leadingDistribution: TextLeadingDistribution.even);
     return FittedBox(

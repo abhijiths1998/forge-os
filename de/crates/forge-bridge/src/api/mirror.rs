@@ -167,6 +167,7 @@ pub enum _Event {
     KeepAwake { enabled: bool },
     ConfigReloaded,
     DockLanded { window: u32, ms: u32 },
+    Backdrop { screens: Vec<ScreenBackdrop> },
     IconsChanged,
     Daemon { state: DaemonState },
     Notification { notification: Notification },

@@ -1075,7 +1075,15 @@ fn lock_layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, 
         (PILL_SIZE.0 as f64, PILL_SIZE.1 as f64).into(),
     );
     let put = |state: &mut Forge, renderer: &mut GlesRenderer, out: &mut Vec<ForgeElement>, piece: Piece, at: (f64, f64), logical: (i32, i32)| {
-        let Some(buf) = state.lock.piece(piece, scale, &theme) else { return };
+        // What the words are over: the middle of the piece, where they are.
+        let light = match piece {
+            Piece::Field { .. } => None,
+            _ => state.wallpaper.grid((size.w, size.h), now).and_then(|g| {
+                let w = logical.0 as f64;
+                g.wants_light_ink((at.0 + w * 0.2) / width, at.1 / height, w * 0.6 / width, logical.1 as f64 / height)
+            }),
+        };
+        let Some(buf) = state.lock.piece(piece, scale, &theme, light) else { return };
         let at = Point::<f64, Logical>::from(at).to_physical(scale);
         if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_i32_round::<i32>().to_f64(), &buf, Some(alpha), None, Some(logical.into()), Kind::Unspecified) {
             out.push(ForgeElement::Bar(e));

@@ -259,6 +259,9 @@ pub enum Event {
     /// A window poured, shrank or spun into its dock icon: the icon gives,
     /// over `ms`.
     DockLanded { window: u32, ms: u32 },
+    /// How light the wallpaper is, screen by screen, for text drawn straight
+    /// on it (the big clock). Sent when the picture or the usable area moves.
+    Backdrop { screens: Vec<ScreenBackdrop> },
 
     // ---- daemon ----
     /// Forge's app icons were written anew (the accent or mode changed).
@@ -272,6 +275,20 @@ pub enum Event {
     Osd { kind: OsdKind, value: u32, muted: bool, label: String },
     /// A new wallpaper, and its colours when they were worked out.
     WallpaperChanged { path: String, palette: Option<WallpaperPalette> },
+}
+
+/// One screen's wallpaper, coarsely: `cols` x `rows` cells over the whole
+/// screen (row by row), each the cell's relative luminance (linear, 0-255).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ScreenBackdrop {
+    /// The screen, in logical pixels.
+    pub width: i32,
+    pub height: i32,
+    /// What panels leave free, within it (where the desktop widgets are).
+    pub area: Rect,
+    pub cols: u32,
+    pub rows: u32,
+    pub luma: Vec<u8>,
 }
 
 // ---------------------------------------------------------------------------

@@ -6,6 +6,21 @@ import 'package:forge_ui/forge_ui.dart';
 import 'kit.dart';
 import 'store.dart';
 
+/// For a bare widget on the wallpaper, with no card behind its text: which
+/// ink the picture there wants. Whoever draws the desktop puts it above the
+/// widget; without one (a card, a preview) the theme's ink is used.
+class WallpaperInk extends InheritedWidget {
+  const WallpaperInk({super.key, required this.light, required super.child});
+
+  /// Light ink (the picture there is dark), dark ink, or null: not known.
+  final bool? light;
+
+  static bool? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<WallpaperInk>()?.light;
+
+  @override
+  bool updateShouldNotify(WallpaperInk old) => old.light != light;
+}
+
 /// The card a widget sits in. On the desktop it is hearth-comp's glass, so it
 /// paints no fill or rim there; the board and edit mode draw their own.
 class WidgetCard extends StatelessWidget {

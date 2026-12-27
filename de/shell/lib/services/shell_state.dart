@@ -84,6 +84,8 @@ class ShellState extends ChangeNotifier {
 
   // ---- config, theme, apps ----
   Config? config;
+  /// How light the wallpaper is, screen by screen (hearth-comp says).
+  List<ScreenBackdrop> backdrop = const [];
   ForgePalette palette = ForgePalette.current();
   List<DesktopApp> apps = const [];
 
@@ -212,6 +214,8 @@ class ShellState extends ChangeNotifier {
         _noteFocus();
       case Event_Outputs(outputs: final o):
         outputs = o;
+      case Event_Backdrop(:final screens):
+        backdrop = screens;
       case Event_Locked(locked: final l):
         locked = l;
         if (l) closePopup();

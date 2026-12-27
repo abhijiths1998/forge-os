@@ -13,6 +13,7 @@ import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import '../services/shell_state.dart';
 import 'editor.dart';
+import 'ink.dart';
 
 /// Positions snap to this grid.
 const _grid = 8.0;
@@ -147,7 +148,7 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
                     child: editing ? _EditableCard(spec: w, rect: r, selected: _selected == w.id, area: _size, onSelect: () => setState(() => _selected = w.id), onOptions: () => setState(() => _options = w)) : _LiveCard(spec: w, onEdit: () {
                       setState(() => _selected = w.id);
                       _store.setEditing(true);
-                    }),
+                    }, light: (widgetKinds[w.kind]?.bare ?? false) ? lightInkFor(ShellState.instance.backdrop, _size, inkRect(r)) : null),
                   ),
                 if (editing && !_gallery && _options == null)
                   Positioned(top: 16, left: 0, right: 0, child: Center(child: _Toolbar(onAdd: () => setState(() => _gallery = true), onDone: _done))),
@@ -163,12 +164,15 @@ class _DesktopWidgetsState extends State<DesktopWidgets> {
 
 /// A widget at rest: live, a right-click starts edit mode.
 class _LiveCard extends StatelessWidget {
-  const _LiveCard({required this.spec, required this.onEdit});
+  const _LiveCard({required this.spec, required this.onEdit, this.light});
   final WidgetSpec spec;
   final VoidCallback onEdit;
 
+  /// The ink the wallpaper behind a bare widget wants.
+  final bool? light;
+
   @override
-  Widget build(BuildContext context) => GestureDetector(onSecondaryTap: onEdit, child: WidgetHost(spec: spec, place: WidgetPlace.desktop));
+  Widget build(BuildContext context) => GestureDetector(onSecondaryTap: onEdit, child: WallpaperInk(light: light, child: WidgetHost(spec: spec, place: WidgetPlace.desktop)));
 }
 
 class _EditableCard extends StatelessWidget {

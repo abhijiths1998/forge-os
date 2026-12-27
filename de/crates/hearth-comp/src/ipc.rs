@@ -185,6 +185,7 @@ impl Forge {
             Event::Toplevels { toplevels: s.toplevels },
             Event::Locked { locked: s.locked },
             Event::KeepAwake { enabled: s.keep_awake },
+            Event::Backdrop { screens: self.wallpaper.told.clone() },
         ]
     }
 

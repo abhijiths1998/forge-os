@@ -45,6 +45,8 @@ sealed class Event with _$Event {
   const factory Event.configReloaded() = Event_ConfigReloaded;
   const factory Event.dockLanded({required int window, required int ms}) =
       Event_DockLanded;
+  const factory Event.backdrop({required List<ScreenBackdrop> screens}) =
+      Event_Backdrop;
   const factory Event.iconsChanged() = Event_IconsChanged;
   const factory Event.daemon({required DaemonState state}) = Event_Daemon;
   const factory Event.notification({required Notification notification}) =

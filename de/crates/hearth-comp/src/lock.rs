@@ -228,7 +228,7 @@ pub struct LockState {
     pub external: bool,
     pub surfaces: Vec<(Output, LockSurface)>,
     pub entry: Entry,
-    /// By piece, output scale (bits) and whether the theme is dark.
+    /// By piece, output scale (bits) and whether its ink is light.
     drawn: HashMap<(Piece, u64, bool), MemoryRenderBuffer>,
     pub locked_at: Option<Instant>,
     /// Since when the lock screen has been fading away.
@@ -260,9 +260,11 @@ impl LockState {
         Some(1.0 - crate::anim::ease_out_cubic(t))
     }
 
-    /// A piece's picture at `scale`, drawn once.
-    pub fn piece(&mut self, piece: Piece, scale: f64, theme: &Theme) -> Option<MemoryRenderBuffer> {
-        let key = (piece, scale.to_bits(), theme.dark);
+    /// A piece's picture at `scale`, drawn once. `light` is the ink the
+    /// wallpaper behind it wants; None (not known) goes by the theme.
+    pub fn piece(&mut self, piece: Piece, scale: f64, theme: &Theme, light: Option<bool>) -> Option<MemoryRenderBuffer> {
+        let light = light.unwrap_or(theme.dark);
+        let key = (piece, scale.to_bits(), light);
         if let Some(buf) = self.drawn.get(&key) {
             return Some(buf.clone());
         }
@@ -270,7 +272,7 @@ impl LockState {
         if self.drawn.len() >= 12 {
             self.drawn.clear();
         }
-        let buf = draw_piece(&key.0, scale as f32, theme)?;
+        let buf = draw_piece(&key.0, scale as f32, theme, light)?;
         self.drawn.insert(key, buf.clone());
         Some(buf)
     }
@@ -402,7 +404,7 @@ fn random_byte() -> u8 {
 
 // --- Drawing ---------------------------------------------------------------------------
 
-fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer> {
+fn draw_piece(piece: &Piece, s: f32, theme: &Theme, light: bool) -> Option<MemoryRenderBuffer> {
     let font = font()?;
     let (lw, lh) = match piece {
         Piece::Clock { .. } => CLOCK_SIZE,
@@ -412,12 +414,12 @@ fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer
     let (w, h) = ((lw as f32 * s).round() as i32, (lh as f32 * s).round() as i32);
     let mut pixmap = Pixmap::new(w as u32, h as u32)?;
     let cx = lw as f32 / 2.0;
-    // Over the wallpaper, as the desktop clock: white in the dark theme, the
-    // dark ink in the light one (a pale morning sky swallows white).
-    let (ink, shadow) = if theme.dark {
+    // Over the wallpaper, as the desktop clock: white on a dark picture, the
+    // dark ink on a light one (a pale morning sky swallows white).
+    let (ink, shadow) = if light {
         (Rgba(1.0, 1.0, 1.0, 0.95), Rgba(0.1, 0.12, 0.27, 0.11))
     } else {
-        (theme.text(), Rgba(1.0, 1.0, 1.0, 0.11))
+        (Rgba(0.078, 0.188, 0.184, 1.0), Rgba(1.0, 1.0, 1.0, 0.11))
     };
     // Text over the wallpaper itself carries its own soft shadow.
     let text = |pixmap: &mut Pixmap, t: &str, cy: f32, pt: f32, c: Rgba| {
@@ -448,7 +450,7 @@ fn draw_piece(piece: &Piece, s: f32, theme: &Theme) -> Option<MemoryRenderBuffer
         }
         Piece::Line(line) => {
             // Small dark text over deep water needs a little glass under it.
-            if !theme.dark {
+            if !light {
                 let width = line.chars().map(|c| font.metrics(c, 14.0 * s).advance_width / s).sum::<f32>() + 28.0;
                 let height = (lh as f32).min(26.0);
                 let under = rounded_rect(cx - width / 2.0, (lh as f32 - height) / 2.0, width, height, height / 2.0)?;
@@ -646,7 +648,9 @@ mod tests {
         let theme = Theme::default();
         for s in [1.0, 1.25, 2.0] {
             for piece in [Piece::Clock { minute: 29_000_000 }, Piece::Field { shapes: (0..40).collect(), solid: true, dark: false }, Piece::Line("Wrong password".into())] {
-                assert!(draw_piece(&piece, s, &theme).is_some());
+                for light in [true, false] {
+                    assert!(draw_piece(&piece, s, &theme, light).is_some());
+                }
             }
         }
     }

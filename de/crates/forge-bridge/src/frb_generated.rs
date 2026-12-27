@@ -1505,6 +1505,9 @@ const _: fn() = || {
             let _: u32 = window;
             let _: u32 = ms;
         }
+        crate::api::mirror::Event::Backdrop { screens } => {
+            let _: Vec<forge_ipc::msg::ScreenBackdrop> = screens;
+        }
         crate::api::mirror::Event::IconsChanged => {}
         crate::api::mirror::Event::Daemon { state } => {
             let _: forge_ipc::msg::DaemonState = state;
@@ -1920,6 +1923,15 @@ const _: fn() = || {
         crate::api::mirror::Request::WallpaperDownload { item } => {
             let _: forge_ipc::msg::OnlineItem = item;
         }
+    }
+    {
+        let ScreenBackdrop = None::<forge_ipc::msg::ScreenBackdrop>.unwrap();
+        let _: i32 = ScreenBackdrop.width;
+        let _: i32 = ScreenBackdrop.height;
+        let _: forge_ipc::msg::Rect = ScreenBackdrop.area;
+        let _: u32 = ScreenBackdrop.cols;
+        let _: u32 = ScreenBackdrop.rows;
+        let _: Vec<u8> = ScreenBackdrop.luma;
     }
     {
         let Search = None::<crate::api::config_mirror::Search>.unwrap();
@@ -2553,23 +2565,30 @@ impl SseDecode for crate::api::mirror::Event {
                 };
             }
             8 => {
-                return crate::api::mirror::Event::IconsChanged;
+                let mut var_screens =
+                    <Vec<forge_ipc::msg::ScreenBackdrop>>::sse_decode(deserializer);
+                return crate::api::mirror::Event::Backdrop {
+                    screens: var_screens,
+                };
             }
             9 => {
+                return crate::api::mirror::Event::IconsChanged;
+            }
+            10 => {
                 let mut var_state = <forge_ipc::msg::DaemonState>::sse_decode(deserializer);
                 return crate::api::mirror::Event::Daemon { state: var_state };
             }
-            10 => {
+            11 => {
                 let mut var_notification = <forge_ipc::msg::Notification>::sse_decode(deserializer);
                 return crate::api::mirror::Event::Notification {
                     notification: var_notification,
                 };
             }
-            11 => {
+            12 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Event::NotificationClosed { id: var_id };
             }
-            12 => {
+            13 => {
                 let mut var_kind = <crate::api::mirror::OsdKind>::sse_decode(deserializer);
                 let mut var_value = <u32>::sse_decode(deserializer);
                 let mut var_muted = <bool>::sse_decode(deserializer);
@@ -2581,7 +2600,7 @@ impl SseDecode for crate::api::mirror::Event {
                     label: var_label,
                 };
             }
-            13 => {
+            14 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 let mut var_palette =
                     <Option<forge_ipc::msg::WallpaperPalette>>::sse_decode(deserializer);
@@ -2950,6 +2969,18 @@ impl SseDecode for Vec<u8> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<u8>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<forge_ipc::msg::ScreenBackdrop> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<forge_ipc::msg::ScreenBackdrop>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -3860,6 +3891,26 @@ impl SseDecode for crate::api::mirror::Request {
                 unimplemented!("");
             }
         }
+    }
+}
+
+impl SseDecode for forge_ipc::msg::ScreenBackdrop {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_width = <i32>::sse_decode(deserializer);
+        let mut var_height = <i32>::sse_decode(deserializer);
+        let mut var_area = <forge_ipc::msg::Rect>::sse_decode(deserializer);
+        let mut var_cols = <u32>::sse_decode(deserializer);
+        let mut var_rows = <u32>::sse_decode(deserializer);
+        let mut var_luma = <Vec<u8>>::sse_decode(deserializer);
+        return forge_ipc::msg::ScreenBackdrop {
+            width: var_width,
+            height: var_height,
+            area: var_area,
+            cols: var_cols,
+            rows: var_rows,
+            luma: var_luma,
+        };
     }
 }
 
@@ -4778,15 +4829,18 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
                 ms.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::mirror::Event::IconsChanged => [8.into_dart()].into_dart(),
+            crate::api::mirror::Event::Backdrop { screens } => {
+                [8.into_dart(), screens.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::mirror::Event::IconsChanged => [9.into_dart()].into_dart(),
             crate::api::mirror::Event::Daemon { state } => {
-                [9.into_dart(), state.into_into_dart().into_dart()].into_dart()
+                [10.into_dart(), state.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::Notification { notification } => {
-                [10.into_dart(), notification.into_into_dart().into_dart()].into_dart()
+                [11.into_dart(), notification.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::NotificationClosed { id } => {
-                [11.into_dart(), id.into_into_dart().into_dart()].into_dart()
+                [12.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Event::Osd {
                 kind,
@@ -4794,7 +4848,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
                 muted,
                 label,
             } => [
-                12.into_dart(),
+                13.into_dart(),
                 kind.into_into_dart().into_dart(),
                 value.into_into_dart().into_dart(),
                 muted.into_into_dart().into_dart(),
@@ -4802,7 +4856,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Event> {
             ]
             .into_dart(),
             crate::api::mirror::Event::WallpaperChanged { path, palette } => [
-                13.into_dart(),
+                14.into_dart(),
                 path.into_into_dart().into_dart(),
                 palette.into_into_dart().into_dart(),
             ]
@@ -5669,6 +5723,31 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirror::Request>>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::ScreenBackdrop> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.width.into_into_dart().into_dart(),
+            self.0.height.into_into_dart().into_dart(),
+            self.0.area.into_into_dart().into_dart(),
+            self.0.cols.into_into_dart().into_dart(),
+            self.0.rows.into_into_dart().into_dart(),
+            self.0.luma.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<forge_ipc::msg::ScreenBackdrop>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<forge_ipc::msg::ScreenBackdrop>>
+    for forge_ipc::msg::ScreenBackdrop
+{
+    fn into_into_dart(self) -> FrbWrapper<forge_ipc::msg::ScreenBackdrop> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::Search> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -6384,19 +6463,23 @@ impl SseEncode for crate::api::mirror::Event {
                 <u32>::sse_encode(window, serializer);
                 <u32>::sse_encode(ms, serializer);
             }
-            crate::api::mirror::Event::IconsChanged => {
+            crate::api::mirror::Event::Backdrop { screens } => {
                 <i32>::sse_encode(8, serializer);
+                <Vec<forge_ipc::msg::ScreenBackdrop>>::sse_encode(screens, serializer);
+            }
+            crate::api::mirror::Event::IconsChanged => {
+                <i32>::sse_encode(9, serializer);
             }
             crate::api::mirror::Event::Daemon { state } => {
-                <i32>::sse_encode(9, serializer);
+                <i32>::sse_encode(10, serializer);
                 <forge_ipc::msg::DaemonState>::sse_encode(state, serializer);
             }
             crate::api::mirror::Event::Notification { notification } => {
-                <i32>::sse_encode(10, serializer);
+                <i32>::sse_encode(11, serializer);
                 <forge_ipc::msg::Notification>::sse_encode(notification, serializer);
             }
             crate::api::mirror::Event::NotificationClosed { id } => {
-                <i32>::sse_encode(11, serializer);
+                <i32>::sse_encode(12, serializer);
                 <u32>::sse_encode(id, serializer);
             }
             crate::api::mirror::Event::Osd {
@@ -6405,14 +6488,14 @@ impl SseEncode for crate::api::mirror::Event {
                 muted,
                 label,
             } => {
-                <i32>::sse_encode(12, serializer);
+                <i32>::sse_encode(13, serializer);
                 <crate::api::mirror::OsdKind>::sse_encode(kind, serializer);
                 <u32>::sse_encode(value, serializer);
                 <bool>::sse_encode(muted, serializer);
                 <String>::sse_encode(label, serializer);
             }
             crate::api::mirror::Event::WallpaperChanged { path, palette } => {
-                <i32>::sse_encode(13, serializer);
+                <i32>::sse_encode(14, serializer);
                 <String>::sse_encode(path, serializer);
                 <Option<forge_ipc::msg::WallpaperPalette>>::sse_encode(palette, serializer);
             }
@@ -6696,6 +6779,16 @@ impl SseEncode for Vec<u8> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <u8>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<forge_ipc::msg::ScreenBackdrop> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <forge_ipc::msg::ScreenBackdrop>::sse_encode(item, serializer);
         }
     }
 }
@@ -7415,6 +7508,18 @@ impl SseEncode for crate::api::mirror::Request {
                 unimplemented!("");
             }
         }
+    }
+}
+
+impl SseEncode for forge_ipc::msg::ScreenBackdrop {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.width, serializer);
+        <i32>::sse_encode(self.height, serializer);
+        <forge_ipc::msg::Rect>::sse_encode(self.area, serializer);
+        <u32>::sse_encode(self.cols, serializer);
+        <u32>::sse_encode(self.rows, serializer);
+        <Vec<u8>>::sse_encode(self.luma, serializer);
     }
 }
 

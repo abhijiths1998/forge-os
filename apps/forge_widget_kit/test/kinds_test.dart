@@ -151,4 +151,26 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('the big clock takes the ink the wallpaper behind it wants', (t) async {
+    Future<(Color?, Color)> ink(bool dark, bool? light) async {
+      WidgetData.instance = FakeData(dark: dark);
+      await t.pumpWidget(MaterialApp(
+        home: Material(child: SizedBox(width: 760, height: 200, child: WallpaperInk(light: light, child: WidgetHost(spec: WidgetSpec(id: 'x', kind: 'bigclock'), place: WidgetPlace.desktop)))),
+      ));
+      final style = t.widget<Text>(find.textContaining(':')).style!;
+      return (style.color, style.shadows!.single.color);
+    }
+
+    const white = Color(0xFFF3F1F6), black = Color(0xFF14302F);
+    const navy = Color(0x551A1F44), pale = Color(0x55FFFFFF);
+    // The picture wins over the theme, either way round.
+    expect(await ink(false, true), (white, navy));
+    expect(await ink(true, false), (black, pale));
+    // Not known: the theme's ink.
+    expect(await ink(true, null), (white, navy));
+    expect(await ink(false, null), (black, navy));
+    await t.pumpWidget(const SizedBox());
+  });
+
 }

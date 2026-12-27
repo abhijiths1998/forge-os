@@ -40,7 +40,7 @@ Object _signature(String role) {
       final store = WidgetsStore.instance;
       // The big clock keeps its own time; other widgets read the state.
       final reads = store.desktop.any((w) => !(widgetKinds[w.kind]?.bare ?? false));
-      return [look, DesktopGate.instance.paused, store.revision, if (reads) _glance(sys)].toString();
+      return [look, DesktopGate.instance.paused, store.revision, identityHashCode(s.backdrop), if (reads) _glance(sys)].toString();
     default:
       final still = panelStyle() == 'still-water';
       return [

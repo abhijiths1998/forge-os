@@ -228,6 +228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ScreenBackdrop> dco_decode_list_screen_backdrop(dynamic raw);
+
+  @protected
   List<TextHit> dco_decode_list_text_hit(dynamic raw);
 
   @protected
@@ -325,6 +328,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Request dco_decode_request(dynamic raw);
+
+  @protected
+  ScreenBackdrop dco_decode_screen_backdrop(dynamic raw);
 
   @protected
   Search dco_decode_search(dynamic raw);
@@ -601,6 +607,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<ScreenBackdrop> sse_decode_list_screen_backdrop(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<TextHit> sse_decode_list_text_hit(SseDeserializer deserializer);
 
   @protected
@@ -706,6 +717,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Request sse_decode_request(SseDeserializer deserializer);
+
+  @protected
+  ScreenBackdrop sse_decode_screen_backdrop(SseDeserializer deserializer);
 
   @protected
   Search sse_decode_search(SseDeserializer deserializer);
@@ -1038,6 +1052,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_screen_backdrop(
+    List<ScreenBackdrop> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_text_hit(List<TextHit> self, SseSerializer serializer);
 
   @protected
@@ -1156,6 +1176,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_request(Request self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_screen_backdrop(
+    ScreenBackdrop self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_search(Search self, SseSerializer serializer);

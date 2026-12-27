@@ -1775,23 +1775,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           ms: dco_decode_u_32(raw[2]),
         );
       case 8:
-        return Event_IconsChanged();
+        return Event_Backdrop(screens: dco_decode_list_screen_backdrop(raw[1]));
       case 9:
-        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+        return Event_IconsChanged();
       case 10:
+        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+      case 11:
         return Event_Notification(
           notification: dco_decode_box_autoadd_notification(raw[1]),
         );
-      case 11:
-        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
       case 12:
+        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
+      case 13:
         return Event_Osd(
           kind: dco_decode_osd_kind(raw[1]),
           value: dco_decode_u_32(raw[2]),
           muted: dco_decode_bool(raw[3]),
           label: dco_decode_String(raw[4]),
         );
-      case 13:
+      case 14:
         return Event_WallpaperChanged(
           path: dco_decode_String(raw[1]),
           palette: dco_decode_opt_box_autoadd_wallpaper_palette(raw[2]),
@@ -2018,6 +2020,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<ScreenBackdrop> dco_decode_list_screen_backdrop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_screen_backdrop).toList();
   }
 
   @protected
@@ -2561,6 +2569,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       default:
         throw Exception("unreachable");
     }
+  }
+
+  @protected
+  ScreenBackdrop dco_decode_screen_backdrop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return ScreenBackdrop(
+      width: dco_decode_i_32(arr[0]),
+      height: dco_decode_i_32(arr[1]),
+      area: dco_decode_rect(arr[2]),
+      cols: dco_decode_u_32(arr[3]),
+      rows: dco_decode_u_32(arr[4]),
+      luma: dco_decode_list_prim_u_8_strict(arr[5]),
+    );
   }
 
   @protected
@@ -3360,19 +3384,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_ms = sse_decode_u_32(deserializer);
         return Event_DockLanded(window: var_window, ms: var_ms);
       case 8:
-        return Event_IconsChanged();
+        var var_screens = sse_decode_list_screen_backdrop(deserializer);
+        return Event_Backdrop(screens: var_screens);
       case 9:
+        return Event_IconsChanged();
+      case 10:
         var var_state = sse_decode_box_autoadd_daemon_state(deserializer);
         return Event_Daemon(state: var_state);
-      case 10:
+      case 11:
         var var_notification = sse_decode_box_autoadd_notification(
           deserializer,
         );
         return Event_Notification(notification: var_notification);
-      case 11:
+      case 12:
         var var_id = sse_decode_u_32(deserializer);
         return Event_NotificationClosed(id: var_id);
-      case 12:
+      case 13:
         var var_kind = sse_decode_osd_kind(deserializer);
         var var_value = sse_decode_u_32(deserializer);
         var var_muted = sse_decode_bool(deserializer);
@@ -3383,7 +3410,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           muted: var_muted,
           label: var_label,
         );
-      case 13:
+      case 14:
         var var_path = sse_decode_String(deserializer);
         var var_palette = sse_decode_opt_box_autoadd_wallpaper_palette(
           deserializer,
@@ -3713,6 +3740,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<ScreenBackdrop> sse_decode_list_screen_backdrop(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ScreenBackdrop>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_screen_backdrop(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -4444,6 +4485,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ScreenBackdrop sse_decode_screen_backdrop(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_width = sse_decode_i_32(deserializer);
+    var var_height = sse_decode_i_32(deserializer);
+    var var_area = sse_decode_rect(deserializer);
+    var var_cols = sse_decode_u_32(deserializer);
+    var var_rows = sse_decode_u_32(deserializer);
+    var var_luma = sse_decode_list_prim_u_8_strict(deserializer);
+    return ScreenBackdrop(
+      width: var_width,
+      height: var_height,
+      area: var_area,
+      cols: var_cols,
+      rows: var_rows,
+      luma: var_luma,
+    );
+  }
+
+  @protected
   Search sse_decode_search(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_ask = sse_decode_bool(deserializer);
@@ -5149,16 +5209,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(7, serializer);
         sse_encode_u_32(window, serializer);
         sse_encode_u_32(ms, serializer);
-      case Event_IconsChanged():
+      case Event_Backdrop(screens: final screens):
         sse_encode_i_32(8, serializer);
-      case Event_Daemon(state: final state):
+        sse_encode_list_screen_backdrop(screens, serializer);
+      case Event_IconsChanged():
         sse_encode_i_32(9, serializer);
+      case Event_Daemon(state: final state):
+        sse_encode_i_32(10, serializer);
         sse_encode_box_autoadd_daemon_state(state, serializer);
       case Event_Notification(notification: final notification):
-        sse_encode_i_32(10, serializer);
+        sse_encode_i_32(11, serializer);
         sse_encode_box_autoadd_notification(notification, serializer);
       case Event_NotificationClosed(id: final id):
-        sse_encode_i_32(11, serializer);
+        sse_encode_i_32(12, serializer);
         sse_encode_u_32(id, serializer);
       case Event_Osd(
         kind: final kind,
@@ -5166,13 +5229,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         muted: final muted,
         label: final label,
       ):
-        sse_encode_i_32(12, serializer);
+        sse_encode_i_32(13, serializer);
         sse_encode_osd_kind(kind, serializer);
         sse_encode_u_32(value, serializer);
         sse_encode_bool(muted, serializer);
         sse_encode_String(label, serializer);
       case Event_WallpaperChanged(path: final path, palette: final palette):
-        sse_encode_i_32(13, serializer);
+        sse_encode_i_32(14, serializer);
         sse_encode_String(path, serializer);
         sse_encode_opt_box_autoadd_wallpaper_palette(palette, serializer);
     }
@@ -5452,6 +5515,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_screen_backdrop(
+    List<ScreenBackdrop> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_screen_backdrop(item, serializer);
+    }
   }
 
   @protected
@@ -6053,6 +6128,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(65, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_screen_backdrop(
+    ScreenBackdrop self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.width, serializer);
+    sse_encode_i_32(self.height, serializer);
+    sse_encode_rect(self.area, serializer);
+    sse_encode_u_32(self.cols, serializer);
+    sse_encode_u_32(self.rows, serializer);
+    sse_encode_list_prim_u_8_strict(self.luma, serializer);
   }
 
   @protected

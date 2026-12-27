@@ -7,6 +7,7 @@
 
 mod anim;
 mod apps;
+mod backdrop;
 mod capture;
 mod contrast;
 mod crash;

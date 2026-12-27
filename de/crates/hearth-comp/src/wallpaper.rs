@@ -13,6 +13,7 @@
 
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -31,6 +32,7 @@ use smithay::{
 };
 
 use crate::{
+    backdrop::Grid,
     fade::{self, Job, Outcome, Pictures, Source, Stamp},
     state::Forge,
 };
@@ -42,6 +44,7 @@ pub type Key = (i32, i32);
 pub struct Picture {
     id: Id,
     pub tex: GlesTexture,
+    grid: Arc<Grid>,
 }
 
 #[derive(Default)]
@@ -56,6 +59,8 @@ pub struct Wallpaper {
     staged: Option<(Job<Key>, Picture)>,
     /// When the file asked for was last looked at.
     checked: Option<Instant>,
+    /// What the IPC subscribers were last told of the backdrop.
+    pub told: Vec<forge_ipc::ScreenBackdrop>,
 }
 
 /// Writes the state file (atomically), as forge-wallpaper does.
@@ -126,6 +131,11 @@ impl Wallpaper {
             self.dark = dark;
             self.pictures.set(candidates(&self.configured, dark));
         }
+    }
+
+    /// How light the picture shown (or faded to) on a screen of `key` is.
+    pub fn grid(&self, key: Key, now: Instant) -> Option<Arc<Grid>> {
+        self.pictures.view(key, now).map(|(_, v)| v.to.grid.clone())
     }
 
     /// Looks, at most once a second and only while frames are drawn, whether
@@ -200,6 +210,7 @@ impl Forge {
         if self.theme.step(now, pending, left, fade::duration(speed)) {
             self.animating_now = true;
         }
+        self.backdrop_update();
     }
 
     fn upload(&mut self, renderer: &mut GlesRenderer, job: Job<Key>, rgba: Vec<u8>) {
@@ -208,7 +219,8 @@ impl Forge {
         match renderer.import_memory(&rgba, Fourcc::Abgr8888, (w, h).into(), false) {
             Ok(tex) => {
                 tracing::info!("wallpaper {w}x{h} uploaded in {:.1} ms: {}", start.elapsed().as_secs_f64() * 1000.0, job.source.path.display());
-                self.wallpaper.staged = Some((job, Picture { id: Id::new(), tex }));
+                let grid = Arc::new(Grid::of(&rgba, w as usize, h as usize));
+                self.wallpaper.staged = Some((job, Picture { id: Id::new(), tex, grid }));
                 // Another frame, to show it.
                 self.animating_now = true;
             }
@@ -226,7 +238,7 @@ impl Forge {
             crate::glass::composite(renderer, (size.w, size.h), &from.tex, &to.tex, t)
                 .inspect_err(|e| tracing::warn!("wallpaper mix: {e}"))
                 .ok()
-                .map(|tex| Picture { id: Id::new(), tex })
+                .map(|tex| Picture { id: Id::new(), tex, grid: to.grid.clone() })
         });
         // The colours start with it.
         self.animating_now = true;
