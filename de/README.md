@@ -13,7 +13,7 @@ window frame or lag the mouse.
 | `forgectl` | everything from the command line | Rust |
 | `forge-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |
 | `forge-wallpaper`, `forge-palette` | the wallpaper engine (library, set, next/prev, favourites) and colours from the wallpaper; served by forge-daemon, or run by forgectl | Rust |
-| `forge-fetch` | the fetch screen (fastfetch presets, logo, theme colours) Forge Terminal shows in new tabs | Rust |
+| `forge-fetch` | the fetch screen (fastfetch presets, logo, theme colours) Meniscus shows in new tabs | Rust |
 
 They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
 `forge-daemon.sock`), length-prefixed MessagePack, types in

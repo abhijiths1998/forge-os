@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn opening_at_a_line_quotes_the_path() {
-        assert_eq!(open_command("forge-code", "forge-terminal", "/h/a b's; rm.md", 4).unwrap(), "forge-terminal -e forge-code +4 -- '/h/a b'\\''s; rm.md'");
+        assert_eq!(open_command("forge-code", "meniscus", "/h/a b's; rm.md", 4).unwrap(), "meniscus -e forge-code +4 -- '/h/a b'\\''s; rm.md'");
         assert_eq!(open_command("code", "t", "/h/$(x)", 9).unwrap(), "code --goto '/h/$(x)':9");
         assert_eq!(open_command("gedit", "t", "/h/a", 1), None);
     }

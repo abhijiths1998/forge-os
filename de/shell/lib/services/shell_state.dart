@@ -495,7 +495,7 @@ class ShellState extends ChangeNotifier {
   Future<void> launch(DesktopApp app) async {
     closePopup();
     try {
-      await launchApp(app: app, terminal: config?.defaultApps.terminal ?? 'forge-terminal');
+      await launchApp(app: app, terminal: config?.defaultApps.terminal ?? 'meniscus');
     } catch (e) {
       debugPrint('launch: $e');
     }

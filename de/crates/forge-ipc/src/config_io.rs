@@ -43,7 +43,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
         ("Super+Shift+S", "screenshot-region"),
         ("Super+G", "spawn arcade"),
         ("Super+Shift+G", "spawn games"),
-        ("Super+grave", "spawn forge-terminal --dropdown"),
+        ("Super+grave", "spawn meniscus --dropdown"),
         ("Ctrl+Alt+Delete", "power-menu"),
         ("Super+Shift+E", "quit"),
     ]
@@ -144,12 +144,12 @@ impl DefaultApps {
     /// shortcut still opens something.
     pub fn fallbacks(name: &str) -> &'static [&'static str] {
         match name {
-            "terminal" => &["forge-terminal", "foot", "kitty", "alacritty", "ghostty", "wezterm", "gnome-terminal", "xterm"],
+            "terminal" => &["meniscus", "foot", "kitty", "alacritty", "ghostty", "wezterm", "gnome-terminal", "xterm"],
             "browser" => &["forge-browser", "firefox", "chromium", "google-chrome-stable", "brave", "xdg-open https://"],
             "files" => &["forge-files", "nautilus", "thunar", "nemo", "pcmanfm"],
             "editor" => &["forge-code", "code", "codium", "zed", "kate", "gnome-text-editor", "gedit"],
             "settings" => &["forge-de-settings"],
-            "monitor" => &["forge-monitor", "missioncenter", "gnome-system-monitor", "forge-terminal -e btop", "foot btop"],
+            "monitor" => &["forge-monitor", "missioncenter", "gnome-system-monitor", "meniscus -e btop", "foot btop"],
             "thermal" => &["forge-thermal-app", "forge-thermal"],
             "theming" => &["forge-themes", "forge-themekit", "forge-de-settings"],
             "wallpapers" => &["forge-themes --page wallpapers", "forge-de-settings"],

@@ -1,7 +1,7 @@
 # forge-fetch
 
 Forge's fetch screen: fastfetch with Forge's presets, logo and theme
-colours. Forge Terminal shows it at the top of each new tab
+colours. Meniscus shows it at the top of each new tab
 (`fetchOnStart` in `~/.config/forge/terminal.json`); run it any time as
 `forge-fetch` or `forgectl fetch`.
 
@@ -65,7 +65,7 @@ accent from theme.json and the terminal's bright black.
 ## Pictures
 | Terminal | How the logo is drawn |
 |---|---|
-| Forge Terminal, other VTE terminals | chafa's coloured blocks (VTE 0.84 has no sixel, and VTE never had the kitty protocol) |
+| Meniscus, other VTE terminals | chafa's coloured blocks (VTE 0.84 has no sixel, and VTE never had the kitty protocol) |
 | kitty, Ghostty, WezTerm, Konsole | kitty protocol (fastfetch's kitty-direct) |
 | foot | sixel |
 | Linux console, or no chafa | the ascii preset |
@@ -88,7 +88,7 @@ found, and a detached `forge-fetch --refresh-thermal` reads it again.
   width for all boxes), JSONC, placeholders, detection, the shipped
   presets parse.
 - Timing for every preset; the glass layout through the kitty path (as
-  text); in nested ForgeDE, a new Forge Terminal tab shows the fetch, then
+  text); in nested ForgeDE, a new Meniscus tab shows the fetch, then
   the prompt; the drop-down and splits don't.
 - In nested ForgeDE with chafa: the emblem and cast logos beside the
   boxes, and new tabs going round the cast.

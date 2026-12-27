@@ -5,7 +5,7 @@
 #   utils/dev-install-app.sh forge-thermal
 #   utils/dev-install-app.sh forge-control forge-shot   (several at once)
 #
-# Flutter apps (pubspec.yaml) and meson ones (Forge Terminal) both work.
+# Flutter apps (pubspec.yaml) and meson ones (Meniscus) both work.
 # Goes to ~/.local: the bundle in ~/.local/lib/<app>, a command in
 # ~/.local/bin (the desktop file's Exec name), and the desktop files in
 # ~/.local/share/applications pointing at the bundle, which win over the
@@ -24,7 +24,7 @@ for app in "$@"; do
     running=0
 
     if [[ -f "${src}/meson.build" ]]; then
-        # A C app (Forge Terminal): meson, built out of tree, installed with
+        # A C app (Meniscus): meson, built out of tree, installed with
         # ~/.local/lib/<app> as its prefix. Running copies are left alone (a
         # terminal would take its shells with it); new windows use the new one
         # once the old process has exited.

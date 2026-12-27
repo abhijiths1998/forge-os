@@ -1,6 +1,6 @@
-// The Terminal & Fetch page: Forge Terminal's fetch screen (forge-fetch's
+// The Terminal & Fetch page: Meniscus's fetch screen (forge-fetch's
 // preset and logo rotation) and whether new tabs show it
-// (terminal.json fetchOnStart). The terminal's colours and opacity are on
+// (terminal.json fetchOnStart). The prompt's and editors' colours are on
 // the Colours & Glass page, with the rest of the look.
 import 'dart:convert';
 import 'dart:io';
@@ -107,7 +107,7 @@ class _FetchPageState extends State<FetchPage> {
               _writeTerminal(_readTerminal()..['fetchOnStart'] = v);
             },
           ),
-          hint: 'Forge Terminal, before the prompt (not in the drop-down or splits)',
+          hint: 'Meniscus, before the prompt (not in the drop-down)',
         ),
         row(
           'Layout',

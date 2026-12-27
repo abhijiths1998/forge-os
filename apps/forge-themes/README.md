@@ -19,7 +19,7 @@ forge-themes --list
 The "Wallpapers" launcher entry runs `forge-themes --page wallpapers`.
 
 Everything goes through `~/.config/forge/theme.json` (read by forge-comp,
-Hyprland's theme.lua, the shells, Forge apps, Forge Terminal, Forge Code;
+Hyprland's theme.lua, the shells, Forge apps, Meniscus, Forge Code;
 forge-theme-sync takes it to GTK, Qt, the prompt, Flatpak, the login
 screen) and `forgectl wallpaper` (forge-daemon's engine in ForgeDE; forgectl
 runs it itself elsewhere). With colour from wallpaper on, the accent in

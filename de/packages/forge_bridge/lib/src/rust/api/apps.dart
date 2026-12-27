@@ -36,7 +36,7 @@ void openPath({required String path}) =>
     RustLib.instance.api.crateApiAppsOpenPath(path: path);
 
 class DesktopApp {
-  /// The desktop file id ("org.forgeos.terminal").
+  /// The desktop file id ("org.forgeos.meniscus").
   final String id;
   final String name;
   final String genericName;

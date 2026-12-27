@@ -10,7 +10,7 @@ use flutter_rust_bridge::frb;
 
 #[derive(Clone, Debug)]
 pub struct DesktopApp {
-    /// The desktop file id ("org.forgeos.terminal").
+    /// The desktop file id ("org.forgeos.meniscus").
     pub id: String,
     pub name: String,
     pub generic_name: String,

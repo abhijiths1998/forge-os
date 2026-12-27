@@ -1,0 +1,7 @@
+# Build folders and makepkg output
+/build/
+/builddir/
+/src/build/
+/pkg/
+*.pkg.tar.zst
+*.pkg.tar.zst.sig

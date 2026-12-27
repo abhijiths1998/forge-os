@@ -38,8 +38,8 @@ local function mix(a, b, t)
 end
 
 -- --- The terminal palette from the accent (docs/terminal-palette.md) -------
--- The same as Forge Terminal (theme.c) and forge-theme-sync; the three are
--- kept in step by apps/forge-terminal/tests/palette-vectors.json.
+-- The same as forge-theme-sync and Forge Emacs; the three are
+-- kept in step by docs/terminal-palette-vectors.json.
 
 local function byte(v)
   return math.min(255, math.max(0, math.floor(v * 255 + 0.5)))
@@ -183,7 +183,7 @@ function M.get()
     p.green, p.cyan, p.magenta = hsl(140, 50, 30), hsl(190, 70, 30), hsl(300, 45, 42)
   end
   if t.terminalPalette ~= "classic" then
-    -- The terminal's colours (Forge Terminal and the prompt make the same),
+    -- The terminal's colours (the prompt makes the same),
     -- and surfaces tinted toward the accent like its background.
     local a = M.ansi(p.accent, dark)
     local h, k = a.hue, a.tint

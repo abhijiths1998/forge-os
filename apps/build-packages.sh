@@ -48,7 +48,7 @@ if [ -d "${REPO_ROOT}/apps/forge_ui" ]; then
 fi
 # The shared terminal palette vectors Forge Emacs's check() tests against
 # (its test finds them by relative path in the repo, not in this copy).
-vectors="${REPO_ROOT}/apps/forge-terminal/tests/palette-vectors.json"
+vectors="${REPO_ROOT}/docs/terminal-palette-vectors.json"
 [ -f "${vectors}" ] && install -m644 "${vectors}" "${work}/palette-vectors.json"
 # The games' source, which packages/forge-games builds (it looks for ../games
 # beside its copy).

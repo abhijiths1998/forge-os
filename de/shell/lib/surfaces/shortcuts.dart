@@ -55,7 +55,7 @@ class ShortcutPanel extends StatelessWidget {
       ('camera', 'Screenshot', 'screenshot', () => comp(const Request.screenshot())),
       ('crop', 'Screenshot area', 'screenshot-region', () => s.run('forge-shot region || grim -g "\$(slurp)" - | wl-copy')),
       ('terminal', 'Terminal', 'spawn terminal', () => s.runRole('terminal')),
-      ('arrow-down', 'Drop-down terminal', 'spawn forge-terminal --dropdown', () => s.run('forge-terminal --dropdown')),
+      ('arrow-down', 'Drop-down terminal', 'spawn meniscus --dropdown', () => s.run('meniscus --dropdown')),
       ('folder', 'Files', 'spawn files', () => s.runRole('files')),
       ('activity', 'System monitor', 'spawn monitor', () => s.runRole('monitor')),
       ('lock', 'Lock', 'lock', () => comp(const Request.lock())),

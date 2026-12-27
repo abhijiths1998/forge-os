@@ -591,10 +591,10 @@ String? _desktopPath(String id) {
   return null;
 }
 
-/// A terminal in [dir]: Forge Terminal, else whatever's there.
+/// A terminal in [dir]: Meniscus, else whatever's there.
 Future<void> terminalHere(String dir) async {
   for (final (cmd, args) in [
-    ('forge-terminal', ['--workdir', dir]),
+    ('meniscus', ['--workdir', dir]),
     ('xdg-terminal-exec', <String>[]),
     ('foot', <String>[]),
     ('xterm', <String>[]),

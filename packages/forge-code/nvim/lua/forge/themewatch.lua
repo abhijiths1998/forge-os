@@ -1,6 +1,6 @@
 -- Follows ~/.config/forge/theme.json while Forge Code runs: when the Theming
 -- Kit (or `forge theme`) changes the accent or light/dark, the colours, the
--- :terminal palette and the status line change with Forge Terminal's.
+-- :terminal palette and the status line change too.
 -- Watches the folder, as the file is replaced rather than written in place.
 local M = {}
 

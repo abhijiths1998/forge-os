@@ -1,7 +1,7 @@
 //! The logo: which way this terminal can show a picture, and the picture
 //! made ready for it (cached, so a warm start costs no image work).
 //!
-//! - Forge Terminal and other VTE terminals: chafa's coloured text blocks.
+//! - Meniscus and other VTE terminals: chafa's coloured text blocks.
 //!   VTE 0.84 removed sixel, and VTE never had the kitty protocol.
 //! - kitty, Ghostty, WezTerm, Konsole: the kitty protocol (fastfetch's
 //!   kitty-direct: the terminal scales the file itself).

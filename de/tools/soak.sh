@@ -241,7 +241,7 @@ seen = {}
 SUPER, ALT, CTRL, ESC, TAB, ENTER, DEL = 125, 56, 29, 1, 15, 28, 111
 APPS = ["files", "notes", "calendar", "themes", "thermal", "store", "terminal"]
 binaries = {a: f"{D}/../apps/forge-{a}/build/linux/x64/release/bundle/forge-{a}" for a in APPS}
-binaries["terminal"] = f"{D}/../apps/forge-terminal/build/forge-terminal"
+binaries["terminal"] = f"{D}/../apps/meniscus/build/meniscus"
 APPS = [a for a in APPS if os.access(binaries[a], os.X_OK)]
 if len(APPS) < 3:
     sys.exit("soak.sh: build the apps first (flutter build linux --release in apps/forge-*)")

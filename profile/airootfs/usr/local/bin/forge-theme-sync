@@ -122,8 +122,8 @@ def gtk_theme_name(t):
 
 
 # --- the terminal palette (docs/terminal-palette.md) -------------------------
-# Also in Forge Terminal (theme.c) and Forge Code (palette.lua); the three are
-# kept in step by apps/forge-terminal/tests/palette-vectors.json.
+# Also in Forge Code (palette.lua) and Forge Emacs (forge-palette.el), all
+# kept in step by docs/terminal-palette-vectors.json.
 def _hue_sat(hex_colour):
     """HSL hue (degrees) and saturation (percent) of a colour."""
     r, g, b = (c / 255 for c in rgb(hex_colour))
@@ -862,7 +862,7 @@ def main(argv):
         print(f"forge-theme-sync {VERSION}")
         return True
     if "--palette-vectors" in argv:
-        # For apps/forge-terminal/tests/palette-vectors.json.
+        # For docs/terminal-palette-vectors.json.
         print(json.dumps(palette_vectors(), indent=2))
         return True
     t = theme()

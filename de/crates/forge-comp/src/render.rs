@@ -66,7 +66,7 @@ render_elements! {
 
 /// The shell's surfaces that sit on glass: their corner radii (top-left,
 /// top-right, bottom-right, bottom-left), as Forge Shell, Forge Control and
-/// Forge Terminal's drop-down draw them, and how thick their glass is.
+/// Meniscus's drop-down draw them, and how thick their glass is.
 fn shell_glass(namespace: &str, theme_radius: f32) -> Option<([f32; 4], Thickness)> {
     match namespace {
         "forge-bar" => Some(([theme_radius.clamp(6.0, 17.0); 4], Thickness::Thin)),
@@ -74,8 +74,8 @@ fn shell_glass(namespace: &str, theme_radius: f32) -> Option<([f32; 4], Thicknes
         "forge-playing" => Some(([24.0; 4], Thickness::Regular)),
         // Quick settings.
         "forge-control" => Some(([20.0; 4], Thickness::Thick)),
-        // A window in a layer's clothes: square where it meets the top.
-        "forge-terminal" => Some(([0.0, 0.0, 14.0, 14.0], Thickness::Regular)),
+        // The drop-down: the same slab as its windows.
+        "forge-terminal" => Some(([18.0; 4], Thickness::Regular)),
         _ => None,
     }
 }

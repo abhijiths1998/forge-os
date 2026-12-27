@@ -1,7 +1,7 @@
 ;;; forge-palette-test.el --- the palette matches the shared vectors -*- lexical-binding: t -*-
 ;; emacs --batch -L emacs/lisp -l tests/forge-palette-test.el -f ert-run-tests-batch-and-exit
-;; The vectors are the ones Forge Terminal, Forge Code and forge-theme-sync
-;; are tested against: apps/forge-terminal/tests/palette-vectors.json.
+;; The vectors are the ones Forge Code and forge-theme-sync
+;; are tested against: docs/terminal-palette-vectors.json.
 
 (require 'ert)
 (require 'json)
@@ -9,7 +9,7 @@
 
 (defconst forge-palette-test-vectors
   (or (getenv "FORGE_PALETTE_VECTORS")
-      (expand-file-name "../../../apps/forge-terminal/tests/palette-vectors.json"
+      (expand-file-name "../../../docs/terminal-palette-vectors.json"
                         (file-name-directory (or load-file-name buffer-file-name)))))
 
 (ert-deftest forge-palette-matches-shared-vectors ()

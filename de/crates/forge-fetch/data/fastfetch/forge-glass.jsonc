@@ -3,7 +3,7 @@
 // fills the @placeholders@, takes the theme's colours (titles in the accent,
 // keys and edges dim, values in the terminal's text colour), prepares the
 // logo for the terminal and draws the boxes' right edges.
-// Icons are Nerd Font (JetBrainsMono Nerd Font, Forge Terminal's default).
+// Icons are Nerd Font (JetBrainsMono Nerd Font).
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
   "logo": {

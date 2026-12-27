@@ -1,32 +1,26 @@
 # The terminal palette from the accent
 
-Forge Terminal, the zsh prompt (`theme.sh` from `forge-theme-sync`) and
-Forge Code's Neovim all make their 16 ANSI colours with the algorithm
-below, so changing the accent changes all three the same way. It is
-implemented three times, once per language, and kept in step by shared test
-vectors:
+The zsh prompt (`theme.sh` from `forge-theme-sync`), Forge Code's Neovim
+and Forge Emacs all make their 16 ANSI colours with the algorithm below, so
+changing the accent changes all of them the same way. (Meniscus, the
+terminal, has its own lit themes; its `forge` theme follows the accent.) It
+is implemented once per language and kept in step by shared test vectors:
 
 | Where | Function |
 |---|---|
-| `apps/forge-terminal/src/theme.c` | `forge_ansi_for()` |
 | `profile/airootfs/usr/local/bin/forge-theme-sync` | `terminal_palette()` |
 | `packages/forge-code/nvim/lua/forge/palette.lua` | `M.ansi()` |
-| Test vectors | `apps/forge-terminal/tests/palette-vectors.json` |
+| `packages/forge-emacs/emacs/lisp/forge-palette.el` | `forge-palette-ansi` |
+| Test vectors | `docs/terminal-palette-vectors.json` |
 
-The vectors sit with the terminal because its package builds from that
-folder alone. `meson test` (C) and `tests/test_terminal_palette.py`
-(Python, and Lua through `nvim -l`) check every implementation against
-them. To change the algorithm: change all three, then
-`forge-theme-sync --palette-vectors > apps/forge-terminal/tests/palette-vectors.json`.
-
-Why not one program the others call: the terminal would have to start a
-process for every new window and every theme change, and Neovim at every
-start. The algorithm is about 60 lines; three copies with shared vectors
-cost less than that.
+`tests/test_terminal_palette.py` (Python, and Lua through `nvim -l`) and
+`packages/forge-emacs/tests/forge-palette-test.el` check them. To change the
+algorithm: change every one, then
+`forge-theme-sync --palette-vectors > docs/terminal-palette-vectors.json`.
 
 ## theme.json
 `"terminalPalette"`: `"accent"` (the default, below) or `"classic"` (the
-fixed navy and light sets Forge Terminal had before; Neovim and the prompt
+fixed navy and light sets used before; Neovim and the prompt
 keep their earlier colours too). Anything else counts as `"accent"`.
 
 ## Input

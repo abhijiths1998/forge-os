@@ -68,9 +68,9 @@ class ForgeTheme {
   // --- Surfaces, in percent opaque
   final int windowOpacity; // colour scheme backgrounds
   final int menuOpacity; // the shell's panels and popups
-  final int terminalOpacity; // Forge Terminal
+  final int terminalOpacity; // terminals themed by forge-theme-sync
 
-  /// Forge Terminal's 16 colours (and the prompt's and Forge Code's):
+  /// The 16 terminal colours of the prompt and Forge Code:
   /// 'accent' makes them from the accent (docs/terminal-palette.md),
   /// 'classic' keeps the earlier fixed sets.
   final String terminalPalette;

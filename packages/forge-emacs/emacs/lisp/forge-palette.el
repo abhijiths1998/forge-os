@@ -1,9 +1,9 @@
 ;;; forge-palette.el --- Colours from the Forge theme -*- lexical-binding: t -*-
 ;; Reads ~/.config/forge/theme.json (dark, accent, tintHue,
 ;; terminalPalette) and makes the editor palette. The same code as Forge
-;; Code's palette.lua, Forge Terminal's theme.c and forge-theme-sync; all
-;; are checked against apps/forge-terminal/tests/palette-vectors.json, so
-;; the editor, the terminal and the prompt always share their colours.
+;; Code's palette.lua and forge-theme-sync; all
+;; are checked against docs/terminal-palette-vectors.json, so
+;; the editor and the prompt always share their colours.
 
 (require 'cl-lib)
 (require 'json)

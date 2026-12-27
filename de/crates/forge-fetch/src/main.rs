@@ -23,7 +23,7 @@
 //! forge-fetch fills their @placeholders@ (Forge OS's version, the session,
 //! theme, terminal, thermal profile), takes the colours forge-theme-sync
 //! writes, prepares the logo for the terminal and closes the boxes' right
-//! edges, which fastfetch can't draw. Forge Terminal runs it in new tabs
+//! edges, which fastfetch can't draw. Meniscus runs it in new tabs
 //! (terminal.json fetchOnStart).
 
 mod boxes;

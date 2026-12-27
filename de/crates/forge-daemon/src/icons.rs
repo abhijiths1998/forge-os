@@ -52,7 +52,7 @@ const HUE_SPREAD: f64 = 0.7;
 const FAMILY: &[Family] = &[
     icon!("org.forgeos.files", 0.0, 0.0, 1.0),
     icon!("org.forgeos.browser", 40.0, 0.04, 1.0),
-    icon!("org.forgeos.terminal", 0.0, -0.23, 0.35),
+    icon!("org.forgeos.meniscus", 0.0, -0.23, 0.35),
     icon!("org.forgeos.code", -40.0, -0.07, 1.0),
     icon!("org.forgeos.music", 70.0, -0.04, 0.95),
     icon!("org.forgeos.notes", 55.0, 0.06, 0.9),
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn neighbours_in_the_dock_differ() {
-        let dock = ["files", "browser", "terminal", "code", "music", "notes", "gaming", "store", "desktopsettings"];
+        let dock = ["files", "browser", "meniscus", "code", "music", "notes", "gaming", "store", "desktopsettings"];
         for a in ACCENTS {
             let of = |n: &str| tones(parse_hex(a).unwrap(), true, FAMILY.iter().find(|f| f.name.ends_with(n)).unwrap()).1;
             for pair in dock.windows(2) {

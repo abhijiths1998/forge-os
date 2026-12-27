@@ -12,7 +12,7 @@ license=('GPL-3.0-or-later')
 depends=('gtk3' 'glib2' 'udisks2' 'xdg-utils' 'coreutils' 'util-linux')
 optdepends=('ffmpeg: video thumbnails'
             'poppler: PDF thumbnails'
-            'forge-terminal: Open terminal here')
+            'meniscus: Open terminal here')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 

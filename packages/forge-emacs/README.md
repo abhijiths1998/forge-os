@@ -21,7 +21,7 @@ working offline. Run `forge-emacs` ("Forge Emacs" in the launcher), or
 | Terminal | eat (pure Elisp: colours, mouse, full-screen programs) |
 | Spelling | jinx (enchant), in prose and commit messages; `SPC T s` for code |
 | Local model | gptel on Ollama: chat, rewrite, explain, explain a lint problem, commit messages; optional inline code suggestions (Minuet) with a code model |
-| Look | The Forge theme, built from `~/.config/forge/theme.json` and repainted live when it changes; the same colours as Forge Code and Forge Terminal |
+| Look | The Forge theme, built from `~/.config/forge/theme.json` and repainted live when it changes; the same colours as Forge Code |
 
 ### Languages
 
@@ -103,6 +103,6 @@ menu), `forge-completion`, `forge-lsp` (servers, lint, format, spelling),
 `forge-lang`, `forge-files`, `forge-git`, `forge-term`, `forge-ai`,
 `forge-dashboard`, `forge-tutorial` (and the health check).
 
-The palette is the same code as Forge Code's `palette.lua`, Forge
-Terminal's `theme.c` and `forge-theme-sync`; `tests/forge-palette-test.el`
-checks it against `apps/forge-terminal/tests/palette-vectors.json`.
+The palette is the same code as Forge Code's `palette.lua` and
+`forge-theme-sync`; `tests/forge-palette-test.el`
+checks it against `docs/terminal-palette-vectors.json`.

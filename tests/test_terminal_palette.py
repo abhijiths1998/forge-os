@@ -1,6 +1,6 @@
 """The terminal palette from the accent (docs/terminal-palette.md): forge-theme-sync's
-and Forge Code's implementations against the shared vectors (Forge Terminal's C one
-is checked by its own `meson test`), the contrast rules, and theme.sh."""
+and Forge Code's implementations against the shared vectors (Forge
+Emacs checks its own), the contrast rules, and theme.sh."""
 import importlib.machinery
 import importlib.util
 import json
@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 SYNC = ROOT / "profile/airootfs/usr/local/bin/forge-theme-sync"
-VECTORS = ROOT / "apps/forge-terminal/tests/palette-vectors.json"
+VECTORS = ROOT / "docs/terminal-palette-vectors.json"
 NVIM_LUA = ROOT / "packages/forge-code/nvim/lua"
 
 

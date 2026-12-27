@@ -16,7 +16,7 @@ desktop's accent on folders and selection, and it follows theme changes.
   breadcrumbs or sidebar places (Ctrl copies; across drives always copies),
   rename (F2), new folder (Ctrl+Shift+N), trash (Delete), delete for good
   (Shift+Delete), restore from the trash, Open with (and make it the
-  default), Properties (Alt+Enter), terminal here (F4, Forge Terminal).
+  default), Properties (Alt+Enter), terminal here (F4, Meniscus).
 - Nothing is overwritten: a name that's taken gets " (2)".
 - Keys: Alt+Left/Right/Up, Backspace, arrows, Home/End, Enter, Ctrl+L to
   type a path, Ctrl+F to search, letters to jump to a name.

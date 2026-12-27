@@ -40,7 +40,7 @@ done
 for b in "${bins[@]}"; do
     install -Dm755 "$t/$b" "$r/bin/$b"
 done
-# forge-fetch's presets and logos (Forge Terminal shows them in new tabs).
+# forge-fetch's presets and logos (Meniscus shows them in new tabs).
 for f in "$D"/crates/forge-fetch/data/fastfetch/*.jsonc; do
     install -Dm644 "$f" "$r/share/forge/fastfetch/$(basename "$f")"
 done

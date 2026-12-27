@@ -122,7 +122,7 @@ for name, spec in pairs(hl) do
 end
 
 if p.ansi then
-  -- The same 16 as Forge Terminal, so :terminal looks like it.
+  -- The accent's 16, so :terminal goes with the editor.
   for i = 0, 15 do
     vim.g["terminal_color_" .. i] = p.ansi[i + 1]
   end

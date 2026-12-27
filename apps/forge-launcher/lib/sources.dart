@@ -113,7 +113,7 @@ Future<void> sh(String command) async {
   await Process.start('sh', ['-c', command], mode: ProcessStartMode.detached);
 }
 
-/// A command in the user's terminal (Forge Terminal, through
+/// A command in the user's terminal (Meniscus, through
 /// xdg-terminal-exec), kept open afterwards so its output can be read.
 Future<void> inTerminal(String command) => sh('xdg-terminal-exec sh -c '
     '${_quote('$command; echo; printf "Press Enter to close. "; read -r _')}');
@@ -225,7 +225,7 @@ class Sources {
           kind: Kind.command,
           title: cmd,
           subtitle: 'Run in the terminal',
-          iconName: 'org.forgeos.terminal',
+          iconName: 'org.forgeos.meniscus',
           score: 100,
           run: () => inTerminal(cmd),
         ),

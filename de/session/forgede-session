@@ -20,7 +20,7 @@ export SDL_VIDEODRIVER='wayland,x11'
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 export _JAVA_AWT_WM_NONREPARENTING=1
 # Login managers start sessions with a bare system PATH; Forge's own apps
-# (forge-terminal, forge-files, …) live in ~/.local/bin.
+# (meniscus, forge-files, …) live in ~/.local/bin.
 for d in "$HOME/bin" "$HOME/.local/bin"; do
     [[ -d "$d" && ":$PATH:" != *":$d:"* ]] && PATH="$d:$PATH"
 done

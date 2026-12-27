@@ -5,7 +5,7 @@
 //                     surfaces, shape: glass and shape apply live as sliders
 //                     move, colours on release
 //   Motion            how windows open, close, minimise and settle (motion.dart)
-//   Terminal & Fetch  Forge Terminal's fetch screen (fetch.dart)
+//   Terminal & Fetch  Meniscus's fetch screen (fetch.dart)
 //
 //   forge-themes [--page themes|wallpapers|live|colours|motion|fetch]
 //   forge-themes --apply <theme>  apply a built-in or saved theme (by id) or a
@@ -442,18 +442,12 @@ class _ThemeKitAppState extends State<ThemeKitApp> {
               onChanged: (v) => _edit(t.copyWith(menuOpacity: v.round())),
               onChangeEnd: (_) => _applyColours(),
             ),
-            ForgeSlider(
-              palette: p, label: 'Terminal', value: t.terminalOpacity.toDouble(), min: 15,
-              max: 100, divisions: 85, format: pct,
-              onChanged: (v) => _edit(t.copyWith(terminalOpacity: v.round())),
-              onChangeEnd: (_) => _applyColours(),
-            ),
-            // Forge Terminal's 16 colours, the prompt's and Forge Code's
-            // (docs/terminal-palette.md).
+            // The 16 colours of the prompt and the editors; Meniscus has its
+            // own themes (docs/terminal-palette.md).
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 2, 24, 10),
               child: Row(children: [
-                Text('Terminal colours', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                Text('Prompt and editor colours', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 Segmented<String>(
                   palette: p,

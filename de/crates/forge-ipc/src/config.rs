@@ -414,7 +414,7 @@ impl Default for Power {
 impl Default for DefaultApps {
     fn default() -> Self {
         DefaultApps {
-            terminal: "forge-terminal".into(),
+            terminal: "meniscus".into(),
             browser: "forge-browser".into(),
             files: "forge-files".into(),
             editor: "forge-code".into(),
@@ -441,7 +441,7 @@ impl Default for Panel {
             clock_24h: false,
             clock_seconds: false,
             pinned: vec![
-                "org.forgeos.terminal".into(),
+                "org.forgeos.meniscus".into(),
                 "org.forgeos.files".into(),
                 "org.forgeos.browser".into(),
                 "org.forgeos.gaming".into(),

@@ -1,7 +1,7 @@
 //! Finding the programs that shortcuts and the launcher start.
 //!
 //! A login manager starts the session with a bare system PATH, but Forge's
-//! own apps (forge-terminal, forge-files, …) live in ~/.local/bin, so
+//! own apps (meniscus, forge-files, …) live in ~/.local/bin, so
 //! programs are looked up, and children started, with the user's bin
 //! folders added.
 
@@ -55,8 +55,8 @@ pub fn find_program(program: &str) -> Option<PathBuf> {
 }
 
 /// The program a command line runs: its first word after any leading
-/// `NAME=value` settings (`GSK_RENDERER=cairo forge-terminal` runs
-/// forge-terminal).
+/// `NAME=value` settings (`GSK_RENDERER=cairo meniscus` runs
+/// meniscus).
 pub fn program_of(command: &str) -> Option<&str> {
     command.split_whitespace().find(|w| {
         let assignment = w.split_once('=').is_some_and(|(name, _)| {
@@ -100,8 +100,8 @@ mod tests {
 
     #[test]
     fn program_after_settings() {
-        assert_eq!(program_of("forge-terminal --dropdown"), Some("forge-terminal"));
-        assert_eq!(program_of("GSK_RENDERER=cairo XDG_CONFIG_HOME=/tmp/x forge-terminal -e a=b"), Some("forge-terminal"));
+        assert_eq!(program_of("meniscus --dropdown"), Some("meniscus"));
+        assert_eq!(program_of("GSK_RENDERER=cairo XDG_CONFIG_HOME=/tmp/x meniscus -e a=b"), Some("meniscus"));
         assert_eq!(program_of("  "), None);
         assert_eq!(program_of("=x foo"), Some("=x"));
     }

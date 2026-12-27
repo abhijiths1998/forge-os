@@ -294,20 +294,20 @@ forge-browser
 chromium-widevine
 brave-bin
 
-# Forge's everyday apps (apps/forge-terminal, forge-files, forge-calendar):
+# Forge's everyday apps (apps/meniscus, forge-files, forge-calendar):
 # Forge's terminal, file manager and calendar, the defaults in both
 # sessions. Videos and PDFs get
 # thumbnails from ffmpeg and poppler.
-forge-terminal
+meniscus
 forge-files
 forge-calendar
 ffmpeg
 poppler
 
-# Forge Terminal 2 (GTK4 + VTE, apps/forge-terminal): its libraries, and the
+# Meniscus (GTK4 + VTE, apps/meniscus): its libraries, and the
 # fetch screen it shows in new tabs. fastfetch draws its logo through
 # ImageMagick (sixel/kitty, for terminals that have them) or chafa's
-# coloured text blocks (Forge Terminal: VTE 0.84 has no sixel).
+# coloured text blocks (Meniscus: VTE 0.84 has no sixel).
 vte4
 gtk4-layer-shell
 json-glib

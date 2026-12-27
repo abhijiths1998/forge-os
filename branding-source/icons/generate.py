@@ -37,7 +37,7 @@ SIZES = (16, 24, 32, 48, 64, 128, 256)
 APPS = [
     ("org.forgeos.files", "folder", "#7fb4c4", "#4b7f99", "apps/forge-files/data/icons"),
     ("org.forgeos.browser", "compass", "#f0b18c", "#cf7a6b", "apps/forge-browser/data/icons"),
-    ("org.forgeos.terminal", "terminal", "#4a5370", "#232a42", "apps/forge-terminal/data/icons"),
+    ("org.forgeos.meniscus", "terminal", "#4a5370", "#232a42", "apps/meniscus/data/icons"),
     ("org.forgeos.code", "braces", "#8fa6dd", "#5168a8", "packages/forge-code/icons"),
     ("org.forgeos.music", "music-2", "#d596ad", "#97608f", "de/session/icons"),
     ("org.forgeos.notes", "notebook-pen", "#f1d3a0", "#d19a5e", "apps/forge-notes/data/icons"),

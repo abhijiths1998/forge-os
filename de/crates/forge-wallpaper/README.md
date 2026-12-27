@@ -88,6 +88,6 @@ synthetic keys in nested testing; see the shell), NASA as a rotation source.
 Tested: `cargo test -p forge-wallpaper` (library, set, colour on/off with
 other fields kept, next/prev wrapping, by id, favourites, thumbnails);
 nested ForgeDE: `forgectl wallpaper set` changes the desktop in ~30 ms and,
-with the switch on, the panel, title bars and an open Forge Terminal take
+with the switch on, the panel, title bars and an open Meniscus take
 the new accent within a second; windows stay put. Not tried: the Hyprland
 session (awww), and a folder watch (the library is scanned when asked).

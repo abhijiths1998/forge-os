@@ -1,5 +1,5 @@
 //! The facts fastfetch doesn't know: Forge OS's version, the session, the
-//! Forge theme, Forge Terminal, the thermal profile. Each is quick (no
+//! Forge theme, Meniscus, the thermal profile. Each is quick (no
 //! network, at most one short command) and None when it can't be told; the
 //! preset's row for it is then left out.
 
@@ -117,7 +117,7 @@ fn session() -> Option<String> {
 
 fn terminal() -> Option<String> {
     if let Ok(v) = std::env::var("FORGE_TERMINAL") {
-        return Some(if v.is_empty() { "Forge Terminal".into() } else { format!("Forge Terminal {v}") });
+        return Some(if v.is_empty() { "Meniscus".into() } else { format!("Meniscus {v}") });
     }
     if let Ok(p) = std::env::var("TERM_PROGRAM") {
         let v = std::env::var("TERM_PROGRAM_VERSION").unwrap_or_default();
