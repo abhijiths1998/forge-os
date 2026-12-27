@@ -1,7 +1,7 @@
 //! Wallpapers that change by themselves (wallpapers.toml `[rotation]` and
-//! `[times]`). A systemd user timer runs `forgectl wallpaper rotate --timer`
+//! `[times]`). A systemd user timer runs `hearthctl wallpaper rotate --timer`
 //! every 15 minutes and at login `--login`; this decides whether a change is
-//! due and which picture, and forgectl applies it (through forge-daemon when
+//! due and which picture, and hearthctl applies it (through hearth-daemon when
 //! it runs). Survives reboots (the timer is persistent; "due" is measured
 //! from the state file's date).
 //!

@@ -354,7 +354,7 @@ pub fn download(item: &OnlineItem) -> Result<PathBuf, String> {
     Ok(file)
 }
 
-/// A result from a recent search, by source and id (for `forgectl
+/// A result from a recent search, by source and id (for `hearthctl
 /// wallpaper download SOURCE ID`).
 pub fn find_cached(source: &str, id: &str) -> Option<OnlineItem> {
     std::fs::read_dir(cache_dir()).ok()?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("search-")).find_map(|e| {

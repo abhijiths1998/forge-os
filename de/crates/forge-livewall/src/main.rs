@@ -12,7 +12,7 @@
 //! kept) while pause.rs says so. Its first frame is saved as a "poster" and
 //! made the still wallpaper: the accent (colour from wallpaper) and the
 //! compositor's glass blur come from it, so they stay steady while it moves.
-//! Turning it off (`forgectl wallpaper live off`) puts the earlier still
+//! Turning it off (`hearthctl wallpaper live off`) puts the earlier still
 //! picture back.
 
 mod gfx;

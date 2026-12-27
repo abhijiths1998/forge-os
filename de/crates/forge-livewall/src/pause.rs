@@ -46,7 +46,7 @@ fn check(l: &Live, slow: bool) -> Option<String> {
     if l.pause_games && runtime.join("forge/thermal-held-by-game").exists() {
         return Some("a game is running".into());
     }
-    // ForgeDE: the compositor and forge-daemon know the rest.
+    // ForgeDE: the compositor and hearth-daemon know the rest.
     let comp = forge_ipc::comp_socket();
     if comp.exists() {
         if let Ok(mut c) = forge_ipc::Client::connect(&comp, "forge-livewall") {
@@ -83,7 +83,7 @@ fn check(l: &Live, slow: bool) -> Option<String> {
             }
         }
     }
-    // No forge-daemon: the kernel's battery and the firmware's profile.
+    // No hearth-daemon: the kernel's battery and the firmware's profile.
     if l.pause_on_battery {
         let on_ac = std::fs::read_dir("/sys/class/power_supply").ok().into_iter().flatten().flatten().any(|e| {
             read(&format!("{}/type", e.path().display())).as_deref() == Some("Mains") && read(&format!("{}/online", e.path().display())).as_deref() == Some("1")

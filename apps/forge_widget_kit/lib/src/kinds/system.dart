@@ -1,5 +1,5 @@
 // System widgets: the monitor (graphs or rings), thermals, storage, and
-// battery & power. All from forge-daemon, except disk usage (df).
+// battery & power. All from hearth-daemon, except disk usage (df).
 
 import 'dart:async';
 import 'dart:io';
@@ -129,7 +129,7 @@ class _Rings extends StatelessWidget {
 class _Waiting extends StatelessWidget {
   const _Waiting();
   @override
-  Widget build(BuildContext context) => Center(child: Text('Waiting for forge-daemon…', style: TextStyle(color: WidgetData.instance.palette.text)));
+  Widget build(BuildContext context) => Center(child: Text('Waiting for hearth-daemon…', style: TextStyle(color: WidgetData.instance.palette.text)));
 }
 
 // ---- thermals ---------------------------------------------------------------------

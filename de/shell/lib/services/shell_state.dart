@@ -1,4 +1,4 @@
-// Everything the shell shows, kept live from forge-comp and forge-daemon's
+// Everything the shell shows, kept live from hearth-comp and hearth-daemon's
 // event streams (nothing polls). Surfaces listen to it and rebuild.
 
 import 'dart:async';
@@ -43,7 +43,7 @@ class OsdInfo {
 }
 
 class ShellState extends ChangeNotifier {
-  /// The window that last landed in the dock (forge-comp's window motion).
+  /// The window that last landed in the dock (hearth-comp's window motion).
   final landed = ValueNotifier<({int window, int ms, int seq})?>(null);
 
   ShellState._();
@@ -382,7 +382,7 @@ class ShellState extends ChangeNotifier {
   String _lastPanelParts = '';
 
   /// The panel's pills (logical px, panel coordinates), set by the panel
-  /// after each frame. Only they take clicks, and forge-comp draws a glass
+  /// after each frame. Only they take clicks, and hearth-comp draws a glass
   /// capsule behind each. Empty: the whole bar (the classic style).
   void setPanelParts(List<Rect> rects, int height) {
     final regions = [
@@ -403,7 +403,7 @@ class ShellState extends ChangeNotifier {
 
   /// The desktop widget layer: shown while there are widgets, over the
   /// windows in edit mode (`front`), and only `rects` (its cards, logical
-  /// px) take clicks; forge-comp draws a glass card behind each. In edit
+  /// px) take clicks; hearth-comp draws a glass card behind each. In edit
   /// mode `rects` also holds one rect over the whole layer (input only).
   void setWidgetsSurface({required bool visible, required bool front, required List<Rect> rects}) {
     final regions = [
@@ -495,7 +495,7 @@ class ShellState extends ChangeNotifier {
     try {
       await compRequest(req: r);
     } catch (e) {
-      debugPrint('forge-comp: $e');
+      debugPrint('hearth-comp: $e');
     }
   }
 
@@ -503,7 +503,7 @@ class ShellState extends ChangeNotifier {
     try {
       await daemonRequest(req: r);
     } catch (e) {
-      debugPrint('forge-daemon: $e');
+      debugPrint('hearth-daemon: $e');
     }
   }
 
@@ -544,7 +544,7 @@ class ShellState extends ChangeNotifier {
         'wallpapers': 'patina --page wallpapers',
         'games': 'firebrand',
         'arcade': 'cinder',
-        'screenshot': 'forgectl screenshot',
+        'screenshot': 'hearthctl screenshot',
       };
       return own[role] ?? 'forge-$role';
     }

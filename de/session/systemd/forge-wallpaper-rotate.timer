@@ -1,5 +1,5 @@
 [Unit]
-Description=Forge wallpaper rotation, every 15 minutes (forgectl decides what's due)
+Description=Forge wallpaper rotation, every 15 minutes (hearthctl decides what's due)
 
 [Timer]
 OnCalendar=*:0/15

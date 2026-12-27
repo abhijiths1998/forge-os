@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # forge-gpu-env: the environment a ForgeDE session gives its apps, as
-# `export KEY='value'` lines. forgede-session evals it before forge-comp.
+# `export KEY='value'` lines. forgede-session evals it before hearth-comp.
 #
 # The GPU part depends on which GPU drives the screen:
 #   NVIDIA (desktops, laptops with the dGPU switched on in firmware): NVIDIA's
 #     GL, VA-API and direct backend for every app.
-#   An integrated GPU (hybrid laptops): forge-comp renders on it (it picks the
+#   An integrated GPU (hybrid laptops): hearth-comp renders on it (it picks the
 #     seat's primary GPU) and apps stay on it; games use the dGPU through
 #     PRIME offload (prime-run, or Steam's own choice).
 set -u

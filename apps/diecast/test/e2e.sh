@@ -7,7 +7,7 @@
 #   flutter build linux --release && dart compile exe bin/diecast.dart -o build/diecast-cli
 #   test/e2e.sh [check|shots|all]
 #
-# FORGE_DE: a de/ folder with forge-comp, forge-daemon, forgectl and
+# FORGE_DE: a de/ folder with hearth-comp, hearth-daemon, hearthctl and
 # forge-shell built (default: this repo's). Needs gnome-keyring, rsvg-convert
 # and a browser.
 set -u
@@ -41,7 +41,7 @@ HTML
     sleep 1
     url=http://localhost:$port
     fail() { echo "FAIL: $*"; exit 1; }
-    ids() { forgectl state | sed -n 's/^ *\*\?\[[0-9]*\] ws[0-9]* \([^ ]*\) —.*/\1/p'; }
+    ids() { hearthctl state | sed -n 's/^ *\*\?\[[0-9]*\] ws[0-9]* \([^ ]*\) —.*/\1/p'; }
     wm() { sed -n 's/^StartupWMClass=//p' "$XDG_DATA_HOME/applications/org.forgeos.diecast.$1.desktop"; }
     seen() { # app id: waits for its window
         local i
@@ -74,13 +74,13 @@ PY
         data=$XDG_DATA_HOME/diecast/profiles
         for id in test-mail test-mail-2; do
             # As the launcher does it: the entry's Exec, through the compositor.
-            forgectl launch "diecast open $id" || fail launch
+            hearthctl launch "diecast open $id" || fail launch
             seen "$(wm $id)" || fail "no window with app id $(wm $id); there are: $(ids)"
             echo "ok: $id window app id $(wm $id)"
         done
         [[ $(wm test-mail) != "$(wm test-mail-2)" ]] || fail "two apps share an app id"
         sleep 3
-        forgectl screenshot "$out/app-windows-$port.png" >/dev/null
+        hearthctl screenshot "$out/app-windows-$port.png" >/dev/null
         sleep 1
         for id in test-mail test-mail-2; do stop_browser "$data/$id"; done
         c=$(cookie "$data/test-mail")
@@ -127,18 +127,18 @@ PY
         sleep 2
         # The launcher, opened and closed (Super, Esc): the shell reads the
         # installed apps again, as it does for a person looking for the app.
-        forgectl test key 125 && sleep 1.5 && forgectl test key 1 && sleep 1
-        forgectl launch "diecast open test-mail"
+        hearthctl test key 125 && sleep 1.5 && hearthctl test key 1 && sleep 1
+        hearthctl launch "diecast open test-mail"
         seen "$(wm test-mail)" || fail window
         sleep 3
         ;;
     new)
-        forgectl launch diecast
+        hearthctl launch diecast
         seen org.forgeos.diecast || fail "no Diecast window"
         sleep 2
         ;;
     found)
-        forgectl launch "diecast --new $url/mail/"
+        hearthctl launch "diecast --new $url/mail/"
         seen org.forgeos.diecast || fail "no Diecast window"
         sleep 4
         ;;
@@ -146,15 +146,15 @@ PY
         diecast add "$url/mail/" >/dev/null
         diecast add "$url/" --name Calendar --shared >/dev/null
         mkdir -p "$XDG_DATA_HOME/diecast/profiles/test-mail"
-        forgectl launch "diecast --show test-mail"
+        hearthctl launch "diecast --show test-mail"
         seen org.forgeos.diecast || fail "no Diecast window"
         sleep 3
         if [[ $scenario == edit ]]; then
-            forgectl test key 15 && sleep 0.3 && forgectl test key 28
+            hearthctl test key 15 && sleep 0.3 && hearthctl test key 28
             sleep 1.5
         elif [[ $scenario == remove ]]; then
             # By keyboard: Open has the focus; Edit, then Remove.
-            forgectl test key 15 && sleep 0.3 && forgectl test key 15 && sleep 0.3 && forgectl test key 28
+            hearthctl test key 15 && sleep 0.3 && hearthctl test key 15 && sleep 0.3 && hearthctl test key 28
             sleep 1.5
         fi
         ;;

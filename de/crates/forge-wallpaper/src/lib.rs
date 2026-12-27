@@ -1,4 +1,4 @@
-//! Forge's wallpaper engine, shared by forge-daemon (ForgeDE) and forgectl
+//! Forge's wallpaper engine, shared by hearth-daemon (ForgeDE) and hearthctl
 //! (which runs it itself when there's no daemon, as in the Hyprland session).
 //!
 //! - The library: the Forge wallpapers (/usr/share/wallpapers/Forge*, one
@@ -7,12 +7,12 @@
 //!   ~/.config/forge/wallpapers.toml (two levels deep). Scanned when asked:
 //!   a folder listing is cheaper than keeping watches.
 //! - Setting: ~/.local/state/forge/wallpaper is written (atomically), then the
-//!   picture is shown: forge-comp over forge.sock in ForgeDE, else
+//!   picture is shown: hearth-comp over forge.sock in ForgeDE, else
 //!   forge-wallpaper (awww) with a transition.
 //! - Colour from the wallpaper: when theme.json has "accentFromWallpaper",
 //!   the palette (forge-palette) sets "accent", "tintHue" and the read-only
 //!   "wallpaperPalette" (and "dark", with "followWallpaperBrightness"); the
-//!   rest of theme.json is kept as it was. forge-daemon (ForgeDE) or forged
+//!   rest of theme.json is kept as it was. hearth-daemon (ForgeDE) or forged
 //!   (Hyprland) then runs forge-theme-sync, as for any theme change.
 //! - Thumbnails: 512 px PNGs in ~/.cache/forge/wallpapers/, made on request.
 
@@ -98,7 +98,7 @@ impl Settings {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let text = format!("# Forge's wallpapers (forgectl wallpaper, Patina).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
+        let text = format!("# Forge's wallpapers (hearthctl wallpaper, Patina).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
         write_atomic(&Self::path(), text.as_bytes())?;
         // API keys are in here: for the user only.
         use std::os::unix::fs::PermissionsExt;
@@ -223,7 +223,7 @@ pub fn resolve(target: &str) -> Result<PathBuf, String> {
     if dir.is_dir() {
         return cast_picture(&dir, theme_dark()).ok_or(format!("{target} has no pictures"));
     }
-    Err(format!("{target}: no such file or Forge wallpaper (forgectl wallpaper list)"))
+    Err(format!("{target}: no such file or Forge wallpaper (hearthctl wallpaper list)"))
 }
 
 pub fn current() -> Option<PathBuf> {
@@ -257,7 +257,7 @@ pub fn step(delta: i32) -> Result<Outcome, String> {
     let favs: Vec<&WallpaperItem> = all.iter().filter(|i| i.favourite).collect();
     let pool: Vec<&WallpaperItem> = if favs.len() >= 2 { favs } else { all.iter().collect() };
     if pool.is_empty() {
-        return Err("no wallpapers found (forgectl wallpaper list)".into());
+        return Err("no wallpapers found (hearthctl wallpaper list)".into());
     }
     let cur = current().map(|p| p.display().to_string());
     let at = cur.and_then(|c| pool.iter().position(|i| i.path == c));

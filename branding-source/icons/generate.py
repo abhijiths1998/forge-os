@@ -12,8 +12,8 @@ icon has one owner, the package of its app, so no two packages ship a file:
       hicolor icons in fixed colours
   de/session/icons
       forgede's own two: Temper and the generic music tile
-  de/crates/forge-daemon/icons
-      every app's and game's drawing with @FROM@/@TO@ for colours; forge-daemon
+  de/crates/hearth-daemon/icons
+      every app's and game's drawing with @FROM@/@TO@ for colours; hearth-daemon
       fills them from the accent (icons.rs) into the user's
       ~/.local/share/icons
   branding-source/icons/files
@@ -30,7 +30,7 @@ from glyphs import GLYPHS
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-TEMPLATES = ROOT / "de/crates/forge-daemon/icons"
+TEMPLATES = ROOT / "de/crates/hearth-daemon/icons"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 # name, glyph, from, to (the pictures' nine first), where its package keeps it.

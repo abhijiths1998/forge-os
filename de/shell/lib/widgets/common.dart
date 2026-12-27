@@ -12,7 +12,7 @@ import '../services/panes.dart';
 import '../services/svg_css.dart';
 import 'lucide.g.dart';
 
-/// Counts the times forge-daemon has rewritten Forge's icons (they follow the
+/// Counts the times hearth-daemon has rewritten Forge's icons (they follow the
 /// accent): the same path then holds a new picture.
 int iconGeneration = 0;
 
@@ -260,7 +260,7 @@ class _HoverButtonState extends State<HoverButton> {
   }
 }
 
-/// A panel on forge-comp's glass: only its content is painted here (the
+/// A panel on hearth-comp's glass: only its content is painted here (the
 /// pane, its rim, tint and shadow are the compositor's).
 class GlassPanel extends StatelessWidget {
   const GlassPanel({

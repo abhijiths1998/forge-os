@@ -5,10 +5,10 @@ layer of every screen (wlr-layer-shell: ForgeDE and the Hyprland session
 alike), behind the windows and over the still wallpaper.
 
 ```
-forgectl wallpaper live [list]        what's on, its settings, the shaders
-forgectl wallpaper live aurora        a shader by name, a .frag file, or a video
-forgectl wallpaper live off           back to the still wallpaper from before
-forgectl wallpaper live set fps=15 scale=0.5 fullscreen=on games=on battery=off battery_below=20 low_power=on
+hearthctl wallpaper live [list]        what's on, its settings, the shaders
+hearthctl wallpaper live aurora        a shader by name, a .frag file, or a video
+hearthctl wallpaper live off           back to the still wallpaper from before
+hearthctl wallpaper live set fps=15 scale=0.5 fullscreen=on games=on battery=off battery_below=20 low_power=on
 ```
 Patina has a Live page for the same. systemd runs it
 (`forge-livewall.service`, at login and after a crash); with nothing set it
@@ -29,8 +29,8 @@ exits at once.
   stays.
 - **Colours and glass**: the first frame (a shader at 8 s) is saved as a
   poster and made the still wallpaper, so the accent (colour from
-  wallpaper) and forge-comp's glass come from it and stay steady;
-  forge-comp leaves the live layer out of its blur (no blur per frame).
+  wallpaper) and hearth-comp's glass come from it and stay steady;
+  hearth-comp leaves the live layer out of its blur (no blur per frame).
   Turning it off puts the still wallpaper from before back.
 
 ## Tested (29 Nov 2026, nested ForgeDE on the RTX 3050)

@@ -1,6 +1,6 @@
 // The desktop widgets: the "widgets" view, a bottom-layer surface over the
 // wallpaper and under the windows. Only the cards take clicks (the runner
-// gets their rects; forge-comp draws glass behind each).
+// gets their rects; hearth-comp draws glass behind each).
 //
 // Edit mode (from the board, a right-click on a widget, or Temper)
 // lifts the layer over the windows and dims them: drag a card to move it,

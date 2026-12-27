@@ -1,4 +1,4 @@
-// The pieces that talk to the outside: forge-comp's messages, the typing
+// The pieces that talk to the outside: hearth-comp's messages, the typing
 // helper's framing, the clipboard, the command socket and the download.
 import 'dart:convert';
 import 'dart:io';

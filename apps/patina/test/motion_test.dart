@@ -1,5 +1,5 @@
 // The Motion page: what it writes to theme.json, and that its preview moves
-// as forge-comp does (the numbers are those of motion.rs's tests).
+// as hearth-comp does (the numbers are those of motion.rs's tests).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

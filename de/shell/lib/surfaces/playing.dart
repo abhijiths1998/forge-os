@@ -1,5 +1,5 @@
 // The now-playing card above the dock (.mus .np): there only while something
-// plays, on its own "forge-playing" surface with forge-comp's regular glass.
+// plays, on its own "forge-playing" surface with hearth-comp's regular glass.
 
 import 'dart:async';
 import 'dart:io';

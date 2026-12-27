@@ -1,6 +1,6 @@
 """Forge Glass's base palette: the reference the other palettes copy.
 
-Nothing runs this file. forge_ui (palette.dart), forge-comp (theme.rs),
+Nothing runs this file. forge_ui (palette.dart), hearth-comp (theme.rs),
 Prospector's new tab page and the "classic" terminal scheme carry
 these values; theme.json tints them at run time. It used to write KDE and
 Konsole colour schemes, dropped with KDE.

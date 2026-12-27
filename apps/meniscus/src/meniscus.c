@@ -1,4 +1,4 @@
-/* Meniscus: the terminal's window. forge-comp draws the glass, its tint and its
+/* Meniscus: the terminal's window. hearth-comp draws the glass, its tint and its
  * lit rim behind every window, so none of that is painted here (main.c adds a
  * little navy under the text); on other desktops the window brings a plain
  * tint. */

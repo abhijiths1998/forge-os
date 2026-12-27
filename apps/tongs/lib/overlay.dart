@@ -435,7 +435,7 @@ class _OverlayedState extends State<Overlayed> {
     // At rest the surface is one pixel.
     if (!_visible || MediaQuery.sizeOf(context).width < 100) return const SizedBox.shrink();
     final s = StillWater.of(p);
-    // On Forge the glass and its tint are forge-comp's.
+    // On Forge the glass and its tint are hearth-comp's.
     return Material(
       color: p.window,
       borderRadius: BorderRadius.circular(22),

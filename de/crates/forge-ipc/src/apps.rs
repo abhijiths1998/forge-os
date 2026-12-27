@@ -1,5 +1,5 @@
 //! Installed apps (.desktop files) and icon theme lookup, shared by
-//! forge-bridge (the shell's app list) and forge-daemon (the app icon tiles),
+//! forge-bridge (the shell's app list) and hearth-daemon (the app icon tiles),
 //! so both show and hide the same apps.
 
 use std::{
@@ -34,7 +34,7 @@ pub fn data_home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"))
 }
 
-/// Where forge-daemon writes the app icon tiles (not an icon theme folder).
+/// Where hearth-daemon writes the app icon tiles (not an icon theme folder).
 pub fn tiles_dir() -> PathBuf {
     data_home().join("forge/app-icons")
 }

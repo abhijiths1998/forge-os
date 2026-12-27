@@ -7,7 +7,7 @@ After=forgede-session.target forgede-daemon.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/forgectl wallpaper rotate --login
+ExecStart=/usr/bin/hearthctl wallpaper rotate --login
 
 [Install]
 WantedBy=forgede-session.target

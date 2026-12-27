@@ -9,7 +9,7 @@ dest=${2:-}
 r="${dest}${prefix}"
 t="${CARGO_TARGET_DIR:-$D/target}/release"
 
-bins=(forge-comp forge-daemon forgectl forge-portal forge-fetch forge-livewall)
+bins=(hearth-comp hearth-daemon hearthctl hearth-portal forge-fetch forge-livewall)
 
 # Refuse anything missing or older than its sources (a stale build once hid
 # the Power & battery page), before a single file is written: `just build`.
@@ -51,7 +51,7 @@ done
 for f in "$D"/crates/forge-livewall/shaders/*.frag; do
     install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
-# The app icon set (forge-daemon reads it), with its credits and licences.
+# The app icon set (hearth-daemon reads it), with its credits and licences.
 a="$D/crates/forge-app-icons/data"
 for f in "$a/app-icons.tsv" "$a/CREDITS.md" "$a"/licenses/*; do
     install -Dm644 "$f" "$r/share/forge/app-icons/${f#"$a/"}"

@@ -1,7 +1,7 @@
 // Quick settings (s.css .cc): four tiles, brightness and sound, what's
 // playing and the power profile. The Wi-Fi, Bluetooth and output lists and
 // everything else (keep awake, tiling, wallpaper, thermal, stats, lock,
-// power) open in the same panel. Everything comes from forge-daemon's state.
+// power) open in the same panel. Everything comes from hearth-daemon's state.
 
 import 'dart:io';
 
@@ -55,7 +55,7 @@ class _QuickSettingsState extends State<QuickSettings> {
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: (screen.height - 74).clamp(200, double.infinity)),
         child: sys == null
-            ? Padding(padding: const EdgeInsets.all(_pad), child: Text('forge-daemon isn\'t running', style: style.small))
+            ? Padding(padding: const EdgeInsets.all(_pad), child: Text('hearth-daemon isn\'t running', style: style.small))
             : Stack(children: [
                 SingleChildScrollView(
                   padding: const EdgeInsets.all(_pad),

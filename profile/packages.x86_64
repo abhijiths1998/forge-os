@@ -197,7 +197,7 @@ bluez-utils
 # terminal's fetch screen. Replaces the Theming Kit and Forge Wallpapers.
 patina
 
-# Forge Glass (pastel liquid glass; forge-comp draws the glass itself). The
+# Forge Glass (pastel liquid glass; hearth-comp draws the glass itself). The
 # pieces it builds on:
 # - whitesur-icon-theme: the rounded-square app icons (built from AUR, see
 #   build/Containerfile; its Apple start-here icons get replaced in

@@ -1,5 +1,5 @@
 // The window effects as the Motion page's preview plays them: the same
-// movements forge-comp draws (de/crates/forge-comp/src/motion.rs, from
+// movements hearth-comp draws (de/crates/hearth-comp/src/motion.rs, from
 // de/docs/design/still-water/motion/motion.html). Change one, change both.
 //
 // `p` runs from 0 (the whole window) to 1 (gone).

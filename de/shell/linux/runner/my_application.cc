@@ -8,7 +8,7 @@
 //            Dart reports take clicks, the rest goes to the windows below.
 //   widgets  Bottom layer (over the wallpaper, under windows), the usable
 //            area. The desktop widgets: only their cards take clicks (and
-//            forge-comp draws glass behind each), the whole of it in edit
+//            hearth-comp draws glass behind each), the whole of it in edit
 //            mode. A 1x1 corner while there are no widgets.
 //   dock     Top layer, along the bottom edge: the dock, centred by Dart. Only
 //            its pill (or, autohidden, a strip on the edge) takes clicks.
@@ -219,7 +219,7 @@ static void place_widgets(MyApplication* self) {
     return;
   }
   gtk_layer_init_for_window(w);
-  // "forge-widgets": forge-comp draws a glass card behind each input rect,
+  // "forge-widgets": hearth-comp draws a glass card behind each input rect,
   // and leaves this layer out of the wallpaper it blurs.
   gtk_layer_set_namespace(w, "forge-widgets");
   gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_BOTTOM);
@@ -437,7 +437,7 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       gtk_window_resize(self->panel, 1, self->panel_height);
     }
     // The floating styles: only the pills take input (clicks in the gaps
-    // reach the desktop), and forge-comp draws glass behind each one.
+    // reach the desktop), and hearth-comp draws glass behind each one.
     // An empty list puts the whole bar back; no "regions" leaves it.
     FlValue* regions = lookup(args, "regions");
     if (regions != nullptr) {

@@ -1,6 +1,6 @@
 // The overlay surface: everything that pops up. Only shown while something
 // is on it; the runner hides it otherwise, so it costs nothing at rest.
-// The glass under each panel, and its coming and going, is forge-comp's
+// The glass under each panel, and its coming and going, is hearth-comp's
 // (services/panes.dart).
 
 import 'dart:io';

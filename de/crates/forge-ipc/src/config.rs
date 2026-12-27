@@ -72,10 +72,10 @@ pub struct Appearance {
     pub font: String,
     pub icon_theme: String,
     /// Forge's own app icons: "accent" (coloured from the accent, written
-    /// per user by forge-daemon) or "original" (the packaged colours).
+    /// per user by hearth-daemon) or "original" (the packaged colours).
     pub app_icons: String,
     /// One icon style for all apps: every installed app's glyph on Forge's
-    /// own tile (drawn by forge-daemon), coloured as `app_icons` says.
+    /// own tile (drawn by hearth-daemon), coloured as `app_icons` says.
     pub uniform_icons: bool,
 }
 
@@ -429,7 +429,7 @@ impl Default for DefaultApps {
             wallpapers: "patina --page wallpapers".into(),
             games: "firebrand".into(),
             arcade: "cinder".into(),
-            screenshot: "forgectl screenshot".into(),
+            screenshot: "hearthctl screenshot".into(),
         }
     }
 }

@@ -1,6 +1,6 @@
 // The Motion page: how windows open, close, go to the dock and settle
 // (de/docs/design/still-water/MOTION.md). It writes theme.json's `motion`,
-// which forge-comp reads live; no `motion` is Still Water's own calm motion.
+// which hearth-comp reads live; no `motion` is Still Water's own calm motion.
 // The choice is the desktop's, not a theme's: picking a theme keeps it.
 import 'dart:async';
 import 'dart:convert';
@@ -182,12 +182,12 @@ class _MotionPageState extends State<MotionPage> {
         await Process.start(Platform.resolvedExecutable, ['--motion-demo', '${(900 + 95000 / _choice.speed).round()}'], mode: ProcessStartMode.detached);
         return;
       }
-      final state = await Process.run('forgectl', ['state']);
+      final state = await Process.run('hearthctl', ['state']);
       final me = RegExp(r'^\s*\[(\d+)\].*\bfocused\b', multiLine: true).firstMatch('${state.stdout}')?.group(1);
       if (me == null) return;
-      await Process.run('forgectl', ['minimize', me]);
+      await Process.run('hearthctl', ['minimize', me]);
       await Future<void>.delayed(Duration(milliseconds: (400 + 80000 / _choice.speed).round()));
-      await Process.run('forgectl', ['focus', me]);
+      await Process.run('hearthctl', ['focus', me]);
     } on ProcessException {
       // Not in ForgeDE: the preview has to do.
     }

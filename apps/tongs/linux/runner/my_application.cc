@@ -9,7 +9,7 @@
 // overlay is two layer-shell surfaces: a clear one over the whole screen,
 // which closes Tongs when clicked, and the panel on top of it, with the
 // keyboard. (On one layer the later-mapped is on top, so the sheet is mapped
-// first and, like the panel, never again.) The panel is exactly its own size so that forge-comp can put
+// first and, like the panel, never again.) The panel is exactly its own size so that hearth-comp can put
 // glass under it (namespace "tongs"). The panel is never unmapped (a hidden
 // Flutter view gets no frame callbacks and doesn't draw again): at rest it
 // is one clear, click-through pixel in a corner, as Forge Shell's overlay

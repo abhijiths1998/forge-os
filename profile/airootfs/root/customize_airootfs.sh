@@ -11,7 +11,7 @@ set -e -u
 # gets a user to the desktop, so no one is ever prompted for this password.
 useradd -m -G wheel,users,storage,power,network,video,audio,disk,input,uucp -s /bin/zsh liveuser
 passwd -d liveuser
-# The live session opens the installer once ForgeDE is up: forge-comp runs
+# The live session opens the installer once ForgeDE is up: hearth-comp runs
 # forge.toml's autostart list (every other setting keeps its default). The
 # installed system's users start with no forge.toml.
 install -d -o liveuser -g liveuser /home/liveuser/.config /home/liveuser/.config/forge

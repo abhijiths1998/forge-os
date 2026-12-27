@@ -7,7 +7,7 @@
 #   tools/scale-check.sh [OUTDIR]     pictures go there (default target/scale)
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
-F="${CARGO_TARGET_DIR:-$D/target}/release/forgectl"
+F="${CARGO_TARGET_DIR:-$D/target}/release/hearthctl"
 SHELL_BIN="$D/shell/build/linux/x64/release/bundle/forge-shell"
 O=$(realpath -m "${1:-$D/target/scale}")
 mkdir -p "$O"

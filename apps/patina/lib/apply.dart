@@ -1,11 +1,11 @@
 // Applying a ForgeTheme to the desktop. Everything follows
-// ~/.config/forge/theme.json: forge-comp (ForgeDE) and Hyprland's look
+// ~/.config/forge/theme.json: hearth-comp (ForgeDE) and Hyprland's look
 // (forge-session's theme.lua), the shells, the Forge apps, Meniscus and
 // Smithy read it; forge-theme-sync takes it to GTK, Qt, the prompt,
-// Flatpak and the login screen (forge-daemon or forged also run it when the
+// Flatpak and the login screen (hearth-daemon or forged also run it when the
 // file changes).
 //   glass   - blur, edge and corners: cheap, so sliders apply them as they
-//             move (forge-comp watches the file);
+//             move (hearth-comp watches the file);
 //   colours - everything else too: apps repaint, so this waits for a
 //             slider's release.
 // With "colour from wallpaper" on, the accent and tint in the file are the

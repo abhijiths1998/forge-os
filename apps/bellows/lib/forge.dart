@@ -1,5 +1,5 @@
 // Which window has the keyboard and whether the screen is locked, from
-// forge-comp (forge-ipc: a 4-byte length, then MessagePack).
+// hearth-comp (forge-ipc: a 4-byte length, then MessagePack).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

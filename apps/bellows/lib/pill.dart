@@ -159,7 +159,7 @@ class Pill extends StatelessWidget {
         height: 56,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          // On Forge the glass, its tint and rim are forge-comp's.
+          // On Forge the glass, its tint and rim are hearth-comp's.
           color: p.window,
           borderRadius: BorderRadius.circular(28),
         ),

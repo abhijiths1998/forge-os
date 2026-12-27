@@ -132,7 +132,7 @@ fn terminal() -> Option<String> {
     std::env::var("TERM").ok().filter(|t| !t.is_empty())
 }
 
-/// Quench's profile from forge-daemon (ForgeDE), else the firmware's
+/// Quench's profile from hearth-daemon (ForgeDE), else the firmware's
 /// platform profile (any session).
 fn thermal() -> Option<String> {
     let socket = forge_ipc::daemon_socket();

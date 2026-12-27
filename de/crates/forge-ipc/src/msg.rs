@@ -82,7 +82,7 @@ pub enum GlassThickness {
     Thick,
 }
 
-/// One open panel on forge-shell's overlay. forge-comp draws the glass under
+/// One open panel on forge-shell's overlay. hearth-comp draws the glass under
 /// it, animates glass and content together and clips the content to it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct GlassPane {
@@ -137,9 +137,9 @@ pub enum Request {
     /// front. Replaces the earlier list; a `seq` not above the last one seen
     /// for the same overlay surface is stale and ignored.
     Panes { seq: u64, panes: Vec<GlassPane> },
-    /// forge-daemon: the lid closed or opened (logind leaves it to the desktop).
+    /// hearth-daemon: the lid closed or opened (logind leaves it to the desktop).
     Lid { closed: bool },
-    /// forge-daemon: plugged in or unplugged (picks the idle timers).
+    /// hearth-daemon: plugged in or unplugged (picks the idle timers).
     OnBattery { on_battery: bool },
     /// Hold off locking, screen off and sleep until turned off again.
     SetKeepAwake { enabled: bool },
@@ -193,7 +193,7 @@ pub enum Request {
     NotificationAction { id: u32, action: String },
     NotificationClearAll,
     Power { action: PowerAction },
-    /// Wallpapers (forge-daemon's wallpaper service; also run by forgectl
+    /// Wallpapers (hearth-daemon's wallpaper service; also run by hearthctl
     /// itself when there's no daemon). `target`: a file or a cast id.
     WallpaperSet { target: String },
     WallpaperNext,

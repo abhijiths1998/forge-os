@@ -1,6 +1,6 @@
 // Temper: every page edits ~/.config/forge/forge.toml through
-// forge_bridge (forge-comp and forge-daemon apply changes at once), or acts
-// on the live system through forge-daemon (network, sound, power).
+// forge_bridge (hearth-comp and hearth-daemon apply changes at once), or acts
+// on the live system through hearth-daemon (network, sound, power).
 
 import 'dart:async';
 

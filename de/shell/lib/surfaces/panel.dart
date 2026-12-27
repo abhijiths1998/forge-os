@@ -12,8 +12,8 @@
 //   pills     a capsule per module
 //   minimal   one slim centred capsule: workspaces, clock, status
 // Outside classic, the panel reports each capsule to the runner (input
-// region), and forge-comp draws a glass capsule behind each one. The glass,
-// its tint and its lit rim are all forge-comp's: the panel paints no fill
+// region), and hearth-comp draws a glass capsule behind each one. The glass,
+// its tint and its lit rim are all hearth-comp's: the panel paints no fill
 // or border of its own, only what sits on the glass.
 
 import 'dart:async';
@@ -252,7 +252,7 @@ class _Gap extends StatelessWidget {
   Widget build(BuildContext context) => const SizedBox(width: 6);
 }
 
-/// One capsule of the panel: where forge-comp draws a glass capsule (radius
+/// One capsule of the panel: where hearth-comp draws a glass capsule (radius
 /// half its height).
 class _Capsule extends StatelessWidget {
   _Capsule({required this.name, required this.child, this.expand = false}) : super(key: keys.putIfAbsent(name, GlobalKey.new));
@@ -265,7 +265,7 @@ class _Capsule extends StatelessWidget {
   /// The capsules this frame built (classic builds none).
   static final used = <String>{};
 
-  /// Tells the runner (and so forge-comp) where this frame's capsules are.
+  /// Tells the runner (and so hearth-comp) where this frame's capsules are.
   static void report() {
     final rects = <Rect>[];
     for (final n in used) {

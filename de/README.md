@@ -6,13 +6,13 @@ window frame or lag the mouse.
 
 | Program | What | Language |
 |---|---|---|
-| `forge-comp` | compositor: windows, title bars, workspaces, snapping, tiling, alt-tab, lock screen, wallpaper, effects | Rust (Smithay) |
-| `forge-daemon` | system state: notifications, network, Bluetooth, sound, brightness, battery, power profiles, Quench, CPU/GPU/RAM stats, media; replaces the Python `forged` (same D-Bus API) | Rust (tokio, zbus) |
+| `hearth-comp` | compositor: windows, title bars, workspaces, snapping, tiling, alt-tab, lock screen, wallpaper, effects | Rust (Smithay) |
+| `hearth-daemon` | system state: notifications, network, Bluetooth, sound, brightness, battery, power profiles, Quench, CPU/GPU/RAM stats, media; replaces the Python `forged` (same D-Bus API) | Rust (tokio, zbus) |
 | `forge-shell` | panel, launcher, shortcut panel, quick settings, notifications, OSD | Flutter (one engine, two layer surfaces) |
 | `temper` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
-| `forgectl` | everything from the command line | Rust |
-| `forge-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |
-| `forge-wallpaper`, `forge-palette` | the wallpaper engine (library, set, next/prev, favourites) and colours from the wallpaper; served by forge-daemon, or run by forgectl | Rust |
+| `hearthctl` | everything from the command line | Rust |
+| `hearth-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |
+| `forge-wallpaper`, `forge-palette` | the wallpaper engine (library, set, next/prev, favourites) and colours from the wallpaper; served by hearth-daemon, or run by hearthctl | Rust |
 | `forge-fetch` | the fetch screen (fastfetch presets, logo, theme colours) Meniscus shows in new tabs | Rust |
 
 They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
@@ -31,15 +31,15 @@ They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
 - Drag a title bar to the left/right edge (half), top (maximise) or a
   corner (quarter). Super+drag moves a window from anywhere.
 - Settings: `temper`, or quick settings → gear. Everything
-  applies at once; `forgectl config print` shows the file.
+  applies at once; `hearthctl config print` shows the file.
 
 ```sh
-forgectl state                 # windows, workspaces, screens
-forgectl snap left             # the focused window
-forgectl workspace 2
-forgectl screenshot ~/shot.png
-forgectl wallpaper set ~/Pictures/x.jpg   # next, prev, list, fav, palette
-forgectl volume +5 ; forgectl thermal cool ; forgectl system
+hearthctl state                 # windows, workspaces, screens
+hearthctl snap left             # the focused window
+hearthctl workspace 2
+hearthctl screenshot ~/shot.png
+hearthctl wallpaper set ~/Pictures/x.jpg   # next, prev, list, fav, palette
+hearthctl volume +5 ; hearthctl thermal cool ; hearthctl system
 ```
 
 The default wallpaper, Still Water (`session/wallpapers/`), changes with the
@@ -59,11 +59,11 @@ The ISO builds it as the `forgede` package (`packages/forgede/PKGBUILD`).
 ## Layout
 ```
 crates/forge-ipc      messages, forge.toml schema, socket codec
-crates/forge-comp     compositor
-crates/forge-daemon   system services
+crates/hearth-comp     compositor
+crates/hearth-daemon   system services
 crates/forge-bridge   Rust side of the Dart bindings
-crates/forge-portal   portal backend
-crates/forgectl       CLI
+crates/hearth-portal   portal backend
+crates/hearthctl       CLI
 crates/forge-fetch    the fetch screen; presets and logo in data/
 crates/forge-wallpaper  the wallpaper engine; crates/forge-palette its colours
 packages/forge_bridge Dart bindings (generated) + cargokit plugin

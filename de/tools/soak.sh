@@ -61,16 +61,16 @@ out=$(realpath -m "${out:-$D/target/soak/$(date +%Y%m%d-%H%M%S)-$seed}")
 mkdir -p "$out" || exit 2
 
 die() { echo "soak.sh: $*" >&2; exit 2; }
-for b in forge-daemon forgectl; do [[ -x $D/target/release/$b ]] || die "$b is missing: cargo build --release"; done
+for b in hearth-daemon hearthctl; do [[ -x $D/target/release/$b ]] || die "$b is missing: cargo build --release"; done
 command -v notify-send >/dev/null || die "notify-send is not installed"
 echo "building the compositor with the stand-in password..."
-(cd "$D" && CARGO_TARGET_DIR="$D/target/fake" CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo build -q -p forge-comp --features fake-auth) \
+(cd "$D" && CARGO_TARGET_DIR="$D/target/fake" CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo build -q -p hearth-comp --features fake-auth) \
     >"$out/build.log" 2>&1 || die "the fake-auth build failed ($out/build.log)"
 # shot.sh takes its binaries from $CARGO_TARGET_DIR/release.
 bin=$D/target/soak/bin/release
 mkdir -p "$bin"
-for b in forge-daemon forgectl forge-fetch; do ln -sfn "$D/target/release/$b" "$bin/$b"; done
-ln -sfn "$D/target/fake/debug/forge-comp" "$bin/forge-comp"
+for b in hearth-daemon hearthctl forge-fetch; do ln -sfn "$D/target/release/$b" "$bin/$b"; done
+ln -sfn "$D/target/fake/debug/hearth-comp" "$bin/hearth-comp"
 
 [[ ${SOAK_FAULT:-} == slow-leak ]] && SOAK_COMP_ENV=FORGE_TEST_LEAK_KB=16
 
@@ -176,13 +176,13 @@ def one(name):
 
 comp = int(open(f"{W}/comp.pid").read())
 shell = one("forge-shell")
-daemon = one("forge-daemon")
+daemon = one("hearth-daemon")
 # The environment the shell was given is the session's.
 ENV = dict(e.split("=", 1) for e in open(f"/proc/{shell}/environ").read().split("\0") if "=" in e)
 for key in ("HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "FORGE_CONFIG", "FORGE_SOCK", "FORGE_DAEMON_SOCK"):
     if not ENV.get(key, "").startswith(W + "/"):
         sys.exit(f"soak.sh: refusing to run: {key}={ENV.get(key)!r} is not inside the rig {W}")
-if os.readlink(f"/proc/{comp}/exe") != os.path.realpath(f"{D}/target/fake/debug/forge-comp"):
+if os.readlink(f"/proc/{comp}/exe") != os.path.realpath(f"{D}/target/fake/debug/hearth-comp"):
     sys.exit("soak.sh: refusing to run: the compositor is not the fake-auth build")
 CONFIG = ENV["FORGE_CONFIG"]
 actions_log = open(f"{OUT}/actions.log", "w", buffering=1)
@@ -191,13 +191,13 @@ def note(what):
     actions_log.write(f"{time.time() - start:8.1f} {what}\n")
 
 def ctl(*args, check=False):
-    """forgectl, with a deadline: no answer in time is a stuck loop."""
+    """hearthctl, with a deadline: no answer in time is a stuck loop."""
     try:
-        r = subprocess.run([f"{D}/target/release/forgectl", *map(str, args)], env=ENV, capture_output=True, text=True, timeout=5)
+        r = subprocess.run([f"{D}/target/release/hearthctl", *map(str, args)], env=ENV, capture_output=True, text=True, timeout=5)
     except subprocess.TimeoutExpired:
-        raise Fail(f"forgectl {' '.join(map(str, args))}: no answer in 5 s (stuck)")
+        raise Fail(f"hearthctl {' '.join(map(str, args))}: no answer in 5 s (stuck)")
     if check and r.returncode:
-        raise Fail(f"forgectl {' '.join(map(str, args))}: {r.stderr.strip()}")
+        raise Fail(f"hearthctl {' '.join(map(str, args))}: {r.stderr.strip()}")
     return r.stdout
 
 def state():
@@ -219,7 +219,7 @@ def count_frames():
 
 def check():
     """Everything that must be so at any time."""
-    for name, pid in (("the compositor", comp), ("forge-daemon", daemon), ("forge-shell", shell)):
+    for name, pid in (("the compositor", comp), ("hearth-daemon", daemon), ("forge-shell", shell)):
         if not alive(pid):
             raise Fail(f"{name} died")
     for log in ("comp", "daemon", "shell"):
@@ -418,7 +418,7 @@ def display():
     return what
 
 def kill_client():
-    victims = [p for p, n in procs().items() if n.startswith("forge-") and p not in (comp, shell, daemon) and not n.startswith(("forge-comp", "forge-shell", "forge-daemon"))]
+    victims = [p for p, n in procs().items() if n.startswith("forge-") and p not in (comp, shell, daemon) and not n.startswith(("hearth-comp", "forge-shell", "hearth-daemon"))]
     if not victims:
         return open_app()
     os.kill(rng.choice(victims), signal.SIGKILL)

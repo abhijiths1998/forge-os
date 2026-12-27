@@ -1,11 +1,11 @@
-// The wallpaper engine, through `forgectl wallpaper` (forge-daemon's service
-// in ForgeDE; forgectl runs the same engine itself in the other session),
+// The wallpaper engine, through `hearthctl wallpaper` (hearth-daemon's service
+// in ForgeDE; hearthctl runs the same engine itself in the other session),
 // and forge-fetch for the Terminal & Fetch page. One way in, both sessions.
 import 'dart:convert';
 import 'dart:io';
 
 /// FORGECTL / FORGE_FETCH point a development build at its own binaries.
-String get _forgectl => Platform.environment['FORGECTL'] ?? 'forgectl';
+String get _hearthctl => Platform.environment['FORGECTL'] ?? 'hearthctl';
 String get _fetch => Platform.environment['FORGE_FETCH'] ?? 'forge-fetch';
 
 class Wallpaper {
@@ -85,7 +85,7 @@ class Engine {
   }
 
   static Future<dynamic> _json(List<String> args) async {
-    final r = await _run(_forgectl, ['wallpaper', ...args, '--json']);
+    final r = await _run(_hearthctl, ['wallpaper', ...args, '--json']);
     if (r == null || r.exitCode != 0) return null;
     try {
       return jsonDecode((r.stdout as String).trim());
@@ -111,16 +111,16 @@ class Engine {
 
   /// Shows a picture (a file or a Forge wallpaper's id); null, or the error.
   static Future<String?> set(String target) async {
-    final r = await _run(_forgectl, ['wallpaper', 'set', target]);
-    if (r == null) return 'forgectl is not installed';
+    final r = await _run(_hearthctl, ['wallpaper', 'set', target]);
+    if (r == null) return 'hearthctl is not installed';
     return r.exitCode == 0 ? null : (r.stderr as String).trim();
   }
 
   static Future<void> favourite(String path, bool on) =>
-      _run(_forgectl, ['wallpaper', 'fav', path, if (!on) '--off']);
+      _run(_hearthctl, ['wallpaper', 'fav', path, if (!on) '--off']);
 
   static Future<List<String>> folders([String? op, String? dir]) async {
-    final r = await _run(_forgectl, ['wallpaper', 'folders', if (op != null) ...[op, dir!]]);
+    final r = await _run(_hearthctl, ['wallpaper', 'folders', if (op != null) ...[op, dir!]]);
     if (r == null || r.exitCode != 0) return [];
     return (r.stdout as String).split('\n').where((l) => l.trim().isNotEmpty).toList();
   }
@@ -129,7 +129,7 @@ class Engine {
 
   /// source, order, interval, login as key → value.
   static Future<Map<String, String>> rotation() async {
-    final r = await _run(_forgectl, ['wallpaper', 'rotation']);
+    final r = await _run(_hearthctl, ['wallpaper', 'rotation']);
     if (r == null || r.exitCode != 0) return {};
     return {
       for (final m in RegExp(r'(\w+)=(\S+)').allMatches((r.stdout as String).split('\n').first)) m.group(1)!: m.group(2)!,
@@ -137,13 +137,13 @@ class Engine {
   }
 
   static Future<void> setRotation(Map<String, String> kv) =>
-      _run(_forgectl, ['wallpaper', 'rotation', for (final e in kv.entries) '${e.key}=${e.value}']);
+      _run(_hearthctl, ['wallpaper', 'rotation', for (final e in kv.entries) '${e.key}=${e.value}']);
 
   // --- Live wallpapers (forge-livewall) ---
 
   /// What's on, its settings, and the shaders.
   static Future<(String, Map<String, String>, List<String>)> live() async {
-    final r = await _run(_forgectl, ['wallpaper', 'live', 'list']);
+    final r = await _run(_hearthctl, ['wallpaper', 'live', 'list']);
     if (r == null || r.exitCode != 0) return ('off', <String, String>{}, <String>[]);
     final lines = (r.stdout as String).split('\n');
     final now = RegExp(r'^now: (\S+)\s+\((\d+) fps, scale ([\d.]+)\)').firstMatch(lines.first);
@@ -161,43 +161,43 @@ class Engine {
 
   /// Turns it on with a shader or video (or "off"); the error, if any.
   static Future<String?> setLive(String source) async {
-    final r = await _run(_forgectl, ['wallpaper', 'live', source]);
-    if (r == null) return 'forgectl is not installed';
-    return r.exitCode == 0 ? null : (r.stderr as String).trim().replaceFirst('forgectl: ', '');
+    final r = await _run(_hearthctl, ['wallpaper', 'live', source]);
+    if (r == null) return 'hearthctl is not installed';
+    return r.exitCode == 0 ? null : (r.stderr as String).trim().replaceFirst('hearthctl: ', '');
   }
 
   static Future<void> liveSettings(Map<String, String> kv) =>
-      _run(_forgectl, ['wallpaper', 'live', 'set', for (final e in kv.entries) '${e.key}=${e.value}']);
+      _run(_hearthctl, ['wallpaper', 'live', 'set', for (final e in kv.entries) '${e.key}=${e.value}']);
 
   // --- Online sources (fetched by the engine, not by this app) ---
 
   /// A page of results; the error text if the source said no.
   static Future<(List<OnlineItem>, String?)> search(String source, String query, {bool anime = false, int page = 1}) async {
-    final r = await _run(_forgectl, [
+    final r = await _run(_hearthctl, [
       'wallpaper', 'search', source, ...query.split(' ').where((w) => w.isNotEmpty),
       if (anime) '--anime', '--page', '$page', '--json',
     ]);
-    if (r == null) return (<OnlineItem>[], 'forgectl is not installed');
-    if (r.exitCode != 0) return (<OnlineItem>[], (r.stderr as String).trim().replaceFirst('forgectl: ', ''));
+    if (r == null) return (<OnlineItem>[], 'hearthctl is not installed');
+    if (r.exitCode != 0) return (<OnlineItem>[], (r.stderr as String).trim().replaceFirst('hearthctl: ', ''));
     try {
       final j = jsonDecode((r.stdout as String).trim()) as List;
       return ([for (final i in j) OnlineItem(i as Map<String, dynamic>)], null);
     } catch (_) {
-      return (<OnlineItem>[], 'unexpected answer from forgectl');
+      return (<OnlineItem>[], 'unexpected answer from hearthctl');
     }
   }
 
   /// Downloads a result (with its credit); the file, or null and the error.
   static Future<(String?, String?)> download(OnlineItem item) async {
-    final r = await _run(_forgectl, ['wallpaper', 'download', item.source, item.id, '--json']);
-    if (r == null) return (null, 'forgectl is not installed');
-    if (r.exitCode != 0) return (null, (r.stderr as String).trim().replaceFirst('forgectl: ', ''));
+    final r = await _run(_hearthctl, ['wallpaper', 'download', item.source, item.id, '--json']);
+    if (r == null) return (null, 'hearthctl is not installed');
+    if (r.exitCode != 0) return (null, (r.stderr as String).trim().replaceFirst('hearthctl: ', ''));
     return (jsonDecode((r.stdout as String).trim()) as String, null);
   }
 
   /// Which sources have keys ("key set"/"no key"), and the Wallhaven opt-in.
   static Future<Map<String, bool>> keys() async {
-    final r = await _run(_forgectl, ['wallpaper', 'key']);
+    final r = await _run(_hearthctl, ['wallpaper', 'key']);
     final out = <String, bool>{};
     if (r == null || r.exitCode != 0) return out;
     for (final l in (r.stdout as String).split('\n')) {
@@ -209,7 +209,7 @@ class Engine {
   }
 
   static Future<void> setKey(String source, String value) =>
-      _run(_forgectl, ['wallpaper', 'key', source, value.isEmpty ? '--clear' : value]);
+      _run(_hearthctl, ['wallpaper', 'key', source, value.isEmpty ? '--clear' : value]);
 
   // --- forge-fetch ---
 

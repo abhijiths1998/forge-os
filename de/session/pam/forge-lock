@@ -1,3 +1,3 @@
 #%PAM-1.0
-# ForgeDE's lock screen (forge-comp) checks the password with this.
+# ForgeDE's lock screen (hearth-comp) checks the password with this.
 auth        include     login

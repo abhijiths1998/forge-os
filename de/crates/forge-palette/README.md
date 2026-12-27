@@ -8,7 +8,7 @@ the picture is mostly dark. Cached in `~/.cache/forge/wallpapers/` by path,
 size and date.
 
 Speed (Ryzen 5 7235HS): 147 ms for a 3840×2160 PNG the first time, 5 ms
-from the cache (both through `forgectl wallpaper palette`).
+from the cache (both through `hearthctl wallpaper palette`).
 
 Tested: `cargo test -p forge-palette` (made-up pictures: a red one gives a
 red source, the colourful part wins over grey, dark/light, grey falls back

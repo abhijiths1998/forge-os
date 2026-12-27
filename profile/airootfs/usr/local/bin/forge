@@ -74,7 +74,7 @@ pkg() { # pamac verb, pacman fallback args...
 
 # A change to the Forge theme file (~/.config/forge/theme.json): keys and
 # values as JSON, merged in. forged sees the file change and runs
-# forge-theme-sync, which themes GTK and Qt (forge-comp watches the file).
+# forge-theme-sync, which themes GTK and Qt (hearth-comp watches the file).
 THEME_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/forge/theme.json"
 theme_set() {
     python3 - "${THEME_JSON}" "$1" <<'PY'
@@ -94,7 +94,7 @@ PY
     have forge-theme-sync && theme_sync --no-login >/dev/null 2>&1
 }
 
-# Glass looks, in the Theming Kit's terms (theme.json), as forge-comp draws
+# Glass looks, in the Theming Kit's terms (theme.json), as hearth-comp draws
 # them (glass.rs):
 # calm is plain frosted glass with the faintest edge, liquid (the default)
 # a gentle one, bold a brighter one and a stronger blur.
@@ -205,10 +205,10 @@ case "${cmd}" in
         fi
         ;;
     tile)
-        # ForgeDE keeps tiling per workspace; `forgectl state` marks the
+        # ForgeDE keeps tiling per workspace; `hearthctl state` marks the
         # active one with * and tiled ones with T, e.g. "*1T(2) 2(0)".
-        have forgectl || fail "forgectl is missing (ForgeDE)"
-        ws="$(forgectl state 2>/dev/null | sed -n 's/^workspaces: //p' | sed 's/   \[locked\]$//')"
+        have hearthctl || fail "hearthctl is missing (ForgeDE)"
+        ws="$(hearthctl state 2>/dev/null | sed -n 's/^workspaces: //p' | sed 's/   \[locked\]$//')"
         [[ -n "${ws}" ]] || fail "ForgeDE isn't running"
         read -r -a tokens <<<"${ws}"
         is_tiled() { [[ "$1" =~ T\([0-9]+\)$ ]]; }
@@ -218,14 +218,14 @@ case "${cmd}" in
                 [[ -n "${active:-}" ]] || fail "no active workspace"
                 if [[ "${1:-toggle}" == toggle ]] || { [[ "$1" == on ]] && ! is_tiled "${active}"; } \
                     || { [[ "$1" == off ]] && is_tiled "${active}"; }; then
-                    forgectl tiling >/dev/null || exit 1
+                    hearthctl tiling >/dev/null || exit 1
                 fi
                 ok "tiling ${1:-toggled} for this workspace" ;;
             all)
                 [[ "${2:-}" == on || "${2:-}" == off ]] || fail "forge tile all ${PERI}on${OFF}|${PERI}off${OFF}"
                 for i in "${!tokens[@]}"; do
                     if { [[ "$2" == on ]] && ! is_tiled "${tokens[$i]}"; } || { [[ "$2" == off ]] && is_tiled "${tokens[$i]}"; }; then
-                        forgectl tiling "$((i + 1))" >/dev/null || exit 1   # workspaces count from 1
+                        hearthctl tiling "$((i + 1))" >/dev/null || exit 1   # workspaces count from 1
                     fi
                 done
                 ok "tiling ${2} on every workspace" ;;

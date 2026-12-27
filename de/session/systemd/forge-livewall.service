@@ -1,5 +1,5 @@
 [Unit]
-Description=Forge live wallpaper (wallpapers.toml [live]; forgectl wallpaper live)
+Description=Forge live wallpaper (wallpapers.toml [live]; hearthctl wallpaper live)
 PartOf=graphical-session.target
 After=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY

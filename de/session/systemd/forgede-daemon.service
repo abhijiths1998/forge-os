@@ -10,7 +10,7 @@ StartLimitIntervalSec=0
 Type=simple
 # --replace takes over org.freedesktop.Notifications and org.forgeos.Forged
 # (the Python forged) for this session.
-ExecStart=/usr/bin/forge-daemon --replace
+ExecStart=/usr/bin/hearth-daemon --replace
 Restart=on-failure
 # 1 s, then longer gaps up to 30 s while it keeps failing.
 RestartSec=1

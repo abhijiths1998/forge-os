@@ -107,7 +107,7 @@ void main() {
     await screen(t);
     await t.pumpWidget(host(const Align(alignment: Alignment.topRight, child: QuickSettings())));
     await frames(t);
-    expect(find.textContaining('forge-daemon'), findsOneWidget);
+    expect(find.textContaining('hearth-daemon'), findsOneWidget);
     s.system = daemon;
     await t.pumpWidget(host(Align(alignment: Alignment.topRight, child: QuickSettings(key: UniqueKey()))));
     await frames(t);

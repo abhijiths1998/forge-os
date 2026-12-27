@@ -5,7 +5,7 @@
 //   settings  an ordinary window
 //
 // Dart is told which through its first argument. Method channel "bellows":
-// show, hide, busy (the marker forge-comp reads for Esc), settings (opens the other window), quit.
+// show, hide, busy (the marker hearth-comp reads for Esc), settings (opens the other window), quit.
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
@@ -19,7 +19,7 @@
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
-constexpr int kPillWidth = 364;  // the pill itself: forge-comp puts glass under
+constexpr int kPillWidth = 364;  // the pill itself: hearth-comp puts glass under
 constexpr int kPillHeight = 56;  // the whole surface (pill.dart)
 constexpr int kBottomMargin = 96;
 }  // namespace
@@ -42,7 +42,7 @@ static gboolean draw_nothing(GtkWidget*, cairo_t* cr, gpointer) {
   return TRUE;
 }
 
-// One clear, click-through pixel while Bellows listens or thinks. forge-comp
+// One clear, click-through pixel while Bellows listens or thinks. hearth-comp
 // takes Esc as "cancel" exactly while a surface of this name is mapped, so it
 // stops doing so by itself if Bellows dies.
 static void set_busy(MyApplication* self, gboolean busy) {

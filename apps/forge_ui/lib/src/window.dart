@@ -1,5 +1,5 @@
 // A Forge window's own chrome: the three dots at the top left (the ones
-// forge-comp draws for every other window, see de/crates/forge-comp/src/deco.rs)
+// hearth-comp draws for every other window, see de/crates/hearth-comp/src/deco.rs)
 // and the places that drag it. The runner moves and closes the window
 // (linux/forge_titlebar.h).
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;

@@ -11,7 +11,7 @@
   forge-theme-sync --palette-vectors  the terminal palette test vectors (JSON)
 
 The theme is ~/.config/forge/theme.json: the Theming Kit, `forge theme`,
-`forge glass` and the Control Center's dark switch write it, and forge-daemon
+`forge glass` and the Control Center's dark switch write it, and hearth-daemon
 (or forged) runs this shortly after it changes. ForgeDE runs the packaged copy,
 whatever else is first on PATH; VERSION tells the copies apart. Forge's own apps, the shell and Forge
 Code read theme.json themselves. This takes it to the rest:

@@ -1,4 +1,4 @@
-// The glass under what pops up is forge-comp's. A panel wrapped in a
+// The glass under what pops up is hearth-comp's. A panel wrapped in a
 // GlassSurface tells it where it is at rest; the compositor draws the glass,
 // animates glass and content together and clips the content to the pane.
 // Here the panel is just laid out at its final size and painted.
@@ -20,7 +20,7 @@ abstract final class PaneId {
 
 typedef PaneSender = Future<void> Function(int seq, List<bridge.GlassPane> panes);
 
-/// What is on screen, told to forge-comp whenever it changes.
+/// What is on screen, told to hearth-comp whenever it changes.
 class Panes {
   /// Replaced by tests.
   static PaneSender sender = _send;

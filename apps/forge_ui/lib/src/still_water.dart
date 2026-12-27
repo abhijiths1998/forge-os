@@ -1,5 +1,5 @@
 // The Still Water design's colour and type table
-// (de/docs/design/still-water/PROMPT.md, s.css): what sits on forge-comp's
+// (de/docs/design/still-water/PROMPT.md, s.css): what sits on hearth-comp's
 // glass. The accent is the theme's; everything else follows light or dark.
 
 import 'package:flutter/material.dart';

@@ -2,7 +2,7 @@
 # Bellows end to end, in the private headless desktop (de/tools/shot.sh): a
 # clip becomes text in a focused window; other scripts; a focus change; the
 # virtual keyboard from a sandbox; a locked session. Also the screenshots, in
-# de/target/bellows/. Needs forge-comp, forge-daemon, forgectl (release),
+# de/target/bellows/. Needs hearth-comp, hearth-daemon, hearthctl (release),
 # forge-shell and `flutter build linux --release` here. Run through the
 # sandbox:  ~/.local/share/forge-sandbox/safe apps/bellows/test/e2e/run.sh
 #
@@ -49,7 +49,7 @@ run() { # hook-file picture mode [shot.sh options]
     local hook=$1 picture=$2 mode=$3
     shift 3
     TMPDIR=${E2E_TMPDIR:-/tmp} "$de/tools/shot.sh" "--$mode" --out "$out/$picture" --wait 4 \
-        --env "RUST_LOG=forge_comp=info,warn" "$@" --hook "E2E='$work' OUT='$out' MODE=$mode bash '$here/$hook'"
+        --env "RUST_LOG=hearth_comp=info,warn" "$@" --hook "E2E='$work' OUT='$out' MODE=$mode bash '$here/$hook'"
 }
 what=${1:-all}
 if [ "$what" = all ] || [ "$what" = typing ]; then

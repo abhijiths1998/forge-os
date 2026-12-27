@@ -1,7 +1,7 @@
 // The "still-water" panel (the default): three pills, 38 high, 12 from the
 // top and 14 from the sides. Left the Forge mark and the workspace minimap,
 // the date and time in the middle, the system's state on the right. The
-// glass under each is forge-comp's.
+// glass under each is hearth-comp's.
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';

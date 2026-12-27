@@ -1,5 +1,5 @@
 //! A brand colour made into a tile's two tones, always dark enough for the
-//! white glyph: the rule of forge-daemon's icons.rs (`under_white`).
+//! white glyph: the rule of hearth-daemon's icons.rs (`under_white`).
 
 type Rgb = [f64; 3];
 

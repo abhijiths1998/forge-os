@@ -9,7 +9,7 @@ export 'card.dart';
 export 'data.dart';
 export 'drawings.dart';
 
-/// Must match WIDGET_RADIUS in forge-comp's render.rs (the glass behind).
+/// Must match WIDGET_RADIUS in hearth-comp's render.rs (the glass behind).
 const widgetRadius = 22.0;
 
 enum OptionType { toggle, choice, text, longText, number, date }

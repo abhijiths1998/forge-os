@@ -33,10 +33,10 @@ history of the KDE → Hyprland → ForgeDE move. The version is set in
 
 ## The desktop: ForgeDE
 
-Forge's own Wayland desktop (`de/`, see `de/README.md`): `forge-comp` (Rust,
+Forge's own Wayland desktop (`de/`, see `de/README.md`): `hearth-comp` (Rust,
 Smithay) draws the windows, their glass title bars, workspaces, snapping,
 per-workspace tiling, Alt+Tab, the lock screen and the wallpaper;
-`forge-daemon` (Rust) serves notifications, network, Bluetooth, sound,
+`hearth-daemon` (Rust) serves notifications, network, Bluetooth, sound,
 battery, power and Quench; the Flutter shell draws the panel, the
 launcher, quick settings and the shortcut panel. A calm pastel "liquid
 glass" look, Plus Jakarta Sans type, light and dark. Nothing to memorise:
@@ -71,9 +71,9 @@ theme set in the Theming Kit:
 | **Bloomery**: Discover, categories, search (repos, Chaotic-AUR, AUR), installed, updates | Pamac GUI | Flutter + libpamac (C++) |
 | **Prospector**: tabs (across the top or vertical), bookmarks, history, downloads, built-in ad and tracker blocking (EasyList, EasyPrivacy, Peter Lowe) | Brave as the default | C++ / Qt WebEngine |
 | **Hallmark**: screenshots on the Print keys: an area on the frozen screen (loupe, handles), a window (click it) or the whole screen; a thumbnail after; an editor (arrows, boxes, text, highlighter, pixelate, numbered steps, crop); copy, save, copy the text in it. Super+Alt+R records the screen (gpu-screen-recorder, NVENC) | Spectacle | Flutter (forge_ui) + grim |
-| **Patina**: themes with their wallpapers (Forge Glass, Frost, Midnight, Ember, Aurora, Mint...), wallpapers (your folders, Forge's, online: Wallhaven, NASA, Unsplash, Pexels; rotation; colour from the wallpaper), live wallpapers (shaders, video), colour and glass sliders, the terminal's fetch screen; `forge theme <name>`, `forgectl wallpaper` | Appearance and wallpaper settings | Flutter (forge_ui) |
+| **Patina**: themes with their wallpapers (Forge Glass, Frost, Midnight, Ember, Aurora, Mint...), wallpapers (your folders, Forge's, online: Wallhaven, NASA, Unsplash, Pexels; rotation; colour from the wallpaper), live wallpapers (shaders, video), colour and glass sliders, the terminal's fetch screen; `forge theme <name>`, `hearthctl wallpaper` | Appearance and wallpaper settings | Flutter (forge_ui) |
 
-Each is translucent, so forge-comp's blur frosts it like the rest of the
+Each is translucent, so hearth-comp's blur frosts it like the rest of the
 desktop. Brave stays installed for sites that need Widevine DRM.
 
 ## One theme everywhere
@@ -84,7 +84,7 @@ reaches as much of the system as can take one:
 
 | Where | How |
 |---|---|
-| ForgeDE: blur, the lit edge, corners, shadows | forge-comp watches theme.json |
+| ForgeDE: blur, the lit edge, corners, shadows | hearth-comp watches theme.json |
 | Forge's shell (bar, Control Center, panels) | reads theme.json live |
 | Forge apps (Launcher, Store, Files, Terminal...) and Smithy | read theme.json |
 | GTK 3 and 4 apps | `forge.css` (libadwaita's named colours, which adw-gtk3 follows), light/dark, icons, fonts, cursor |

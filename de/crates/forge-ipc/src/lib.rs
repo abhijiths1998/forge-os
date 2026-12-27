@@ -1,7 +1,7 @@
 //! forge-ipc: the one vocabulary ForgeDE's programs speak.
 //!
-//! forge-comp (the compositor) and forge-daemon (system services) each
-//! listen on a Unix socket; forge-shell, temper and forgectl connect
+//! hearth-comp (the compositor) and hearth-daemon (system services) each
+//! listen on a Unix socket; forge-shell, temper and hearthctl connect
 //! to both. Every message is a frame: a 4-byte little-endian length, then
 //! that many bytes of MessagePack (serde, struct fields by name).
 //!

@@ -1,6 +1,6 @@
 // Online wallpapers on the Wallpapers page: source tabs, search, more
 // results as you scroll, Download (then Set), and the credit under each
-// picture. Everything is fetched by the wallpaper engine (forgectl), with
+// picture. Everything is fetched by the wallpaper engine (hearthctl), with
 // its cache, rate limits and download cap; keys are kept by it too.
 import 'dart:io';
 

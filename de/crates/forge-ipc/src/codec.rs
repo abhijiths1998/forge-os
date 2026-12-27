@@ -91,7 +91,7 @@ impl FrameDecoder {
     }
 }
 
-/// A simple blocking client: for forgectl, tests and the bridge's threads.
+/// A simple blocking client: for hearthctl, tests and the bridge's threads.
 pub struct Client {
     stream: UnixStream,
     next_id: u32,

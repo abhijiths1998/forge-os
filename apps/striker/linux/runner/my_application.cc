@@ -86,7 +86,7 @@ static void create_window(MyApplication* self) {
 #ifdef HAVE_LAYER_SHELL
   if (gtk_layer_is_supported()) {
     gtk_layer_init_for_window(window);
-    // forge-comp draws glass under panels by this name.
+    // hearth-comp draws glass under panels by this name.
     gtk_layer_set_namespace(window, "striker");
     gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_TOP);
     for (auto edge : {GTK_LAYER_SHELL_EDGE_TOP, GTK_LAYER_SHELL_EDGE_BOTTOM,

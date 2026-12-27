@@ -27,7 +27,7 @@ pub struct DesktopApp {
     pub wm_class: String,
 }
 
-/// The tile forge-daemon drew for this app, if one style for all apps is on.
+/// The tile hearth-daemon drew for this app, if one style for all apps is on.
 fn tile(dir: &std::path::Path, id: &str) -> Option<String> {
     if id.is_empty() || id.starts_with('.') || id.contains('/') {
         return None;

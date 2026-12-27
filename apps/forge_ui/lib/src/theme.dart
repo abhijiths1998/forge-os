@@ -52,7 +52,7 @@ class ForgeTheme {
 
   // --- Liquid glass. ForgeDE's compositor draws it (docs/design/still-water):
   // these are knobs around its table, which is exactly right at the defaults
-  // here (forge-comp's material.rs has the same numbers). The Hyprland session
+  // here (hearth-comp's material.rs has the same numbers). The Hyprland session
   // gets its blur through forge-session's theme.lua; there the lens is drawn
   // as a lit edge, and bevel, inner bend and colour split have no
   // equivalent, so the Theming Kit hides them.
@@ -78,8 +78,8 @@ class ForgeTheme {
   // --- Shape
   final int cornerRadius; // window corners, px
 
-  /// The accent (and tint) follow the wallpaper's colours; forge-daemon or
-  /// forgectl writes them, with the read-only "wallpaperPalette" (in [extra]).
+  /// The accent (and tint) follow the wallpaper's colours; hearth-daemon or
+  /// hearthctl writes them, with the read-only "wallpaperPalette" (in [extra]).
   final bool accentFromWallpaper;
 
   /// Dark or light follows how dark the wallpaper is.

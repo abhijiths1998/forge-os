@@ -1,4 +1,4 @@
-// Panels stay a moment after they're dismissed, so forge-comp can fade them
+// Panels stay a moment after they're dismissed, so hearth-comp can fade them
 // out with their content still painted, and can turn back if they're asked
 // for again.
 
@@ -16,7 +16,7 @@ const linger = Duration(milliseconds: 220);
 double slowdown = 1;
 
 /// [slowdown] from theme.json's `animations` speed (null if unsaid) and
-/// forge.toml's switch and duration factor, combined as forge-comp does.
+/// forge.toml's switch and duration factor, combined as hearth-comp does.
 double slowdownFor(Object? theme, bool enabled, double factor) {
   var speed = theme is bool ? (theme ? 1.0 : 0.0) : (theme is num ? theme.toDouble().clamp(0.0, 4.0) : 1.0);
   if (!enabled || speed <= 0) return 0;

@@ -1,4 +1,4 @@
-# Patina: themes, wallpapers (through forgectl's wallpaper engine),
+# Patina: themes, wallpapers (through hearthctl's wallpaper engine),
 # colour and liquid glass, and the terminal's fetch screen. Replaces the
 # Theming Kit and the Forge Wallpapers stub; `forge-themekit` stays as a
 # link. Built from this directory, next to ../forge_ui, by

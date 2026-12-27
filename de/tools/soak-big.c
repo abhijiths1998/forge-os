@@ -23,7 +23,7 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); 
 static int ready(void) {
     if (fd >= 0) return 1;
     const char *p = getenv("BIG_LOG");
-    if (!p || strcmp(program_invocation_short_name, "forge-comp")) return 0;
+    if (!p || strcmp(program_invocation_short_name, "hearth-comp")) return 0;
     fd = open(p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
     return fd >= 0;
 }

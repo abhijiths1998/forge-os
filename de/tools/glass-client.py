@@ -33,7 +33,7 @@ def activate(app):
     window.present()
 
 
-# Its app id is a Forge one, so forge-comp rounds it like Forge's own apps.
+# Its app id is a Forge one, so hearth-comp rounds it like Forge's own apps.
 app = Gtk.Application(application_id="org.forgeos.GlassTest")
 app.connect("activate", activate)
 app.run([])

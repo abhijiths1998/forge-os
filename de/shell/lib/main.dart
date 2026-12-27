@@ -2,8 +2,8 @@
 // views (see linux/runner/my_application.cc): the panel along the top, the
 // dock along the bottom, the now-playing card above it, the overlay for
 // everything that pops up, and the desktop widgets (on the wallpaper, under
-// the windows). Talks to forge-comp and
-// forge-daemon through forge_bridge (Rust).
+// the windows). Talks to hearth-comp and
+// hearth-daemon through forge_bridge (Rust).
 
 import 'dart:ui' as ui;
 

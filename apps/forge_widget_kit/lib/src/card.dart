@@ -6,7 +6,7 @@ import 'package:forge_ui/forge_ui.dart';
 import 'kit.dart';
 import 'store.dart';
 
-/// The card a widget sits in. On the desktop it is forge-comp's glass, so it
+/// The card a widget sits in. On the desktop it is hearth-comp's glass, so it
 /// paints no fill or rim there; the board and edit mode draw their own.
 class WidgetCard extends StatelessWidget {
   const WidgetCard({super.key, required this.child, this.padding = const EdgeInsets.all(16), this.opaque = false, this.solid = false, this.highlight = false});
@@ -17,7 +17,7 @@ class WidgetCard extends StatelessWidget {
   final bool opaque;
 
   /// Edit mode: no glass behind any card (its input region covers the
-  /// whole layer, so forge-comp can't tell the cards apart); near opaque.
+  /// whole layer, so hearth-comp can't tell the cards apart); near opaque.
   final bool solid;
 
   /// Edit mode's selected card.
@@ -29,7 +29,7 @@ class WidgetCard extends StatelessWidget {
     return Container(
       padding: padding,
       decoration: BoxDecoration(
-        // On a pane, a faint fill: the glass and its rim are forge-comp's.
+        // On a pane, a faint fill: the glass and its rim are hearth-comp's.
         color: solid ? p.surface.withValues(alpha: 0.97) : (opaque ? StillWater.of(p).fill : null),
         borderRadius: BorderRadius.circular(widgetRadius),
         // Clear on the glass, not absent: the border also insets the content.

@@ -46,9 +46,9 @@ check "exact Unicode text" is "$(contents "$T/u")" "$want"
 echo "     window has: $(contents "$T/u" | tr '\n' '|')"
 
 echo "== the real keyboard is as it was"
-forgectl test key 30 >/dev/null
-forgectl test key 57 >/dev/null
-forgectl test key 16 >/dev/null
+hearthctl test key 30 >/dev/null
+hearthctl test key 57 >/dev/null
+hearthctl test key 16 >/dev/null
 sleep 0.5
 check "a physical a, space, q follow" is "$(contents "$T/u")" "$want""a q"
 
@@ -62,7 +62,7 @@ check "every character of $(printf %s "$long" | wc -m)" is "$(contents "$T/l")" 
 
 echo "== an X11 window (XWayland)"
 : >"$T/x"
-forgectl launch "env GDK_BACKEND=x11 $E2E/bin/target editor-x $T/x" >/dev/null
+hearthctl launch "env GDK_BACKEND=x11 $E2E/bin/target editor-x $T/x" >/dev/null
 sleep 3
 x11='Xwayland ünï — 日本 ok'
 printf '%s\n%s' "$(printf %s "$x11" | wc -c)" "$x11" | bellows __type >/dev/null
@@ -94,7 +94,7 @@ fresh
 window editor-d "$T/d"
 bellows start
 sleep 6
-forgectl lock >/dev/null
+hearthctl lock >/dev/null
 check "copied, not typed" until_status copied 40
 check "nothing in the window" is "$(contents "$T/d")" ""
 printf '6\nsecret' | bellows __type >/dev/null

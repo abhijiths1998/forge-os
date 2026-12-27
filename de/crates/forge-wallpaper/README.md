@@ -1,6 +1,6 @@
 # forge-wallpaper
 
-Forge's wallpaper engine, used by forge-daemon (ForgeDE) and by forgectl
+Forge's wallpaper engine, used by hearth-daemon (ForgeDE) and by hearthctl
 itself when no daemon runs (the Hyprland session). See `src/lib.rs` for
 the details.
 
@@ -9,13 +9,13 @@ the details.
   `~/Pictures/Wallpapers`, `~/.local/share/forge/wallpapers` and the folders
   in `~/.config/forge/wallpapers.toml` (`folders`, `favourites`).
 - **Set**: `~/.local/state/forge/wallpaper` (the one place the choice
-  lives), then shown by forge-comp (ForgeDE) or `forge-wallpaper` (awww).
+  lives), then shown by hearth-comp (ForgeDE) or `forge-wallpaper` (awww).
 - **Next/prev**: through the library, or the favourites when two or more
   are marked.
 - **Colour from the wallpaper**: with theme.json `accentFromWallpaper`,
   the picture's palette sets `accent`, `tintHue` and the read-only
   `wallpaperPalette` (and `dark`, with `followWallpaperBrightness`); every
-  other field is kept, in order. forge-daemon also applies it when the
+  other field is kept, in order. hearth-daemon also applies it when the
   switch is turned on.
 - **Thumbnails**: 512 px, `~/.cache/forge/wallpapers/thumb-*.png`, made in
   the background after a listing.
@@ -52,23 +52,23 @@ the details.
   gives a picture per part of the day (and can switch dark mode). The
   `forge-wallpaper-rotate.timer` user timer (every 15 min, persistent,
   enabled for everyone; it does nothing until a rotation is set) runs
-  `forgectl wallpaper rotate --timer`; ForgeDE's
+  `hearthctl wallpaper rotate --timer`; ForgeDE's
   `forgede-wallpaper-login.service` and the Hyprland session's
   `forge-wallpaper.service` run `--login`.
 - **Quick access** (ForgeDE shell): a Wallpaper tile (tap: next; arrow:
   Patina) and a Colour from wallpaper tile in quick settings; Next
   wallpaper and Favourite wallpaper on the shortcut panel; `wallpaper
   <words>` in the launcher. The Hyprland session's shell has none of these
-  yet (`forgectl wallpaper next` can be bound to a key there).
+  yet (`hearthctl wallpaper next` can be bound to a key there).
 
 ```
-forgectl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
-forgectl wallpaper download <source> <id> [--set]
-forgectl wallpaper rotate [--timer|--login|--now]   rotation [key=value…]
-forgectl wallpaper key [<source> <key|--clear>]   key wallhaven-nsfw on|off
-forgectl wallpaper set <file|id>     next | prev | current
-forgectl wallpaper list [folder] [--json]
-forgectl wallpaper fav [file] [--off]     palette <file>
+hearthctl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
+hearthctl wallpaper download <source> <id> [--set]
+hearthctl wallpaper rotate [--timer|--login|--now]   rotation [key=value…]
+hearthctl wallpaper key [<source> <key|--clear>]   key wallhaven-nsfw on|off
+hearthctl wallpaper set <file|id>     next | prev | current
+hearthctl wallpaper list [folder] [--json]
+hearthctl wallpaper fav [file] [--off]     palette <file>
 ```
 
 Online, tested 29 Nov 2026: a real Wallhaven anime search (24 results,
@@ -87,7 +87,7 @@ synthetic keys in nested testing; see the shell), NASA as a rotation source.
 
 Tested: `cargo test -p forge-wallpaper` (library, set, colour on/off with
 other fields kept, next/prev wrapping, by id, favourites, thumbnails);
-nested ForgeDE: `forgectl wallpaper set` changes the desktop in ~30 ms and,
+nested ForgeDE: `hearthctl wallpaper set` changes the desktop in ~30 ms and,
 with the switch on, the panel, title bars and an open Meniscus take
 the new accent within a second; windows stay put. Not tried: the Hyprland
 session (awww), and a folder watch (the library is scanned when asked).

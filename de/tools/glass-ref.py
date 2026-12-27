@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The mockup's glass (docs/design/still-water: s.css and g.js) with nothing
-on it, rendered by a headless Chromium browser: what forge-comp's panes
+on it, rendered by a headless Chromium browser: what hearth-comp's panes
 should look like at the same places.
 
     glass-ref.py --out ref.png --wallpaper dusk.png [--light] PANE...

@@ -1,4 +1,4 @@
-// The last few minutes of forge-daemon's stats, for the widgets' graphs.
+// The last few minutes of hearth-daemon's stats, for the widgets' graphs.
 // Fed on every daemon tick (even the ones the panel skips repainting for);
 // only what listens to `tick` repaints.
 

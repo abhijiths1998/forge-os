@@ -4,7 +4,7 @@ T=$HOME/typed
 mkdir -p "$T"
 shot() {
     sleep "${2:-0.6}"
-    forgectl screenshot "$OUT/$1-$MODE.png" >/dev/null
+    hearthctl screenshot "$OUT/$1-$MODE.png" >/dev/null
     sleep 1.5
 }
 window editor "$T/a"

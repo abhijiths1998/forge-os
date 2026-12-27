@@ -6,11 +6,11 @@
 #   tools/bench.sh [seconds]     idle-CPU window, default 60 (plan: 300)
 #
 # Memory is PSS (shared libraries split fairly, as smem reports it). Frame
-# times need the Tracy build: cargo build --release -p forge-comp --features profile.
+# times need the Tracy build: cargo build --release -p hearth-comp --features profile.
 set -u
 secs=${1:-60}
 fail=0
-declare -A budget_mb=([forge-comp]=80 [forge-daemon]=40 [forge-shell]=250)
+declare -A budget_mb=([hearth-comp]=80 [hearth-daemon]=40 [forge-shell]=250)
 total_budget_mb=400
 cpu_budget_pct=1.0
 
@@ -20,7 +20,7 @@ ticks() { awk '{print $14+$15}' "/proc/$1/stat" 2>/dev/null; }
 declare -A pid
 total=0
 printf '%-14s %8s %8s\n' process 'PSS MB' budget
-for p in forge-comp forge-daemon forge-shell; do
+for p in hearth-comp hearth-daemon forge-shell; do
     pid[$p]=$(pgrep -x "$p" | head -1)
     if [[ -z ${pid[$p]} ]]; then
         echo "$p: not running"; fail=1; continue

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# A screenshot of ForgeDE without showing anything on your screen: forge-comp,
-# forge-daemon and forge-shell run nested in a headless weston (GL renderer, so
+# A screenshot of ForgeDE without showing anything on your screen: hearth-comp,
+# hearth-daemon and forge-shell run nested in a headless weston (GL renderer, so
 # on the real GPU) with their own runtime dir, HOME, config and session bus.
 # Build first (just build).
 #
 #   tools/shot.sh [options]
 #     --out FILE         the picture (default target/shot.png), 1920x1080;
-#                        forge-comp's log goes beside it as .log
+#                        hearth-comp's log goes beside it as .log
 #     --wallpaper FILE   the desktop picture
 #     --light | --dark   the theme's mode (default dark)
 #     --theme FILE       a theme.json
@@ -18,18 +18,18 @@
 # The Forge wallpapers are the repo's (session/wallpapers), not the system's.
 #     --wait SECS        how long the desktop gets to settle (default 5)
 #     --hook CMD         run by bash inside the session before the picture, with
-#                        forgectl on PATH: forgectl launch …, forgectl test …
-#     --env NAME=VALUE   for forge-comp's environment (repeatable), e.g.
+#                        hearthctl on PATH: hearthctl launch …, hearthctl test …
+#     --env NAME=VALUE   for hearth-comp's environment (repeatable), e.g.
 #                        FORGE_GLASS_FAIL=shader or FORGE_GLASS_DUMP=DIR
 #     --data DIR         more system data (applications/, icons/) for the
 #                        session, before the machine's own
-#     --stub CMD         run by bash in the session before forge-daemon, to
+#     --stub CMD         run by bash in the session before hearth-daemon, to
 #                        stand in for hardware: the daemon's system bus is
 #                        then the session's private one
-#     --notifications    forge-daemon serves notifications, on the private
+#     --notifications    hearth-daemon serves notifications, on the private
 #                        session bus (notify-send then shows toasts)
 #     --daemon-env NAME=VALUE, --shell-env NAME=VALUE
-#                        for forge-daemon's or forge-shell's environment
+#                        for hearth-daemon's or forge-shell's environment
 #     --host-shot        also <out>-host.png: what the host got on screen, so
 #                        with partial redraws (stale pixels show; the other
 #                        picture is always drawn afresh). $HOST_SHOT in --hook
@@ -50,7 +50,7 @@ die() { echo "shot.sh: $*" >&2; exit 1; }
 # FORGE_SHOT_ID=<its folder> in their environment.
 stop_run() {
     local id=$1 sig p pids
-    # The session bus goes second: forge-daemon spins, deaf to SIGTERM, if it
+    # The session bus goes second: hearth-daemon spins, deaf to SIGTERM, if it
     # loses the bus first. (0 = only wait.)
     for sig in FIRST 0 0 TERM 0 0 KILL; do
         pids=()
@@ -63,7 +63,7 @@ stop_run() {
         ((${#pids[@]})) && kill -s "${sig/FIRST/TERM}" "${pids[@]}" 2>/dev/null
         sleep 0.4
     done
-    # The X display forge-comp's Xwayland took: its lock names forge-comp.
+    # The X display hearth-comp's Xwayland took: its lock names hearth-comp.
     local lock n
     [[ -f $id/comp.pid ]] || return 0
     for lock in /tmp/.X*-lock; do
@@ -115,7 +115,7 @@ while (($#)); do
     shift
 done
 
-for f in "$B/forge-comp" "$B/forge-daemon" "$B/forgectl" "$SHELL_BIN"; do
+for f in "$B/hearth-comp" "$B/hearth-daemon" "$B/hearthctl" "$SHELL_BIN"; do
     [[ -x $f ]] || die "$f is missing: just build"
 done
 for c in weston dbus-daemon setsid python3; do command -v "$c" >/dev/null || die "$c is not installed"; done
@@ -148,7 +148,7 @@ trap 'exit 130' INT TERM
 
 # --- config and theme ---
 toml="$W/config/forge/forge.toml"
-if [[ -n $config ]]; then cp "$config" "$toml"; else "$B/forgectl" config defaults >"$toml"; fi
+if [[ -n $config ]]; then cp "$config" "$toml"; else "$B/hearthctl" config defaults >"$toml"; fi
 # A locked or suspended picture is of no use, and nothing may ask for a password.
 sed -i 's/^\(lock_after_secs\|screen_off_after_secs\|suspend_after_secs\) *=.*/\1 = 0/; s/^lock_on_suspend *=.*/lock_on_suspend = false/' "$toml"
 [[ -n $theme ]] && cp "$theme" "$W/config/forge/theme.json"
@@ -221,12 +221,12 @@ setsid "${session[@]}" weston "${debug[@]}" --backend=headless --renderer=gl --s
     --width="${size%x*}" --height="${size#*x}" --socket=forge-host </dev/null >"$W/weston.log" 2>&1 &
 wait_for "weston" test -S "$W/run/forge-host"
 
-comp_env=(WAYLAND_DISPLAY=forge-host FORGE_TEST_INPUT=1 "RUST_LOG=forge_comp=info,smithay=info,warn")
+comp_env=(WAYLAND_DISPLAY=forge-host FORGE_TEST_INPUT=1 "RUST_LOG=hearth_comp=info,smithay=info,warn")
 ((bench)) && comp_env+=(FORGE_FRAME_STATS=1)
 ((${#extra[@]})) && comp_env+=("${extra[@]}")
-setsid "${session[@]}" "${comp_env[@]}" "$B/forge-comp" --nested </dev/null >"$W/comp.log" 2>&1 &
+setsid "${session[@]}" "${comp_env[@]}" "$B/hearth-comp" --nested </dev/null >"$W/comp.log" 2>&1 &
 echo $! >"$W/comp.pid"
-wait_for "forge-comp" grep -q 'ForgeDE on ' "$W/comp.log"
+wait_for "hearth-comp" grep -q 'ForgeDE on ' "$W/comp.log"
 wl=$(sed -n 's/.*ForgeDE on \([^ ]*\) (IPC .*/\1/p' "$W/comp.log" | head -1)
 sock=$(sed -n 's/.*ForgeDE on [^ ]* (IPC \([^)]*\)).*/\1/p' "$W/comp.log" | head -1)
 inside=("${session[@]}" "WAYLAND_DISPLAY=$wl" "FORGE_SOCK=$sock" "FORGE_DAEMON_SOCK=$W/run/daemon.sock"
@@ -240,11 +240,11 @@ if [[ -n $stub ]]; then
 fi
 # With stand-ins for hardware, the daemon finds them on the session's bus.
 [[ -n $stub ]] && daemon_env+=("DBUS_SYSTEM_BUS_ADDRESS=unix:path=$W/run/bus")
-setsid "${inside[@]}" ${daemon_env[@]+"${daemon_env[@]}"} "$B/forge-daemon" ${no_notif:+"$no_notif"} --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
-wait_for "forge-daemon" test -S "$W/run/daemon.sock"
+setsid "${inside[@]}" ${daemon_env[@]+"${daemon_env[@]}"} "$B/hearth-daemon" ${no_notif:+"$no_notif"} --no-forged-compat --no-power-policy </dev/null >"$W/daemon.log" 2>&1 &
+wait_for "hearth-daemon" test -S "$W/run/daemon.sock"
 setsid "${inside[@]}" ${shell_env[@]+"${shell_env[@]}"} "$SHELL_BIN" </dev/null >"$W/shell.log" 2>&1 &
 shell_pid=$!
-((new_user)) && { "${inside[@]}" "$B/forgectl" wallpaper rotate --login </dev/null >"$W/login.log" 2>&1 || die "rotate --login"; }
+((new_user)) && { "${inside[@]}" "$B/hearthctl" wallpaper rotate --login </dev/null >"$W/login.log" 2>&1 || die "rotate --login"; }
 sleep "$wait"
 kill -0 "$shell_pid" 2>/dev/null || die "forge-shell exited"
 
@@ -264,7 +264,7 @@ if ((host)); then
     i=0
     for f in $(ls -tr "$W"/wayland-screenshot-*.png); do cp "$f" "${out%.png}-host-$((i += 1)).png"; done
 fi
-"${inside[@]}" "$B/forgectl" screenshot "$W/shot.png" >/dev/null || die "screenshot"
+"${inside[@]}" "$B/hearthctl" screenshot "$W/shot.png" >/dev/null || die "screenshot"
 wait_for "the screenshot" grep -qF "screenshot saved to $W/shot.png" "$W/comp.log"
 cp "$W/shot.png" "$out"
 echo "picture: $out"
@@ -293,7 +293,7 @@ if ((bench)); then
     before=$(frames)
     # The pointer on the move, so there are frames to time.
     for ((i = 0; i < 150; i++)); do
-        "${inside[@]}" "$B/forgectl" test pointer $((300 + i * 8)) $((300 + i % 40 * 10)) >/dev/null
+        "${inside[@]}" "$B/hearthctl" test pointer $((300 + i * 8)) $((300 + i % 40 * 10)) >/dev/null
         sleep 0.012
     done
     sleep 0.5
@@ -313,7 +313,7 @@ fi
 ok=1
 if ((keep)); then
     echo "left running (logs in $W):"
-    # The run's own home and config too: forgectl and the apps answer from the
+    # The run's own home and config too: hearthctl and the apps answer from the
     # caller's environment, which must never lead to the real ones.
     echo "  export HOME=$W/home XDG_CONFIG_HOME=$W/config XDG_STATE_HOME=$W/state XDG_DATA_HOME=$W/data XDG_CACHE_HOME=$W/cache FORGE_CONFIG=$toml XDG_RUNTIME_DIR=$W/run WAYLAND_DISPLAY=$wl FORGE_SOCK=$sock FORGE_DAEMON_SOCK=$W/run/daemon.sock DBUS_SESSION_BUS_ADDRESS=unix:path=$W/run/bus FORGE_SHOT_ID=$W"
     echo "stop it with: $D/tools/shot.sh --stop $W"

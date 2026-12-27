@@ -99,7 +99,7 @@ void main() {
         final key = GlobalKey();
         await tester.pumpWidget(RepaintBoundary(
           key: key,
-          // Stands in for the wallpaper behind forge-comp's glass.
+          // Stands in for the wallpaper behind hearth-comp's glass.
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(

@@ -407,7 +407,7 @@ class _WallpapersPageState extends State<WallpapersPage> {
 
 extension on _WallpapersPageState {
   /// Change by itself: how often, from where, and at login (the full set,
-  /// with pauses and times of day, is `forgectl wallpaper rotation`).
+  /// with pauses and times of day, is `hearthctl wallpaper rotation`).
   Widget _rotationCard(ForgePalette p) {
     void set(String k, String v) {
       // ignore: invalid_use_of_protected_member

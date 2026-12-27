@@ -37,7 +37,7 @@ pub trait Desktop: Send + Sync {
     }
 }
 
-/// Where the desktop's own requests go: forge-comp, else forge-daemon.
+/// Where the desktop's own requests go: hearth-comp, else hearth-daemon.
 fn for_comp(req: &Request) -> bool {
     use Request as R;
     matches!(

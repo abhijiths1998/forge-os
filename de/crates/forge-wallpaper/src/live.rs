@@ -96,7 +96,7 @@ pub fn resolve(source: &str) -> Result<Kind, String> {
     }
     let p = PathBuf::from(source);
     if !p.is_file() {
-        return Err(format!("{source}: no such shader or file (forgectl wallpaper live list)"));
+        return Err(format!("{source}: no such shader or file (hearthctl wallpaper live list)"));
     }
     Ok(if p.extension().is_some_and(|e| e == "frag") { Kind::Shader(p) } else { Kind::Video(p) })
 }

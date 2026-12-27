@@ -3,7 +3,7 @@
 Forge's fetch screen: fastfetch with Forge's presets, logo and theme
 colours. Meniscus shows it at the top of each new tab
 (`fetchOnStart` in `~/.config/forge/terminal.json`); run it any time as
-`forge-fetch` or `forgectl fetch`.
+`forge-fetch` or `hearthctl fetch`.
 
 ```
 forge-fetch                  the default preset (glass)
@@ -58,7 +58,7 @@ width for all boxes, because fastfetch can't pad values.
 Box titles take the accent, keys and edges the dim colour, values the
 terminal's text colour, all from `~/.config/forge/fastfetch/colors.jsonc`,
 which forge-theme-sync's `fastfetch` target writes from theme.json and the
-terminal palette (`docs/terminal-palette.md`). In ForgeDE, forge-daemon
+terminal palette (`docs/terminal-palette.md`). In ForgeDE, hearth-daemon
 runs forge-theme-sync when theme.json changes. Without the file: the
 accent from theme.json and the terminal's bright black.
 
@@ -79,7 +79,7 @@ once (rsvg-convert, ImageMagick) and cached too.
 About 8 ms warm on the dev laptop (Ryzen 5 7235HS): 1–2 ms preparing, the
 rest fastfetch (`--timing`). The firmware thermal profile is the slow
 part (~100 ms to read on this laptop), so outside ForgeDE (where
-forge-daemon answers at once) the fetch shows the value the previous one
+hearth-daemon answers at once) the fetch shows the value the previous one
 found, and a detached `forge-fetch --refresh-thermal` reads it again.
 
 ## Tested (29 Nov 2026)

@@ -5,4 +5,4 @@ ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/forgectl wallpaper rotate --timer
+ExecStart=/usr/bin/hearthctl wallpaper rotate --timer
