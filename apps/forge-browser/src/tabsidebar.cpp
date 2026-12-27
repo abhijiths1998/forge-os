@@ -19,6 +19,7 @@
 #include <QTabBar>
 #include <QTimer>
 #include <QScrollBar>
+#include <QStyleOption>
 #include <QToolButton>
 
 namespace {
@@ -26,6 +27,13 @@ namespace {
 constexpr int kExpandedWidth = 240;
 constexpr int kCollapsedWidth = 52;
 constexpr int kRowHeight = 36;
+constexpr int kMargin = 6;
+constexpr int kIconSize = 16;
+// Icons sit in the middle of the collapsed strip, and stay there when it
+// opens: only the titles are uncovered.
+constexpr int kIconInset = (kCollapsedWidth - kIconSize) / 2 - kMargin;
+constexpr int kButtonPadding = 4;  // as in glass::chromeStyle
+constexpr int kHeaderHeight = 28;
 constexpr int kEdgeWidth = 6;
 constexpr int kRollMs = 220;  // full collapsed <-> expanded roll
 
@@ -70,7 +78,7 @@ class TabRow : public QWidget {
          std::function<void()> onClose)
       : current_(current) {
     auto* row = new QHBoxLayout(this);
-    row->setContentsMargins(collapsed ? 0 : 8, 0, collapsed ? 0 : 2, 0);
+    row->setContentsMargins(kIconInset, 0, collapsed ? 0 : 2, 0);
     // On the row itself: it covers the list item, whose tooltip it would
     // otherwise swallow.
     setToolTip(title);
@@ -79,13 +87,11 @@ class TabRow : public QWidget {
     iconLabel->setPixmap(
         (icon.isNull() ? QIcon::fromTheme("text-html") : icon).pixmap(16, 16));
     iconLabel->setFixedSize(16, 16);
+    row->addWidget(iconLabel);
     if (collapsed) {
-      row->addStretch();
-      row->addWidget(iconLabel);
       row->addStretch();
       return;
     }
-    row->addWidget(iconLabel);
     row->addWidget(new ElidedLabel(title), 1);
     close_ = new QToolButton;
     close_->setIcon(QIcon::fromTheme("window-close"));
@@ -133,20 +139,22 @@ TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
   setObjectName("forgeSidebar");
   body_ = new QWidget(this);
   auto* layout = new QVBoxLayout(body_);
-  layout->setContentsMargins(6, 6, 6, 6);
+  layout->setContentsMargins(kMargin, kMargin, kMargin, kMargin);
   layout->setSpacing(4);
 
   newTab_ = headerButton(QIcon::fromTheme("tab-new"), "New tab (Ctrl+T)");
   newTab_->setText("New tab");
   collapse_ = headerButton(QIcon(), QString());
   pin_ = headerButton(QIcon(), QString());
-  header_ = new QBoxLayout(QBoxLayout::LeftToRight);
-  header_->setSpacing(2);
-  header_->addWidget(newTab_);
-  header_->addStretch();
-  header_->addWidget(collapse_);
-  header_->addWidget(pin_);
-  layout->addLayout(header_);
+  auto* header = new QHBoxLayout;
+  header->setContentsMargins(kIconInset - kButtonPadding, 0, 0, 0);
+  header->setSpacing(2);
+  header->addWidget(newTab_);
+  header->addStretch();
+  header->addWidget(collapse_);
+  header->addWidget(pin_);
+  for (auto* b : {newTab_, collapse_, pin_}) b->setFixedHeight(kHeaderHeight);
+  layout->addLayout(header);
 
   list_ = new QListWidget;
   list_->setFrameShape(QFrame::NoFrame);
@@ -309,7 +317,6 @@ void TabSidebar::place() {
   dock_->removeWidget(this);
   dock_->removeWidget(spacer_);
   spacer_->hide();
-  setAutoFillBackground(floating);
   // Floating pins the height to the page area; docked, the layout sets it.
   setMinimumHeight(0);
   setMaximumHeight(QWIDGETSIZE_MAX);
@@ -325,7 +332,6 @@ void TabSidebar::place() {
     positionOverlay();
     edge_->raise();
   } else {
-    setPalette(QPalette());  // follow the theme
     setFixedWidth(mode_ == Collapsed ? kCollapsedWidth : kExpandedWidth);
     dock_->insertWidget(0, this);
     edge_->hide();
@@ -334,14 +340,21 @@ void TabSidebar::place() {
   syncBody();
 }
 
-// Over the page the sidebar needs a solid enough background to read.
+// Solid in every mode: what lies behind differs along its width while it
+// floats (the placeholder, then the page), and would show as a seam. The
+// stylesheet's tint and border go on top; a QWidget subclass has to draw
+// those itself.
+void TabSidebar::paintEvent(QPaintEvent*) {
+  QPainter p(this);
+  QColor base = host_->palette().color(QPalette::Window);
+  base.setAlpha(255);
+  p.fillRect(rect(), base);
+  QStyleOption option;
+  option.initFrom(this);
+  style()->drawPrimitive(QStyle::PE_Widget, &option, &p, this);
+}
+
 void TabSidebar::floatOverPage(int width) {
-  QPalette p = palette();
-  QColor bg = QApplication::palette().color(QPalette::Window);
-  bg.setAlpha(240);
-  p.setColor(QPalette::Window, bg);
-  setPalette(p);
-  setAutoFillBackground(true);
   setFixedWidth(width);
   setFixedHeight(host_->height());
 }
@@ -442,12 +455,11 @@ void TabSidebar::slideAway() {
 
 void TabSidebar::updateButtons() {
   const bool collapsed = showCollapsed();
-  // Collapsed: the header stacks vertically in the narrow strip.
-  header_->setDirection(collapsed ? QBoxLayout::TopToBottom
-                                  : QBoxLayout::LeftToRight);
   newTab_->setToolButtonStyle(collapsed ? Qt::ToolButtonIconOnly
                                         : Qt::ToolButtonTextBesideIcon);
-  collapse_->setVisible(mode_ != AutoHide);
+  // The strip has room for one button; hovering opens it and brings the rest.
+  // Stacking them there would move the tabs when it opens.
+  collapse_->setVisible(mode_ != AutoHide && !collapsed);
   // By the setting, not the peek: while peeking it offers to keep it open.
   const bool narrow = mode_ == Collapsed;
   collapse_->setIcon(narrow ? themed("sidebar-expand-left", "go-next")

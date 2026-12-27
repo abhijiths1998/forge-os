@@ -25,7 +25,7 @@ set(tests
   popupsAndClipboard externalLinks adInterestApis forgeScheme themeChange
   # browser
   sandbox unsafeFlags addressBar downloads privateWindow clearOnExit clearOnExitBinary ipc
-  tabsAndSession shields widevine
+  tabsAndSession verticalTabs shields widevine
   # regressions from the security review
   addressBarSpoof addressBarPending privateGrants privateShields httpOnce httpsEveryPage
   launchFlags lookalikes externalPrompt downloadNames socketFolder

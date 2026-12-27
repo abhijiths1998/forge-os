@@ -3,9 +3,11 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocalSocket>
 #include <QMenu>
 #include <QProcess>
+#include <QSet>
 #include <QSettings>
 #include <QTabBar>
 #include <QToolButton>
@@ -22,6 +24,7 @@
 #include "harness.h"
 #include "launch.h"
 #include "policy.h"
+#include "tabsidebar.h"
 #include "urls.h"
 #include "webpage.h"
 
@@ -392,4 +395,60 @@ void BrowserTests::widevine() {
   launch::setChromiumFlags();
   QVERIFY(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").contains("--widevine-path="));
   QVERIFY(launch::unsafeRequest({}).isEmpty());
+}
+
+// The collapsed strip opened over the page: one even surface, with nothing of
+// the page (or of the strip's placeholder) showing through, and no row moving
+// away from under the pointer.
+void BrowserTests::verticalTabs() {
+  Server s;
+  s.routes["/"] = html("<title>Bright</title><style>html{background:#fff}</style>");
+  auto* w = window();
+  QVERIFY(load(w->current(), s.url("https", "site.test")));
+  for (QAction* a : w->findChildren<QAction*>()) {
+    if (a->text() == "Vertical tabs") a->trigger();
+  }
+  auto* sidebar = w->findChild<TabSidebar*>();
+  auto* list = sidebar->findChild<QListWidget*>();
+  const QString shots = qEnvironmentVariable("FORGE_TEST_SHOTS");
+  auto shot = [&](const QString& name) {
+    const QImage img = w->grab().toImage();
+    if (!shots.isEmpty()) img.save(shots + "/" + name + ".png");
+    return img;
+  };
+  // The colours along a line below the rows, inside the sidebar's border.
+  auto colours = [&](const QImage& img) {
+    QSet<QRgb> seen;
+    const QPoint at = sidebar->mapTo(w, QPoint(0, sidebar->height() / 2));
+    for (int x = 1; x < sidebar->width() - 2; x++) seen << img.pixel(at + QPoint(x, 0));
+    return seen;
+  };
+  auto rowTop = [&] {
+    return list->viewport()->mapTo(w, list->visualItemRect(list->item(0)).topLeft()).y();
+  };
+
+  sidebar->setMode(TabSidebar::Expanded);
+  QTest::qWait(300);
+  const auto docked = colours(shot("expanded"));
+  QCOMPARE(docked.size(), 1);
+  QCOMPARE(qAlpha(*docked.begin()), 255);
+
+  sidebar->setMode(TabSidebar::Collapsed);
+  QTest::qWait(300);
+  shot("collapsed");
+  const int top = rowTop();
+  const int narrow = sidebar->width();
+  QMetaObject::invokeMethod(sidebar, "peek");
+  QTRY_VERIFY(sidebar->width() > narrow + 60);
+  shot("opening");
+  QTest::qWait(500);
+  QCOMPARE(colours(shot("open")), docked);
+  QCOMPARE(rowTop(), top);
+
+  sidebar->setMode(TabSidebar::AutoHide);
+  sidebar->show();
+  sidebar->move(0, 0);
+  sidebar->raise();
+  QTest::qWait(100);
+  QCOMPARE(colours(shot("autohide")), docked);
 }

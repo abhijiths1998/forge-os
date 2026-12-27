@@ -8,7 +8,6 @@
 
 #include <functional>
 
-class QBoxLayout;
 class QHBoxLayout;
 class QListWidget;
 class QPropertyAnimation;
@@ -48,6 +47,7 @@ class TabSidebar : public QWidget {
   void enterEvent(QEnterEvent* event) override;
   void leaveEvent(QEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
+  void paintEvent(QPaintEvent* event) override;
 
  private:
   void rebuild();
@@ -58,7 +58,7 @@ class TabSidebar : public QWidget {
   void updateButtons();
   // Collapsed strip only: open out to full width over the page on hover
   // (a placeholder keeps the page from moving), and back on leave.
-  void peek();
+  Q_INVOKABLE void peek();
   void unpeek();
   void floatOverPage(int width);
   // Animate the visible width (the "roll", as in Brave): the content keeps
@@ -70,7 +70,6 @@ class TabSidebar : public QWidget {
   QTabBar* tabs_;
   QWidget* host_;
   QHBoxLayout* dock_;
-  QBoxLayout* header_;
   QListWidget* list_;
   QToolButton* newTab_;
   QToolButton* collapse_;

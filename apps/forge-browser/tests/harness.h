@@ -154,6 +154,7 @@ class BrowserTests : public QObject {
   void clearOnExitBinary();
   void ipc();
   void tabsAndSession();
+  void verticalTabs();
   void shields();
   void widevine();
 };
