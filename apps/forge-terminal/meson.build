@@ -13,7 +13,7 @@ gdkpixbuf = dependency('gdk-pixbuf-2.0')
 m = meson.get_compiler('c').find_library('m', required: false)
 
 add_project_arguments('-DFORGE_VERSION="@0@"'.format(meson.project_version()),
-  '-DFORGE_TERMINAL_DATADIR="@0@"'.format(get_option('datadir') / 'forge-terminal'),
+  '-DFORGE_TERMINAL_DATADIR="@0@"'.format(get_option('prefix') / get_option('datadir') / 'forge-terminal'),
   language: 'c')
 
 theme = static_library('forge-theme', 'src/theme.c', dependencies: [gtk, json, m])
