@@ -103,7 +103,7 @@ def tile(glyph, start, end, small=False, game=False):
         'A14.5 13.5 0 0 0 35.5 1H14.5A14.5 13.5 0 0 0 0 14.5Z" fill="#ffffff" fill-opacity="0.4"/>'
         f'<g transform="translate({round(at, 3)} {round(at, 3)}) scale({round(scale, 5)})" fill="none" '
         f'stroke="#ffffff" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">'
-        f"{GLYPHS[glyph]}</g></svg>\n"
+        f"{GLYPHS.get(glyph + '-small', GLYPHS[glyph]) if small else GLYPHS[glyph]}</g></svg>\n"
     )
 
 

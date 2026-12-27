@@ -1,6 +1,8 @@
 """The drawings, on Lucide's 24-unit grid. They are drawn in a group that has
 a white round stroke and no fill; an element says otherwise itself.
 
+A "<name>-small" drawing, if there is one, is used at 16 and 24 px.
+
 App glyphs: Lucide (https://lucide.dev), ISC licence, see LICENSE.lucide.
 Game pictures: drawn here.
 """
@@ -47,10 +49,12 @@ GLYPHS = {
     "lancer": '<path d="M12 2l3 8 6 7v3l-6-2-3 3-3-3-6 2v-3l6-7z"/><path d="M12 9v5"/><path d="M5 4h.01M19 5h.01M20 10h.01M4 10h.01"/>',
     # Relic Runner: the Sunstone.
     "sunstone": '<path d="M8.5 9h7l2.5 3.5-6 8.5-6-8.5z"/><path d="M6 12.5h12"/><path d="M12 2v3.5M5 4.500l2.200 2.500M19 4.500l-2.200 2.500"/>',
-    # Tongs: forge tongs, long reins and short jaws, holding a clipping.
-    "tongs": '<g transform="rotate(45 12 12)"><path d="M6.500 23 12 14C7 12.500 5.500 9 7.500 5.500L9.500 4"/><path d="M17.500 23 12 14c5-1.500 6.500-5 4.500-8.500L14.500 4"/><rect x="9" y="0.500" width="6" height="7" rx="1" fill="#ffffff"/></g>',
-    # Bellows: a forge bellows blowing, its breath for the voice.
-    "bellows": '<path d="M1.500 4 8 8M1.500 20 8 16" stroke-width="2.8"/><path d="M8 8c5-2 8 1 10 3v2c-2 2-5 5-10 3-2-2.500-2-5.500 0-8z" fill="#ffffff"/><path d="M18 12h1.500" stroke-width="3"/><path d="M22 8q2 4 0 8"/>',
+    # Tongs: two long reins on one rivet, the jaws closing on a clipping.
+    "tongs": '<path d="M4.500 22.500 14 11.500c3-1 4-3.500 4-6.500l-3.500-.500"/><path d="M19.500 22.500 10 11.500c-3-1-4-3.500-4-6.500l3.500-.500"/><rect x="9.500" y="2" width="5" height="5" rx="0.500"/><circle cx="12" cy="13.800" r="1.400" fill="#ffffff"/>',
+    "tongs-small": '<path d="M4.500 22.500 14 11.500c3-1 4-3.500 4-8l-3.500-1.500"/><path d="M19.500 22.500 10 11.500c-3-1-4-3.500-4-8L9.500 2"/>',
+    # Bellows: a forge bellows from the side, blowing (for the voice).
+    "bellows": '<path d="M18 10.300 10 5.200C5.500 3 2.500 7 2.500 12s3 9 7.500 6.800l8-5.100z"/><path d="M4 7 1 3.500M4 17l-3 3.500" stroke-width="2.600"/><path d="M8.500 8v8M12.500 9.500v5"/><path d="M18 12h2.500" stroke-width="2.800"/><path d="M22.500 8.500q1.500 3.500 0 7"/>',
+    "bellows-small": '<path d="M17.500 10 10 4.800C5 2.500 2.500 7 2.500 12s2.500 9.500 7.500 7.200l7.500-5.200z"/><path d="M4 7 1 3M4 17l-3 4"/><path d="M17.500 12H22" stroke-width="3"/>',
     # Striker: a fire steel and the spark it throws.
     "striker": '<path d="m2 17 5-5 7 1.500 2 5.500-4.500 3H5z"/><path d="M3.500 8 10 1.500" stroke-width="3.2"/><path d="m17 3 1.400 4.600L23 9l-4.600 1.400L17 15l-1.400-4.600L11 9l4.600-1.400z" fill="#ffffff"/>',
     # Diecast: a web page's globe pressed in a mould.

@@ -19,7 +19,7 @@ use forge_ipc::Config;
 use crate::util::{config_dir, state_dir};
 
 /// Bump when the drawings or the colour function change, to write them anew.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 macro_rules! icon {
     ($name:literal, $dh:literal, $dl:literal, $chroma:literal) => {
