@@ -779,12 +779,18 @@ static void start_unref(Start *st)
     g_free(st);
 }
 
+/* GSK_RENDERER was set by this process, not by the user: not for the shell. */
+static gboolean renderer_is_ours;
+
 static void start_shell(Start *st)
 {
     if (st->started)
         return;
     st->started = TRUE;
-    vte_terminal_spawn_async(st->t, VTE_PTY_DEFAULT, st->dir, st->argv, st->env, G_SPAWN_SEARCH_PATH, NULL,
+    /* VTE adds this process's environment to st->env, and with it a
+     * GSK_RENDERER that is only meant for us. st->env is already complete. */
+    int flags = G_SPAWN_SEARCH_PATH | (renderer_is_ours ? (int)VTE_SPAWN_NO_PARENT_ENVV : 0);
+    vte_terminal_spawn_async(st->t, VTE_PTY_DEFAULT, st->dir, st->argv, st->env, (GSpawnFlags)flags, NULL,
                              NULL, NULL, -1, NULL, on_spawned, NULL);
 }
 
@@ -957,9 +963,6 @@ static void on_meniscus_contents_changed(VteTerminal *t, gpointer data)
     if (w && w->meniscus && w->desk)
         meniscus_desk_poke(w->desk);
 }
-
-/* GSK_RENDERER was set by main(), not by the user: not for the shell. */
-static gboolean renderer_is_ours;
 
 static void setup_meniscus_shell_env(Win *w, GStrv *envp, const char *shell)
 {
