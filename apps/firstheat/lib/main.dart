@@ -187,7 +187,7 @@ class _DojoPageState extends State<DojoPage> {
   static final _lessons = <(String, String, String)>[
     ('Super + Space', 'Open Firesteel', 'Press Super + Space to open the command bar.'),
     ('Super + Q', 'Close a window', 'Press Super + Q to close the focused window.'),
-    ('Super + E', 'Open Files', 'Press Super + E to open Files.'),
+    ('Super + E', 'Open Ingot', 'Press Super + E to open Ingot, your files.'),
     ('Super + Left / Right', 'Snap windows', 'Press Super + Left or Right to snap the window to a half.'),
     ('Super + 1..4', 'Switch workspaces', 'Press Super + 1 through 4 to switch workspaces.'),
     ('Alt + Tab', 'Switch windows', 'Hold Alt and press Tab to cycle windows.'),

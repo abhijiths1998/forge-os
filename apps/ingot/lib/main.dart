@@ -89,7 +89,7 @@ class _FilesAppState extends State<FilesApp> {
     final t = c.inTrash ? 'Trash' : (c.path == home ? 'Home' : basename(c.path));
     if (t != _title) {
       _title = t;
-      _window.invokeMethod('setTitle', '$t — Files').catchError((_) => null);
+      _window.invokeMethod('setTitle', '$t — Ingot').catchError((_) => null);
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
     _revealCursor();
