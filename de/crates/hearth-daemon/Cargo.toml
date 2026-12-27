@@ -3,7 +3,7 @@ name = "hearth-daemon"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ForgeDE system-services daemon: notifications, network, audio, power, thermal, stats"
+description = "Hearth system-services daemon: notifications, network, audio, power, thermal, stats"
 
 [dependencies]
 libc = "0.2"

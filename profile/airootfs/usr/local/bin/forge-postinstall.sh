@@ -166,7 +166,7 @@ rm -f /etc/sddm.conf.d/autologin.conf
 # gamescope-session-steam.desktop, so a new install's first login went to
 # Steam Big Picture: a black screen or login loop with Steam not yet set
 # up, and SDDM then remembered it for every login after. Preselect
-# ForgeDE; SDDM still remembers whatever the user picks from then on.
+# Hearth; SDDM still remembers whatever the user picks from then on.
 install -Dm644 /dev/stdin /var/lib/sddm/state.conf <<'EOF'
 [Last]
 Session=/usr/share/wayland-sessions/forgede.desktop

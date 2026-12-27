@@ -46,7 +46,7 @@ fn check(l: &Live, slow: bool) -> Option<String> {
     if l.pause_games && runtime.join("forge/thermal-held-by-game").exists() {
         return Some("a game is running".into());
     }
-    // ForgeDE: the compositor and hearth-daemon know the rest.
+    // Hearth: the compositor and hearth-daemon know the rest.
     let comp = forge_ipc::comp_socket();
     if comp.exists() {
         if let Ok(mut c) = forge_ipc::Client::connect(&comp, "forge-livewall") {

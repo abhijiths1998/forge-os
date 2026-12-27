@@ -1,4 +1,4 @@
-//! ForgeDE's uniform app icons (de/docs/design/still-water/ICONS.md): every
+//! Hearth's uniform app icons (de/docs/design/still-water/ICONS.md): every
 //! app on Forge's own tile with a white glyph, and only the glyph differs.
 //!
 //! The set is one text file (data/app-icons.tsv, installed to

@@ -2,15 +2,15 @@
 
 *Built hot. Runs cool.*
 
-Forge OS is an Arch-based Linux distro for gaming on ForgeDE, with
+Forge OS is an Arch-based Linux distro for gaming on Hearth, with
 first-class NVIDIA support. It cherry-picks ideas from CachyOS, Nobara,
 Garuda, Bazzite and EndeavourOS instead of copying any one of them. See
 `docs/ROADMAP.md` for the feature rationale and what's still ahead.
 
-**Forge OS 3** is Forge's own desktop: ForgeDE (`de/`), a Rust compositor
+**Forge OS 3** is Forge's own desktop: Hearth (`de/`), a Rust compositor
 and daemon with a Flutter shell; no KDE and, since 30 Nov 2026, no
 Hyprland. The plan is in `docs/RELEASES.md`; `docs/HYPRLAND.md` is the
-history of the KDE → Hyprland → ForgeDE move. The version is set in
+history of the KDE → Hyprland → Hearth (then ForgeDE) move. The version is set in
 `forge-os-release` (`forge about` shows it).
 
 ## What you get
@@ -31,7 +31,7 @@ history of the KDE → Hyprland → ForgeDE move. The version is set in
   (grub-btrfs).
 - **Installer:** Calamares, for UEFI and legacy BIOS machines.
 
-## The desktop: ForgeDE
+## The desktop: Hearth
 
 Forge's own Wayland desktop (`de/`, see `de/README.md`): `hearth-comp` (Rust,
 Smithay) draws the windows, their glass title bars, workspaces, snapping,
@@ -84,7 +84,7 @@ reaches as much of the system as can take one:
 
 | Where | How |
 |---|---|
-| ForgeDE: blur, the lit edge, corners, shadows | hearth-comp watches theme.json |
+| Hearth: blur, the lit edge, corners, shadows | hearth-comp watches theme.json |
 | Forge's shell (bar, Control Center, panels) | reads theme.json live |
 | Forge apps (Launcher, Store, Files, Terminal...) and Smithy | read theme.json |
 | GTK 3 and 4 apps | `forge.css` (libadwaita's named colours, which adw-gtk3 follows), light/dark, icons, fonts, cursor |

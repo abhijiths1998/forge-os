@@ -50,7 +50,7 @@ class ForgeTheme {
   /// How coloured the glass is: 0 neutral grey, 1 Forge Glass, 2 vivid.
   final double tintStrength;
 
-  // --- Liquid glass. ForgeDE's compositor draws it (docs/design/still-water):
+  // --- Liquid glass. Hearth's compositor draws it (docs/design/still-water):
   // these are knobs around its table, which is exactly right at the defaults
   // here (hearth-comp's material.rs has the same numbers). The Hyprland session
   // gets its blur through forge-session's theme.lua; there the lens is drawn
@@ -351,7 +351,7 @@ final builtInThemes = <ForgeTheme>[
   ),
   // The Hydra family, after the look of the Hydra Hyprland setup: deep
   // crust surfaces at about 75 %, a plain soft blur (no lens), 12 px
-  // corners and one pastel accent. ForgeDE's "islands" panel style gives
+  // corners and one pastel accent. Hearth's "islands" panel style gives
   // its pill bar. Each varies only the accent and how far the glass leans
   // toward it.
   ...hydraThemes,

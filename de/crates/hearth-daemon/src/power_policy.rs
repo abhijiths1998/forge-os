@@ -49,7 +49,7 @@ pub async fn run(ctx: Arc<Ctx>) {
             MANAGER_PATH,
             Some(MANAGER),
             "Inhibit",
-            &("handle-lid-switch:handle-power-key", "Forge", "ForgeDE handles the lid and the power button", "block"),
+            &("handle-lid-switch:handle-power-key", "Forge", "Hearth handles the lid and the power button", "block"),
         )
         .await
     {
@@ -249,7 +249,7 @@ pub fn apply_battery_care() {
     }
     match std::fs::write(&file, if want { on } else { off }) {
         Ok(()) => tracing::info!("battery care {}", if want { "on" } else { "off" }),
-        Err(e) => tracing::warn!("battery care: can't write {} ({e}); install ForgeDE's udev rule", file.display()),
+        Err(e) => tracing::warn!("battery care: can't write {} ({e}); install Hearth's udev rule", file.display()),
     }
 }
 

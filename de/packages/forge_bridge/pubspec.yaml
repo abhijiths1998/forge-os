@@ -1,5 +1,5 @@
 name: forge_bridge
-description: "ForgeDE's compositor and daemon, for the Flutter shell and settings (flutter_rust_bridge)."
+description: "Hearth's compositor and daemon, for the Flutter shell and settings (flutter_rust_bridge)."
 version: 0.1.0
 publish_to: none
 

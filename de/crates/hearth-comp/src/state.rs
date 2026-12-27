@@ -425,7 +425,7 @@ impl Forge {
                 let program = crate::apps::program_of(&configured).unwrap_or("").to_string();
                 tracing::warn!("{program}: not installed");
                 self.spawn_child(&format!(
-                    "notify-send -a ForgeDE -i dialog-warning {} {}",
+                    "notify-send -a Hearth -i dialog-warning {} {}",
                     crate::apps::shell_quote(&format!("{program} isn't installed")),
                     crate::apps::shell_quote("Set another program in Settings → Default apps, or install it."),
                 ));

@@ -1,6 +1,6 @@
-# ForgeDE
+# Hearth
 
-Forge OS's own Wayland desktop. Rust owns everything on the frame path;
+Forge OS's own Wayland desktop (ForgeDE before 2.0). Rust owns everything on the frame path;
 Flutter only draws the shell chrome, so a slow widget can never drop a
 window frame or lag the mouse.
 
@@ -22,7 +22,7 @@ They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
 `packages/forge_bridge`).
 
 ## Using it
-- Log in: ForgeDE is Forge OS's only session (Hyprland left the ISO on
+- Log in: Hearth is Forge OS's only session (Hyprland left the ISO on
   30 Nov 2026); SDDM logs into it.
 - Nothing to memorise: **Super** opens the launcher; the grid button on the
   panel, **Super+K**, the top-left hot corner, or a right-click on any title
@@ -54,7 +54,7 @@ just test       # cargo tests + flutter analyze
 just bench      # performance budget (docs/adr/0006-budget.md)
 just install    # sudo, into /usr; adds the login-screen session only
 ```
-The ISO builds it as the `forgede` package (`packages/forgede/PKGBUILD`).
+The ISO builds it as the `hearth` package (`packages/hearth/PKGBUILD`).
 
 ## Layout
 ```
@@ -68,7 +68,7 @@ crates/forge-fetch    the fetch screen; presets and logo in data/
 crates/forge-wallpaper  the wallpaper engine; crates/forge-palette its colours
 packages/forge_bridge Dart bindings (generated) + cargokit plugin
 shell/  settings/     Flutter apps
-session/              login entry, forgede-session, systemd units, PAM, portals
+session/              login entry, hearth-session, systemd units, PAM, portals
 docs/adr/             one record per decision; 0007 lists where this differs from the plan
 tools/                nested.sh, bench.sh, install.sh
 ```

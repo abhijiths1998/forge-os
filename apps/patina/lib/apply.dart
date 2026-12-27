@@ -1,5 +1,5 @@
 // Applying a ForgeTheme to the desktop. Everything follows
-// ~/.config/forge/theme.json: hearth-comp (ForgeDE) and Hyprland's look
+// ~/.config/forge/theme.json: hearth-comp (Hearth) and Hyprland's look
 // (forge-session's theme.lua), the shells, the Forge apps, Meniscus and
 // Smithy read it; forge-theme-sync takes it to GTK, Qt, the prompt,
 // Flatpak and the login screen (hearth-daemon or forged also run it when the
@@ -35,7 +35,7 @@ set keepWallpaper(bool v) {
   _prefs.writeAsStringSync(jsonEncode({'keepWallpaper': v}));
 }
 
-/// The forge-theme-sync that came with ForgeDE (it has a version stamp): an old
+/// The forge-theme-sync that came with Hearth (it has a version stamp): an old
 /// copy elsewhere on PATH would push its own colours.
 String get themeSync {
   for (final dir in ['/usr/bin', '/usr/local/bin']) {

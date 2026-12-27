@@ -1,4 +1,4 @@
-//! forge-ipc: the one vocabulary ForgeDE's programs speak.
+//! forge-ipc: the one vocabulary Hearth's programs speak.
 //!
 //! hearth-comp (the compositor) and hearth-daemon (system services) each
 //! listen on a Unix socket; hearth-shell, temper and hearthctl connect

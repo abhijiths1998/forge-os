@@ -1,4 +1,4 @@
-// hearth-shell: ForgeDE's desktop chrome, all in one Flutter engine with five
+// hearth-shell: Hearth's desktop chrome, all in one Flutter engine with five
 // views (see linux/runner/my_application.cc): the panel along the top, the
 // dock along the bottom, the now-playing card above it, the overlay for
 // everything that pops up, and the desktop widgets (on the wallpaper, under
@@ -35,7 +35,7 @@ Future<void> main() async {
     final r = await _surfaces.invokeMapMethod<int, String>('roles');
     roles.addAll(r ?? const {});
   } catch (_) {
-    // Not under the ForgeDE runner (flutter test, a plain window): the one
+    // Not under the Hearth runner (flutter test, a plain window): the one
     // view is the panel.
   }
   final data = ShellWidgetData();

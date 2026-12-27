@@ -1777,7 +1777,7 @@ static void dropdown_toggle(GtkApplication *app)
         gtk_window_set_default_size(w->window, -1, w->dd_height);
         if (gtk_layer_is_supported()) {
             gtk_layer_init_for_window(w->window);
-            /* The name ForgeDE puts blurred glass behind; it dates from before
+            /* The name Hearth puts blurred glass behind; it dates from before
              * Meniscus and installed desktops know no other. */
             gtk_layer_set_namespace(w->window, "forge-terminal");
             gtk_layer_set_layer(w->window, GTK_LAYER_SHELL_LAYER_TOP);

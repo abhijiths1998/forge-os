@@ -189,7 +189,7 @@ class _MotionPageState extends State<MotionPage> {
       await Future<void>.delayed(Duration(milliseconds: (400 + 80000 / _choice.speed).round()));
       await Process.run('hearthctl', ['focus', me]);
     } on ProcessException {
-      // Not in ForgeDE: the preview has to do.
+      // Not in Hearth: the preview has to do.
     }
   }
 

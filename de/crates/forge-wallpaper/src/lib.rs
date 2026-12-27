@@ -1,4 +1,4 @@
-//! Forge's wallpaper engine, shared by hearth-daemon (ForgeDE) and hearthctl
+//! Forge's wallpaper engine, shared by hearth-daemon (Hearth) and hearthctl
 //! (which runs it itself when there's no daemon, as in the Hyprland session).
 //!
 //! - The library: the Forge wallpapers (/usr/share/wallpapers/Forge*, one
@@ -7,12 +7,12 @@
 //!   ~/.config/forge/wallpapers.toml (two levels deep). Scanned when asked:
 //!   a folder listing is cheaper than keeping watches.
 //! - Setting: ~/.local/state/forge/wallpaper is written (atomically), then the
-//!   picture is shown: hearth-comp over forge.sock in ForgeDE, else
+//!   picture is shown: hearth-comp over forge.sock in Hearth, else
 //!   forge-wallpaper (awww) with a transition.
 //! - Colour from the wallpaper: when theme.json has "accentFromWallpaper",
 //!   the palette (forge-palette) sets "accent", "tintHue" and the read-only
 //!   "wallpaperPalette" (and "dark", with "followWallpaperBrightness"); the
-//!   rest of theme.json is kept as it was. hearth-daemon (ForgeDE) or forged
+//!   rest of theme.json is kept as it was. hearth-daemon (Hearth) or forged
 //!   (Hyprland) then runs forge-theme-sync, as for any theme change.
 //! - Thumbnails: 512 px PNGs in ~/.cache/forge/wallpapers/, made on request.
 
@@ -322,7 +322,7 @@ pub fn info() -> WallpaperInfo {
 
 /// Puts the picture on screen.
 fn show(path: &Path) -> Result<(), String> {
-    // ForgeDE: the compositor draws it.
+    // Hearth: the compositor draws it.
     let sock = forge_ipc::comp_socket();
     if sock.exists() {
         if let Ok(mut c) = forge_ipc::Client::connect(&sock, "forge-wallpaper") {

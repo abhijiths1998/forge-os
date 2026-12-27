@@ -58,7 +58,7 @@ width for all boxes, because fastfetch can't pad values.
 Box titles take the accent, keys and edges the dim colour, values the
 terminal's text colour, all from `~/.config/forge/fastfetch/colors.jsonc`,
 which forge-theme-sync's `fastfetch` target writes from theme.json and the
-terminal palette (`docs/terminal-palette.md`). In ForgeDE, hearth-daemon
+terminal palette (`docs/terminal-palette.md`). In Hearth, hearth-daemon
 runs forge-theme-sync when theme.json changes. Without the file: the
 accent from theme.json and the terminal's bright black.
 
@@ -78,7 +78,7 @@ once (rsvg-convert, ImageMagick) and cached too.
 ## Speed
 About 8 ms warm on the dev laptop (Ryzen 5 7235HS): 1–2 ms preparing, the
 rest fastfetch (`--timing`). The firmware thermal profile is the slow
-part (~100 ms to read on this laptop), so outside ForgeDE (where
+part (~100 ms to read on this laptop), so outside Hearth (where
 hearth-daemon answers at once) the fetch shows the value the previous one
 found, and a detached `forge-fetch --refresh-thermal` reads it again.
 
@@ -88,9 +88,9 @@ found, and a detached `forge-fetch --refresh-thermal` reads it again.
   width for all boxes), JSONC, placeholders, detection, the shipped
   presets parse.
 - Timing for every preset; the glass layout through the kitty path (as
-  text); in nested ForgeDE, a new Meniscus tab shows the fetch, then
+  text); in nested Hearth, a new Meniscus tab shows the fetch, then
   the prompt; the drop-down and splits don't.
-- In nested ForgeDE with chafa: the emblem and cast logos beside the
+- In nested Hearth with chafa: the emblem and cast logos beside the
   boxes, and new tabs going round the cast.
 - The rotation modes, `--logos`, `--logo`, `--logo-mode` and a dropped-in
   PNG of one's own, from the command line.

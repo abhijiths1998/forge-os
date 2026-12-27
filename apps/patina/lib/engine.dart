@@ -1,5 +1,5 @@
 // The wallpaper engine, through `hearthctl wallpaper` (hearth-daemon's service
-// in ForgeDE; hearthctl runs the same engine itself in the other session),
+// in Hearth; hearthctl runs the same engine itself in the other session),
 // and forge-fetch for the Terminal & Fetch page. One way in, both sessions.
 import 'dart:convert';
 import 'dart:io';

@@ -45,7 +45,7 @@ pub struct Winit {
 
 pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
-    backend.window().set_title("ForgeDE (nested)");
+    backend.window().set_title("Hearth (nested)");
 
     let mode = Mode { size: backend.window_size(), refresh: 60_000 };
     let output = Output::new(

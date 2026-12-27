@@ -63,7 +63,7 @@ class ArtifactProvider {
       return result;
     }
 
-    // ForgeDE: distro Rust (no rustup) builds with plain cargo.
+    // Hearth: distro Rust (no rustup) builds with plain cargo.
     final rustup = hasRustup() ? Rustup() : null;
     for (final target in targets) {
       final builder = RustBuilder(target: target, environment: environment);

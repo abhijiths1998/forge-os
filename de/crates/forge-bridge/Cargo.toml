@@ -3,7 +3,7 @@ name = "forge_bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ForgeDE: forge-ipc for Dart (flutter_rust_bridge v2)"
+description = "Hearth: forge-ipc for Dart (flutter_rust_bridge v2)"
 
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]

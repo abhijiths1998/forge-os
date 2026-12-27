@@ -1,4 +1,4 @@
-//! hearth-portal: ForgeDE's backend for xdg-desktop-portal.
+//! hearth-portal: Hearth's backend for xdg-desktop-portal.
 //!
 //! Screenshot: apps (browsers, Flatpaks, OBS's "screenshot" source, GIMP)
 //! ask the portal, the portal asks us, we ask hearth-comp for a PNG over its

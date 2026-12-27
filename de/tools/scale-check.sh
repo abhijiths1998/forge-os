@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The shell must survive the screen changing scale or size under it. Changes
-# both, live, in a private nested ForgeDE (tools/shot.sh), with and without a
+# both, live, in a private nested Hearth (tools/shot.sh), with and without a
 # popup open, and after each change compares the picture with what a freshly
 # started shell draws. Build first (just build).
 #

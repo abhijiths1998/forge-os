@@ -1,4 +1,4 @@
-// Firstheat: first-boot onboarding for Forge OS (ForgeDE).
+// Firstheat: first-boot onboarding for Forge OS (Hearth).
 //
 // Shows first-boot choices (Flathub opt-in, NVIDIA re-check, codecs,
 // optional extra apps) plus the Keyboard Dojo tutorial that teaches the

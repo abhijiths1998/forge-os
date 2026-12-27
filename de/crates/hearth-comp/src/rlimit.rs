@@ -39,7 +39,7 @@ pub fn raise() {
 }
 
 /// What the programs we start are marked with for the kernel's out-of-memory
-/// killer, as systemd marks ForgeDE's own services. The compositor stays at
+/// killer, as systemd marks Hearth's own services. The compositor stays at
 /// its session's 0 (going below needs privilege), so an app goes first.
 const CHILD_OOM_SCORE: &[u8] = b"200";
 

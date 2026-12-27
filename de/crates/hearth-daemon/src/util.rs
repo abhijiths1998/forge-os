@@ -120,7 +120,7 @@ pub fn warn_shadowed(chosen: &std::path::Path) {
     let Some(first) = std::env::split_paths(&path).map(|d| d.join("forge-theme-sync")).find(|p| p.is_file()) else { return };
     if std::fs::read(&first).ok() != std::fs::read(chosen).ok() {
         tracing::warn!(
-            "{} (version {}) shadows {} (version {}) on PATH; ForgeDE runs the latter",
+            "{} (version {}) shadows {} (version {}) on PATH; Hearth runs the latter",
             first.display(),
             sync_version(&first).unwrap_or_else(|| "none".into()),
             chosen.display(),

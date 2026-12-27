@@ -15,7 +15,7 @@ endif()
 # - any_symbol_name: name of any exported symbol from the library.
 #                    used on windows to force linking with library.
 function(apply_cargokit target manifest_dir lib_name any_symbol_name)
-    # ForgeDE: an absolute manifest_dir is used as is.
+    # Hearth: an absolute manifest_dir is used as is.
     if(IS_ABSOLUTE "${manifest_dir}")
         set(CARGOKIT_MANIFEST "${manifest_dir}")
     else()

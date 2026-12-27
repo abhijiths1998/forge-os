@@ -1,4 +1,4 @@
-//! hearthctl: ForgeDE from the command line.
+//! hearthctl: Hearth from the command line.
 //!
 //!   hearthctl state                      compositor state (windows, workspaces, outputs)
 //!   hearthctl fetch [options]          the fetch screen (forge-fetch --help)
@@ -259,7 +259,7 @@ fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// `hearthctl wallpaper …`: through hearth-daemon when it runs (ForgeDE),
+/// `hearthctl wallpaper …`: through hearth-daemon when it runs (Hearth),
 /// else the same engine here (the Hyprland session has no hearth-daemon).
 fn wallpaper(args: &[String]) -> Result<(), String> {
     let a = |i: usize| args.get(i).map(String::as_str);

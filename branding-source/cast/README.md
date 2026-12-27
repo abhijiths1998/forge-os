@@ -31,7 +31,7 @@ Needs `rsvg-convert` (librsvg), Pillow and numpy.
 - **Fetch logos**: `de/crates/forge-fetch/data/logos/<name>.dark.png` and
   `.light.png`, 256 px, the character on a soft glass badge over
   transparency, plus `logos.json` (each one's title and its own colour,
-  which forge-fetch's "match" rotation compares with the accent). ForgeDE's
+  which forge-fetch's "match" rotation compares with the accent). Hearth's
   package installs them to `/usr/share/forge/logos/`. Commit them after
   changing the art.
 - **Wallpapers**: `out/cast-wallpaper-{light,dark}-WxH.png` at 1080p, 1440p

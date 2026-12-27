@@ -281,7 +281,7 @@ class _FetchPageState extends State<FetchPage> {
       else if (_presets.isEmpty)
         Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('forge-fetch isn\'t installed (it comes with ForgeDE).', style: TextStyle(color: p.dimText)))
+            child: Text('forge-fetch isn\'t installed (it comes with Hearth).', style: TextStyle(color: p.dimText)))
       else ...[
         Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: SectionLabel('The fetch screen', palette: p)),
         row(

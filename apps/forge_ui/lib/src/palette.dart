@@ -174,7 +174,7 @@ class ForgePalette {
   ForgeTheme get theme => colours.theme;
   bool get dark => theme.dark;
 
-  /// Under ForgeDE the window's glass (its tint too) is hearth-comp's, so the
+  /// Under Hearth the window's glass (its tint too) is hearth-comp's, so the
   /// app paints none of its own; elsewhere it brings the design's tint.
   static final bool onForgeGlass = Platform.environment['XDG_CURRENT_DESKTOP'] == 'Forge';
 

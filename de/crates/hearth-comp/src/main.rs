@@ -1,4 +1,4 @@
-//! hearth-comp: ForgeDE's compositor (Rust + Smithay). Draws windows and
+//! hearth-comp: Hearth's compositor (Rust + Smithay). Draws windows and
 //! their Forge title bars, workspaces, snapping, tiling, the lock screen
 //! and the alt-tab switcher; hearth-shell (Flutter) is just a client.
 //!
@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         udev::run(&mut event_loop, &mut state)?;
     }
-    tracing::info!("ForgeDE on {} (IPC {})", state.socket_name.to_string_lossy(), state.ipc.path().display());
+    tracing::info!("Hearth on {} (IPC {})", state.socket_name.to_string_lossy(), state.ipc.path().display());
 
     state.start_config_watch();
     state.start_idle_timer();

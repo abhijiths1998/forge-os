@@ -1,8 +1,8 @@
-# ForgeDE: just <recipe>. Needs rust (cargo), flutter, gtk-layer-shell.
+# Hearth: just <recipe>. Needs rust (cargo), flutter, gtk-layer-shell.
 #   just build     everything, release
-#   just nested    ForgeDE in a window on your current desktop (comp + daemon + shell)
+#   just nested    Hearth in a window on your current desktop (comp + daemon + shell)
 #   just test      Rust tests + Flutter analyze
-#   just bench     check the performance budget against a running ForgeDE
+#   just bench     check the performance budget against a running Hearth
 #   just install   into /usr (sudo): binaries, session entry, units, PAM, portal
 
 prefix := "/usr"
@@ -36,6 +36,6 @@ bench:
 install: build
     sudo tools/install.sh {{prefix}}
 
-# A long random test of a nested ForgeDE: just soak --minutes 120
+# A long random test of a nested Hearth: just soak --minutes 120
 soak *args: rust shell
     tools/soak.sh {{args}}

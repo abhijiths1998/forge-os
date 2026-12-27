@@ -36,7 +36,7 @@ hallmark edit FILE       # mark up an image
 
 How it works: each run takes the screenshot first, in the GTK runner
 (`linux/runner/capture.cc`, through grim: wlr-screencopy, which Hyprland and
-ForgeDE both offer), then starts Flutter. The area picker is a full-screen
+Hearth both offer), then starts Flutter. The area picker is a full-screen
 layer-shell surface that turns into the thumbnail; the editor is a separate
 run, in an ordinary window. Copying goes through `wl-copy` (it keeps the
 clipboard after Hallmark quits); text recognition through tesseract.

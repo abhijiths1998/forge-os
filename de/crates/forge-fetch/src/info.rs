@@ -107,7 +107,7 @@ fn shell_version(text: &str) -> Option<String> {
 fn session() -> Option<String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     Some(match desktop.as_str() {
-        d if d.split(':').any(|p| p == "Forge") => "ForgeDE".into(),
+        d if d.split(':').any(|p| p == "Forge") => "Hearth".into(),
         d if d.split(':').any(|p| p == "Hyprland") => "Forge on Hyprland".into(),
         "" if std::env::var("TERM").as_deref() == Ok("linux") => "Console".into(),
         "" => return None,
@@ -132,7 +132,7 @@ fn terminal() -> Option<String> {
     std::env::var("TERM").ok().filter(|t| !t.is_empty())
 }
 
-/// Quench's profile from hearth-daemon (ForgeDE), else the firmware's
+/// Quench's profile from hearth-daemon (Hearth), else the firmware's
 /// platform profile (any session).
 fn thermal() -> Option<String> {
     let socket = forge_ipc::daemon_socket();

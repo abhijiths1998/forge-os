@@ -1,6 +1,6 @@
 # Firstheat: first-boot onboarding + Keyboard Dojo
 
-The welcome screen for Forge OS (ForgeDE). Shows first-boot choices
+The welcome screen for Forge OS (Hearth). Shows first-boot choices
 (Flathub opt-in, NVIDIA re-check, codecs, optional extra apps) plus the
 Keyboard Dojo tutorial that teaches the most important shortcuts through
 guided, interactive exercises.

@@ -120,8 +120,8 @@ pub fn ended(state: &Forge) {
 fn offer(state: &Forge) {
     let flag = crate::apps::shell_quote(&flag_path().to_string_lossy());
     state.spawn_child(&format!(
-        "[ \"$(notify-send -a ForgeDE -u critical -i dialog-warning -A on='Turn effects on' 'Effects are off for now' \
-         'ForgeDE stopped twice just after login, so blur and animations are off. Your settings are unchanged.')\" = on ] \
+        "[ \"$(notify-send -a Hearth -u critical -i dialog-warning -A on='Turn effects on' 'Effects are off for now' \
+         'Hearth stopped twice just after login, so blur and animations are off. Your settings are unchanged.')\" = on ] \
          && rm -f {flag} && hearthctl reload"
     ));
 }

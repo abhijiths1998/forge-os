@@ -21,11 +21,11 @@ The "Wallpapers" launcher entry runs `patina --page wallpapers`.
 Everything goes through `~/.config/forge/theme.json` (read by hearth-comp,
 Hyprland's theme.lua, the shells, Forge apps, Meniscus, Smithy;
 forge-theme-sync takes it to GTK, Qt, the prompt, Flatpak, the login
-screen) and `hearthctl wallpaper` (hearth-daemon's engine in ForgeDE; hearthctl
+screen) and `hearthctl wallpaper` (hearth-daemon's engine in Hearth; hearthctl
 runs it itself elsewhere). With colour from wallpaper on, the accent in
 theme.json is the engine's and the app keeps it when it saves.
 
-Tested (29 Nov 2026, nested ForgeDE): Wallpapers page lists, previews the
+Tested (29 Nov 2026, nested Hearth): Wallpapers page lists, previews the
 palette, sets by keyboard with the accent following; `--apply` switches
 between Forge Glass (its wallpaper) and a saved theme with another.
 Not tried: the Hyprland session; saving a theme through the dialog by

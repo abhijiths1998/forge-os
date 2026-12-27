@@ -108,7 +108,7 @@ fn runtime_dir() -> PathBuf {
 
 /// Why a timed change shouldn't happen now, if there's a reason.
 pub fn paused(r: &Rotation) -> Option<String> {
-    // ForgeDE: the compositor knows; elsewhere, hyprlock / hyprctl.
+    // Hearth: the compositor knows; elsewhere, hyprlock / hyprctl.
     let sock = forge_ipc::comp_socket();
     let mut fullscreen = false;
     if sock.exists() {

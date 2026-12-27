@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A soak test of ForgeDE: a nested session of its own (tools/shot.sh: own HOME,
+# A soak test of Hearth: a nested session of its own (tools/shot.sh: own HOME,
 # config, runtime dir and bus) is driven at random for a long time and watched.
 #
 #   tools/soak.sh [--minutes 120] [--seed N] [--out DIR]

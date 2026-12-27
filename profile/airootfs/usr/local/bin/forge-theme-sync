@@ -12,7 +12,7 @@
 
 The theme is ~/.config/forge/theme.json: the Theming Kit, `forge theme`,
 `forge glass` and the Control Center's dark switch write it, and hearth-daemon
-(or forged) runs this shortly after it changes. ForgeDE runs the packaged copy,
+(or forged) runs this shortly after it changes. Hearth runs the packaged copy,
 whatever else is first on PATH; VERSION tells the copies apart. Forge's own apps, the shell and Forge
 Code read theme.json themselves. This takes it to the rest:
 
@@ -50,7 +50,7 @@ THEME = CONFIG / "forge/theme.json"
 SHELL = CONFIG / "forge/theme.sh"
 FASTFETCH = CONFIG / "forge/fastfetch/colors.jsonc"
 DATA = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local/share"))
-# The stamp ForgeDE looks for to tell this copy from an old one on PATH.
+# The stamp Hearth looks for to tell this copy from an old one on PATH.
 VERSION = "2026.12.25"
 LOGIN = Path("/usr/share/sddm/themes/forge-glass/theme.conf.user")
 DEFAULTS = {"dark": True, "accent": "#7F8EF5"}

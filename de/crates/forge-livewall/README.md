@@ -1,7 +1,7 @@
 # forge-livewall
 
 Forge's live wallpaper: a GLSL shader or a looping video on the background
-layer of every screen (wlr-layer-shell: ForgeDE and the Hyprland session
+layer of every screen (wlr-layer-shell: Hearth and the Hyprland session
 alike), behind the windows and over the still wallpaper.
 
 ```
@@ -33,14 +33,14 @@ exits at once.
   hearth-comp leaves the live layer out of its blur (no blur per frame).
   Turning it off puts the still wallpaper from before back.
 
-## Tested (29 Nov 2026, nested ForgeDE on the RTX 3050)
+## Tested (29 Nov 2026, nested Hearth on the RTX 3050)
 - Every shader compiles and draws; the poster becomes the wallpaper and
   the accent follows it; a full-screen window pauses it (CPU and GPU to 0)
   and it comes back; the Live page reads it and shows its cost.
 - Cost while drawing (aurora, 30 fps, scale 0.5): about 2-4 % of one CPU
   core. The GPU share read by `nvidia-smi pmon` jumped between 5 and 40 %
   nested inside KDE (per-process sampling of a nested client isn't
-  reliable): **measure it in a real ForgeDE session** before trusting the
+  reliable): **measure it in a real Hearth session** before trusting the
   ~2 % goal; 15 fps halves the work.
 - Not tried: video (mpv isn't installed on the dev laptop), the systemd
   unit (installing it would have drawn on the running KDE desktop), the

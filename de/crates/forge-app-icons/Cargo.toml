@@ -3,7 +3,7 @@ name = "forge-app-icons"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ForgeDE's uniform app icons: the set, the lookup and the tile"
+description = "Hearth's uniform app icons: the set, the lookup and the tile"
 
 [features]
 # The offline generator and contact sheets; the library needs no dependencies.

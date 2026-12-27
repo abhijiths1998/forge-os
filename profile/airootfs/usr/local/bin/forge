@@ -205,11 +205,11 @@ case "${cmd}" in
         fi
         ;;
     tile)
-        # ForgeDE keeps tiling per workspace; `hearthctl state` marks the
+        # Hearth keeps tiling per workspace; `hearthctl state` marks the
         # active one with * and tiled ones with T, e.g. "*1T(2) 2(0)".
-        have hearthctl || fail "hearthctl is missing (ForgeDE)"
+        have hearthctl || fail "hearthctl is missing (Hearth)"
         ws="$(hearthctl state 2>/dev/null | sed -n 's/^workspaces: //p' | sed 's/   \[locked\]$//')"
-        [[ -n "${ws}" ]] || fail "ForgeDE isn't running"
+        [[ -n "${ws}" ]] || fail "Hearth isn't running"
         read -r -a tokens <<<"${ws}"
         is_tiled() { [[ "$1" =~ T\([0-9]+\)$ ]]; }
         case "${1:-toggle}" in
@@ -248,7 +248,7 @@ case "${cmd}" in
         forge-mind ask --deep "$@"
         ;;
     keys)
-        # ForgeDE's shortcuts live in ~/.config/forge/forge.toml ([keybinds]);
+        # Hearth's shortcuts live in ~/.config/forge/forge.toml ([keybinds]);
         # Temper (Shortcuts) edits them with conflict checks.
         case "${1:-list}" in
             list)

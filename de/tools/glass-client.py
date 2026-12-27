@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A window with nothing in it, to see ForgeDE's glass alone (tools/shot.sh
+"""A window with nothing in it, to see Hearth's glass alone (tools/shot.sh
 --hook). Drag it anywhere to move it.
 
     glass-client.py [WIDTH HEIGHT]     default 1010 640

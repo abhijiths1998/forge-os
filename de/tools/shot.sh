@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A screenshot of ForgeDE without showing anything on your screen: hearth-comp,
+# A screenshot of Hearth without showing anything on your screen: hearth-comp,
 # hearth-daemon and hearth-shell run nested in a headless weston (GL renderer, so
 # on the real GPU) with their own runtime dir, HOME, config and session bus.
 # Build first (just build).
@@ -226,9 +226,9 @@ comp_env=(WAYLAND_DISPLAY=forge-host FORGE_TEST_INPUT=1 "RUST_LOG=hearth_comp=in
 ((${#extra[@]})) && comp_env+=("${extra[@]}")
 setsid "${session[@]}" "${comp_env[@]}" "$B/hearth-comp" --nested </dev/null >"$W/comp.log" 2>&1 &
 echo $! >"$W/comp.pid"
-wait_for "hearth-comp" grep -q 'ForgeDE on ' "$W/comp.log"
-wl=$(sed -n 's/.*ForgeDE on \([^ ]*\) (IPC .*/\1/p' "$W/comp.log" | head -1)
-sock=$(sed -n 's/.*ForgeDE on [^ ]* (IPC \([^)]*\)).*/\1/p' "$W/comp.log" | head -1)
+wait_for "hearth-comp" grep -q 'Hearth on ' "$W/comp.log"
+wl=$(sed -n 's/.*Hearth on \([^ ]*\) (IPC .*/\1/p' "$W/comp.log" | head -1)
+sock=$(sed -n 's/.*Hearth on [^ ]* (IPC \([^)]*\)).*/\1/p' "$W/comp.log" | head -1)
 inside=("${session[@]}" "WAYLAND_DISPLAY=$wl" "FORGE_SOCK=$sock" "FORGE_DAEMON_SOCK=$W/run/daemon.sock"
     GDK_BACKEND=wayland FORGE_TEST_INPUT=1)
 # weston-screenshooter writes into the folder it runs in.

@@ -3,7 +3,7 @@ name = "hearth-portal"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "ForgeDE's xdg-desktop-portal backend (Screenshot, PickColor)"
+description = "Hearth's xdg-desktop-portal backend (Screenshot, PickColor)"
 
 [dependencies]
 forge-ipc.workspace = true

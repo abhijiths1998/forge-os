@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ForgeDE performance budget (docs/adr/0006-budget.md). Run against a
-# running ForgeDE (real session or `just nested`); exits non-zero if any
+# Hearth performance budget (docs/adr/0006-budget.md). Run against a
+# running Hearth (real session or `just nested`); exits non-zero if any
 # number is over budget.
 #
 #   tools/bench.sh [seconds]     idle-CPU window, default 60 (plan: 300)

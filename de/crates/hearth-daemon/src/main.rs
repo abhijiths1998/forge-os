@@ -1,4 +1,4 @@
-//! hearth-daemon: ForgeDE's system services. Event-driven (D-Bus signals,
+//! hearth-daemon: Hearth's system services. Event-driven (D-Bus signals,
 //! libpulse events, inotify); polls nothing faster than once a second.
 
 mod app_tiles;
@@ -51,7 +51,7 @@ fn parse_args() -> Args {
             "--forged-name" => a.forged_name = it.next().unwrap_or_default(),
             "--notifications-name" => a.notif_name = it.next().unwrap_or_default(),
             "-h" | "--help" => {
-                println!("hearth-daemon [--replace] [--no-notifications] [--no-forged-compat] [--no-power-policy] [--forged-name NAME] [--notifications-name NAME]\n\nSystem services for ForgeDE; socket: $FORGE_DAEMON_SOCK or $XDG_RUNTIME_DIR/forge-daemon.sock");
+                println!("hearth-daemon [--replace] [--no-notifications] [--no-forged-compat] [--no-power-policy] [--forged-name NAME] [--notifications-name NAME]\n\nSystem services for Hearth; socket: $FORGE_DAEMON_SOCK or $XDG_RUNTIME_DIR/forge-daemon.sock");
                 std::process::exit(0);
             }
             other => {

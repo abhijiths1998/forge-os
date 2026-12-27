@@ -1,5 +1,5 @@
 //! forge-livewall: Forge's live wallpaper. A GLSL shader or a looping video
-//! on the background layer of every screen (wlr-layer-shell, so ForgeDE and
+//! on the background layer of every screen (wlr-layer-shell, so Hearth and
 //! the Hyprland session alike), behind the windows and over the still
 //! wallpaper.
 //!
