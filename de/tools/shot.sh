@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A screenshot of ForgeDE without showing anything on your screen: hearth-comp,
-# hearth-daemon and forge-shell run nested in a headless weston (GL renderer, so
+# hearth-daemon and hearth-shell run nested in a headless weston (GL renderer, so
 # on the real GPU) with their own runtime dir, HOME, config and session bus.
 # Build first (just build).
 #
@@ -29,7 +29,7 @@
 #     --notifications    hearth-daemon serves notifications, on the private
 #                        session bus (notify-send then shows toasts)
 #     --daemon-env NAME=VALUE, --shell-env NAME=VALUE
-#                        for hearth-daemon's or forge-shell's environment
+#                        for hearth-daemon's or hearth-shell's environment
 #     --host-shot        also <out>-host.png: what the host got on screen, so
 #                        with partial redraws (stale pixels show; the other
 #                        picture is always drawn afresh). $HOST_SHOT in --hook
@@ -42,7 +42,7 @@
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 B="${CARGO_TARGET_DIR:-$D/target}/release"
-SHELL_BIN="$D/shell/build/linux/x64/release/bundle/forge-shell"
+SHELL_BIN="$D/shell/build/linux/x64/release/bundle/hearth-shell"
 
 die() { echo "shot.sh: $*" >&2; exit 1; }
 
@@ -246,7 +246,7 @@ setsid "${inside[@]}" ${shell_env[@]+"${shell_env[@]}"} "$SHELL_BIN" </dev/null 
 shell_pid=$!
 ((new_user)) && { "${inside[@]}" "$B/hearthctl" wallpaper rotate --login </dev/null >"$W/login.log" 2>&1 || die "rotate --login"; }
 sleep "$wait"
-kill -0 "$shell_pid" 2>/dev/null || die "forge-shell exited"
+kill -0 "$shell_pid" 2>/dev/null || die "hearth-shell exited"
 
 if [[ -n $hook ]]; then
     "${inside[@]}" bash -c "$hook" </dev/null >"$W/hook.log" 2>&1

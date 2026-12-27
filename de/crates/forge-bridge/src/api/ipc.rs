@@ -33,20 +33,20 @@ fn pump(path: std::path::PathBuf, name: &'static str, sink: StreamSink<Event>) {
 
 /// Every compositor event (windows, workspaces, outputs, shell actions, lock).
 pub fn comp_events(sink: StreamSink<Event>) {
-    pump(comp_socket(), "forge-shell", sink);
+    pump(comp_socket(), "hearth-shell", sink);
 }
 
 /// Every daemon event (system state, notifications, OSD).
 pub fn daemon_events(sink: StreamSink<Event>) {
-    pump(daemon_socket(), "forge-shell", sink);
+    pump(daemon_socket(), "hearth-shell", sink);
 }
 
 pub fn comp_request(req: Request) -> Result<Reply, String> {
-    Client::connect(&comp_socket(), "forge-shell").and_then(|mut c| c.request(req)).map_err(|e| e.to_string())
+    Client::connect(&comp_socket(), "hearth-shell").and_then(|mut c| c.request(req)).map_err(|e| e.to_string())
 }
 
 pub fn daemon_request(req: Request) -> Result<Reply, String> {
-    Client::connect(&daemon_socket(), "forge-shell").and_then(|mut c| c.request(req)).map_err(|e| e.to_string())
+    Client::connect(&daemon_socket(), "hearth-shell").and_then(|mut c| c.request(req)).map_err(|e| e.to_string())
 }
 
 // ---- forge.toml ----

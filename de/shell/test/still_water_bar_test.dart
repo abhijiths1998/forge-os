@@ -8,10 +8,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart' as bridge;
 import 'package:forge_widget_kit/forge_widget_kit.dart' show tickingClock;
-import 'package:forge_shell/services/net_speed.dart';
-import 'package:forge_shell/services/shell_state.dart';
-import 'package:forge_shell/services/surfaces.dart';
-import 'package:forge_shell/surfaces/still_water_bar.dart';
+import 'package:hearth_shell/services/net_speed.dart';
+import 'package:hearth_shell/services/shell_state.dart';
+import 'package:hearth_shell/services/surfaces.dart';
+import 'package:hearth_shell/surfaces/still_water_bar.dart';
 
 class _Panel extends Fake implements bridge.Panel {
   _Panel(this.showTemperature);

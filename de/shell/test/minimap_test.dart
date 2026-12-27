@@ -3,8 +3,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forge_shell/services/minimap_layout.dart';
-import 'package:forge_shell/surfaces/minimap.dart';
+import 'package:hearth_shell/services/minimap_layout.dart';
+import 'package:hearth_shell/surfaces/minimap.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'toplevel.dart';

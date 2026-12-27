@@ -1,4 +1,4 @@
-//! forge.sock: how forge-shell, temper, hearth-daemon and hearthctl
+//! forge.sock: how hearth-shell, temper, hearth-daemon and hearthctl
 //! see and steer the compositor. Framed MessagePack (forge-ipc); see that
 //! crate for the messages. Subscribers get the current state at once and an
 //! event after every frame in which something they care about changed.

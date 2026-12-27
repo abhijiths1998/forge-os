@@ -8,7 +8,7 @@
 #   test/e2e.sh [check|shots|all]
 #
 # FORGE_DE: a de/ folder with hearth-comp, hearth-daemon, hearthctl and
-# forge-shell built (default: this repo's). Needs gnome-keyring, rsvg-convert
+# hearth-shell built (default: this repo's). Needs gnome-keyring, rsvg-convert
 # and a browser.
 set -u
 APP=$(cd "$(dirname "$0")/.." && pwd)

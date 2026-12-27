@@ -88,7 +88,7 @@ fn shell_glass(namespace: &str, theme_radius: f32) -> Option<([f32; 4], Thicknes
 }
 
 /// Shell layers drawn as separate glass pieces, read from their input
-/// region: forge-shell sets one rectangle per piece. "forge-bar": a pill
+/// region: hearth-shell sets one rectangle per piece. "forge-bar": a pill
 /// per module in the floating styles (none in classic: the whole bar takes
 /// input). "forge-widgets": a card per desktop widget. "forge-dock": the
 /// dock's pill (radius 26) and its name label; the thin strip that wakes a
@@ -131,7 +131,7 @@ fn join_bands(bands: impl IntoIterator<Item = Rectangle<i32, Logical>>) -> Vec<R
     out
 }
 
-/// The corner radius of forge-shell's widget cards (widgets/card.dart).
+/// The corner radius of hearth-shell's widget cards (widgets/card.dart).
 const WIDGET_RADIUS: f32 = 22.0;
 const DOCK_RADIUS: f32 = 26.0;
 

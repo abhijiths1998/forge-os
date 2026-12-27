@@ -21,7 +21,7 @@
 // GL_SRC_ALPHA, which multiplies by alpha a second time: on a transparent
 // window every translucent fill comes out at alpha squared (18 % white at
 // 3 %). It reaches GL through libepoxy's pointers, so those two are swapped for
-// ones that take the layer as it is (as forge-shell does). Looked up at run
+// ones that take the layer as it is (as hearth-shell does). Looked up at run
 // time, so runners need not link either library.
 typedef void (*ForgeBlend)(unsigned int, unsigned int);
 typedef void (*ForgeBlendSeparate)(unsigned int, unsigned int, unsigned int,

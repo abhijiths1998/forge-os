@@ -1,7 +1,7 @@
 // What the dock holds and what a click does.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forge_shell/services/dock_model.dart';
+import 'package:hearth_shell/services/dock_model.dart';
 
 import 'toplevel.dart';
 

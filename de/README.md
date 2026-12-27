@@ -8,7 +8,7 @@ window frame or lag the mouse.
 |---|---|---|
 | `hearth-comp` | compositor: windows, title bars, workspaces, snapping, tiling, alt-tab, lock screen, wallpaper, effects | Rust (Smithay) |
 | `hearth-daemon` | system state: notifications, network, Bluetooth, sound, brightness, battery, power profiles, Quench, CPU/GPU/RAM stats, media; replaces the Python `forged` (same D-Bus API) | Rust (tokio, zbus) |
-| `forge-shell` | panel, launcher, shortcut panel, quick settings, notifications, OSD | Flutter (one engine, two layer surfaces) |
+| `hearth-shell` | panel, launcher, shortcut panel, quick settings, notifications, OSD | Flutter (one engine, two layer surfaces) |
 | `temper` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
 | `hearthctl` | everything from the command line | Rust |
 | `hearth-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |

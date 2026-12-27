@@ -8,7 +8,7 @@
 set -u
 D=$(cd "$(dirname "$0")/.." && pwd)
 F="${CARGO_TARGET_DIR:-$D/target}/release/hearthctl"
-SHELL_BIN="$D/shell/build/linux/x64/release/bundle/forge-shell"
+SHELL_BIN="$D/shell/build/linux/x64/release/bundle/hearth-shell"
 O=$(realpath -m "${1:-$D/target/scale}")
 mkdir -p "$O"
 python3 -c 'import PIL' 2>/dev/null || { echo "scale-check: needs python-pillow" >&2; exit 1; }
@@ -26,7 +26,7 @@ toml="$W/config/forge/forge.toml"
 
 shell_pids() {
     local p
-    for p in $(pgrep -x forge-shell); do
+    for p in $(pgrep -x hearth-shell); do
         grep -qzxF "FORGE_SHOT_ID=$W" "/proc/$p/environ" 2>/dev/null && echo "$p"
     done
 }
@@ -102,7 +102,7 @@ step() { # popup|bare, command…
     "$@"
     sleep 5
     if [[ -z $(shell_pids) ]]; then
-        echo "FAIL  $name: forge-shell is gone"
+        echo "FAIL  $name: hearth-shell is gone"
         fails=$((fails + 1))
         return
     fi

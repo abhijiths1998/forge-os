@@ -1,6 +1,6 @@
 //! hearth-comp: ForgeDE's compositor (Rust + Smithay). Draws windows and
 //! their Forge title bars, workspaces, snapping, tiling, the lock screen
-//! and the alt-tab switcher; forge-shell (Flutter) is just a client.
+//! and the alt-tab switcher; hearth-shell (Flutter) is just a client.
 //!
 //!   hearth-comp [--startup "cmd" ...]   on the screens (TTY / login manager)
 //!   hearth-comp --nested [...]          in a window (auto when WAYLAND_DISPLAY/DISPLAY is set)

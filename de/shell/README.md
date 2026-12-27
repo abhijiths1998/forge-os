@@ -1,4 +1,4 @@
-# forge_shell
+# hearth_shell
 
 A new Flutter project.
 

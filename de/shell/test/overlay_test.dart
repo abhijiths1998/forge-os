@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart' as bridge;
 import 'package:forge_bridge/forge_bridge.dart' show RustLib;
 import 'package:forge_bridge/src/rust/frb_generated.dart' show RustLibApi;
-import 'package:forge_shell/services/panes.dart';
-import 'package:forge_shell/services/shell_state.dart';
-import 'package:forge_shell/surfaces/calendar.dart';
-import 'package:forge_shell/surfaces/launcher.dart';
-import 'package:forge_shell/surfaces/overlay.dart';
-import 'package:forge_shell/surfaces/quick_settings.dart';
-import 'package:forge_shell/surfaces/still_water_bar.dart';
+import 'package:hearth_shell/services/panes.dart';
+import 'package:hearth_shell/services/shell_state.dart';
+import 'package:hearth_shell/surfaces/calendar.dart';
+import 'package:hearth_shell/surfaces/launcher.dart';
+import 'package:hearth_shell/surfaces/overlay.dart';
+import 'package:hearth_shell/surfaces/quick_settings.dart';
+import 'package:hearth_shell/surfaces/still_water_bar.dart';
 
 bridge.DesktopApp app(String id, String name) => bridge.DesktopApp(
     id: id, name: name, genericName: '', comment: '', exec: 'true', iconPath: '', keywords: const [], categories: const [], terminal: false, wmClass: '');

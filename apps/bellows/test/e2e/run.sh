@@ -3,7 +3,7 @@
 # clip becomes text in a focused window; other scripts; a focus change; the
 # virtual keyboard from a sandbox; a locked session. Also the screenshots, in
 # de/target/bellows/. Needs hearth-comp, hearth-daemon, hearthctl (release),
-# forge-shell and `flutter build linux --release` here. Run through the
+# hearth-shell and `flutter build linux --release` here. Run through the
 # sandbox:  ~/.local/share/forge-sandbox/safe apps/bellows/test/e2e/run.sh
 #
 #   run.sh [typing|shots]

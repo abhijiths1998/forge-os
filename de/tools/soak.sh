@@ -175,7 +175,7 @@ def one(name):
     return pids[0]
 
 comp = int(open(f"{W}/comp.pid").read())
-shell = one("forge-shell")
+shell = one("hearth-shell")
 daemon = one("hearth-daemon")
 # The environment the shell was given is the session's.
 ENV = dict(e.split("=", 1) for e in open(f"/proc/{shell}/environ").read().split("\0") if "=" in e)
@@ -219,7 +219,7 @@ def count_frames():
 
 def check():
     """Everything that must be so at any time."""
-    for name, pid in (("the compositor", comp), ("hearth-daemon", daemon), ("forge-shell", shell)):
+    for name, pid in (("the compositor", comp), ("hearth-daemon", daemon), ("hearth-shell", shell)):
         if not alive(pid):
             raise Fail(f"{name} died")
     for log in ("comp", "daemon", "shell"):
@@ -418,7 +418,7 @@ def display():
     return what
 
 def kill_client():
-    victims = [p for p, n in procs().items() if n.startswith("forge-") and p not in (comp, shell, daemon) and not n.startswith(("hearth-comp", "forge-shell", "hearth-daemon"))]
+    victims = [p for p, n in procs().items() if n.startswith("forge-") and p not in (comp, shell, daemon) and not n.startswith(("hearth-comp", "hearth-shell", "hearth-daemon"))]
     if not victims:
         return open_app()
     os.kill(rng.choice(victims), signal.SIGKILL)
@@ -430,7 +430,7 @@ def kill_shell():
     time.sleep(1)
     env = dict(ENV)
     with open(f"{W}/shell.log", "a") as log:
-        child = subprocess.Popen([f"{D}/shell/build/linux/x64/release/bundle/forge-shell"], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        child = subprocess.Popen([f"{D}/shell/build/linux/x64/release/bundle/hearth-shell"], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     shell = child.pid
     time.sleep(4)
 

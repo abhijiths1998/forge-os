@@ -82,7 +82,7 @@ pub enum GlassThickness {
     Thick,
 }
 
-/// One open panel on forge-shell's overlay. hearth-comp draws the glass under
+/// One open panel on hearth-shell's overlay. hearth-comp draws the glass under
 /// it, animates glass and content together and clips the content to it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct GlassPane {
@@ -130,10 +130,10 @@ pub enum Request {
     /// Show or hide the compositor's alt-tab switcher.
     WindowSwitcher { show: bool },
     Lock,
-    /// forge-shell: where each window's dock icon is (logical px on the
+    /// hearth-shell: where each window's dock icon is (logical px on the
     /// screen), so it minimises into it. Replaces the earlier list.
     DockTargets { targets: Vec<DockTarget> },
-    /// forge-shell: the panes of everything open on its overlay, back to
+    /// hearth-shell: the panes of everything open on its overlay, back to
     /// front. Replaces the earlier list; a `seq` not above the last one seen
     /// for the same overlay surface is stale and ignored.
     Panes { seq: u64, panes: Vec<GlassPane> },

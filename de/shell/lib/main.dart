@@ -1,4 +1,4 @@
-// forge-shell: ForgeDE's desktop chrome, all in one Flutter engine with five
+// hearth-shell: ForgeDE's desktop chrome, all in one Flutter engine with five
 // views (see linux/runner/my_application.cc): the panel along the top, the
 // dock along the bottom, the now-playing card above it, the overlay for
 // everything that pops up, and the desktop widgets (on the wallpaper, under

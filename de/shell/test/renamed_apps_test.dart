@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart';
-import 'package:forge_shell/services/dock_model.dart';
-import 'package:forge_shell/surfaces/launcher.dart';
+import 'package:hearth_shell/services/dock_model.dart';
+import 'package:hearth_shell/surfaces/launcher.dart';
 
 
 DesktopApp entry(String app, String id) {

@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart' as bridge;
-import 'package:forge_shell/services/panes.dart';
-import 'package:forge_shell/services/recent.dart';
-import 'package:forge_shell/widgets/presence.dart';
+import 'package:hearth_shell/services/panes.dart';
+import 'package:hearth_shell/services/recent.dart';
+import 'package:hearth_shell/widgets/presence.dart';
 
 void main() {
   late List<List<bridge.GlassPane>> sent;

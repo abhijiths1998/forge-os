@@ -7,10 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_bridge/src/rust/frb_generated.dart' show RustLibApi;
-import 'package:forge_shell/services/ask.dart';
-import 'package:forge_shell/services/panes.dart';
-import 'package:forge_shell/services/shell_state.dart';
-import 'package:forge_shell/surfaces/launcher.dart';
+import 'package:hearth_shell/services/ask.dart';
+import 'package:hearth_shell/services/panes.dart';
+import 'package:hearth_shell/services/shell_state.dart';
+import 'package:hearth_shell/surfaces/launcher.dart';
 
 class _Api extends Fake implements RustLibApi {
   final searches = <String>[];

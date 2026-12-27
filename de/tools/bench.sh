@@ -10,7 +10,7 @@
 set -u
 secs=${1:-60}
 fail=0
-declare -A budget_mb=([hearth-comp]=80 [hearth-daemon]=40 [forge-shell]=250)
+declare -A budget_mb=([hearth-comp]=80 [hearth-daemon]=40 [hearth-shell]=250)
 total_budget_mb=400
 cpu_budget_pct=1.0
 
@@ -20,7 +20,7 @@ ticks() { awk '{print $14+$15}' "/proc/$1/stat" 2>/dev/null; }
 declare -A pid
 total=0
 printf '%-14s %8s %8s\n' process 'PSS MB' budget
-for p in hearth-comp hearth-daemon forge-shell; do
+for p in hearth-comp hearth-daemon hearth-shell; do
     pid[$p]=$(pgrep -x "$p" | head -1)
     if [[ -z ${pid[$p]} ]]; then
         echo "$p: not running"; fail=1; continue

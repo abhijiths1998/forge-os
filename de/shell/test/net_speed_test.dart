@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forge_shell/services/net_speed.dart';
+import 'package:hearth_shell/services/net_speed.dart';
 
 void main() {
   test('parseNetDev skips loopback and sums active interfaces', () {

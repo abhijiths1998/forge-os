@@ -77,7 +77,7 @@ pub fn icon_for(name: String, icon_theme: String) -> Option<String> {
 pub fn launch_app(app: DesktopApp, terminal: String) -> Result<(), String> {
     let command = if app.terminal { format!("{terminal} -e {}", app.exec) } else { app.exec };
     let command = format!("{command} >/dev/null 2>&1");
-    forge_ipc::Client::connect(&forge_ipc::comp_socket(), "forge-shell")
+    forge_ipc::Client::connect(&forge_ipc::comp_socket(), "hearth-shell")
         .and_then(|mut c| c.request(forge_ipc::Request::Launch { command }))
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -130,7 +130,7 @@ pub fn search_files(query: String, limit: u32) -> Vec<FileHit> {
 #[frb(sync)]
 pub fn open_path(path: String) -> Result<(), String> {
     let p = path.replace('\'', "'\\''");
-    forge_ipc::Client::connect(&forge_ipc::comp_socket(), "forge-shell")
+    forge_ipc::Client::connect(&forge_ipc::comp_socket(), "hearth-shell")
         .and_then(|mut c| c.request(forge_ipc::Request::Launch { command: format!("xdg-open '{p}' >/dev/null 2>&1") }))
         .map(|_| ())
         .map_err(|e| e.to_string())

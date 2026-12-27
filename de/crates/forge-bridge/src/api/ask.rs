@@ -202,7 +202,7 @@ pub fn open_at(path: String, line: u32, editor: String, terminal: String) -> Res
         p.contains('/') && Path::new(p).exists() || std::env::var("PATH").is_ok_and(|v| v.split(':').any(|d| Path::new(d).join(p).exists()))
     });
     match open_command(&editor, &terminal, &path, line).filter(|_| installed) {
-        Some(command) => forge_ipc::Client::connect(&forge_ipc::comp_socket(), "forge-shell")
+        Some(command) => forge_ipc::Client::connect(&forge_ipc::comp_socket(), "hearth-shell")
             .and_then(|mut c| c.request(forge_ipc::Request::Launch { command: format!("{command} >/dev/null 2>&1") }))
             .map(|_| ())
             .map_err(|e| e.to_string()),

@@ -17,7 +17,7 @@ wl=$(grep -o 'ForgeDE on [^ ]*' "$run/comp.log" | tail -1 | cut -d' ' -f3)
 # notification server and forged alone.
 export FORGE_DAEMON_SOCK="$run/daemon.sock"
 "$D/target/release/hearth-daemon" --no-notifications --no-forged-compat --no-power-policy >"$run/daemon.log" 2>&1 &
-WAYLAND_DISPLAY=$wl GDK_BACKEND=wayland "$D/shell/build/linux/x64/release/bundle/forge-shell" >"$run/shell.log" 2>&1 &
+WAYLAND_DISPLAY=$wl GDK_BACKEND=wayland "$D/shell/build/linux/x64/release/bundle/hearth-shell" >"$run/shell.log" 2>&1 &
 echo "ForgeDE nested on $wl. In another terminal:"
 echo "  export FORGE_SOCK=$FORGE_SOCK FORGE_DAEMON_SOCK=$FORGE_DAEMON_SOCK"
 echo "  $D/target/release/hearthctl state"

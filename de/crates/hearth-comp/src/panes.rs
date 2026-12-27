@@ -1,4 +1,4 @@
-//! The panes of what's open on forge-shell's overlay (launcher, quick
+//! The panes of what's open on hearth-shell's overlay (launcher, quick
 //! settings, toasts…). The shell lays each panel out at its final size and
 //! says where it is (forge_ipc::Request::Panes); here glass and content are
 //! animated together: a panel grows from its origin and fades, its size

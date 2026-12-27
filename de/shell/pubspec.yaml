@@ -1,4 +1,4 @@
-name: forge_shell
+name: hearth_shell
 description: "ForgeDE's shell: panel, launcher, shortcut panel, quick settings, notifications, OSD."
 publish_to: 'none'
 version: 0.1.0

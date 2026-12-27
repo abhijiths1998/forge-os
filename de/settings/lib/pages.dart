@@ -1,5 +1,5 @@
 // The settings pages. Each edits SettingsModel.config in place and calls
-// changed() (saved a moment later), or asks forge-daemon to act now.
+// changed() (saved a moment later), or asks hearth-daemon to act now.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -215,7 +215,7 @@ class DisplaysPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final outs = m.compState?.outputs ?? const <OutputInfo>[];
     if (outs.isEmpty) {
-      return Text('No screens reported (is forge-comp running?).', style: TextStyle(color: m.palette.dimText));
+      return Text('No screens reported (is hearth-comp running?).', style: TextStyle(color: m.palette.dimText));
     }
     return Column(children: [
       for (final o in outs)
@@ -598,7 +598,7 @@ class PanelPage extends StatelessWidget {
         }, (v) => p.style = v),
         if (!still) ...[
           slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
-          toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Quench', p.showSystemStats, (v) => p.showSystemStats = v),
+          toggle(m, 'CPU and memory', 'Live, from hearth-daemon; click opens Quench', p.showSystemStats, (v) => p.showSystemStats = v),
           toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),
         ],
         toggle(m, '24-hour clock', null, p.clock24H, (v) => p.clock24H = v),
@@ -661,7 +661,7 @@ class NetworkPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sys = m.system;
-    if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    if (sys == null) return Text('hearth-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
     final n = sys.network;
     return Column(children: [
       Section(
@@ -788,7 +788,7 @@ class _BluetoothPageState extends State<BluetoothPage> {
     final m = _m;
     final dim = TextStyle(color: m.palette.dimText);
     final sys = m.system;
-    if (sys == null) return Text('forge-daemon isn\'t running.', style: dim);
+    if (sys == null) return Text('hearth-daemon isn\'t running.', style: dim);
     final b = sys.bluetooth;
     if (!b.available) return Text('No Bluetooth adapter found (or BlueZ isn\'t running).', style: dim);
     final mine = [for (final d in b.devices) if (d.paired || d.connected) d];
@@ -896,7 +896,7 @@ class SoundPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sys = m.system;
-    if (sys == null) return Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    if (sys == null) return Text('hearth-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
     final a = sys.audio;
     return Column(children: [
       Section(m: m, title: 'Output', children: [
@@ -1021,7 +1021,7 @@ class PowerPage extends StatelessWidget {
               pw.batteryCare, (v) => pw.batteryCare = v),
         ]),
     ];
-    if (sys == null) return Column(children: [...config, Text('forge-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText))]);
+    if (sys == null) return Column(children: [...config, Text('hearth-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText))]);
     final b = sys.battery;
     final th = sys.thermal;
     final st = sys.system;
@@ -1069,13 +1069,14 @@ class AboutPage extends StatelessWidget {
   const AboutPage({super.key, required this.m});
   final SettingsModel m;
 
-  static String _pss(String proc) {
+  // The names before 2.0 are read too: an older desktop may be what's running.
+  static String _pss(List<String> procs) {
     try {
       for (final d in Directory('/proc').listSync()) {
         final name = d.path.split('/').last;
         if (int.tryParse(name) == null) continue;
         final comm = File('${d.path}/comm');
-        if (!comm.existsSync() || comm.readAsStringSync().trim() != proc) continue;
+        if (!comm.existsSync() || !procs.contains(comm.readAsStringSync().trim())) continue;
         final roll = File('${d.path}/smaps_rollup').readAsStringSync();
         final pss = RegExp(r'^Pss:\s+(\d+)', multiLine: true).firstMatch(roll)?.group(1);
         if (pss != null) return '${(int.parse(pss) / 1024).round()} MB';
@@ -1096,16 +1097,16 @@ class AboutPage extends StatelessWidget {
     return Column(children: [
       Section(m: m, title: 'This computer', children: [
         ListTile(title: const Text('System'), trailing: Text(release)),
-        ListTile(title: const Text('Desktop'), trailing: const Text('ForgeDE 0.1 (Rust compositor + Flutter shell)')),
+        ListTile(title: const Text('Desktop'), trailing: const Text('Hearth 0.1 (Rust compositor + Flutter shell)')),
         if (st != null) ...[
           ListTile(title: const Text('Memory'), trailing: Text('${(st.memUsedMb / 1024).toStringAsFixed(1)} of ${(st.memTotalMb / 1024).toStringAsFixed(1)} GB in use')),
           ListTile(title: const Text('Processor'), trailing: Text('${st.perCore.length} threads · ${st.cpuMhz} MHz')),
           ListTile(title: const Text('Up'), trailing: Text('${st.uptimeSecs ~/ 3600} h ${(st.uptimeSecs % 3600) ~/ 60} min')),
         ],
       ]),
-      Section(m: m, title: 'ForgeDE memory (PSS)', children: [
-        for (final p in ['forge-comp', 'forge-daemon', 'forge-shell'])
-          ListTile(title: Text(p), trailing: Text(_pss(p))),
+      Section(m: m, title: 'Hearth memory (PSS)', children: [
+        for (final p in ['comp', 'daemon', 'shell'])
+          ListTile(title: Text('hearth-$p'), trailing: Text(_pss(['hearth-$p', 'forge-$p']))),
       ]),
       Section(m: m, title: 'Settings file', children: [
         ListTile(title: Text(configPath()), subtitle: const Text('Plain TOML; edits by hand apply at once too')),

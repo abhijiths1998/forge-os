@@ -21,7 +21,7 @@ live whoever changes it (a volume key, another app, `forge theme`):
   thermal      forge-thermal            set: a profile name
   dark         Forge theme              set: on | off | toggle
   tiling       Hyprland, per workspace  set: on | off | toggle  (the focused workspace)
-  dnd          do not disturb          set: on | off | toggle  (forge-shell holds pop-ups back)
+  dnd          do not disturb          set: on | off | toggle  (hearth-shell holds pop-ups back)
   battery      UPower                   (read only)
   media        MPRIS players            (forged media ...)
 
@@ -646,7 +646,7 @@ def serve():
 
 # --- CLI ------------------------------------------------------------------
 def watch():
-    """The state as one JSON line now, then a line on every change (forge-shell
+    """The state as one JSON line now, then a line on every change (hearth-shell
     reads this; Quickshell has no D-Bus client of its own)."""
     import dbus
     from dbus.mainloop.glib import DBusGMainLoop

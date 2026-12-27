@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:forge_shell/widgets/presence.dart';
+import 'package:hearth_shell/widgets/presence.dart';
 
 void main() {
   test('content lingers as long as the compositor takes', () {

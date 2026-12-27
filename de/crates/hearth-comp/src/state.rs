@@ -120,7 +120,7 @@ pub struct Forge {
     pub ghosts: Vec<crate::anim::Ghost>,
     /// Windows moving with a theme.json effect (motion_draw.rs).
     pub stage: crate::motion_draw::Stage,
-    /// Each window's icon in the dock (surface-local), from forge-shell.
+    /// Each window's icon in the dock (surface-local), from hearth-shell.
     pub dock_targets: std::collections::HashMap<u32, forge_ipc::Rect>,
     /// The renderer's context, for keeping a closing window's textures.
     pub render_ctx: Option<smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>>,

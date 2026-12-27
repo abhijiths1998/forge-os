@@ -1,4 +1,4 @@
-// forge-shell's GTK side: ONE Flutter engine driving five layer-shell
+// hearth-shell's GTK side: ONE Flutter engine driving five layer-shell
 // surfaces (multi-view), so the whole shell costs one engine's memory:
 //
 //   panel    Top layer, along the top edge, reserves its height. Always shown.
@@ -77,12 +77,12 @@ static char** restart_args = nullptr;
 
 static void restart(const char* why) {
   if (restart_args == nullptr) return;
-  g_message("forge-shell starts over: %s", why);
+  g_message("hearth-shell starts over: %s", why);
   // The engine and the GPU driver open descriptors that would otherwise live
   // through the exec, four more with every change of screen.
   close_range(3, ~0U, CLOSE_RANGE_CLOEXEC);
   execv("/proc/self/exe", restart_args);
-  g_warning("forge-shell could not restart");
+  g_warning("hearth-shell could not restart");
 }
 
 static void scale_changed_cb(GtkWidget* window, GParamSpec*, gpointer) {
@@ -522,7 +522,7 @@ static void my_application_activate(GApplication* application) {
 
   views_scale = gtk_widget_get_scale_factor(GTK_WIDGET(self->panel));
   GPtrArray* args = g_ptr_array_new();
-  g_ptr_array_add(args, g_strdup("forge-shell"));
+  g_ptr_array_add(args, g_strdup("hearth-shell"));
   for (char** a = self->dart_entrypoint_arguments; a != nullptr && *a != nullptr; a++) g_ptr_array_add(args, g_strdup(*a));
   g_ptr_array_add(args, nullptr);
   restart_args = reinterpret_cast<char**>(g_ptr_array_free(args, FALSE));
@@ -572,7 +572,7 @@ static void my_application_init(MyApplication* self) {}
 
 MyApplication* my_application_new() {
   // One shell per session.
-  g_set_prgname("forge-shell");
+  g_set_prgname("hearth-shell");
   return MY_APPLICATION(g_object_new(my_application_get_type(), "application-id", "org.forgeos.shell",
                                      "flags", G_APPLICATION_NON_UNIQUE, nullptr));
 }
