@@ -12,6 +12,13 @@ the system.
 | `dev-install-app.sh <app>...` | Builds `apps/<app>` and installs it to `~/.local` (bundle, command, desktop files), restarting it if it was running |
 | `sudo install-thermal.sh` | Installs this checkout's `forge-thermal`, its profiles, service, resume hook and polkit action, then re-applies the saved profile |
 
+## Forge OS 2.0 on a machine with an older ForgeDE
+
+| Script | What it does |
+|---|---|
+| `build-forge-2.sh [package...]` | Builds Hearth and every app as packages from the last commit into `de/target/forge-2/` (no root, nothing installed) |
+| `install-forge-2.sh [--dry-run \| --undo]` | Installs that build: Hearth beside the old desktop, the apps as packages, after a dated backup in `~/forge-2-backups/`; `--undo` puts everything back |
+
 ## Games and freezes
 
 | Script | What it does |
