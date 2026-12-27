@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Forge Calendar
-Comment=Runs hidden so calendar reminders arrive on time
-Exec=forge-calendar --background
-Icon=org.forgeos.calendar
-NoDisplay=true

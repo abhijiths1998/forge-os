@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Daymark
+Comment=Runs hidden so calendar reminders arrive on time
+Exec=daymark --background
+Icon=org.forgeos.daymark
+NoDisplay=true

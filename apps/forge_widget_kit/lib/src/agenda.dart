@@ -1,4 +1,4 @@
-// Forge Calendar's own files (~/.local/share/forgeos/calendar), read and never
+// Daymark's own files (~/.local/share/forgeos/calendar), read and never
 // written: the events that are on or coming.
 
 import 'dart:async';
@@ -6,7 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:forge_calendar/ics.dart';
+import 'package:daymark/ics.dart';
 
 import 'files.dart';
 

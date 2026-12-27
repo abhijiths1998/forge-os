@@ -44,7 +44,7 @@ APPS = [
     ("org.forgeos.gaming", "gamepad-2", "#a9a2dc", "#6c68ae", "apps/forge-gaming/data/icons"),
     ("org.forgeos.store", "shopping-bag", "#9dc2a4", "#5b8f83", "apps/forge-store/data/icons"),
     ("org.forgeos.desktopsettings", "sliders-horizontal", "#b9c1cf", "#77839a", "de/session/icons"),
-    ("org.forgeos.calendar", "calendar-days", "#e7a3a0", "#b4606e", "apps/forge-calendar/data/icons"),
+    ("org.forgeos.daymark", "calendar-days", "#e7a3a0", "#b4606e", "apps/daymark/data/icons"),
     ("org.forgeos.thermal", "thermometer", "#e9968a", "#a84f5e", "apps/forge-thermal/data/icons"),
     ("org.forgeos.themes", "palette", "#c9a5db", "#8a62a6", "apps/forge-themes/data/icons"),
     ("org.forgeos.wallpapers", "image", "#8cc8c0", "#3f8385", "apps/forge-themes/data/icons"),

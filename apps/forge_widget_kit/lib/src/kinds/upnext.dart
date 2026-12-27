@@ -1,7 +1,7 @@
-// Today's and the next events from Forge Calendar.
+// Today's and the next events from Daymark.
 
 import 'package:flutter/material.dart';
-import 'package:forge_calendar/ics.dart';
+import 'package:daymark/ics.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import '../agenda.dart';
@@ -9,12 +9,12 @@ import '../kit.dart';
 import '../parts.dart';
 import '../ticking.dart';
 
-const calendarApp = 'org.forgeos.calendar';
+const calendarApp = 'org.forgeos.daymark';
 
 final upNextKind = WidgetKind(
   id: 'upnext',
   name: 'Up next',
-  description: 'What is coming in Forge Calendar',
+  description: 'What is coming in Daymark',
   icon: Icons.event_rounded,
   group: 'Productivity',
   small: const Size(240, 150),

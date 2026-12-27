@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Daymark
+GenericName=Calendar
+Comment=Your events, repeats and reminders
+Exec=daymark
+Icon=org.forgeos.daymark
+Terminal=false
+Categories=Office;Calendar;
+Keywords=calendar;forge calendar;events;agenda;schedule;reminder;appointment;ics;
+MimeType=text/calendar;
+StartupNotify=true
+StartupWMClass=org.forgeos.daymark

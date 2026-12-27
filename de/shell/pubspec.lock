@@ -122,10 +122,10 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
-  forge_calendar:
+  daymark:
     dependency: "direct main"
     description:
-      path: "../../apps/forge-calendar"
+      path: "../../apps/daymark"
       relative: true
     source: path
     version: "1.0.0"

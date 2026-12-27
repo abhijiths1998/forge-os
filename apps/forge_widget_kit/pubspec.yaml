@@ -15,8 +15,8 @@ dependencies:
   forge_ui:
     path: ../forge_ui
   # The .ics parser (lib/ics.dart), for "Up next".
-  forge_calendar:
-    path: ../forge-calendar
+  daymark:
+    path: ../daymark
 
 dev_dependencies:
   flutter_test:

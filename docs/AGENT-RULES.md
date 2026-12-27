@@ -7,6 +7,6 @@
 - Never touch the user's live desktop, clipboard, microphone, keyring, browser profile or personal files, and never screenshot their screen. See your work with `de/tools/shot.sh` (private headless desktop). The binaries it needs may have to be built here first; reuse them if another agent already built them.
 - Only stop processes you started.
 - Commands should finish in about a minute where possible: split independent parts and run them side by side. Don't skip tests to save time.
-- New apps are Flutter on `apps/forge_ui` in the Still Water look (`de/docs/design/still-water/`; the pictures win over the text), laid out like `apps/forge-calendar` or, for layer-shell overlays, `apps/forge-shot`: lib/, linux/, data/ (.desktop, icon), test/, PKGBUILD, README.md. App id `org.forgeos.<name>`, command and package `<name>`. Light and dark both work, everything works from the keyboard, respects reduced motion.
+- New apps are Flutter on `apps/forge_ui` in the Still Water look (`de/docs/design/still-water/`; the pictures win over the text), laid out like `apps/daymark` or, for layer-shell overlays, `apps/forge-shot`: lib/, linux/, data/ (.desktop, icon), test/, PKGBUILD, README.md. App id `org.forgeos.<name>`, command and package `<name>`. Light and dark both work, everything works from the keyboard, respects reduced motion.
 - Look at your own screenshots and improve them at least three times before saying it is done.
 - Report plainly what was not tested. Never claim something you did not see work.

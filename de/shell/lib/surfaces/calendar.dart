@@ -3,7 +3,7 @@
 // settings' More view, and on a button here.
 
 import 'package:flutter/material.dart';
-import 'package:forge_calendar/dates.dart' show firstWeekday, monthNames, shortDay;
+import 'package:daymark/dates.dart' show firstWeekday, monthNames, shortDay;
 import 'package:forge_ui/forge_ui.dart';
 
 import '../services/panes.dart';
@@ -31,7 +31,7 @@ class _CalendarPopupState extends State<CalendarPopup> {
     final p = s.palette;
     final style = StillWater.of(p);
     final unread = s.system?.notifications.length ?? 0;
-    // Weeks start as in Forge Calendar: on the locale's first day.
+    // Weeks start as in Daymark: on the locale's first day.
     final leading = (_month.weekday - firstWeekday + 7) % 7;
     return GlassPanel(
       id: PaneId.calendar,
@@ -98,7 +98,7 @@ class _CalendarPopupState extends State<CalendarPopup> {
           Expanded(
             child: Press(
               key: const ValueKey('open-calendar'),
-              onTap: () => s.run('forge-calendar'),
+              onTap: () => s.run('daymark'),
               fill: style.fill,
               radius: 12,
               height: 34,
