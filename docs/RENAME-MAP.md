@@ -99,6 +99,34 @@ The other old ids have no entry: pins and window rules are translated.
 Old icon names are links to the renamed drawings, for icon themes and old
 entries.
 
+## Upgrade notes
+
+- `forge.toml`: app ids are read as new; command strings under `default_apps`
+  and keybinds ("forge-files") stay as written and run through the old
+  command links. The exception is the thermal role, whose old default named
+  the CLI and not the app.
+- A background process from before the upgrade (Firesteel, Daymark) keeps
+  running until the next sign-in.
+- A developer install under `~/.local` (utils/dev-install-app.sh) keeps its
+  old bundle and commands, which win over the system's; remove it by hand.
+
 ## Remaining old names
 
-Filled in by the final `git grep` (end of this file).
+From the final `git grep`, by reason. Left out of the search: FORGE-2.0.md,
+this file, the dated documents (de/docs, HYPRLAND.md, RELEASES.md) and the
+translation tables (legacy.rs, legacy.dart, legacy_test.dart).
+
+| Where | Why it stays |
+|---|---|
+| PKGBUILDs: `replaces`, `provides`, `conflicts`, `ln -s`, "Was forge-..." | the upgrade itself |
+| `org.forgeos.{browser,files,calendar,code,emacs}.desktop` and their install lines | hidden entries for mimeapps.list |
+| "forge files", "forge browser", ... in `Keywords` and the search tests | searching the old name finds the app |
+| `app_path`/`appPath` callers: paths.dart, util.cpp, launch.cpp, sources.dart, models.dart, engine.dart, etch-rec, install-linux.sh, the smithy and drophammer wrappers, early-init.el, and their tests | old data folders |
+| `~/Documents/Forge Notes` | the user's folder, also for new installs |
+| `forge-notes-v*`, `forge-notes-models`, `ForgeNotesSingleInstance`, etch.iss `[InstallDelete]` | published releases, the Windows upgrade |
+| `forge-gamed.sock`, `forge-gamed.service` link | a running old daemon; units that name the old one |
+| keyring `application=forge-browser`, socket `forge-browser-<uid>` | sign-ins; old and new browser must see each other |
+| `forge-thermal`, `org.forgeos.thermal`, `FORGE_*` variables | the OS's own tool; variables keep their names |
+| autostart checks naming `*-autostart.desktop` under old ids | a user who had switched autostart off |
+| elisp `forge-files`, `forge-notes`, `forge-emacs-root`, ... ; C `forge_settings_*` (Meniscus) | code identifiers, not app names |
+| Comments saying what something was called before 2.0 | history |
