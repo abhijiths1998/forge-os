@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Diecast
+GenericName=Web Apps
+Comment=Turn a website into an app
+Exec=diecast
+Icon=org.forgeos.diecast
+Terminal=false
+Categories=Utility;Network;
+Keywords=web;app;website;webapp;pwa;shortcut;site;
+StartupNotify=true
+StartupWMClass=org.forgeos.diecast
