@@ -150,6 +150,8 @@ pub struct Forge {
     pub panes: crate::panes::Panes,
     /// Keys waiting for the launcher to be there.
     pub held: crate::input::Held,
+    /// Keys held by virtual keyboards (vkeyboard.rs).
+    pub virtual_keys: crate::vkeyboard::Held,
     /// Blur and animations off after repeated crashes (crash.rs).
     pub safe_effects: bool,
     pub shadow_shader: Option<Option<smithay::backend::renderer::gles::GlesPixelProgram>>,
@@ -321,11 +323,13 @@ impl Forge {
             animating_now: false,
             panes: Default::default(),
             held: Default::default(),
+            virtual_keys: Default::default(),
             shadow_shader: None,
             safe_effects: false,
         };
         forge.rebuild_keybinds();
         forge.init_session_lock();
+        crate::vkeyboard::init(&dh);
         forge.apply_theme_overrides();
         forge
     }
@@ -476,6 +480,8 @@ impl Forge {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Came in through a security context: no typing into other windows.
+    pub sandboxed: bool,
 }
 
 impl ClientData for ClientState {

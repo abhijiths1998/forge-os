@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Bellows
+GenericName=Voice Typing
+Comment=Speak and the words are typed, recognised on this computer
+Exec=bellows settings
+Icon=org.forgeos.bellows
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=voice;dictation;speech;microphone;typing;transcribe;whisper;
+StartupWMClass=org.forgeos.bellows
+Actions=toggle;
+
+[Desktop Action toggle]
+Name=Start or Stop Listening
+Exec=bellows toggle

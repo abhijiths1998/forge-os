@@ -38,6 +38,7 @@ mod state;
 mod switcher;
 mod theme;
 mod udev;
+mod vkeyboard;
 mod wallpaper;
 mod watchdog;
 mod win;
