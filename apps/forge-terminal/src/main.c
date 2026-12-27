@@ -16,6 +16,7 @@
 
 #define APP_ID "org.forgeos.terminal"
 #define DROPDOWN_ID "org.forgeos.terminal.dropdown"
+#define MENISCUS_ID "org.forgeos.meniscus"
 #define FALLBACK_FONT "JetBrainsMono Nerd Font"
 /* PCRE2 flags, so we needn't include pcre2.h for two constants. */
 #define RX_CASELESS 0x00000008u
@@ -358,10 +359,10 @@ static void logo_layer_draw(GtkDrawingArea *area, cairo_t *cr, int width, int he
     double ch = (double)vte_terminal_get_char_height(ll->term);
     if (cw < 1.0 || ch < 1.0)
         return;
-    int vis_rows = (int)ceil(height / ch) + 1;
+    int vis_rows = MIN((int)ceil(height / ch), (int)vte_terminal_get_row_count(ll->term));
     int dpr = MAX(1, gtk_widget_get_scale_factor(GTK_WIDGET(area)));
 
-    typedef struct { char name[16]; int col; int origin_row; char mode; } Hit;
+    typedef struct { char name[16]; int col; int origin_row; char mode; gboolean broken; } Hit;
     Hit hits[16];
     int nhits = 0;
 
@@ -370,6 +371,10 @@ static void logo_layer_draw(GtkDrawingArea *area, cairo_t *cr, int width, int he
         int col = scan_cols[ci];
         if (col * cw > width)
             break;
+        /* A logo's rows stand under each other. If a narrower pane wrapped the
+         * lines beside it, they don't any more and the picture would cover
+         * text: then it is left out (it comes back with the width). */
+        int prev_row = -2, prev_lrow = -1, prev_hit = -1;
         for (int r = 0; r < vis_rows; r++) {
             g_autofree char *uri = vte_terminal_check_hyperlink_at(
                 ll->term, col * cw + cw * 0.5, r * ch + ch * 0.5);
@@ -382,15 +387,22 @@ static void logo_layer_draw(GtkDrawingArea *area, cairo_t *cr, int width, int he
             if (sscanf(rest, "%15[^/]/%d/%c", name, &lrow, &mode) < 2)
                 continue;
             int origin = r - lrow;
-            gboolean seen = FALSE;
-            for (int k = 0; k < nhits; k++) {
-                if (hits[k].col == col && hits[k].origin_row == origin
-                    && !strcmp(hits[k].name, name) && hits[k].mode == mode) {
-                    seen = TRUE;
-                    break;
-                }
+            int last = prev_hit;
+            gboolean same = last >= 0 && lrow == prev_lrow + 1
+                            && !strcmp(hits[last].name, name) && hits[last].mode == mode;
+            gboolean below = same && r == prev_row + 1;
+            prev_row = r;
+            prev_lrow = lrow;
+            if (same) {
+                if (!below)
+                    hits[last].broken = TRUE;
+                continue;
             }
-            if (!seen && nhits < 16) {
+            prev_hit = -1;
+            if (nhits < 16) {
+                /* Its first rows may be scrolled off, but not be missing. */
+                hits[nhits].broken = lrow > 0 && r > 0;
+                prev_hit = nhits;
                 g_strlcpy(hits[nhits].name, name, sizeof(hits[nhits].name));
                 hits[nhits].col = col;
                 hits[nhits].origin_row = origin;
@@ -401,6 +413,8 @@ static void logo_layer_draw(GtkDrawingArea *area, cairo_t *cr, int width, int he
     }
 
     for (int k = 0; k < nhits; k++) {
+        if (hits[k].broken)
+            continue;
         double draw_sz = (hits[k].mode == 's') ? floor(6.2 * ch) : floor(10.6 * ch);
         cairo_surface_t *s = logo_layer_get(ll, hits[k].name, (int)lrint(draw_sz * dpr));
         if (!s)
@@ -831,11 +845,39 @@ static void fetch_done(GObject *src, GAsyncResult *res, gpointer data)
 
 static gboolean fetch_begin(gpointer data);
 
+/* A new split has VTE's default 80 columns until it has been laid out, which
+ * is a frame or two after it is mapped. */
+typedef struct { Start *st; int frames; } FetchWait;
+
+static gboolean fetch_wait_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
+{
+    (void)widget; (void)clock;
+    FetchWait *fw = data;
+    if (++fw->frames < 3)
+        return G_SOURCE_CONTINUE;
+    fetch_begin(g_steal_pointer(&fw->st));
+    return G_SOURCE_REMOVE;
+}
+
+static void fetch_wait_free(gpointer data)
+{
+    FetchWait *fw = data;
+    if (fw->st)
+        start_unref(fw->st); /* closed before it was laid out */
+    g_free(fw);
+}
+
 static void fetch_on_map(GtkWidget *widget, gpointer data)
 {
     Start *st = data;
     g_signal_handlers_disconnect_by_func(widget, fetch_on_map, data);
     st->waiting_for_map = FALSE;
+    if (st->fetch_cmd) {
+        FetchWait *fw = g_new0(FetchWait, 1);
+        fw->st = st;
+        gtk_widget_add_tick_callback(widget, fetch_wait_tick, fw, fetch_wait_free);
+        return;
+    }
     /* After this frame's layout (idle runs below GTK's redraw priority), so
      * the terminal knows its real width rather than VTE's default 80. */
     g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, fetch_begin, st, NULL);
@@ -916,9 +958,14 @@ static void on_meniscus_contents_changed(VteTerminal *t, gpointer data)
         meniscus_desk_poke(w->desk);
 }
 
+/* GSK_RENDERER was set by main(), not by the user: not for the shell. */
+static gboolean renderer_is_ours;
+
 static void setup_meniscus_shell_env(Win *w, GStrv *envp, const char *shell)
 {
     *envp = g_environ_setenv(*envp, "MENISCUS", "1", TRUE);
+    if (renderer_is_ours)
+        *envp = g_environ_unsetenv(*envp, "GSK_RENDERER");
     g_autofree char *self_exe = g_file_read_link("/proc/self/exe", NULL);
     g_autofree char *exe_dir = self_exe ? g_path_get_dirname(self_exe) : NULL;
     const char *helper_dir = g_getenv("FORGE_TERMINAL_HELPERDIR");
@@ -1597,7 +1644,8 @@ static Win *build_window(GtkApplication *app, gboolean dropdown, gboolean menisc
     g_signal_connect(next, "clicked", G_CALLBACK(search_next), w);
 
     if (meniscus) {
-        gtk_window_set_default_size(w->window, 1000, 720);
+        /* The page's width; tall enough for btop's 24 rows. */
+        gtk_window_set_default_size(w->window, 1000, 800);
         w->desk = MENISCUS_DESK(meniscus_desk_new());
         g_signal_connect(w->desk, "theme-changed", G_CALLBACK(on_meniscus_theme_changed), w);
         gtk_widget_add_css_class(w->tabbox, "meniscus-no-drag");
@@ -1778,7 +1826,9 @@ static void dropdown_toggle(GtkApplication *app)
 static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpointer data)
 {
     gboolean dropdown = GPOINTER_TO_INT(data) == 2;
-    gboolean meniscus = GPOINTER_TO_INT(data) == 1;
+    /* Not from `data`: that is how the first process was started, and later
+     * calls land here too. Each call's own arguments choose its look. */
+    gboolean meniscus = FALSE;
     int argc;
     g_auto(GStrv) argv = g_application_command_line_get_arguments(cl, &argc);
     const char *cwd = g_application_command_line_get_cwd(cl);
@@ -1835,6 +1885,15 @@ static int on_command_line(GApplication *app, GApplicationCommandLine *cl, gpoin
     return 0;
 }
 
+/* Before the first window is realized; the user's own choice wins. */
+static void prefer_gl_renderer(void)
+{
+    if (g_getenv("GSK_RENDERER"))
+        return;
+    g_setenv("GSK_RENDERER", "gl", TRUE);
+    renderer_is_ours = TRUE;
+}
+
 static void on_startup(GApplication *app, gpointer data)
 {
     (void)app; (void)data;
@@ -1847,6 +1906,8 @@ static void on_startup(GApplication *app, gpointer data)
     if (!url_regex)
         g_warning("URL matching is off: %s", err->message);
     reload_config();
+    if (!g_strcmp0(the_settings.look, "meniscus"))
+        prefer_gl_renderer();
     watch_config();
 }
 
@@ -1873,15 +1934,22 @@ int main(int argc, char **argv)
             meniscus = TRUE;
     }
 
+    /* The glass redraws the whole window: GTK's OpenGL renderer keeps 60 frames
+     * a second at full size where the default one fell to 40. It is chosen once
+     * per process, so Meniscus is its own application and the normal window
+     * keeps the default. */
+    if (meniscus)
+        prefer_gl_renderer();
+
     /* The drop-down is its own application id, so a second call finds the
      * running one and toggles it, and ordinary windows are left alone.
      * --meniscus opens the glass desk look instead of the normal window. */
-    GtkApplication *app = gtk_application_new(dropdown ? DROPDOWN_ID : APP_ID,
+    GtkApplication *app = gtk_application_new(dropdown ? DROPDOWN_ID : meniscus ? MENISCUS_ID : APP_ID,
                                               G_APPLICATION_HANDLES_COMMAND_LINE);
     the_app = G_APPLICATION(app);
     g_signal_connect(app, "startup", G_CALLBACK(on_startup), NULL);
     g_signal_connect(app, "command-line", G_CALLBACK(on_command_line),
-                     GINT_TO_POINTER(dropdown ? 2 : meniscus));
+                     GINT_TO_POINTER(dropdown ? 2 : 0));
     int status = g_application_run(the_app, argc, argv);
     g_object_unref(app);
     return status;

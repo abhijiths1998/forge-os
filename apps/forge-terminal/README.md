@@ -19,7 +19,11 @@ Version 2 replaced the Flutter terminal of 1.x.
   saved themes (`reef`, `ember`, `glacier`, `kelp`, `ink`) plus `forge`
   following the desktop accent, and a no-GL fallback. Companion CLI:
   `meniscus theme|fetch|chart|calc`. The five lit logos render over
-  reserved rows and scroll cleanly with VTE. Your zsh dotfiles are never
+  reserved rows and scroll cleanly with VTE; a narrow pane gets a small one,
+  and one whose rows were wrapped by a split hides until there is room again.
+  The glass grows with the window. It runs as its own application
+  (`org.forgeos.meniscus`) with GTK's OpenGL renderer, which keeps 60 frames a
+  second at full size. Your zsh dotfiles are never
   modified.
 - **The theme, live.** `~/.config/forge/theme.json` is watched: dark/light,
   the accent and `terminalOpacity` restyle open windows at once. Missing

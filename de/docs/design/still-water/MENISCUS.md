@@ -69,7 +69,9 @@ Branch `still-water/9-meniscus`, from 10-motion. The user moved this step ahead
 of the launcher (11). All in `apps/forge-terminal`, in C.
 
 - **The window is the page's viewport**: the light fills it, the two pieces of
-  glass float on it. Default size 1000x720. Dragging the bare light moves the
+  glass float on it. Default size 1000x800 (btop needs 24 rows);
+  at 1000x720 the rectangles are the page's, and the glass grows with the window
+  instead of stopping at 920x600. Dragging the bare light moves the
   window; dragging the header or the bar moves the glass, as on the page.
 - **Header**: "Meniscus" and the folder, as on the page. With two or more tabs
   their chips stand at its right end; the window dots fade in there only while

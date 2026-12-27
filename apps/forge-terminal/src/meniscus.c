@@ -973,8 +973,10 @@ static void meniscus_desk_size_allocate(GtkWidget *widget, int width, int height
     double bar_w = MAX(1.0, (double)bnat);
     double bar_h = MAX(1.0, (double)hnat);
 
-    double term_w = MIN(920.0, avail_w);
-    double term_h = MIN(600.0, MAX(1.0, avail_h - 20.0 - bar_h));
+    /* The page stops at 920x600; a terminal grows with its window, from the
+     * page's own rectangles at 1000x720. */
+    double term_w = MAX(1.0, MAX(MIN(920.0, avail_w), width - 80.0));
+    double term_h = MAX(1.0, avail_h - 20.0 - bar_h);
     double group_y = (height - (term_h + 20.0 + bar_h)) / 2.0;
     double term_x = (width - term_w) / 2.0;
     double bar_x = (width - bar_w) / 2.0;

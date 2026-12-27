@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/utsname.h>
 #include <unistd.h>
 
@@ -538,6 +539,29 @@ static char *read_gpu(void)
     return g_strdup("GPU");
 }
 
+/* How wide the output is: the terminal itself, or COLUMNS when the output is a
+ * pipe (the first screen of a tab is fetched before its shell starts). */
+static int output_columns(void)
+{
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+        return ws.ws_col;
+    const char *env = g_getenv("COLUMNS");
+    int n = env ? atoi(env) : 0;
+    return n > 0 ? n : 80;
+}
+
+/* The text cut to that many characters, the last one an ellipsis. */
+static char *fit(const char *s, int cols)
+{
+    if (!g_utf8_validate(s, -1, NULL) || g_utf8_strlen(s, -1) <= cols)
+        return g_strdup(s);
+    if (cols < 2)
+        return g_strdup("");
+    g_autofree char *head = g_utf8_substring(s, 0, cols - 1);
+    return g_strconcat(head, "\u2026", NULL);
+}
+
 static int cmd_fetch(int argc, char **argv)
 {
     g_autofree char *theme = NULL;
@@ -609,18 +633,29 @@ static int cmd_fetch(int argc, char **argv)
 
     /* 11 reserved rows: row 0 = who, rows 1..9 = specs, row 10 = colour strip. */
     const int logo_rows = 11;
-    const int pad_cols = in_meniscus ? 34 : 0;
+    /* No line may wrap, or the logo loses its place: a narrow pane gets the
+     * small logo, a very narrow one none, and long details are cut. */
+    const int cols = output_columns();
+    const gboolean small = cols < 34 + 26;
+    const gboolean with_logo = in_meniscus && cols >= 20 + 20;
+    const int marker_rows = small ? 7 : logo_rows;
+    const int pad_cols = !with_logo ? 0 : small ? 20 : 34;
+    g_autofree char *who_fit = fit(who, cols - pad_cols - 1);
 
     for (int r = 0; r < logo_rows; r++) {
-        if (in_meniscus) {
-            printf("\x1b[8;4:0m\x1b]8;;meniscus-logo://%s/%d/m\x07\u200B \x1b]8;;\x07\x1b[0m", logo, r);
+        if (with_logo && r < marker_rows) {
+            printf("\x1b[8;4:0m\x1b]8;;meniscus-logo://%s/%d/%c\x07\u200B \x1b]8;;\x07\x1b[0m",
+                   logo, r, small ? 's' : 'm');
             printf("%*s", pad_cols - 1, "");
+        } else {
+            printf("%*s", pad_cols, "");
         }
         if (r == 0) {
-            printf("\x1b[1m%s\x1b[0m", who);
+            printf("\x1b[1m%s\x1b[0m", who_fit);
         } else if (r >= 1 && r <= 9) {
+            g_autofree char *val = fit(vals[r - 1], cols - pad_cols - 9);
             printf("\x1b[1;38;2;%u;%u;%um%-8s\x1b[0m%s",
-                   pal[3].r, pal[3].g, pal[3].b, keys[r - 1], vals[r - 1]);
+                   pal[3].r, pal[3].g, pal[3].b, keys[r - 1], val);
         } else if (r == 10) {
             for (int c = 0; c < 4; c++)
                 printf("\x1b[48;2;%u;%u;%um    \x1b[0m", pal[c].r, pal[c].g, pal[c].b);
