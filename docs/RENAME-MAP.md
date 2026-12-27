@@ -84,7 +84,7 @@ The dock's defaults and the launcher (de/shell), window rules and pins
 app icon colours (de/crates/forge-daemon/src/icons.rs), "open file at line"
 (de/crates/forge-bridge/src/api/ask.rs), the session target and install and
 test tools (de/session, de/tools), the ISO (profile/), packages
-(apps/*/PKGBUILD, packages/forgede, apps/build-packages.sh), CI
+(apps/*/PKGBUILD, packages/hearth, apps/build-packages.sh), CI
 (.github/workflows), icons (branding-source/icons/generate.py), Weld, Bellows,
 forge_widget_kit (which imports Daymark's package), utils/ and the docs.
 
@@ -130,3 +130,74 @@ translation tables (legacy.rs, legacy.dart, legacy_test.dart).
 | autostart checks naming `*-autostart.desktop` under old ids | a user who had switched autostart off |
 | elisp `forge-files`, `forge-notes`, `forge-emacs-root`, ... ; C `forge_settings_*` (Meniscus) | code identifiers, not app names |
 | Comments saying what something was called before 2.0 | history |
+
+# Unit B: ForgeDE is Hearth
+
+"Forge" alone stays the OS.
+
+## New names
+
+| Was | Now |
+|---|---|
+| ForgeDE (the desktop) | Hearth |
+| forge-comp, forge-daemon, forge-portal, forgectl (crates, programs) | hearth-comp, hearth-daemon, hearth-portal, hearthctl |
+| forge-shell (binary and Dart package `forge_shell`; folder stays de/shell) | hearth-shell (`hearth_shell`) |
+| package forgede, packages/forgede | hearth, packages/hearth (replaces, provides, conflicts forgede) |
+| /usr/lib/forgede, /usr/share/doc/forgede | /usr/lib/hearth, /usr/share/doc/hearth |
+| forgede-session | hearth-session |
+| forgede-{session.target,daemon,shell,polkit,wallpaper-login} | hearth-… |
+| forgede.desktop | hearth.desktop (login entry) |
+
+## Upgrades
+
+| Case | How |
+|---|---|
+| Package upgrade | forge-comp, forge-daemon, forge-portal, forgectl, forgede-session are links. forgede.desktop stays, `NoDisplay=true`, and starts Hearth (autologin). SDDM's greeter skips hidden entries, so hearth.install rewrites a remembered `forgede.desktop` in /var/lib/sddm/state.conf. New ISO installs say hearth. |
+| tools/install.sh over a hand-installed ForgeDE | Old-named files and /usr/lib/forgede are not touched; a link is made only where nothing is there (or ours is). The old login entry stays visible beside Hearth. |
+| Leftover state | hearth-session stops hearth-session.target and forgede-session.target unless a compositor of either name runs. While an older desktop runs elsewhere with its target active, Hearth starts no services. hearth-daemon, -shell and -polkit `Conflicts=` the forgede ones, so starting either set stops the other. |
+| forge.toml | `forgectl …` runs through the link (or the older program); defaults write `hearthctl`. |
+| Special protocols | hearth-comp never allows them by program name or path: virtual keyboard and security context go to every client that did not come in through a security context (`ClientState.sandboxed`); layer shell and screencopy go to every client. Nothing to rename, nothing wider. |
+
+## Shared by both desktops after a hand install over the old one
+
+install.sh overwrites: /usr/bin/{forge-fetch, forge-livewall, forge-gpu-env,
+forge-logout, forge-record, forge-theme-sync}, /usr/bin/temper (now points into
+/usr/lib/hearth), the forge-{automount, clipboard-image, clipboard-keep,
+clipboard-text, tongs, livewall, wallpaper-rotate} units (the first five belong
+to both targets; rotate calls hearthctl), /etc/pam.d/forge-lock,
+/etc/gamemode.ini, the udev rule, forge.portal, forge-portals.conf, the portal's
+D-Bus service file (starts hearth-portal), org.forgeos.temper.desktop and the
+icons, wallpapers, fetch presets, logos, shaders and app-icon set.
+
+## Must stay
+
+XDG_CURRENT_DESKTOP, DesktopNames and OnlyShowIn `Forge`; `FORGE_*`; forge.sock
+and forge-daemon.sock (an old and a new daemon must meet on one socket);
+~/.config/forge, ~/.local/state/forge; the `forge` command; D-Bus
+org.forgeos.Forged and org.freedesktop.impl.portal.desktop.forge; PAM service
+forge-lock; the udev rule.
+
+## Kept under "forge": OS tools and internals
+
+| Name | Why |
+|---|---|
+| forge-ipc, forge-bridge (crates, `package:forge_bridge`), forge-palette, forge-wallpaper, forge-app-icons (crates) | internal libraries |
+| forge-fetch, forge-livewall | OS tools: the fetch screen and the live wallpaper, named in settings and unit files |
+| forge-lock (PAM), forge-logout, forge-record, forge-gpu-env, forge-theme-sync | OS helpers |
+| forge-{automount,clipboard-*,tongs,livewall,wallpaper-rotate} units | OS services, shared with the older desktop |
+| layer-shell namespaces forge-bar, forge-overlay, forge-widgets, forge-dock, forge-playing, forge-livewall | the contract between shell, apps and compositor, not program names |
+| org.forgeos.shell (application id) | identity |
+
+## Remaining old names (Unit B)
+
+From `git grep`, leaving out FORGE-2.0.md, this file and the dated documents.
+
+| Where | Why it stays |
+|---|---|
+| install.sh, install-test.sh, PKGBUILD, forgede.desktop | the links, the old entry, `replaces` and the tests of them |
+| hearth-session, hearth-*.service, shared forge-* units | stopping and excluding the older desktop's units and compositor |
+| `forge-daemon.sock` | above |
+| apps/tongs/lib/actions.dart | tries hearthctl, then forgectl |
+| settings' memory page | reads the old process names too |
+| "forgede settings" (Temper's keywords), "forgede" (hearth.desktop's), comments saying "before 2.0", README's history line | search and history |
+| `forge-completion`, `forge-shell-has-a-server` (Drophammer) | elisp identifiers |

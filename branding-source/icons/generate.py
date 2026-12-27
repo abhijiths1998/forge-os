@@ -11,7 +11,7 @@ icon has one owner, the package of its app, so no two packages ship a file:
   apps/*/data/icons, packages/*/icons, games/**/icons
       hicolor icons in fixed colours
   de/session/icons
-      forgede's own two: Temper and the generic music tile
+      Hearth's own two: Temper and the generic music tile
   de/crates/hearth-daemon/icons
       every app's and game's drawing with @FROM@/@TO@ for colours; hearth-daemon
       fills them from the accent (icons.rs) into the user's

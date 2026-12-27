@@ -53,7 +53,7 @@ the details.
   `forge-wallpaper-rotate.timer` user timer (every 15 min, persistent,
   enabled for everyone; it does nothing until a rotation is set) runs
   `hearthctl wallpaper rotate --timer`; Hearth's
-  `forgede-wallpaper-login.service` and the Hyprland session's
+  `hearth-wallpaper-login.service` and the Hyprland session's
   `forge-wallpaper.service` run `--login`.
 - **Quick access** (Hearth shell): a Wallpaper tile (tap: next; arrow:
   Patina) and a Colour from wallpaper tile in quick settings; Next
