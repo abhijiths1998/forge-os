@@ -1,6 +1,7 @@
 # Forge's own apps open what they're for: Prospector web links and pages
 # (Widevine included, Brave stays as a second browser), Ingot folders,
-# Daymark .ics files.
+# Daymark .ics files, Smelter downloaded packages (.deb, .rpm, AppImage,
+# Windows, Android, Arch and Flatpak files).
 [Default Applications]
 inode/directory=org.forgeos.ingot.desktop
 text/calendar=org.forgeos.daymark.desktop
@@ -8,6 +9,20 @@ text/html=org.forgeos.prospector.desktop
 application/xhtml+xml=org.forgeos.prospector.desktop
 x-scheme-handler/http=org.forgeos.prospector.desktop
 x-scheme-handler/https=org.forgeos.prospector.desktop
+application/vnd.debian.binary-package=org.forgeos.smelter.desktop
+application/x-deb=org.forgeos.smelter.desktop
+application/x-rpm=org.forgeos.smelter.desktop
+application/vnd.appimage=org.forgeos.smelter.desktop
+application/x-iso9660-appimage=org.forgeos.smelter.desktop
+application/x-ms-dos-executable=org.forgeos.smelter.desktop
+application/x-msdownload=org.forgeos.smelter.desktop
+application/vnd.microsoft.portable-executable=org.forgeos.smelter.desktop
+application/x-ms-ne-executable=org.forgeos.smelter.desktop
+application/x-msi=org.forgeos.smelter.desktop
+application/vnd.android.package-archive=org.forgeos.smelter.desktop
+application/x-alpm-package=org.forgeos.smelter.desktop
+application/vnd.flatpak=org.forgeos.smelter.desktop
+application/vnd.flatpak.ref=org.forgeos.smelter.desktop
 
 [Added Associations]
 inode/directory=org.forgeos.ingot.desktop;
@@ -15,3 +30,17 @@ text/calendar=org.forgeos.daymark.desktop;
 text/html=org.forgeos.prospector.desktop;
 x-scheme-handler/http=org.forgeos.prospector.desktop;
 x-scheme-handler/https=org.forgeos.prospector.desktop;
+application/vnd.debian.binary-package=org.forgeos.smelter.desktop;
+application/x-deb=org.forgeos.smelter.desktop;
+application/x-rpm=org.forgeos.smelter.desktop;
+application/vnd.appimage=org.forgeos.smelter.desktop;
+application/x-iso9660-appimage=org.forgeos.smelter.desktop;
+application/x-ms-dos-executable=org.forgeos.smelter.desktop;
+application/x-msdownload=org.forgeos.smelter.desktop;
+application/vnd.microsoft.portable-executable=org.forgeos.smelter.desktop;
+application/x-ms-ne-executable=org.forgeos.smelter.desktop;
+application/x-msi=org.forgeos.smelter.desktop;
+application/vnd.android.package-archive=org.forgeos.smelter.desktop;
+application/x-alpm-package=org.forgeos.smelter.desktop;
+application/vnd.flatpak=org.forgeos.smelter.desktop;
+application/vnd.flatpak.ref=org.forgeos.smelter.desktop;
