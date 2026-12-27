@@ -133,7 +133,7 @@ class WelcomePage extends StatelessWidget {
             palette: p,
             label: 'Enable Flathub',
             value: true,
-            desc: 'Add Flathub as a Flatpak remote so Forge Store shows Flatpak apps.',
+            desc: 'Add Flathub as a Flatpak remote so Bloomery shows Flatpak apps.',
             onChanged: (_) {},
           ),
           const SizedBox(height: 16),

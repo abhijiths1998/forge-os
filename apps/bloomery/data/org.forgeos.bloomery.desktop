@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Bloomery
+GenericName=Software Store
+Comment=Find, install, update and remove software
+Exec=bloomery %U
+Icon=org.forgeos.bloomery
+Categories=System;PackageManager;Settings;
+Keywords=store;forge store;install;software;apps;packages;update;upgrade;remove;pamac;aur;store;
+StartupNotify=true
+StartupWMClass=org.forgeos.bloomery
+Actions=updates;
+
+[Desktop Action updates]
+Name=Updates
+Exec=bloomery --page updates

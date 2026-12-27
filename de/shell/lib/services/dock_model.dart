@@ -74,7 +74,7 @@ const _roles = [
   ['spotify', 'org.gnome.Rhythmbox3', 'rhythmbox', 'org.gnome.Lollypop', 'org.kde.elisa', 'io.bassi.Amberol', 'vlc'],
   ['org.forgeos.notes'],
   ['org.forgeos.gaming', 'org.forgeos.arcade', 'steam'],
-  ['org.forgeos.store'],
+  ['org.forgeos.bloomery'],
   ['org.forgeos.desktopsettings'],
 ];
 

@@ -83,11 +83,29 @@ class Usage {
     }
   }
 
+  /// Counts kept from before 2.0 name the apps and their commands as they were.
+  static String currentKey(String key) {
+    final [kind, ...rest] = key.split(':');
+    var name = rest.join(':');
+    if (kind == 'app') name = currentAppId(name);
+    if (kind == 'action') {
+      final words = name.split(' ');
+      words.first = _commands[words.first] ?? words.first;
+      name = words.join(' ');
+    }
+    return '$kind:$name';
+  }
+
+  static const _commands = {
+    'forge-shot': 'hallmark',
+    'forge-notes-rec': 'etch-rec',
+  };
+
   static File get _file {
     final home = Platform.environment['HOME'] ?? '';
     final data =
         Platform.environment['XDG_DATA_HOME'] ?? '$home/.local/share';
-    return File('$data/firesteel/usage.json');
+    return File('${appPath(data, 'firesteel', 'forge-launcher')}/usage.json');
   }
 
   final _counts = <String, int>{};
@@ -294,13 +312,13 @@ class Sources {
         kind: Kind.action,
         title: 'Install $pkgs',
         subtitle: 'Repos, Chaotic-AUR and AUR',
-        iconName: 'org.forgeos.store',
+        iconName: 'org.forgeos.bloomery',
         score: 95,
-        // Forge Store if it's installed, else `forge install` in a terminal.
+        // Bloomery if it's installed, else `forge install` in a terminal.
         run: () async {
-          final store = await Process.run('sh', ['-c', 'command -v forge-store']);
+          final store = await Process.run('sh', ['-c', 'command -v bloomery']);
           if (store.exitCode == 0) {
-            await sh('forge-store --search ${_quote(pkgs)}');
+            await sh('bloomery --search ${_quote(pkgs)}');
           } else {
             await inTerminal('forge install $pkgs');
           }

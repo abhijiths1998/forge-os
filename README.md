@@ -68,7 +68,7 @@ theme set in the Theming Kit:
 | App | Replaces | Built with |
 |---|---|---|
 | **Firesteel**: Super+Space / Alt+Space command bar for apps, files, Forge actions, power, maths, `> command` and `? web search` | KRunner | Flutter + GTK runner (layer shell) |
-| **Forge Store**: Discover, categories, search (repos, Chaotic-AUR, AUR), installed, updates | Pamac GUI | Flutter + libpamac (C++) |
+| **Bloomery**: Discover, categories, search (repos, Chaotic-AUR, AUR), installed, updates | Pamac GUI | Flutter + libpamac (C++) |
 | **Forge Browser**: tabs (across the top or vertical), bookmarks, history, downloads, built-in ad and tracker blocking (EasyList, EasyPrivacy, Peter Lowe) | Brave as the default | C++ / Qt WebEngine |
 | **Forge Shot**: screenshots on the Print keys: an area on the frozen screen (loupe, handles), a window (click it) or the whole screen; a thumbnail after; an editor (arrows, boxes, text, highlighter, pixelate, numbered steps, crop); copy, save, copy the text in it. Super+Alt+R records the screen (gpu-screen-recorder, NVENC) | Spectacle | Flutter (forge_ui) + grim |
 | **Forge Themes**: themes with their wallpapers (Forge Glass, Frost, Midnight, Ember, Aurora, Mint...), wallpapers (your folders, Forge's, online: Wallhaven, NASA, Unsplash, Pexels; rotation; colour from the wallpaper), live wallpapers (shaders, video), colour and glass sliders, the terminal's fetch screen; `forge theme <name>`, `forgectl wallpaper` | Appearance and wallpaper settings | Flutter (forge_ui) |

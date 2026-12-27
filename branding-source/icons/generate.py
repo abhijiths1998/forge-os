@@ -42,7 +42,7 @@ APPS = [
     ("org.forgeos.music", "music-2", "#d596ad", "#97608f", "de/session/icons"),
     ("org.forgeos.notes", "notebook-pen", "#f1d3a0", "#d19a5e", "apps/forge-notes/data/icons"),
     ("org.forgeos.gaming", "gamepad-2", "#a9a2dc", "#6c68ae", "apps/forge-gaming/data/icons"),
-    ("org.forgeos.store", "shopping-bag", "#9dc2a4", "#5b8f83", "apps/forge-store/data/icons"),
+    ("org.forgeos.bloomery", "shopping-bag", "#9dc2a4", "#5b8f83", "apps/bloomery/data/icons"),
     ("org.forgeos.desktopsettings", "sliders-horizontal", "#b9c1cf", "#77839a", "de/session/icons"),
     ("org.forgeos.daymark", "calendar-days", "#e7a3a0", "#b4606e", "apps/daymark/data/icons"),
     ("org.forgeos.thermal", "thermometer", "#e9968a", "#a84f5e", "apps/forge-thermal/data/icons"),
