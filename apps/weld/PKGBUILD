@@ -1,0 +1,33 @@
+# Weld: the phone link for Forge OS (Flutter, forge_ui; over KDE Connect's
+# daemon). Built from this directory, next to ../forge_ui, by
+# apps/build-packages.sh during the ISO build.
+pkgname=weld
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Weld: link your phone to Forge OS (files, clipboard, notifications, media), over KDE Connect"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+# kdeconnect does the pairing, encryption and network; Weld is its window.
+depends=('gtk3' 'kdeconnect')
+optdepends=('sshfs: browse the phone’s files')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release --no-tree-shake-icons
+    # The command-line half, beside the window's program, which execs it.
+    dart compile exe bin/weld_cli.dart -o build/linux/x64/release/bundle/weld-cli
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/weld" "${pkgdir}/usr/bin/weld"
+    install -Dm644 data/org.forgeos.weld.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.weld.desktop"
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+}

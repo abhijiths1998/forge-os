@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Weld
+GenericName=Phone Link
+Comment=Link your phone: files, clipboard, notifications, media
+Exec=weld
+Icon=org.forgeos.weld
+Categories=Utility;Network;
+Keywords=phone;android;iphone;kde connect;send;share;clipboard;notifications;ring;
+StartupNotify=true

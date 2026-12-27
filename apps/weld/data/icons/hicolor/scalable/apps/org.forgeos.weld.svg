@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2E3566"/>
+      <stop offset="1" stop-color="#171A33"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#g)"/>
+  <!-- A screen and a phone, joined by one bright seam. -->
+  <rect x="22" y="34" width="58" height="42" rx="7" fill="none" stroke="#E4E6F4" stroke-width="7"/>
+  <path d="M36 93h30" stroke="#E4E6F4" stroke-width="7" stroke-linecap="round"/>
+  <rect x="74" y="50" width="32" height="54" rx="8" fill="#232746" stroke="#7F8EF5" stroke-width="7"/>
+  <path d="M66 55l12 9-9 6 12 9" fill="none" stroke="#F6CFA8" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
