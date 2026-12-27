@@ -138,7 +138,7 @@ static void apply_css(void)
         /* The GTK theme gives the terminal widget an opaque view colour; VTE
          * draws its own (translucent) background, so the theme's goes. */
         "vte-terminal { background-color: transparent; padding: %dpx; }\n"
-        "window.forge-term.meniscus { background: transparent; backdrop-filter: none; }\n"
+        "window.forge-term.meniscus { background: transparent; backdrop-filter: blur(18px); box-shadow: none; }\n"
         "window.forge-term.meniscus vte-terminal { padding: 0; }\n"
         "window.forge-term.meniscus .forge-search { background-color: rgba(0,0,0,0.45); border-top: 1px solid rgba(255,255,255,0.18); }\n"
         "window.forge-term.dropdown { border-radius: 0 0 14px 14px; }\n"
@@ -1659,8 +1659,8 @@ static Win *build_window(GtkApplication *app, gboolean dropdown, gboolean menisc
     g_signal_connect(next, "clicked", G_CALLBACK(search_next), w);
 
     if (meniscus) {
-        /* The page's width; tall enough for btop's 24 rows. */
-        gtk_window_set_default_size(w->window, 1000, 800);
+        /* Compact liquid glass window; tall enough for btop's 24 rows. */
+        gtk_window_set_default_size(w->window, 960, 680);
         w->desk = MENISCUS_DESK(meniscus_desk_new());
         g_signal_connect(w->desk, "theme-changed", G_CALLBACK(on_meniscus_theme_changed), w);
         gtk_widget_add_css_class(dots, "meniscus-no-drag");
