@@ -1,4 +1,4 @@
-# ForgeDE "Battery care" (Settings > Power & battery): let the people at the
+# Hearth "Battery care" (Settings > Power & battery): let the people at the
 # desk (group wheel) switch the battery to stop charging at about 80%,
 # without root. Only the charge type / conservation mode becomes writable.
 ACTION=="add|change", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TEST=="charge_types", \

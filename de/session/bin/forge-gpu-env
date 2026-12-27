@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# forge-gpu-env: the environment a ForgeDE session gives its apps, as
-# `export KEY='value'` lines. forgede-session evals it before hearth-comp.
+# forge-gpu-env: the environment a Hearth session gives its apps, as
+# `export KEY='value'` lines. hearth-session evals it before hearth-comp.
 #
 # The GPU part depends on which GPU drives the screen:
 #   NVIDIA (desktops, laptops with the dGPU switched on in firmware): NVIDIA's

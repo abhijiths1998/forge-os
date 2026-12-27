@@ -1,7 +1,7 @@
 [Unit]
 Description=Keep copied text after the app it came from closes
-PartOf=forgede-session.target
-After=forgede-session.target
+PartOf=hearth-session.target forgede-session.target
+After=hearth-session.target forgede-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 
 [Service]
@@ -10,4 +10,4 @@ Restart=on-failure
 Slice=background.slice
 
 [Install]
-WantedBy=forgede-session.target
+WantedBy=hearth-session.target

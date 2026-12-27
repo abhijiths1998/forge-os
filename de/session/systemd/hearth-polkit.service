@@ -1,7 +1,10 @@
 [Unit]
-Description=ForgeDE: the password prompt for admin actions (polkit agent)
-PartOf=forgede-session.target
-After=forgede-session.target
+Description=Hearth: the password prompt for admin actions (polkit agent)
+PartOf=hearth-session.target
+After=hearth-session.target
+# Never beside an older hand-installed ForgeDE's: starting either stops the other.
+Conflicts=forgede-polkit.service
+After=forgede-polkit.service
 
 [Service]
 # polkit-gnome's agent: GTK, so it runs on any Wayland compositor. Without
@@ -11,4 +14,4 @@ Restart=on-failure
 RestartSec=2
 
 [Install]
-WantedBy=forgede-session.target
+WantedBy=hearth-session.target

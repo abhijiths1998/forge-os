@@ -1,7 +1,7 @@
 [Unit]
 Description=Mount USB drives and discs when they're plugged in (udiskie)
-PartOf=forgede-session.target
-After=forgede-session.target
+PartOf=hearth-session.target forgede-session.target
+After=hearth-session.target forgede-session.target
 
 [Service]
 ExecStart=/usr/bin/udiskie --automount --notify --no-tray --no-file-manager
@@ -9,4 +9,4 @@ Restart=on-failure
 Slice=background.slice
 
 [Install]
-WantedBy=forgede-session.target
+WantedBy=hearth-session.target

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Installs a built ForgeDE (just build) under PREFIX, optionally into a
+# Installs a built Hearth (just build) under PREFIX, optionally into a
 # DESTDIR (packaging). Adds a login-screen session; changes no default.
+#
+# Over an older hand-installed ForgeDE, that desktop is left complete as a way
+# back: nothing of its old-named files or /usr/lib/forgede is touched, and the
+# old command names become links only where nothing is there.
 #   tools/install.sh [/usr] [destdir]
 set -euo pipefail
 D=$(cd "$(dirname "$0")/.." && pwd)
@@ -10,6 +14,14 @@ r="${dest}${prefix}"
 t="${CARGO_TARGET_DIR:-$D/target}/release"
 
 bins=(hearth-comp hearth-daemon hearthctl hearth-portal forge-fetch forge-livewall)
+
+# An old name as a link to the new one: only where nothing is there, or our
+# own link is. Anything else belongs to the older desktop.
+compat() { # link, target
+    if [[ (! -e $1 && ! -L $1) || (-L $1 && $(readlink "$1") == "$2") ]]; then
+        ln -sfn "$2" "$1"
+    fi
+}
 
 # Refuse anything missing or older than its sources (a stale build once hid
 # the Power & battery page), before a single file is written: `just build`.
@@ -40,6 +52,11 @@ done
 for b in "${bins[@]}"; do
     install -Dm755 "$t/$b" "$r/bin/$b"
 done
+# Their names before 2.0, for forge.toml commands, keybinds and scripts.
+compat "$r/bin/forge-comp" hearth-comp
+compat "$r/bin/forge-daemon" hearth-daemon
+compat "$r/bin/forge-portal" hearth-portal
+compat "$r/bin/forgectl" hearthctl
 # forge-fetch's presets and logos (Meniscus shows them in new tabs).
 for f in "$D"/crates/forge-fetch/data/fastfetch/*.jsonc; do
     install -Dm644 "$f" "$r/share/forge/fastfetch/$(basename "$f")"
@@ -59,7 +76,8 @@ done
 # The default wallpaper, at dawn, by day, at dusk and by night
 # (branding-source/wallpapers/still_water.py draws them).
 (cd "$D/session/wallpapers" && find . -type f -exec install -Dm644 {} "$r/share/wallpapers/{}" \;)
-install -Dm755 "$D/session/forgede-session" "$r/bin/forgede-session"
+install -Dm755 "$D/session/hearth-session" "$r/bin/hearth-session"
+compat "$r/bin/forgede-session" hearth-session
 # An earlier install may have left the KWin session here: without this its
 # login-screen entry would stay.
 rm -f "$r/bin/forgede-kwin-session" "$r/bin/forge-kwin" \
@@ -77,13 +95,13 @@ for f in "$D"/session/bin/*; do
 done
 install -Dm644 "$D/session/data/gamemode.ini" "${dest}/etc/gamemode.ini"
 
-install -d "$r/lib/forgede"
-rm -rf "$r/lib/forgede/shell" "$r/lib/forgede/settings"
-cp -r "$D/shell/build/linux/x64/release/bundle" "$r/lib/forgede/shell"
-cp -r "$D/settings/build/linux/x64/release/bundle" "$r/lib/forgede/settings"
-ln -sf "$prefix/lib/forgede/settings/temper" "$r/bin/temper"
+install -d "$r/lib/hearth"
+rm -rf "$r/lib/hearth/shell" "$r/lib/hearth/settings"
+cp -r "$D/shell/build/linux/x64/release/bundle" "$r/lib/hearth/shell"
+cp -r "$D/settings/build/linux/x64/release/bundle" "$r/lib/hearth/settings"
+ln -sfn "$prefix/lib/hearth/settings/temper" "$r/bin/temper"
 # Its name before 2.0.
-ln -sf temper "$r/bin/forge-de-settings"
+compat "$r/bin/forge-de-settings" temper
 
 install -Dm644 "$D/session/forgede.desktop" "$r/share/wayland-sessions/forgede.desktop"
 for u in "$D"/session/systemd/*; do
@@ -100,7 +118,7 @@ install -Dm644 "$D/session/portals/forge-portals.conf" "$r/share/xdg-desktop-por
 install -Dm644 "$D/session/portals/org.freedesktop.impl.portal.desktop.forge.service" \
     "$r/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
 install -d "$r/share/applications"
-# ForgeDE's own two icons; every app's package ships its app's.
+# Hearth's own two icons; every app's package ships its app's.
 mkdir -p "$r/share/icons"
 cp -r "$D/session/icons/hicolor" "$r/share/icons/"
 cat > "$r/share/applications/org.forgeos.temper.desktop" <<DESK
@@ -108,13 +126,14 @@ cat > "$r/share/applications/org.forgeos.temper.desktop" <<DESK
 Type=Application
 Name=Temper
 GenericName=Settings
-Keywords=settings;preferences;forge settings;forgede settings;
+Keywords=settings;preferences;forge settings;forgede settings;hearth settings;
 Comment=Displays, look, shortcuts, input, apps, power
 Exec=temper
 Icon=org.forgeos.temper
 Categories=Settings;
 OnlyShowIn=Forge;
 DESK
-install -Dm644 "$D/README.md" "$r/share/doc/forgede/README.md"
-cp -r "$D/docs/adr" "$r/share/doc/forgede/adr"
-echo "ForgeDE installed under $r"
+install -Dm644 "$D/README.md" "$r/share/doc/hearth/README.md"
+rm -rf "$r/share/doc/hearth/adr"
+cp -r "$D/docs/adr" "$r/share/doc/hearth/adr"
+echo "Hearth installed under $r"

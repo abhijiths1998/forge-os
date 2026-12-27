@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# forge-logout: end the ForgeDE session cleanly (hearth-comp stops its
+# forge-logout: end the Hearth session cleanly (hearth-comp stops its
 # services on the way out), else the login session this runs in.
 if command -v hearthctl >/dev/null 2>&1 && hearthctl quit >/dev/null 2>&1; then
     exit 0

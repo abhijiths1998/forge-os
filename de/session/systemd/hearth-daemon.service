@@ -1,10 +1,13 @@
 [Unit]
-Description=ForgeDE system services (network, sound, power, thermal, notifications)
-PartOf=forgede-session.target
-After=forgede-session.target
+Description=Hearth system services (network, sound, power, thermal, notifications)
+PartOf=hearth-session.target
+After=hearth-session.target
 # Never give up: without it there is no Wi-Fi, sound, battery or
 # notifications. The delay below keeps a failing one from spinning.
 StartLimitIntervalSec=0
+# Never beside an older hand-installed ForgeDE's: starting either stops the other.
+Conflicts=forgede-daemon.service
+After=forgede-daemon.service
 
 [Service]
 Type=simple
@@ -18,4 +21,4 @@ RestartSteps=5
 RestartMaxDelaySec=30
 
 [Install]
-WantedBy=forgede-session.target
+WantedBy=hearth-session.target

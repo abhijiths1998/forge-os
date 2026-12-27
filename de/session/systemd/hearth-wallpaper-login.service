@@ -1,13 +1,13 @@
 [Unit]
-Description=ForgeDE: a new wallpaper at login, if the rotation says so
-PartOf=forgede-session.target
+Description=Hearth: a new wallpaper at login, if the rotation says so
+PartOf=hearth-session.target
 # After the target too: without it the target waits for this, this for the
 # daemon and the daemon for the target, and systemd drops this job.
-After=forgede-session.target forgede-daemon.service
+After=hearth-session.target hearth-daemon.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/hearthctl wallpaper rotate --login
 
 [Install]
-WantedBy=forgede-session.target
+WantedBy=hearth-session.target

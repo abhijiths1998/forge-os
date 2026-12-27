@@ -1,7 +1,7 @@
 [Unit]
 Description=Tongs ready hidden, so Super+V opens at once
-PartOf=forgede-session.target
-After=forgede-session.target
+PartOf=hearth-session.target forgede-session.target
+After=hearth-session.target forgede-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 ConditionPathExists=/usr/bin/tongs
 
@@ -11,4 +11,4 @@ Restart=on-failure
 Slice=app.slice
 
 [Install]
-WantedBy=forgede-session.target
+WantedBy=hearth-session.target

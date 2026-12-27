@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# forgede-session: what the login manager starts for "ForgeDE".
+# hearth-session: what the login manager starts for "Hearth" (ForgeDE before 2.0).
 #
 # Runs the compositor in the foreground (the session lives as long as it
-# does); once it's up, forgede-session.target starts forge-daemon and
-# forge-shell as systemd user units, each restarted within a second if it
+# does); once it's up, hearth-session.target starts hearth-daemon and
+# hearth-shell as systemd user units, each restarted within a second if it
 # crashes, so a shell crash never costs your windows. When the compositor
 # exits (log out), the target and everything in it stop.
 #
 # The old desktop (Hyprland, Plasma) stays installed as another session;
-# pick it at the login screen if ForgeDE ever misbehaves.
+# pick it at the login screen if Hearth ever misbehaves.
 set -u
 
 export XDG_CURRENT_DESKTOP=Forge
@@ -41,15 +41,27 @@ mkdir -p "$log_dir"
 
 # A session that was killed leaves the target active, and starting an active
 # target starts nothing: the daemon and shell would stay on the old display.
-# (Not while another ForgeDE of yours is running: they are its services.)
-if ! pgrep -u "$(id -u)" -x forge-comp >/dev/null 2>&1; then
+# An older hand-installed ForgeDE's target is a leftover too: its daemon and
+# shell must not run beside ours. (Not while another desktop of yours is
+# running: they are its services.)
+ours=hearth-session.target
+elsewhere=0
+if ! pgrep -u "$(id -u)" -x 'hearth-comp|forge-comp' >/dev/null 2>&1; then
+    systemctl --user stop "$ours" 2>/dev/null || true
     systemctl --user stop forgede-session.target 2>/dev/null || true
+elif systemctl --user is-active --quiet forgede-session.target; then
+    elsewhere=1
 fi
-systemctl --user reset-failed forgede-session.target forgede-daemon.service forgede-shell.service 2>/dev/null || true
-# The startup command runs inside forge-comp's environment, so it hands the
+systemctl --user reset-failed "$ours" hearth-daemon.service hearth-shell.service 2>/dev/null || true
+# The startup command runs inside hearth-comp's environment, so it hands the
 # session's display to systemd and D-Bus first, then starts the units.
-forge-comp --startup "systemctl --user import-environment PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user start forgede-session.target" >"$log_dir/session.log" 2>&1
+startup="systemctl --user import-environment PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user start $ours"
+# The older desktop keeps its own services and display while it runs.
+((elsewhere)) && startup=true
+hearth-comp --startup "$startup" >"$log_dir/session.log" 2>&1
 status=$?
-systemctl --user stop forgede-session.target 2>/dev/null || true
-systemctl --user unset-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY 2>/dev/null || true
+if ((!elsewhere)); then
+    systemctl --user stop "$ours" 2>/dev/null || true
+    systemctl --user unset-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY 2>/dev/null || true
+fi
 exit $status

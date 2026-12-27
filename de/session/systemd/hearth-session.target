@@ -1,6 +1,6 @@
 [Unit]
-Description=ForgeDE session (daemon + shell, started by hearth-comp)
+Description=Hearth session (daemon + shell, started by hearth-comp)
 # Not bound to graphical-session.target (other packages hang their own
-# helpers off that); ForgeDE's services are listed here instead.
-Wants=forgede-daemon.service forgede-shell.service firebrand-daemon.service forgede-wallpaper-login.service forge-livewall.service forgede-polkit.service forge-clipboard-text.service forge-clipboard-image.service forge-clipboard-keep.service forge-tongs.service forge-automount.service
+# helpers off that); Hearth's services are listed here instead.
+Wants=hearth-daemon.service hearth-shell.service firebrand-daemon.service hearth-wallpaper-login.service forge-livewall.service hearth-polkit.service forge-clipboard-text.service forge-clipboard-image.service forge-clipboard-keep.service forge-tongs.service forge-automount.service
 StopWhenUnneeded=no
