@@ -128,6 +128,24 @@ class ShellState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// For the launcher as it opens: apps installed or removed since. Nothing is
+  /// drawn again when the list is the same.
+  Future<void> refreshApps() async {
+    final now = await desktopApps(iconTheme: config?.appearance.iconTheme ?? 'Papirus-Dark');
+    if (sameApps(apps, now)) return;
+    apps = now;
+    notifyListeners();
+  }
+
+  static bool sameApps(List<DesktopApp> a, List<DesktopApp> b) {
+    String key(DesktopApp x) => [x.id, x.name, x.genericName, x.exec, x.iconPath, x.wmClass, ...x.keywords].join('\n');
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (key(a[i]) != key(b[i])) return false;
+    }
+    return true;
+  }
+
   void _watchTheme() {
     final dir = ForgeTheme.currentFile.parent;
     if (!dir.existsSync()) return;

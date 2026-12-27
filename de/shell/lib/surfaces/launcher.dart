@@ -111,6 +111,10 @@ class _LauncherState extends State<Launcher> {
     loadRecent().then((r) {
       if (mounted) setState(() => _recent = r);
     });
+    // What was installed since the last time.
+    ShellState.instance.refreshApps().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((Object e) => stderr.writeln('apps: $e'));
     _ask.addListener(_answered);
     ShellState.instance.holdEscape = _holdEscape;
   }
