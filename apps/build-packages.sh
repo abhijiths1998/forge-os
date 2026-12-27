@@ -47,12 +47,17 @@ if [ -d "${REPO_ROOT}/de" ]; then
     chown -R builder: "${work}/de"
 fi
 
-# Shared Flutter code the apps use by relative path (path: ../forge_ui).
-if [ -d "${REPO_ROOT}/apps/forge_ui" ]; then
-    cp -r "${REPO_ROOT}/apps/forge_ui" "${work}/forge_ui"
-    rm -rf "${work}/forge_ui/.dart_tool"
-    chown -R builder: "${work}/forge_ui"
-fi
+# Shared code the apps use by relative path: forge_ui (path: ../forge_ui) and
+# common/ (the renamed apps' old-data helper) beside each app's copy, and, for
+# ForgeDE's shell (path: ../../apps/...), the packages it takes from apps/.
+shared() {  # $1 = directory under apps/, $2 = where to
+    cp -r "${REPO_ROOT}/apps/$1" "$2"
+    rm -rf "$2/.dart_tool" "$2/build"
+}
+mkdir -p "${work}/apps"
+for d in forge_ui common; do shared "$d" "${work}/$d"; done
+for d in forge_ui common forge_widget_kit daymark; do shared "$d" "${work}/apps/$d"; done
+chown -R builder: "${work}/forge_ui" "${work}/common" "${work}/apps"
 # The shared terminal palette vectors Forge Emacs's check() tests against
 # (its test finds them by relative path in the repo, not in this copy).
 vectors="${REPO_ROOT}/docs/terminal-palette-vectors.json"

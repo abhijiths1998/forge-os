@@ -30,12 +30,6 @@ optdepends=('gpu-screen-recorder: forge-record (screen recording)'
 
 _de() { echo "${startdir}/../de"; }
 
-prepare() {
-    local de; de="$(_de)"
-    # The Flutter apps find forge_ui next to de/ in the build tree.
-    sed -i 's#path: ../../apps/forge_ui#path: ../../forge_ui#' "${de}/shell/pubspec.yaml" "${de}/settings/pubspec.yaml"
-}
-
 build() {
     local de; de="$(_de)"
     cd "${de}"
