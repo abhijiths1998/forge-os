@@ -38,7 +38,7 @@ use smithay::{
         },
         shell::{
             kde::decoration::{KdeDecorationHandler, KdeDecorationState},
-            wlr_layer::{Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState},
+            wlr_layer::{KeyboardInteractivity, Layer, LayerSurface as WlrLayerSurface, LayerSurfaceData, WlrLayerShellHandler, WlrLayerShellState},
             xdg::{
                 PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
                 decoration::XdgDecorationHandler,
@@ -157,6 +157,7 @@ impl CompositorHandler for Forge {
 
 impl Forge {
     fn layer_unmapping(&mut self, surface: &WlSurface) {
+        self.tongs_closing(surface);
         let removed = with_states(surface, |states| {
             matches!(
                 states.cached_state.get::<smithay::wayland::compositor::SurfaceAttributes>().current().buffer,
@@ -178,8 +179,46 @@ impl Forge {
         }
     }
 
+    /// Tongs never unmaps: it closes by giving up the keyboard and shrinking.
+    fn tongs_closing(&mut self, surface: &WlSurface) {
+        let found = self.space.outputs().find_map(|o| {
+            let map = layer_map_for_output(o);
+            let l = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)?;
+            (l.namespace() == "tongs" && l.cached_state().keyboard_interactivity == KeyboardInteractivity::None)
+                .then(|| map.layer_geometry(l).map(|g| (l.clone(), g)))?
+        });
+        if let Some((layer, geo)) = found {
+            crate::render::start_rest_ghost(self, &layer, geo);
+        }
+    }
+
+    /// Tongs keeps its surfaces for good: as it opens they move to the screen
+    /// the pointer is on.
+    fn tongs_follows_pointer(&mut self, surface: &WlSurface) {
+        let Some(to) = self.output.clone() else { return };
+        let opening = self.space.outputs().filter(|o| **o != to).find_map(|o| {
+            let map = layer_map_for_output(o);
+            let l = map.layer_for_surface(surface, WindowSurfaceType::TOPLEVEL)?;
+            (l.namespace() == "tongs" && l.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive).then(|| o.clone())
+        });
+        let Some(from) = opening else { return };
+        let mut layers: Vec<_> = layer_map_for_output(&from).layers().filter(|l| l.namespace().starts_with("tongs")).cloned().collect();
+        // The click-catching sheet first: the panel stays above it.
+        layers.sort_by_key(|l| l.namespace() == "tongs");
+        for layer in layers {
+            layer_map_for_output(&from).unmap_layer(&layer);
+            if let Err(e) = layer_map_for_output(&to).map_layer(&layer) {
+                tracing::warn!("moving {}: {e}", layer.namespace());
+                continue;
+            }
+            tracing::debug!("{} moved to {}", layer.namespace(), to.name());
+            layer.layer_surface().send_pending_configure();
+        }
+    }
+
     /// Layer surfaces: arrange their output and answer the first commit.
     fn layer_commit(&mut self, surface: &WlSurface) {
+        self.tongs_follows_pointer(surface);
         let Some(output) = self.space.outputs().find(|o| {
             layer_map_for_output(o).layer_for_surface(surface, WindowSurfaceType::TOPLEVEL).is_some()
         }) else {
@@ -493,6 +532,8 @@ impl WlrLayerShellHandler for Forge {
             .as_ref()
             .and_then(Output::from_resource)
             .filter(|o| self.space.outputs().any(|mapped| mapped == o))
+            // Forge's own panels open where the pointer is.
+            .or_else(|| crate::render::FOLLOWS_POINTER.contains(&layer.namespace()).then(|| self.output.clone()).flatten())
             .or_else(|| self.space.outputs().next().cloned())
         else {
             // No screen just now: it gets the next one.
@@ -507,10 +548,18 @@ impl WlrLayerShellHandler for Forge {
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
         self.pending_layers.retain(|l| l.layer_surface() != &surface);
-        for output in self.space.outputs() {
+        for output in &self.space.outputs().cloned().collect::<Vec<_>>() {
             let mut map = layer_map_for_output(output);
             let layer = map.layers().find(|l| l.layer_surface() == &surface).cloned();
+            let geo = layer.as_ref().and_then(|l| map.layer_geometry(l));
             if let Some(layer) = layer {
+                // A panel destroyed without first taking its picture away
+                // (GTK hiding a window) still fades out.
+                if let Some(geo) = geo.filter(|_| crate::render::FOLLOWS_POINTER.contains(&layer.namespace())) {
+                    drop(map);
+                    crate::render::start_layer_ghost(self, &layer, geo);
+                    map = layer_map_for_output(output);
+                }
                 map.unmap_layer(&layer);
             }
         }

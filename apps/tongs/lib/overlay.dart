@@ -174,6 +174,8 @@ class _OverlayedState extends State<Overlayed> {
 
   Future<void> _close() async {
     final opening = ++_opening;
+    await Native.release();
+    if (opening != _opening) return;
     setState(() => _visible = false);
     // The blank is drawn before the surface shrinks, and is what the next
     // opening starts from.
@@ -433,11 +435,9 @@ class _OverlayedState extends State<Overlayed> {
     // At rest the surface is one pixel.
     if (!_visible || MediaQuery.sizeOf(context).width < 100) return const SizedBox.shrink();
     final s = StillWater.of(p);
-    // Nearly solid: forge-comp puts no glass under this namespace yet, and
-    // text behind would show through unblurred.
-    final tint = p.dark ? const Color(0xFE181C34) : const Color(0xFEEEF1F6);
+    // On Forge the glass and its tint are forge-comp's.
     return Material(
-      color: tint,
+      color: p.window,
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
       child: Padding(

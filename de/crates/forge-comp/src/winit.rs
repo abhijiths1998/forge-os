@@ -38,6 +38,9 @@ pub struct Winit {
     /// window's surface is current only then (the glass and screenshots
     /// bind textures, and EGL then can't say).
     age: usize,
+    /// Test input only: a second screen that is never drawn, so that what
+    /// happens with two can be tried (FORGE_TEST_SECOND_OUTPUT=WxH).
+    second: Option<Output>,
 }
 
 pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Result<(), Box<dyn std::error::Error>> {
@@ -56,6 +59,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     state.output = Some(output.clone());
     // forge.toml's scale, as on real hardware (udev.rs).
     state.apply_output_configs();
+    let second = second_output(state, mode.size.w);
 
     state.render_ctx = Some(smithay::backend::renderer::Renderer::context_id(backend.renderer()));
     // dmabuf v4 with the GPU named (Mesa clients need it or they fall back
@@ -80,7 +84,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     }
     let glass = Some(crate::glass::Glass::new(backend.renderer()));
     let damage_tracker = OutputDamageTracker::from_output(&output);
-    state.winit = Some(Winit { backend, damage_tracker, glass, output, global, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0 });
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, global, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0, second });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => state.winit_resized(size),
@@ -90,6 +94,22 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
         _ => {}
     })?;
     Ok(())
+}
+
+fn second_output(state: &mut Forge, x: i32) -> Option<Output> {
+    std::env::var_os("FORGE_TEST_INPUT")?;
+    let size = std::env::var("FORGE_TEST_SECOND_OUTPUT").ok()?;
+    let (w, h) = size.split_once('x')?;
+    let mode = Mode { size: (w.parse().ok()?, h.parse().ok()?).into(), refresh: 60_000 };
+    let output = Output::new(
+        "nested-2".to_string(),
+        PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "Forge".into(), model: "Second".into() },
+    );
+    output.create_global::<Forge>(&state.display_handle);
+    output.change_current_state(Some(mode), None, None, Some((x, 0).into()));
+    output.set_preferred(mode);
+    state.space.map_output(&output, (x, 0));
+    Some(output)
 }
 
 impl Forge {
@@ -190,8 +210,12 @@ impl Forge {
         if !self.screencopies.is_empty() {
             self.fulfil_screencopies(w.backend.renderer(), &output, w.glass.as_ref());
         }
+        let second = w.second.clone();
         self.winit = Some(w);
         self.after_frame(&output);
+        if let Some(second) = second {
+            self.after_frame(&second);
+        }
         if self.animating_now {
             self.redraw = true;
         }

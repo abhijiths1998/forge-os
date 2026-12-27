@@ -98,6 +98,8 @@ enum Act {
     PowerButton,
     /// Kept back for the launcher that is still opening.
     Hold(Keycode, KeyState),
+    /// The release of a press taken for ourselves, and what it runs.
+    Up(Option<String>),
 }
 
 /// Keys typed between asking the shell for the launcher and its search box
@@ -165,6 +167,12 @@ impl Forge {
         self.super_alone = false;
         self.held = Held::default();
         self.switcher.close();
+        // A talk key whose release we may never see.
+        for (_, up) in std::mem::take(&mut self.swallowed) {
+            if let Some(c) = up {
+                self.spawn(&c);
+            }
+        }
         let time = self.start_time.elapsed().as_millis() as u32;
         if let Some(keyboard) = self.seat.get_keyboard() {
             for code in keyboard.pressed_keys() {
@@ -306,6 +314,12 @@ impl Forge {
                     return FilterResult::Intercept(Act::Quit);
                 }
             }
+            // A press taken for ourselves takes its release with it.
+            if state == KeyState::Released {
+                if let Some(i) = forge.swallowed.iter().position(|k| k.0 == code) {
+                    return FilterResult::Intercept(Act::Up(forge.swallowed.swap_remove(i).1));
+                }
+            }
             // logind leaves the power key to us (forge-daemon holds the inhibitor).
             if sym == Keysym::XF86_PowerOff {
                 return FilterResult::Intercept(if state == KeyState::Pressed { Act::PowerButton } else { Act::Lock(Keysym::NoSymbol, None) });
@@ -349,6 +363,11 @@ impl Forge {
             if inhibited {
                 return FilterResult::Forward;
             }
+            // Esc ends voice typing while it listens or thinks, and only then.
+            if sym == Keysym::Escape && Mods::of(mods) == Mods::default() && forge.dictating() {
+                forge.swallowed.push((code, None));
+                return FilterResult::Intercept(Act::Bind(Binding::Spawn("bellows cancel".into())));
+            }
             if mods.alt && !mods.ctrl && (sym == Keysym::Tab || sym == Keysym::ISO_Left_Tab) {
                 return FilterResult::Intercept(Act::Switcher { reverse: mods.shift || sym == Keysym::ISO_Left_Tab });
             }
@@ -357,7 +376,14 @@ impl Forge {
             for kb in &forge.keybinds {
                 if kb.mods == m && lower.contains(&kb.sym) {
                     forge.super_alone = false;
-                    return FilterResult::Intercept(Act::Bind(kb.action.clone()));
+                    let action = match &kb.action {
+                        Binding::Hold(cmd) => {
+                            forge.swallowed.push((code, Some(format!("{cmd} stop"))));
+                            Binding::Spawn(format!("{cmd} start"))
+                        }
+                        other => other.clone(),
+                    };
+                    return FilterResult::Intercept(Act::Bind(action));
                 }
             }
             if forge.held.keeps(code, state, sym) {
@@ -375,6 +401,11 @@ impl Forge {
         let Some(action) = action else { return };
         match action {
             Act::Bind(b) => self.run_binding(b),
+            Act::Up(command) => {
+                if let Some(c) = command {
+                    self.spawn(&c);
+                }
+            }
             Act::Quit => self.quit(),
             Act::Vt(vt) => self.change_vt(vt),
             Act::Daemon(req) => send_to_daemon(req),
@@ -391,6 +422,12 @@ impl Forge {
                 self.held.keys.push((code, state, time));
             }
         }
+    }
+
+    /// Bellows is listening or thinking: it keeps a surface of this name
+    /// mapped exactly then.
+    fn dictating(&self) -> bool {
+        self.space.outputs().any(|o| crate::render::find_layer(o, "bellows-listening").is_some())
     }
 
     /// The launcher was asked for: if it is about to open (its overlay has no
@@ -448,6 +485,8 @@ impl Forge {
         let focused = self.focused_window();
         match b {
             Binding::Spawn(cmd) => self.spawn(&cmd),
+            // Keys handle this themselves (on_key).
+            Binding::Hold(cmd) => self.spawn(&format!("{cmd} start")),
             Binding::Close => {
                 if let Some(w) = focused {
                     self.close(&w);

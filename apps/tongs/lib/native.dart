@@ -15,6 +15,10 @@ class Native {
   }
 
   static Future<void> present() => _channel.invokeMethod('present');
+
+  /// Gives the keyboard back while the picture is still there, which is how
+  /// forge-comp knows to fade it out.
+  static Future<void> release() => _channel.invokeMethod('release');
   static Future<void> hide() => _channel.invokeMethod('hide');
 
   /// Whether any of these font families is installed.

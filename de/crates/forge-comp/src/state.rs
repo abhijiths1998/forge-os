@@ -149,6 +149,8 @@ pub struct Forge {
     /// The panels open on the shell's overlay.
     pub panes: crate::panes::Panes,
     /// Keys waiting for the launcher to be there.
+    /// Keys whose press we took, and what their release runs.
+    pub swallowed: Vec<(smithay::backend::input::Keycode, Option<String>)>,
     pub held: crate::input::Held,
     /// Keys held by virtual keyboards (vkeyboard.rs).
     pub virtual_keys: crate::vkeyboard::Held,
@@ -228,6 +230,12 @@ pub const MAX_WORKSPACES: u32 = 10;
 impl Forge {
     pub fn new(event_loop: &mut EventLoop<'static, Forge>, display: Display<Forge>, nested: bool) -> Self {
         let dh = display.handle();
+        // Not from a nested compositor: that is somebody trying something out.
+        if !nested {
+            if let Err(e) = forge_ipc::Config::migrate_keybinds() {
+                tracing::warn!("new key bindings not added: {e}");
+            }
+        }
         let (config, err) = forge_ipc::Config::load();
         if let Some(e) = err {
             tracing::warn!("{}: {e} (using defaults)", forge_ipc::Config::path().display());
@@ -322,6 +330,7 @@ impl Forge {
             winit: None,
             animating_now: false,
             panes: Default::default(),
+            swallowed: Vec::new(),
             held: Default::default(),
             virtual_keys: Default::default(),
             shadow_shader: None,

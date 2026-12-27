@@ -29,7 +29,7 @@ use smithay::{
     output::Output,
     reexports::wayland_server::{Resource, backend::ObjectId, protocol::wl_surface::WlSurface},
     utils::{Logical, Physical, Point, Rectangle, Scale, Size},
-    wayland::shell::wlr_layer::Layer,
+    wayland::shell::wlr_layer::{KeyboardInteractivity, Layer},
 };
 
 use crate::{
@@ -64,6 +64,9 @@ render_elements! {
     Mesh=crate::motion_draw::Mesh,
 }
 
+/// Panels that open where the pointer is, not on the first screen.
+pub const FOLLOWS_POINTER: [&str; 4] = ["tongs", "tongs-outside", "striker", "bellows"];
+
 /// The shell's surfaces that sit on glass: their corner radii (top-left,
 /// top-right, bottom-right, bottom-left), as Forge Shell, Forge Control and
 /// Meniscus's drop-down draw them, and how thick their glass is.
@@ -76,6 +79,10 @@ fn shell_glass(namespace: &str, theme_radius: f32) -> Option<([f32; 4], Thicknes
         "forge-control" => Some(([20.0; 4], Thickness::Thick)),
         // The drop-down: the same slab as its windows.
         "forge-terminal" => Some(([18.0; 4], Thickness::Regular)),
+        // Forge's own overlays: Tongs, Striker, and Bellows's pill.
+        "tongs" => Some(([22.0; 4], Thickness::Thick)),
+        "striker" => Some(([20.0; 4], Thickness::Thick)),
+        "bellows" => Some(([28.0; 4], Thickness::Thick)),
         _ => None,
     }
 }
@@ -244,6 +251,8 @@ fn logical(rect: Rectangle<i32, Physical>, scale: f64) -> Rectangle<i32, Logical
 struct LayerAnim {
     shown: bool,
     anim: Option<Anim>,
+    /// Its fade-out is running: the picture it still holds isn't drawn.
+    closing: bool,
 }
 
 /// How a shell layer comes in: the bar drops in, the dock rises, menus
@@ -306,6 +315,14 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
             let draw = |renderer: &mut GlesRenderer, alpha: f32| {
                 layer.render_elements::<InnerElement>(renderer, geo.loc.to_physical_precise_round(scale), scale.into(), alpha)
             };
+            // At rest in a 1x1 corner (Tongs), or opened again before it got
+            // there: the next picture animates in again.
+            let reopened = data.borrow().closing && layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None;
+            if geo.size.w <= 1 || reopened {
+                *data.borrow_mut() = LayerAnim::default();
+            } else if data.borrow().closing {
+                continue;
+            }
             let current = data.borrow().anim.filter(|a| !a.done(now));
             if current.is_some() {
                 layer_anim.set(true);
@@ -317,14 +334,14 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                 *data.borrow_mut() = LayerAnim::default();
                 continue;
             }
-            if animates && !data.borrow().shown {
+            if animates && !data.borrow().shown && geo.size.w > 1 {
                 layer_anim.set(true);
                 let a = Anim::new(anim::Kind::Pop, anim::LAYER_MS, speed);
-                *data.borrow_mut() = LayerAnim { shown: true, anim: a };
+                *data.borrow_mut() = LayerAnim { shown: true, anim: a, closing: false };
                 look = layer_look(layer.namespace(), layer.layer(), geo, a.as_ref(), now);
                 elems = draw(renderer, look.alpha);
             }
-            data.borrow_mut().shown = true;
+            data.borrow_mut().shown = geo.size.w > 1;
             let global = Rectangle::new(geo.loc + out_loc, geo.size);
             let rect_global = Rectangle::new(look.rect.loc + out_loc.to_f64(), look.rect.size);
             let warp = Warp::new(global, rect_global, scale, out_loc);
@@ -931,6 +948,20 @@ pub fn start_ghost(state: &mut Forge, window: &Window, leave: Leave) {
     });
 }
 
+/// A surface that rests as one pixel instead of going away (Tongs) has just
+/// been told to: fade out the picture it still has.
+pub fn start_rest_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle<i32, Logical>) {
+    let Some(data) = layer.user_data().get::<RefCell<LayerAnim>>() else { return };
+    {
+        let mut data = data.borrow_mut();
+        if !data.shown || data.closing || geo.size.w <= 1 {
+            return;
+        }
+        data.closing = true;
+    }
+    start_layer_ghost(state, layer, geo);
+}
+
 /// A shell layer (a menu, the launcher) as it goes: what it last showed
 /// fades away. Called while its textures are still there.
 pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle<i32, Logical>) {
@@ -945,7 +976,9 @@ pub fn start_layer_ghost(state: &mut Forge, layer: &LayerSurface, geo: Rectangle
         return;
     }
     let Some(anim) = Anim::new(anim::Kind::Open, anim::CLOSE_MS, speed) else { return };
-    let out_loc = state.output.as_ref().and_then(|o| state.space.output_geometry(o)).map(|g| g.loc).unwrap_or_default();
+    // The screen it is on; one already unmapped was on the pointer's.
+    let on = state.space.outputs().find(|o| layer_map_for_output(o).layers().any(|l| l == layer)).or(state.output.as_ref());
+    let out_loc = on.and_then(|o| state.space.output_geometry(o)).map(|g| g.loc).unwrap_or_default();
     let global = Rectangle::new(geo.loc + out_loc, geo.size);
     let f = global.to_f64();
     let from = anim::Look { rect: f, alpha: 1.0 };

@@ -2,7 +2,7 @@
 
 The welcome screen for Forge OS (ForgeDE). Shows first-boot choices
 (Flathub opt-in, NVIDIA re-check, codecs, optional extra apps) plus the
-Keyboard Dojo tutorial that teaches the 10 most important shortcuts through
+Keyboard Dojo tutorial that teaches the most important shortcuts through
 guided, interactive exercises.
 
 Flutter on forge_ui. The .desktop, PKGBUILD and README live next to this.

@@ -9,9 +9,13 @@ recognised on this computer with whisper.cpp.
     bellows toggle      start listening, or finish and type
     bellows start       start listening        (hold-to-talk: key press)
     bellows stop        finish and type        (hold-to-talk: key release)
-    bellows cancel      throw the recording away
+    bellows cancel      throw the recording away (Esc does this while it
+                        listens or thinks, on Forge)
     bellows status      idle, listening, thinking, typed, copied or error
     bellows             the settings window
+
+On Forge OS Super+H is `bellows toggle`. For hold to talk, put
+`"Super+J" = "hold bellows"` (any free key) under `[keybinds]` in forge.toml.
 
 ## What happens to the sound and the words
 

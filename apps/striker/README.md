@@ -43,8 +43,6 @@ History and timers live in `$XDG_RUNTIME_DIR/striker` and end with the session.
 - The desktop doesn't say where a window is, so Undo after a snap returns it to
   where Striker last put it, or to its free position.
 - Closing a window, skipping a track, locking and sleep can't be undone.
-- The panel borrows the glass of the `forge-control` layer until forge-comp
-  knows `striker`.
 
 ## Build and test
 

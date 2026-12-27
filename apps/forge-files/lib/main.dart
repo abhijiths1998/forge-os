@@ -14,6 +14,7 @@ import 'content.dart';
 import 'controller.dart';
 import 'dialogs.dart';
 import 'fs.dart';
+import 'phone.dart';
 import 'sidebar.dart';
 import 'toolbar.dart';
 
@@ -169,6 +170,8 @@ class _FilesAppState extends State<FilesApp> {
     final p = _p;
     final sel = c.selection;
     final one = sel.length == 1 ? sel.first : null;
+    final phones = index != null && !c.inTrash && sel.isNotEmpty && sel.every((e) => !e.isDir) ? await phonesInReach() : const <Phone>[];
+    if (!mounted) return;
     PopupMenuEntry<VoidCallback> item(String label, VoidCallback f, {String keys = '', IconData? icon, bool enabled = true}) =>
         PopupMenuItem(
           value: f,
@@ -212,6 +215,8 @@ class _FilesAppState extends State<FilesApp> {
       items = [
         item('Open', c.openSelection, keys: 'Enter', icon: Icons.open_in_new_rounded),
         if (one != null && !one.isDir) item('Open with…', () => openWithDialog(_ctx, _p, sel), icon: Icons.apps_rounded),
+        for (final phone in phones)
+          item(phones.length == 1 ? 'Send to phone' : 'Send to ${phone.name}', () => _sendTo(phone, sel), icon: Icons.phone_iphone_rounded),
         if (one != null && one.isDir) item('Open in terminal', () => terminalHere(one.path), icon: Icons.terminal_rounded),
         div,
         item('Cut', () => c.copy(cut: true), keys: 'Ctrl+X', icon: Icons.content_cut_rounded),
@@ -241,6 +246,12 @@ class _FilesAppState extends State<FilesApp> {
     );
     f?.call();
     _focus.requestFocus();
+  }
+
+  Future<void> _sendTo(Phone phone, List<Entry> sel) async {
+    c.say('Sending to ${phone.name}…');
+    final (said, failed) = await sendToPhone(phone, [for (final e in sel) e.path]);
+    c.say(said, error: failed);
   }
 
   Future<void> _pasteInto(String dir) async {

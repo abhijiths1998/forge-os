@@ -1,0 +1,8 @@
+# Hides KDE Connect's tray indicator: on Forge OS Weld is the phone link's
+# window. This copy only shadows the package's entry (/usr/local/share comes
+# before /usr/share); KDE Connect itself and your settings are untouched.
+[Desktop Entry]
+Type=Application
+Name=KDE Connect Indicator
+Exec=kdeconnect-indicator
+NoDisplay=true

@@ -5,7 +5,7 @@
 //   settings  an ordinary window
 //
 // Dart is told which through its first argument. Method channel "bellows":
-// show, hide, settings (opens the other window), quit.
+// show, hide, busy (the marker forge-comp reads for Esc), settings (opens the other window), quit.
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
@@ -19,8 +19,8 @@
 #include "flutter/generated_plugin_registrant.h"
 
 namespace {
-constexpr int kPillWidth = 380;
-constexpr int kPillHeight = 64;
+constexpr int kPillWidth = 364;  // the pill itself: forge-comp puts glass under
+constexpr int kPillHeight = 56;  // the whole surface (pill.dart)
 constexpr int kBottomMargin = 96;
 }  // namespace
 
@@ -30,9 +30,47 @@ struct _MyApplication {
   GtkWindow* window;
   FlMethodChannel* channel;
   gboolean daemon;
+  GtkWindow* marker;  // mapped while listening or thinking
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static gboolean draw_nothing(GtkWidget*, cairo_t* cr, gpointer) {
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  cairo_set_source_rgba(cr, 0, 0, 0, 0);
+  cairo_paint(cr);
+  return TRUE;
+}
+
+// One clear, click-through pixel while Bellows listens or thinks. forge-comp
+// takes Esc as "cancel" exactly while a surface of this name is mapped, so it
+// stops doing so by itself if Bellows dies.
+static void set_busy(MyApplication* self, gboolean busy) {
+#ifdef HAVE_LAYER_SHELL
+  if (!busy) {
+    if (self->marker != nullptr) gtk_widget_destroy(GTK_WIDGET(self->marker));
+    self->marker = nullptr;
+    return;
+  }
+  if (self->marker != nullptr || !gtk_layer_is_supported()) return;
+  GtkWindow* w = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
+  self->marker = w;
+  GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(w));
+  if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(w), visual);
+  gtk_widget_set_app_paintable(GTK_WIDGET(w), TRUE);
+  g_signal_connect(w, "draw", G_CALLBACK(draw_nothing), nullptr);
+  gtk_widget_set_size_request(GTK_WIDGET(w), 1, 1);
+  gtk_layer_init_for_window(w);
+  gtk_layer_set_namespace(w, "bellows-listening");
+  gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_BOTTOM);
+  gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+  gtk_widget_realize(GTK_WIDGET(w));
+  cairo_region_t* nothing = cairo_region_create();
+  gtk_widget_input_shape_combine_region(GTK_WIDGET(w), nothing);
+  cairo_region_destroy(nothing);
+  gtk_widget_show(GTK_WIDGET(w));
+#endif
+}
 
 static void method_call_cb(FlMethodChannel*, FlMethodCall* call,
                            gpointer user_data) {
@@ -44,6 +82,9 @@ static void method_call_cb(FlMethodChannel*, FlMethodCall* call,
     gtk_widget_show(GTK_WIDGET(self->window));
   } else if (strcmp(method, "hide") == 0) {
     gtk_widget_hide(GTK_WIDGET(self->window));
+  } else if (strcmp(method, "busy") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    set_busy(self, fl_value_get_type(args) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(args));
   } else if (strcmp(method, "settings") == 0) {
     g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
     if (exe != nullptr) {

@@ -44,6 +44,10 @@ pub fn default_keybinds() -> Vec<Keybind> {
         ("Super+G", "spawn arcade"),
         ("Super+Shift+G", "spawn games"),
         ("Super+grave", "spawn meniscus --dropdown"),
+        ("Super+V", "spawn tongs"),
+        ("Super+period", "spawn tongs emoji"),
+        ("Super+H", "spawn bellows toggle"),
+        ("Super+S", "spawn striker"),
         ("Ctrl+Alt+Delete", "power-menu"),
         ("Super+Shift+E", "quit"),
     ]
@@ -52,11 +56,67 @@ pub fn default_keybinds() -> Vec<Keybind> {
     .collect()
 }
 
+/// Defaults that came after installs had written their own `[keybinds]`, which
+/// replaces the whole default list.
+const ADDED_LATER: [&str; 4] = ["Super+V", "Super+period", "Super+H", "Super+S"];
+
+/// A combo however it was written: "shift+super+v" is "Super+Shift+V".
+fn same_keys(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        let mut parts: Vec<String> = s
+            .split('+')
+            .map(|p| match p.trim().to_ascii_lowercase().as_str() {
+                "logo" | "mod4" | "win" | "meta" => "super".into(),
+                "control" => "ctrl".into(),
+                "mod1" => "alt".into(),
+                other => other.to_string(),
+            })
+            .filter(|p| !p.is_empty())
+            .collect();
+        parts.sort();
+        parts
+    };
+    norm(a) == norm(b)
+}
+
+/// forge.toml's text with the later defaults put under `[keybinds]`, leaving
+/// the rest as written; None when there is nothing to add. A key the user has
+/// set, and an action they have put on a key of their own, are left alone.
+pub fn add_new_keybinds(text: &str) -> Option<String> {
+    let table: toml::Table = toml::from_str(text).ok()?;
+    let theirs = table.get("keybinds")?.as_table()?;
+    let lines: Vec<String> = default_keybinds()
+        .into_iter()
+        .filter(|new| ADDED_LATER.contains(&new.combo.as_str()))
+        .filter(|new| !theirs.iter().any(|(k, v)| same_keys(k, &new.combo) || v.as_str() == Some(&new.action)))
+        .map(|new| format!("\"{}\" = \"{}\"\n", new.combo, new.action))
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let mut added = false;
+    for line in text.split_inclusive('\n') {
+        out.push_str(line);
+        if !added && line.split('#').next().unwrap_or("").trim() == "[keybinds]" {
+            if !line.ends_with('\n') {
+                out.push('\n');
+            }
+            lines.iter().for_each(|l| out.push_str(l));
+            added = true;
+        }
+    }
+    added.then_some(out)
+}
+
 /// What a key binding does. Parsed from the right-hand side of `[keybinds]`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Binding {
     /// `spawn <cmd>`; a bare default-app name (terminal, files…) is looked up.
     Spawn(String),
+    /// `hold <cmd>`: `<cmd> start` as the keys go down, `<cmd> stop` as they
+    /// come up (hold to talk).
+    Hold(String),
     Close,
     Maximize,
     Minimize,
@@ -82,6 +142,7 @@ impl Binding {
         let (verb, arg) = s.split_once(char::is_whitespace).map(|(a, b)| (a, b.trim())).unwrap_or((s, ""));
         Some(match verb {
             "spawn" | "exec" if !arg.is_empty() => Binding::Spawn(arg.to_string()),
+            "hold" if !arg.is_empty() => Binding::Hold(arg.to_string()),
             "close" => Binding::Close,
             "maximize" => Binding::Maximize,
             "minimize" => Binding::Minimize,
@@ -188,6 +249,28 @@ impl Config {
         }
     }
 
+    /// Once per install: the later default keys go into a forge.toml that has
+    /// its own `[keybinds]`. A stamp beside it remembers, so a key taken out
+    /// afterwards stays out.
+    pub fn migrate_keybinds() -> std::io::Result<()> {
+        let path = Self::path();
+        let stamp = path.with_file_name("keybinds-added");
+        if stamp.exists() {
+            return Ok(());
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
+        // A broken file is tried again when it has been put right.
+        if Self::parse(&text).is_err() {
+            return Ok(());
+        }
+        if let Some(new) = add_new_keybinds(&text) {
+            let tmp = path.with_extension("toml.tmp");
+            std::fs::write(&tmp, new)?;
+            std::fs::rename(tmp, &path)?;
+        }
+        std::fs::write(stamp, "2.0\n")
+    }
+
     pub fn to_toml(&self) -> String {
         toml::to_string_pretty(self).unwrap_or_default()
     }
@@ -234,6 +317,31 @@ mod tests {
         let c = Config::parse("[effects]\nblur = true\n").unwrap();
         assert!(c.effects.blur);
         assert_eq!(c.workspaces.count, 4);
+    }
+
+    #[test]
+    fn new_defaults_reach_a_written_keybinds_table() {
+        let old = "# mine\n[keybinds]\n\"Super+Q\" = \"close\"\n\"super+v\" = \"spawn mine\"\n\"Super+J\" = \"spawn striker\"\n\n[effects]\nblur = false\n";
+        let new = add_new_keybinds(old).unwrap();
+        let c = Config::parse(&new).unwrap();
+        let get = |k: &str| c.keybinds.iter().find(|b| same_keys(&b.combo, k)).map(|b| b.action.as_str());
+        assert_eq!(get("Super+V"), Some("spawn mine"), "their key is theirs");
+        assert_eq!(get("Super+S"), None, "they already have it elsewhere");
+        assert_eq!(get("Super+period"), Some("spawn tongs emoji"));
+        assert_eq!(get("Super+H"), Some("spawn bellows toggle"));
+        assert!(new.starts_with("# mine\n") && !c.effects.blur);
+        assert_eq!(add_new_keybinds(&new), None);
+        // No table of their own: the defaults already have them.
+        assert_eq!(add_new_keybinds("[effects]\nblur = true\n"), None);
+    }
+
+    #[test]
+    fn default_keys_are_each_bound_once() {
+        let binds = default_keybinds();
+        for (i, a) in binds.iter().enumerate() {
+            assert!(!binds[i + 1..].iter().any(|b| same_keys(&a.combo, &b.combo)), "{}", a.combo);
+        }
+        assert!(Binding::parse("hold bellows") == Some(Binding::Hold("bellows".into())));
     }
 
     #[test]

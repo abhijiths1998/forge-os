@@ -15,6 +15,13 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOCAL_REPO=/var/cache/forge-os-local-repo
 
 pkgbuilds=("${REPO_ROOT}"/apps/*/PKGBUILD "${REPO_ROOT}"/packages/*/PKGBUILD)
+# "#held: <name> <why>" in the package list keeps an app out of the image.
+for i in "${!pkgbuilds[@]}"; do
+    app="$(basename "$(dirname "${pkgbuilds[i]}")")"
+    if grep -q "^#held: ${app} " "${REPO_ROOT}/profile/packages.x86_64"; then
+        unset "pkgbuilds[i]"
+    fi
+done
 if [ ${#pkgbuilds[@]} -eq 0 ]; then
     echo "==> nothing to build"
     exit 0

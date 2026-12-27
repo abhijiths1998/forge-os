@@ -1,6 +1,7 @@
 # Tongs
 
-Clipboard history, emoji and symbols in one overlay, for Forge OS (Super+V).
+Clipboard history, emoji and symbols in one overlay, for Forge OS (Super+V;
+Super+. opens the emoji tab). It opens on the screen the pointer is on.
 
     tongs                      open or close
     tongs clipboard|emoji|symbols

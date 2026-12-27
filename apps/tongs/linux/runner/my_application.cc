@@ -172,6 +172,11 @@ static void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer user_d
     set_open(self, TRUE);
     gtk_widget_grab_focus(self->view);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "release") == 0) {
+#ifdef HAVE_LAYER_SHELL
+    if (self->layered) gtk_layer_set_keyboard_mode(self->window, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+#endif
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "hide") == 0) {
     finish_hide(self);  // an earlier one, if it is still waiting
     set_open(self, FALSE);

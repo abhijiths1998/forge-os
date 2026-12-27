@@ -287,6 +287,13 @@ fn refresh() -> bool {
     update(&config, theme.as_deref(), &data, &config_dir().join(PERSONAL), &data_dirs(), &places)
 }
 
+/// What the dock and the launcher show of the installed apps, as one number.
+fn listing(dirs: &[PathBuf]) -> String {
+    let mut apps: Vec<_> = scan_in(dirs).into_iter().map(|a| [a.id, a.name, a.icon, a.exec, a.wm_class].join("\n")).collect();
+    apps.sort();
+    hash(apps.join("\n\n").as_bytes())
+}
+
 /// What an inotify watch is there for.
 #[derive(Default)]
 struct Watch {
@@ -358,6 +365,15 @@ pub async fn run(ctx: std::sync::Arc<Ctx>) {
     let apps = data_dirs().into_iter().map(|d| d.join("applications")).collect();
     let config = config_dir();
     let _ = std::fs::create_dir_all(&config);
+    // The shell reads the apps again on the same event: an app that gets no
+    // tile (Forge's own, a site made into an app) has to say so too.
+    let last = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let refresh = move || {
+        let tiles = refresh();
+        let apps = listing(&data_dirs());
+        let before = last.lock().unwrap_or_else(|e| e.into_inner()).replace(apps.clone());
+        tiles || before.is_some_and(|b| b != apps)
+    };
     follow(apps, config, refresh, move || ctx.hub.emit(forge_ipc::Event::IconsChanged)).await;
 }
 
@@ -622,6 +638,20 @@ mod tests {
         if !cfg!(debug_assertions) {
             assert!(first < Duration::from_millis(200), "{first:?}");
         }
+    }
+
+    /// Forge's own apps get no tile, but the shell must still hear of them.
+    #[test]
+    fn the_listing_changes_as_apps_come_and_go() {
+        let h = Home::new("listing");
+        let dirs = [h.root.join("data")];
+        let empty = listing(&dirs);
+        h.app("org.forgeos.diecast.mail", "mail");
+        let added = listing(&dirs);
+        assert_ne!(empty, added);
+        assert_eq!(added, listing(&dirs));
+        std::fs::remove_file(h.root.join("data/applications/org.forgeos.diecast.mail.desktop")).unwrap();
+        assert_eq!(empty, listing(&dirs));
     }
 
     /// The running loop: an applications folder that isn't there yet, an app

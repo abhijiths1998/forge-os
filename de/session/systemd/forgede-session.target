@@ -2,5 +2,5 @@
 Description=ForgeDE session (daemon + shell, started by forge-comp)
 # Not bound to graphical-session.target (other packages hang their own
 # helpers off that); ForgeDE's services are listed here instead.
-Wants=forgede-daemon.service forgede-shell.service forge-gamed.service forgede-wallpaper-login.service forge-livewall.service forgede-polkit.service forge-clipboard-text.service forge-clipboard-image.service forge-clipboard-keep.service forge-automount.service
+Wants=forgede-daemon.service forgede-shell.service forge-gamed.service forgede-wallpaper-login.service forge-livewall.service forgede-polkit.service forge-clipboard-text.service forge-clipboard-image.service forge-clipboard-keep.service forge-tongs.service forge-automount.service
 StopWhenUnneeded=no

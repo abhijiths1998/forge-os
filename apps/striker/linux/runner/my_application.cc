@@ -40,6 +40,15 @@ static void set_away(MyApplication* self, gboolean away) {
   gtk_widget_set_visible(GTK_WIDGET(self->window), !away);
 }
 
+// The surface goes while the process is still there, so the compositor can
+// fade out what it showed.
+static void close_panel(MyApplication* self) {
+  if (self->window != nullptr) gtk_widget_destroy(GTK_WIDGET(self->window));
+  self->window = nullptr;
+  gdk_display_flush(gdk_display_get_default());
+  g_application_quit(G_APPLICATION(self));
+}
+
 static void method_call_cb(FlMethodChannel*, FlMethodCall* call,
                            gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -52,7 +61,7 @@ static void method_call_cb(FlMethodChannel*, FlMethodCall* call,
     set_away(self, FALSE);
   } else if (strcmp(method, "quit") == 0) {
     fl_method_call_respond(call, response, nullptr);
-    g_application_quit(G_APPLICATION(self));
+    close_panel(self);
     return;
   } else {
     g_clear_object(&response);
@@ -77,9 +86,8 @@ static void create_window(MyApplication* self) {
 #ifdef HAVE_LAYER_SHELL
   if (gtk_layer_is_supported()) {
     gtk_layer_init_for_window(window);
-    // forge-comp draws glass under its shell's panels by name; this is the
-    // quick settings' one, until it knows "striker" (README).
-    gtk_layer_set_namespace(window, "forge-control");
+    // forge-comp draws glass under panels by this name.
+    gtk_layer_set_namespace(window, "striker");
     gtk_layer_set_layer(window, GTK_LAYER_SHELL_LAYER_TOP);
     for (auto edge : {GTK_LAYER_SHELL_EDGE_TOP, GTK_LAYER_SHELL_EDGE_BOTTOM,
                       GTK_LAYER_SHELL_EDGE_RIGHT}) {
@@ -120,7 +128,7 @@ static void create_window(MyApplication* self) {
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   if (self->window != nullptr) {
-    g_application_quit(application);  // toggled off
+    close_panel(self);  // toggled off
     return;
   }
   create_window(self);

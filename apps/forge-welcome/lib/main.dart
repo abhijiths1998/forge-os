@@ -1,7 +1,7 @@
 // Forge Welcome: first-boot onboarding for Forge OS (ForgeDE).
 //
 // Shows first-boot choices (Flathub opt-in, NVIDIA re-check, codecs,
-// optional extra apps) plus the Keyboard Dojo tutorial that teaches the 10
+// optional extra apps) plus the Keyboard Dojo tutorial that teaches the
 // most important shortcuts through guided, interactive exercises.
 //
 // Flutter on forge_ui. The .desktop, PKGBUILD and README live next to this.
@@ -195,6 +195,10 @@ class _DojoPageState extends State<DojoPage> {
     ('Super + L', 'Lock', 'Press Super + L to lock the screen.'),
     ('Super + A', 'Quick settings', 'Press Super + A to open quick settings.'),
     ('Super + W', 'Toggle tiling', 'Press Super + W to turn tiling on or off for this workspace.'),
+    ('Super + V', 'Clipboard history', 'Press Super + V to find something you copied earlier.'),
+    ('Super + .', 'Emoji and symbols', 'Press Super and the full stop to pick an emoji or symbol.'),
+    ('Super + H', 'Voice typing', 'Press Super + H, speak, then press it again: the words are typed for you.'),
+    ('Super + S', 'Striker', 'Press Super + S and say what to change. Every change has an Undo.'),
   ];
 
   @override

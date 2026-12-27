@@ -57,6 +57,10 @@ class ShortcutPanel extends StatelessWidget {
       ('terminal', 'Terminal', 'spawn terminal', () => s.runRole('terminal')),
       ('arrow-down', 'Drop-down terminal', 'spawn meniscus --dropdown', () => s.run('meniscus --dropdown')),
       ('folder', 'Files', 'spawn files', () => s.runRole('files')),
+      ('file-text', 'Clipboard', 'spawn tongs', () => s.run('tongs')),
+      ('square-plus', 'Emoji', 'spawn tongs emoji', () => s.run('tongs emoji')),
+      ('mic', 'Voice typing', 'spawn bellows toggle', () => s.run('bellows toggle')),
+      ('zap', 'Striker', 'spawn striker', () => s.run('striker')),
       ('activity', 'System monitor', 'spawn monitor', () => s.runRole('monitor')),
       ('lock', 'Lock', 'lock', () => comp(const Request.lock())),
       ('image', 'Next wallpaper', null, () {

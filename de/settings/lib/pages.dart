@@ -353,6 +353,9 @@ class WindowsPage extends StatelessWidget {
 
 // ---- Shortcuts ---------------------------------------------------------------------------
 
+/// A command on the PATH.
+bool installed(String name) => (Platform.environment['PATH'] ?? '').split(':').any((d) => File('$d/$name').existsSync());
+
 const _actions = <String, String>{
   'launcher': 'Open the launcher',
   'shortcut-panel': 'Open the shortcut panel',
@@ -375,6 +378,10 @@ const _actions = <String, String>{
   'lock': 'Lock',
   'quit': 'Log out',
   'reload-config': 'Reload settings',
+  'spawn tongs': 'Clipboard history',
+  'spawn tongs emoji': 'Emoji and symbols',
+  'spawn bellows toggle': 'Voice typing',
+  'spawn striker': 'Ask Striker to change a setting',
 };
 
 String describe(String action) {
@@ -694,6 +701,14 @@ class NetworkPage extends StatelessWidget {
             ),
         ],
       ),
+      if (installed('weld'))
+        Section(m: m, title: 'Phone', children: [
+          ListTile(
+            title: const Text('Link your phone'),
+            subtitle: const Text('Weld: files, clipboard and notifications over your own network (KDE Connect).'),
+            trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'weld')), child: const Text('Open')),
+          ),
+        ]),
     ]);
   }
 }
@@ -902,6 +917,12 @@ class SoundPage extends StatelessWidget {
       Section(m: m, title: 'Microphone', children: [
         SwitchListTile(title: const Text('Muted'), value: a.micMuted, onChanged: (v) => m.daemon(Request.setMicMuted(muted: v))),
         for (final d in a.sources) ListTile(leading: const Icon(Icons.mic_rounded), title: Text(d.label), trailing: d.default_ ? const Icon(Icons.check_rounded) : null),
+        if (installed('bellows'))
+          ListTile(
+            title: const Text('Voice typing'),
+            subtitle: const Text('Bellows (Super+H). Speech is recognised on this computer.'),
+            trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'bellows')), child: const Text('Open')),
+          ),
       ]),
     ]);
   }

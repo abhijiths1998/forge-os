@@ -35,6 +35,7 @@ class _PillAppState extends State<PillApp> {
   ForgePalette palette = ForgePalette.current();
   Timer? _exit;
   bool _shown = false;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -58,6 +59,10 @@ class _PillAppState extends State<PillApp> {
 
   void _changed() {
     if (!mounted) return;
+    if (controller.busy != _busy) {
+      _busy = controller.busy;
+      _channel.invokeMethod<void>('busy', _busy);
+    }
     final show = controller.phase != Phase.idle;
     if (show != _shown) {
       _shown = show;
@@ -154,10 +159,9 @@ class Pill extends StatelessWidget {
         height: 56,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          // Nearly solid: forge-comp draws no glass behind it yet.
-          color: p.surface.withValues(alpha: 0.9),
+          // On Forge the glass, its tint and rim are forge-comp's.
+          color: p.window,
           borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: Colors.white.withValues(alpha: p.dark ? 0.12 : 0.7)),
         ),
         child: Row(children: [
           SizedBox(width: 46, child: Center(child: badge)),
