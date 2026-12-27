@@ -1,10 +1,13 @@
 /* Meniscus: a frameless liquid glass terminal shell over the desktop's live
- * blurred backdrop (no opaque flowing background). Theme tint, specular sheen,
- * lit inner rim, top-left Mac window controls, Martian Mono, and bottom pill
- * bar with clock, date, and theme discs. */
+ * blurred/bent backdrop. Renders a real SDF optical meniscus bezel (curved
+ * Fresnel rim, prismatic chromatic dispersion, inner refraction trough,
+ * caustic bounce, glossy wet dome sheen, and matching 3D glass pill bar) with
+ * a crystal-clear center so the desktop shows through instead of matte frost.
+ * Rebuilt only on resize, scale, or theme change (0 idle frames). */
 #include "meniscus.h"
 #include "meniscus-gl.h"
 
+#include <cairo.h>
 #include <json-glib/json-glib.h>
 #include <math.h>
 #include <pango/pangocairo.h>
@@ -227,6 +230,194 @@ void meniscus_theme_palette(const char *name, ForgePalette *out)
     out->selection = to_rgba(c[3], 0.30);
 }
 
+/* ---- SDF optical liquid glass renderer (pure math, cached per size) ----- */
+
+static inline double sd_rbox(double px, double py, double hw, double hh, double r)
+{
+    double qx = fabs(px) - hw + r;
+    double qy = fabs(py) - hh + r;
+    double ox = qx > 0.0 ? qx : 0.0;
+    double oy = qy > 0.0 ? qy : 0.0;
+    double inside = fmin(fmax(qx, qy), 0.0);
+    return inside + hypot(ox, oy) - r;
+}
+
+static inline double smoothstep(double e0, double e1, double x)
+{
+    double t = (x - e0) / (e1 - e0);
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    return t * t * (3.0 - 2.0 * t);
+}
+
+static inline void blend_over(double *dr, double *dg, double *db, double *da,
+                              double sr, double sg, double sb, double sa)
+{
+    if (sa <= 0.0)
+        return;
+    if (sa > 1.0)
+        sa = 1.0;
+    double inv = 1.0 - sa;
+    *dr = sr * sa + *dr * inv;
+    *dg = sg * sa + *dg * inv;
+    *db = sb * sa + *db * inv;
+    *da = sa + *da * inv;
+}
+
+/* Renders a sculpted curved liquid-glass slab (clear optical center, thick
+ * curved meniscus bevel, chromatic prismatic edge dispersion from the theme,
+ * internal refraction dark trough, opposite caustic bounce, and glossy curved
+ * top-edge specular reflection). */
+static cairo_surface_t *render_liquid_glass(int lw, int lh, int dpr,
+                                            double radius, double bevel_w,
+                                            const Rgb pal[4], gboolean is_pill)
+{
+    if (lw <= 0 || lh <= 0)
+        return NULL;
+    dpr = MAX(1, dpr);
+    int pw = lw * dpr, ph = lh * dpr;
+    cairo_surface_t *surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    cairo_surface_set_device_scale(surf, dpr, dpr);
+    unsigned char *data = cairo_image_surface_get_data(surf);
+    int stride = cairo_image_surface_get_stride(surf);
+
+    double hw = lw * 0.5, hh = lh * 0.5;
+    double r = fmin(radius, fmin(hw, hh));
+    double Lx = -0.55, Ly = -0.83;
+    double invL = 1.0 / hypot(Lx, Ly);
+    Lx *= invL; Ly *= invL;
+
+    /* Prismatic dispersion colours leaning into the active theme's hues. */
+    Rgb cool = {
+        pal[1].r * 0.72 + 0.28 * 0.45,
+        pal[1].g * 0.72 + 0.28 * 0.90,
+        pal[1].b * 0.72 + 0.28 * 1.00
+    };
+    Rgb warm = {
+        pal[2].r * 0.72 + 0.28 * 1.00,
+        pal[2].g * 0.72 + 0.28 * 0.78,
+        pal[2].b * 0.72 + 0.28 * 0.65
+    };
+    Rgb hi = pal[3];
+
+    double center_tint_a = is_pill ? 0.24 : 0.22;
+    double rim_scale = is_pill ? 1.05 : 1.10;
+
+    for (int py = 0; py < ph; py++) {
+        double y = (py + 0.5) / dpr;
+        double oy = y - hh;
+        double ny_dome = oy / fmax(hh, 1.0); /* -1 top .. +1 bottom */
+        guint32 *row = (guint32 *)(data + py * stride);
+
+        for (int px = 0; px < pw; px++) {
+            double x = (px + 0.5) / dpr;
+            double ox = x - hw;
+            double d = sd_rbox(ox, oy, hw, hh, r);
+            if (d > 1.2) {
+                row[px] = 0;
+                continue;
+            }
+            double cov = CLAMP(0.5 - d, 0.0, 1.0);
+
+            /* Surface normal from SDF gradient. */
+            double gx = sd_rbox(ox + 1.0, oy, hw, hh, r) - sd_rbox(ox - 1.0, oy, hw, hh, r);
+            double gy = sd_rbox(ox, oy + 1.0, hw, hh, r) - sd_rbox(ox, oy - 1.0, hw, hh, r);
+            double glen = hypot(gx, gy);
+            double nx = glen > 1e-4 ? gx / glen : 0.0;
+            double ny = glen > 1e-4 ? gy / glen : -1.0;
+            double a = nx * Lx + ny * Ly; /* +1 facing light, -1 opposite */
+
+            /* Depth into the curved meniscus lip: t=0 at rim, t=1 past bevel. */
+            double t = CLAMP(-d / bevel_w, 0.0, 1.0);
+            double u = 1.0 - t;
+            double curve = u * u * (1.6 - 0.6 * u);
+
+            /* 1. Crystal-clear faint theme tint in the body (premultiplied Porter-Duff). */
+            double ca = center_tint_a;
+            double cr = pal[0].r * ca, cg = pal[0].g * ca, cb = pal[0].b * ca;
+
+            /* 2. Tight glossy wet-dome specular reflection (not milky frost). */
+            double nx_dome = ox / fmax(hw, 1.0);
+            double diag = (-0.55 * nx_dome - 0.83 * ny_dome) * 0.5 + 0.5;
+            double dome_sheen = pow(CLAMP(diag, 0.0, 1.0), is_pill ? 3.0 : 4.2) * (is_pill ? 0.16 : 0.11);
+            double arc_y = is_pill ? (ny_dome + 0.48) : (ny_dome + 0.86 - 0.05 * nx_dome * nx_dome);
+            double gloss_band = exp(-(arc_y * arc_y) / (is_pill ? 0.10 : 0.020))
+                                * (1.0 - 0.55 * nx_dome * nx_dome)
+                                * (is_pill ? 0.22 : 0.14);
+            blend_over(&cr, &cg, &cb, &ca, 1.0, 1.0, 1.0, dome_sheen + gloss_band);
+
+            /* 3. Curved meniscus edge thickening & subtle dark refraction trough. */
+            double dark_pos = is_pill ? 4.2 : 8.5;
+            double dark_w = is_pill ? 2.4 : 4.2;
+            double dark_trough = exp(-pow((d + dark_pos) / dark_w, 2.0))
+                                 * (0.45 + 0.55 * fmax(a, 0.0))
+                                 * (is_pill ? 0.20 : 0.24);
+            blend_over(&cr, &cg, &cb, &ca, 0.0, 0.0, 0.02, dark_trough);
+
+            /* 4. Chromatic prismatic dispersion inside the curved bevel lip. */
+            if (u > 0.01) {
+                double disp = curve * smoothstep(0.0, 0.58, u);
+                double prism_phase = 0.5 + 0.5 * sin(atan2(ny, nx) * 2.0 + 0.85);
+                double pr = cool.r + (warm.r - cool.r) * prism_phase;
+                double pg = cool.g + (warm.g - cool.g) * prism_phase;
+                double pb = cool.b + (warm.b - cool.b) * prism_phase;
+                double prism_a = disp * (0.14 + 0.24 * fabs(a)) * rim_scale;
+                blend_over(&cr, &cg, &cb, &ca, pr, pg, pb, prism_a);
+
+                /* Specular Fresnel body highlight along the curved lip. */
+                double spec = pow(fmax(a, 0.0), 2.1) + 0.72 * pow(fmax(-a, 0.0), 2.8);
+                blend_over(&cr, &cg, &cb, &ca, 1.0, 1.0, 1.0,
+                           disp * u * (0.06 + 0.34 * spec) * rim_scale);
+            }
+
+            /* 5. Opposite inner caustic bounce glow where refracted light gathers. */
+            double caustic_pos = is_pill ? 7.5 : 15.0;
+            double caustic_w = is_pill ? 2.8 : 4.6;
+            double caustic = exp(-pow((d + caustic_pos) / caustic_w, 2.0))
+                             * pow(fmax(-a, 0.0), 1.7)
+                             * (is_pill ? 0.26 : 0.28);
+            double c_r = 0.65 + 0.35 * hi.r;
+            double c_g = 0.65 + 0.35 * hi.g;
+            double c_b = 0.65 + 0.35 * hi.b;
+            blend_over(&cr, &cg, &cb, &ca, c_r, c_g, c_b, caustic);
+
+            /* 6. Razor-sharp outer liquid specular rim (like Meniscus FG rim). */
+            double rim_edge = smoothstep(2.1, 0.25, fabs(d + 1.15));
+            if (rim_edge > 0.001) {
+                double spec = pow(fmax(a, 0.0), 2.0) + 0.78 * pow(fmax(-a, 0.0), 2.6);
+                double rim_a = rim_edge * (0.14 + 0.80 * spec) * rim_scale;
+                /* Slight prismatic tint on mid-angles of the rim edge. */
+                double wt = CLAMP(0.45 + 0.55 * spec, 0.0, 1.0);
+                double rr = warm.r + (1.0 - warm.r) * wt;
+                double rg = warm.g + (1.0 - warm.g) * wt;
+                double rb = warm.b + (1.0 - warm.b) * wt;
+                if (a > 0.15) {
+                    rr = cool.r + (1.0 - cool.r) * wt;
+                    rg = cool.g + (1.0 - cool.g) * wt;
+                    rb = cool.b + (1.0 - cool.b) * wt;
+                }
+                blend_over(&cr, &cg, &cb, &ca, rr, rg, rb, rim_a);
+            }
+
+            /* Premultiplied ARGB32 clamped to coverage. */
+            double fa = CLAMP(ca, 0.0, 1.0) * cov;
+            if (fa <= 1e-4) {
+                row[px] = 0;
+            } else {
+                /* Porter-Duff premultiplied ARGB32 scaled by SDF edge coverage. */
+                guint8 A = (guint8)CLAMP((int)lrint(fa * 255.0), 0, 255);
+                guint8 R = (guint8)CLAMP((int)lrint(CLAMP(cr, 0.0, 1.0) * cov * 255.0), 0, A);
+                guint8 G = (guint8)CLAMP((int)lrint(CLAMP(cg, 0.0, 1.0) * cov * 255.0), 0, A);
+                guint8 B = (guint8)CLAMP((int)lrint(CLAMP(cb, 0.0, 1.0) * cov * 255.0), 0, A);
+                row[px] = ((guint32)A << 24) | ((guint32)R << 16) | ((guint32)G << 8) | B;
+            }
+        }
+    }
+
+    cairo_surface_mark_dirty(surf);
+    return surf;
+}
+
 /* ---- content fade mask -------------------------------------------------- */
 
 struct _MeniscusContent { GtkBox parent_instance; };
@@ -283,6 +474,13 @@ struct _MeniscusDesk {
     char *last_clock, *last_day;
     guint clock_id;
     gboolean compact;
+
+    /* Cached liquid glass bezel surfaces (rebuilt only on size/scale/theme). */
+    cairo_surface_t *shell_surf;
+    int shell_w, shell_h, shell_dpr;
+    cairo_surface_t *pill_surf;
+    int pill_w, pill_h, pill_dpr;
+    gboolean glass_dirty;
 };
 
 G_DEFINE_TYPE(MeniscusDesk, meniscus_desk, GTK_TYPE_WIDGET)
@@ -290,25 +488,15 @@ G_DEFINE_TYPE(MeniscusDesk, meniscus_desk, GTK_TYPE_WIDGET)
 enum { SIGNAL_THEME_CHANGED, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
-static char *rgba_str(Rgb c, double alpha)
+static void clear_glass_cache(MeniscusDesk *self)
 {
-    int r = (int)CLAMP(floor(c.r * 255.0 + 0.5), 0, 255);
-    int g = (int)CLAMP(floor(c.g * 255.0 + 0.5), 0, 255);
-    int b = (int)CLAMP(floor(c.b * 255.0 + 0.5), 0, 255);
-    return g_strdup_printf("rgba(%d,%d,%d,%.3f)", r, g, b, alpha);
+    g_clear_pointer(&self->shell_surf, cairo_surface_destroy);
+    g_clear_pointer(&self->pill_surf, cairo_surface_destroy);
+    self->glass_dirty = TRUE;
 }
 
 static char *make_css(const MeniscusTheme *t)
 {
-    Rgb c0 = rgb_hex(t->colours[0]);
-    Rgb c1 = rgb_hex(t->colours[1]);
-    Rgb c2 = rgb_hex(t->colours[2]);
-    g_autofree char *t0 = rgba_str(c0, 0.34);
-    g_autofree char *t0_deep = rgba_str(c0, 0.44);
-    g_autofree char *t1_hint = rgba_str(c1, 0.14);
-    g_autofree char *t2_hint = rgba_str(c2, 0.08);
-    g_autofree char *bar_bg = rgba_str(c0, 0.28);
-
     GString *s = g_string_new(NULL);
     g_string_append(s,
         "meniscus-desk, meniscus-desk * { font-family: \"Martian Mono\", monospace; }\n");
@@ -317,60 +505,42 @@ static char *make_css(const MeniscusTheme *t)
     g_string_append_printf(s,
         "meniscus-desk { background: transparent; color: #fff; font-size: 13px; line-height: 1.7;"
         " font-variation-settings: \"wdth\" 87.5; }\n"
-        /* Single frameless liquid glass shell filling the window. */
+        /* Optical glass itself is rendered by render_liquid_glass() behind
+         * both panes; CSS stays completely clear with crisp text shadows. */
         ".meniscus-term {"
         "  border-radius: 18px;"
-        "  padding: 12px 20px 14px;"
+        "  padding: 12px 22px 14px;"
+        "  background: transparent;"
         "  color: #fff;"
-        "  text-shadow: 0 1px 2px rgba(0,0,0,0.40);"
-        "  background-color: %s;"
-        "  background-image:"
-        "    linear-gradient(155deg,"
-        "      rgba(255,255,255,0.16) 0%%,"
-        "      rgba(255,255,255,0.04) 26%%,"
-        "      %s 54%%,"
-        "      %s 86%%,"
-        "      %s 100%%);"
-        "  box-shadow:"
-        "    inset 0 1px 0 rgba(255,255,255,0.52),"
-        "    inset 0 -1px 0 rgba(255,255,255,0.16),"
-        "    inset 1px 0 0 rgba(255,255,255,0.22),"
-        "    inset -1px 0 0 rgba(255,255,255,0.12),"
-        "    inset 0 -18px 34px -22px rgba(255,255,255,0.24);\n"
+        "  text-shadow: 0 1px 3px rgba(0,0,0,0.62), 0 0 10px rgba(0,0,0,0.28);\n"
         "}\n"
         ".meniscus-header { min-height: 36px; margin-bottom: 4px; }\n"
         ".meniscus-title { font-size: 14px; font-weight: 600; }\n"
-        ".meniscus-where { color: rgba(255,255,255,0.72); font-size: 12px; }\n"
+        ".meniscus-where { color: rgba(255,255,255,0.78); font-size: 12px; }\n"
         ".meniscus-content { padding-top: 0; }\n"
         ".meniscus-content-pad { padding-top: 18px; }\n"
-        /* Compact floating glass pill bar tucked at the bottom of the shell. */
         ".meniscus-bar-wrap { margin-top: 8px; }\n"
         ".meniscus-bar {"
         "  padding: 4px 10px 4px 20px;"
         "  border-radius: 999px;"
+        "  background: transparent;"
         "  color: #fff;"
-        "  text-shadow: 0 1px 2px rgba(0,0,0,0.40);"
-        "  background-color: %s;"
-        "  background-image: linear-gradient(165deg, rgba(255,255,255,0.12) 0%%, rgba(255,255,255,0.02) 48%%, rgba(0,0,0,0.08) 100%%);"
-        "  box-shadow:"
-        "    inset 0 1px 0 rgba(255,255,255,0.34),"
-        "    inset 0 0 0 1px rgba(255,255,255,0.12),"
-        "    0 4px 14px rgba(0,0,0,0.20);\n"
+        "  text-shadow: 0 1px 3px rgba(0,0,0,0.58);\n"
         "}\n"
         ".meniscus-bar.compact { padding-left: 16px; }\n"
         ".meniscus-clock { font-size: 16px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.2; }\n"
-        ".meniscus-day { color: rgba(255,255,255,0.74); font-size: 12px; }\n"
+        ".meniscus-day { color: rgba(255,255,255,0.80); font-size: 12px; }\n"
         ".meniscus-swatch { background: none; background-image: none; border: none; outline: none;"
         " box-shadow: none; margin: 0; padding: 7px; min-width: 0; min-height: 0; border-radius: 999px; }\n"
-        ".meniscus-disc { border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.42); }\n"
-        ".meniscus-swatch.selected .meniscus-disc { box-shadow: 0 0 0 2px rgba(0,0,0,0.45), 0 0 0 3.5px #fff; }\n"
+        ".meniscus-disc { border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.48), 0 1px 3px rgba(0,0,0,0.30); }\n"
+        ".meniscus-swatch.selected .meniscus-disc { box-shadow: 0 0 0 2px rgba(0,0,0,0.50), 0 0 0 3.5px #fff; }\n"
         ".meniscus-swatch:focus-visible { outline: 2px solid %s; outline-offset: 2px; }\n"
         /* Top-left Mac-style traffic light buttons. */
         "meniscus-desk .forge-dots { opacity: 1; }\n"
         "meniscus-desk .forge-dot { min-width: 12px; min-height: 12px; padding: 0; margin: 8px 4px;"
         " border: none; border-radius: 999px;"
         " background-image: none; outline: none;"
-        " box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.28);"
+        " box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.30), 0 1px 2px rgba(0,0,0,0.28);"
         " color: transparent; font-size: 9px; font-weight: 700; line-height: 12px; text-shadow: none; }\n"
         "meniscus-desk .forge-dot.close { background-color: #ff5f57; }\n"
         "meniscus-desk .forge-dot.minimise { background-color: #febc2e; }\n"
@@ -385,26 +555,27 @@ static char *make_css(const MeniscusTheme *t)
         " box-shadow: none; }\n"
         /* Tabs & header action buttons. */
         "meniscus-desk .forge-tab { padding: 3px 6px 3px 10px; border-radius: 9px;"
-        " color: rgba(255,255,255,0.68); font-size: 12px; line-height: 1.2;"
+        " color: rgba(255,255,255,0.72); font-size: 12px; line-height: 1.2;"
         " transition: background-color 140ms, color 140ms; }\n"
-        "meniscus-desk .forge-tab:hover { background-color: rgba(255,255,255,0.10); color: #fff; }\n"
+        "meniscus-desk .forge-tab:hover { background-color: rgba(255,255,255,0.12); color: #fff; }\n"
         "meniscus-desk .forge-tab.active { background-color: rgba(255,255,255,0.16); color: #fff;"
-        " box-shadow: inset 0 1px 0 rgba(255,255,255,0.26), inset 0 0 0 1px rgba(255,255,255,0.16); }\n"
+        " box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), inset 0 -1px 0 rgba(255,255,255,0.14),"
+        " inset 0 0 0 1px rgba(255,255,255,0.16); }\n"
         "meniscus-desk .forge-tab label { min-width: 3em; }\n"
         "meniscus-desk .forge-tab button { min-width: 16px; min-height: 16px; padding: 0; margin-left: 2px;"
         " border-radius: 999px; background: none; background-image: none; border: none;"
-        " box-shadow: none; color: rgba(255,255,255,0.60); font-size: 12px; line-height: 1; }\n"
-        "meniscus-desk .forge-tab button:hover { background-color: rgba(255,255,255,0.20); color: #fff; }\n"
+        " box-shadow: none; color: rgba(255,255,255,0.65); font-size: 12px; line-height: 1; }\n"
+        "meniscus-desk .forge-tab button:hover { background-color: rgba(255,255,255,0.22); color: #fff; }\n"
         "meniscus-desk .meniscus-hdr-btn { min-width: 26px; min-height: 26px; padding: 0 5px; margin: 0;"
         " border-radius: 8px; background: none; background-image: none; border: none;"
-        " box-shadow: none; outline: none; color: rgba(255,255,255,0.78);"
+        " box-shadow: none; outline: none; color: rgba(255,255,255,0.82);"
         " font-size: 14px; line-height: 1; transition: background-color 140ms, color 140ms; }\n"
-        "meniscus-desk .meniscus-hdr-btn:hover { background-color: rgba(255,255,255,0.15); color: #fff; }\n"
+        "meniscus-desk .meniscus-hdr-btn:hover { background-color: rgba(255,255,255,0.16); color: #fff; }\n"
         "meniscus-desk .meniscus-hdr-sep { min-width: 1px; min-height: 16px; margin: 0 3px;"
-        " background-color: rgba(255,255,255,0.18); }\n"
+        " background-color: rgba(255,255,255,0.22); }\n"
         "meniscus-desk paned > separator { min-width: 1px; min-height: 1px; padding: 0; margin: 0;"
-        " background-image: none; background-color: rgba(255,255,255,0.20); }\n",
-        t0, t0_deep, t1_hint, t2_hint, bar_bg, t->colours[3]);
+        " background-image: none; background-color: rgba(255,255,255,0.22); }\n",
+        t->colours[3]);
 
     for (int i = 0; i < (int)G_N_ELEMENTS(meniscus_themes); i++) {
         const MeniscusTheme *m = &meniscus_themes[i];
@@ -594,6 +765,7 @@ static void meniscus_desk_size_allocate(GtkWidget *widget, int width, int height
             gtk_widget_add_css_class(self->bar, "compact");
         else
             gtk_widget_remove_css_class(self->bar, "compact");
+        self->glass_dirty = TRUE;
     }
 
     gtk_widget_allocate(self->term, width, height, baseline, NULL);
@@ -602,6 +774,59 @@ static void meniscus_desk_size_allocate(GtkWidget *widget, int width, int height
 static void meniscus_desk_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 {
     MeniscusDesk *self = MENISCUS_DESK(widget);
+    int w = gtk_widget_get_width(widget);
+    int h = gtk_widget_get_height(widget);
+    int dpr = MAX(1, gtk_widget_get_scale_factor(widget));
+
+    if (w > 0 && h > 0) {
+        const MeniscusTheme *t = find_theme(self->theme);
+        if (!t)
+            t = &meniscus_themes[0];
+        Rgb pal[4];
+        for (int i = 0; i < 4; i++)
+            pal[i] = rgb_hex(t->colours[i]);
+
+        /* 1. Outer liquid glass slab (rebuilt only on resize/scale/theme). */
+        if (self->glass_dirty || !self->shell_surf
+            || self->shell_w != w || self->shell_h != h || self->shell_dpr != dpr) {
+            g_clear_pointer(&self->shell_surf, cairo_surface_destroy);
+            self->shell_surf = render_liquid_glass(w, h, dpr, 18.0, 30.0, pal, FALSE);
+            self->shell_w = w;
+            self->shell_h = h;
+            self->shell_dpr = dpr;
+        }
+        if (self->shell_surf) {
+            graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, w, h);
+            cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+            cairo_set_source_surface(cr, self->shell_surf, 0, 0);
+            cairo_paint(cr);
+            cairo_destroy(cr);
+        }
+
+        /* 2. Floating bottom liquid-glass pill bar capsule. */
+        graphene_rect_t br;
+        if (gtk_widget_compute_bounds(self->bar, widget, &br)
+            && br.size.width > 1.0f && br.size.height > 1.0f) {
+            int bw = (int)lrintf(br.size.width);
+            int bh = (int)lrintf(br.size.height);
+            if (self->glass_dirty || !self->pill_surf
+                || self->pill_w != bw || self->pill_h != bh || self->pill_dpr != dpr) {
+                g_clear_pointer(&self->pill_surf, cairo_surface_destroy);
+                self->pill_surf = render_liquid_glass(bw, bh, dpr, bh * 0.5, 14.0, pal, TRUE);
+                self->pill_w = bw;
+                self->pill_h = bh;
+                self->pill_dpr = dpr;
+            }
+            if (self->pill_surf) {
+                cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &br);
+                cairo_set_source_surface(cr, self->pill_surf, br.origin.x, br.origin.y);
+                cairo_paint(cr);
+                cairo_destroy(cr);
+            }
+        }
+        self->glass_dirty = FALSE;
+    }
+
     gtk_widget_snapshot_child(widget, self->term, snapshot);
 }
 
@@ -631,6 +856,7 @@ static void meniscus_desk_dispose(GObject *obj)
     MeniscusDesk *self = MENISCUS_DESK(obj);
     g_clear_handle_id(&self->clock_id, g_source_remove);
     g_clear_object(&self->state_mon);
+    clear_glass_cache(self);
     g_clear_pointer(&self->term, gtk_widget_unparent);
     if (self->css && self->display)
         gtk_style_context_remove_provider_for_display(self->display, GTK_STYLE_PROVIDER(self->css));
@@ -660,6 +886,7 @@ static void meniscus_desk_class_init(MeniscusDeskClass *klass)
 static void meniscus_desk_init(MeniscusDesk *self)
 {
     meniscus_load_font();
+    self->glass_dirty = TRUE;
     GdkDisplay *dpy = gdk_display_get_default();
     self->display = dpy ? g_object_ref(dpy) : NULL;
     self->css = gtk_css_provider_new();
@@ -708,7 +935,7 @@ static void meniscus_desk_init(MeniscusDesk *self)
     gtk_box_append(GTK_BOX(self->content), self->content_pad);
     gtk_box_append(GTK_BOX(self->term), self->content);
 
-    /* Sleek floating pill bar inside the bottom edge of the glass shell. */
+    /* Floating liquid-glass pill bar tucked inside the bottom edge. */
     self->bar_wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(self->bar_wrap, "meniscus-bar-wrap");
     gtk_widget_set_halign(self->bar_wrap, GTK_ALIGN_CENTER);
@@ -831,6 +1058,7 @@ gboolean meniscus_desk_set_theme(MeniscusDesk *desk, const char *name)
     g_free(desk->theme);
     desk->theme = g_strdup(t->name);
     load_css(desk);
+    clear_glass_cache(desk);
     for (int i = 0; i < (int)G_N_ELEMENTS(meniscus_themes); i++) {
         gboolean selected = g_strcmp0(meniscus_themes[i].name, desk->theme) == 0;
         if (selected)
@@ -839,6 +1067,7 @@ gboolean meniscus_desk_set_theme(MeniscusDesk *desk, const char *name)
             gtk_widget_remove_css_class(desk->swatches[i], "selected");
     }
     save_theme(desk->theme);
+    gtk_widget_queue_draw(GTK_WIDGET(desk));
     g_signal_emit(desk, signals[SIGNAL_THEME_CHANGED], 0, desk->theme);
     return TRUE;
 }
@@ -849,5 +1078,7 @@ void meniscus_desk_refresh_forge_accent(MeniscusDesk *desk)
     if (g_strcmp0(desk->theme, "forge") != 0)
         return;
     load_css(desk);
+    clear_glass_cache(desk);
+    gtk_widget_queue_draw(GTK_WIDGET(desk));
     g_signal_emit(desk, signals[SIGNAL_THEME_CHANGED], 0, desk->theme);
 }
