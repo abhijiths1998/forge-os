@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
+import 'package:forge_ui/legacy.dart';
 
 import '../widgets/common.dart';
 import '../widgets/presence.dart';
@@ -549,7 +550,8 @@ class ShellState extends ChangeNotifier {
 
   /// The app for a running window (by app id, wm class or desktop id).
   DesktopApp? appFor(Toplevel t) {
-    final id = t.appId.toLowerCase();
+    // A window of a binary from before 2.0 still says the old id.
+    final id = currentAppId(t.appId).toLowerCase();
     if (id.isEmpty) return null;
     for (final a in apps) {
       if (a.id.toLowerCase() == id || a.wmClass.toLowerCase() == id) return a;

@@ -132,7 +132,8 @@ impl Forge {
 
     /// The first forge.toml window rule that matches a window.
     pub fn rule_for(&self, window: &Window) -> Option<forge_ipc::config::WindowRule> {
-        let app = win::app_id(window);
+        // The rules were read under the new ids; a binary from before 2.0 still says the old one.
+        let app = forge_ipc::legacy::app_id(&win::app_id(window));
         let title = win::title(window);
         self.config.window_rules.iter().find(|r| {
             let app_ok = match r.app_id.strip_suffix('*') {

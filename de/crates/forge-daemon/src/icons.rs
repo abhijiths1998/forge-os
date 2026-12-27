@@ -393,7 +393,7 @@ pub(crate) mod tests {
 
     #[test]
     fn neighbours_in_the_dock_differ() {
-        let dock = ["files", "browser", "meniscus", "code", "music", "notes", "gaming", "store", "temper"];
+        let dock = ["ingot", "prospector", "meniscus", "smithy", "music", "etch", "firebrand", "bloomery", "temper"];
         for a in ACCENTS {
             let of = |n: &str| tones(parse_hex(a).unwrap(), true, FAMILY.iter().find(|f| f.name.ends_with(n)).unwrap()).1;
             for pair in dock.windows(2) {

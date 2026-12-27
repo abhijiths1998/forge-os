@@ -124,8 +124,9 @@ pub fn size(n: usize) -> (i32, i32) {
     (WIDTH as i32, (2.0 * INSET - 6.0 + ROW * n.min(MAX_ROWS) as f32) as i32)
 }
 
-/// "org.forgeos.ingot" as people say it: "Files".
+/// "org.forgeos.ingot" as people say it: "Ingot" (also under its old id).
 fn app_name(id: &str) -> String {
+    let id = &forge_ipc::legacy::app_id(id);
     let last = id.rsplit('.').find(|p| !p.is_empty() && *p != "desktop").unwrap_or(id);
     let mut c = last.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -135,7 +136,7 @@ fn app_name(id: &str) -> String {
 mod tests {
     #[test]
     fn app_ids_read_as_names() {
-        for (id, name) in [("org.forgeos.ingot", "Files"), ("firefox", "Firefox"), ("org.gnome.Nautilus", "Nautilus"), ("x.desktop", "X"), ("", "")] {
+        for (id, name) in [("org.forgeos.ingot", "Ingot"), ("org.forgeos.files", "Ingot"), ("firefox", "Firefox"), ("org.gnome.Nautilus", "Nautilus"), ("x.desktop", "X"), ("", "")] {
             assert_eq!(super::app_name(id), name);
         }
     }

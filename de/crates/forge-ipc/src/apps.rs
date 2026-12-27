@@ -84,7 +84,15 @@ pub fn scan_in(dirs: &[PathBuf]) -> Vec<App> {
             }
         }
     }
-    seen.into_values().flatten().collect()
+    let mut found: Vec<App> = seen.into_values().flatten().collect();
+    // A leftover entry under an app's old id (a user's own copy) beside the
+    // new one would show the app twice.
+    let ids: std::collections::HashSet<String> = found.iter().map(|a| a.id.clone()).collect();
+    found.retain(|a| {
+        let now = crate::legacy::app_id(&a.id);
+        now == a.id || !ids.contains(&now)
+    });
+    found
 }
 
 fn parse(path: &Path, id: &str) -> Option<App> {
@@ -259,6 +267,19 @@ impl IconLookup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_entry_beside_the_new_one_is_left_out() {
+        let dir = std::env::temp_dir().join(format!("forge-apps-old-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("applications")).unwrap();
+        let entry = |id: &str| std::fs::write(dir.join(format!("applications/{id}.desktop")), "[Desktop Entry]\nType=Application\nName=X\nExec=true\n").unwrap();
+        entry("org.forgeos.files");
+        let ids = || scan_in(std::slice::from_ref(&dir)).into_iter().map(|a| a.id).collect::<Vec<_>>();
+        assert_eq!(ids(), ["org.forgeos.files"], "alone, it is the app");
+        entry("org.forgeos.ingot");
+        assert_eq!(ids(), ["org.forgeos.ingot"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn field_codes() {
