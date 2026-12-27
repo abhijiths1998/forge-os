@@ -238,7 +238,7 @@ pub struct DefaultApps {
 #[serde(default)]
 pub struct Panel {
     pub height: u32,
-    /// The look: "still-water" (three pills: launcher, clock, status),
+    /// The look: "still-water" (three pills with the workspace minimap),
     /// "classic" (full width), "floating" (one detached bar),
     /// "islands" (left, centre and right groups), "pills" (every module on
     /// its own) or "minimal" (a slim centred strip). Colours always follow

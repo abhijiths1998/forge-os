@@ -581,7 +581,7 @@ class PanelPage extends StatelessWidget {
     return Column(children: [
       Section(m: m, title: 'Panel', children: [
         choice(m, 'Style', p.style, const {
-          'still-water': 'Still Water: launcher, clock, status',
+          'still-water': 'Still Water: workspaces, clock, status',
           'classic': 'Classic: full width',
           'floating': 'Floating: one capsule',
           'islands': 'Islands: left, clock, right',
