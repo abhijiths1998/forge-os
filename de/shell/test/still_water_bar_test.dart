@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart' as bridge;
+import 'package:forge_widget_kit/forge_widget_kit.dart' show tickingClock;
 import 'package:forge_shell/services/net_speed.dart';
 import 'package:forge_shell/services/shell_state.dart';
 import 'package:forge_shell/services/surfaces.dart';
@@ -59,7 +60,10 @@ void main() {
     final font = File('fonts/PlusJakartaSans-Variable.ttf').readAsBytesSync();
     await (FontLoader('Plus Jakarta Sans')..addFont(Future.value(ByteData.sublistView(font)))).load();
   });
+  // The widest date and time (the digits of this typeface differ in width).
+  setUp(() => tickingClock = () => DateTime(2026, 12, 30, 10));
   tearDown(() {
+    tickingClock = DateTime.now;
     s.system = null;
     s.config = null;
     s.keepAwake = false;

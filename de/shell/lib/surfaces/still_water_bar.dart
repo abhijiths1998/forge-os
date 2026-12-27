@@ -237,12 +237,12 @@ class _HardwareStats extends StatelessWidget {
     // What gives way as the room shrinks, so the pill never reaches the
     // clock's: the upload figure, the GPU (load and temperature), then the
     // CPU temperature. The tooltip keeps all of them.
-    final compact = room < 520;
+    final compact = room < (temps ? 555 : 520);
     final showUp = room >= (temps ? 650 : 590);
     String? degrees(double? t) => temps && t != null ? '${t.round()}°' : null;
     final cpuTemp = degrees(sys.thermal.cpuTemp);
     final gpuTemp = degrees(sys.thermal.gpuTemp);
-    final showCpuTemp = cpuTemp != null && room >= (compact ? 480 : 535);
+    final showCpuTemp = cpuTemp != null && room >= 480;
     final showGpuTemp = gpuTemp != null && room >= 575;
     final parts = <Widget>[];
     if (net != null) {
