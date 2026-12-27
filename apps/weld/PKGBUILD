@@ -9,8 +9,10 @@ arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
 # kdeconnect does the pairing, encryption and network; Weld is its window.
-depends=('gtk3' 'kdeconnect')
-optdepends=('sshfs: browse the phone’s files')
+# xdg-utils: opening the phone's folder where Ingot isn't.
+depends=('gtk3' 'kdeconnect' 'xdg-utils')
+optdepends=('sshfs: browse the phone’s files'
+            'wireplumber: the phone can mute this computer')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 

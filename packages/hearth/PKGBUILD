@@ -20,7 +20,7 @@ depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-s
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
          'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome'
          'cliphist' 'wl-clip-persist' 'udiskie'
-         'python' 'qt6ct' 'adw-gtk-theme')
+         'python' 'qt6ct' 'adw-gtk-theme' 'wireplumber' 'brightnessctl' 'playerctl' 'xdg-utils')
 makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 # No LTO: makepkg's -flto turns ring's C code (rustls) into GCC LTO objects
 # the linker can't read (undefined ring_core_* symbols). No strip: the Flutter
