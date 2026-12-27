@@ -1,0 +1,38 @@
+# Firesteel: the Super+Space command bar (Flutter, GTK runner, a
+# layer-shell surface on Hyprland).
+# Built from this directory by apps/build-packages.sh during the ISO build.
+pkgname=firesteel
+pkgver=1.0.0
+pkgrel=1
+# Was forge-launcher: pacman swaps them in one step, and old and new are never both there.
+replaces=('forge-launcher')
+provides=('forge-launcher')
+conflicts=('forge-launcher')
+pkgdesc="Forge OS command bar: apps, files, settings, commands and quick maths"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+# Plus Jakarta Sans ships in /usr/share/fonts with the ISO, not as a package.
+depends=('gtk3' 'glib2' 'gtk-layer-shell' 'xdg-terminal-exec')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/firesteel" "${pkgdir}/usr/bin/firesteel"
+    ln -s firesteel "${pkgdir}/usr/bin/forge-launcher"
+    install -Dm644 data/org.forgeos.firesteel.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.firesteel.desktop"
+    install -Dm644 data/org.forgeos.firesteel-autostart.desktop \
+        "${pkgdir}/etc/xdg/autostart/org.forgeos.firesteel-autostart.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+}

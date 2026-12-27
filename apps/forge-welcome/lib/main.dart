@@ -185,7 +185,7 @@ class _DojoPageState extends State<DojoPage> {
   int _lesson = 0;
 
   static final _lessons = <(String, String, String)>[
-    ('Super + Space', 'Open the Forge Launcher', 'Press Super + Space to open the command bar.'),
+    ('Super + Space', 'Open Firesteel', 'Press Super + Space to open the command bar.'),
     ('Super + Q', 'Close a window', 'Press Super + Q to close the focused window.'),
     ('Super + E', 'Open Files', 'Press Super + E to open Files.'),
     ('Super + Left / Right', 'Snap windows', 'Press Super + Left or Right to snap the window to a half.'),

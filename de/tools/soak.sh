@@ -245,7 +245,7 @@ binaries["terminal"] = f"{D}/../apps/meniscus/build/meniscus"
 APPS = [a for a in APPS if os.access(binaries[a], os.X_OK)]
 if len(APPS) < 3:
     sys.exit("soak.sh: build the apps first (flutter build linux --release in apps/forge-*)")
-LAUNCHER = f"{D}/../apps/forge-launcher/build/linux/x64/release/bundle/forge-launcher"
+LAUNCHER = f"{D}/../apps/firesteel/build/linux/x64/release/bundle/firesteel"
 WALLPAPERS = sorted(os.path.join(p, f) for p, _, fs in os.walk(f"{D}/session/wallpapers") for f in fs if f.endswith((".png", ".jpg")))
 
 def pause(low=0.5, high=1.2):

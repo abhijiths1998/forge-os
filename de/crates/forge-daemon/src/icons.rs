@@ -65,7 +65,7 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.wallpapers", -15.0, -0.08, 1.0),
     icon!("org.forgeos.shot", -30.0, 0.01, 1.1),
     icon!("org.forgeos.welcome", 20.0, 0.06, 0.75),
-    icon!("org.forgeos.launcher", -50.0, -0.03, 0.5),
+    icon!("org.forgeos.firesteel", -50.0, -0.03, 0.5),
     icon!("org.forgeos.arcade", 90.0, 0.02, 0.8),
     icon!("org.forgeos.emacs", -90.0, -0.09, 0.8),
     // The games, spread over the same steps.

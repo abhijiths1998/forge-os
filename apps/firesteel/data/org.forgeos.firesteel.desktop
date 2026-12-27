@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Firesteel
+GenericName=Command Bar
+Comment=Find apps, files and settings, run commands and do quick maths
+Exec=firesteel
+Icon=org.forgeos.firesteel
+Categories=Utility;
+Keywords=search;forge launcher;run;launcher;spotlight;calculator;
+NoDisplay=true
+StartupNotify=false

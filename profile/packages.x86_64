@@ -245,9 +245,9 @@ noto-fonts
 noto-fonts-emoji
 noto-fonts-cjk
 
-# Forge Launcher (apps/forge-launcher, built into the local repo by
+# Firesteel (apps/firesteel, built into the local repo by
 # apps/build-packages.sh): the Meta+Space command bar, in place of KRunner.
-forge-launcher
+firesteel
 
 # Forge Code (packages/forge-code): Neovim with Forge's offline config.
 neovim
