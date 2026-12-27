@@ -214,8 +214,8 @@ impl DefaultApps {
             "thermal" => &["quench", "forge-thermal"],
             "theming" => &["patina", "forge-themekit", "forge-de-settings"],
             "wallpapers" => &["patina --page wallpapers", "forge-de-settings"],
-            "games" => &["forge-gaming", "steam", "lutris", "heroic"],
-            "arcade" => &["cinder", "forge-gaming", "steam"],
+            "games" => &["firebrand", "steam", "lutris", "heroic"],
+            "arcade" => &["cinder", "firebrand", "steam"],
             _ => &[],
         }
     }

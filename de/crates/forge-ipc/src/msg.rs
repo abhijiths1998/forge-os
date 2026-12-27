@@ -450,7 +450,7 @@ pub struct Thermal {
     pub cpu_temp: Option<f64>,
     pub gpu_temp: Option<f64>,
     pub fans_rpm: Vec<u32>,
-    /// A game holds the profile (Forge Gaming per-game profiles).
+    /// A game holds the profile (Firebrand per-game profiles).
     pub held_by_game: bool,
 }
 

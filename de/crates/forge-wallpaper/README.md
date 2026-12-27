@@ -48,7 +48,7 @@ the details.
   nasa), shuffle without repeats or in order, an interval (off, 15m, 30m,
   hourly, daily@HH:MM) and a change at login; paused while the screen is
   locked and, optionally, while a window is full screen, a game runs
-  (forge-gamed's thermal-held-by-game) or do-not-disturb is on. `[times]`
+  (firebrand-daemon's thermal-held-by-game) or do-not-disturb is on. `[times]`
   gives a picture per part of the day (and can switch dark mode). The
   `forge-wallpaper-rotate.timer` user timer (every 15 min, persistent,
   enabled for everyone; it does nothing until a rotation is set) runs

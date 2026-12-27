@@ -401,11 +401,11 @@ ollama-vulkan
 forge-games
 cinder
 
-# Forge Gaming: the game library and launcher (docs/FORGE-GAMING.md).
-# forge-gamed is the C++ daemon (also reads the controllers), forge-gaming
+# Firebrand: the game library and launcher (docs/FORGE-GAMING.md).
+# firebrand-daemon is the C++ daemon (also reads the controllers), firebrand
 # the Flutter UI. sdl3, jsoncpp, sqlite and curl come in as dependencies.
-forge-gamed
-forge-gaming
+firebrand-daemon
+firebrand
 
 # Language servers for Forge Code (listed above; it replaces
 # gnome-text-editor). They are optional on purpose; these

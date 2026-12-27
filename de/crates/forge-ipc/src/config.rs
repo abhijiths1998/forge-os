@@ -427,7 +427,7 @@ impl Default for DefaultApps {
             thermal: "quench".into(),
             theming: "patina".into(),
             wallpapers: "patina --page wallpapers".into(),
-            games: "forge-gaming".into(),
+            games: "firebrand".into(),
             arcade: "cinder".into(),
             screenshot: "forgectl screenshot".into(),
         }
@@ -448,7 +448,7 @@ impl Default for Panel {
                 "org.forgeos.meniscus".into(),
                 "org.forgeos.ingot".into(),
                 "org.forgeos.browser".into(),
-                "org.forgeos.gaming".into(),
+                "org.forgeos.firebrand".into(),
             ],
             shortcut_dock: true,
         }

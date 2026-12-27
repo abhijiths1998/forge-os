@@ -24,7 +24,7 @@ exits at once.
 - **Frames**: 30 a second by default (15 or 60 if asked), paced by a timer
   and the compositor's frame callbacks.
 - **Pausing** (`pause.rs`, every 2 s on its own thread): the screen locked,
-  and as set: a window full screen, a game (forge-gamed), on battery or
+  and as set: a window full screen, a game (firebrand-daemon), on battery or
   below N %, power saver. Paused means no drawing at all; the last frame
   stays.
 - **Colours and glass**: the first frame (a shader at 8 s) is saved as a

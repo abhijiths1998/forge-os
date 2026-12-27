@@ -1,12 +1,12 @@
-# Forge Gaming
+# Firebrand
 
 Forge OS's game library and launcher, the Lutris-like piece of the "Game Hub"
 idea. Two programs:
 
 | Program | Language | Path | Job |
 |---|---|---|---|
-| `forge-gamed` | C++20 (CMake) | `apps/forge-gamed/` | Daemon: scans libraries, launches and tracks games, manages Proton/Wine runners, reads controllers |
-| `forge-gaming` | Flutter on `forge_ui` | `apps/forge-gaming/` | The glass UI: desktop window + full-screen couch mode, fully controller-driven |
+| `firebrand-daemon` | C++20 (CMake) | `apps/firebrand-daemon/` | Daemon: scans libraries, launches and tracks games, manages Proton/Wine runners, reads controllers |
+| `firebrand` | Flutter on `forge_ui` | `apps/firebrand/` | The glass UI: desktop window + full-screen couch mode, fully controller-driven |
 
 The UI never touches game files or devices itself; everything goes through the
 daemon's socket. The daemon keeps running when the UI is closed, so the
@@ -31,11 +31,11 @@ controller's Guide button can open the UI at any time, including mid-game.
 | Path | Contents |
 |---|---|
 | `$XDG_RUNTIME_DIR/forge-gamed.sock` | the daemon's socket |
-| `~/.local/share/forge-gaming/library.json` | your own games, plus favourite/hidden/play time for imported ones |
-| `~/.local/share/forge-gaming/settings.json` | default runner |
-| `~/.local/share/forge-gaming/runners/` | runners Forge Gaming downloaded |
-| `~/.local/share/forge-gaming/prefixes/<id>/` | default Wine/Proton prefixes |
-| `~/.local/state/forge-gaming/logs/<id>.log` | output of the last run of each game (ids with `:`→`_`) |
+| `~/.local/share/firebrand/library.json` | your own games, plus favourite/hidden/play time for imported ones |
+| `~/.local/share/firebrand/settings.json` | default runner |
+| `~/.local/share/firebrand/runners/` | runners Firebrand downloaded |
+| `~/.local/share/firebrand/prefixes/<id>/` | default Wine/Proton prefixes |
+| `~/.local/state/firebrand/logs/<id>.log` | output of the last run of each game (ids with `:`→`_`) |
 
 ## Protocol
 
@@ -69,7 +69,7 @@ newline-delimited JSON, one UTF-8 object per line, both directions.
   "hero": "https://.../library_hero.jpg",      // wide art: absolute path, https URL or null
   "installed": true,
   "running": false,               // only for launches the daemon can track
-  "playtimeMinutes": 754,         // Lutris's own play time + time tracked by forge-gamed
+  "playtimeMinutes": 754,         // Lutris's own play time + time tracked by firebrand-daemon
   "lastPlayed": 1763400000,       // unix seconds or null
   "favorite": false,
   "hidden": false,
@@ -86,7 +86,7 @@ newline-delimited JSON, one UTF-8 object per line, both directions.
   "args": "-dx11 --skip-intro",   // split like a shell would (quotes respected)
   "workdir": null,                // null → the exe's directory
   "runner": null,                 // Runner id; null → the default runner (windows only)
-  "prefix": null,                 // null → ~/.local/share/forge-gaming/prefixes/<id>
+  "prefix": null,                 // null → ~/.local/share/firebrand/prefixes/<id>
   "env": {"DXVK_HUD": "fps"},
   "gamemode": true,
   "mangohud": false,
@@ -116,7 +116,7 @@ newline-delimited JSON, one UTF-8 object per line, both directions.
 
 | Method | Params | Result |
 |---|---|---|
-| `hello` | — | `{"protocol": 1, "daemon": "forge-gamed 0.1.0"}` |
+| `hello` | — | `{"protocol": 1, "daemon": "firebrand-daemon 0.1.0"}` |
 | `ui.register` | — | `{}`; marks this connection as a UI (see Guide button) |
 | `library.list` | — | `{"games": [Game]}` |
 | `library.refresh` | — | `{"games": [Game]}`, rescans everything, then emits `library.changed` |
@@ -173,18 +173,18 @@ their log file. `game.stop` signals the whole process group.
 
 Every Guide press is sent to clients as a `pad.button` event. If no
 connection has called `ui.register`, the daemon also starts
-`forge-gaming --couch` (`$FORGE_GAMING_BIN` overrides the command).
+`firebrand --couch` (`$FORGE_GAMING_BIN` overrides the command).
 The UI ignores every other pad event while its window is not focused or a
 tracked game is running, so the controller does not drive the UI behind a game.
 
 ### Starting the daemon
 
-`forge-gamed` runs as a systemd user service (`forge-gamed.service`). The UI
+`firebrand-daemon` runs as a systemd user service (`firebrand-daemon.service`). The UI
 starts it itself (detached) when the socket is missing. Only one daemon runs:
 a second one that finds a live socket exits with code 0.
 
-`forge-gamed --call <method> [json-params]` sends one request to the running
-daemon and prints the response; `forge-gamed --watch` prints events.
+`firebrand-daemon --call <method> [json-params]` sends one request to the running
+daemon and prints the response; `firebrand-daemon --watch` prints events.
 
 ## Milestone 2: the Game Hub
 
@@ -194,7 +194,7 @@ launcher started it.
 
 ### Seeing games run
 
-Steam, Heroic and Lutris launches are hand-offs, so forge-gamed watches for
+Steam, Heroic and Lutris launches are hand-offs, so firebrand-daemon watches for
 the games themselves: every 2 s it reads `/proc/*/cmdline` and marks a game
 running when it finds
 
@@ -207,7 +207,7 @@ running when it finds
 A game counts as stopped once it has been missing from two scans in a row.
 Found games send the same `game.started` / `game.stopped` events as launched
 ones, with `"detected": true`. Play time is added for Steam and Heroic games;
-Lutris counts its own (forge-gamed reads it from `pga.db`).
+Lutris counts its own (firebrand-daemon reads it from `pga.db`).
 
 ### Profiles
 
@@ -223,8 +223,8 @@ The setting in force before the game is remembered and put back. While a
 game's thermal profile is held, `$XDG_RUNTIME_DIR/forge/thermal-held-by-game`
 holds its id and the desktop's full-screen rule (`forge-game
 fullscreen-on`) leaves cooling alone. If the game went full screen before
-forge-gamed saw it start, the profile `forge-game` saved in
-`thermal-before-game` is the one put back (and forge-gamed takes that file
+firebrand-daemon saw it start, the profile `forge-game` saved in
+`thermal-before-game` is the one put back (and firebrand-daemon takes that file
 over). What is held is also written to `$XDG_RUNTIME_DIR/forge/gamed-holds.json`;
 a daemon that starts and finds it (or a stale marker) after a crash puts the
 old settings back first. Only the first game to start holds a
@@ -240,7 +240,7 @@ Game gains:
 {
   "profile": {"thermal": "performance", "quiet": true}, // thermal null = automatic
   "detected": false,  // running, found by the watcher rather than launched here
-  "canStop": false    // forge-gamed launched it and can stop it
+  "canStop": false    // firebrand-daemon launched it and can stop it
 }
 ```
 

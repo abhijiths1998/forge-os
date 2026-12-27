@@ -1,6 +1,6 @@
 //! When to stop drawing (the last frame stays; no GPU work): the screen is
 //! locked, and as wallpapers.toml `[live]` says, a window is full screen, a
-//! game runs (forge-gamed), the battery is low or unplugged, or the power
+//! game runs (firebrand-daemon), the battery is low or unplugged, or the power
 //! profile is power-saver. Checked every two seconds on a thread of its own
 //! (some of it, like the firmware's profile, is slow to read).
 

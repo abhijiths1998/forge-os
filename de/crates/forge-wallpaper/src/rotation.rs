@@ -6,7 +6,7 @@
 //! from the state file's date).
 //!
 //! Skipped while the screen is locked, and (each optional) while a window is
-//! full screen, while forge-gamed holds a game, and during do-not-disturb.
+//! full screen, while firebrand-daemon holds a game, and during do-not-disturb.
 //!
 //! A dynamic wallpaper (forge_ipc::wallpapers) changes by itself in the same
 //! way when `[times]` and the rotation are off; it is also what a user who

@@ -26,7 +26,7 @@ optdepends=('gpu-screen-recorder: forge-record (screen recording)'
             'chafa: the picture logo on the fetch screen (else the text emblem)'
             'grim: area screenshots'
             'slurp: area screenshots'
-            'forge-gaming: games library (forge-gamed runs in the session)')
+            'firebrand: games library (firebrand-daemon runs in the session)')
 
 _de() { echo "${startdir}/../de"; }
 

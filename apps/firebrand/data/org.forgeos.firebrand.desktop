@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Firebrand
+GenericName=Game Library
+Comment=All your games in one place: Steam, Heroic, Lutris and your own
+Exec=firebrand
+Icon=org.forgeos.firebrand
+Categories=Game;
+Keywords=games;forge gaming;gaming;library;launcher;steam;lutris;heroic;proton;controller;
+StartupNotify=true
+StartupWMClass=org.forgeos.firebrand
+Actions=couch;
+
+[Desktop Action couch]
+Name=Couch mode
+Exec=firebrand --couch

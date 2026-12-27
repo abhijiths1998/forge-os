@@ -795,7 +795,7 @@ class Thermal {
   final double? gpuTemp;
   final Uint32List fansRpm;
 
-  /// A game holds the profile (Forge Gaming per-game profiles).
+  /// A game holds the profile (Firebrand per-game profiles).
   final bool heldByGame;
 
   const Thermal({
