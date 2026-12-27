@@ -130,6 +130,7 @@ class EdgeZone : public QWidget {
 
 TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
     : QWidget(host), tabs_(tabs), host_(host), dock_(dock) {
+  setObjectName("forgeSidebar");
   body_ = new QWidget(this);
   auto* layout = new QVBoxLayout(body_);
   layout->setContentsMargins(6, 6, 6, 6);
@@ -248,6 +249,7 @@ TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
           });
 
   updateButtons();
+  hide();
 }
 
 void TabSidebar::refresh() { refreshTimer_->start(); }

@@ -14,7 +14,12 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QProcess>
+#include <QRegion>
+#include <QResizeEvent>
 #include <QSettings>
 #include <QShortcut>
 #include <QStackedWidget>
@@ -24,6 +29,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 #include <QWebEngineCookieStore>
 #include <QWebEngineDownloadRequest>
 #include <QWebEngineFindTextResult>
@@ -62,6 +68,40 @@ QString elided(const QString& title) {
   return title.size() > kMaxTitle ? title.left(kMaxTitle - 1) + "…" : title;
 }
 
+// QTabBar subclass that keeps sizeHint snug against the last tab pill so the
+// "+" button never drifts far right behind hidden scroll buttons.
+class PillTabBar : public QTabBar {
+ public:
+  using QTabBar::QTabBar;
+  QSize sizeHint() const override {
+    QSize s = QTabBar::sizeHint();
+    if (count() > 0) {
+      int right = 0;
+      for (int i = 0; i < count(); i++) right = std::max(right, tabRect(i).right());
+      if (right > 0) s.setWidth(right + 2);
+    } else {
+      s.setWidth(0);
+    }
+    return s;
+  }
+  QSize minimumSizeHint() const override {
+    return QSize(0, QTabBar::minimumSizeHint().height());
+  }
+ protected:
+  void tabInserted(int i) override {
+    QTabBar::tabInserted(i);
+    updateGeometry();
+  }
+  void tabRemoved(int i) override {
+    QTabBar::tabRemoved(i);
+    updateGeometry();
+  }
+  void tabLayoutChange() override {
+    QTabBar::tabLayoutChange();
+    updateGeometry();
+  }
+};
+
 }  // namespace
 
 QUrl BrowserWindow::fromUserInput(const QString& input) {
@@ -86,35 +126,64 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
     : app_(app),
       private_(isPrivate),
       profile_(isPrivate ? app->privateProfile() : app->profile()),
-      blocker_(app->blocker()) {
+      blocker_(app->blocker()),
+      glassTheme_(glass::loadTheme()) {
   setAttribute(Qt::WA_DeleteOnClose);
+  setAttribute(Qt::WA_TranslucentBackground);
+  setWindowFlags(windowFlags() | Qt::FramelessWindowHint);
+  setMouseTracking(true);
   setWindowIcon(QIcon::fromTheme("org.forgeos.browser"));
   resize(1280, 820);
 
-  // --- Tab strip.
-  tabs_ = new QTabBar;
+  // --- Tab strip (integrated top-left Mac lights + pill tabs + new tab).
+  tabs_ = new PillTabBar;
+  tabs_->setObjectName("forgeTabs");
   tabs_->setDocumentMode(true);
-  tabs_->setTabsClosable(true);
+  tabs_->setTabsClosable(false);
   tabs_->setMovable(true);
   tabs_->setExpanding(false);
   tabs_->setUsesScrollButtons(true);
   tabs_->setElideMode(Qt::ElideRight);
+  tabs_->setDrawBase(false);
+  tabs_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
   tabs_->setSelectionBehaviorOnRemove(QTabBar::SelectPreviousTab);
-  auto* newTab = toolButton("tab-new", "New tab (Ctrl+T)");
-  connect(newTab, &QToolButton::clicked, this, [this] { addTab(); });
+  newTabBtn_ = toolButton("tab-new", "New tab (Ctrl+T)");
+  newTabBtn_->setFixedSize(28, 28);
+  connect(newTabBtn_, &QToolButton::clicked, this, [this] { addTab(); });
+
+  lights_ = new glass::TrafficLights(this);
+  connect(lights_, &glass::TrafficLights::closeClicked, this, &QWidget::close);
+  connect(lights_, &glass::TrafficLights::minimizeClicked, this, &QWidget::showMinimized);
+  connect(lights_, &glass::TrafficLights::maximizeClicked, this, [this] {
+    if (isMaximized()) showNormal();
+    else showMaximized();
+  });
 
   tabStrip_ = new QWidget;
+  tabStrip_->setObjectName("forgeTabStrip");
+  tabStrip_->setFixedHeight(40);
+  tabStrip_->installEventFilter(this);
   auto* tabRow = new QHBoxLayout(tabStrip_);
-  tabRow->setContentsMargins(6, 4, 6, 0);
+  tabRow->setContentsMargins(12, 6, 12, 2);
   tabRow->setSpacing(4);
-  tabRow->addWidget(tabs_, 1);
-  tabRow->addWidget(newTab);
+  tabRow->addWidget(lights_, 0, Qt::AlignVCenter);
+  tabRow->addSpacing(6);
+  tabRow->addWidget(tabs_, 0, Qt::AlignVCenter);
+  tabRow->addWidget(newTabBtn_, 0, Qt::AlignVCenter);
+  tabRow->addStretch(1);
+  if (private_) {
+    auto* badge = new QLabel("Private");
+    badge->setObjectName("forgePrivateBadge");
+    tabRow->addWidget(badge, 0, Qt::AlignVCenter);
+  }
 
   // --- Toolbar.
   back_ = toolButton("go-previous", "Back (Alt+Left)");
   forward_ = toolButton("go-next", "Forward (Alt+Right)");
   reload_ = toolButton("view-refresh", "Reload (F5)");
+  for (QToolButton* b : {back_, forward_, reload_}) b->setFixedSize(30, 30);
   address_ = new QLineEdit;
+  address_->setObjectName("forgeAddress");
   address_->setPlaceholderText("Search or enter address");
   address_->setClearButtonEnabled(true);
   address_->setMinimumHeight(32);
@@ -136,16 +205,20 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   shield_->setObjectName("shields");
   shield_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   shield_->setPopupMode(QToolButton::InstantPopup);
+  shield_->setMinimumHeight(30);
   star_ = toolButton("bookmark-new", "Bookmark this page (Ctrl+D)");
+  star_->setFixedSize(30, 30);
   menu_ = toolButton("application-menu", "Menu");
+  menu_->setFixedSize(30, 30);
   menu_->setPopupMode(QToolButton::InstantPopup);
   downloads_ = toolButton("folder-download", "Downloads");
+  downloads_->setFixedSize(30, 30);
   downloads_->setPopupMode(QToolButton::InstantPopup);
   downloads_->setMenu(new QMenu(this));
   downloads_->hide();
 
   auto* toolRow = new QHBoxLayout;
-  toolRow->setContentsMargins(8, 4, 8, 6);
+  toolRow->setContentsMargins(10, 4, 10, 8);
   toolRow->setSpacing(4);
   for (QWidget* w : {static_cast<QWidget*>(back_), static_cast<QWidget*>(forward_),
                      static_cast<QWidget*>(reload_)}) {
@@ -161,6 +234,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   toolRow->addWidget(menu_);
 
   chrome_ = new QWidget;
+  chrome_->setObjectName("forgeChrome");
   auto* chromeLayout = new QVBoxLayout(chrome_);
   chromeLayout->setContentsMargins(0, 0, 0, 0);
   chromeLayout->setSpacing(0);
@@ -169,27 +243,30 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
 
   // --- Find bar.
   findBar_ = new QWidget;
+  findBar_->setObjectName("forgeFindBar");
   auto* findRow = new QHBoxLayout(findBar_);
-  findRow->setContentsMargins(8, 4, 8, 4);
+  findRow->setContentsMargins(12, 5, 12, 5);
   findText_ = new QLineEdit;
+  findText_->setObjectName("forgeFindInput");
   findText_->setPlaceholderText("Find in page");
   findText_->setMaximumWidth(320);
-  auto* findPrev = toolButton("go-up", "Previous (Shift+Enter)");
-  auto* findNext = toolButton("go-down", "Next (Enter)");
-  auto* findClose = toolButton("window-close", "Close (Esc)");
+  findText_->setMinimumHeight(28);
+  findPrevBtn_ = toolButton("go-up", "Previous (Shift+Enter)");
+  findNextBtn_ = toolButton("go-down", "Next (Enter)");
+  findCloseBtn_ = toolButton("window-close", "Close (Esc)");
   findRow->addWidget(findText_);
-  findRow->addWidget(findPrev);
-  findRow->addWidget(findNext);
+  findRow->addWidget(findPrevBtn_);
+  findRow->addWidget(findNextBtn_);
   findRow->addStretch();
-  findRow->addWidget(findClose);
+  findRow->addWidget(findCloseBtn_);
   findBar_->hide();
   connect(findText_, &QLineEdit::textEdited, this, [this] { find(); });
   connect(findText_, &QLineEdit::returnPressed, this, [this] {
     find(QApplication::keyboardModifiers() & Qt::ShiftModifier);
   });
-  connect(findPrev, &QToolButton::clicked, this, [this] { find(true); });
-  connect(findNext, &QToolButton::clicked, this, [this] { find(); });
-  connect(findClose, &QToolButton::clicked, this, [this] {
+  connect(findPrevBtn_, &QToolButton::clicked, this, [this] { find(true); });
+  connect(findNextBtn_, &QToolButton::clicked, this, [this] { find(); });
+  connect(findCloseBtn_, &QToolButton::clicked, this, [this] {
     findBar_->hide();
     if (current()) current()->findText(QString());
   });
@@ -197,26 +274,32 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   // --- Pages.
   stack_ = new QStackedWidget;
   hoverLink_ = new QLabel(stack_);
-  hoverLink_->setAutoFillBackground(true);
+  hoverLink_->setObjectName("forgeHoverLink");
+  hoverLink_->setAutoFillBackground(false);
   hoverLink_->setContentsMargins(8, 3, 8, 3);
   hoverLink_->hide();
 
   // Pages, with the vertical tab sidebar docked to their left (or floating
   // over them when it auto-hides).
-  auto* content = new QWidget;
-  auto* contentLayout = new QHBoxLayout(content);
+  content_ = new QWidget;
+  content_->setAutoFillBackground(true);
+  content_->setAttribute(Qt::WA_OpaquePaintEvent);
+  content_->installEventFilter(this);
+  auto* contentLayout = new QHBoxLayout(content_);
   contentLayout->setContentsMargins(0, 0, 0, 0);
   contentLayout->setSpacing(0);
   contentLayout->addWidget(stack_, 1);
-  sidebar_ = new TabSidebar(tabs_, content, contentLayout);
+  sidebar_ = new TabSidebar(tabs_, content_, contentLayout);
 
   auto* central = new QWidget;
+  central->setAttribute(Qt::WA_TranslucentBackground);
   auto* layout = new QVBoxLayout(central);
-  layout->setContentsMargins(0, 0, 0, 0);
+  // Thin 3px inset keeps the liquid-glass outer rim crisp around pages.
+  layout->setContentsMargins(3, 0, 3, 3);
   layout->setSpacing(0);
   layout->addWidget(chrome_);
   layout->addWidget(findBar_);
-  layout->addWidget(content, 1);
+  layout->addWidget(content_, 1);
   setCentralWidget(central);
 
   connect(tabs_, &QTabBar::currentChanged, this, &BrowserWindow::currentChanged);
@@ -258,6 +341,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   buildMenu();
   buildShieldMenu();
   addShortcuts();
+  applyGlass();
 
   QSettings settings;
   sidebar_->setMode(static_cast<TabSidebar::Mode>(
@@ -289,6 +373,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
   const bool plain = page == nullptr;  // not opened by a link or script
   if (plain) page = new WebPage(app_, profile_);
   page->setParent(view);
+  page->setBackgroundColor(glassTheme_.base);
   view->setPage(page);
 
   // Foreground tabs open next to the current one; background ones (restored
@@ -296,6 +381,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
   const int index = background ? tabs_->count() : tabs_->currentIndex() + 1;
   stack_->insertWidget(index, view);
   tabs_->insertTab(index, "New Tab");
+  setTabCloseButton(index);
   sidebar_->refresh();
 
   connect(view, &QWebEngineView::titleChanged, this, [this, view](const QString& t) {
@@ -303,6 +389,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
     if (i < 0) return;
     tabs_->setTabText(i, elided(t.isEmpty() ? "New Tab" : t));
     tabs_->setTabToolTip(i, t);
+    tabs_->updateGeometry();
     sidebar_->refresh();
     if (view == current()) updateChrome();
   });
@@ -416,13 +503,13 @@ void BrowserWindow::updateChrome() {
   back_->setEnabled(v->history()->canGoBack());
   forward_->setEnabled(v->history()->canGoForward());
   const bool loading = v->page()->isLoading();
-  reload_->setIcon(QIcon::fromTheme(loading ? "process-stop" : "view-refresh"));
+  reload_->setIcon(glass::icon(loading ? "stop" : "reload", glassTheme_.text, 16));
   reload_->setToolTip(loading ? "Stop (Esc)" : "Reload (F5)");
   const bool web = url.scheme() == "http" || url.scheme() == "https";
   star_->setEnabled(web);
-  star_->setIcon(QIcon::fromTheme(Store::instance()->isBookmarked(url)
-                                      ? "starred-symbolic"
-                                      : "non-starred-symbolic"));
+  star_->setIcon(glass::icon(Store::instance()->isBookmarked(url) ? "star-filled" : "star",
+                             Store::instance()->isBookmarked(url) ? glassTheme_.accent : glassTheme_.text,
+                             16));
   setWindowTitle((v->title().isEmpty() ? "New Tab" : v->title()) +
                  (private_ ? " (Private) — Forge Browser" : " — Forge Browser"));
   updateShield();
@@ -433,7 +520,8 @@ void BrowserWindow::updateChrome() {
 void BrowserWindow::updateSecurity(const QUrl& url) {
   auto* page = qobject_cast<WebPage*>(current()->page());
   const bool web = url.scheme() == "http" || url.scheme() == "https";
-  QString text = private_ ? "Private" : QString();
+  // In horizontal-tab mode the top-right pill badge already marks Private.
+  QString text = (private_ && vertical_) ? "Private" : QString();
   if (web) {
     const bool secure = url.scheme() == "https" &&
                         !Policy::instance()->badCertificate(url.host()) &&
@@ -461,15 +549,197 @@ void BrowserWindow::updateShield() {
                                     policy->on(Shield::Https, host, private_) &&
                                     policy->on(Shield::Fingerprint, host, private_)));
   const int count = web ? blocker_->blockedCount(host) : 0;
-  shield_->setIcon(QIcon::fromTheme(all ? "security-high"
-                                        : ads ? "security-medium" : "security-low"));
+  const QColor sc = all ? glassTheme_.accent : (ads ? QColor("#febc2e") : QColor("#ff5f57"));
+  shield_->setIcon(glass::icon(ads ? "shield" : "shield-off", sc, 16));
   shield_->setText(ads && count > 0 ? QString::number(count) : QString());
   shield_->setToolTip(QString("Shields%1: %2 requests blocked on this page")
                           .arg(all ? "" : " (partly off)")
                           .arg(count));
 }
 
+void BrowserWindow::setTabCloseButton(int index) {
+  auto* close = new QToolButton;
+  close->setIcon(glass::icon("close", glassTheme_.dim, 12));
+  close->setIconSize(QSize(12, 12));
+  close->setFixedSize(18, 18);
+  close->setAutoRaise(true);
+  close->setToolTip("Close tab (Ctrl+W)");
+  close->setStyleSheet("QToolButton { background: transparent; border: none; border-radius: 9px; padding: 0; margin-right: 2px; }"
+                       "QToolButton:hover { background: rgba(255,255,255,0.22); }");
+  connect(close, &QToolButton::clicked, this, [this, close] {
+    for (int i = 0; i < tabs_->count(); i++) {
+      if (tabs_->tabButton(i, QTabBar::RightSide) == close) {
+        closeTab(i);
+        return;
+      }
+    }
+  });
+  tabs_->setTabButton(index, QTabBar::RightSide, close);
+}
+
+void BrowserWindow::applyGlass() {
+  glassTheme_ = glass::loadTheme();
+  glassCache_ = {};
+  setStyleSheet(glass::chromeStyle(glassTheme_, private_));
+  const QColor fg = glassTheme_.text;
+  back_->setIcon(glass::icon("back", fg, 16));
+  forward_->setIcon(glass::icon("forward", fg, 16));
+  reload_->setIcon(glass::icon("reload", fg, 16));
+  newTabBtn_->setIcon(glass::icon("plus", fg, 15));
+  downloads_->setIcon(glass::icon("download", fg, 16));
+  menu_->setIcon(glass::icon("menu", fg, 16));
+  findPrevBtn_->setIcon(glass::icon("up", fg, 14));
+  findNextBtn_->setIcon(glass::icon("down", fg, 14));
+  findCloseBtn_->setIcon(glass::icon("close", fg, 14));
+  for (int i = 0; i < tabs_->count(); i++) setTabCloseButton(i);
+  if (content_) {
+    QPalette pal = QGuiApplication::palette();
+    pal.setColor(QPalette::Window, glassTheme_.base);
+    pal.setColor(QPalette::WindowText, glassTheme_.text);
+    content_->setPalette(pal);
+  }
+  for (int i = 0; i < stack_->count(); i++) {
+    if (auto* v = viewAt(i)) v->page()->setBackgroundColor(glassTheme_.base);
+  }
+  updateChrome();
+  applyViewportMask();
+  update();
+}
+
+void BrowserWindow::applyViewportMask() {
+  if (!content_) return;
+  if (isMaximized() || isFullScreen()) {
+    content_->clearMask();
+    return;
+  }
+  const QRectF r(content_->rect());
+  constexpr double rad = 15.0;
+  constexpr int segs = 24;
+  QPolygon poly;
+  poly << QPoint(int(r.left()), int(r.top()))
+       << QPoint(int(r.right()) + 1, int(r.top()));
+  // Bottom-right arc (0 -> -90 deg).
+  const double brx = r.right() + 1 - rad, bry = r.bottom() + 1 - rad;
+  for (int i = 0; i <= segs; i++) {
+    const double a = (i * M_PI_2) / segs;
+    poly << QPoint(qRound(brx + rad * std::cos(a)), qRound(bry + rad * std::sin(a)));
+  }
+  // Bottom-left arc (90 -> 180 deg).
+  const double blx = r.left() + rad, bly = r.bottom() + 1 - rad;
+  for (int i = 0; i <= segs; i++) {
+    const double a = M_PI_2 + (i * M_PI_2) / segs;
+    poly << QPoint(qRound(blx + rad * std::cos(a)), qRound(bly + rad * std::sin(a)));
+  }
+  content_->setMask(QRegion(poly, Qt::WindingFill));
+}
+
+void BrowserWindow::paintEvent(QPaintEvent*) {
+  QPainter p(this);
+  p.setRenderHint(QPainter::Antialiasing, true);
+  p.setCompositionMode(QPainter::CompositionMode_Source);
+  p.fillRect(rect(), Qt::transparent);
+  p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+  if (isFullScreen()) return;
+  const int dpr = std::max(1, int(std::ceil(devicePixelRatioF())));
+  const double rad = isMaximized() ? 0.0 : 18.0;
+  if (glassCache_.isNull() || glassCacheSize_ != size() || glassCacheDpr_ != dpr) {
+    glassCache_ = glass::renderSlab(width(), height(), dpr, rad, 24.0, glassTheme_, false);
+    glassCacheSize_ = size();
+    glassCacheDpr_ = dpr;
+  }
+  if (!glassCache_.isNull()) p.drawImage(QPoint(0, 0), glassCache_);
+
+  // Keep the web viewport backing store strictly opaque inside its rounded
+  // corners so Qt WebEngine pages never inherit the translucent chrome alpha.
+  if (content_ && content_->isVisible()) {
+    const QRect cr(content_->mapTo(this, QPoint(0, 0)), content_->size());
+    QPainterPath path;
+    if (isMaximized()) {
+      path.addRect(cr);
+    } else {
+      constexpr double innerRad = 15.0;
+      const QRectF rf(cr);
+      path.moveTo(rf.left(), rf.top());
+      path.lineTo(rf.right(), rf.top());
+      path.lineTo(rf.right(), rf.bottom() - innerRad);
+      path.arcTo(QRectF(rf.right() - 2 * innerRad, rf.bottom() - 2 * innerRad,
+                        2 * innerRad, 2 * innerRad),
+                 0, -90);
+      path.lineTo(rf.left() + innerRad, rf.bottom());
+      path.arcTo(QRectF(rf.left(), rf.bottom() - 2 * innerRad,
+                        2 * innerRad, 2 * innerRad),
+                 270, -90);
+      path.closeSubpath();
+    }
+    p.setCompositionMode(QPainter::CompositionMode_Source);
+    p.fillPath(path, glassTheme_.base);
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    // Subtle hairline separating liquid-glass chrome from the page surface.
+    p.setPen(QPen(QColor(255, 255, 255, glassTheme_.dark ? 32 : 70), 1.0));
+    p.drawLine(QPointF(cr.left(), cr.top() - 0.5),
+               QPointF(cr.right(), cr.top() - 0.5));
+  }
+}
+
+void BrowserWindow::resizeEvent(QResizeEvent* event) {
+  QMainWindow::resizeEvent(event);
+  applyViewportMask();
+  update();
+}
+
+void BrowserWindow::changeEvent(QEvent* event) {
+  QMainWindow::changeEvent(event);
+  if (event->type() == QEvent::ActivationChange && lights_) lights_->update();
+  if (event->type() == QEvent::WindowStateChange) {
+    glassCache_ = {};
+    if (auto* l = centralWidget() ? centralWidget()->layout() : nullptr) {
+      const bool flat = isMaximized() || isFullScreen();
+      l->setContentsMargins(flat ? 0 : 3, 0, flat ? 0 : 3, flat ? 0 : 3);
+    }
+    applyViewportMask();
+    update();
+  }
+}
+
+void BrowserWindow::mousePressEvent(QMouseEvent* event) {
+  if (event->button() == Qt::LeftButton && windowHandle() && !isMaximized() && !isFullScreen()) {
+    const Qt::Edges edges = glass::resizeEdges(event->position().toPoint(), size());
+    if (edges != Qt::Edges()) {
+      windowHandle()->startSystemResize(edges);
+      return;
+    }
+  }
+  QMainWindow::mousePressEvent(event);
+}
+
+void BrowserWindow::mouseMoveEvent(QMouseEvent* event) {
+  if (!isMaximized() && !isFullScreen()) {
+    const Qt::Edges e = glass::resizeEdges(event->position().toPoint(), size());
+    if ((e == (Qt::LeftEdge | Qt::TopEdge)) || (e == (Qt::RightEdge | Qt::BottomEdge)))
+      setCursor(Qt::SizeFDiagCursor);
+    else if ((e == (Qt::RightEdge | Qt::TopEdge)) || (e == (Qt::LeftEdge | Qt::BottomEdge)))
+      setCursor(Qt::SizeBDiagCursor);
+    else if (e & (Qt::LeftEdge | Qt::RightEdge))
+      setCursor(Qt::SizeHorCursor);
+    else if (e & (Qt::TopEdge | Qt::BottomEdge))
+      setCursor(Qt::SizeVerCursor);
+    else
+      unsetCursor();
+  }
+  QMainWindow::mouseMoveEvent(event);
+}
+
+void BrowserWindow::mouseDoubleClickEvent(QMouseEvent* event) {
+  if (event->button() == Qt::LeftButton && tabStrip_->geometry().contains(event->position().toPoint())) {
+    if (isMaximized()) showNormal();
+    else showMaximized();
+    return;
+  }
+  QMainWindow::mouseDoubleClickEvent(event);
+}
+
 void BrowserWindow::themeChanged() {
+  applyGlass();
   for (int i = 0; i < stack_->count(); i++) {
     if (isNewTab(viewAt(i)->url())) viewAt(i)->reload();
   }
@@ -484,6 +754,29 @@ void BrowserWindow::navigate() {
 
 // Walking away from an edit puts the page's address back.
 bool BrowserWindow::eventFilter(QObject* watched, QEvent* event) {
+  if (watched == content_ &&
+      (event->type() == QEvent::Resize || event->type() == QEvent::Show)) {
+    applyViewportMask();
+    update();
+  }
+  if (watched == tabStrip_) {
+    if (event->type() == QEvent::MouseButtonPress) {
+      auto* me = static_cast<QMouseEvent*>(event);
+      if (me->button() == Qt::LeftButton && windowHandle() &&
+          tabStrip_->childAt(me->position().toPoint()) == nullptr) {
+        windowHandle()->startSystemMove();
+        return true;
+      }
+    } else if (event->type() == QEvent::MouseButtonDblClick) {
+      auto* me = static_cast<QMouseEvent*>(event);
+      if (me->button() == Qt::LeftButton &&
+          tabStrip_->childAt(me->position().toPoint()) == nullptr) {
+        if (isMaximized()) showNormal();
+        else showMaximized();
+        return true;
+      }
+    }
+  }
   if (watched == address_ && event->type() == QEvent::FocusOut) {
     const auto reason = static_cast<QFocusEvent*>(event)->reason();
     // Not for the suggestions, a context menu or another window.

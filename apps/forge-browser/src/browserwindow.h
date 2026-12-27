@@ -1,10 +1,13 @@
 // A Forge Browser window: tabs, toolbar, address bar, find bar.
 #pragma once
 
+#include <QImage>
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
 #include <QUrl>
+
+#include "glass.h"
 
 class QCompleter;
 class QLabel;
@@ -53,6 +56,12 @@ class BrowserWindow : public QMainWindow {
  protected:
   void closeEvent(QCloseEvent* event) override;
   bool eventFilter(QObject* watched, QEvent* event) override;
+  void paintEvent(QPaintEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseDoubleClickEvent(QMouseEvent* event) override;
+  void changeEvent(QEvent* event) override;
 
  private:
   QWebEngineView* viewAt(int index) const;
@@ -75,11 +84,24 @@ class BrowserWindow : public QMainWindow {
   void addShortcuts();
   // Tabs in a sidebar on the left (TabSidebar) instead of across the top.
   void setVerticalTabs(bool vertical);
+  void applyGlass();
+  void applyViewportMask();
+  void setTabCloseButton(int index);
 
   App* app_;
   bool private_;
   QWebEngineProfile* profile_;
   adblock::Blocker* blocker_;
+  glass::Theme glassTheme_;
+  QImage glassCache_;
+  QSize glassCacheSize_;
+  int glassCacheDpr_ = 0;
+  glass::TrafficLights* lights_ = nullptr;
+  QToolButton* newTabBtn_ = nullptr;
+  QToolButton* findPrevBtn_ = nullptr;
+  QToolButton* findNextBtn_ = nullptr;
+  QToolButton* findCloseBtn_ = nullptr;
+  QWidget* content_ = nullptr;
   QLabel* security_;
   QTabBar* tabs_;
   QStackedWidget* stack_;

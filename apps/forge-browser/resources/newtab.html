@@ -19,19 +19,30 @@
     content: ""; position: fixed; inset: 0; background: var(--shade);
   }
   main { position: relative; width: min(760px, 92vw); text-align: center; }
-  .clock { font-size: 88px; font-weight: 300; letter-spacing: -2px; line-height: 1; }
-  .date { color: var(--dim); font-size: 17px; margin: 10px 0 34px; font-weight: 500; }
+  .clock {
+    font-size: 92px; font-weight: 300; letter-spacing: -2.5px; line-height: 1;
+    text-shadow: 0 4px 28px rgba(0, 0, 0, 0.35);
+  }
+  .date {
+    color: var(--dim); font-size: 16px; margin: 10px 0 36px; font-weight: 500;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.32);
+  }
   form {
     display: flex; align-items: center; gap: 12px;
-    background: var(--glass); border: 1px solid var(--rim);
-    border-radius: 18px; padding: 0 20px; height: 58px;
-    backdrop-filter: blur(24px) saturate(1.6);
-    box-shadow: 0 18px 50px rgba(10, 12, 30, 0.25);
+    background: linear-gradient(165deg, rgba(255,255,255,0.16) 0%, var(--glass) 48%, rgba(0,0,0,0.14) 100%);
+    border: 1px solid var(--rim);
+    border-radius: 999px; padding: 0 22px; height: 58px;
+    backdrop-filter: blur(24px) saturate(1.55);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.52),
+      inset 0 -1px 0 rgba(255,255,255,0.16),
+      inset 0 -12px 24px -18px rgba(255,255,255,0.28),
+      0 18px 50px rgba(10, 14, 34, 0.38);
   }
-  form svg { flex: none; opacity: 0.6; }
+  form svg { flex: none; opacity: 0.72; }
   input {
     flex: 1; border: 0; outline: 0; background: transparent;
-    font: inherit; font-size: 18px; color: var(--text);
+    font: inherit; font-size: 17px; color: var(--text);
   }
   input::placeholder { color: var(--dim); }
   .tiles {
@@ -40,21 +51,34 @@
   }
   .tiles a {
     display: flex; flex-direction: column; align-items: center; gap: 10px;
-    padding: 18px 10px; border-radius: 16px; text-decoration: none; color: var(--text);
-    background: var(--glass); border: 1px solid var(--rim);
-    backdrop-filter: blur(24px) saturate(1.6);
-    transition: transform 0.12s ease, border-color 0.12s ease;
+    padding: 18px 10px; border-radius: 20px; text-decoration: none; color: var(--text);
+    background: linear-gradient(160deg, rgba(255,255,255,0.13) 0%, var(--glass) 52%, rgba(0,0,0,0.10) 100%);
+    border: 1px solid var(--rim);
+    backdrop-filter: blur(22px) saturate(1.5);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.40),
+      inset 0 -10px 20px -16px rgba(255,255,255,0.22),
+      0 12px 32px rgba(10, 14, 34, 0.28);
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   }
-  .tiles a:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .tiles a:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,0.58),
+      inset 0 -12px 24px -16px rgba(255,255,255,0.32),
+      0 16px 38px rgba(10, 14, 34, 0.36);
+  }
   .tiles b {
-    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center;
     background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.42);
   }
   .tiles span {
     font-size: 13px; font-weight: 600; max-width: 100%;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .shield { margin-top: 26px; color: var(--dim); font-size: 13px; }
+  .shield { margin-top: 28px; color: var(--dim); font-size: 13px; text-shadow: 0 1px 8px rgba(0,0,0,0.3); }
 </style>
 </head>
 <body>

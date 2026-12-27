@@ -21,6 +21,7 @@ add_library(forgebrowser OBJECT
   src/bookmarks.cpp
   src/browserwindow.cpp
   src/downloads.cpp
+  src/glass.cpp
   src/interstitial.cpp
   src/launch.cpp
   src/newtab.cpp

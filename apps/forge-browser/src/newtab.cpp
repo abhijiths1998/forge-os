@@ -13,10 +13,13 @@
 
 #include "adblock.h"
 #include "bookmarks.h"
+#include "glass.h"
 #include "urls.h"
 
 namespace {
 
+constexpr const char* kStillWaterDir =
+    "/usr/share/wallpapers/ForgeStillWater/contents/";
 constexpr const char* kWallpaperDir =
     "/usr/share/wallpapers/ForgeGlass/contents/";
 
@@ -38,7 +41,7 @@ void ForgeScheme::registerScheme() {
 // Dark if the desktop's window colour is: it changes with the theme even
 // when the platform reports no colour scheme.
 bool ForgeScheme::darkMode() {
-  return QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+  return glass::loadTheme().dark;
 }
 
 namespace {
@@ -114,18 +117,18 @@ QByteArray ForgeScheme::newTabPage() const {
     shield = QString("Ad blocker on · %1 rules").arg(blocker_->ruleCount());
   }
 
-  const QPalette p = QGuiApplication::palette();
-  const QColor window = p.color(QPalette::Window);
+  const glass::Theme t = glass::loadTheme();
   const QString colors =
       QString("--text: %1; --dim: %2; --accent: %3; --on-accent: %4; --glass: %5; "
               "--rim: %6; --shade: %7; --back: %8; color-scheme: %9;")
-          .arg(p.color(QPalette::WindowText).name(),
-               p.color(QPalette::PlaceholderText).name(),
-               p.color(QPalette::Highlight).name(),
-               p.color(QPalette::HighlightedText).name(),
-               rgba(p.color(QPalette::Base), 0.55),
-               rgba(p.color(QPalette::WindowText), 0.14), rgba(window, 0.25),
-               window.name(), darkMode() ? "dark" : "light");
+          .arg(t.text.name(),
+               rgba(t.text, 0.72),
+               t.accent.name(),
+               t.dark ? "#161826" : "#ffffff",
+               rgba(t.base, t.dark ? 0.36 : 0.44),
+               rgba(t.text, 0.22),
+               t.dark ? "rgba(10, 14, 30, 0.24)" : "rgba(244, 249, 246, 0.14)",
+               t.base.name(), t.dark ? "dark" : "light");
   QByteArray random(16, 0);
   for (char& c : random) c = static_cast<char>(QRandomGenerator::system()->generate());
   html.replace("{{NONCE}}", QString::fromLatin1(random.toHex()));
@@ -140,10 +143,16 @@ QByteArray ForgeScheme::newTabPage() const {
 // The 4K PNG would be slow to load in every new tab: scale it once.
 QByteArray ForgeScheme::wallpaper(const QString& variant) {
   if (wallpapers_.contains(variant)) return wallpapers_[variant];
-  const QString dir = QString(kWallpaperDir) +
-                      (variant == "dark" ? "images_dark/" : "images/");
-  QImage image(dir + "3840x2160.png");
-  if (image.isNull()) image.load(QString(kWallpaperDir) + "images/3840x2160.png");
+  QImage image;
+  const QStringList candidates = {
+      QString(kStillWaterDir) + (variant == "dark" ? "times/night.jpg" : "times/day.jpg"),
+      QString(kStillWaterDir) + (variant == "dark" ? "images_dark/3840x2160.png" : "images/3840x2160.png"),
+      QString(kWallpaperDir) + (variant == "dark" ? "images_dark/3840x2160.png" : "images/3840x2160.png"),
+      QString(kWallpaperDir) + "images/3840x2160.png",
+  };
+  for (const QString& path : candidates) {
+    if (QFile::exists(path) && image.load(path) && !image.isNull()) break;
+  }
   QByteArray out;
   if (!image.isNull()) {
     QBuffer buffer(&out);
