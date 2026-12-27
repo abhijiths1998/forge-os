@@ -62,7 +62,7 @@ pub fn gather() -> Info {
     }
 }
 
-/// "Forge OS 3.0" from forge-os-release; else os-release's PRETTY_NAME.
+/// "Forge OS 2.0" from forge-os-release; else os-release's PRETTY_NAME.
 fn os() -> Option<String> {
     if let Ok(out) = Command::new("forge-os-release").output() {
         let v = String::from_utf8_lossy(&out.stdout).trim().to_string();

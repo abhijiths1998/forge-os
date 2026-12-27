@@ -7,7 +7,7 @@ first-class NVIDIA support. It cherry-picks ideas from CachyOS, Nobara,
 Garuda, Bazzite and EndeavourOS instead of copying any one of them. See
 `docs/ROADMAP.md` for the feature rationale and what's still ahead.
 
-**Forge OS 3** is Forge's own desktop: Hearth (`de/`), a Rust compositor
+**Forge OS 2.0** is built on Forge's own desktop: Hearth (`de/`), a Rust compositor
 and daemon with a Flutter shell; no KDE and, since 30 Nov 2026, no
 Hyprland. The plan is in `docs/RELEASES.md`; `docs/HYPRLAND.md` is the
 history of the KDE → Hyprland → Hearth (then ForgeDE) move. The version is set in

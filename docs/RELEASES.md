@@ -1,8 +1,9 @@
 # Forge OS releases
 
-Forge OS 3 moves the desktop from KDE Plasma to Hyprland, with Forge's own
-shell in Quickshell (decided 2026-11-14; the audit and design are in
-`docs/HYPRLAND.md`). Each release has one theme, and the plumbing a later
+The next release is Forge OS 2.0 (decided 2026-12-27): Hearth, Forge's own
+desktop, and the apps under their forging names (`docs/FORGE-2.0.md`). Work
+planned as "3.0" was never released under that number and is part of 2.0; the
+move away from KDE Plasma is recorded in `docs/HYPRLAND.md`. Each release has one theme, and the plumbing a later
 release needs lands first. `docs/ROADMAP.md` keeps the detail and the
 history of what was built; this file is the plan.
 
@@ -10,16 +11,13 @@ A release is done when its ISO is built, installed in QEMU and on real
 hardware, and every feature in it has been tried on the installed system,
 not only in the live session or on the dev machine.
 
-| Version | Theme | Milestones (HYPRLAND.md) | Status |
-|---|---|---|---|
-| 2.x | KDE Plasma line: 2.0 (the Forge look, the first apps) and 2.1 (Control Center) | — | Frozen: never released as an ISO; its work carries into 3.0 |
-| **3.0** | Hyprland: the session, forge-shell, every Forge app ported, one theme everywhere | M1–M3 | In progress |
-| 3.1 | Forge Arcade (Forge's games) and Forge Terminal + fastfetch | M4–M5 | Planned |
-| 3.2 | The Forge cast and Forge Wallpapers (was 2.2, living desktop) | M6 | Planned |
-| 3.3 | Forge Settings and the keybind editor (from the old 3.0) | M7 | In progress |
-| 3.4 | Forge Code, the Neovim distribution | M8 | Planned |
-| 3.5 | Onboarding: Welcome and Keyboard Dojo | M9 | Planned |
-| 3.6+ | Forge Assistant (was 2.3), safe updates and the Game Hub (2.4), Focus and the Dynamic Island (2.5) | — | Planned |
+| Version | Theme | Status |
+|---|---|---|
+| **2.0** | Hearth (the desktop), the renamed apps, Tongs, Bellows, Striker, Diecast, Weld and Smelter | In progress: ISO build and test |
+| 2.1+ | What the plan below had under 3.1 and later and 2.0 does not have | Planned |
+
+The sections below are the plan as it was written before 2.0 was numbered,
+kept as history: their "3.x" and "2.x" numbers were never released.
 
 ## 3.0: Hyprland
 

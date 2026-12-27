@@ -15,10 +15,10 @@ navigation: widget
 strings:
     productName:         Forge OS
     shortProductName:    Forge OS
-    version:             0.1
-    shortVersion:        0.1
-    versionedName:       "forge-os 0.1"
-    shortVersionedName:  "forge-os 0.1"
+    version:             2.0
+    shortVersion:        2.0
+    versionedName:       "Forge OS 2.0"
+    shortVersionedName:  "Forge OS 2.0"
     bootloaderEntryName: forge-os
     productUrl:          https://example.invalid/
     supportUrl:          https://example.invalid/

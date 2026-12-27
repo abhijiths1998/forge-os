@@ -316,13 +316,13 @@ mod tests {
 
     #[test]
     fn closes_a_box_after_a_logo() {
-        let text = "LOGO  ╭─ System ─╮\nLOGO  │ OS\x1b[16GForge OS 3.0\nLOGO  │ Kernel\x1b[16G6.18\nLOGO  ╰\nLOGO";
+        let text = "LOGO  ╭─ System ─╮\nLOGO  │ OS\x1b[16GForge OS 2.0\nLOGO  │ Kernel\x1b[16G6.18\nLOGO  ╰\nLOGO";
         let (a, d) = colours();
         let out = close(text, 80, &a, &d);
         let lines: Vec<String> = out.lines().map(plain).collect();
         // The widest row ends at column 27; the edge is one space after it.
         assert_eq!(lines[0], "LOGO  ╭─ System ────────────╮");
-        assert_eq!(lines[1], "LOGO  │ OS     Forge OS 3.0 │");
+        assert_eq!(lines[1], "LOGO  │ OS     Forge OS 2.0 │");
         assert_eq!(lines[2], "LOGO  │ Kernel 6.18         │");
         assert_eq!(lines[3], "LOGO  ╰─────────────────────╯");
         assert_eq!(lines[4], "LOGO");

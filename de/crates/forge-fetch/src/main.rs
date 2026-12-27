@@ -344,12 +344,12 @@ mod tests {
     use super::*;
 
     fn info() -> info::Info {
-        info::Info { os: Some("Forge OS 3.0".into()), accent: Some("#7F8EF5".into()), ..Default::default() }
+        info::Info { os: Some("Forge OS 2.0".into()), accent: Some("#7F8EF5".into()), ..Default::default() }
     }
 
     #[test]
     fn placeholders() {
-        assert_eq!(substitute("OS @os@", &info()).as_deref(), Some("OS Forge OS 3.0"));
+        assert_eq!(substitute("OS @os@", &info()).as_deref(), Some("OS Forge OS 2.0"));
         assert_eq!(substitute("mail me@example.com", &info()).as_deref(), Some("mail me@example.com"));
         assert_eq!(substitute("@thermal@", &info()), None);
     }
@@ -364,7 +364,7 @@ mod tests {
         let out = fill(preset, &info(), &colours);
         let modules = out["modules"].as_array().unwrap();
         assert_eq!(modules.len(), 2);
-        assert_eq!(modules[0]["format"], "Forge OS 3.0");
+        assert_eq!(modules[0]["format"], "Forge OS 2.0");
         assert_eq!(out["display"]["color"]["title"], "#010203");
         assert_eq!(out["display"]["color"]["keys"], "90");
     }
