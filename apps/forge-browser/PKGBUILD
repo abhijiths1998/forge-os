@@ -2,13 +2,15 @@
 # Built from this directory by apps/build-packages.sh during the ISO build.
 pkgname=forge-browser
 pkgver=1.0.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Forge OS web browser (Qt WebEngine) with built-in ad and tracker blocking"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('qt6-base' 'qt6-webengine' 'libpsl' 'xdg-utils')
-optdepends=('chromium-widevine: DRM video and music (Netflix, Spotify, Prime Video)')
+depends=('qt6-base' 'qt6-webengine' 'libpsl' 'icu' 'libsecret' 'libsodium' 'sqlite'
+         'xdg-utils')
+optdepends=('chromium-widevine: DRM video and music (Netflix, Spotify, Prime Video)'
+            'gnome-keyring: stay signed in (or another Secret Service, such as KWallet)')
 makedepends=('cmake' 'ninja' 'pkgconf')
 options=('!debug')
 

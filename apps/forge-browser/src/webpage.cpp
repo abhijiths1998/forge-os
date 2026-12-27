@@ -86,16 +86,25 @@ void WebPage::refreshSiteCss(const QUrl& url) {
   scripts().insert(script);
 }
 
+bool WebPage::userActed(const QElapsedTimer& after) const {
+  return input_.isValid() && input_.elapsed() < 1000 &&
+         (!after.isValid() || input_.elapsed() < after.elapsed());
+}
+
 bool WebPage::acceptNavigationRequest(const QUrl& url, NavigationType type,
                                       bool isMainFrame) {
   if (!engineScheme(url.scheme())) {
-    if (!external_refused_) {
+    // Refused once, a page doesn't get to ask again by itself: the engine
+    // doesn't say whether a script or the user started this, so it takes a
+    // click or key press since.
+    if (!external_refused_ || userActed(refused_)) {
       // The top page's name: who inside it asked isn't known here.
       const QString from = urls::displayHost(this->url().host());
       if (prompts::get().external(window(), from, url)) {
         prompts::get().openExternal(url);
       } else {
-        external_refused_ = type != NavigationTypeLinkClicked;
+        external_refused_ = true;
+        refused_.start();
       }
     }
     return false;
@@ -108,6 +117,15 @@ bool WebPage::acceptNavigationRequest(const QUrl& url, NavigationType type,
        (this->url().scheme() != "forge" && !this->url().isEmpty()))) {
     return false;
   }
+  // The page that sends an upgraded redirect on its way is part of it.
+  const bool ours = isMainFrame && !upgrade_.isEmpty() &&
+                    (url == upgrade_ || url.scheme() == "data");
+  if (ours && url.scheme() == "data") hop_ = url;
+  if (isMainFrame && !ours && type != NavigationTypeRedirect) {
+    upgrade_.clear();
+    redirected_.clear();
+  }
+  if (ours && url == upgrade_) upgrade_.clear();
   // Here, not only in the interceptor: a blocked navigation is otherwise
   // dropped without a word.
   if (isMainFrame && Policy::instance()->get(Policy::BlockMalicious) &&
@@ -115,11 +133,18 @@ bool WebPage::acceptNavigationRequest(const QUrl& url, NavigationType type,
     warnMalicious(url);
     return false;
   }
-  if (isMainFrame && url.scheme() == "https" && type == NavigationTypeTyped) {
-    Policy::instance()->forgetUpgrade(url.host());
+  // The engine asks this before following a redirect, and only then: refused
+  // here, nothing is sent. (An interceptor's answer comes too late.)
+  if (isMainFrame && type == NavigationTypeRedirect && interceptor_->needsHttps(url)) {
+    upgradeRedirect(url);
+    return false;
+  }
+  if (isMainFrame && !ours && url.scheme() == "https" && type == NavigationTypeTyped) {
+    interceptor_->forgetUpgrade(url.host());
   }
   if (isMainFrame) {
-    external_refused_ = false;
+    // Only a navigation the user made lifts a refusal.
+    if ((type == NavigationTypeTyped && !ours) || userActed(refused_)) external_refused_ = false;
     clearWarning();
     for (const auto& p : std::as_const(once_)) p.reset();
     once_.clear();
@@ -130,13 +155,36 @@ bool WebPage::acceptNavigationRequest(const QUrl& url, NavigationType type,
   return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
 }
 
+void WebPage::upgradeRedirect(const QUrl& http) {
+  const QUrl https = interceptor_->upgrade(http);
+  // Back to HTTP again: asking once more would go round for ever.
+  const bool loop = redirected_.contains(http) || redirected_.size() >= 5;
+  redirected_ << http;
+  // Not from inside the engine's question.
+  QMetaObject::invokeMethod(
+      this,
+      [this, http, https, loop] {
+        if (loop) {
+          warnNoHttps(https, http);
+          return;
+        }
+        upgrade_ = https;
+        // Sent on by an empty page of no site, so it stays what a redirect from
+        // elsewhere is: no Strict cookies, which load() would add.
+        setHtml(QString("<meta name=referrer content=no-referrer>"
+                        "<meta http-equiv=refresh content=\"0;url=%1\">")
+                    .arg(QString::fromLatin1(https.toEncoded()).toHtmlEscaped()));
+      },
+      Qt::QueuedConnection);
+}
+
 void WebPage::certificate(QWebEngineCertificateError error) {
   if (!error.isMainFrame()) {
     error.rejectCertificate();
     return;
   }
   const QUrl url = error.url();
-  const QUrl http = Policy::instance()->upgradedFrom(url);
+  const QUrl http = interceptor_->upgradedFrom(url);
   // HSTS and pinned hosts aren't overridable: no way past, and no HTTP.
   if (!error.isOverridable()) {
     error.rejectCertificate();
@@ -170,10 +218,12 @@ void WebPage::certificate(QWebEngineCertificateError error) {
 }
 
 void WebPage::loadChanged(const QWebEngineLoadingInfo& info) {
+  // (Not the page an upgraded redirect passes through.)
   if (info.status() == QWebEngineLoadingInfo::LoadSucceededStatus &&
-      !info.isErrorPage() && blocked_url_.isEmpty()) {
+      !info.isErrorPage() && blocked_url_.isEmpty() && info.url().scheme() != "data") {
+    redirected_.clear();
     last_good_ = info.url();
-    Policy::instance()->forgetUpgrade(info.url().host());
+    interceptor_->forgetUpgrade(info.url().host());
   }
   if (info.status() != QWebEngineLoadingInfo::LoadFailedStatus || info.isDownload()) {
     return;
@@ -186,7 +236,7 @@ void WebPage::loadChanged(const QWebEngineLoadingInfo& info) {
       info.errorCode() == -3 || warning_) {
     return;
   }
-  const QUrl http = Policy::instance()->upgradedFrom(url);
+  const QUrl http = interceptor_->upgradedFrom(url);
   if (!http.isEmpty()) warnNoHttps(url, http);
 }
 

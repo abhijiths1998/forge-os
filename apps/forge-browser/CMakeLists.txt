@@ -13,6 +13,12 @@ option(FORGE_BROWSER_TESTS "Build the security tests" OFF)
 find_package(Qt6 6.10 REQUIRED COMPONENTS Widgets Network WebEngineWidgets)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PSL REQUIRED IMPORTED_TARGET libpsl)
+# The encrypted cookie vault: its key, its cipher, the old database.
+pkg_check_modules(SECRET REQUIRED IMPORTED_TARGET libsecret-1)
+pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
+pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3)
+# Which international host names may be shown as written.
+pkg_check_modules(ICU REQUIRED IMPORTED_TARGET icu-uc icu-i18n)
 
 # Everything but main(), so the tests run the same code as the browser.
 add_library(forgebrowser OBJECT
@@ -20,9 +26,11 @@ add_library(forgebrowser OBJECT
   src/app.cpp
   src/bookmarks.cpp
   src/browserwindow.cpp
+  src/cookievault.cpp
   src/downloads.cpp
   src/glass.cpp
   src/interstitial.cpp
+  src/keyring.cpp
   src/launch.cpp
   src/listfetch.cpp
   src/newtab.cpp
@@ -38,7 +46,8 @@ add_library(forgebrowser OBJECT
   src/webpage.cpp
 )
 target_link_libraries(forgebrowser PUBLIC
-  Qt6::Widgets Qt6::Network Qt6::WebEngineWidgets PkgConfig::PSL)
+  Qt6::Widgets Qt6::Network Qt6::WebEngineWidgets PkgConfig::PSL
+  PkgConfig::SECRET PkgConfig::SODIUM PkgConfig::SQLITE PkgConfig::ICU)
 target_include_directories(forgebrowser PUBLIC src)
 target_compile_options(forgebrowser PUBLIC -Wall -Wextra)
 

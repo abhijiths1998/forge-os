@@ -52,6 +52,25 @@ void ShieldInterceptor::interceptRequest(QWebEngineUrlRequestInfo& info) {
 PageInterceptor::PageInterceptor(bool privately, QObject* parent)
     : QWebEngineUrlRequestInterceptor(parent), private_(privately) {}
 
+bool PageInterceptor::needsHttps(const QUrl& url) const {
+  return url.scheme() == "http" && !urls::isLocalHost(url.host()) &&
+         url.host().toLower() != http_host_ &&
+         Policy::instance()->on(Shield::Https, url.host(), private_);
+}
+
+QUrl PageInterceptor::upgrade(const QUrl& http) {
+  QUrl to = http;
+  to.setScheme("https");
+  if (to.port() == 80) to.setPort(-1);
+  if (upgrades_.size() > 100) upgrades_.clear();
+  upgrades_.insert(to.host().toLower(), http);
+  return to;
+}
+
+QUrl PageInterceptor::upgradedFrom(const QUrl& https) const {
+  return https.scheme() == "https" ? upgrades_.value(https.host().toLower()) : QUrl();
+}
+
 void PageInterceptor::interceptRequest(QWebEngineUrlRequestInfo& info) {
   using Info = QWebEngineUrlRequestInfo;
   const QUrl url = info.requestUrl();
@@ -61,14 +80,9 @@ void PageInterceptor::interceptRequest(QWebEngineUrlRequestInfo& info) {
     return;
   }
   Policy* policy = Policy::instance();
-  QUrl to = url;
-  if (scheme == "http" && !urls::isLocalHost(url.host()) &&
-      url.host().toLower() != http_host_ &&
-      policy->on(Shield::Https, url.host(), private_)) {
-    to.setScheme("https");
-    if (to.port() == 80) to.setPort(-1);
-    policy->noteUpgrade(to, url);
-  }
+  // Never a server's redirect to plain HTTP: by now the engine has sent it, so
+  // WebPage::acceptNavigationRequest stops those first.
+  QUrl to = needsHttps(url) ? upgrade(url) : url;
   if (info.requestMethod() == "GET" && policy->get(Policy::StripTracking)) {
     to = urls::stripTracking(to);
   }

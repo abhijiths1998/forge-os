@@ -63,6 +63,7 @@ class Server : public QTcpServer {
 
 struct Env {
   QString home;
+  qint64 keyringPid = 0;  // the throwaway gnome-keyring
   App* app = nullptr;
   // What the prompts were asked, and what to answer.
   QList<QString> asked;
@@ -142,6 +143,47 @@ class ReviewTests : public QObject {
   void farbleRealms();
   void farbleSites();
   void fullScreenNotice();
+};
+
+class CookieTests : public QObject {
+  Q_OBJECT
+ private slots:
+  void cookieRestart();
+  void cookiePrivate();
+  void cookieClear();
+  void cookieTampered();
+  void cookieMigration();
+  void cookieMigrationFails();
+  void cookieLockedKeyring();
+  void cookieLateKeyring();
+  void cookieNoKeyring();
+};
+
+// From the second review.
+class HardeningTests : public QObject {
+  Q_OBJECT
+ private slots:
+  void legacyLogoutNoKeyring();
+  void twoLaunches();
+  void lockHeldElsewhere();
+  void legacyRemovalFails();
+  void legacyInterrupted();
+  void coreDumpsOff();
+  void fullScreenTabGone();
+  void idnLookalikes();
+  void externalFlood();
+  void unstorableCookies();
+  void noticeAgain();
+  void logoutBeforeLoaded();
+  void windowDuringRestore();
+  void riskyTypes();
+  void titlesAreText();
+  void privateNewTab();
+  void manyCookies();
+  void hugeList();
+  void diskFull();
+  void redirectUpgrade();
+  void redirectSubresources();
 };
 
 class BrowserTests : public QObject {

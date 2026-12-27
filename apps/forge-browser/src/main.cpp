@@ -8,9 +8,13 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QSettings>
+#include <QThread>
 
 #include <cstdio>
+
+#include <sys/resource.h>
 
 #include "app.h"
 #include "browserwindow.h"
@@ -20,7 +24,20 @@
 
 namespace {
 
-int browse(QApplication& app) {
+// Memory holds the cookies and their key: leave none of it in a crash dump.
+// Both settings pass to the engine's processes. (Not PR_SET_DUMPABLE: the
+// desktop portals, so screen sharing, refuse a process that sets it.)
+void noCoreDumps() {
+  const rlimit none{0, 0};
+  setrlimit(RLIMIT_CORE, &none);
+  // For a dump handler that ignores the limit: map no memory into it.
+  if (FILE* f = std::fopen("/proc/self/coredump_filter", "w")) {
+    std::fputs("0", f);
+    std::fclose(f);
+  }
+}
+
+int browse(QApplication& app, launch::ProfileLock& lock) {
   QCommandLineParser cli;
   cli.setApplicationDescription("Forge OS web browser");
   cli.addHelpOption();
@@ -36,9 +53,24 @@ int browse(QApplication& app) {
   urls = launch::acceptedUrls(urls.join('\n').toUtf8());
   const bool isPrivate = cli.isSet("private");
   // One process: two would write the same profile.
-  if (launch::forwardToRunning(urls, isPrivate)) return 0;
+  // The lock settles who that is when two start together.
+  QElapsedTimer waited;
+  waited.start();
+  for (;;) {
+    const bool mine = lock.tryLock();
+    if (launch::forwardToRunning(urls, isPrivate)) return 0;
+    if (mine) break;
+    // The holder isn't listening yet, or is just closing.
+    if (waited.elapsed() > 15000) {
+      std::fprintf(stderr,
+                   "forge-browser: another browser is using this profile and does not "
+                   "answer.\n");
+      return 1;
+    }
+    QThread::msleep(50);
+  }
 
-  App browser;
+  App browser(nullptr, &lock);
   browser.serve();
   // First window: the URLs asked for, else the tabs from last time.
   QStringList pages = urls;
@@ -53,6 +85,7 @@ int browse(QApplication& app) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  noCoreDumps();
   QStringList raw;
   for (int i = 1; i < argc; i++) raw << QString::fromLocal8Bit(argv[i]);
   if (const QString bad = launch::unsafeRequest(raw); !bad.isEmpty()) {
@@ -73,15 +106,17 @@ int main(int argc, char* argv[]) {
   // gone, and only then can a clear-on-exit leave nothing behind.
   int code = 0;
   QString storage, cache;
+  // Outlives the clear-on-exit removal below.
+  launch::ProfileLock lock;
   {
     QApplication app(argc, argv);
-    code = browse(app);
+    code = browse(app, lock);
     if (Policy::instance()->get(Policy::ClearOnExit)) {
       storage = App::storageDir();
       cache = App::cacheDir();
     }
   }
-  if (!storage.isEmpty()) {
+  if (!storage.isEmpty() && lock.held()) {
     QDir(storage).removeRecursively();
     QDir(cache).removeRecursively();
   }

@@ -1,6 +1,8 @@
 #include "harness.h"
 
 #include <QApplication>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -241,7 +243,13 @@ QVariant jsAsync(QWebEnginePage* page, const QString& expression) {
 
 BrowserWindow* window(bool isPrivate) {
   BrowserWindow* w = env().app->openWindow({"about:blank"}, isPrivate);
-  waitFor([w] { return !w->current()->page()->isLoading(); });
+  // Its about:blank has to be over, or the next load() takes that one's end for
+  // its own. (isLoading() is still false before it has begun.)
+  bool loaded = false;
+  const auto c = QObject::connect(w->current(), &QWebEngineView::loadFinished, w,
+                                  [&loaded] { loaded = true; });
+  waitFor([&loaded] { return loaded; });
+  QObject::disconnect(c);
   return w;
 }
 
@@ -295,6 +303,9 @@ int main(int argc, char* argv[]) {
   if (argc < 2) qFatal("usage: sectest <test name>");
   const QString test = argv[1];
 
+  // No bus: no Secret Service, and none to be started. (Before Qt connects.)
+  if (test.endsWith("NoKeyring")) qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+
   QTemporaryDir dir(QDir::tempPath() + "/forge-browser-test-XXXXXX");
   const QString home = dir.path() + "/home";
   certDir = dir.path() + "/certs";
@@ -340,6 +351,25 @@ int main(int argc, char* argv[]) {
   QApplication app(argc, argv);
   QApplication::setQuitOnLastWindowClosed(false);
 
+  // A real, throwaway keyring for the cookie vault's key. It has to own the
+  // name before anything asks, or the bus would start the user's own.
+  QProcess keyring;
+  if (!test.endsWith("NoKeyring")) {
+    keyring.start("gnome-keyring-daemon",
+                  {"--foreground", "--unlock", "--components=secrets"});
+    keyring.write("test-password");
+    keyring.closeWriteChannel();
+    if (!waitFor([] {
+          return QDBusConnection::sessionBus()
+              .interface()
+              ->isServiceRegistered("org.freedesktop.secrets")
+              .value();
+        })) {
+      qFatal("gnome-keyring-daemon did not start");
+    }
+    env().keyringPid = keyring.processId();
+  }
+
   env().home = home;
   auto& p = prompts::get();
   p.permission = [](QWidget*, const QString& origin, const QString& what, bool, bool) {
@@ -363,7 +393,9 @@ int main(int argc, char* argv[]) {
   PageTests pages;
   BrowserTests browser;
   ReviewTests review;
-  QObject* suites[] = {&network, &pages, &browser, &review};
+  CookieTests cookies;
+  HardeningTests hardening;
+  QObject* suites[] = {&network, &pages, &browser, &review, &cookies, &hardening};
   int result = 2;
   for (QObject* suite : suites) {
     if (suite->metaObject()->indexOfSlot((test + "()").toLatin1()) >= 0) {
@@ -372,5 +404,9 @@ int main(int argc, char* argv[]) {
     }
   }
   delete env().app;
+  if (keyring.state() != QProcess::NotRunning) {
+    keyring.terminate();
+    keyring.waitForFinished(5000);
+  }
   return result;
 }

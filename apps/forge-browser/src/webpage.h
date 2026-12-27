@@ -2,6 +2,7 @@
 // prompts, certificate and HTTPS warnings, links to other programs.
 #pragma once
 
+#include <QElapsedTimer>
 #include <QList>
 #include <QPointer>
 #include <QUrl>
@@ -28,8 +29,15 @@ class WebPage : public QWebEnginePage {
 
   // The URL a warning is covering the tab for, else empty.
   QUrl blockedUrl() const { return blocked_url_; }
+  // Is this the empty page an upgraded redirect goes through? Not one to show.
+  // (The view can know its address before the engine asks us about it.)
+  bool passingThrough(const QUrl& url) const {
+    return url.scheme() == "data" && (!upgrade_.isEmpty() || url == hop_);
+  }
   // The host this page was allowed to reach without HTTPS, else empty.
   QString httpHost() const;
+  // The user clicked or typed into the page.
+  void noteInput() { input_.start(); }
 
  signals:
   // A link asked for a new tab or window (target=_blank, middle click...).
@@ -48,6 +56,8 @@ class WebPage : public QWebEnginePage {
   void loadChanged(const QWebEngineLoadingInfo& info);
   void warnMalicious(const QUrl& url);
   void warnNoHttps(const QUrl& https, const QUrl& http);
+  // A redirect to plain HTTP, refused: ask over HTTPS in its place.
+  void upgradeRedirect(const QUrl& http);
   void showWarning(const QUrl& url, const QString& title, const QString& text,
                    const QList<std::pair<QString, std::function<void()>>>& actions);
   void clearWarning();
@@ -62,5 +72,12 @@ class WebPage : public QWebEnginePage {
   std::optional<QWebEngineCertificateError> pending_;
   bool web_opened_ = false;  // made for a link or script of a web page
   bool external_refused_ = false;
+  QUrl upgrade_;              // where the upgrade of a redirect is heading
+  QUrl hop_;                  // the empty page last sent through
+  QList<QUrl> redirected_;    // the redirects upgraded since something loaded
+  QElapsedTimer input_;    // since the last click or key press
+  QElapsedTimer refused_;  // since a link to another program was refused
+  // Did the user just do something, since `after` if that is running?
+  bool userActed(const QElapsedTimer& after) const;
   QList<QWebEnginePermission> once_;  // forgotten on leaving the page
 };

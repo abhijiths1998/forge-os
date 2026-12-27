@@ -45,10 +45,33 @@ forgotten with the last one.
   the browser refuse to start unless given `--allow-unsafe-flags`, which is
   for developers. This guards against mistakes and copied "fixes", not against
   a program that already runs as you.
-- HTTP addresses are upgraded to HTTPS (not localhost or LAN addresses); if
+- HTTP addresses are upgraded to HTTPS (not localhost or LAN addresses), a
+  server's redirect to HTTP too (refused before it is followed, then asked for
+  over HTTPS; a form resent by a 307 loses its body); if
   that fails you're asked before anything is sent in the clear, and "Continue
   once" covers that tab and site only. Certificate errors block the page; HSTS
   and pinned ones can't be bypassed.
+- Cookies are never on disk in the clear (`src/cookievault.cpp`). The engine
+  keeps them in memory; they are saved to `cookies.vault`, encrypted
+  (XChaCha20-Poly1305) with a key held in the keyring (GNOME Keyring, KWallet:
+  "Prospector cookie key"), and put back at the next start. Without a keyring,
+  or while it is locked, they last until the browser closes, you're told, and
+  an existing vault is left alone; one that won't decrypt is kept as
+  `cookies.vault.bad`. The plaintext database of earlier versions is taken
+  over and then deleted (not overwritten on the disk); while there is no
+  keyring it stays, you're told it is unencrypted, and cookies you sign out of
+  are removed from it. Only the holder of `profile.lock` writes. Qt's cookie API can't
+  say everything about a cookie: one set since the last start comes back as
+  `SameSite=Lax` (so a sign-in relying on `SameSite=None` may need repeating)
+  and a partitioned (CHIPS) one loses its partition. This protects the file,
+  not a running session: a program running as you can still ask an unlocked
+  keyring for the key. Site storage (localStorage, IndexedDB, service workers,
+  cache), history, bookmarks and the saved tabs' addresses are **not**
+  encrypted.
+- No core dumps (they would hold the cookies and their key): the core size
+  limit and `coredump_filter` are zeroed for the browser and the engine's
+  processes. Other programs of yours can still read its memory: making it
+  undumpable would also make the desktop portals (screen sharing) refuse it.
 - Third-party cookies blocked, tracking parameters removed from page
   addresses, cross-site referrers cut to the origin, Sec-GPC sent, no
   `<a ping>` or DNS prefetch, WebRTC limited to public interfaces.
@@ -62,7 +85,10 @@ forgotten with the last one.
   last download, and no check of downloaded files.
 - The address bar shows the page that is actually loaded (not one still on
   its way), except for what you are typing. Lookalike host names are shown in
-  punycode, and invisible or direction-changing characters stay encoded. A
+  punycode (ICU's UTS 39 "highly restrictive" profile, plus rules for
+  one-script and kana lookalikes and a short list of well-known names with
+  added accents; no list of every popular site), and invisible or
+  direction-changing characters stay encoded. A
   full-screen page is announced with its host.
 - Fingerprinting: canvas, WebGL and audio readings get small noise, and core
   count and memory are reported as at most 2, 4 or 8, stable per site (per
@@ -76,7 +102,8 @@ forgotten with the last one.
   that asks, and a script answer that disagrees marks the browser as altered.
 - Permissions are refused unless you allow them (once, this session or,
   outside private windows, always), never for insecure pages; screen sharing asks every time.
-  Links to other programs ask first. Risky downloads ask first, are never
+  Links to other programs ask first, and after a
+  refusal not again until you click or type in the page. Risky downloads ask first, are never
   opened by clicking them in the list, and existing files aren't overwritten.
 - Private windows keep no history, cookies or cache on disk (files you
   download and bookmarks you add stay).
@@ -117,7 +144,7 @@ checks), the lack of clipboard access from page scripts until you allow it,
 and HTTPS upgrades on sites with a broken HTTPS. Turn the matching shield off
 for that site.
 
-Data: profile and bookmarks/history in `~/.local/share/forgeos/forge-browser`,
+Data: profile, `cookies.vault` and bookmarks/history in `~/.local/share/forgeos/forge-browser`,
 settings in `~/.config/forgeos/forge-browser.conf`.
 
 DRM (Netflix, Spotify web, Prime Video, Disney+) uses Widevine from
@@ -126,9 +153,11 @@ its `/usr/lib/chromium` path itself, so `main.cpp` passes `--widevine-path`
 when the CDM is there. Check it at `chrome://media-internals` or
 https://bitmovin.com/demos/drm.
 
-Build: `cmake -S . -B build -G Ninja && ninja -C build` (needs `libpsl`).
+Build: `cmake -S . -B build -G Ninja && ninja -C build` (needs `libpsl`, `icu`,
+`libsecret`, `libsodium`, `sqlite`).
 
 Tests: `tests/run.sh [build-dir]` loads real pages from local HTTP/HTTPS
 servers, with a private home directory and its own certificate authority
-(needs `openssl`, `certutil` from `nss`, `dbus-run-session` and Qt's private
-GUI headers).
+(needs `openssl`, `certutil` from `nss`, `dbus-run-session`,
+`gnome-keyring-daemon`, `secret-tool` and Qt's private GUI headers). Each test
+starts its own throwaway keyring.

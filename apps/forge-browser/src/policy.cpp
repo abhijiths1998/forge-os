@@ -105,23 +105,6 @@ void Policy::forgetPrivate() {
   for (auto& choices : private_) choices.clear();
 }
 
-void Policy::noteUpgrade(const QUrl& https, const QUrl& http) {
-  std::lock_guard lock(mutex_);
-  if (upgrades_.size() > 500) upgrades_.clear();
-  upgrades_.insert(https.host().toLower(), http);
-}
-
-QUrl Policy::upgradedFrom(const QUrl& https) const {
-  if (https.scheme() != "https") return {};
-  std::lock_guard lock(mutex_);
-  return upgrades_.value(https.host().toLower());
-}
-
-void Policy::forgetUpgrade(const QString& host) {
-  std::lock_guard lock(mutex_);
-  upgrades_.remove(host.toLower());
-}
-
 void Policy::noteBadCertificate(const QString& host) {
   std::lock_guard lock(mutex_);
   bad_cert_.insert(host.toLower());

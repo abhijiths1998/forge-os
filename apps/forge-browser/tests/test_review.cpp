@@ -128,7 +128,16 @@ void ReviewTests::addressBarPending() {
   QVERIFY(activate(w));
   QVERIFY(load(w->current(), s.url("https", "site.test")));
   auto* first = w->current();
-  clickPage(first, "b");
+  // Chromium drops a click made before it has put the new page on screen (the
+  // page never hears of it): click until the page has had one.
+  js(first->page(), "addEventListener('mousedown', () => window.pressed = 1, true); 1");
+  const auto heard = [&] {
+    return w->current() != first || js(first->page(), "window.pressed || 0").toInt() == 1;
+  };
+  for (int i = 0; i < 20 && !heard(); i++) {
+    clickPage(first, "b");
+    waitFor(heard, 500);
+  }
   QVERIFY(waitFor([&] { return w->current() != first; }));
   QTest::qWait(400);
   QVERIFY2(!bar(w)->text().contains("a.test"), qPrintable(bar(w)->text()));

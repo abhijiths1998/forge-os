@@ -245,6 +245,21 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   chromeLayout->addWidget(tabStrip_);
   chromeLayout->addWidget(toolBar_);
 
+  // --- Notice.
+  notice_ = new QWidget;
+  notice_->setObjectName("forgeFindBar");  // the same glass
+  auto* noticeRow = new QHBoxLayout(notice_);
+  noticeRow->setContentsMargins(12, 5, 12, 5);
+  noticeText_ = new QLabel;
+  noticeText_->setObjectName("notice");
+  noticeText_->setTextFormat(Qt::PlainText);
+  noticeText_->setWordWrap(true);
+  auto* noticeClose = toolButton("window-close", "Dismiss");
+  noticeRow->addWidget(noticeText_, 1);
+  noticeRow->addWidget(noticeClose);
+  notice_->hide();
+  connect(noticeClose, &QToolButton::clicked, notice_, &QWidget::hide);
+
   // --- Find bar.
   findBar_ = new QWidget;
   findBar_->setObjectName("forgeFindBar");
@@ -302,6 +317,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   layout->setContentsMargins(3, 0, 3, 3);
   layout->setSpacing(0);
   layout->addWidget(chrome_);
+  layout->addWidget(notice_);
   layout->addWidget(findBar_);
   layout->addWidget(content_, 1);
   setCentralWidget(central);
@@ -392,7 +408,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
     const int i = indexOf(view);
     if (i < 0) return;
     tabs_->setTabText(i, elided(t.isEmpty() ? "New Tab" : t));
-    tabs_->setTabToolTip(i, t);
+    tabs_->setTabToolTip(i, urls::tooltip(t));
     tabs_->updateGeometry();
     sidebar_->refresh();
     if (view == current()) updateChrome();
@@ -440,6 +456,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
           [this](WebPage* p, bool bg, bool window) {
             if (window) {
               auto* w = app_->openWindow({"about:blank"}, private_);
+              if (!w) return;
               w->addTab(QUrl(), false, p);
               w->closeTab(w->indexOf(w->viewAt(0)));
             } else {
@@ -469,6 +486,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
 void BrowserWindow::closeTab(int index) {
   QWebEngineView* view = viewAt(index);
   if (view == nullptr) return;
+  if (view == fullScreenView_) leaveFullScreen();
   if (!isNewTab(view->url())) closed_.append(view->url());
   tabs_->removeTab(index);
   sidebar_->refresh();
@@ -480,6 +498,11 @@ void BrowserWindow::closeTab(int index) {
 void BrowserWindow::currentChanged(int index) {
   if (index < 0) return;
   stack_->setCurrentIndex(index);
+  // Another tab has no business being without its address bar.
+  if (fullScreenView_ && current() != fullScreenView_) {
+    fullScreenView_->triggerPageAction(QWebEnginePage::ExitFullScreen);
+    leaveFullScreen();
+  }
   hoverLink_->hide();
   if (current() != shown_) {
     shown_ = current();
@@ -497,7 +520,8 @@ void BrowserWindow::updateChrome() {
   // Only what has really arrived: a tab opened by a page has a URL before it
   // has that page, and whoever opened it can write into the blank one.
   const QUrl committed = v->history()->count() > 0 ? v->url() : QUrl();
-  const QUrl url = blocked.isEmpty() ? committed : blocked;
+  QUrl url = blocked.isEmpty() ? committed : blocked;
+  if (page && page->passingThrough(url)) url = QUrl();
   // Rewritten even with the focus in it, unless the user is typing there.
   if (!address_->isModified()) {
     address_->setText(isNewTab(url) ? QString() : urls::displayUrl(url));
@@ -861,14 +885,22 @@ void BrowserWindow::fullScreen(QWebEngineView* view,
     return;
   }
   request.accept();
+  if (!request.toggleOn()) {
+    leaveFullScreen();
+    return;
+  }
   delete fullScreenNotice_;
   fullScreenNotice_ = nullptr;
-  if (request.toggleOn()) {
+  if (!fullScreenView_) {
     wasMaximized_ = isMaximized();
-    chrome_->hide();
-    findBar_->hide();
-    sidebar_->setActive(false);
-    showFullScreen();
+    wasFullScreen_ = isFullScreen();
+    wasFinding_ = !findBar_->isHidden();
+  }
+  fullScreenView_ = view;
+  chrome_->hide();
+  findBar_->hide();
+  sidebar_->setActive(false);
+  showFullScreen();
     // With the toolbar gone a page can draw its own: say who is drawing.
     auto* notice = new QLabel(
         QString("%1 is full screen. Press Esc to leave.")
@@ -883,15 +915,23 @@ void BrowserWindow::fullScreen(QWebEngineView* view,
     notice->show();
     notice->raise();
     fullScreenNotice_ = notice;
-    QTimer::singleShot(5000, notice, &QWidget::hide);
+  QTimer::singleShot(5000, notice, &QWidget::hide);
+}
+
+void BrowserWindow::leaveFullScreen() {
+  if (!fullScreenView_) return;
+  fullScreenView_ = nullptr;
+  delete fullScreenNotice_;
+  fullScreenNotice_ = nullptr;
+  chrome_->show();
+  findBar_->setVisible(wasFinding_);
+  sidebar_->setActive(vertical_);
+  if (wasFullScreen_) {
+    showFullScreen();
+  } else if (wasMaximized_) {
+    showMaximized();
   } else {
-    chrome_->show();
-    sidebar_->setActive(vertical_);
-    if (wasMaximized_) {
-      showMaximized();
-    } else {
-      showNormal();
-    }
+    showNormal();
   }
 }
 
@@ -1111,7 +1151,9 @@ void BrowserWindow::addShortcuts() {
   key(QKeySequence("Alt+Right"), [this] { current()->forward(); });
   key(QKeySequence("Ctrl+D"), [this] { toggleBookmark(); });
   key(QKeySequence("F11"), [this] {
-    if (isFullScreen()) {
+    if (fullScreenView_) {
+      fullScreenView_->triggerPageAction(QWebEnginePage::ExitFullScreen);
+    } else if (isFullScreen()) {
       chrome_->show();
       wasMaximized_ ? showMaximized() : showNormal();
     } else {
@@ -1151,6 +1193,11 @@ void BrowserWindow::closeEvent(QCloseEvent* event) {
     QSettings().setValue("session/tabs", urls);
   }
   event->accept();
+}
+
+void BrowserWindow::showNotice(const QString& text) {
+  noticeText_->setText(text);
+  notice_->setVisible(!text.isEmpty());
 }
 
 void BrowserWindow::trackDownload(QWebEngineDownloadRequest* download) {

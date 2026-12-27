@@ -47,7 +47,7 @@ class ListFetch : public QObject {
     QString error;
   };
 
-  void finished(QNetworkReply* reply, const Source& source);
+  void finished(QNetworkReply* reply, const Source& source, const QByteArray& body);
 
   QString dir_;
   QList<Source> sources_;

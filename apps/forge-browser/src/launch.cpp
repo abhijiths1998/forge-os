@@ -10,6 +10,8 @@
 
 #include <algorithm>
 
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -100,6 +102,27 @@ bool allowed(const QString& word, bool commandLine) {
 }
 
 }  // namespace
+
+QString ProfileLock::path() {
+  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/profile.lock";
+}
+
+ProfileLock::~ProfileLock() {
+  if (fd_ >= 0) ::close(fd_);
+}
+
+bool ProfileLock::tryLock() {
+  if (fd_ >= 0) return true;
+  QDir().mkpath(QFileInfo(path()).path());
+  const int fd = ::open(QFile::encodeName(path()).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+  if (fd < 0) return false;
+  if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    ::close(fd);
+    return false;
+  }
+  fd_ = fd;
+  return true;
+}
 
 QString unsafeRequest(const QStringList& args) {
   if (args.contains("--allow-unsafe-flags")) return {};

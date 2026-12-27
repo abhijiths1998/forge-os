@@ -43,6 +43,9 @@ class BrowserWindow : public QMainWindow {
                          WebPage* page = nullptr);
   QList<QUrl> tabUrls() const;
 
+  // A bar under the toolbar, until closed; empty hides it.
+  void showNotice(const QString& text);
+
   // Show a download in this window's downloads button.
   void trackDownload(QWebEngineDownloadRequest* download);
 
@@ -79,6 +82,9 @@ class BrowserWindow : public QMainWindow {
   void zoom(int step);  // 0 resets
   void openDevTools();
   void fullScreen(QWebEngineView* view, QWebEngineFullScreenRequest request);
+  // Toolbar, sidebar, find bar and window as they were before a page's full
+  // screen.
+  void leaveFullScreen();
   void buildMenu();
   void buildShieldMenu();
   void addShortcuts();
@@ -126,9 +132,14 @@ class BrowserWindow : public QMainWindow {
   QToolButton* menu_;
   QToolButton* downloads_;
   QList<QWebEngineDownloadRequest*> downloadList_;
+  QWidget* notice_;
+  QLabel* noticeText_;
   QWidget* findBar_;
   QLineEdit* findText_;
   QLabel* hoverLink_;
   QList<QUrl> closed_;  // for Ctrl+Shift+T
   bool wasMaximized_ = false;
+  QPointer<QWebEngineView> fullScreenView_;  // the tab whose page has the screen
+  bool wasFullScreen_ = false;
+  bool wasFinding_ = false;
 };

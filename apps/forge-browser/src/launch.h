@@ -8,6 +8,23 @@
 
 namespace launch {
 
+// Held by the one browser that may write this profile. An flock: the kernel
+// lets it go when the process dies, however it dies.
+class ProfileLock {
+ public:
+  ProfileLock() = default;
+  ~ProfileLock();
+  ProfileLock(const ProfileLock&) = delete;
+  ProfileLock& operator=(const ProfileLock&) = delete;
+  // True if held (now or already).
+  bool tryLock();
+  bool held() const { return fd_ >= 0; }
+  static QString path();
+
+ private:
+  int fd_ = -1;
+};
+
 // What in the arguments or environment would weaken the engine's security,
 // or empty. --allow-unsafe-flags (developers only) skips this.
 QString unsafeRequest(const QStringList& args);

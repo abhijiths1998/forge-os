@@ -62,8 +62,12 @@ bool risky(const QString& name) {
   static const QStringList types = {
       "exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "js", "jar", "jse",
       "wsf", "hta", "reg", "lnk", "dll", "sh", "bash", "zsh", "fish", "run",
-      "bin", "appimage", "deb", "rpm", "apk", "dmg", "pkg", "flatpakref",
-      "flatpakrepo", "snap", "desktop", "service", "py", "pl", "rb", "php",
+      "bin", "appimage", "deb", "rpm", "apk", "dmg", "pkg", "flatpak",
+      "flatpakref", "flatpakrepo", "snap", "desktop",
+      // And the rest of what Chromium calls dangerous on Linux.
+      "pyc", "pyo", "pyd", "pyw", "pyz", "pyzw", "jnlp", "class", "csh", "ksh", "tcsh",
+      "command", "out", "xpi", "crx", "msix", "msixbundle", "appx", "appxbundle", "efi",
+      "cpio", "ar", "lzma", "lz4", "lzh", "tbz", "tbz2", "tzst", "service", "py", "pl", "rb", "php",
       "elf", "so", "ko", "iso", "img", "zip", "rar", "7z", "tar", "gz", "tgz",
       "xz", "txz", "bz2", "zst", "cab", "docm", "dotm", "xlsm", "pptm"};
   return types.contains(name.section('.', -1).toLower()) || !name.contains('.');

@@ -8,6 +8,7 @@
 #include <QRandomGenerator>
 #include <QStyleHints>
 #include <QUrl>
+#include <QWebEngineProfile>
 #include <QWebEngineUrlRequestJob>
 #include <QWebEngineUrlScheme>
 
@@ -89,7 +90,9 @@ QByteArray ForgeScheme::newTabPage() const {
 
   // Bookmarks first, topped up with the sites visited most.
   QList<Entry> tiles = Store::instance()->bookmarks().mid(0, 8);
-  if (tiles.size() < 8) {
+  // History is the saved profile's: a private window doesn't show it.
+  const auto* profile = qobject_cast<QWebEngineProfile*>(parent());
+  if (tiles.size() < 8 && !(profile && profile->isOffTheRecord())) {
     for (const auto& e : Store::instance()->topSites(8)) {
       if (tiles.size() >= 8) break;
       if (std::none_of(tiles.begin(), tiles.end(), [&](const Entry& t) {

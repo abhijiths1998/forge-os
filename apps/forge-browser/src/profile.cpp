@@ -79,9 +79,9 @@ void installPrivacyScripts(QWebEngineProfile* profile, const QString& secret) {
 }
 
 void configureProfile(QWebEngineProfile* profile, App* app) {
-  if (!profile->isOffTheRecord()) {
-    profile->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
-  }
+  // Cookies stay in memory: the engine would write them in plaintext. The
+  // saved profile's are kept, session ones too, by CookieVault.
+  profile->setPersistentCookiesPolicy(QWebEngineProfile::NoPersistentCookies);
   // Permissions are remembered by Permissions, where they can be revoked.
   profile->setPersistentPermissionsPolicy(
       QWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);

@@ -1,5 +1,7 @@
 #include "tabsidebar.h"
 
+#include "urls.h"
+
 #include <QApplication>
 #include <QBoxLayout>
 #include <QEnterEvent>
@@ -81,7 +83,7 @@ class TabRow : public QWidget {
     row->setContentsMargins(kIconInset, 0, collapsed ? 0 : 2, 0);
     // On the row itself: it covers the list item, whose tooltip it would
     // otherwise swallow.
-    setToolTip(title);
+    setToolTip(urls::tooltip(title));
     row->setSpacing(8);
     auto* iconLabel = new QLabel;
     iconLabel->setPixmap(
@@ -271,7 +273,7 @@ void TabSidebar::rebuild() {
   for (int i = 0; i < tabs_->count(); i++) {
     auto* item = new QListWidgetItem;
     item->setSizeHint(QSize(0, kRowHeight));
-    item->setToolTip(tabs_->tabToolTip(i).isEmpty() ? tabs_->tabText(i)
+    item->setToolTip(tabs_->tabToolTip(i).isEmpty() ? urls::tooltip(tabs_->tabText(i))
                                                     : tabs_->tabToolTip(i));
     list_->addItem(item);
     list_->setItemWidget(

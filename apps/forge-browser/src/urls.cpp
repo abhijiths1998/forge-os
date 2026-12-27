@@ -2,8 +2,10 @@
 
 #include <QHostAddress>
 #include <QStringList>
+#include <QTextDocument>
 
 #include <libpsl.h>
+#include <unicode/uspoof.h>
 
 namespace urls {
 
@@ -54,8 +56,9 @@ namespace {
 // Cyrillic, Greek and Armenian letters that look like Latin ones: a label made
 // only of these reads as an ASCII name (the "all-Cyrillic apple.com" trick).
 bool looksLatin(const QString& label) {
-  static const QString lookalikes =
-      QString::fromUtf8("аеорсухѕіјԛԝһӏЬьпгкмтвнαορνικυτօոսհզգցյո");
+  static const QString lookalikes = QString::fromUtf8(
+      "аеорсухѕіјԛԝһӏЬьпгкмтвнαορνικυτօոսհզգցյո"
+      "ыԁԍюԗъҽѵѡ");
   bool any = false;
   for (const QChar c : label) {
     if (!c.isLetter()) continue;
@@ -63,6 +66,88 @@ bool looksLatin(const QString& label) {
     any = true;
   }
   return any;
+}
+
+// The top-level domains where a label all in one of those scripts is ordinary.
+bool scriptBelongs(QChar::Script script, const QString& tld) {
+  for (const QChar c : tld) {
+    if (c.unicode() >= 0x80) return c.script() == script;
+  }
+  static const QStringList cyrillic = {"ru", "su", "by", "ua", "bg", "rs",
+                                       "kz", "mk", "mn", "kg", "tj", "uz"};
+  if (script == QChar::Script_Cyrillic) return cyrillic.contains(tld);
+  if (script == QChar::Script_Greek) return tld == "gr" || tld == "cy";
+  return script == QChar::Script_Armenian && tld == "am";
+}
+
+// UTS 39 as Chromium applies it: only characters recommended for identifiers
+// (so no Lisu, Coptic, Cherokee or the old Komi letters), and no mixing of
+// scripts beyond the East Asian combinations.
+bool identifierProfile(const QString& label) {
+  static const USpoofChecker* checker = [] {
+    UErrorCode status = U_ZERO_ERROR;
+    USpoofChecker* c = uspoof_open(&status);
+    uspoof_setRestrictionLevel(c, USPOOF_HIGHLY_RESTRICTIVE);
+    uspoof_setChecks(c, USPOOF_RESTRICTION_LEVEL | USPOOF_INVISIBLE | USPOOF_MIXED_NUMBERS |
+                            USPOOF_CHAR_LIMIT,
+                     &status);
+    USet* allowed = uset_cloneAsThawed(uspoof_getRecommendedSet(&status));
+    uset_addAll(allowed, uspoof_getInclusionSet(&status));
+    uspoof_setAllowedChars(c, allowed, &status);
+    uset_close(allowed);
+    return U_SUCCESS(status) ? c : nullptr;
+  }();
+  UErrorCode status = U_ZERO_ERROR;
+  // No checker: punycode for everything, not Unicode for everything.
+  return checker &&
+         uspoof_check(checker, reinterpret_cast<const UChar*>(label.utf16()), label.size(),
+                      nullptr, &status) == 0 &&
+         U_SUCCESS(status);
+}
+
+// Katakana that pass for slashes, dashes and dots among Latin letters.
+bool kanaAmongLatin(const QString& label) {
+  static const QString marks = QString::fromUtf8("ノンソゾー・ヽヾ");
+  auto latin = [](QChar c) {
+    return c.unicode() < 0x80 || c.script() == QChar::Script_Latin;
+  };
+  bool only = true;
+  for (qsizetype i = 0; i < label.size(); i++) {
+    if (!marks.contains(label[i])) {
+      only = false;
+      continue;
+    }
+    if ((i > 0 && latin(label[i - 1])) || (i + 1 < label.size() && latin(label[i + 1]))) {
+      return true;
+    }
+  }
+  return only;
+}
+
+// Accents or dots that leave a well-known name readable: "ạpple".
+bool dressedUp(const QString& label) {
+  static const QStringList names = {
+      "adobe",     "amazon",    "anthropic", "apple",     "binance",    "bitbucket",
+      "chase",     "citibank",  "claude",    "cloudflare", "coinbase",  "discord",
+      "dropbox",   "ebay",      "facebook",  "firefox",   "flipkart",   "github",
+      "gitlab",    "gmail",     "google",    "hdfcbank",  "hsbc",       "icicibank",
+      "icloud",    "instagram", "kraken",    "linkedin",  "metamask",   "microsoft",
+      "mozilla",   "netflix",   "openai",    "outlook",   "paypal",     "paytm",
+      "proton",    "reddit",    "revolut",   "signal",    "slack",      "spotify",
+      "steam",     "stripe",    "telegram",  "tiktok",    "twitch",     "twitter",
+      "venmo",     "wellsfargo", "whatsapp", "wikipedia", "yahoo",      "youtube"};
+  QString plain;
+  for (const QChar c : label.normalized(QString::NormalizationForm_D)) {
+    if (c.isMark()) continue;
+    // Letters with a stroke don't decompose.
+    const int stroked = QString::fromUtf8("đłøħŧ").indexOf(c);
+    plain += stroked < 0 ? c : QChar("dloht"[stroked]);
+  }
+  if (plain == label) return false;
+  for (const QString& part : plain.split('-')) {
+    if (names.contains(part)) return true;
+  }
+  return false;
 }
 
 // The Latin letters ordinary accented names use. The rest of the script is
@@ -75,7 +160,8 @@ bool ordinaryLatin(uint cp) {
          (cp >= 0x1E00 && cp <= 0x1EF9);   // Vietnamese and other accents
 }
 
-bool safeLabel(const QString& label) {
+bool safeLabel(const QString& label, const QString& tld) {
+  if (!identifierProfile(label) || kanaAmongLatin(label) || dressedUp(label)) return false;
   QChar::Script script = QChar::Script_Unknown;
   bool east = false;
   bool mark = false;
@@ -104,8 +190,9 @@ bool safeLabel(const QString& label) {
   if (east && script != QChar::Script_Unknown && script != QChar::Script_Latin) return false;
   // Accented Latin comes precomposed: a loose mark on it is a disguise.
   if (mark && script == QChar::Script_Latin) return false;
-  // Latin with accents passes; other scripts must not imitate Latin.
-  return !looksLatin(label);
+  // Latin with accents passes; other scripts must not imitate Latin, except
+  // under their own top-level domains.
+  return !looksLatin(label) || scriptBelongs(script, tld);
 }
 
 }  // namespace
@@ -129,17 +216,28 @@ QString visible(const QString& text) {
   return out;
 }
 
+QString tooltip(const QString& text) {
+  return text.isEmpty() ? text : Qt::convertFromPlainText(visible(text), Qt::WhiteSpaceNormal);
+}
+
 QString displayHost(const QString& host) {
   QStringList out;
   const QString ace = QString::fromLatin1(QUrl::toAce(host, QUrl::IgnoreIDNWhitelist));
-  for (const QString& label : (ace.isEmpty() ? host : ace).toLower().split('.')) {
+  const QStringList labels = (ace.isEmpty() ? host : ace).toLower().split('.');
+  // Decodes one label: fromAce only does so under a listed TLD.
+  auto decode = [](const QString& label) {
+    return QUrl::fromAce((label + ".com").toLatin1()).section('.', 0, 0);
+  };
+  // The last one, past a trailing dot.
+  QString tld = labels.value(labels.size() - (labels.last().isEmpty() ? 2 : 1));
+  if (tld.startsWith("xn--")) tld = decode(tld);
+  for (const QString& label : labels) {
     if (!label.startsWith("xn--")) {
       out << label;
       continue;
     }
-    // Decode this one label: fromAce only does so under a listed TLD.
-    const QString u = QUrl::fromAce((label + ".com").toLatin1()).section('.', 0, 0);
-    out << (safeLabel(u) ? u : label);
+    const QString u = decode(label);
+    out << (safeLabel(u, tld) ? u : label);
   }
   return visible(out.join('.'));
 }

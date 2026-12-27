@@ -43,11 +43,6 @@ class Policy : public QObject {
   // Sites with `shield` turned off, as normal or private windows see them.
   QStringList exempt(Shield shield, bool privately) const;
 
-  // HTTPS upgrades made, so a failure can offer the way back.
-  void noteUpgrade(const QUrl& https, const QUrl& http);
-  QUrl upgradedFrom(const QUrl& https) const;
-  // It loaded, or https was asked for outright: no way back to offer.
-  void forgetUpgrade(const QString& host);
   // Certificate errors the user clicked through: not "Secure" any more.
   void noteBadCertificate(const QString& host);
   bool badCertificate(const QString& host) const;
@@ -71,5 +66,4 @@ class Policy : public QObject {
   QSet<QString> saved_off_[3];
   QHash<QString, bool> private_[3];  // site -> protect
   QSet<QString> bad_cert_;
-  QHash<QString, QUrl> upgrades_;
 };

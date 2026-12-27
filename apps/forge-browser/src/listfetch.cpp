@@ -8,11 +8,14 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <memory>
 
 namespace {
 constexpr int kCheckMs = 3600 * 1000;
 constexpr int kStartMs = 4000;
 constexpr qint64 kMaxBackoffHours = 12;
+// Several times the largest list; counted as it arrives, after decompression.
+constexpr qsizetype kMaxBytes = 32 * 1024 * 1024;
 }  // namespace
 
 ListFetch::ListFetch(const QString& dir, const QList<Source>& sources,
@@ -48,22 +51,31 @@ void ListFetch::update() {
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(30000);
     QNetworkReply* reply = net_->get(req);
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, source] { finished(reply, source); });
+    auto body = std::make_shared<QByteArray>();
+    connect(reply, &QNetworkReply::readyRead, this, [reply, body] {
+      body->append(reply->readAll());
+      if (body->size() > kMaxBytes) reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, source, body] {
+      body->append(reply->readAll());
+      finished(reply, source, *body);
+    });
   }
 }
 
-void ListFetch::finished(QNetworkReply* reply, const Source& source) {
+void ListFetch::finished(QNetworkReply* reply, const Source& source,
+                         const QByteArray& body) {
   reply->deleteLater();
   const int status =
       reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
   QString error;
-  if (status != 0 && status != 200) {
+  if (body.size() > kMaxBytes) {
+    error = "the download was too large";
+  } else if (status != 0 && status != 200) {
     error = QString("HTTP %1").arg(status);
   } else if (reply->error() != QNetworkReply::NoError) {
     error = reply->errorString();
   } else {
-    const QByteArray body = reply->readAll();
     if (!source.valid(body)) {
       error = "the download was not a list";
     } else {

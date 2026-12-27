@@ -21,6 +21,9 @@ QUrl stripTracking(const QUrl& url);
 // controls, odd spaces) percent-encoded, so it can't reorder or hide what's
 // around it.
 QString visible(const QString& text);
+// `text` from the web as a tooltip that shows it as written: Qt would read
+// markup in a plain one.
+QString tooltip(const QString& text);
 
 // The host as the address bar shows it: Unicode only if it can't be mistaken
 // for another name, else punycode (xn--...).
