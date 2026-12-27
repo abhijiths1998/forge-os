@@ -1343,8 +1343,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Appearance dco_decode_appearance(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return Appearance(
       followForgeTheme: dco_decode_bool(arr[0]),
       dark: dco_decode_bool(arr[1]),
@@ -1359,6 +1359,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       font: dco_decode_String(arr[10]),
       iconTheme: dco_decode_String(arr[11]),
       appIcons: dco_decode_String(arr[12]),
+      uniformIcons: dco_decode_bool(arr[13]),
     );
   }
 
@@ -2853,6 +2854,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_font = sse_decode_String(deserializer);
     var var_iconTheme = sse_decode_String(deserializer);
     var var_appIcons = sse_decode_String(deserializer);
+    var var_uniformIcons = sse_decode_bool(deserializer);
     return Appearance(
       followForgeTheme: var_followForgeTheme,
       dark: var_dark,
@@ -2867,6 +2869,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       font: var_font,
       iconTheme: var_iconTheme,
       appIcons: var_appIcons,
+      uniformIcons: var_uniformIcons,
     );
   }
 
@@ -4790,6 +4793,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.font, serializer);
     sse_encode_String(self.iconTheme, serializer);
     sse_encode_String(self.appIcons, serializer);
+    sse_encode_bool(self.uniformIcons, serializer);
   }
 
   @protected

@@ -9,6 +9,11 @@ description = "ForgeDE system-services daemon: notifications, network, audio, po
 libc = "0.2"
 forge-wallpaper = { path = "../forge-wallpaper" }
 forge-ipc.workspace = true
+forge-app-icons = { path = "../forge-app-icons" }
+# An app's own SVG logo, drawn to a picture: nothing of the file itself goes
+# into a tile.
+resvg = { version = "0.45", default-features = false }
+base64 = "0.22"
 serde.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

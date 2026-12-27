@@ -74,6 +74,9 @@ pub struct Appearance {
     /// Forge's own app icons: "accent" (coloured from the accent, written
     /// per user by forge-daemon) or "original" (the packaged colours).
     pub app_icons: String,
+    /// One icon style for all apps: every installed app's glyph on Forge's
+    /// own tile (drawn by forge-daemon), coloured as `app_icons` says.
+    pub uniform_icons: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -338,6 +341,7 @@ impl Default for Appearance {
             font: "Inter".into(),
             icon_theme: "Papirus-Dark".into(),
             app_icons: "accent".into(),
+            uniform_icons: true,
         }
     }
 }

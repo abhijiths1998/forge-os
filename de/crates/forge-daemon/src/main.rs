@@ -1,6 +1,7 @@
 //! forge-daemon: ForgeDE's system services. Event-driven (D-Bus signals,
 //! libpulse events, inotify); polls nothing faster than once a second.
 
+mod app_tiles;
 mod audio;
 mod bluetooth;
 mod brightness;
@@ -154,6 +155,7 @@ async fn run(args: Args) -> Result<(), String> {
     tokio::spawn(brightness::run(ctx.clone()));
     tokio::spawn(media::run(ctx.clone()));
     tokio::spawn(settings::run(ctx.clone()));
+    tokio::spawn(app_tiles::run(ctx.clone()));
     tokio::spawn(stats::run(ctx.clone()));
 
     if args.notifications {

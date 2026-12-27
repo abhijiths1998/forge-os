@@ -6,12 +6,11 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `data_dirs`, `empty`, `find`, `new`, `parse`, `strip_field_codes`, `which`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `IconLookup`
+// These functions are ignored because they are not marked as `pub`: `tile`, `uniform`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
-/// Every app to show, by name. Hidden/NoDisplay ones and those for other
-/// desktops are left out; the user's own files win over the system's.
+/// Every app to show, by name (see `forge_ipc::apps::scan`), each with its
+/// tile or else its own icon.
 Future<List<DesktopApp>> desktopApps({required String iconTheme}) =>
     RustLib.instance.api.crateApiAppsDesktopApps(iconTheme: iconTheme);
 

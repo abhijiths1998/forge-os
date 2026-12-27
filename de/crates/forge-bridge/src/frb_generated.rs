@@ -1343,6 +1343,7 @@ const _: fn() = || {
         let _: String = Appearance.font;
         let _: String = Appearance.icon_theme;
         let _: String = Appearance.app_icons;
+        let _: bool = Appearance.uniform_icons;
     }
     {
         let Audio = None::<forge_ipc::msg::Audio>.unwrap();
@@ -2084,6 +2085,7 @@ impl SseDecode for crate::api::config_mirror::Appearance {
         let mut var_font = <String>::sse_decode(deserializer);
         let mut var_iconTheme = <String>::sse_decode(deserializer);
         let mut var_appIcons = <String>::sse_decode(deserializer);
+        let mut var_uniformIcons = <bool>::sse_decode(deserializer);
         return crate::api::config_mirror::Appearance {
             follow_forge_theme: var_followForgeTheme,
             dark: var_dark,
@@ -2098,6 +2100,7 @@ impl SseDecode for crate::api::config_mirror::Appearance {
             font: var_font,
             icon_theme: var_iconTheme,
             app_icons: var_appIcons,
+            uniform_icons: var_uniformIcons,
         };
     }
 }
@@ -4275,6 +4278,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::App
             self.0.font.into_into_dart().into_dart(),
             self.0.icon_theme.into_into_dart().into_dart(),
             self.0.app_icons.into_into_dart().into_dart(),
+            self.0.uniform_icons.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6088,6 +6092,7 @@ impl SseEncode for crate::api::config_mirror::Appearance {
         <String>::sse_encode(self.font, serializer);
         <String>::sse_encode(self.icon_theme, serializer);
         <String>::sse_encode(self.app_icons, serializer);
+        <bool>::sse_encode(self.uniform_icons, serializer);
     }
 }
 

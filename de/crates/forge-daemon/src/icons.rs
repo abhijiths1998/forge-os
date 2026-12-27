@@ -34,22 +34,22 @@ macro_rules! icon {
     };
 }
 
-struct Family {
-    name: &'static str,
+pub(crate) struct Family {
+    pub(crate) name: &'static str,
     /// Degrees from the accent's hue, a step in OKLab lightness, and a
     /// share of the accent's chroma.
-    hue: f64,
-    light: f64,
-    chroma: f64,
-    full: &'static str,
-    small: &'static str,
+    pub(crate) hue: f64,
+    pub(crate) light: f64,
+    pub(crate) chroma: f64,
+    pub(crate) full: &'static str,
+    pub(crate) small: &'static str,
 }
 
 /// Scales every hue step: modest, so the set stays calm.
 const HUE_SPREAD: f64 = 0.7;
 
 /// The dock's usual neighbours get the biggest steps from each other.
-const FAMILY: &[Family] = &[
+pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.files", 0.0, 0.0, 1.0),
     icon!("org.forgeos.browser", 40.0, 0.04, 1.0),
     icon!("org.forgeos.meniscus", 0.0, -0.23, 0.35),
@@ -83,7 +83,7 @@ const FAMILY: &[Family] = &[
 
 const FOLDER: &str = include_str!("../icons/folder.svg");
 
-type Rgb = [f64; 3];
+pub(crate) type Rgb = [f64; 3];
 
 fn linear(c: f64) -> f64 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
@@ -94,12 +94,12 @@ fn encoded(c: f64) -> f64 {
 }
 
 /// WCAG relative luminance of an sRGB colour.
-fn luminance(c: Rgb) -> f64 {
+pub(crate) fn luminance(c: Rgb) -> f64 {
     0.2126 * linear(c[0]) + 0.7152 * linear(c[1]) + 0.0722 * linear(c[2])
 }
 
 /// sRGB to (lightness, chroma, hue in degrees).
-fn to_oklch(c: Rgb) -> (f64, f64, f64) {
+pub(crate) fn to_oklch(c: Rgb) -> (f64, f64, f64) {
     let [r, g, b] = c.map(linear);
     let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
     let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
@@ -130,12 +130,12 @@ fn from_oklch(light: f64, chroma: f64, hue: f64) -> Rgb {
     }
 }
 
-fn hex(c: Rgb) -> String {
+pub(crate) fn hex(c: Rgb) -> String {
     let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-fn parse_hex(s: &str) -> Option<Rgb> {
+pub(crate) fn parse_hex(s: &str) -> Option<Rgb> {
     let h = s.strip_prefix('#').unwrap_or(s);
     let n = u32::from_str_radix(h.get(0..6).filter(|_| h.len() == 6)?, 16).ok()?;
     Some([(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff].map(|v| v as f64 / 255.0))
@@ -169,7 +169,7 @@ fn clean_hue(h: f64) -> f64 {
 }
 
 /// An app's two gradient stops for this accent.
-fn tones(accent: Rgb, dark: bool, f: &Family) -> (Rgb, Rgb) {
+pub(crate) fn tones(accent: Rgb, dark: bool, f: &Family) -> (Rgb, Rgb) {
     let (_, c, h) = to_oklch(accent);
     // A grey accent stays grey: its family differs in lightness alone, so
     // by more of it.
@@ -218,17 +218,17 @@ fn render(accent: Rgb, dark: bool) -> Vec<(&'static str, Vec<(String, String)>)>
     out
 }
 
-fn hash(bytes: &[u8]) -> String {
+pub(crate) fn hash(bytes: &[u8]) -> String {
     // FNV-1a: the manifest outlives builds, so no std hasher.
     let h = bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3));
     format!("{h:016x}")
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
-struct Manifest {
-    key: String,
+pub(crate) struct Manifest {
+    pub(crate) key: String,
     /// Path below icons/hicolor -> hash of what we wrote there.
-    files: BTreeMap<String, String>,
+    pub(crate) files: BTreeMap<String, String>,
 }
 
 /// Where the set goes and what remembers it.
@@ -248,14 +248,14 @@ impl Places {
 }
 
 /// Is what's at `path` something we may replace or remove?
-fn ours(path: &Path, rel: &str, manifest: &Manifest) -> bool {
+pub(crate) fn ours(path: &Path, rel: &str, manifest: &Manifest) -> bool {
     match std::fs::read(path) {
         Ok(bytes) => manifest.files.get(rel) == Some(&hash(&bytes)),
         Err(e) => e.kind() == std::io::ErrorKind::NotFound && path.symlink_metadata().is_err(),
     }
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;
     let tmp = path.with_extension("forge-tmp");
     std::fs::write(&tmp, text)?;
@@ -314,9 +314,11 @@ pub fn apply(places: &Places, want: Option<(&str, bool)>) -> std::io::Result<boo
 
 /// The accent and mode the desktop shows, if the icons should follow them.
 fn wanted(config: &Config, theme: Option<&str>) -> Option<(String, bool)> {
-    if config.appearance.app_icons == "original" {
-        return None;
-    }
+    (config.appearance.app_icons != "original").then(|| shown(config, theme))
+}
+
+/// The accent and mode the desktop shows.
+pub(crate) fn shown(config: &Config, theme: Option<&str>) -> (String, bool) {
     let mut accent = config.appearance.accent.clone();
     let mut dark = config.appearance.dark;
     if config.appearance.follow_forge_theme {
@@ -326,7 +328,7 @@ fn wanted(config: &Config, theme: Option<&str>) -> Option<(String, bool)> {
         }
         dark = theme.get("dark").and_then(|d| d.as_bool()).unwrap_or(true);
     }
-    Some((accent, dark))
+    (accent, dark)
 }
 
 /// Reads the settings and brings the icons up to date. Blocking.
@@ -349,10 +351,10 @@ pub fn refresh() -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const ACCENTS: [&str; 14] = [
+    pub(crate) const ACCENTS: [&str; 14] = [
         "#f4b08f", "#1f6d6b", "#ff7aa8", "#ffe600", "#0b1a6b", "#808080", "#ffffff", "#000000", "#7f8ef5", "#00ff00",
         "#ff0000", "#c9b8ff", "#8fd3a8", "#3a3a3a",
     ];

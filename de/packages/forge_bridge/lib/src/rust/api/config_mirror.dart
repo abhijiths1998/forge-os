@@ -20,6 +20,7 @@ class Appearance {
   String font;
   String iconTheme;
   String appIcons;
+  bool uniformIcons;
 
   Appearance({
     required this.followForgeTheme,
@@ -35,6 +36,7 @@ class Appearance {
     required this.font,
     required this.iconTheme,
     required this.appIcons,
+    required this.uniformIcons,
   });
 
   @override
@@ -51,7 +53,8 @@ class Appearance {
       cursorSize.hashCode ^
       font.hashCode ^
       iconTheme.hashCode ^
-      appIcons.hashCode;
+      appIcons.hashCode ^
+      uniformIcons.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -70,7 +73,8 @@ class Appearance {
           cursorSize == other.cursorSize &&
           font == other.font &&
           iconTheme == other.iconTheme &&
-          appIcons == other.appIcons;
+          appIcons == other.appIcons &&
+          uniformIcons == other.uniformIcons;
 }
 
 class BatteryIdle {

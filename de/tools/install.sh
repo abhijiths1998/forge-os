@@ -51,6 +51,11 @@ done
 for f in "$D"/crates/forge-livewall/shaders/*.frag; do
     install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
+# The app icon set (forge-daemon reads it), with its credits and licences.
+a="$D/crates/forge-app-icons/data"
+for f in "$a/app-icons.tsv" "$a/CREDITS.md" "$a"/licenses/*; do
+    install -Dm644 "$f" "$r/share/forge/app-icons/${f#"$a/"}"
+done
 # The default wallpaper, at dawn, by day, at dusk and by night
 # (branding-source/wallpapers/still_water.py draws them).
 (cd "$D/session/wallpapers" && find . -type f -exec install -Dm644 {} "$r/share/wallpapers/{}" \;)

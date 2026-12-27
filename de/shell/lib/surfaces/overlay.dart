@@ -217,7 +217,12 @@ class NotificationBody extends StatelessWidget {
     // A file, or an icon's name (notify-send -i files) which we know by the
     // app it belongs to.
     final named = n.image ?? n.appIcon;
-    final image = named.startsWith('/') ? named : s.apps.where((a) => a.id == named).firstOrNull?.iconPath;
+    final image = named.startsWith('/')
+        ? named
+        : (s.apps.where((a) => a.id == named).firstOrNull ??
+                // A theme name that isn't the app's id (or none): the sender.
+                s.apps.where((a) => a.name == n.appName || (a.wmClass.isNotEmpty && a.wmClass == named)).firstOrNull)
+            ?.iconPath;
     // Icons are tiles; anything else is a picture, cropped to the square.
     final icon = image != null && (image.endsWith('.svg') || image.contains('/icons/') || image.contains('/pixmaps/'));
     final critical = n.urgency >= 2;

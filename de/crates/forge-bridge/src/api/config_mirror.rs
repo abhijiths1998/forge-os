@@ -83,6 +83,8 @@ pub struct _Appearance {
     pub icon_theme: String,
     #[frb(non_final)]
     pub app_icons: String,
+    #[frb(non_final)]
+    pub uniform_icons: bool,
 }
 #[frb(mirror(Effects))]
 pub struct _Effects {

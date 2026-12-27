@@ -10,6 +10,7 @@
 //! [`ServerMsg::Reply`] with the same id. Events ([`ServerMsg::Event`]) are
 //! pushed whenever state changes: nothing polls.
 
+pub mod apps;
 pub mod codec;
 pub mod config;
 pub mod config_io;
