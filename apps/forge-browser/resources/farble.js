@@ -269,33 +269,6 @@
     wrap(nav, 'hardwareConcurrency', (target, self, args) => min(apply(target, self, args), cores));
     wrap(nav, 'deviceMemory', (target, self, args) => min(apply(target, self, args), memory));
 
-    // Reduce high-entropy Client Hints exposure (without leaking prototype hooks).
-    const uaData = proto('NavigatorUAData');
-    const pThen = ownDesc(w.Promise?.prototype || {}, 'then')?.value;
-    if (uaData && pThen) {
-      wrap(uaData, 'getHighEntropyValues', (target, self, args) => {
-        const res = apply(target, self, args);
-        if (!res) return res;
-        try {
-          return apply(pThen, res, [(v) => {
-            if (!v || typeof v !== 'object') return v;
-            const out = { __proto__: null };
-            const copy = (k) => { const d = ownDesc(v, k); if (d) out[k] = d.value; };
-            copy('brands'); copy('mobile'); copy('platform');
-            const blank = (k, val) => { if (ownDesc(v, k)) out[k] = val; };
-            blank('architecture', '');
-            blank('bitness', '');
-            blank('model', '');
-            blank('platformVersion', '');
-            blank('uaFullVersion', '');
-            blank('fullVersionList', []);
-            blank('wow64', false);
-            return out;
-          }]);
-        } catch { return res; }
-      });
-    }
-
     // New windows and frames must not be a way to the untouched functions:
     // patch them before the code that made them gets to look.
     const sweep = () => {

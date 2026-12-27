@@ -3,11 +3,13 @@
 #include "adblock.h"
 #include <QWebEngineView>
 #include <QLabel>
+#include <QStandardPaths>
 
 #include "app.h"
 #include "browserwindow.h"
 #include "harness.h"
 #include "policy.h"
+#include "privacypage.h"
 #include "safety.h"
 #include "webpage.h"
 
@@ -268,6 +270,95 @@ void NetworkTests::maliciousSites() {
   QCOMPARE(s.count("/evil"), 0);
   QVERIFY(env().app->safety()->isMalicious(QUrl("http://sub.bad.test/")));
   QVERIFY(!env().app->safety()->isMalicious(QUrl("http://notbad.test/")));
+}
+
+void NetworkTests::listUpdates() {
+  Server s;
+  s.tls = false;
+  SafetyList* safety = env().app->safety();
+  QTRY_COMPARE(safety->size(), size_t(1));
+  const auto at = [&](const char* path) {
+    return QUrl(QString("http://127.0.0.1:%1%2").arg(s.serverPort()).arg(path));
+  };
+  safety->setUrl("urlhaus.txt", at("/urlhaus"));
+  safety->setUrl("phishing.txt", at("/phishing"));
+
+  const QString path = SafetyList::directory() + "/urlhaus.txt";
+  const auto contents = [&] {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+  };
+  const auto age = [&] {
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::Append));
+    QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-4),
+                          QFileDevice::FileModificationTime));
+  };
+  const auto status = [&] { return safety->lists().first(); };
+  const QByteArray old = contents();
+
+  // Fresh lists are left alone.
+  safety->update();
+  QTest::qWait(200);
+  QCOMPARE(s.hits.size(), 0);
+
+  // Gone: the old list stays, the failure is reported, and it isn't hammered.
+  age();
+  s.routes["/urlhaus"] = {"gone", "text/plain", {}, 410};
+  safety->update();
+  QTRY_COMPARE(status().error, "HTTP 410");
+  QCOMPARE(contents(), old);
+  safety->update();
+  QTest::qWait(200);
+  QCOMPARE(s.count("/urlhaus"), 1);
+  QCOMPARE(s.count("/phishing"), 0);  // only the stale one is fetched
+  auto* w = window();
+  PrivacyPage dialog(env().app, w);
+  const QString shown = dialog.findChild<QLabel*>("safetyLists")->text();
+  QVERIFY2(shown.contains("Older than 3 days. Last download failed: HTTP 410."),
+           qPrintable(shown));
+
+  // An error page, a short list and a cut off one are not lists.
+  QByteArray list = "# hosts\n";
+  for (int i = 0; i < 600; i++) list += "0.0.0.0 h" + QByteArray::number(i) + ".test\n";
+  list += "0.0.0.0 evil.test\n";
+  const QByteArray page = "<html>\n<body>\n<p>log.in first</p>\n</body>\n</html>\n";
+  for (const QByteArray& bad : {page.repeated(400), QByteArray("0.0.0.0 a.test\n"),
+                                list.left(list.size() - 4), QByteArray()}) {
+    safety->setUrl("urlhaus.txt", at("/urlhaus"));  // forgets the back-off
+    s.routes["/urlhaus"] = {bad, "text/html", {}, 200};
+    safety->update();
+    QTRY_COMPARE(status().error, "the download was not a list");
+    QCOMPARE(contents(), old);
+  }
+
+  // A good one replaces it, and its hosts are blocked.
+  safety->setUrl("urlhaus.txt", at("/urlhaus"));
+  s.routes["/urlhaus"] = {list, "text/plain", {}, 200};
+  safety->update();
+  QTRY_VERIFY(safety->isMalicious(QUrl("http://evil.test/")));
+  QCOMPARE(contents(), list);
+  QCOMPARE(status().hosts, 601);
+  QVERIFY(status().error.isEmpty());
+  QCOMPARE(s.count("/phishing"), 0);
+  load(w->current(), QUrl("http://evil.test/"));
+  QTRY_COMPARE(warning(w), "Dangerous site blocked");
+
+  // The ad blocker's lists are judged the same way.
+  adblock::Blocker* blocker = env().app->blocker();
+  const QString filters = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
+                          "/filters/easyprivacy.txt";
+  QFile f(filters);
+  QVERIFY(f.open(QIODevice::Append));
+  QVERIFY(f.setFileTime(QDateTime::currentDateTime().addDays(-8),
+                        QFileDevice::FileModificationTime));
+  f.close();
+  blocker->setListUrl("easyprivacy.txt", at("/filters"));
+  s.routes["/filters"] = {page.repeated(400), "text/html", {}, 200};
+  blocker->updateLists();
+  QTRY_COMPARE(blocker->listError("easyprivacy.txt"), "the download was not a list");
+  QCOMPARE(s.count("/filters"), 1);
+  QVERIFY(f.size() < 100);
 }
 
 // No host rules here: names really are resolved.

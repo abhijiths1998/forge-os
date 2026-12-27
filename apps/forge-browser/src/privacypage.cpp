@@ -6,6 +6,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -17,6 +18,32 @@
 #include "permissions.h"
 #include "policy.h"
 #include "safety.h"
+
+namespace {
+
+// Each malicious-site list: how much it holds and how old it is.
+QString describeLists(const SafetyList* safety) {
+  QStringList out;
+  for (const auto& list : safety->lists()) {
+    QString line = list.name + ": ";
+    if (!list.updated.isValid()) {
+      line += "missing, so nothing on it is blocked.";
+    } else {
+      line += QString("%1 hosts, updated %2.")
+                  .arg(list.hosts)
+                  .arg(QLocale().toString(list.updated, QLocale::ShortFormat));
+      if (list.updated.daysTo(QDateTime::currentDateTime()) >= 3) {
+        line += " Older than 3 days.";
+      }
+    }
+    if (!list.error.isEmpty()) line += " Last download failed: " + list.error + ".";
+    out << line;
+  }
+  out << "Downloaded lists, not Google Safe Browsing.";
+  return out.join('\n');
+}
+
+}  // namespace
 
 PrivacyPage::PrivacyPage(App* app, QWidget* parent) : QDialog(parent) {
   auto* window = qobject_cast<BrowserWindow*>(parent);
@@ -43,13 +70,12 @@ PrivacyPage::PrivacyPage(App* app, QWidget* parent) : QDialog(parent) {
             [policy, setting = setting](bool on) { policy->set(setting, on); });
     layout->addWidget(box);
   }
-  auto* lists = new QLabel(
-      QString("Malicious-site list: %1 hosts, updated %2. Downloaded lists, not "
-              "Google Safe Browsing.")
-          .arg(app->safety()->size())
-          .arg(app->safety()->lastUpdated().isEmpty() ? "never"
-                                                      : app->safety()->lastUpdated()));
+  auto* lists = new QLabel;
+  lists->setObjectName("safetyLists");
   lists->setWordWrap(true);
+  auto describe = [app, lists] { lists->setText(describeLists(app->safety())); };
+  connect(app->safety(), &SafetyList::loaded, lists, describe);
+  describe();
   layout->addWidget(lists);
 
   layout->addWidget(new QLabel("Secure DNS (encrypted lookups)"));

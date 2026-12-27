@@ -24,7 +24,7 @@
 #include <unordered_set>
 #include <vector>
 
-class QNetworkAccessManager;
+class ListFetch;
 class QWebEngineProfile;
 
 namespace adblock {
@@ -133,8 +133,10 @@ class Blocker : public QWebEngineUrlRequestInterceptor {
   size_t ruleCount() const;
   QString lastUpdated() const;
 
-  // Download fresh lists now (also done weekly on start).
+  // Download the lists that are a week old (also checked hourly).
   void updateLists();
+  void setListUrl(const QString& file, const QUrl& url);
+  QString listError(const QString& file) const;
 
  signals:
   void blocked(const QString& pageHost);
@@ -147,7 +149,7 @@ class Blocker : public QWebEngineUrlRequestInterceptor {
   std::shared_ptr<const Engine> engine() const;
 
   QList<QPointer<QWebEngineProfile>> profiles_;
-  QNetworkAccessManager* net_ = nullptr;
+  ListFetch* fetch_ = nullptr;
   mutable std::mutex mutex_;
   std::shared_ptr<const Engine> engine_;
   std::atomic<bool> enabled_{true};
@@ -155,7 +157,6 @@ class Blocker : public QWebEngineUrlRequestInterceptor {
   QSet<QString> saved_sites_;    // without this run's unsaved choices
   QHash<QString, bool> private_sites_;  // site -> allowed; guarded by mutex_
   QHash<QString, int> counts_;   // guarded by mutex_
-  int pending_downloads_ = 0;
 };
 
 }  // namespace adblock

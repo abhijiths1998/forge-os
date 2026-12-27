@@ -24,6 +24,7 @@ add_library(forgebrowser OBJECT
   src/glass.cpp
   src/interstitial.cpp
   src/launch.cpp
+  src/listfetch.cpp
   src/newtab.cpp
   src/permissions.cpp
   src/policy.cpp

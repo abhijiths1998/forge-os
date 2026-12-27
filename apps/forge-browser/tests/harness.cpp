@@ -53,7 +53,7 @@ void makeCertificates() {
   const QString san =
       "subjectAltName=DNS:site.test,DNS:*.site.test,DNS:a.test,DNS:b.test,"
       "DNS:hsts.test,DNS:ads.test,DNS:bad.test,DNS:a.github.io,DNS:b.github.io,"
-      "DNS:localhost,IP:127.0.0.1";
+      "DNS:www.google.com,DNS:localhost,IP:127.0.0.1";
   const QStringList ec = {"-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                           "-nodes", "-days", "2"};
   run("openssl", QStringList{"req", "-x509", "-keyout", d + "ca.key", "-out",
@@ -332,7 +332,7 @@ int main(int argc, char* argv[]) {
 
   // Every .test name is this machine. (Secure DNS needs the real resolver.)
   qputenv("QTWEBENGINE_CHROMIUM_FLAGS",
-          test == "secureDns" ? "" : "--host-resolver-rules=\"MAP *.test 127.0.0.1, MAP *.github.io 127.0.0.1\"");
+          test == "secureDns" ? "" : "--host-resolver-rules=\"MAP *.test 127.0.0.1, MAP *.github.io 127.0.0.1, MAP www.google.com 127.0.0.1\"");
   launch::setChromiumFlags();
   ForgeScheme::registerScheme();
   QApplication::setOrganizationName("forgeos");

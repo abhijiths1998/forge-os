@@ -1,12 +1,12 @@
 #include "adblock.h"
 
+#include "listfetch.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QPointer>
 #include <QSettings>
 #include <QStandardPaths>
@@ -41,6 +41,13 @@ constexpr qint64 kRefreshSecs = 7 * 24 * 3600;
 QString filterDir() {
   return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
          "/filters";
+}
+
+// A filter list is thousands of "||host^" rules: an error page or a cut off
+// download is not.
+bool isFilterList(const QByteArray& body) {
+  return body.endsWith('\n') && !body.trimmed().startsWith('<') &&
+         body.count("\n||") >= 500;
 }
 
 bool isTokenChar(char c) {
@@ -500,20 +507,23 @@ QString Engine::cssFor(const QString& host) const {
 // --- Blocker ---------------------------------------------------------------------
 
 Blocker::Blocker(QObject* parent)
-    : QWebEngineUrlRequestInterceptor(parent),
-      net_(new QNetworkAccessManager(this)) {
+    : QWebEngineUrlRequestInterceptor(parent) {
   QSettings s;
   enabled_ = s.value("adblock/enabled", true).toBool();
   const auto sites = s.value("adblock/allowedSites").toStringList();
   allowed_sites_ = saved_sites_ = QSet<QString>(sites.begin(), sites.end());
   rebuild();
 
-  // Refresh weekly; on first run this is the first download.
-  QFileInfo stamp(filterDir() + "/" + kLists[0].file);
-  if (!stamp.exists() ||
-      stamp.lastModified().secsTo(QDateTime::currentDateTime()) > kRefreshSecs) {
-    QTimer::singleShot(3000, this, &Blocker::updateLists);
+  // Weekly; on first run this is the first download.
+  QList<ListFetch::Source> sources;
+  for (const auto& list : kLists) {
+    sources.append({list.file, QUrl(QString::fromLatin1(list.url)), isFilterList});
   }
+  fetch_ = new ListFetch(filterDir(), sources, kRefreshSecs, this);
+  connect(fetch_, &ListFetch::done, this, [this](bool changed) {
+    if (changed) rebuild();
+  });
+
 }
 
 void Blocker::install(QWebEngineProfile* profile) {
@@ -737,32 +747,12 @@ void Blocker::filter(QWebEngineUrlRequestInfo& info, bool privately) {
   }
 }
 
-void Blocker::updateLists() {
-  if (pending_downloads_ > 0) return;
-  QDir().mkpath(filterDir());
-  for (const auto& list : kLists) {
-    pending_downloads_++;
-    QNetworkRequest req{QUrl(QString::fromLatin1(list.url))};
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setTransferTimeout(30000);
-    QNetworkReply* reply = net_->get(req);
-    const QString path = filterDir() + "/" + list.file;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, path] {
-      reply->deleteLater();
-      const QByteArray body = reply->readAll();
-      // Keep the old copy unless this looks like a real list.
-      if (reply->error() == QNetworkReply::NoError && body.size() > 1024) {
-        QFile f(path + ".new");
-        if (f.open(QIODevice::WriteOnly) && f.write(body) == body.size()) {
-          f.close();
-          QFile::remove(path);
-          QFile::rename(path + ".new", path);
-        }
-      }
-      if (--pending_downloads_ == 0) rebuild();
-    });
-  }
+void Blocker::updateLists() { fetch_->update(); }
+
+void Blocker::setListUrl(const QString& file, const QUrl& url) {
+  fetch_->setUrl(file, url);
 }
+
+QString Blocker::listError(const QString& file) const { return fetch_->error(file); }
 
 }  // namespace adblock

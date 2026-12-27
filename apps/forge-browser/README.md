@@ -6,7 +6,7 @@ toolbar and tabs as the rest of the desktop.
 
 - **Ad and tracker blocking, built in** (`src/adblock.cpp`): EasyList,
   EasyPrivacy and Peter Lowe's list, downloaded on first run and refreshed
-  weekly into `~/.cache/forgeos/forge-browser/filters` (a small built-in list
+  weekly (checked hourly while running, each file by its own date) into `~/.cache/forgeos/forge-browser/filters` (a small built-in list
   covers the time before). Network rules block requests in a
   `QWebEngineUrlRequestInterceptor` — plain `||domain^` rules by hash lookup,
   the rest indexed by a token the URL must contain — and element-hiding rules
@@ -52,8 +52,12 @@ forgotten with the last one.
 - Third-party cookies blocked, tracking parameters removed from page
   addresses, cross-site referrers cut to the origin, Sec-GPC sent, no
   `<a ping>` or DNS prefetch, WebRTC limited to public interfaces.
-- Malware and phishing hosts are blocked from URLhaus and the
-  phishing-filter list, downloaded daily into the cache and matched locally.
+- Malware and phishing hosts are blocked from URLhaus (through
+  [urlhaus-filter](https://gitlab.com/malware-filter/urlhaus-filter)) and the
+  phishing-filter list, downloaded into the cache and matched locally. Each
+  list is refreshed once it is 12 hours old, checked hourly while the browser
+  runs; a failed or broken download keeps the old file and is retried after
+  growing waits. Privacy & security shows each list's size, date and errors.
   **This is not Google Safe Browsing**: far fewer sites, only as fresh as the
   last download, and no check of downloaded files.
 - The address bar shows the page that is actually loaded (not one still on
@@ -67,6 +71,9 @@ forgotten with the last one.
   determined script can get around it: in a worker; from an empty frame's own
   `onload` or a custom element callback, which can run before the frame is
   patched; by reading WebGL pixels into a buffer object.
+- Client Hints (processor architecture, platform and full browser version) are
+  left as the engine reports them: its headers give the same values to any site
+  that asks, and a script answer that disagrees marks the browser as altered.
 - Permissions are refused unless you allow them (once, this session or,
   outside private windows, always), never for insecure pages; screen sharing asks every time.
   Links to other programs ask first. Risky downloads ask first, are never

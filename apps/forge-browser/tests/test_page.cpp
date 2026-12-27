@@ -18,6 +18,10 @@
 #include "app.h"
 #include "browserwindow.h"
 #include "harness.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "permissions.h"
 #include "policy.h"
 #include "privacypage.h"
@@ -391,5 +395,62 @@ void PageTests::themeChange() {
   for (QWidget* child : w->findChildren<QWidget*>()) {
     QVERIFY2(child->palette().color(QPalette::WindowText) == QColor("#e4e6f4"),
              child->metaObject()->className());
+  }
+}
+
+// The engine's identity is the same in headers and in script, and nothing
+// else is added. www.google.com is this machine here (the host rules): it is
+// the kind of host Chromium would send X-Client-Data to.
+void PageTests::clientIdentity() {
+  const QByteArray wanted =
+      "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version, "
+      "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Model, "
+      "Sec-CH-UA-Platform-Version, Sec-CH-UA-WoW64";
+  const char* probe = R"(<!doctype html><img src=/pixel><script>
+    onload = async () => {
+      await fetch('/data');
+      window.done = JSON.stringify(await navigator.userAgentData.getHighEntropyValues(
+        ['architecture', 'bitness', 'model', 'platformVersion', 'uaFullVersion',
+         'fullVersionList', 'wow64']));
+    };
+  </script>)";
+  for (const bool isPrivate : {false, true}) {
+    for (const char* host : {"site.test", "www.google.com"}) {
+      Server s;
+      s.routes["/"] = {probe, "text/html", {"Accept-CH: " + wanted}, 200};
+      auto* w = window(isPrivate);
+      // Twice: the hints are sent once the site has asked.
+      for (int i = 0; i < 2; i++) {
+        s.hits.clear();
+        QVERIFY(load(w->current(), s.url("https", host)));
+        QTRY_VERIFY(!js(page(w), "window.done || ''").toString().isEmpty());
+        QTRY_VERIFY(s.count("/pixel") && s.count("/data"));
+      }
+      for (const Hit& h : std::as_const(s.hits)) {
+        QVERIFY2(!h.headers.contains("x-client-data"), qPrintable(h.path));
+      }
+      const QJsonObject v =
+          QJsonDocument::fromJson(js(page(w), "window.done").toString().toUtf8()).object();
+      const auto quoted = [&](const char* key) {
+        return '"' + v[key].toString().toUtf8() + '"';
+      };
+      QByteArrayList brands;
+      for (const QJsonValue& b : v["fullVersionList"].toArray()) {
+        brands << '"' + b["brand"].toString().toUtf8() + "\";v=\"" +
+                      b["version"].toString().toUtf8() + '"';
+      }
+      const Hit hit = s.last("/data");
+      QCOMPARE(brands.join(", "), hit.headers.value("sec-ch-ua-full-version-list"));
+      QCOMPARE(quoted("uaFullVersion"), hit.headers.value("sec-ch-ua-full-version"));
+      QCOMPARE(quoted("architecture"), hit.headers.value("sec-ch-ua-arch"));
+      QCOMPARE(quoted("bitness"), hit.headers.value("sec-ch-ua-bitness"));
+      QCOMPARE(quoted("model"), hit.headers.value("sec-ch-ua-model"));
+      QCOMPARE(quoted("platformVersion"),
+               hit.headers.value("sec-ch-ua-platform-version"));
+      QCOMPARE(QByteArray(v["wow64"].toBool() ? "?1" : "?0"),
+               hit.headers.value("sec-ch-ua-wow64"));
+      QVERIFY(!v["uaFullVersion"].toString().isEmpty());
+      delete w;
+    }
   }
 }

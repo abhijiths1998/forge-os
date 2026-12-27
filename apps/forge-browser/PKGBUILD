@@ -2,7 +2,7 @@
 # Built from this directory by apps/build-packages.sh during the ISO build.
 pkgname=forge-browser
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Forge OS web browser (Qt WebEngine) with built-in ad and tracker blocking"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"

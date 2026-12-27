@@ -19,10 +19,10 @@ target_compile_definitions(sectest PRIVATE
 set(tests
   # network
   httpsUpgrade httpsFailed certificateError hsts thirdPartyCookies trackingParams
-  referrer globalPrivacyControl adBlocking maliciousSites secureDns
+  referrer globalPrivacyControl adBlocking maliciousSites listUpdates secureDns
   # page
   fingerprint permissions insecurePermission screenCapture lockedSettings
-  popupsAndClipboard externalLinks adInterestApis forgeScheme themeChange
+  popupsAndClipboard externalLinks adInterestApis forgeScheme themeChange clientIdentity
   # browser
   sandbox unsafeFlags addressBar downloads privateWindow clearOnExit clearOnExitBinary ipc
   tabsAndSession verticalTabs shields widevine

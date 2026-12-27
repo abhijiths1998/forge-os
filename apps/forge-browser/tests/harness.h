@@ -103,6 +103,7 @@ class NetworkTests : public QObject {
   void globalPrivacyControl();
   void adBlocking();
   void maliciousSites();
+  void listUpdates();
   void secureDns();
 };
 
@@ -119,6 +120,7 @@ class PageTests : public QObject {
   void adInterestApis();
   void forgeScheme();
   void themeChange();
+  void clientIdentity();
 };
 
 class ReviewTests : public QObject {
