@@ -1,0 +1,40 @@
+# Tongs: clipboard history, emoji and symbols in an overlay (Super+V)
+# (Flutter, GTK layer-shell runner; history through cliphist, copying through
+# wl-copy, pasting through its own virtual-keyboard helper).
+# Built from this directory by apps/build-packages.sh during the ISO build.
+pkgname=tongs
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS clipboard history, emoji and symbol picker"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later' 'LicenseRef-Unicode-3.0')
+# Plus Jakarta Sans ships in /usr/share/fonts with the ISO, not as a package.
+depends=('gtk3' 'glib2' 'gtk-layer-shell' 'wl-clipboard' 'cliphist' 'wayland' 'libxkbcommon'
+         'noto-fonts-emoji')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf' 'wayland')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    # Icon tree-shaking keeps too few of the app's icons, so the whole icon
+    # font ships.
+    flutter build linux --release --no-tree-shake-icons
+}
+
+check() {
+    cd "${startdir}"
+    flutter test
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/tongs" "${pkgdir}/usr/bin/tongs"
+    install -Dm644 data/org.forgeos.tongs.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.tongs.desktop"
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+    install -Dm644 assets/LICENSE-unicode "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-unicode"
+}

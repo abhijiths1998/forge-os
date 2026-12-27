@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Tongs
+GenericName=Clipboard and Emoji
+Comment=Clipboard history, emoji and symbols (Super+V)
+Exec=tongs clipboard
+Icon=org.forgeos.tongs
+Categories=Utility;
+Keywords=clipboard;history;paste;copy;emoji;symbols;pins;
+StartupNotify=false
+Actions=emoji;symbols;
+
+[Desktop Action emoji]
+Name=Emoji
+Exec=tongs emoji
+
+[Desktop Action symbols]
+Name=Symbols
+Exec=tongs symbols
