@@ -1,4 +1,4 @@
-// ForgeDE Settings: every page edits ~/.config/forge/forge.toml through
+// Temper: every page edits ~/.config/forge/forge.toml through
 // forge_bridge (forge-comp and forge-daemon apply changes at once), or acts
 // on the live system through forge-daemon (network, sound, power).
 
@@ -15,7 +15,7 @@ Future<void> main(List<String> args) async {
   await RustLib.init();
   final model = SettingsModel();
   await model.load();
-  // `forge-de-settings bluetooth` or `forge-de-settings --page bluetooth`.
+  // `temper bluetooth` or `temper --page bluetooth`.
   final i = args.indexOf('--page');
   final page = i >= 0 && i + 1 < args.length ? args[i + 1] : (args.isNotEmpty ? args.first : null);
   runApp(SettingsApp(model: model, initialPage: page));
@@ -124,7 +124,7 @@ class SettingsApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) => MaterialApp(
-        title: 'ForgeDE Settings',
+        title: 'Temper',
         debugShowCheckedModeBanner: false,
         theme: model.palette.materialTheme(),
         home: SettingsHome(model: model, initialPage: initialPage),

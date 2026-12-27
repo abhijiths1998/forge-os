@@ -23,7 +23,7 @@ static void my_application_activate(GApplication* application) {
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
   // The window draws its own dots, like Forge's other apps.
-  forge_add_titlebar(window, "ForgeDE Settings");
+  forge_add_titlebar(window, "Temper");
   GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);
   gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);

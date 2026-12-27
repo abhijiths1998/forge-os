@@ -36,7 +36,7 @@ forge-portal, forgectl, the session files) is not part of this.
 | Patina | apps/forge-themes -> apps/patina | forge-themes -> patina | forge-themes, forge-themekit | org.forgeos.themes |
 | Quench | apps/forge-thermal -> apps/quench | forge-thermal -> quench | forge-thermal-app | org.forgeos.thermal |
 | Firesteel | apps/forge-launcher -> apps/firesteel | forge-launcher -> firesteel | forge-launcher | org.forgeos.launcher |
-| Temper | de/settings (stays) | forge-de-settings -> temper | forge-de-settings, forge-settings | org.forgeos.desktopsettings |
+| Temper | de/settings (stays) | forge-de-settings -> temper | forge-de-settings | org.forgeos.desktopsettings |
 | Firstheat | apps/forge-welcome -> apps/firstheat | forge-welcome -> firstheat | forge-welcome | org.forgeos.welcome |
 | Smithy | packages/forge-code -> packages/smithy | forge-code -> smithy | forge-code | org.forgeos.code |
 | Drophammer | packages/forge-emacs -> packages/drophammer | forge-emacs -> drophammer | forge-emacs | org.forgeos.emacs |

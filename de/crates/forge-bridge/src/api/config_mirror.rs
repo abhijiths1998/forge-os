@@ -1,5 +1,5 @@
 //! forge-ipc's config structs, mirrored for flutter_rust_bridge with
-//! mutable Dart fields, so forge-settings can edit a Config in place and
+//! mutable Dart fields, so temper can edit a Config in place and
 //! save it. Generated from forge-ipc's config.rs; the generated code fails
 //! to compile if they drift.
 #![allow(dead_code)]

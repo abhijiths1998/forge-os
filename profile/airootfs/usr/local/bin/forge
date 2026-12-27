@@ -116,7 +116,7 @@ ${BOLD}forge${OFF} ${GREY}— one command for forge-os${OFF}
   ${PERI}tile${OFF} [on|off|all ..] tiling for this workspace ${GREY}(all on|off: every one)${OFF}
   ${PERI}glass${OFF} [preset]      glass look ${GREY}(calm, liquid, bold)${OFF}
   ${PERI}thermal${OFF} [profile]   CPU/GPU clock limits ${GREY}(silent, cool, balanced, performance)${OFF}
-  ${PERI}keys${OFF} [list|set]      list shortcuts, or change them in ForgeDE Settings
+  ${PERI}keys${OFF} [list|set]      list shortcuts, or change them in Temper
   ${PERI}find${OFF} <request>       find files ${GREY}("the pdf from march", "big videos")${OFF}
   ${PERI}space${OFF} [cleanup]     what's using the disk, and what could go
   ${PERI}about${OFF}               this system, briefly
@@ -249,7 +249,7 @@ case "${cmd}" in
         ;;
     keys)
         # ForgeDE's shortcuts live in ~/.config/forge/forge.toml ([keybinds]);
-        # ForgeDE Settings (Shortcuts) edits them with conflict checks.
+        # Temper (Shortcuts) edits them with conflict checks.
         case "${1:-list}" in
             list)
                 f="${XDG_CONFIG_HOME:-$HOME/.config}/forge/forge.toml"
@@ -259,9 +259,9 @@ case "${cmd}" in
                     say "the defaults: Super+K shows them all ${GREY}(the shortcut panel)${OFF}"
                 fi ;;
             set|edit)
-                have forge-de-settings || fail "ForgeDE Settings is missing"
-                say "opening ForgeDE Settings: change shortcuts there"
-                setsid -f forge-de-settings >/dev/null 2>&1 ;;
+                have temper || fail "Temper is missing"
+                say "opening Temper: change shortcuts there"
+                setsid -f temper >/dev/null 2>&1 ;;
             *) fail "keys is ${PERI}list${OFF} or ${PERI}set${OFF}" ;;
         esac
         ;;

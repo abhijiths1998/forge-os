@@ -81,7 +81,9 @@ install -d "$r/lib/forgede"
 rm -rf "$r/lib/forgede/shell" "$r/lib/forgede/settings"
 cp -r "$D/shell/build/linux/x64/release/bundle" "$r/lib/forgede/shell"
 cp -r "$D/settings/build/linux/x64/release/bundle" "$r/lib/forgede/settings"
-ln -sf "$prefix/lib/forgede/settings/forge-de-settings" "$r/bin/forge-de-settings"
+ln -sf "$prefix/lib/forgede/settings/temper" "$r/bin/temper"
+# Its name before 2.0.
+ln -sf temper "$r/bin/forge-de-settings"
 
 install -Dm644 "$D/session/forgede.desktop" "$r/share/wayland-sessions/forgede.desktop"
 for u in "$D"/session/systemd/*; do
@@ -101,13 +103,15 @@ install -d "$r/share/applications"
 # ForgeDE's own two icons; every app's package ships its app's.
 mkdir -p "$r/share/icons"
 cp -r "$D/session/icons/hicolor" "$r/share/icons/"
-cat > "$r/share/applications/org.forgeos.desktopsettings.desktop" <<DESK
+cat > "$r/share/applications/org.forgeos.temper.desktop" <<DESK
 [Desktop Entry]
 Type=Application
-Name=ForgeDE Settings
+Name=Temper
+GenericName=Settings
+Keywords=settings;preferences;forge settings;forgede settings;
 Comment=Displays, look, shortcuts, input, apps, power
-Exec=forge-de-settings
-Icon=org.forgeos.desktopsettings
+Exec=temper
+Icon=org.forgeos.temper
 Categories=Settings;
 OnlyShowIn=Forge;
 DESK

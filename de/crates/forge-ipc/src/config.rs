@@ -1,4 +1,4 @@
-//! ~/.config/forge/forge.toml: the one config file. forge-settings writes
+//! ~/.config/forge/forge.toml: the one config file. temper writes
 //! it, the compositor and daemon hot-reload it. Every field has a default,
 //! so a missing or partial file is fine; unknown keys are ignored.
 //!
@@ -422,7 +422,7 @@ impl Default for DefaultApps {
             browser: "prospector".into(),
             files: "ingot".into(),
             editor: "smithy".into(),
-            settings: "forge-de-settings".into(),
+            settings: "temper".into(),
             monitor: "forge-monitor".into(),
             thermal: "quench".into(),
             theming: "patina".into(),

@@ -9,7 +9,7 @@ window frame or lag the mouse.
 | `forge-comp` | compositor: windows, title bars, workspaces, snapping, tiling, alt-tab, lock screen, wallpaper, effects | Rust (Smithay) |
 | `forge-daemon` | system state: notifications, network, Bluetooth, sound, brightness, battery, power profiles, Quench, CPU/GPU/RAM stats, media; replaces the Python `forged` (same D-Bus API) | Rust (tokio, zbus) |
 | `forge-shell` | panel, launcher, shortcut panel, quick settings, notifications, OSD | Flutter (one engine, two layer surfaces) |
-| `forge-de-settings` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
+| `temper` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
 | `forgectl` | everything from the command line | Rust |
 | `forge-portal` | xdg-desktop-portal Screenshot/PickColor | Rust |
 | `forge-wallpaper`, `forge-palette` | the wallpaper engine (library, set, next/prev, favourites) and colours from the wallpaper; served by forge-daemon, or run by forgectl | Rust |
@@ -30,7 +30,7 @@ They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
   (and show the key).
 - Drag a title bar to the left/right edge (half), top (maximise) or a
   corner (quarter). Super+drag moves a window from anywhere.
-- Settings: `forge-de-settings`, or quick settings → gear. Everything
+- Settings: `temper`, or quick settings → gear. Everything
   applies at once; `forgectl config print` shows the file.
 
 ```sh

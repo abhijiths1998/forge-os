@@ -2,7 +2,7 @@
 // wallpaper and under the windows. Only the cards take clicks (the runner
 // gets their rects; forge-comp draws glass behind each).
 //
-// Edit mode (from the board, a right-click on a widget, or Forge Settings)
+// Edit mode (from the board, a right-click on a widget, or Temper)
 // lifts the layer over the windows and dims them: drag a card to move it,
 // its corner to resize, ⋯ for options, × to remove, "Add widget" for the
 // gallery. Esc or Done ends it.

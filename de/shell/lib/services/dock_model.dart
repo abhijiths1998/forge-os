@@ -75,7 +75,7 @@ const _roles = [
   ['org.forgeos.etch'],
   ['org.forgeos.firebrand', 'org.forgeos.cinder', 'steam'],
   ['org.forgeos.bloomery'],
-  ['org.forgeos.desktopsettings'],
+  ['org.forgeos.temper'],
 ];
 
 List<String> defaultPinned(Iterable<String> installed) {

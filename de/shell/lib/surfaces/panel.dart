@@ -26,7 +26,7 @@ import '../services/shell_state.dart';
 import '../widgets/common.dart';
 import 'still_water_bar.dart';
 
-/// The layouts Forge Settings offers, in its order.
+/// The layouts Temper offers, in its order.
 const panelStyles = ['still-water', 'classic', 'floating', 'islands', 'pills', 'minimal'];
 
 /// The style in force (an unknown name gets the default).

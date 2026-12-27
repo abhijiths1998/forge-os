@@ -11,7 +11,7 @@ icon has one owner, the package of its app, so no two packages ship a file:
   apps/*/data/icons, packages/*/icons, games/**/icons
       hicolor icons in fixed colours
   de/session/icons
-      forgede's own two: ForgeDE Settings and the generic music tile
+      forgede's own two: Temper and the generic music tile
   de/crates/forge-daemon/icons
       every app's and game's drawing with @FROM@/@TO@ for colours; forge-daemon
       fills them from the accent (icons.rs) into the user's
@@ -43,7 +43,7 @@ APPS = [
     ("org.forgeos.etch", "notebook-pen", "#f1d3a0", "#d19a5e", "apps/etch/data/icons"),
     ("org.forgeos.firebrand", "gamepad-2", "#a9a2dc", "#6c68ae", "apps/firebrand/data/icons"),
     ("org.forgeos.bloomery", "shopping-bag", "#9dc2a4", "#5b8f83", "apps/bloomery/data/icons"),
-    ("org.forgeos.desktopsettings", "sliders-horizontal", "#b9c1cf", "#77839a", "de/session/icons"),
+    ("org.forgeos.temper", "sliders-horizontal", "#b9c1cf", "#77839a", "de/session/icons"),
     ("org.forgeos.daymark", "calendar-days", "#e7a3a0", "#b4606e", "apps/daymark/data/icons"),
     ("org.forgeos.quench", "thermometer", "#e9968a", "#a84f5e", "apps/forge-thermal/data/icons"),
     ("org.forgeos.patina", "palette", "#c9a5db", "#8a62a6", "apps/patina/data/icons"),

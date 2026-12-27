@@ -49,7 +49,7 @@ pub struct Theme {
     pub bevel: f32,
     pub grain: f32,
     /// How fast windows animate: 1 normal, 0 off (theme.json `animations`,
-    /// a number or true/false; Forge Settings sets it).
+    /// a number or true/false; Temper sets it).
     pub animations: f32,
     /// theme.json `motion`: how windows move (motion.rs).
     pub motion: crate::motion::Motion,

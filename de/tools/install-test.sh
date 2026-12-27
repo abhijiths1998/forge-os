@@ -50,7 +50,7 @@ for app in shell settings; do
     diff -rq "$D/$app/build/linux/x64/release/bundle" "$r/lib/forgede/$app" >/dev/null || ok=0
 done
 for f in etc/pam.d/forge-lock etc/gamemode.ini usr/bin/forge-gpu-env usr/bin/forge-logout usr/bin/forge-record \
-    usr/share/xdg-desktop-portal/portals/forge.portal usr/bin/forge-de-settings; do
+    usr/share/xdg-desktop-portal/portals/forge.portal usr/bin/temper; do
     [[ -e $W/root/$f || -L $W/root/$f ]] || { echo "     missing $f"; ok=0; }
 done
 ((ok)) && pass "the ForgeDE session: its files all there" || fail "session"

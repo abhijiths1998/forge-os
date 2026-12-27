@@ -45,8 +45,8 @@ everything a key would. Shortcuts follow Windows and macOS habits: Super+Q
 closes, Super+E opens files, Super+L locks, Super+arrows snap, Super+1 to 4
 switch workspaces, Alt+Tab switches windows, Super+Space opens the
 launcher, Super+Shift+S takes a screenshot. Tiling is a per-workspace
-switch (Super+W), off to begin with. Settings: ForgeDE Settings
-(`forge-de-settings`, Super+I), which writes `~/.config/forge/forge.toml`.
+switch (Super+W), off to begin with. Settings: Temper
+(`temper`, Super+I), which writes `~/.config/forge/forge.toml`.
 In a terminal:
 
 ```sh

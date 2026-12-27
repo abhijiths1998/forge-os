@@ -58,7 +58,7 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.etch", 55.0, 0.06, 0.9),
     icon!("org.forgeos.firebrand", -70.0, -0.05, 0.9),
     icon!("org.forgeos.bloomery", -25.0, 0.04, 0.85),
-    icon!("org.forgeos.desktopsettings", 0.0, 0.02, 0.28),
+    icon!("org.forgeos.temper", 0.0, 0.02, 0.28),
     icon!("org.forgeos.daymark", 45.0, -0.05, 1.05),
     icon!("org.forgeos.quench", 20.0, -0.08, 1.15),
     icon!("org.forgeos.patina", -55.0, 0.04, 0.85),
@@ -393,7 +393,7 @@ pub(crate) mod tests {
 
     #[test]
     fn neighbours_in_the_dock_differ() {
-        let dock = ["files", "browser", "meniscus", "code", "music", "notes", "gaming", "store", "desktopsettings"];
+        let dock = ["files", "browser", "meniscus", "code", "music", "notes", "gaming", "store", "temper"];
         for a in ACCENTS {
             let of = |n: &str| tones(parse_hex(a).unwrap(), true, FAMILY.iter().find(|f| f.name.ends_with(n)).unwrap()).1;
             for pair in dock.windows(2) {

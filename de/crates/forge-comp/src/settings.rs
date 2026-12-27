@@ -1,6 +1,6 @@
 //! forge.toml and the Forge theme, followed live: inotify on
 //! ~/.config/forge wakes us only when a file there is written, so a change
-//! made in forge-settings (or by hand) applies at once with no polling.
+//! made in temper (or by hand) applies at once with no polling.
 
 use std::os::fd::AsFd;
 
