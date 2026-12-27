@@ -35,13 +35,16 @@ const models = [base, small, turbo];
 
 String get ownModels => '$dataHome/bellows/models';
 
-/// Where models are looked for; Forge Notes' are used rather than fetched twice.
+/// Where models are looked for; Etch' are used rather than fetched twice.
 List<String> get modelFolders {
   final only = Platform.environment['BELLOWS_MODELS'];
   if (only != null && only.isNotEmpty) return [only];
   return [
     ownModels,
     '/usr/share/bellows/models',
+    '$dataHome/etch/models',
+    '/usr/share/etch/models',
+    // Where they were when Etch was Forge Notes.
     '$dataHome/forge-notes/models',
     '/usr/share/forge-notes/models',
     '$dataHome/classnotes/models',

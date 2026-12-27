@@ -72,7 +72,7 @@ const _roles = [
   ['org.forgeos.meniscus', 'kitty', 'Alacritty', 'foot', 'org.gnome.Console', 'org.kde.konsole'],
   ['org.forgeos.code', 'code', 'code-oss', 'org.forgeos.emacs', 'org.gnome.TextEditor', 'org.kde.kate'],
   ['spotify', 'org.gnome.Rhythmbox3', 'rhythmbox', 'org.gnome.Lollypop', 'org.kde.elisa', 'io.bassi.Amberol', 'vlc'],
-  ['org.forgeos.notes'],
+  ['org.forgeos.etch'],
   ['org.forgeos.gaming', 'org.forgeos.cinder', 'steam'],
   ['org.forgeos.bloomery'],
   ['org.forgeos.desktopsettings'],

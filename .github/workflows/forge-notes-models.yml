@@ -1,4 +1,4 @@
-# Makes the fine-tuned speech models Forge Notes downloads for Malayalam and
+# Makes the fine-tuned speech models Etch downloads for Malayalam and
 # Tamil (lib/multilang.dart, langModels). They come from AI4Bharat's
 # IndicWhisper (https://github.com/AI4Bharat/vistaar, MIT licensed), Whisper
 # medium fine-tuned per language. This converts the Hugging Face checkpoints
@@ -7,8 +7,8 @@
 # them.
 #
 # It runs when this file changes (so pushing it makes the models), or by
-# hand: Actions > Forge Notes models > Run workflow.
-name: Forge Notes models
+# hand: Actions > Etch models > Run workflow.
+name: Etch models
 
 on:
   push:
@@ -107,7 +107,7 @@ jobs:
           cat SHA256SUMS
           if ! gh release view forge-notes-models >/dev/null 2>&1; then
             gh release create forge-notes-models --prerelease --target "${{ github.sha }}" \
-              --title "Forge Notes speech models" \
-              --notes "Speech models Forge Notes downloads when Malayalam or Tamil is spoken: AI4Bharat's IndicWhisper (https://github.com/AI4Bharat/vistaar, MIT licence), Whisper medium fine-tuned per language, converted to whisper.cpp's format and quantized to q5_0. Made by .github/workflows/forge-notes-models.yml."
+              --title "Etch speech models" \
+              --notes "Speech models Etch downloads when Malayalam or Tamil is spoken: AI4Bharat's IndicWhisper (https://github.com/AI4Bharat/vistaar, MIT licence), Whisper medium fine-tuned per language, converted to whisper.cpp's format and quantized to q5_0. Made by .github/workflows/forge-notes-models.yml."
           fi
           gh release upload forge-notes-models *.bin SHA256SUMS --clobber

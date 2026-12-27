@@ -33,7 +33,7 @@ On Forge OS Super+H is `bellows toggle`. For hold to talk, put
 - `linux/runner/typer.cc`: `bellows __type`, the virtual keyboard.
 - `lib/controller.dart`: the states; `lib/whisper.dart`: recognition.
 - Settings: `~/.config/bellows/settings.json`; models:
-  `~/.local/share/bellows/models` (Forge Notes' models are used if there).
+  `~/.local/share/bellows/models` (Etch' models are used if there).
 
 ## Testing
 

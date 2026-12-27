@@ -55,7 +55,7 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.meniscus", 0.0, -0.23, 0.35),
     icon!("org.forgeos.code", -40.0, -0.07, 1.0),
     icon!("org.forgeos.music", 70.0, -0.04, 0.95),
-    icon!("org.forgeos.notes", 55.0, 0.06, 0.9),
+    icon!("org.forgeos.etch", 55.0, 0.06, 0.9),
     icon!("org.forgeos.gaming", -70.0, -0.05, 0.9),
     icon!("org.forgeos.bloomery", -25.0, 0.04, 0.85),
     icon!("org.forgeos.desktopsettings", 0.0, 0.02, 0.28),
@@ -434,7 +434,7 @@ pub(crate) mod tests {
     #[test]
     fn writes_once_and_takes_back_only_its_own() {
         let p = places("own");
-        let users = p.hicolor.join("scalable/apps/org.forgeos.notes.svg");
+        let users = p.hicolor.join("scalable/apps/org.forgeos.etch.svg");
         write_atomic(&users, "the user's").unwrap();
         assert!(apply(&p, Some(("#f4b08f", true))).unwrap());
         assert!(!apply(&p, Some(("#F4B08F", true))).unwrap(), "same accent: nothing written");
@@ -442,7 +442,7 @@ pub(crate) mod tests {
         let dusk = std::fs::read_to_string(&files).unwrap();
         assert!(!dusk.contains("@FROM@"));
         assert_eq!(std::fs::read_to_string(&users).unwrap(), "the user's");
-        assert!(!p.hicolor.join("48x48/apps/org.forgeos.notes.svg").exists());
+        assert!(!p.hicolor.join("48x48/apps/org.forgeos.etch.svg").exists());
 
         assert!(apply(&p, Some(("#1f6d6b", false))).unwrap());
         assert_ne!(std::fs::read_to_string(&files).unwrap(), dusk);

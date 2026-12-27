@@ -73,7 +73,7 @@ impl Fake {
         w.wallpapers = vec!["/w/Dusk.png".into(), "/w/Day.png".into(), "/w/Rest.png".into()];
         w.wallpaper = Some(w.wallpapers[0].clone());
         let apps = vec![
-            app("org.forgeos.notes", "Forge Notes", "forge-notes", "Notes"),
+            app("org.forgeos.etch", "Etch", "etch", "Notes"),
             app("org.forgeos.ingot", "Ingot", "ingot", "File Manager"),
             app("org.forgeos.browser", "Forge Browser", "forge-browser", "Web Browser"),
             app("firefox", "Firefox", "firefox", "Web Browser"),

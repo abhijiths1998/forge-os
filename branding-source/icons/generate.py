@@ -40,7 +40,7 @@ APPS = [
     ("org.forgeos.meniscus", "terminal", "#4a5370", "#232a42", "apps/meniscus/data/icons"),
     ("org.forgeos.code", "braces", "#8fa6dd", "#5168a8", "packages/forge-code/icons"),
     ("org.forgeos.music", "music-2", "#d596ad", "#97608f", "de/session/icons"),
-    ("org.forgeos.notes", "notebook-pen", "#f1d3a0", "#d19a5e", "apps/forge-notes/data/icons"),
+    ("org.forgeos.etch", "notebook-pen", "#f1d3a0", "#d19a5e", "apps/etch/data/icons"),
     ("org.forgeos.gaming", "gamepad-2", "#a9a2dc", "#6c68ae", "apps/forge-gaming/data/icons"),
     ("org.forgeos.bloomery", "shopping-bag", "#9dc2a4", "#5b8f83", "apps/bloomery/data/icons"),
     ("org.forgeos.desktopsettings", "sliders-horizontal", "#b9c1cf", "#77839a", "de/session/icons"),

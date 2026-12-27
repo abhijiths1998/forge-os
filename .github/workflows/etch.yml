@@ -1,0 +1,349 @@
+# Builds Etch for Linux (a tarball with an install script) and Windows
+# (an installer .exe and a portable .zip), and keeps them as workflow
+# artifacts (the run's page, Artifacts).
+#
+# Runs on pushes that touch the app. A push to master also publishes the
+# builds as a GitHub Release (a pre-release, tag etch-v<version> from
+# pubspec.yaml), replaced by each later push until the version changes. To
+# publish from another branch, start it by hand: Actions > Etch > Run
+# workflow, with "Publish a release" ticked.
+#
+# Windows bundles everything the app needs except the speech model, which the
+# app downloads on first use (~550 MB):
+#   etch.exe            the app (Flutter)
+#   etch-rec.exe        the engine (lib/engine.dart, compiled)
+#   tools\fn-capture.exe       speakers/microphone capture (windows/capture)
+#   tools\fn-captions.exe      Teams live captions with speaker names (windows/captions)
+#   tools\ffmpeg.exe, ffprobe.exe
+#   tools\whisper\             whisper.cpp built with Vulkan (any GPU) + CPU
+name: Etch
+
+on:
+  push:
+    paths:
+      - apps/etch/**
+      - apps/forge_ui/**
+      - .github/workflows/etch.yml
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a release (pre-release) with the Linux and Windows builds
+        type: boolean
+        default: true
+
+concurrency:
+  group: etch-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  WHISPER_VERSION: v1.9.6
+  FFMPEG_VERSION: "9.1" # gyan.dev essentials build, via GyanD/codexffmpeg releases
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/etch
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Analyze and test
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: Build
+        run: flutter build linux --release
+
+      - name: Package
+        run: |
+          out="$RUNNER_TEMP/etch-linux-x64"
+          cp -r build/linux/x64/release/bundle "$out"
+          cp bin/etch-rec packaging/install-linux.sh data/org.forgeos.etch.desktop data/icons/hicolor/scalable/apps/org.forgeos.etch.svg "$out/"
+          chmod +x "$out/etch-rec" "$out/install-linux.sh"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/etch-linux-x64.tar.gz" etch-linux-x64
+          ls -lh "$RUNNER_TEMP"/*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: etch-linux-x64
+          path: ${{ runner.temp }}/etch-linux-x64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/etch
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Test
+        run: |
+          flutter pub get
+          flutter test
+
+      - name: Build the app (and fn-capture, fn-captions)
+        run: flutter build windows --release
+
+      - name: Build the engine
+        run: dart compile exe bin/etch_rec.dart -o build/windows/x64/runner/Release/etch-rec.exe
+
+      # whisper.cpp with Vulkan, so transcription uses any GPU (NVIDIA, AMD,
+      # Intel). Backends load at run time: without a Vulkan driver it uses the CPU.
+      - name: Cache whisper.cpp
+        id: whisper-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/whisper-dist
+          key: whisper-${{ env.WHISPER_VERSION }}-vulkan-win64-v2-${{ hashFiles('apps/etch/windows/transcribe/**') }}
+
+      - name: Vulkan SDK
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: latest
+          install_runtime: true
+          cache: true
+          stripdown: true
+
+      - name: Build whisper.cpp
+        if: steps.whisper-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp whisper-src
+          # fn-transcribe (mixed languages) builds as one of whisper.cpp's examples.
+          Copy-Item -Recurse "$env:GITHUB_WORKSPACE/apps/etch/windows/transcribe" whisper-src/examples/fn-transcribe
+          Add-Content whisper-src/examples/CMakeLists.txt "`nadd_subdirectory(fn-transcribe)"
+          cmake -S whisper-src -B whisper-build -DGGML_VULKAN=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
+            -DGGML_NATIVE=OFF -DBUILD_SHARED_LIBS=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_SDL2=OFF
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build whisper-build --config Release --target whisper-cli fn-transcribe --parallel
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory whisper-dist | Out-Null
+          foreach ($exe in 'whisper-cli.exe', 'fn-transcribe.exe') {
+            $bin = Get-ChildItem -Recurse whisper-build -Filter $exe | Select-Object -First 1
+            if (!$bin) { Write-Error "$exe was not built"; exit 1 }
+            Copy-Item $bin.FullName whisper-dist/
+          }
+          Get-ChildItem -Recurse whisper-build -Filter *.dll | Where-Object FullName -match '\\Release\\' | Copy-Item -Destination whisper-dist/
+          if (!(Test-Path whisper-dist/ggml-vulkan.dll)) { Write-Error "ggml-vulkan.dll was not built"; exit 1 }
+          Get-ChildItem whisper-dist
+      - name: Bundle ffmpeg and whisper
+        run: |
+          $rel = "build/windows/x64/runner/Release"
+          $zip = "$env:RUNNER_TEMP/ffmpeg.zip"
+          Invoke-WebRequest "https://github.com/GyanD/codexffmpeg/releases/download/$env:FFMPEG_VERSION/ffmpeg-$env:FFMPEG_VERSION-essentials_build.zip" -OutFile $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP/ffmpeg"
+          $ffbin = Get-ChildItem -Recurse "$env:RUNNER_TEMP/ffmpeg" -Filter ffmpeg.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force "$rel/tools/whisper" | Out-Null
+          Copy-Item "$($ffbin.DirectoryName)/ffmpeg.exe", "$($ffbin.DirectoryName)/ffprobe.exe" "$rel/tools/"
+          Copy-Item "$env:RUNNER_TEMP/whisper-dist/*" "$rel/tools/whisper/"
+          Get-ChildItem -Recurse $rel | Select-Object FullName, Length | Format-Table -AutoSize
+
+      # The engine end to end, without a microphone or speakers: import a
+      # speech sample and transcribe it with a tiny model.
+      - name: Smoke test the engine
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $t = "$env:RUNNER_TEMP/fn-test"
+          New-Item -ItemType Directory -Force "$t/notes/A note", "$env:APPDATA/Etch" | Out-Null
+          "# A note" | Set-Content "$t/notes/A note/note.md"
+          "ai=none" | Set-Content "$env:APPDATA/Etch/config"
+          Invoke-WebRequest https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav -OutFile "$t/jfk.wav"
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin -OutFile "$t/tiny.bin"
+          $env:FORGE_NOTES_DIR = "$t/notes"
+          $env:FORGE_NOTES_MODEL = "$t/tiny.bin"
+          & "$rel/etch-rec.exe" doctor
+          # What local AI model this machine gets (no Claude Code here).
+          $ai = & "$rel/etch-rec.exe" local-ai
+          $ai
+          if (-not ($ai -match '^ram_mb=[1-9]') -or -not ($ai -match '^recommended=qwen3')) { Write-Error "local-ai didn't detect the memory"; exit 1 }
+          & "$rel/etch-rec.exe" import "$t/notes/A note" "$t/jfk.wav" --lang en
+          if ($LASTEXITCODE) { Get-ChildItem -Recurse "$t/notes" | ForEach-Object { if (!$_.PSIsContainer -and $_.Length -lt 20000) { "== $($_.FullName)"; Get-Content $_.FullName } }; exit 1 }
+          $txt = Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter transcript.txt | Select-Object -First 1).FullName -Raw
+          "transcript: $txt"
+          if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
+          Get-Content (Get-ChildItem -Recurse "$t/notes" -Filter whisper.log | Select-Object -First 1).FullName | Select-String -Pattern 'backend|Vulkan|CPU|ggml' | Select-Object -First 12
+
+      # Mixed languages: fn-transcribe picks each stretch's language among
+      # English and Malayalam (the sample is English) with a small
+      # multilingual model; no Malayalam model is downloaded here.
+      - name: Smoke test mixed-language transcription
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          if (!(Test-Path "$rel/tools/whisper/fn-transcribe.exe")) { Write-Error "fn-transcribe.exe is missing"; exit 1 }
+          $t = "$env:RUNNER_TEMP/fn-test"
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -OutFile "$t/tiny-multi.bin"
+          New-Item -ItemType Directory -Force "$t/notes/Mixed" | Out-Null
+          "# Mixed" | Set-Content "$t/notes/Mixed/note.md"
+          $env:FORGE_NOTES_DIR = "$t/notes"
+          $env:FORGE_NOTES_MODEL = "$t/tiny-multi.bin"
+          & "$rel/etch-rec.exe" import "$t/notes/Mixed" "$t/jfk.wav" --langs en,ml
+          $code = $LASTEXITCODE
+          $rec = Get-ChildItem "$t/notes/Mixed/recordings" | Select-Object -First 1
+          Get-ChildItem $rec.FullName | ForEach-Object { if ($_.Length -lt 20000) { "== $($_.Name)"; Get-Content $_.FullName -TotalCount 20 } }
+          if ($code) { exit 1 }
+          $meta = Get-Content "$($rec.FullName)/meta" -Raw
+          $txt = Get-Content "$($rec.FullName)/transcript.txt" -Raw
+          if ($meta -notmatch 'transcript=mixed' -or $meta -notmatch 'langs_heard=en') { Write-Error "not transcribed as mixed, or English not detected"; exit 1 }
+          if ($txt -notmatch 'country') { Write-Error "unexpected transcript"; exit 1 }
+
+      # Teams captions: the helper runs (no Teams here, so no panel), and the
+      # engine turns a captions file into a transcript with speaker names.
+      - name: Smoke test Teams captions
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          if (!(Test-Path "$rel/tools/fn-captions.exe")) { Write-Error "fn-captions.exe was not built"; exit 1 }
+          foreach ($s in 'fn-ocr.ps1', 'fn-region.ps1') { if (!(Test-Path "$rel/tools/$s")) { Write-Error "$s was not installed"; exit 1 } }
+          & "$rel/tools/fn-captions.exe" --dump "$env:RUNNER_TEMP/teams-dump.txt"
+          if ($LASTEXITCODE) { Write-Error "fn-captions --dump failed"; exit 1 }
+          $t = "$env:RUNNER_TEMP/fn-test"
+          $r = "$t/notes/A note/recordings/teams"
+          New-Item -ItemType Directory -Force $r | Out-Null
+          Copy-Item "$t/jfk.wav" "$r/audio.opus"
+          "mode=audio`nlang=en`nstarted_ms=1700000000000`nended_ms=1700000100000" | Set-Content "$r/meta"
+          '{"id":"1","t":1700000002000,"u":0,"speaker":"Asha Rao","text":"We ship on Friday."}' | Set-Content "$r/captions.jsonl"
+          $env:FORGE_NOTES_DIR = "$t/notes"
+          & "$rel/etch-rec.exe" process $r
+          $txt = Get-Content "$r/transcript.txt" -Raw
+          "transcript: $txt"
+          if ($txt -notmatch 'Asha Rao: We ship on Friday') { Write-Error "captions were not used"; exit 1 }
+
+      # CI machines have no sound card, so this shows how a failed start is
+      # reported rather than recording anything.
+      - name: Try recording (expected to fail without speakers)
+        continue-on-error: true
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $env:FORGE_NOTES_DIR = "$env:RUNNER_TEMP/fn-test/notes"
+          & "$rel/etch-rec.exe" start "$env:RUNNER_TEMP/fn-test/notes/A note"
+          "exit code: $LASTEXITCODE"
+          & "$rel/etch-rec.exe" status
+
+      - name: Screenshot the app
+        continue-on-error: true
+        run: |
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $env:FORGE_NOTES_DIR = "$env:RUNNER_TEMP/fn-test/notes"
+          $p = Start-Process "$rel/etch.exe" -PassThru
+          Start-Sleep 20
+          if ($p.HasExited) { "the app exited with $($p.ExitCode)"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP/etch-windows.png")
+          Stop-Process -Id $p.Id
+
+      - name: Package
+        run: |
+          $ver = ((Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value)
+          $rel = Resolve-Path "build/windows/x64/runner/Release"
+          $out = "$env:RUNNER_TEMP/dist"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Compress-Archive -Path "$rel/*" -DestinationPath "$out/Etch-$ver-windows-x64-portable.zip"
+          function Find-Iscc { (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source ?? (@("${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe", "$env:ProgramFiles/Inno Setup 6/ISCC.exe", "$env:LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1) }
+          $iscc = Find-Iscc
+          if (!$iscc) { choco install innosetup -y --no-progress | Out-Null; $iscc = Find-Iscc }
+          if (!$iscc) { Write-Error "Inno Setup not found"; exit 1 }
+          & $iscc /Q "/DAppVersion=$ver" "/DSource=$rel" "/O$out" packaging/etch.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem $out | Select-Object Name, Length
+
+      # Walks the installer to its "AI notes" page (Destination, Tasks, then
+      # AI notes, which looks at this machine), screenshots it and quits.
+      - name: Screenshot the installer's AI notes page
+        continue-on-error: true
+        run: |
+          $setup = Get-ChildItem "$env:RUNNER_TEMP/dist" -Filter "EtchSetup-*.exe" | Select-Object -First 1
+          $p = Start-Process $setup.FullName -PassThru
+          $sh = New-Object -ComObject WScript.Shell
+          Start-Sleep 10
+          foreach ($wait in 4, 15) {
+            $null = $sh.AppActivate("Setup - Etch")
+            Start-Sleep 1
+            $sh.SendKeys("{ENTER}")
+            Start-Sleep $wait
+          }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$env:RUNNER_TEMP/etch-installer.png")
+          Get-Process -Name "EtchSetup*" -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: etch-windows-x64
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: etch-windows-screenshot
+          path: |
+            ${{ runner.temp }}/etch-windows.png
+            ${{ runner.temp }}/etch-installer.png
+          if-no-files-found: ignore
+
+  release:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || (github.event_name == 'workflow_dispatch' && inputs.release)
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: etch-*-x64
+          merge-multiple: true
+          path: dist
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' apps/etch/pubspec.yaml)" >> "$GITHUB_ENV"
+      # A release for this version from an earlier push: replace it, so the tag
+      # and the files are those of this commit.
+      - name: Replace the previous build of this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "forge-notes-v$VERSION" >/dev/null 2>&1; then
+            gh release delete "forge-notes-v$VERSION" --cleanup-tag --yes
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: forge-notes-v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Etch ${{ env.VERSION }}
+          prerelease: true
+          files: dist/*
+          body: |
+            Etch: Markdown notes that can record a class, meeting or your screen, transcribe it on your computer and add AI notes.
+
+            **Windows:** run `EtchSetup-*.exe` (no admin needed), or unzip the portable build and run `etch.exe`. The first time, the app downloads the speech model (~550 MB). For AI notes, install the Claude Code CLI or Ollama.
+            Windows may warn that the installer is from an unknown publisher (it isn't code-signed): More info > Run anyway.
+
+            **Linux:** `tar xzf etch-linux-x64.tar.gz && ./etch-linux-x64/install-linux.sh`. Needs ffmpeg and whisper.cpp; gpu-screen-recorder for screen recording.

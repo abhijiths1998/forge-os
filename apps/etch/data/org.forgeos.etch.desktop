@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Etch
+GenericName=Notes
+Comment=Notes that can listen: record a class, meeting or your screen and get a transcript and AI notes
+Exec=etch
+Icon=org.forgeos.etch
+Terminal=false
+Categories=Office;Education;Utility;
+Keywords=notes;forge notes;notebook;markdown;record;transcribe;transcript;lecture;class;meeting;whisper;
+StartupNotify=true
+StartupWMClass=org.forgeos.etch
+Actions=record;
+
+[Desktop Action record]
+Name=Record into a new note
+Exec=etch-rec toggle
