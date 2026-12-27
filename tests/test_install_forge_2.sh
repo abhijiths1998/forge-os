@@ -238,7 +238,9 @@ check "the first backup untouched" sha256sum --quiet -c <<<"$first"
 NO_DATES=1 check "same machine after it" same "$T/installed"
 
 echo "== undo"
-install "y" --undo >"$T/undo.txt" 2>&1 || { tail -30 "$T/undo.txt"; bad "undo runs"; }
+# Hearth's first login adds shortcuts to the settings both desktops share.
+echo '"Super+V" = "spawn tongs"' >>"$H/.config/forge/forge.toml"
+install $'y\ny' --undo >"$T/undo.txt" 2>&1 || { tail -30 "$T/undo.txt"; bad "undo runs"; }
 check "everything as before" same "$T/before"
 cp "$T/diff" "$T/diff-undo"
 
@@ -252,6 +254,14 @@ for when in before after; do
     install "y" --undo >"$T/undo-$when.txt" 2>&1 || { tail -30 "$T/undo-$when.txt"; bad "undo runs"; }
     check "everything as before" same "$T/before"
 done
+
+echo "== undo, keeping the settings made since"
+old_machine
+install "y" >"$T/install3.txt" 2>&1 || { tail -30 "$T/install3.txt"; bad "install runs"; }
+echo "# since" >>"$H/.config/forge/forge.toml"
+install $'y\nn' --undo >"$T/undo3.txt" 2>&1 || { tail -30 "$T/undo3.txt"; bad "undo runs"; }
+check "settings kept" grep -qx "# since" "$H/.config/forge/forge.toml"
+check "says where the earlier ones are" grep -q settings.tar "$T/undo3.txt"
 
 echo
 ((fails == 0)) && echo "all passed" || { echo "$fails failed"; exit 1; }

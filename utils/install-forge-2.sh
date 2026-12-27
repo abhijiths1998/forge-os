@@ -61,7 +61,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # ------------------------------------------------------------------- undo ---
 # A backup folder holds: system.tar and home.tar (everything that was changed
-# or removed), new-files-{system,home} and new-dirs-{system,home} (what did not
+# or removed), settings.tar (~/.config/forge), new-files-{system,home} and new-dirs-{system,home} (what did not
 # exist), and packages-{added,before,deps}. "complete" is written once the backup is
 # whole, before anything is changed.
 undo_one() {
@@ -93,6 +93,17 @@ undo_one() {
     while IFS= read -r -d '' p; do rm -f "$p"; done <"$b/new-files-home"
     [[ ! -s $b/home.tar ]] || tar -xpf "$b/home.tar" -C "$HOME"
     while IFS= read -r -d '' d; do rmdir "$d" 2>/dev/null || true; done <"$b/new-dirs-home"
+    # Not unasked: this would lose what was set since.
+    if [[ -s $b/settings.tar ]] && ! tar -df "$b/settings.tar" -C "$HOME" >/dev/null 2>&1; then
+        echo "Your desktop settings (~/.config/forge) have changed since the install."
+        if ask "Put the settings from before it back too?"; then
+            mkdir -p "$HOME/.config"
+            exists "$HOME/.config/forge" && mv "$HOME/.config/forge" "$b/settings-at-undo-$(date +%H%M%S)"
+            tar -xpf "$b/settings.tar" -C "$HOME"
+        else
+            echo "Kept as they are. The earlier ones: $b/settings.tar"
+        fi
+    fi
     date >"$b/undone"
 }
 
@@ -259,7 +270,7 @@ declare -A old_names=(
     [bloomery]="forge-store" [firebrand]="forge-gaming" [firebrand-daemon]="forge-gamed" [cinder]="forge-arcade"
     [hallmark]="forge-shot" [patina]="forge-themes" [quench]="forge-thermal" [firesteel]="forge-launcher"
     [firstheat]="forge-welcome" [smithy]="forge-code" [drophammer]="forge-emacs")
-declare -A old_cmds=([forge-notes]="forge-notes forge-notes-rec" [forge-themes]="forge-themes forge-themekit"
+declare -A old_cmds=([forge-notes]="forge-notes forge-notes-rec forge-notes-de" [forge-themes]="forge-themes forge-themekit"
     [forge-thermal]="forge-thermal-app")
 declare -A old_ids=(
     [forge-browser]=browser [forge-files]=files [forge-notes]=notes [forge-calendar]="calendar calendar-autostart"
@@ -425,6 +436,9 @@ if ((${#homes[@]})); then
     for p in "${!homes[@]}"; do printf '%s\0' "${p#"$HOME"/}"; done >"$tmp/home.list"
     tar -cpf "$B/home.tar" -C "$HOME" --null -T "$tmp/home.list"
 fi
+# The desktop's settings: the old desktop and Hearth share them, and Hearth adds
+# its new shortcuts at the first login.
+[[ ! -d $HOME/.config/forge ]] || tar -cpf "$B/settings.tar" -C "$HOME" .config/forge
 for t in "$B"/*.tar; do tar -tf "$t" >/dev/null || die "the backup $t cannot be read; nothing was changed"; done
 touch "$B/complete"
 echo "Backup: $B"
