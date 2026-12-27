@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Striker
+GenericName=Assistant
+Comment=Ask in plain words to change the desktop, with Undo
+Exec=striker
+Icon=org.forgeos.striker
+Categories=Utility;
+Keywords=assistant;ask;settings;dark;light;volume;undo;help;
+StartupNotify=false
+Actions=undo;
+
+[Desktop Action undo]
+Name=Undo Striker's last change
+Exec=striker undo
