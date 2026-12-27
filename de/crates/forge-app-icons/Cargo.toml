@@ -1,0 +1,20 @@
+[package]
+name = "forge-app-icons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "ForgeDE's uniform app icons: the set, the lookup and the tile"
+
+[features]
+# The offline generator and contact sheets; the library needs no dependencies.
+gen = ["dep:resvg"]
+
+[dependencies]
+resvg = { version = "0.45", optional = true }
+
+[dev-dependencies]
+resvg = "0.45"
+
+[[bin]]
+name = "forge-app-icons-gen"
+required-features = ["gen"]

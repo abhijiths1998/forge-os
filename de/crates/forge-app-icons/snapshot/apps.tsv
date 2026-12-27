@@ -1,0 +1,1501 @@
+# id	name	glyph	brand	aliases  (most used first; hand-editable)
+firefox	Firefox	arc:firefox	FF7139	org.mozilla.firefox,firefox-esr,firefoxdeveloperedition,firefox-developer-edition,firefox-nightly
+foot	Foot	lucide:square-terminal	4E7A86	footclient,foot-server,page.codeberg.dnkl.foot
+org.vinegarhq.Sober	Sober	lucide:blocks	A4538F	sober
+vim	Vim	si:vim	019733	gvim,org.vim.Vim
+google-chrome	Google Chrome	arc:google_chrome	4285F4	google-chrome-stable,chrome,com.google.Chrome,com.google.ChromeDev,chromedev
+kitty	kitty	si:kitty	000000	kitty-open
+discord	Discord	arc:discord	5865F2	com.discordapp.Discord,discord-canary,discord-ptb
+brave-browser	Brave	arc:brave	FB542B	brave,brave-desktop,com.brave.Browser
+Alacritty	Alacritty	si:alacritty	F46D01	org.alacritty.Alacritty
+code-oss	Code OSS	lucide:code	5B62A8	com.visualstudio.code.oss,code-oss-url-handler,code-url-handler,com.visualstudio.code-oss
+cursor	Cursor	si:cursor	000000	cursor-ide,com.cursor.Cursor
+vlc	VLC	arc:vlc	E85E00	org.videolan.VLC,vlc-openbd,vlc-opencda,vlc-opendvd,vlc-openvcd
+com.usebottles.bottles	Bottles	lucide:wine	647A9E	bottles
+org.gnome.Terminal	GNOME Terminal	lucide:terminal	6A7480	gnome-terminal,gnome-terminal-server
+io.github.kolunmi.Bazaar	Bazaar	lucide:store	6A7480	bazaar
+emacs	Emacs	arc:emacs	7F5AB6	org.gnu.emacs,emacsclient,emacs-mail,emacsclient-mail
+com.spotify.Client	Spotify	arc:spotify	1ED760	spotify,spotify-launcher,spotify-client
+htop	htop	lucide:chart-column	B8674E	io.github.htop
+microsoft-edge	Microsoft Edge	arc:microsoft_edge	0C79C8	com.microsoft.Edge,microsoft-edge-stable,msedge
+mpv	mpv	arc:mpv	691F69	io.mpv.Mpv,umpv
+org.gnome.Nautilus	Files (Nautilus)	lucide:folders	5F6E88	nautilus,org.gnome.Files,nautilus-autorun-software,files-nautilus
+org.kde.dolphin	Dolphin	lucide:folder-open	5F6E88	dolphin
+steam	Steam	arc:steam	000000	com.valvesoftware.Steam,steam-runtime,steam-native,steam_http_loader
+org.kicad.KiCad	KiCad	lucide:circuit-board	80679A	kicad
+heroic	Heroic Games Launcher	si:heroicgameslauncher	4B93FF	com.heroicgameslauncher.hgl,heroic-games-launcher
+chromium	Chromium	lucide:globe	2F8F8A	org.chromium.Chromium,chromium-browser
+net.lutris.Lutris	Lutris	si:lutris	FF9900	lutris,net.lutris.Lutris1,lutris1
+nvim	Neovim	si:neovim	57A143	neovim,io.neovim.nvim
+rofi	Rofi	lucide:text-search	80679A	rofi-theme-selector
+telegram-desktop	Telegram	arc:telegram	26A5E4	org.telegram.desktop,telegram
+obs	OBS Studio	si:obsstudio	302E31	com.obsproject.Studio,obs-studio
+btop	btop++	lucide:activity	647A9E	btop++
+com.github.tchx84.Flatseal	Flatseal	lucide:shield-check	647A9E	flatseal
+org.gnome.Settings	Settings	lucide:settings	80679A	gnome-control-center,gnome-settings
+org.wezfurlong.wezterm	WezTerm	si:wezterm	4E49EE	wezterm,wezterm-gui
+thunar	Thunar	lucide:folder-tree	4E7A86	org.xfce.thunar,thunar-settings,thunar-bulk-rename
+wine	Wine	si:wine	800000	org.winehq.Wine
+org.localsend.localsend_app	LocalSend	arc:localsend	008080	localsend_app,localsend
+com.mitchellh.ghostty	Ghostty	si:ghostty	3551F3	ghostty
+it.mijorus.gearlever	Gear Lever	lucide:package-open	80679A	gearlever,gear-lever
+org.onlyoffice.desktopeditors	ONLYOFFICE Desktop Editors	arc:onlyoffice	E2562B	desktopeditors,onlyoffice-desktop-editors,onlyoffice-desktopeditors,onlyoffice
+pavucontrol	Volume Control	lucide:volume-2	B0526A	org.pulseaudio.pavucontrol,pavucontrol-qt,volume-control
+sublime_text	Sublime Text	si:sublimetext	FF9800	sublime-text,subl,com.sublimetext.three,com.sublimehq.SublimeText,three,sublimetext
+com.mattjakeman.ExtensionManager	Extension Manager	lucide:puzzle	80679A	extensionmanager,extension-manager
+org.prismlauncher.PrismLauncher	Prism Launcher	lucide:gem	6C68AE	prismlauncher,prism-launcher
+winetricks	Winetricks	lucide:wrench	587F78	com.github.Winetricks.winetricks
+gparted	GParted	lucide:hard-drive	5B62A8	gpartedbin
+jetbrains-idea	IntelliJ IDEA	si:intellijidea	000000	idea,intellij-idea-ultimate-edition,com.jetbrains.IntelliJ-IDEA-Ultimate,com.jetbrains.IntelliJ-IDEA-Community,jetbrains-idea-ce,intellij-idea-community-edition,intellij-idea-ultimate,intellij-idea,intellij-idea-community
+libreoffice-startcenter	LibreOffice	arc:libreoffice	18A303	libreoffice,org.libreoffice.LibreOffice,soffice
+nvidia-settings	NVIDIA Settings	si:nvidia	76B900	
+org.kde.kate	Kate	lucide:file-pen	5B62A8	kate
+systemsettings	System Settings	lucide:settings-2	587F78	org.kde.systemsettings,kdesystemsettings
+libreoffice-writer	LibreOffice Writer	si:libreofficewriter	083FA6	org.libreoffice.LibreOffice.writer,writer
+libreoffice-calc	LibreOffice Calc	si:libreofficecalc	007C3C	org.libreoffice.LibreOffice.calc
+org.ppsspp.PPSSPP	PPSSPP	arc:ppsspp	2C7BB6	ppsspp
+libreoffice-impress	LibreOffice Impress	si:libreofficeimpress	D0120D	org.libreoffice.LibreOffice.impress,impress
+org.qbittorrent.qBittorrent	qBittorrent	arc:qbittorrent	2F67BA	qbittorrent
+libreoffice-draw	LibreOffice Draw	si:libreofficedraw	CB6D30	org.libreoffice.LibreOffice.draw
+net.davidotek.pupgui2	ProtonUp-Qt	lucide:package-plus	8E5BB5	pupgui2,protonup-qt
+md.obsidian.Obsidian	Obsidian	arc:obsidian	7C3AED	obsidian
+libreoffice-math	LibreOffice Math	si:libreofficemath	C10018	org.libreoffice.LibreOffice.math
+gimp	GIMP	arc:gimp	8C8073	org.gimp.GIMP,gimp-3.0
+libreoffice-base	LibreOffice Base	si:libreofficebase	7324A9	org.libreoffice.LibreOffice.base
+org.libretro.RetroArch	RetroArch	arc:retroarch	000000	retroarch
+blueman-manager	Bluetooth Manager	lucide:bluetooth	647A9E	blueman,blueman-adapters
+jetbrains-pycharm	PyCharm	si:pycharm	000000	pycharm,com.jetbrains.PyCharm-Professional,com.jetbrains.PyCharm-Community,jetbrains-pycharm-ce,pycharm-professional,pycharm-community
+smplayer	SMPlayer	lucide:clapperboard	B0526A	info.smplayer.SMPlayer,smtube
+virtualbox	VirtualBox	si:virtualbox	2F61B4	org.virtualbox.VirtualBox
+waybar	Waybar	lucide:panel-top	587F78	
+com.visualstudio.code	Visual Studio Code	arc:visual_studio_code	0A7BC8	visual-studio-code,code,code-url-handler-ms,vscode
+com.bitwarden.desktop	Bitwarden Password Manager	arc:bitwarden	175DDC	bitwarden-password-manager,bitwarden
+io.gitlab.librewolf-community	LibreWolf	arc:librewolf	00ACFF	librewolf-community,librewolf
+org.DolphinEmu.dolphin-emu	Dolphin Emulator	arc:dolphinemulator	2E8BC0	dolphin-emu,dolphin-emulator
+io.github.phase1geo.minder	Minder	lucide:brain-circuit	80679A	minder
+io.missioncenter.MissionCenter	Mission Center	lucide:gauge	6A7480	missioncenter,mission-center
+com.vysp3r.ProtonPlus	ProtonPlus	lucide:circle-plus	8E5BB5	protonplus
+org.manjaro.pamac.manager	Add/Remove Software	lucide:package	6A7480	pamac-manager,pamac-installer,pamac,add-remove-software
+qt6ct	Qt6 Settings	lucide:swatch-book	587F78	
+app.zen_browser.zen	Zen	si:zenbrowser	F76F53	zen,zen-browser
+com.protonvpn.www	Proton VPN	arc:proton_vpn	66DEB1	proton-vpn,protonvpn-app,protonvpn
+com.stremio.Stremio	Stremio	arc:stremio	685CEE	stremio
+helix	Helix	si:helix	281733	hx,com.helix_editor.Helix
+nemo	Nemo	lucide:folder-heart	5F6E88	org.Nemo
+nm-connection-editor	Network Connections	lucide:network	80679A	nm-applet,networkmanager
+org.gnome.Console	Console	lucide:chevrons-right	5F6E88	kgx,gnome-console,console
+org.gnome.gamescope	Gamescope	lucide:monitor-play	A4538F	gamescope
+org.kde.ark	Ark	lucide:archive	80679A	ark
+org.kde.okular	Okular	lucide:book-open-text	B8674E	okular
+signal-desktop	Signal	arc:signal	3B45FD	org.signal.Signal,signal
+wireshark	Wireshark	lucide:radar	1679A7	org.wireshark.Wireshark
+wofi	Wofi	lucide:search	587F78	
+protontricks	Protontricks	lucide:flask-conical	587F78	com.github.Matoking.protontricks
+com.bambulab.BambuStudio	Bambu Studio	si:bambulab	00AE42	bambustudio,bambu-studio
+io.freetubeapp.FreeTube	FreeTube	arc:freetube	F04242	freetube
+kdenlive	Kdenlive	si:kdenlive	527EB2	org.kde.kdenlive
+cmake-gui	CMake	arc:cmake	064F8C	CMakeSetup,org.cmake.CMake,cmake
+assistant	Qt Assistant	lucide:circle-question-mark	5576B8	assistant6,QtProject-assistant
+designer	Qt Widgets Designer	lucide:layout-template	5B62A8	designer6,QtProject-designer,io.qt.Designer,qt-widgets-designer
+linguist	Qt Linguist	lucide:languages	4F6FB5	linguist6,QtProject-linguist
+qt5ct	Qt5 Settings	lucide:paint-roller	647A9E	
+com.ktechpit.whatsie	Whatsie	lucide:message-circle	3E86A8	whatsie
+net.kuribo64.melonDS	melonDS	arc:melonds	6DAA2C	melonds
+qdbusviewer	Qt D-Bus Viewer	lucide:bus	80679A	qdbusviewer6
+org.fedoraproject.MediaWriter	Fedora Media Writer	lucide:usb	4E7A86	mediawriter,fedora-media-writer
+lstopo	lstopo	lucide:cpu	587F78	hwloc
+qv4l2	Qt V4L2 Test	lucide:webcam	80679A	
+qvidcap	Qt Video Capture	lucide:video	4F6FB5	
+com.epicgames.launcher	Epic Games Launcher	arc:epic_games	313131	epic-games-launcher
+com.rustdesk.RustDesk	RustDesk	arc:rustdesk	024EFF	rustdesk
+lftp	lftp	lucide:arrow-left-right	587F78	lftp-icon
+qtcreator	Qt Creator	si:qt	41CD52	org.qt-project.qtcreator,io.qt.qtcreator,qt-creator
+app.xemu.xemu	xemu	lucide:disc-3	8E5BB5	xemu
+dev.vencord.Vesktop	Vesktop	lucide:bot-message-square	5576B8	vesktop
+krita	Krita	arc:krita	3BABFF	org.kde.krita
+com.moonlight_stream.Moonlight	Moonlight	arc:moonlight	53657D	moonlight
+org.freecad.FreeCAD	FreeCAD	si:freecad	418FDE	freecad
+blender	Blender	arc:blender	E87D0D	org.blender.Blender
+xfburn	Xfburn	lucide:flame	5F6E88	org.xfce.xfburn
+parole	Parole	lucide:circle-play	C0567A	org.xfce.parole
+xfce4-screenshooter	Xfce Screenshooter	lucide:camera	647A9E	org.xfce.screenshooter
+dev.warp.Warp	Warp	si:warp	01A4FF	warp-terminal,warp
+docker-desktop	Docker Desktop	arc:docker	6172FF	docker
+easyeffects	Easy Effects	lucide:audio-lines	B0526A	com.github.wwmm.easyeffects,easy-effects
+element-desktop	Element	arc:element	0DBD8B	im.riot.Riot,io.element.Element,riot,element
+eog	Eye of GNOME	lucide:eye	A9608A	org.gnome.eog,eye-of-gnome
+fastfetch	Fastfetch	lucide:info	80679A	neofetch
+horizon	Horizon	lucide:rocket	A4538F	horizon-launcher,horizon-client
+hyprland	Hyprland	si:hyprland	58E1FF	
+inkscape	Inkscape	arc:inkscape	000000	org.inkscape.Inkscape
+io.elementary.screenshot	Screenshot	lucide:monitor-down	80679A	screenshot-tool,screenshot
+io.github.eugeniosegala.mako	MAKO Renderer Configuration	lucide:sliders-vertical	587F78	mako-ui,mako-renderer-configuration
+kvantummanager	Kvantum Manager	lucide:paint-bucket	647A9E	com.github.tsujan.Kvantum,kvantum,kvantum-manager
+mousepad	Mousepad	lucide:notepad-text	80679A	org.xfce.mousepad
+nwg-look	nwg-look	lucide:brush	587F78	
+org.gnome.DiskUtility	Disks	lucide:hard-drive-download	587F78	gnome-disk-utility,gnome-disks,diskutility,disks
+org.gnome.FileRoller	File Roller	lucide:file-archive	647A9E	file-roller,fileroller
+org.gnome.Ptyxis	Ptyxis	lucide:container	4E7A86	ptyxis,app.devsuite.Ptyxis
+org.gnome.Software	Software	lucide:shopping-basket	587F78	gnome-software,software
+org.gnome.SystemMonitor	System Monitor	lucide:activity	587F78	gnome-system-monitor,systemmonitor
+org.gnome.tweaks	Tweaks	lucide:wand-sparkles	587F78	gnome-tweaks,gnome-tweak-tool,tweaks
+org.kde.discover	Discover	lucide:shopping-bag	647A9E	plasmadiscover,plasma-discover,discover
+org.kde.konsole	Konsole	lucide:square-terminal	6A7480	konsole
+org.kde.kwrite	KWrite	lucide:pencil	587F78	kwrite
+org.kde.plasma-systemmonitor	System Monitor (Plasma)	lucide:chart-line	587F78	plasma-systemmonitor
+org.kde.spectacle	Spectacle	lucide:crop	80679A	spectacle
+ranger	ranger	lucide:folder-kanban	6A7480	
+resolve	DaVinci Resolve	lucide:clapperboard	233A51	com.blackmagicdesign.resolve,DaVinciResolve,davinci-resolve
+rhythmbox	Rhythmbox	lucide:music-4	C0567A	org.gnome.Rhythmbox3,rhythmbox3
+slack	Slack	arc:slack	611F69	com.slack.Slack
+stoken-gui	Software Token	lucide:key-square	587F78	stoken-gui-small,stoken
+terminator	Terminator	lucide:columns-2	5F6E88	x-terminator
+timeshift	Timeshift	lucide:history	80679A	timeshift-gtk
+virt-manager	Virtual Machine Manager	lucide:monitor-cog	4E7A86	org.virt_manager.virt-manager,virtual-machine-manager
+windsurf	Windsurf	si:windsurf	0B100F	com.codeium.Windsurf
+xed	Xed	lucide:square-pen	3F7C9E	
+xterm	XTerm	lucide:terminal	4E7A86	uxterm,debian-xterm
+zoom	Zoom	arc:zoom	0B5CFF	us.zoom.Zoom
+org.torproject.torbrowser-launcher	Tor Browser Launcher	arc:tor_browser	7D4698	torbrowser-launcher,tor-browser-launcher,torbrowser,tor-browser
+io.github.peazip.PeaZip	PeaZip	lucide:package-2	80679A	peazip
+org.keepassxc.KeePassXC	KeePassXC	si:keepassxc	6CAC4D	keepassxc
+org.mozilla.thunderbird	Thunderbird	arc:thunderbird	0A84FF	org.mozilla.thunderbird_esr,thunderbird,thunderbird_esr
+baobab	Disk Usage	lucide:chart-pie	5F6E88	org.gnome.baobab,disk-usage
+org.fcitx.Fcitx5	Fcitx 5	lucide:keyboard	5F6E88	fcitx5,fcitx-5
+org.vinegarhq.Vinegar	Vinegar	lucide:hammer	A4538F	vinegar
+com.orcaslicer.OrcaSlicer	OrcaSlicer	lucide:printer	A9608A	orcaslicer,orca-slicer
+org.scummvm.ScummVM	ScummVM	lucide:map	8E5BB5	scummvm
+com.github.unrud.VideoDownloader	Video Downloader	lucide:download	5576B8	videodownloader,video-downloader
+io.github.shiiion.primehack	PrimeHack	lucide:telescope	8E5BB5	primehack
+org.gnome.Loupe	Image Viewer	lucide:image	A9608A	loupe,image-viewer
+com.supermodel3.Supermodel	Supermodel	lucide:joystick	A4538F	supermodel
+audacity	Audacity	si:audacity	0000CC	org.audacityteam.Audacity
+octopi	Octopi	lucide:boxes	4E7A86	octopi-notifier,octopi-cachecleaner
+org.kde.elisa	Elisa	lucide:headphones	B0526A	elisa
+pcmanfm	PCManFM	lucide:folder	4E7A86	pcmanfm-qt
+qpwgraph	qpwgraph	lucide:cable	B0526A	org.rncbc.qpwgraph
+remmina	Remmina	lucide:screen-share	5576B8	org.remmina.Remmina
+transmission-gtk	Transmission	arc:transmission	D70008	transmission,transmission-qt,com.transmissionbt.Transmission
+yazi	Yazi	lucide:folder-code	4E7A86	
+zathura	Zathura	lucide:book	4C7FA8	org.pwmt.zathura
+com.rtosta.zapzap	ZapZap	lucide:message-circle-more	5576B8	zapzap
+io.mrarm.mcpelauncher	Minecraft Bedrock Launcher	lucide:pickaxe	8E5BB5	mcpelauncher,minecraft-bedrock-launcher
+handbrake	HandBrake	lucide:film	C0567A	fr.handbrake.ghb,ghb
+com.gexperts.Tilix	Tilix	lucide:layout-grid	4E7A86	tilix
+jetbrains-webstorm	WebStorm	si:webstorm	000000	webstorm,com.jetbrains.WebStorm
+org.gnome.Calculator	Calculator	lucide:calculator	587F78	
+org.jellyfin.JellyfinDesktop	Jellyfin Desktop	arc:jellyfin	00A4DC	jellyfindesktop,jellyfin-desktop
+org.gnome.Snapshot	Camera	lucide:camera	B0526A	snapshot
+app.ryujinx.Ryujinx	Ryujinx (Ryubing)	lucide:gamepad	A4538F	ryujinx,ryujinx-ryubing
+com.github.PintaProject.Pinta	Pinta	lucide:paintbrush	B8674E	pinta
+org.gnome.Showtime	Video Player	lucide:circle-play	9C5F9E	showtime,video-player
+org.gnome.Papers	Document Viewer	lucide:file-text	4C7FA8	papers,document-viewer
+io.gitlab.adhami3310.Impression	Impression	lucide:usb	647A9E	impression
+io.github.linx_systems.ClamUI	ClamUI	lucide:shield-alert	6A7480	clamui
+net.nokyan.Resources	Resources	lucide:chart-area	4E7A86	resources,resources-gnome
+dev.lizardbyte.app.Sunshine	Sunshine	lucide:cast	3E86A8	sunshine
+net.pcsx2.PCSX2	PCSX2	lucide:disc	8E5BB5	pcsx2,pcsx2-qt
+de.haeckerfelix.Shortwave	Shortwave	lucide:radio	C0567A	shortwave
+com.mojang.Minecraft	Minecraft Launcher	arc:minecraft	5B8C32	minecraft,minecraft-launcher
+alsamixer	AlsaMixer	lucide:sliders-vertical	647A9E	
+android-studio	Android Studio	si:androidstudio	3DDC84	com.google.AndroidStudio,jetbrains-studio,androidstudio
+audacious	Audacious	lucide:audio-waveform	C0567A	org.atheme.audacious
+avahi-discover	Avahi Server Browser	lucide:radar	5576B8	bssh,bvnc
+blueberry	Blueberry	lucide:bluetooth-searching	80679A	
+calligrawords	Calligra Words	lucide:text-initial	647A9E	org.kde.calligra.words,words,calligra-words
+cups	Printing	lucide:printer	80679A	cups-manage,print-manager
+deluge	Deluge	arc:deluge	094491	deluge-gtk,org.deluge_torrent.deluge
+feh	feh	lucide:aperture	7D6BB0	
+fuzzel	Fuzzel	lucide:search	587F78	
+gedit	gedit	lucide:file-type	80679A	org.gnome.gedit
+gufw	Firewall	lucide:brick-wall	80679A	gufw-pkexec
+jetbrains-toolbox	JetBrains Toolbox	si:jetbrains	000000	com.jetbrains.Toolbox,toolbox
+lxappearance	LXAppearance	lucide:paintbrush-vertical	80679A	
+mangohud	MangoHud	lucide:gauge	647A9E	io.github.flightlessmango.mangohud
+materialx-view	MaterialX Viewer	lucide:axis-3d	7D6BB0	materialx,materialx-grapheditor
+mc	Midnight Commander	lucide:columns-2	5F6E88	org.midnight-commander
+mypaint	MyPaint	lucide:palette	A9608A	org.mypaint.MyPaint
+nano	nano	si:nano	209CE9	org.gnu.nano
+nvtop	nvtop	lucide:circuit-board	80679A	io.github.Syllo.nvtop
+ollama	Ollama	arc:ollama	000000	com.ollama.Ollama
+openrgb	OpenRGB	lucide:lightbulb	647A9E	org.openrgb.OpenRGB
+org.kde.kwalletmanager5	KWalletManager	lucide:wallet	6A7480	kwalletmanager,kwalletmanager5-kwalletd,org.kde.kwalletmanager,kwalletmanager5
+org.kde.partitionmanager	KDE Partition Manager	lucide:chart-pie	3F7C9E	partitionmanager,kde-partition-manager
+org.kde.yakuake	Yakuake	lucide:panel-top-open	4E7A86	yakuake
+rxvt-unicode	URxvt	lucide:chevron-right	4E7A86	urxvt,urxvtc
+sublime-merge	Sublime Merge	lucide:git-merge	3F7C9E	smerge,com.sublimemerge.App
+sway	Sway	lucide:layout-panel-left	647A9E	
+ulauncher	Ulauncher	lucide:command	80679A	io.ulauncher.Ulauncher
+virt-viewer	Remote Viewer	lucide:monitor-smartphone	5576B8	remote-viewer,org.virt_manager.virt-viewer
+vivaldi-stable	Vivaldi	arc:vivaldi	EF3939	vivaldi,com.vivaldi.Vivaldi
+yt-dlp	yt-dlp	lucide:arrow-down-to-line	3F7C9E	
+com.vscodium.codium	VSCodium	arc:vscodium	2F80ED	com.vscodium.codium-insiders,codium,vscodium,codium-insiders
+io.github.flattool.Warehouse	Warehouse	lucide:warehouse	5F6E88	warehouse
+com.github.jeromerobert.pdfarranger	PDF Arranger	lucide:combine	4C7FA8	pdfarranger,pdf-arranger
+io.github.ilya_zlobintsev.LACT	LACT	lucide:microchip	5F6E88	lact
+ru.linux_gaming.PortProton	PortProton	lucide:ship	A4538F	portproton
+io.github.streetpea.Chiaki4deck	chiaki-ng	lucide:tv-minimal-play	8E5BB5	chiaki4deck,chiaki-ng
+io.github.Faugus.faugus-launcher	Faugus	lucide:rocket	8E5BB5	faugus-launcher,faugus
+io.github.jeffshee.Hidamari	Hidamari	lucide:wallpaper	587F78	hidamari
+io.github.ungoogled_software.ungoogled_chromium	Ungoogled Chromium	lucide:compass	3E86A8	ungoogled_chromium,ungoogled-chromium
+com.modrinth.ModrinthApp	Modrinth App	si:modrinth	00AF5C	modrinthapp,modrinth-app
+com.fightcade.Fightcade	Fightcade	lucide:swords	A4538F	fightcade
+tv.kodi.Kodi	Kodi	arc:kodi	17B2E7	kodi
+com.wps.Office	WPS Office	arc:wpsoffice	D0382B	office,wps-office,wps,wps-office-prometheus
+com.dec05eba.gpu_screen_recorder	GPU Screen Recorder	lucide:screen-share	C0567A	gpu_screen_recorder,gpu-screen-recorder
+org.nickvision.tubeconverter	Parabolic	lucide:cloud-download	C0567A	tubeconverter,parabolic
+org.gnome.TextEditor	Text Editor	lucide:file-pen-line	587F78	texteditor,text-editor
+jetbrains-clion	CLion	si:clion	000000	clion,com.jetbrains.CLion
+rocks.shy.VacuumTube	VacuumTube	lucide:tv-minimal-play	B0526A	vacuumtube
+org.gnome.Boxes	Boxes	lucide:box	6A7480	boxes
+org.jdownloader.JDownloader	JDownloader	lucide:download	5576B8	jdownloader
+org.gnome.Firmware	Firmware	lucide:circuit-board	6A7480	firmware
+shotcut	Shotcut	arc:shotcut	9C5F9E	org.shotcut.Shotcut
+org.gnome.Weather	Weather	lucide:cloud-sun	587F78	
+org.gnome.clocks	Clocks	lucide:alarm-clock	647A9E	
+com.opera.opera-gx	Opera GX	arc:opera_gx	EE2950	opera-gx
+balena-etcher	balenaEtcher	lucide:zap	647A9E	balenaEtcher,etcher
+ettercap	Ettercap	lucide:radio-tower	80679A	
+evince	Evince	lucide:file-search	4C7FA8	org.gnome.Evince
+gamemode	GameMode	lucide:zap	8E5BB5	com.feralinteractive.gamemode,gamemoderun
+glances	Glances	lucide:eye	80679A	
+hardinfo2	Hardinfo	lucide:info	647A9E	hardinfo
+imv	imv	lucide:images	A9608A	
+nmap	Zenmap	lucide:radar	3E86A8	zenmap,org.nmap.Zenmap
+org.gnome.Evolution	Evolution	lucide:mailbox	4C7FA8	evolution
+org.gnome.Geary	Geary	lucide:mail	5576B8	geary
+org.gnome.seahorse.Application	Passwords and Keys	lucide:key-round	80679A	seahorse,passwords-and-keys
+org.kde.amarok	Amarok	lucide:library-big	B0526A	amarok
+org.kde.kdevelop	KDevelop	lucide:hammer	5B62A8	kdevelop
+p7zip	7-Zip	lucide:file-archive	80679A	7zFM,7zip
+postman	Postman	si:postman	FF6C37	com.getpostman.Postman
+simplescreenrecorder	SimpleScreenRecorder	lucide:video	647A9E	
+teams-for-linux	Teams for Linux	lucide:users	2F8F8A	com.github.IsmaelMartinez.teams_for_linux,teams_for_linux
+usdview	USD View	lucide:box	A9608A	org.openusd.usdview,openusd,usd-view
+vmware-workstation	VMware Workstation	lucide:monitor-dot	647A9E	vmware,vmware-player
+xarchiver	Xarchiver	lucide:package-open	5F6E88	
+com.logseq.Logseq	Logseq	arc:logseq	85C8C8	logseq
+com.ranfdev.DistroShelf	DistroShelf	lucide:container	647A9E	distroshelf
+com.github.johnfactotum.Foliate	Foliate	lucide:book-open	8A7A45	foliate
+jetbrains-goland	GoLand	si:goland	000000	goland,com.jetbrains.GoLand
+com.prusa3d.PrusaSlicer	PrusaSlicer	lucide:layers-3	B8674E	prusaslicer
+io.github.alainm23.planify	Planify	lucide:list-todo	80679A	planify
+com.anydesk.Anydesk	AnyDesk	arc:anydesk	EF443B	anydesk
+org.gnome.Maps	Maps	lucide:map-pinned	587F78	
+com.jeffser.Alpaca	Alpaca	lucide:bot	80679A	alpaca
+opera	Opera	arc:opera	FF1B2D	com.opera.Opera
+net.retrodeck.retrodeck	RetroDECK	lucide:gamepad-2	A4538F	retrodeck
+org.gnome.Calendar	Calendar	lucide:calendar-days	4C7FA8	
+org.kde.isoimagewriter	ISO Image Writer	lucide:disc-3	6A7480	isoimagewriter,iso-image-writer
+com.overwolf.curseforge	CurseForge	si:curseforge	F16436	curseforge
+app.rufin.rufin	Rufin	lucide:music-2	9C5F9E	rufin
+ai.lmstudio.lm-studio	LM Studio	si:lmstudio	000000	lm-studio
+org.gnome.NetworkDisplays	GNOME Network Displays	lucide:cast	9C5F9E	networkdisplays,gnome-network-displays
+be.alexandervanhee.gradia	Gradia	lucide:highlighter	7D6BB0	gradia
+org.deskflow.deskflow	Deskflow	lucide:mouse-pointer-2	587F78	deskflow
+albert	Albert	lucide:command	80679A	
+burpsuite	Burp Suite	si:burpsuite	FF6633	BurpSuiteCommunity
+claude-desktop	Claude	arc:claude	D97757	claude
+cmus	cmus	lucide:music	6A7480	
+dmenu	dmenu	lucide:list	647A9E	
+ghidra	Ghidra	lucide:scan-search	3F7C9E	org.ghidra_sre.Ghidra
+github-desktop	GitHub Desktop	arc:github	181717	io.github.shiftey.Desktop
+gitkraken	GitKraken	si:gitkraken	179287	com.axosoft.GitKraken
+hexchat	HexChat	lucide:hash	647A9E	io.github.Hexchat
+insomnia	Insomnia	si:insomnia	4000BF	rest.insomnia.Insomnia
+io.github.eugeniosegala.mako.uninstaller	Uninstall MAKO Renderer	lucide:trash-2	647A9E	mako-installer,uninstaller,uninstall-mako-renderer
+jetbrains-rider	Rider	si:rider	000000	rider,com.jetbrains.Rider
+kakoune	Kakoune	lucide:braces	3F7C9E	kak
+looking-glass-client	Looking Glass	lucide:monitor-dot	587F78	
+micro	Micro	lucide:keyboard	4F6FB5	io.github.zyedidia.micro
+ncmpcpp	ncmpcpp	lucide:list-music	80679A	
+openshot	OpenShot	lucide:film	C0567A	org.openshot.OpenShot,openshot-qt
+org.gnome.Extensions	Extensions	lucide:puzzle	647A9E	org.gnome.Extensions.desktop,extensions
+org.kde.dragonplayer	Dragon Player	lucide:clapperboard	B0526A	dragonplayer,org.kde.dragon,dragon-player,dragon
+org.kde.kdeconnect.app	KDE Connect	arc:kde_connect	1D99F3	kdeconnect,kdeconnect-app,org.kde.kdeconnect-settings,org.kde.kdeconnect.sms,kde-connect,kdeconnect-settings
+org.kde.kinfocenter	Info Center	lucide:info	647A9E	kinfocenter,hwinfo,info-center
+org.kde.kmail2	KMail	lucide:mail-open	80679A	kmail,kmail2
+org.kde.kontact	Kontact	lucide:contact-round	5E8F62	kontact
+org.pipewire.Helvum	Helvum	lucide:waypoints	9C5F9E	helvum
+piper	Piper	lucide:mouse	587F78	org.freedesktop.Piper
+polybar	Polybar	lucide:panel-bottom	587F78	
+qemu	QEMU	si:qemu	FF6600	
+ristretto	Ristretto	lucide:gallery-horizontal	A9608A	org.xfce.ristretto
+scrcpy	scrcpy	lucide:smartphone	80679A	guiscrcpy
+swappy	Swappy	lucide:pen-tool	80679A	
+thorium-browser	Thorium	lucide:globe	3E86A8	thorium
+tlauncher	TLauncher	lucide:pickaxe	80679A	org.tlauncher.TLauncher
+ventoy	Ventoy	lucide:usb	587F78	ventoygui,Ventoy2Disk
+xfce4-settings-manager	Xfce Settings	lucide:settings	587F78	xfce4-settings
+org.gnome.font-viewer	Fonts	lucide:type	647A9E	gnome-font-viewer,font-viewer,fonts
+net.waterfox.waterfox	Waterfox	arc:waterfox	2F8F8A	waterfox
+org.gnome.SimpleScan	Document Scanner	lucide:scan-line	A9608A	simplescan,document-scanner
+com.calibre_ebook.calibre	calibre	arc:calibre	5E8F62	calibre
+org.flameshot.Flameshot	Flameshot	lucide:camera	587F78	flameshot
+net.ankiweb.Anki	Anki	si:anki	80C2EE	anki
+io.github.aandrew_me.ytdn	ytDownloader	lucide:arrow-down-to-line	C0567A	ytdn,ytdownloader
+io.github.cosmic_utils.camera	Camera	lucide:camera	9C5F9E	
+me.proton.Mail	Proton Mail	arc:proton_mail	6D4AFF	proton-mail
+org.gnome.Decibels	Audio Player	lucide:file-audio	9C5F9E	decibels,audio-player
+com.github.xournalpp.xournalpp	Xournal++	lucide:pen-line	5E8F62	xournalpp,xournal
+org.gnome.Logs	Logs	lucide:scroll-text	4E7A86	
+org.gnome.Characters	Characters	lucide:omega	587F78	characters
+com.makemkv.MakeMKV	MakeMKV	lucide:disc	9C5F9E	makemkv
+space.bigrat.mocktail	Mocktail	lucide:blocks	6C68AE	mocktail
+org.kde.haruna	Haruna	lucide:play	C0567A	haruna
+ai.opencode.opencode	OpenCode	arc:opencode	000000	opencode
+org.freedownloadmanager.Manager	Free Download Manager	lucide:download	2F8F8A	free-download-manager,freedownloadmanager,fdm
+io.github.thetumultuousunicornofdarkness.cpu-x	CPU-X	lucide:cpu	6A7480	cpu-x
+eu.betterbird.Betterbird	Betterbird	lucide:mail-check	3E86A8	betterbird
+filezilla	FileZilla	si:filezilla	BF0000	org.filezillaproject.Filezilla
+dbeaver	DBeaver	si:dbeaver	382923	io.dbeaver.DBeaverCommunity,dbeavercommunity
+cc.arduino.IDE2	Arduino IDE v2	si:arduino	00878F	ide2,arduino-ide-v2
+org.azahar_emu.Azahar	Azahar	arc:azahar	B4456A	azahar
+org.gnome.DejaDup	Déjà Dup Backups	lucide:database-backup	647A9E	dejadup,d-j-dup-backups
+anyrun	Anyrun	lucide:search	587F78	
+arandr	ARandR	lucide:monitor-cog	647A9E	
+ardour	Ardour	si:ardour	C61C3E	ardour8,org.ardour.Ardour
+bleachbit	BleachBit	lucide:brush-cleaning	5F6E88	org.bleachbit.BleachBit
+bottom	bottom	lucide:chart-no-axes-column	647A9E	btm
+btrfs-assistant	Btrfs Assistant	lucide:database-backup	80679A	
+clapper	Clapper	lucide:tv-minimal-play	9C5F9E	com.github.rafostar.Clapper
+claws-mail	Claws Mail	lucide:mails	3E86A8	org.claws_mail.Claws-Mail
+codeblocks	Code::Blocks	si:codeblocks	41AD48	org.codeblocks.codeblocks,code-blocks
+coolercontrol	CoolerControl	lucide:fan	647A9E	org.coolercontrol.CoolerControl
+coppwr	coppwr	lucide:workflow	C0567A	io.github.dimtpap.coppwr
+corectrl	CoreCtrl	lucide:sliders-horizontal	587F78	org.corectrl.CoreCtrl
+deadbeef	DeaDBeeF	lucide:music-3	C0567A	music.deadbeef.player
+dunst	Dunst	lucide:bell	587F78	
+eclipse	Eclipse	lucide:sun-dim	5B62A8	org.eclipse.Java
+envycontrol	EnvyControl	lucide:toggle-left	80679A	optimus-manager-qt
+firewall-config	Firewall Configuration	lucide:brick-wall-shield	587F78	firewalld,org.fedoraproject.FirewallConfig,firewallconfig,firewall-configuration
+galculator	Galculator	lucide:calculator	647A9E	
+gnumeric	Gnumeric	lucide:table	4C7FA8	org.gnumeric.Gnumeric
+grim	grim	lucide:crop	587F78	
+gsconnect	GSConnect	lucide:smartphone-nfc	587F78	
+gsmartcontrol	GSmartControl	lucide:heart-pulse	80679A	
+i3	i3	si:i3	52C0FF	i3wm,i3-wm
+jetbrains-datagrip	DataGrip	si:datagrip	000000	datagrip,com.jetbrains.DataGrip
+jetbrains-phpstorm	PhpStorm	si:phpstorm	000000	phpstorm,com.jetbrains.PhpStorm
+kdiskmark	KDiskMark	lucide:timer	6A7480	io.github.jonmagon.kdiskmark
+lmms	LMMS	si:lmms	10B146	io.lmms.LMMS
+lxtask	LXTask	lucide:list-checks	6A7480	
+meld	Meld	lucide:git-compare	3F7C9E	org.gnome.Meld
+mupdf	MuPDF	lucide:file-text	7D6BB0	
+musescore	MuseScore	arc:musescore	9C5F9E	org.musescore.MuseScore,mscore
+mutt	Mutt	lucide:mail	5F6E88	neomutt
+ncdu	ncdu	lucide:chart-pie	80679A	
+nnn	nnn	lucide:folder-tree	4E7A86	
+nsxiv	nsxiv	lucide:images	7D6BB0	sxiv
+openvpn3	OpenVPN	arc:openvpn	EA7E20	openvpn
+org.kde.krdc	KRDC	lucide:monitor-up	5576B8	krdc
+paru	paru	lucide:package-search	587F78	
+power-profiles	Power Statistics	lucide:plug-zap	6A7480	gnome-power-statistics,org.gnome.PowerStats,powerstats,power-statistics
+qimgv	qimgv	lucide:image	7D6BB0	
+quodlibet	Quod Libet	lucide:library	C0567A	io.github.quodlibet.QuodLibet,quod-libet
+reaper	REAPER	lucide:audio-waveform	B0526A	cockos-reaper,fm.reaper.Reaper
+solaar	Solaar	lucide:mouse	587F78	io.github.pwr_solaar.solaar
+stacer	Stacer	lucide:gauge	647A9E	
+syncthing	Syncthing	arc:syncthing	0891D1	syncthing-start,syncthing-ui,syncthingtray
+totem	Videos	lucide:circle-play	C0567A	org.gnome.Totem,gnome-videos,videos
+veracrypt	VeraCrypt	lucide:vault	647A9E	fr.veracrypt
+walker	Walker	lucide:search	647A9E	
+waydroid	Waydroid	lucide:smartphone	587F78	id.waydro.Waydroid
+wf-recorder	wf-recorder	lucide:video	647A9E	
+xcalc	XCalc	lucide:calculator	647A9E	
+yay	yay	lucide:package-check	80679A	
+org.gnome.Contacts	Contacts	lucide:contact	8A7A45	contacts
+io.github.giantpinkrobots.bootqt	Bootqt	lucide:usb	80679A	bootqt
+com.ktechpit.ultimate-media-downloader	Ultimate Media Downloader	lucide:cloud-download	587F78	ultimate-media-downloader
+io.podman_desktop.PodmanDesktop	Podman Desktop	lucide:container	4F6FB5	podmandesktop,podman-desktop
+org.strawberrymusicplayer.strawberry	Strawberry Music Player	lucide:music-2	9C5F9E	strawberry,strawberry-music-player
+org.godotengine.Godot	Godot Engine	arc:godot	478CBF	godot,godot-engine
+dev.zed.Zed	Zed	lucide:code-xml	3F7C9E	dev.zed.Zed-Preview,zed,zed-preview,zeditor,zed-editor
+xyz.xclicker.xclicker	XClicker	lucide:mouse-pointer-click	80679A	xclicker
+org.quadrahq.Quadra	Quadra	lucide:blocks	8E5BB5	quadra
+ai.jan.Jan	Jan	lucide:bot	80679A	jan
+com.valvesoftware.SteamLink	Steam Link	arc:steamlink	A4538F	steamlink,steam-link
+contour	Contour	lucide:square-terminal	6A7480	org.contourterminal.Contour
+doublecmd	Double Commander	lucide:columns-2	5F6E88	doublecmd-qt,doublecmd-gtk,org.doublecmd.doublecmd,double-commander
+org.kde.krusader	Krusader	lucide:folder-sync	4E7A86	krusader
+qutebrowser	qutebrowser	lucide:keyboard	5576B8	org.qutebrowser.qutebrowser
+org.duckstation.DuckStation	DuckStation	arc:duckstation	D99A2B	duckstation
+com.nextcloud.desktopclient.nextcloud	Nextcloud Desktop Client	arc:nextcloud	0082C9	nextcloud,nextcloud-desktop-client
+com.warlordsoftwares.youtube-downloader-4ktube	4KTUBE	lucide:tv-minimal-play	587F78	youtube-downloader-4ktube,4ktube
+org.gnome.Connections	Connections	lucide:monitor-up	587F78	connections
+net.mkiol.SpeechNote	Speech Note	lucide:speech	C0567A	speechnote,speech-note
+com.belmoussaoui.Authenticator	Authenticator	lucide:key-round	647A9E	authenticator
+net.rpcs3.RPCS3	RPCS3	lucide:gamepad-directional	8E5BB5	rpcs3
+io.github.flattool.Ignition	Ignition	lucide:power	587F78	ignition
+me.proton.Pass	Proton Pass	arc:proton_pass	647A9E	proton-pass
+tv.plex.PlexDesktop	Plex	arc:plex	EBAF00	plexdesktop,plex
+org.kde.gwenview	Gwenview	lucide:images	A9608A	gwenview
+com.github.k4zmu2a.spacecadetpinball	Space Cadet Pinball	lucide:orbit	6C68AE	spacecadetpinball,space-cadet-pinball
+com.surfshark.Surfshark	Surfshark	arc:surfshark	1EBFBF	surfshark
+com.xnview.XnViewMP	XnView MP	lucide:images	7D6BB0	xnviewmp,xnview-mp
+abiword	AbiWord	lucide:file-text	8A7A45	com.abisource.AbiWord
+android-file-transfer	Android File Transfer	lucide:folder-input	587F78	
+asusctl	ROG Control Center	lucide:laptop	80679A	rog-control-center
+atop	atop	lucide:activity	587F78	
+avidemux	Avidemux	lucide:scissors	B0526A	org.avidemux.Avidemux
+bauh	bauh	lucide:package	6A7480	
+caja	Caja	lucide:folder	4E7A86	org.mate.Caja
+catfish	Catfish	lucide:folder-search	587F78	org.xfce.Catfish
+cpupower-gui	cpupower-gui	lucide:cpu	647A9E	org.rnd2.cpupower_gui,cpupower_gui
+dropbox	Dropbox	arc:dropbox	0061FF	com.dropbox.Client
+fsearch	FSearch	lucide:search	587F78	io.github.cboxdoerfer.FSearch
+gammastep	Gammastep	lucide:sunset	647A9E	gammastep-indicator
+geany	Geany	lucide:code	4F6FB5	org.geany.Geany
+guitarix	Guitarix	lucide:guitar	C0567A	org.guitarix.Guitarix
+imhex	ImHex	lucide:binary	3F7C9E	net.werwolv.ImHex
+io.elementary.granite-7.demo	Granite Demo	lucide:flask-round	80679A	io.elementary.granite-7,granite-demo,granite-7
+jetbrains-rustrover	RustRover	lucide:cog	3F7C9E	rustrover,com.jetbrains.RustRover
+keepass	KeePass	lucide:key-round	5F6E88	keepass2
+kfind	KFind	lucide:search	647A9E	org.kde.kfind
+ksysguard	KSysGuard	lucide:chart-line	587F78	org.kde.ksysguard
+leafpad	Leafpad	lucide:leaf	3F7C9E	l3afpad
+lf	lf	lucide:folder	4E7A86	
+lollypop	Lollypop	lucide:list-music	B0526A	org.gnome.Lollypop
+mako	Mako	lucide:bell-ring	647A9E	
+megasync	MEGAsync	arc:megasync	647A9E	nz.mega.MEGAsync
+mkvtoolnix-gui	MKVToolNix	lucide:clapperboard	9C5F9E	org.bunkus.mkvtoolnix-gui,mkvtoolnix
+mpd	Music Player Daemon	lucide:server	647A9E	
+mullvad-vpn	Mullvad VPN	arc:mullvad_vpn	80679A	net.mullvad.MullvadVPN,mullvadvpn
+netbeans	NetBeans	lucide:code-xml	3F7C9E	org.apache.netbeans,apache-netbeans
+nomacs	nomacs	lucide:image	A9608A	org.nomacs.ImageLounge,imagelounge
+nwg-displays	nwg-displays	lucide:monitor	80679A	
+org.gnome.Screenshot	GNOME Screenshot	lucide:camera	587F78	gnome-screenshot
+org.kde.korganizer	KOrganizer	lucide:calendar	587F78	korganizer
+pidgin	Pidgin	lucide:message-square	3E86A8	im.pidgin.Pidgin3,im.pidgin.Pidgin,pidgin3
+psensor	Psensor	lucide:thermometer	80679A	
+qalculate-gtk	Qalculate!	lucide:sigma	80679A	io.github.Qalculate,qalculate-qt,qalculate
+qdirstat	QDirStat	lucide:chart-pie	4E7A86	org.qdirstat.QDirStat,io.github.shundhammer.qdirstat
+qjackctl	QjackCtl	lucide:cable	587F78	org.rncbc.qjackctl
+recoll	Recoll	lucide:text-search	587F78	org.recoll.recoll
+redshift-gtk	Redshift	lucide:moon-star	587F78	redshift
+reflector	Reflector	lucide:refresh-cw	647A9E	
+satty	Satty	lucide:highlighter	647A9E	com.gabm.satty
+snapper-gui	Snapper	lucide:camera	80679A	
+spacefm	SpaceFM	lucide:rocket	4E7A86	
+sqlitebrowser	DB Browser for SQLite	lucide:database	4F6FB5	org.sqlitebrowser.sqlitebrowser,DB.Browser.for.SQLite,db-browser-for-sqlite,sqlite
+st	st	lucide:chevron-right	5F6E88	stterm
+tigervnc	TigerVNC Viewer	lucide:monitor-up	B8674E	vncviewer
+uget	uGet	lucide:download	3E86A8	uget-gtk,com.ugetdm.uGet
+unityhub	Unity Hub	si:unity	FFFFFF	com.unity.UnityHub,unity-hub
+wdisplays	wdisplays	lucide:monitor	587F78	
+wireguard-gui	WireGuard	arc:wireguard	88171A	wg-quick,wireguird
+xfce4-taskmanager	Task Manager	lucide:list-checks	4E7A86	
+xreader	Xreader	lucide:book-open	B8674E	
+net.mullvad.MullvadBrowser	Mullvad Browser	si:mullvad	294D73	mullvadbrowser,mullvad-browser
+org.kde.filelight	Filelight	lucide:chart-pie	587F78	filelight
+net.supertuxkart.SuperTuxKart	SuperTuxKart	arc:supertuxkart	2E8B57	supertuxkart
+org.upscayl.Upscayl	Upscayl	lucide:maximize	B8674E	upscayl
+com.github.Rosalie241.RMG	Rosalie's Mupen GUI	lucide:gamepad	8E5BB5	rmg,rosalie-s-mupen-gui
+org.gnome.World.PikaBackup	Pika Backup	lucide:archive-restore	80679A	pikabackup,pika-backup
+org.jellyfin.JellyfinServer	Jellyfin Server	si:jellyfin	00A4DC	jellyfinserver,jellyfin-server
+io.github.seadve.Kooha	Kooha	lucide:circle-dot	647A9E	kooha
+net.cozic.joplin_desktop	Joplin	arc:joplin	1071D3	joplin_desktop,joplin
+app.fluxer.Fluxer	Fluxer	arc:fluxer	4641D9	fluxer
+sh.ppy.osu	osu!	arc:osu	FF66AA	osu
+io.github.celluloid_player.Celluloid	Celluloid	lucide:clapperboard	C0567A	celluloid
+one.ablaze.floorp	Floorp	si:floorp	5309E8	floorp
+org.darktable.Darktable	darktable	lucide:aperture	B8674E	darktable
+org.flycast.Flycast	Flycast	arc:flycast	E07B24	flycast
+io.github.benjamimgois.goverlay	Goverlay	lucide:layers	8E5BB5	goverlay
+com.ktechpit.red	Red	lucide:tv-minimal-play	9C5F9E	
+no.mifi.losslesscut	LosslessCut	lucide:scissors	B0526A	losslesscut
+dev.deedles.Trayscale	Trayscale	lucide:waypoints	6A7480	trayscale
+io.github.wivrn.wivrn	WiVRn server	lucide:glasses	A4538F	wivrn,wivrn-server
+dev.eden_emu.eden	Eden	lucide:gamepad	8E5BB5	eden
+io.gitlab.secu_design.usb-imager	USB Imager	lucide:usb	587F78	usb-imager
+awesome	awesome	lucide:layout-dashboard	5F6E88	
+xfce4-terminal	Xfce Terminal	lucide:square-terminal	6A7480	org.xfce.terminal,xfce-terminal
+ru.yandex.Browser	Yandex Browser	lucide:globe	3E86A8	yandex-browser
+org.desktop_plus.desktop-plus	Desktop Plus	lucide:git-branch	3F7C9E	desktop-plus
+page.tesk.Refine	Refine	lucide:sliders-horizontal	587F78	refine
+org.raspberrypi.rpi-imager	Raspberry Pi Imager	si:raspberrypi	A22846	rpi-imager,raspberry-pi-imager
+io.github.unknownskl.greenlight	Greenlight	lucide:gamepad-2	5576B8	greenlight
+org.waywallen.waywallen	waywallen	lucide:wallpaper	B8674E	waywallen
+com.play0ad.zeroad	0 A.D.	lucide:castle	A4538F	zeroad,0-a-d
+ch.tlaun.TL	Legacy Launcher	lucide:pickaxe	6C68AE	legacy-launcher
+com.jgraph.drawio.desktop	draw.io	si:diagramsdotnet	F08705	draw-io
+org.kde.kcalc	KCalc	lucide:calculator	647A9E	kcalc
+com.naps2.Naps2	NAPS2	lucide:scan-line	7D6BB0	naps2
+io.github.diegopvlk.Cine	Cine	lucide:film	9C5F9E	cine
+com.geeks3d.furmark	FurMark	lucide:flame	4E7A86	furmark
+de.schmidhuberj.DieBahn	Railway	lucide:train-front	647A9E	diebahn,railway
+com.system76.Popsicle	Popsicle	lucide:usb	6A7480	popsicle
+org.gnome.gitlab.somas.Apostrophe	Apostrophe	lucide:file-pen-line	4C7FA8	apostrophe
+com.adobe.Reader	Adobe Reader	lucide:file-text	8A7A45	adobe-reader
+org.luanti.luanti	Luanti	lucide:pickaxe	8E5BB5	luanti
+com.rafaelmardojai.Blanket	Blanket	lucide:cloud-rain	9C5F9E	blanket
+org.kde.kolourpaint	KolourPaint	lucide:paint-bucket	B8674E	kolourpaint
+info.cemu.Cemu	Cemu	lucide:gamepad	8E5BB5	cemu
+com.github.qarmin.czkawka	Czkawka	lucide:copy-x	6A7480	czkawka
+io.github.catpieleaf.Stud	Stud	lucide:blocks	A4538F	
+me.timschneeberger.jdsp4linux	JamesDSP	arc:jamesdsp	C0567A	jdsp4linux,jamesdsp
+org.mozilla.vpn	Mozilla VPN	arc:mozilla_vpn	3E86A8	mozilla-vpn
+io.github.db_mobile.resonance	Resonance	lucide:webhook	3F7C9E	resonance
+io.gitlab.liferooter.TextPieces	Text Pieces	lucide:text-cursor-input	587F78	textpieces,text-pieces
+io.mgba.mGBA	mGBA	lucide:gamepad	A4538F	mgba
+dev.edfloreshz.CosmicTweaks	Tweaks	lucide:settings-2	587F78	cosmictweaks
+atril	Atril	lucide:book-open	7D6BB0	
+carla	Carla	lucide:cable	B0526A	studio.kx.carla
+cutter	Cutter	lucide:bug	4F6FB5	re.rizin.cutter
+electrum	Electrum	arc:electrum	3E86A8	org.electrum.electrum
+engrampa	Engrampa	lucide:file-archive	6A7480	
+featherpad	FeatherPad	lucide:feather	4F6FB5	
+git-cola	Git Cola	lucide:git-commit-horizontal	3F7C9E	com.github.git_cola.git-cola
+gitg	gitg	lucide:git-graph	5B62A8	org.gnome.gitg
+gnome-characters	Characters Map	lucide:languages	587F78	gucharmap
+guake	Guake	lucide:square-terminal	6A7480	
+insync	Insync	arc:insync	80679A	
+irssi	Irssi	lucide:message-square-code	587F78	
+jetbrains-rubymine	RubyMine	si:rubymine	000000	rubymine,com.jetbrains.RubyMine
+kdiff3	KDiff3	lucide:git-compare	4F6FB5	org.kde.kdiff3
+lazygit	lazygit	lucide:git-pull-request	6A7480	
+links	Links	lucide:link	5576B8	
+min	Min	lucide:globe	5576B8	min-browser
+mysql-workbench	MySQL Workbench	lucide:database	80679A	
+niri	niri	si:niri	D55C44	
+nordvpn-gui	NordVPN	arc:nordvpn	4687FF	nordvpn
+onedrivegui	OneDrive	lucide:cloud	80679A	
+org.kde.akregator	Akregator	lucide:rss	2F8F8A	akregator
+org.kde.kget	KGet	lucide:download	2F8F8A	kget
+org.kde.konqueror	Konqueror	lucide:compass	2F8F8A	konqueror,konqbrowser
+pgadmin4	pgAdmin	lucide:database	5B62A8	org.pgadmin.pgadmin4,pgadmin
+synapse	Synapse	lucide:command	80679A	
+tig	tig	lucide:git-commit-vertical	647A9E	
+unreal-editor	Unreal Engine	si:unrealengine	0E1128	UnrealEditor,com.epicgames.UnrealEditor,unreal-engine
+weechat	WeeChat	arc:weechat	80679A	
+woeusb	WoeUSB	lucide:usb	647A9E	woeusbgui
+xscreensaver	XScreenSaver	lucide:monitor	647A9E	xscreensaver-settings
+zulucrypt	zuluCrypt	lucide:lock-keyhole	587F78	
+org.geogebra.GeoGebra	GeoGebra	arc:geogebra	7B8F48	geogebra
+com.viber.Viber	Viber	arc:viber	7360F2	viber
+ch.threema.threema-desktop	Threema Beta	si:threema	3FE669	threema-desktop,threema-beta
+com.github.maoschanz.drawing	Drawing	lucide:pen-tool	A9608A	drawing
+com.parsecgaming.parsec	Parsec	arc:parsec	2F8F8A	parsec
+org.cryptomator.Cryptomator	Cryptomator	arc:cryptomator	49B04A	cryptomator
+org.zotero.Zotero	Zotero	si:zotero	CC2936	zotero
+org.dupot.easyflatpak	Easyflatpak	lucide:package-check	4E7A86	easyflatpak
+org.kde.gcompris	GCompris	arc:gcompris	7B8F48	gcompris
+org.turbowarp.TurboWarp	TurboWarp	lucide:blocks	3F7C9E	turbowarp
+org.kde.kpat	KPatience	lucide:spade	6C68AE	kpat,kpatience
+org.freac.freac	fre:ac	lucide:disc-3	C0567A	freac,fre-ac
+io.github.wiiznokes.fan-control	Fan Control	lucide:fan	6A7480	fan-control
+io.github.tobagin.karere	Karere	lucide:message-circle	5576B8	karere
+org.cosmic_utils.enroll	Enroll	lucide:fingerprint-pattern	587F78	enroll
+io.github.amit9838.mousam	Mousam	lucide:cloud-sun	587F78	mousam
+io.gitlab.theevilskeleton.Upscaler	Upscaler	lucide:maximize-2	7D6BB0	upscaler
+com.github.dail8859.NotepadNext	Notepad Next	lucide:notebook-pen	647A9E	notepadnext,notepad-next
+hu.irl.cameractrls	Cameractrls	lucide:webcam	B0526A	cameractrls
+org.fkoehler.KTailctl	KTailctl	lucide:waypoints	5F6E88	ktailctl
+dev.fredol.open-tv	Fred TV	lucide:tv	C0567A	open-tv,fred-tv
+org.x.Warpinator	Warpinator	arc:warpinator	2F8F8A	warpinator
+org.kde.digikam	digiKam	lucide:images	B8674E	digikam
+com.vixalien.sticky	Sticky Notes	lucide:sticky-note	587F78	sticky,sticky-notes
+org.gnome.gitlab.YaLTeR.VideoTrimmer	Video Trimmer	lucide:scissors	B0526A	videotrimmer,video-trimmer
+io.bassi.Amberol	Amberol	lucide:disc-album	9C5F9E	amberol
+org.musicbrainz.Picard	MusicBrainz Picard	si:musicbrainz	BA478F	picard,musicbrainz-picard
+io.github.radiolamp.mangojuice	Mango Juice	lucide:gauge	587F78	mangojuice,mango-juice
+com.github.taiko2k.tauonmb	Tauon	lucide:music	C0567A	tauonmb,tauon
+org.mixxx.Mixxx	Mixxx DJ Software	lucide:disc-3	C0567A	mixxx,mixxx-dj-software
+xyz.z3ntu.razergenie	RazerGenie	lucide:mouse	6A7480	razergenie
+org.gnome.Solanum	Solanum	lucide:timer	80679A	solanum
+com.bilingify.readest	Readest	lucide:book-open	8A7A45	readest
+io.gitlab.news_flash.NewsFlash	Newsflash	lucide:newspaper	5576B8	newsflash
+io.github.heathcliff26.turbo-clicker	Turbo Clicker	lucide:mouse-pointer-click	647A9E	turbo-clicker
+org.mamedev.MAME	MAME	lucide:joystick	6C68AE	mame
+com.collaboraoffice.Office	Collabora Office	arc:collabora_office	4C7FA8	collabora-office
+org.gnome.Aisleriot	Aisleriot Solitaire	lucide:club	8E5BB5	aisleriot,aisleriot-solitaire
+lynx	Lynx	lucide:globe	3E86A8	
+monero-wallet-gui	Monero GUI	lucide:coins	3E86A8	org.getmonero.Monero,monero,monero-gui
+org.gnome.Epiphany	GNOME Web	lucide:globe	3E86A8	epiphany,epiphany-browser,gnome-web
+org.kde.falkon	Falkon	lucide:bird	3E86A8	falkon
+w3m	w3m	lucide:globe	5576B8	
+io.gdevelop.ide	GDevelop	lucide:shapes	3F7C9E	gdevelop
+com.snes9x.Snes9x	Snes9x	arc:snes9x	6B5CA5	snes9x
+org.gnome.Brasero	Brasero	lucide:disc	9C5F9E	brasero
+me.proton.Lumo	Lumo	lucide:bot	5E8F62	lumo
+org.qgis.qgis	QGIS Desktop	si:qgis	589632	qgis,qgis-desktop
+com.poweriso.PowerISO	PowerISO	lucide:disc	80679A	poweriso
+com.google.EarthPro	Google Earth Pro	lucide:earth	2F8F8A	earthpro,google-earth-pro
+org.gnome.Mahjongg	Mahjongg	lucide:layout-grid	8E5BB5	mahjongg
+com.keepsolid.VpnUnlimited	VPN Unlimited	lucide:shield	2F8F8A	vpnunlimited,vpn-unlimited
+com.github.zocker_160.SyncThingy	SyncThingy	lucide:refresh-cw	5576B8	syncthingy
+io.github.realmazharhussain.GdmSettings	GDM Settings	lucide:log-in	5F6E88	gdmsettings,gdm-settings
+org.kde.minuet	Minuet	lucide:music-4	4D86A0	minuet
+com.github.flxzt.rnote	Rnote	lucide:notebook-pen	A9608A	rnote
+ch.openboard.OpenBoard	OpenBoard	lucide:presentation	A86F3E	openboard
+jp.nonbili.noutube	NouTube	lucide:tv-minimal-play	C0567A	noutube
+app.polychromatic.controller	Polychromatic	lucide:lightbulb	5F6E88	controller,polychromatic
+org.angryip.ipscan	Angry IP Scanner	lucide:radar	2F8F8A	ipscan,angry-ip-scanner
+io.github.maniacx.BudsLink	BudsLink	lucide:headphones	80679A	budslink
+io.github.fastrizwaan.WineZGUI	WineZGUI	lucide:wine	6C68AE	winezgui
+io.github.giantpinkrobots.flatsweep	Flatsweep	lucide:trash	80679A	flatsweep
+org.gnome.SoundRecorder	Sound Recorder	lucide:mic-vocal	C0567A	soundrecorder,sound-recorder
+com.ultimaker.cura	UltiMaker Cura	lucide:printer	587F78	cura,ultimaker-cura
+app.organicmaps.desktop	Organic Maps	arc:organicmaps	006C35	organic-maps
+de.haeckerfelix.Fragments	Fragments	lucide:magnet	80679A	fragments
+org.gnome.Chess	GNOME Chess	lucide:chess-knight	8E5BB5	chess,gnome-chess
+org.gnome.gitlab.wwarner.Solitaire	Solitaire	lucide:spade	A4538F	solitaire
+re.fossplant.vmlinux-to-elf	vmlinux-to-elf	lucide:file-cog	647A9E	vmlinux-to-elf
+com.onepassword.OnePassword	1Password	arc:_1password	0572EC	onepassword,1password
+chat.simplex.simplex	SimpleX Chat	arc:simplex_chat	80679A	simplex,simplex-chat
+org.kde.kwi	Kwi	lucide:terminal	5F6E88	kwi
+com.github.neithern.g4music	Gapless	lucide:music-4	9C5F9E	g4music,gapless
+com.leinardi.Cautes	Cautes	lucide:flame	5F6E88	cautes
+dev.goats.xivlauncher	XIVLauncher	lucide:sword	6C68AE	xivlauncher
+me.proton.Authenticator	Proton Authenticator	arc:proton_authenticator	647A9E	proton-authenticator
+net.blockbench.Blockbench	Blockbench	si:blockbench	1E93D9	blockbench
+net.epson.epsonscan2	Epson Scan 2	lucide:scan-line	A9608A	epsonscan2,epson-scan-2
+org.tenacityaudio.Tenacity	Tenacity	lucide:mic	B0526A	tenacity
+com.yubico.yubioath	Yubico Authenticator	arc:yubico_authenticator	80679A	yubioath,yubico-authenticator
+app.drey.Warp	Warp	lucide:send	647A9E	
+com.github.mtkennerly.ludusavi	Ludusavi	lucide:save	6C68AE	ludusavi
+net.code_industry.MasterPDFEditor	Master PDF Editor	lucide:file-pen	5E8F62	masterpdfeditor,master-pdf-editor
+app.twintaillauncher.ttl	Twintail Launcher	lucide:cherry	6C68AE	ttl,twintail-launcher
+io.github.antimicrox.antimicrox	AntiMicroX	lucide:gamepad-directional	647A9E	antimicrox
+lxterminal	LXTerminal	lucide:square-terminal	6A7480	
+qterminal	QTerminal	lucide:square-terminal	5F6E88	
+org.learningequality.Kolibri	Kolibri	lucide:graduation-cap	7B8F48	kolibri
+io.itch.itch	itch	lucide:dice-5	6C68AE	itch
+io.github.chidiwilliams.Buzz	Buzz	lucide:captions	B0526A	buzz
+net.codelogistics.clicker	Clicker	lucide:pointer	647A9E	clicker
+org.srb2.SRB2	Sonic Robo Blast 2	lucide:zap	6C68AE	srb2,sonic-robo-blast-2
+com.adamcake.Bolt	Bolt Launcher	lucide:swords	6C68AE	bolt,bolt-launcher
+io.github.alper_han.crossmacro	CrossMacro	lucide:repeat	80679A	crossmacro
+moe.launcher.an-anime-game-launcher	An Anime Game Launcher	lucide:cherry	6C68AE	an-anime-game-launcher
+com.super_productivity.SuperProductivity	Super Productivity	lucide:list-todo	5E8F62	superproductivity,super-productivity
+org.kde.kclock	Clock	lucide:clock	587F78	kclock
+io.github.hmlendea.geforcenow-electron	GeForce NOW Electron	lucide:cloud-lightning	8E5BB5	geforcenow-electron,geforce-now-electron
+org.equicord.equibop	Equibop	lucide:message-circle	3E86A8	equibop
+com.markopejic.downloader	Media Downloader	lucide:download	B0526A	downloader,media-downloader
+nl.euro_office.desktopeditors	Euro-Office	lucide:file-spreadsheet	8A7A45	euro-office
+org.gnome.Shotwell	Shotwell	lucide:gallery-vertical-end	7D6BB0	shotwell
+org.polymc.PolyMC	PolyMC	lucide:pickaxe	A4538F	polymc
+io.github.nozwock.Packet	Packet	lucide:send-horizontal	647A9E	packet
+app.xmcl.voxelum	X Minecraft Launcher	lucide:pickaxe	8E5BB5	voxelum,x-minecraft-launcher
+org.stellarium.Stellarium	Stellarium	arc:stellarium	4D86A0	stellarium
+com.warlordsoftwares.wallpaper-app-4kwall	4KWALL	lucide:wallpaper	7D6BB0	wallpaper-app-4kwall,4kwall
+com.github.Darazaki.Spedread	Spedread	lucide:book-open-check	587F78	spedread
+org.kde.kweather	Weather	lucide:thermometer-sun	587F78	kweather
+io.github.fastrizwaan.WineCharm	WineCharm	lucide:wine	647A9E	winecharm
+net.scribus.Scribus	Scribus	lucide:newspaper	A9608A	scribus
+io.ente.auth	Ente Auth	arc:ente_auth	587F78	ente-auth
+com.lunarclient.LunarClient	Lunar Client	lucide:moon	A4538F	lunarclient,lunar-client
+info.febvre.Komikku	Komikku	lucide:book-heart	7D6BB0	komikku
+org.gnome.World.Secrets	Secrets	lucide:lock	587F78	secrets
+org.kde.audiotube	AudioTube	lucide:headphones	9C5F9E	audiotube
+io.github.CyberTimon.RapidRAW	RapidRAW	lucide:aperture	B8674E	rapidraw
+io.github.prateekmedia.appimagepool	AppImage Pool	lucide:package-plus	587F78	appimagepool,appimage-pool
+org.openscad.OpenSCAD	OpenSCAD	si:openscad	F9D72C	openscad
+com.mastermindzh.tidal-hifi	TIDAL Hi-Fi	lucide:audio-lines	C0567A	tidal-hifi,tidal-hi-fi
+com.playonlinux.PlayOnLinux4	PlayOnLinux 4	lucide:wine	80679A	playonlinux4,playonlinux-4
+com.usebruno.Bruno	Bruno	si:bruno	F4AA41	bruno
+io.moonfin.moonfin	Moonfin	lucide:tv-minimal-play	B0526A	moonfin
+org.thonny.Thonny	Thonny	lucide:graduation-cap	4F6FB5	thonny
+com.tomjwatson.Emote	Emote	lucide:smile	647A9E	emote
+io.github.arunsivaramanneo.GPUViewer	GPU-Viewer	lucide:microchip	6A7480	gpuviewer,gpu-viewer
+io.github.hakandundar34coding.system-monitoring-center	System Monitoring Center	lucide:chart-line	4E7A86	
+com.bitwig.BitwigStudio	Bitwig Studio	si:bitwig	FF5A00	bitwigstudio,bitwig-studio
+org.supertuxproject.SuperTux	SuperTux	arc:supertux	2B78C5	supertux
+org.cutwire.Drift	Drift	lucide:clapperboard	C0567A	drift
+com.getmailspring.Mailspring	Mailspring	lucide:mail	5576B8	mailspring
+io.github.tuner_labs.tuner	Tuner	lucide:radio-tower	C0567A	tuner
+io.github.totoshko88.RustConn	RustConn	lucide:server	3E86A8	rustconn
+at.vintagestory.VintageStory	Vintage Story	lucide:mountain	A4538F	vintagestory,vintage-story
+com.github.jkotra.eovpn	eOVPN	lucide:globe-lock	5576B8	eovpn
+org.cubocore.CoreKeyboard	CoreKeyboard	lucide:keyboard	587F78	corekeyboard
+io.github.edewin.corex	CoreX Hardware Monitor	lucide:thermometer	4E7A86	corex,corex-hardware-monitor
+com.warlordsoftwares.pdf-30-in-1	PDF 30-in-1	lucide:files	4C7FA8	pdf-30-in-1
+io.github.mfat.sshpilot	SSH Pilot	lucide:server-cog	80679A	sshpilot,ssh-pilot
+com.abdownloadmanager.abdownloadmanager	AB Download Manager	si:abdownloadmanager	897BFF	abdownloadmanager,ab-download-manager
+org.fooyin.fooyin	fooyin	lucide:list-music	C0567A	fooyin
+com.notesnook.Notesnook	Notesnook	arc:notesnook	000000	notesnook
+org.nicotine_plus.Nicotine	Nicotine+	lucide:share-2	5576B8	nicotine
+io.github.OpenToonz	OpenToonz	lucide:origami	B8674E	opentoonz
+org.jeffvli.feishin	Feishin	arc:feishin	9C5F9E	feishin
+org.kde.kmahjongg	KMahjongg	lucide:layout-grid	A4538F	kmahjongg
+com.notion.app.desktop.notion	Notion	arc:notion	000000	notion
+org.opencpn.OpenCPN	OpenCPN	lucide:ship-wheel	7D6BB0	opencpn
+network.loki.Session	Session Desktop	arc:session	000000	session,session-desktop
+de.mediathekview.MediathekView	MediathekView	lucide:tv	9C5F9E	mediathekview
+org.gnome.Podcasts	Podcasts	lucide:podcast	B0526A	podcasts
+io.github.revisto.drum-machine	Drum Machine	lucide:drum	C0567A	drum-machine
+me.kozec.syncthingtk	Syncthing GTK	lucide:refresh-cw	80679A	syncthingtk,syncthing-gtk
+com.indomitusgroup.indipdf	indiPDF	lucide:file-pen	4C7FA8	indipdf
+com.pokemmo.PokeMMO	PokeMMO	arc:pokemmo	6C68AE	pokemmo
+com.warlordsoftwares.media-downloader	Media Downloader	lucide:download	5576B8	
+org.librecad.librecad	LibreCAD	lucide:drafting-compass	B8674E	librecad
+org.spotube.spotube	Spotube	arc:spotube	B0526A	spotube
+top.akizip.akizip	Akizip	lucide:file-archive	647A9E	akizip
+io.github.debasish_patra_1987.linuxthemestore	Linux Theme Store	lucide:palette	647A9E	linuxthemestore,linux-theme-store
+page.codeberg.impromptux.ytdl-gui	Yt Downloader	lucide:arrow-down-to-line	C0567A	ytdl-gui,yt-downloader
+no.bragefuglseth.Keypunch	Keypunch	lucide:keyboard	7B8F48	keypunch
+io.github.bhack.mini-eq	Mini EQ	lucide:sliders-vertical	9C5F9E	mini-eq
+io.github.Geocld.XStreamingDesktop	XStreamingDesktop	lucide:gamepad-2	3E86A8	xstreamingdesktop
+com.steamgriddb.SGDBoop	SGDBoop	lucide:image-plus	80679A	sgdboop
+de.schmidhuberj.tubefeeder	Pipeline	lucide:play	C0567A	tubefeeder,pipeline
+com.tencent.WeChat	WeChat	arc:wechat	07C160	wechat
+app.ytmdesktop.ytmdesktop	YTMDesktop	lucide:circle-play	9C5F9E	ytmdesktop
+org.kiwix.desktop	Kiwix	arc:kiwix	000000	kiwix
+com.nuclearplayer.Nuclear	Nuclear	lucide:atom	9C5F9E	nuclear
+org.kde.ktorrent	KTorrent	lucide:magnet	3E86A8	ktorrent
+net.newpipe.NewPipe	NewPipe (unofficial port)	arc:newpipe	CD201F	newpipe,newpipe-unofficial-port
+ua.org.brezblock.q4wine	q4wine	lucide:wine	6A7480	q4wine
+rs.ruffle.Ruffle	Ruffle	arc:ruffle	C0567A	ruffle
+net.blip.Blip	Blip	lucide:send	2F8F8A	blip
+io.github.gopher64.gopher64	Gopher64	lucide:gamepad	6C68AE	gopher64
+app.grayjay.Grayjay	Grayjay	arc:grayjay	B0526A	grayjay
+com.mikrotik.WinBox	WinBox	si:mikrotik	293239	winbox
+net.nymtech.NymVPN	NymVPN	lucide:globe-lock	3E86A8	nymvpn
+com.github.iwalton3.jellyfin-mpv-shim	Jellyfin MPV Shim	lucide:tv-minimal-play	C0567A	jellyfin-mpv-shim
+bspwm	bspwm	lucide:layout-panel-left	5F6E88	
+cool-retro-term	cool-retro-term	lucide:square-terminal	6A7480	
+nyxt	Nyxt	lucide:keyboard	3E86A8	engineer.atlas.Nyxt
+com.github.d4nj1.tlpui	TLP-UI	lucide:battery-charging	4E7A86	tlpui,tlp-ui
+com.github.vkohaupt.vokoscreenNG	vokoscreenNG	lucide:video	B0526A	vokoscreenng
+xyz.ketok.Speedtest	Speedtest	lucide:gauge	3E86A8	speedtest
+com.github.hluk.copyq	CopyQ	lucide:clipboard-list	647A9E	copyq
+org.xonotic.Xonotic	Xonotic	lucide:crosshair	8E5BB5	xonotic
+net.agalwood.Motrix	Motrix	lucide:download	2F8F8A	motrix
+tv.plex.PlexHTPC	Plex HTPC	lucide:tv	C0567A	plexhtpc,plex-htpc
+dev.diegovsky.Riff	Riff	lucide:music-2	9C5F9E	riff
+edu.mit.Scratch	Scratch	arc:scratch	855CD6	scratch
+fr.free.Homebank	HomeBank	lucide:house	4C7FA8	homebank
+com.github.dynobo.normcap	NormCap	lucide:scan-text	80679A	normcap
+com.github.marktext.marktext	MarkText	lucide:heading	4C7FA8	marktext
+org.jaspstats.JASP	JASP	lucide:chart-scatter	5A72A8	jasp
+com.github.finefindus.eyedropper	Eyedropper	lucide:pipette	5B62A8	eyedropper
+net.donnybeelo.Convey	Convey	lucide:send	2F8F8A	convey
+io.github.giantpinkrobots.varia	Varia	lucide:arrow-down-to-line	5576B8	varia
+de.bund.ausweisapp.ausweisapp2	AusweisApp	arc:ausweisapp	647A9E	ausweisapp2,ausweisapp
+com.sweethome3d.Sweethome3d	Sweet Home 3D	lucide:sofa	7D6BB0	sweethome3d,sweet-home-3d
+org.openmw.OpenMW	OpenMW	arc:openmw	6C68AE	openmw
+app.drey.Dialect	Dialect	lucide:languages	3E86A8	dialect
+com.stremio.Service	Stremio Service	si:stremio	685CEE	service,stremio-service
+org.jamovi.jamovi	jamovi	lucide:chart-column	3C8C7E	jamovi
+io.github.zarestia_dev.rclone-manager	RClone Manager	lucide:cloud-cog	5576B8	rclone-manager
+io.github.mpc_qt.mpc-qt	MPC-QT	lucide:film	9C5F9E	mpc-qt
+org.freefilesync.FreeFileSync	FreeFileSync	lucide:folder-sync	80679A	freefilesync
+com.github.libresprite.LibreSprite	LibreSprite	lucide:grid-2x2	B8674E	libresprite
+us.materialio.Materialious	Materialious	arc:materialious	9C5F9E	materialious
+io.github.bitpainter75.ferrumpix	FerrumPix	lucide:layers	B8674E	ferrumpix
+org.clementine_player.Clementine	Clementine	lucide:citrus	C0567A	clementine
+dev.aunetx.deezer	Deezer	arc:deezer	A238FF	deezer
+org.pvermeer.WebAppHub	Web App Hub	lucide:app-window	587F78	webapphub,web-app-hub
+io.gitlab.adhami3310.Converter	Switcheroo	lucide:repeat-2	B8674E	converter,switcheroo
+com.tutanota.Tutanota	Tuta (Experimental)	si:tuta	850122	tutanota,tuta-experimental
+io.github.berarma.Oversteer	Oversteer	lucide:ship-wheel	8E5BB5	oversteer
+com.orama_interactive.Pixelorama	Pixelorama	lucide:grid-3x3	A9608A	pixelorama
+io.github.qwersyk.Newelle	Newelle	lucide:bot-message-square	587F78	newelle
+org.kde.skanpage	Skanpage	lucide:scan	B8674E	skanpage
+net.opentabletdriver.OpenTabletDriver	OpenTabletDriver	lucide:pen-tool	4E7A86	opentabletdriver
+sh.cider.Cider	Cider	lucide:apple	9C5F9E	cider
+org.triliumnotes.Trilium	Trilium Notes	arc:triliumnotes	8A7A45	trilium,trilium-notes
+space.gaiasky.GaiaSky	Gaia Sky	lucide:telescope	A86F3E	gaiasky,gaia-sky
+org.zdoom.UZDoom	UZDoom	lucide:skull	A4538F	uzdoom
+net.shadps4.shadPS4	shadPS4	lucide:gamepad-directional	8E5BB5	shadps4
+com.thincast.client	Thincast Remote Desktop Client	lucide:monitor-up	2F8F8A	thincast-remote-desktop-client
+com.github.wwmm.pulseeffects	PulseEffects	lucide:audio-waveform	9C5F9E	pulseeffects
+io.github.mhogomchungu.media-downloader	Media Downloader	lucide:download	2F8F8A	
+org.kde.kamoso	Kamoso	lucide:webcam	C0567A	kamoso
+io.github.hkdb.Aerion	Aerion	lucide:mail	5576B8	aerion
+io.github.astralvixen.geforce-infinity	GeForce Infinity	lucide:cloud-lightning	5576B8	geforce-infinity
+io.github.dvlv.boxbuddyrs	BoxBuddy	lucide:container	587F78	boxbuddyrs,boxbuddy
+app.comaps.comaps	CoMaps	arc:comaps	7B8F48	comaps
+com.core447.StreamController	StreamController	lucide:layout-grid	4E7A86	streamcontroller
+io.gitlab.metadatacleaner.metadatacleaner	Metadata Cleaner	lucide:eraser	80679A	metadatacleaner,metadata-cleaner
+com.dosbox_x.DOSBox-X	DOSBox-X	lucide:save	6C68AE	dosbox-x
+com.github.marhkb.Pods	Pods	lucide:container	5B62A8	pods
+community.pathofbuilding.PathOfBuilding	Path of Building	lucide:route	8E5BB5	pathofbuilding,path-of-building
+org.kde.marknote	Marknote	lucide:notebook	4C7FA8	marknote
+dev.edfloreshz.Calculator	Calculator	lucide:calculator	80679A	
+org.kde.kid3	Kid3	lucide:tags	B0526A	kid3
+org.ferdium.Ferdium	Ferdium	lucide:messages-square	2F8F8A	ferdium
+io.github.Soundux	Soundux	lucide:speaker	C0567A	soundux
+io.github.dosbox-staging	DOSBox Staging	lucide:save	80679A	dosbox-staging
+org.gnome.gThumb	Thumbnails	lucide:images	A9608A	gthumb,thumbnails
+org.tuxpaint.Tuxpaint	Tux Paint	lucide:pencil-ruler	4D86A0	tuxpaint,tux-paint
+com.plexamp.Plexamp	Plexamp	lucide:disc-3	9C5F9E	plexamp
+io.github.JakubMelka.Pdf4qt	PDF4QT	lucide:file-pen	8A7A45	pdf4qt
+net.openra.OpenRA	OpenRA	lucide:shield	6C68AE	openra
+me.iepure.devtoolbox	Dev Toolbox	lucide:toolbox	5B62A8	devtoolbox,dev-toolbox
+app.drey.EarTag	Ear Tag	lucide:tag	9C5F9E	eartag,ear-tag
+eu.nokun.MirrorHall	Mirror Hall	lucide:monitor-smartphone	3E86A8	mirrorhall,mirror-hall
+io.github.lullabyX.sone	SONE	lucide:audio-lines	B0526A	sone
+io.github.webcamoid.Webcamoid	Webcamoid	lucide:webcam	B0526A	webcamoid
+org.gnome.Music	Music	lucide:music	B0526A	
+org.openttd.OpenTTD	OpenTTD	arc:openttd	8E5BB5	openttd
+io.github.IshuSinghSE.aurynk	Aurynk	lucide:smartphone	647A9E	aurynk
+com.atlauncher.ATLauncher	ATLauncher	lucide:pickaxe	8E5BB5	atlauncher
+com.github.tenderowl.frog	Frog	lucide:scan-text	587F78	frog
+org.kde.drawy	Drawy	lucide:pencil-line	B8674E	drawy
+com.teamspeak.TeamSpeak	TeamSpeak	arc:teamspeak	4B69B6	teamspeak
+com.warlordsoftwares.formatlab	FormatLab	lucide:arrow-left-right	647A9E	formatlab
+org.flightgear.FlightGear	FlightGear	lucide:plane	A4538F	flightgear
+page.codeberg.libre_menu_editor.LibreMenuEditor	Main Menu	lucide:menu	587F78	libremenueditor,main-menu
+io.github.focustimerhq.FocusTimer	Focus Timer	lucide:timer	647A9E	focustimer,focus-timer
+io.github.zaedus.spider	Spider	lucide:globe	3E86A8	spider
+com.github.ADBeveridge.Raider	File Shredder	lucide:shredder	80679A	raider,file-shredder
+best.ellie.StartupConfiguration	Startup Configuration	lucide:power	4E7A86	startupconfiguration,startup-configuration
+io.github.Foldex.AdwSteamGtk	AdwSteamGtk	lucide:paintbrush	6C68AE	adwsteamgtk
+org.kde.koko	Koko	lucide:images	7D6BB0	koko
+com.rcloneui.RcloneUI	Rclone UI	lucide:cloud-cog	4E7A86	rcloneui,rclone-ui
+com.odnoyko.valot	Valot	lucide:clock	4C7FA8	valot
+io.github.DenysMb.Kontainer	Kontainer	lucide:container	80679A	kontainer
+net.audiorelay.AudioRelay	AudioRelay	arc:audiorelay	3E86A8	audiorelay
+org.standardnotes.standardnotes	Standard Notes	arc:standard_notes	647A9E	standardnotes,standard-notes
+com.belmoussaoui.Decoder	Decoder	lucide:qr-code	80679A	decoder
+ca.parallel_launcher.ParallelLauncher	Parallel Launcher	lucide:gamepad-2	8E5BB5	parallellauncher,parallel-launcher
+ch.protonmail.protonmail-bridge	Proton Mail Bridge	lucide:mail-check	5E8F62	protonmail-bridge,proton-mail-bridge
+io.github.nroduit.Weasis	Weasis	lucide:scan-heart	3C8C7E	weasis
+org.cloudcompare.CloudCompare	CloudCompare	lucide:scan	7D6BB0	cloudcompare
+org.soundconverter.SoundConverter	SoundConverter	lucide:file-headphone	B0526A	soundconverter
+com.yacreader.YACReader	YACReader	lucide:book-image	7D6BB0	yacreader
+org.ecosia.Browser	Ecosia Browser	lucide:leaf	3E86A8	ecosia-browser
+cc.arduino.arduinoide	Arduino IDE	si:arduino	00878F	arduinoide,arduino-ide
+net.blix.BlueMail	BlueMail	lucide:mail	4C7FA8	bluemail
+org.gnome.Notes	Notes	lucide:notebook-text	80679A	
+it.mijorus.smile	Smile	lucide:smile	647A9E	smile
+org.altlinux.Tailor	Tailor	lucide:usb	587F78	tailor
+com.steamgriddb.steam-rom-manager	Steam ROM Manager	lucide:import	647A9E	steam-rom-manager
+org.gnome.Sudoku	GNOME Sudoku	lucide:grid-3x3	A4538F	sudoku,gnome-sudoku
+io.github.davidoc26.wallpaper_selector	Wallpaper Selector	lucide:wallpaper	647A9E	wallpaper_selector,wallpaper-selector
+me.amankhanna.opendeck	OpenDeck	lucide:layout-grid	5E8F62	opendeck
+com.github.ryonakano.reco	Reco	lucide:mic	C0567A	reco
+com.ktechpit.torrhunt	TorrHunt	lucide:magnet	5576B8	torrhunt
+net.codelogistics.webapps	Web Apps	lucide:app-window	2F8F8A	webapps,web-apps
+io.github.falldaemon.engplayer	EngPlayer	lucide:tv	C0567A	engplayer
+io.github.vikdevelop.SaveDesktop	Save Desktop	lucide:save	647A9E	savedesktop,save-desktop
+com.qq.QQ	Linux QQ	arc:qq	1EBAFC	linux-qq
+net.mediaarea.MediaInfo	MediaInfo	lucide:info	C0567A	mediainfo
+com.github.sdv43.whaler	Whaler	lucide:container	5B62A8	whaler
+com.fastmail.Fastmail	Fastmail	arc:fastmail	5E8F62	fastmail
+org.kde.kalk	Calculator	lucide:calculator	647A9E	kalk
+io.github.tntwise.REAL-Video-Enhancer	REAL Video Enhancer	lucide:wand-sparkles	9C5F9E	real-video-enhancer
+ca.littlesvr.asunder	Asunder	lucide:disc	C0567A	asunder
+io.github.xyproto.zsnes	ZSNES	lucide:gamepad	A4538F	zsnes
+info.beyondallreason.bar	Beyond All Reason	lucide:rocket	8E5BB5	beyond-all-reason
+rocks.koreader.KOReader	KOReader	arc:koreader	00A89C	koreader
+io.github.zingytomato.netpeek	NetPeek	lucide:network	5576B8	netpeek
+io.github.martchus.syncthingtray	Syncthing Tray	lucide:refresh-cw	2F8F8A	syncthing-tray
+moe.sable.client	Sable	lucide:message-square	5576B8	sable
+dev.ibrahimcetin.reins	Reins: Chat for Ollama	lucide:message-circle	647A9E	reins,reins-chat-for-ollama
+io.github.moooossee.Moose	Moose	lucide:bot	3E86A8	moose
+org.kde.kstars	KStars	lucide:star	4D86A0	kstars
+com.rawtherapee.RawTherapee	RawTherapee	lucide:aperture	7D6BB0	rawtherapee
+com.actualbudget.actual	Actual Budget	arc:actual_budget	6B46C1	actual,actual-budget
+uk.org.greenend.chiark.sgtatham.putty	PuTTY	lucide:terminal	2F8F8A	putty
+page.codeberg.M23Snezhok.Vinyl	Vinyl	lucide:disc-album	B0526A	vinyl
+io.github.idescriptor.iDescriptor	iDescriptor	lucide:tablet-smartphone	80679A	idescriptor
+io.github.word_sys.word-sys-pdf-editor	word-sys PDF Editor	lucide:file-pen-line	4C7FA8	word-sys-pdf-editor
+io.github.ebonjaeger.bluejay	Bluejay	lucide:bluetooth	587F78	bluejay
+io.github.limo_app.limo	Limo	lucide:puzzle	587F78	limo
+cn.wps.wps_365	WPS 365	arc:wpsoffice	D0382B	wps_365,wps-365
+com.ktechpit.orion	Orion Torrent	lucide:magnet	3E86A8	orion,orion-torrent
+org.gnome.Builder	Builder	lucide:pencil-ruler	5B62A8	builder
+org.gnucash.GnuCash	GnuCash	lucide:piggy-bank	587F78	gnucash
+org.adishatz.Screenshot	Screenshot	lucide:crop	587F78	
+org.gnome.Mines	Mines	lucide:bomb	A4538F	mines
+io.github.spacingbat3.webcord	WebCord	lucide:message-circle	2F8F8A	webcord
+io.github.plrigaux.sysd-manager	SysD Manager	lucide:cog	647A9E	sysd-manager
+org.gnome.Crosswords	Crosswords	lucide:grid-3x3	8E5BB5	crosswords
+dev.ares.ares	ares	lucide:joystick	6C68AE	ares
+com.github.huluti.Curtail	Curtail	lucide:shrink	B8674E	curtail
+io.github.swordpuffin.rewaita	Rewaita	lucide:paint-roller	80679A	rewaita
+sa.sy.bluerecorder	Blue Recorder	lucide:video	C0567A	bluerecorder,blue-recorder
+org.sugarlabs.Paint	Paint	lucide:paintbrush-vertical	A86F3E	paint
+com.synology.SynologyDrive	Synology Drive	lucide:cloud	3E86A8	synologydrive,synology-drive
+org.gabmus.hydrapaper	HydraPaper	lucide:wallpaper	587F78	hydrapaper
+org.gtkhash.gtkhash	GtkHash	lucide:hash	80679A	gtkhash
+app.tsumiru.Tsumiru	Tsumiru	lucide:book-image	B8674E	tsumiru
+com.sidevesh.Luminance	Luminance	lucide:sun	647A9E	luminance
+com.hamrick.VueScan	VueScan	lucide:scan	A9608A	vuescan
+com.github.Anuken.Mindustry	Mindustry	arc:mindustry	8E5BB5	mindustry
+com.todoist.Todoist	Todoist	arc:todoist	E44332	todoist
+org.garudalinux.firedragon	FireDragon	lucide:flame	2F8F8A	firedragon
+com.ktechpit.formatfactory	FormatFactory	lucide:film	9C5F9E	formatfactory
+io.github.wartybix.Constrict	Constrict	lucide:shrink	C0567A	constrict
+org.altlinux.Tuner	Tuner	lucide:toggle-right	647A9E	
+io.github.congard.qnvsm	Nvidia System Monitor	lucide:gpu	80679A	qnvsm,nvidia-system-monitor
+com.danklinux.dankcalendar	Dux Calendar	lucide:calendar	4C7FA8	dankcalendar,dux-calendar
+io.sourceforge.pysolfc.PySolFC	PySolFC	lucide:spade	6C68AE	pysolfc
+re.sonny.Eloquent	Eloquent	lucide:spell-check	4C7FA8	eloquent
+com.ktechpit.pixelfx	PixelFx	lucide:image	A9608A	pixelfx
+com.github.huluti.Coulr	Coulr	lucide:pipette	B8674E	coulr
+org.feichtmeier.Musicpod	musicpod	lucide:podcast	C0567A	musicpod
+moe.launcher.the-honkers-railway-launcher	The Honkers Railway Launcher	lucide:train-front	8E5BB5	the-honkers-railway-launcher
+org.mediaharbor.MediaHarbor	MediaHarbor	lucide:headphones	C0567A	mediaharbor
+io.github.mfat.tvhplayer	TVHplayer	lucide:tv	C0567A	tvhplayer
+io.gitlab.Goodvibes	Goodvibes	lucide:radio	B0526A	goodvibes
+com.github.joseexposito.touche	Touché	lucide:hand	587F78	touche,touch
+io.github.qier222.YesPlayMusic	YesPlayMusic	lucide:music-2	9C5F9E	yesplaymusic
+io.ente.photos	Ente Photos	lucide:images	587F78	ente-photos
+im.fluffychat.Fluffychat	FluffyChat Matrix Messenger	lucide:messages-square	2F8F8A	fluffychat,fluffychat-matrix-messenger
+com.teamspeak.TeamSpeak3	TeamSpeak 3	si:teamspeak	4B69B6	teamspeak3,teamspeak-3
+dev.ters.LocalTranslate	LocalTranslate	lucide:languages	647A9E	localtranslate
+com.zettlr.Zettlr	Zettlr	si:zettlr	1CB27E	zettlr
+com.adobe.Flash-Player-Projector	Adobe Flash Player	lucide:zap	C0567A	flash-player-projector,adobe-flash-player
+com.xnview.XnConvert	XnConvert	arc:xnconvert	A9608A	xnconvert
+com.termius.Termius	Termius	arc:termius	000000	termius
+org.linux_hardware.hw-probe	Hardware Probe	lucide:stethoscope	5F6E88	hw-probe,hardware-probe
+net.fhannenheim.musicfetch	Musicfetch	lucide:music	3E86A8	musicfetch
+io.github.seinedkoda.kisel	Kisel	lucide:wine	587F78	kisel
+so.libdb.dissent	Dissent	lucide:message-square	3E86A8	dissent
+com.kgurgul.cpuinfo	CPU Info	lucide:cpu	587F78	cpuinfo,cpu-info
+io.github.TeamWheelWizard.WheelWizard	Wheel Wizard	lucide:car-front	6C68AE	wheelwizard,wheel-wizard
+org.gnome.World.Iotas	Iotas	lucide:notebook-pen	647A9E	iotas
+org.tigervnc.vncviewer	TigerVNC	lucide:monitor-up	3E86A8	
+io.github.nokse22.high-tide	High Tide	lucide:waves	647A9E	high-tide
+app.opencomic.OpenComic	OpenComic	lucide:book-image	A9608A	opencomic
+io.github.mrvladus.List	Errands	lucide:list-checks	647A9E	errands
+io.github.sugarycandybar.Crucible	Crucible	lucide:flask-conical	5F6E88	crucible
+io.github.gnacho.Scribe	Scribe	lucide:heading-1	5E8F62	scribe
+io.github.nokse22.Exhibit	Exhibit	lucide:rotate-3d	B8674E	exhibit
+com.notepadqq.Notepadqq	Notepadqq	lucide:file-code	4F6FB5	notepadqq
+com.interversehq.qView	qView	lucide:image	7D6BB0	qview
+io.github.getnf.embellish	Embellish	lucide:type	647A9E	embellish
+org.wesnoth.Wesnoth	Battle for Wesnoth	arc:battleforwesnoth	8E5BB5	wesnoth,battle-for-wesnoth
+org.sabnzbd.sabnzbd	SABnzbd	lucide:newspaper	2F8F8A	sabnzbd
+io.github.sepehr_rs.Sudoku	Sudoku	lucide:grid-3x3	A4538F	
+com.mattermost.Desktop	Mattermost	arc:mattermost	0058CC	mattermost
+fr.quentium.acters	Acters	lucide:rocket	80679A	acters
+org.zaproxy.ZAP	ZAP	si:zap	00549E	zap
+com.thebrokenrail.MCPIReborn	Minecraft: Pi Edition: Reborn	lucide:pickaxe	8E5BB5	mcpireborn,minecraft-pi-edition-reborn
+net.puddletag.puddletag	Puddletag	lucide:tags	B0526A	puddletag
+com.openwebui.open-webui	Open WebUI	lucide:bot	647A9E	open-webui
+io.github.yairm210.unciv	Unciv	arc:unciv	6C68AE	unciv
+it.mq1.TinyWiiBackupManager	TinyWiiBackupManager	lucide:hard-drive-download	8E5BB5	tinywiibackupmanager
+io.emeric.toolblex	toolBLEx	lucide:bluetooth-searching	587F78	toolblex
+net.sourceforge.ExtremeTuxRacer	Extreme Tux Racer	lucide:snowflake	8E5BB5	extremetuxracer,extreme-tux-racer
+io.appflowy.AppFlowy	AppFlowy	arc:appflowy	4C7FA8	appflowy
+com.github.geigi.cozy	Cozy	lucide:book-headphones	B0526A	cozy
+dev.bsnes.bsnes	bsnes	lucide:gamepad	A4538F	bsnes
+org.kde.qrca	Qrca	lucide:qr-code	80679A	qrca
+org.kde.kdf	KDiskFree	lucide:chart-pie	6A7480	kdf,kdiskfree
+app.go2tv.go2tv	Go2TV	lucide:cast	9C5F9E	go2tv
+io.gpt4all.gpt4all	GPT4ALL	lucide:bot	647A9E	gpt4all
+org.kde.kleopatra	Kleopatra	lucide:shield-check	80679A	kleopatra
+com.vba_m.visualboyadvance-m	VisualBoyAdvance-M	lucide:gamepad	6C68AE	visualboyadvance-m
+me.ahola.aphototoollibre	A Photo Tool (Libre)	lucide:image-up	A9608A	aphototoollibre,a-photo-tool-libre
+io.github.daniacosta_dev.AuroraMediaPlayer	Aurora Media Player	lucide:circle-play	9C5F9E	auroramediaplayer,aurora-media-player
+io.github.milkshiift.GoofCord	GoofCord	lucide:message-circle	C0567A	goofcord
+com.saivert.pwvucontrol	pwvucontrol	lucide:volume-1	80679A	pwvucontrol
+ca.desrt.dconf-editor	Dconf Editor	lucide:database	5F6E88	dconf-editor
+org.communitybig.ashyterm	Ashy Terminal	lucide:square-terminal	4E7A86	ashyterm,ashy-terminal
+org.desmume.DeSmuME	DeSmuME	lucide:gamepad	8E5BB5	desmume
+im.bernard.Nostalgia	Nostalgia	lucide:wallpaper	647A9E	nostalgia
+ca._0ldsk00l.Nestopia	Nestopia	lucide:gamepad	8E5BB5	nestopia
+com.gitlab.azymohliad.Qwertone	Qwertone	lucide:piano	B0526A	qwertone
+dev.creeperkatze.full-steam-ahead	Full Steam Ahead	lucide:import	6C68AE	full-steam-ahead
+org.kde.krecorder	Recorder	lucide:mic	80679A	krecorder,recorder
+de.berny23.virtual_surround_manager	Virtual Surround	lucide:headphones	C0567A	virtual_surround_manager,virtual-surround
+io.github.shonebinu.Brief	Brief	lucide:book-marked	80679A	brief
+io.openrct2.OpenRCT2	OpenRCT2	lucide:roller-coaster	A4538F	openrct2
+org.kde.ghostwriter	ghostwriter	lucide:ghost	4C7FA8	ghostwriter
+org.diasurgical.DevilutionX	DevilutionX	lucide:sword	6C68AE	devilutionx
+re.fossplant.songrec	SongRec	lucide:audio-lines	C0567A	songrec
+nl.andreasknoben.Laser	Laser	lucide:disc	587F78	laser
+com.gopeed.Gopeed	Gopeed	lucide:download	587F78	gopeed
+me.timschneeberger.GalaxyBudsClient	Earbud manager for Galaxy Buds	lucide:earbuds	647A9E	galaxybudsclient,earbud-manager-for-galaxy-buds
+io.github.shonebinu.Defuse	Defuse	lucide:eraser	587F78	defuse
+com.dosbox.DOSBox	DOSBox	lucide:save	8E5BB5	dosbox
+org.kartkrew.RingRacers	Dr. Robotnik's Ring Racers	lucide:circle-gauge	A4538F	ringracers,dr-robotnik-s-ring-racers
+org.octave.Octave	GNU Octave	si:octave	0790C0	octave,gnu-octave
+dev.geopjr.Collision	Collision	lucide:hash	587F78	collision
+net.fasterland.converseen	Converseen	lucide:images	B8674E	converseen
+dk.gqrx.gqrx	Gqrx	lucide:radio-tower	C0567A	gqrx
+com.ktechpit.wonderwall	WonderWall	lucide:wallpaper	B8674E	wonderwall
+io.beekeeperstudio.Studio	Beekeeper Studio	si:beekeeperstudio	FAD83B	beekeeper-studio
+chat.delta.desktop	Delta Chat	arc:delta_chat	2F8F8A	delta-chat
+ru.max.MAX	MAX	lucide:message-circle	3E86A8	max
+io.github.faridjaff.StickyNotesCanvas	Sticky Notes	lucide:sticky-note	4C7FA8	stickynotescanvas
+io.github._66HEX.Frame	Frame	lucide:repeat	B0526A	frame
+io.github.sigmasd.stimulator	Stimulator	lucide:coffee	647A9E	stimulator
+io.github.libvibrant.vibrantLinux	vibrantLinux	lucide:contrast	80679A	vibrantlinux
+net.sapples.LiveCaptions	Live Captions	lucide:captions	80679A	livecaptions,live-captions
+org.librepcb.LibrePCB	LibrePCB	lucide:circuit-board	5B62A8	librepcb
+com.github.vikdevelop.timer	Timer	lucide:hourglass	647A9E	timer
+org.kde.kmines	KMines	lucide:bomb	6C68AE	kmines
+net.displaycal.DisplayCAL	DisplayCAL	lucide:monitor-check	B8674E	displaycal
+org.temple.Bible	Holy Bible	lucide:book	A86F3E	bible,holy-bible
+dev.bragefuglseth.Fretboard	Fretboard	lucide:guitar	7B8F48	fretboard
+com.daniel15.wcc	WebCamControl	lucide:webcam	5F6E88	wcc,webcamcontrol
+jp.nonbili.meron	Meron	lucide:mail	5576B8	meron
+net.sf.VICE	VICE	lucide:keyboard	A4538F	vice
+xyz.riothedev.emojify	Emojify	lucide:smile-plus	80679A	emojify
+com.github.ztefn.haguichi	Haguichi	lucide:network	3E86A8	haguichi
+org.gaphor.Gaphor	Gaphor	lucide:workflow	4F6FB5	gaphor
+org.moneymanagerex.MMEX	MMEX Money Manager	lucide:piggy-bank	7B8F48	mmex,mmex-money-manager
+nl.hjdskes.gcolor3	Color Picker	lucide:pipette	B8674E	gcolor3,color-picker
+io.github.vmkspv.lenspect	Lenspect	lucide:shield-alert	587F78	lenspect
+com.tradingview.tradingview	TradingView	arc:tradingview	131622	tradingview
+page.codeberg.censor.Censor	Censor	lucide:eraser	8A7A45	censor
+io.github.marco_calautti.DeltaPatcher	Delta Patcher	lucide:bandage	80679A	deltapatcher,delta-patcher
+io.github.gnostiko.ready2rip	Ready to Rip	lucide:disc	9C5F9E	ready2rip,ready-to-rip
+com.borgbase.Vorta	Vorta	lucide:database-backup	80679A	vorta
+io.github.lawstorant.boxflat	Boxflat	lucide:ship-wheel	8E5BB5	boxflat
+org.gnome.Quadrapassel	Quadrapassel	lucide:toy-brick	6C68AE	quadrapassel
+com.dekomote.vermouth	Vermouth	lucide:wine	6C68AE	vermouth
+net.sourceforge.Hugin	hugin	lucide:gallery-horizontal	A9608A	hugin
+io.github.seadve.Mousai	Mousai	lucide:music	80679A	mousai
+com.github.hugolabe.Wike	Wike	lucide:book-open-text	2F8F8A	wike
+io.github.cosmic_utils.Examine	Examine	lucide:info	587F78	examine
+org.ksnip.ksnip	ksnip	lucide:scissors	647A9E	ksnip
+org.gnome.EasyTAG	EasyTAG	lucide:tags	C0567A	easytag
+org.notepadng.Notepadng	Notepadng	lucide:notepad-text	4F6FB5	notepadng
+com.jwestall.Forecast	Forecast	lucide:cloud-sun	647A9E	forecast
+io.github.ecotubehq.player	EcoTubeHQ	lucide:circle-play	9C5F9E	ecotubehq
+net.portswigger.BurpSuite-Community	Burp Suite Community	si:burpsuite	FF6633	burpsuite-community,burp-suite-community
+com.cassidyjames.butler	Butler	lucide:house	3E86A8	butler
+org.pitivi.Pitivi	Pitivi	lucide:clapperboard	B0526A	pitivi
+io.gitlab.adhami3310.Footage	Footage	lucide:scissors	6A7480	footage
+io.anytype.anytype	Anytype	lucide:notebook	647A9E	anytype
+io.github.nacho.teclas	Teclas	lucide:keyboard	4D86A0	teclas
+com.boxy_svg.BoxySVG	Boxy SVG	arc:boxy_svg	3584E3	boxysvg,boxy-svg
+io.frama.tractor.carburetor	Carburetor	lucide:venetian-mask	5576B8	carburetor
+com.simplenote.Simplenote	Simplenote	arc:simplenote	3361CC	simplenote
+com.blitterstudio.amiberry	Amiberry	lucide:save	A4538F	amiberry
+io.photoflare.photoflare	Photoflare	lucide:image	A9608A	photoflare
+org.texstudio.TeXstudio	TeXstudio	lucide:square-sigma	5E8F62	texstudio
+io.github.swordpuffin.wardrobe	Wardrobe	lucide:shirt	80679A	wardrobe
+org.kde.CrowTranslate	Crow Translate	lucide:languages	8A7A45	crowtranslate,crow-translate
+org.gramps_project.Gramps	Gramps	lucide:tree-pine	4C7FA8	gramps
+com.deepvariations.DeepVariations	DeepVariations	lucide:chess-queen	6C68AE	deepvariations
+de.wwwtech.gitte	Gitte	lucide:git-branch	4F6FB5	gitte
+org.kde.merkuro	Merkuro	lucide:calendar-check	4C7FA8	merkuro
+org.kde.kasts	Kasts	arc:kasts	5576B8	kasts
+org.kde.kmymoney	KMyMoney	lucide:piggy-bank	5E8F62	kmymoney
+ro.go.hmlendea.DL-Desktop	DL: language lessons	lucide:graduation-cap	7B8F48	dl-desktop,dl-language-lessons
+org.musacad.MusaCAD	Musa CAD	lucide:drafting-compass	7D6BB0	musacad,musa-cad
+io.github.xiaoyifang.goldendict_ng	GoldenDict-ng	lucide:book-a	A86F3E	goldendict_ng,goldendict-ng
+moe.kopuz.kopuz	Kopuz	lucide:disc-album	9C5F9E	kopuz
+nl.jknaapen.fladder	Fladder	arc:fladder	9C5F9E	fladder
+org.jitsi.jitsi-meet	Jitsi Meet	arc:jitsimeet	B0526A	jitsi-meet
+com.fogpanther.FogPanther	Fog Panther	lucide:image	7D6BB0	fogpanther,fog-panther
+org.kde.skanlite	Skanlite	lucide:scan-line	B8674E	skanlite
+org.gajim.Gajim	Gajim	lucide:message-square	2F8F8A	gajim
+ar.com.tuxguitar.TuxGuitar	TuxGuitar	lucide:guitar	9C5F9E	tuxguitar
+com.shatteredpixel.shatteredpixeldungeon	Shattered Pixel Dungeon	lucide:skull	8E5BB5	shatteredpixeldungeon,shattered-pixel-dungeon
+io.github.mpobaschnig.Vaults	Vaults	lucide:vault	80679A	vaults
+com.carpeludum.KegaFusion	Kega Fusion	lucide:gamepad	6C68AE	kegafusion,kega-fusion
+com.sindresorhus.Caprine	Caprine	lucide:message-circle	2F8F8A	caprine
+net.pokerth.PokerTH	PokerTH	lucide:spade	8E5BB5	pokerth
+page.codeberg.sesivany.Meshy	Meshy	lucide:waypoints	3E86A8	meshy
+org.photoqt.PhotoQt	PhotoQt	lucide:images	7D6BB0	photoqt
+io.github.jliljebl.Flowblade	Flowblade	lucide:film	C0567A	flowblade
+org.rayforge.rayforge	Rayforge	lucide:zap	647A9E	rayforge
+io.speedofsound.SpeedOfSound	Speed of Sound	lucide:mic	647A9E	speedofsound,speed-of-sound
+io.github.alescdb.mailviewer	MailViewer	lucide:mail-search	A9608A	mailviewer
+uk.co.easysmartapps.WeatherWidget	WeatherWidget	lucide:cloud-sun	647A9E	weatherwidget
+com.hoptodesk.HopToDesk	HopToDesk	lucide:monitor-up	3E86A8	hoptodesk
+org.kde.pix	Pix	lucide:images	A9608A	pix
+org.leocad.LeoCAD	LeoCAD	lucide:toy-brick	A9608A	leocad
+com.infinipaint.infinipaint	Infinipaint	lucide:infinity	A9608A	infinipaint
+net.meshlab.MeshLab	MeshLab	lucide:pyramid	A9608A	meshlab
+net.wz2100.wz2100	Warzone 2100	lucide:shield	6C68AE	wz2100,warzone-2100
+com.ozmartians.VidCutter	VidCutter	lucide:scissors	B0526A	vidcutter
+io.gitlab.ForTheCommunity.torrentsdigger	Torrents Digger	lucide:magnet	5576B8	torrentsdigger,torrents-digger
+com.openamity.OpenAmity	Open Amity	lucide:heart	647A9E	openamity,open-amity
+com.icons8.Lunacy	Lunacy	si:lunacy	179DE3	lunacy
+org.develz.Crawl	Dungeon Crawl Stone Soup	lucide:skull	8E5BB5	crawl,dungeon-crawl-stone-soup
+dev.qwery.AddWater	Add Water	lucide:droplet	587F78	addwater,add-water
+io.github.endless_sky.endless_sky	Endless Sky	arc:endless_sky	6C68AE	endless_sky,endless-sky
+io.github.fabrialberio.pinapp	Pins	lucide:pin	80679A	pinapp,pins
+org.kde.plasmatube	PlasmaTube	lucide:tv-minimal-play	9C5F9E	plasmatube
+com.chirpmyradio.chirp	CHIRP	lucide:antenna	2F8F8A	chirp
+net.trowell.typesetter	Typesetter	lucide:file-type	5E8F62	typesetter
+io.github.troyeguo.koodo-reader	Koodo Reader	lucide:book-open	4C7FA8	koodo-reader
+io.gitlab.ilshat_apps.manuscript	Manuscript	lucide:file-text	647A9E	manuscript
+dev.tchx84.Portfolio	Portfolio	lucide:folder	647A9E	portfolio
+com.github.skylot.jadx	JADX	lucide:file-code	3F7C9E	jadx
+com.github.vladimiry.ElectronMail	ElectronMail	lucide:mail	5E8F62	electronmail
+net.giuspen.cherrytree	CherryTree	lucide:cherry	80679A	cherrytree
+dev.geopjr.Tuba	Tuba	lucide:megaphone	3E86A8	tuba
+dev.khcrysalis.PlumeImpactor	Impactor	lucide:upload	647A9E	plumeimpactor,impactor
+com.github.sixpounder.GameOfLife	Game of Life	lucide:grid-2x2	6C68AE	gameoflife,game-of-life
+com.ntrack.n-track	n-Track Studio	lucide:audio-waveform	C0567A	n-track,n-track-studio
+com.ktechpit.typingtutor	TypingTutor	lucide:keyboard	A86F3E	typingtutor
+net.runelite.RuneLite	RuneLite	lucide:swords	A4538F	runelite
+com.realm667.Wolfenstein_Blade_of_Agony	Wolfenstein: Blade of Agony	lucide:skull	A4538F	wolfenstein_blade_of_agony,wolfenstein-blade-of-agony
+io.github.pantheon_tweaks.pantheon-tweaks	Pantheon Tweaks	lucide:settings-2	5F6E88	pantheon-tweaks
+org.meshtastic.MeshtasticDesktop	Meshtastic Desktop	arc:meshtastic	3E86A8	meshtasticdesktop,meshtastic-desktop
+org.sonic3air.Sonic3AIR	Sonic 3: A.I.R	lucide:zap	8E5BB5	sonic3air,sonic-3-a-i-r
+app.eduroam.geteduroam	geteduroam	arc:get_eduroam	3E86A8	geteduroam
+io.github.N3kosempai.klia-store	Klia Store	lucide:store	5F6E88	klia-store
+org.freeplane.App	Freeplane	lucide:brain	4C7FA8	freeplane
+org.kde.kalzium	Kalzium	lucide:atom	4D86A0	kalzium
+com.albiononline.AlbionOnline	Albion Online	arc:albion_online	A4538F	albiononline,albion-online
+io.github.OrangeDrangon.android-messages-desktop	Android Messages	lucide:message-square	5576B8	android-messages-desktop,android-messages
+page.codeberg.lo_vely.Nucleus	Nucleus	lucide:atom	5A72A8	nucleus
+io.github.forkgram.tdesktop	Forkgram	lucide:send	2F8F8A	tdesktop,forkgram
+io.github.kukuruzka165.materialgram	materialgram	lucide:send	5576B8	materialgram
+org.qelectrotech.QElectroTech	QElectroTech	lucide:cable	7D6BB0	qelectrotech
+dev.edfloreshz.Tasks	Tasks	lucide:list-checks	587F78	tasks
+com.neatdecisions.Detwinner	Detwinner	lucide:copy	587F78	detwinner
+info.portfolio_performance.PortfolioPerformance	Portfolio Performance	lucide:chart-candlestick	8A7A45	portfolioperformance,portfolio-performance
+info.mumble.Mumble	Mumble	si:mumble	000000	mumble
+org.tabos.stamp	Stamp	lucide:stamp	8A7A45	stamp
+io.github.bgrabitmap.LazPaint	LazPaint	lucide:brush	B8674E	lazpaint
+org.gnome.Fractal	Fractal	lucide:messages-square	2F8F8A	fractal
+lv.martinsz.millionaire	Who Wants To Be a Millionaire	lucide:circle-dollar-sign	8E5BB5	millionaire,who-wants-to-be-a-millionaire
+com.adilhanney.saber	Saber	arc:saber	7B8F48	saber
+com.cherry_ai.CherryStudio	Cherry Studio	lucide:cherry	80679A	cherrystudio,cherry-studio
+com.ktechpit.omnidict	Omnidict	lucide:book-a	5E8F62	omnidict
+jp.nonbili.nora	Nora	lucide:users-round	2F8F8A	nora
+com.simulide.simulide	SimulIDE	lucide:cpu	4D86A0	simulide
+org.gustavoperedo.FontDownloader	Font Downloader	lucide:case-sensitive	587F78	fontdownloader,font-downloader
+io.github.rafatosta.gtasks	GTasks	lucide:square-check	8A7A45	gtasks
+net.exofactory.exofactorydemo	Exofactory Demo 2	lucide:factory	8E5BB5	exofactorydemo,exofactory-demo-2
+org.onionshare.OnionShare	OnionShare	arc:onionshare	5576B8	onionshare
+org.qownnotes.QOwnNotes	QOwnNotes	lucide:file-pen-line	587F78	qownnotes
+se.sjoerd.Graphs	Graphs	lucide:chart-spline	4D86A0	graphs
+org.kde.knights	KNights	lucide:chess-knight	6C68AE	knights
+com.voxdsp.TuxFishing	Tux Fishing	lucide:fish	6C68AE	tuxfishing,tux-fishing
+com.ktechpit.colorwall	ColorWall	lucide:wallpaper	587F78	colorwall
+dev.mufeed.Wordbook	Wordbook	lucide:book-a	4D86A0	wordbook
+io.github.ferraridamiano.ConverterNOW	Unit Converter	lucide:ruler	80679A	converternow,unit-converter
+org.astermail.Mail	Aster Mail	lucide:mail	2F8F8A	aster-mail
+net.labymod.LabyMod	Laby Launcher	lucide:pickaxe	6C68AE	labymod,laby-launcher
+br.eng.silas.qpdftools	Qpdf Tools	lucide:file-cog	5E8F62	qpdftools,qpdf-tools
+in.cinny.Cinny	Cinny	arc:cinny	000000	cinny
+org.cockpit_project.CockpitClient	Cockpit Client	si:cockpit	2A7AE2	cockpitclient,cockpit-client
+de.haeckerfelix.AudioSharing	Audio Sharing	lucide:cast	9C5F9E	audiosharing,audio-sharing
+org.bluesabre.MenuLibre	MenuLibre	lucide:menu	80679A	menulibre
+org.kde.krename	Krename	lucide:text-cursor-input	647A9E	krename
+io.github.bytezz.IPLookup	IP Lookup	lucide:map-pin	587F78	iplookup,ip-lookup
+org.kde.marble	Marble	lucide:earth	7B8F48	marble
+website.i2pd.i2pd	i2pd	arc:i2pd	3E86A8	i2pd
+io.github.hedge_dev.hedgemodmanager	Hedge Mod Manager	lucide:puzzle	6C68AE	hedgemodmanager,hedge-mod-manager
+com.ktechpit.glate	Glate	lucide:languages	8A7A45	glate
+com.daidouji.oneko	oneko	lucide:cat	6C68AE	oneko
+io.github.f3d_app.f3d	F3D	lucide:rotate-3d	B8674E	f3d
+io.github.philipk.boilr	BoilR	lucide:import	647A9E	boilr
+io.github.realgarit.PKHeX-Avalonia	PKHeX-Avalonia	lucide:save	80679A	pkhex-avalonia
+io.typora.Typora	Typora	lucide:heading	8A7A45	typora
+io.github.rfrench3.scopebuddy-gui	Scopebuddy GUI	lucide:sliders-horizontal	647A9E	scopebuddy-gui
+org.gnome.Calls	Calls	lucide:phone	2F8F8A	calls
+io.github.TheWisker.Cavasik	Cavasik	lucide:audio-lines	A9608A	cavasik
+it.belloworld.mercurygram	Mercurygram	arc:mercurygram	5576B8	mercurygram
+bd.com.zihad.BengalDownloadManager	Bengal Download Manager	lucide:download	2F8F8A	bengaldownloadmanager,bengal-download-manager
+net.sourceforge.Pdfedit	PDFedit	lucide:file-search	8A7A45	pdfedit
+io.github.zaps166.QMPlay2	QMPlay2	lucide:circle-play	9C5F9E	qmplay2
+com.vzhd1701.gridplayer	GridPlayer	lucide:layout-grid	C0567A	gridplayer
+io.github.hrkfdn.ncspot	ncspot	lucide:square-terminal	9C5F9E	ncspot
+org.siril.Siril	Siril	lucide:telescope	7C6AA6	siril
+com.belmoussaoui.Obfuscate	Obfuscate	lucide:eye-off	587F78	obfuscate
+io.github.shonubot.Spruce	Spruce	lucide:brush-cleaning	647A9E	spruce
+net.sourceforge.VMPK	VMPK	lucide:piano	B0526A	vmpk
+moe.launcher.sleepy-launcher	Sleepy Launcher	lucide:moon	A4538F	sleepy-launcher
+app.fotema.Fotema	Fotema	lucide:images	B8674E	fotema
+io.mango3d.LycheeSlicer	Lychee Slicer	lucide:printer	80679A	lycheeslicer,lychee-slicer
+org.audiveris.audiveris	Audiveris	lucide:music-3	B0526A	audiveris
+com.baidu.NetDisk	Baidu Netdisk	arc:baidu_netdisk	3E86A8	netdisk,baidu-netdisk
+net.jami.Jami	Jami	lucide:phone-call	3E86A8	jami
+io.kinvolk.Headlamp	Headlamp	lucide:ship-wheel	587F78	headlamp
+io.github.vireshwali.Bing-r	Bing-r	lucide:tv	B0526A	bing-r
+io.github.sofusa.qobine	Qobine	lucide:headphones	587F78	qobine
+com.retrodev.blastem	Blastem	lucide:joystick	A4538F	blastem
+org.chessmd.chessmd	ChessMD	lucide:chess-king	A4538F	chessmd
+org.kde.calligra	Calligra	lucide:briefcase	5E8F62	calligra
+io.github.trigg.discover_overlay	Discover Overlay	lucide:layers	647A9E	discover_overlay,discover-overlay
+com.github.muriloventuroso.pdftricks	PDF Tricks	lucide:files	5E8F62	pdftricks,pdf-tricks
+net.xmind.XMind	Xmind (2026)	arc:xmind	4C7FA8	xmind,xmind-2026
+org.kde.kcolorchooser	KColorChooser	lucide:pipette	B8674E	kcolorchooser
+com.mongodb.Compass	MongoDB Compass	lucide:database	80679A	compass,mongodb-compass
+cn.xfangfang.wiliwili	wiliwili	lucide:tv-minimal-play	9C5F9E	wiliwili
+io.github.electronstudio.WeylusCommunityEdition	Weylus Community Edition	lucide:tablet	8A7A45	weyluscommunityedition,weylus-community-edition
+com.github.Bleuzen.FFaudioConverter	FFaudioConverter	lucide:file-audio	C0567A	ffaudioconverter
+net.clonehero.CloneHero	Clone Hero	lucide:guitar	A4538F	clonehero,clone-hero
+com.unicornsonlsd.finamp	Finamp	arc:finamp	B0526A	finamp
+org.squidowl.halloy	Halloy	lucide:message-square-code	5576B8	halloy
+com.toolstack.Folio	Folio	lucide:folder-pen	647A9E	folio
+net.mkiol.Jupii	Jupii	lucide:cast	C0567A	jupii
+net.sonobus.SonoBus	SonoBus	lucide:radio-tower	C0567A	sonobus
+org.purei.Play	Play!	lucide:gamepad-directional	8E5BB5	
+org.gabmus.whatip	What IP	lucide:map-pin	3E86A8	whatip,what-ip
+studio.planetpeanut.Bobby	Bobby	lucide:database	4F6FB5	bobby
+com.expidusos.file_manager	File Manager	lucide:folder	6A7480	file_manager,file-manager
+nl.openoffice.bluefish	Bluefish	lucide:code-xml	3F7C9E	bluefish
+re.sonny.Workbench	Workbench	lucide:hammer	4F6FB5	workbench
+com.solvespace.SolveSpace	SolveSpace	lucide:ruler	B8674E	solvespace
+com.github.LongSoft.UEFITool	UEFITool	lucide:microchip	5B62A8	uefitool
+io.github.bujjuisabee.shimelinux	ShimeLinux	lucide:cat	A9608A	shimelinux
+com.github.paolostivanin.OTPClient	OTPClient	lucide:key-square	4E7A86	otpclient
+com.github.reds.LogisimEvolution	Logisim-evolution	lucide:binary	A86F3E	logisimevolution,logisim-evolution
+io.github.strikerx3.ymir	Ymir	lucide:orbit	6C68AE	ymir
+de.billardgl.Billardgl	Billiards	lucide:circle-dot	A4538F	billardgl,billiards
+org.openandroidinstaller.OpenAndroidInstaller	OpenAndroidInstaller	lucide:smartphone	80679A	openandroidinstaller
+io.github.htkhiem.Euphonica	Euphonica	lucide:list-music	C0567A	euphonica
+io.github.Qalculate.qalculate-qt	Qalculate! (Qt UI)	lucide:sigma	80679A	qalculate-qt-ui
+com.github.Murmele.Gittyup	Gittyup	lucide:git-fork	3F7C9E	gittyup
+com.chatterino.chatterino	Chatterino	lucide:message-square-text	2F8F8A	chatterino
+graphics.friction.Friction	Friction	lucide:spline	A9608A	friction
+de.z_ray.OptimusUI	OptimusUI	lucide:toggle-left	587F78	optimusui
+eu.jumplink.Learn6502	Learn 6502	lucide:cpu	4F6FB5	learn6502,learn-6502
+com.gitlab.adnan338.Nixwriter	Nixwriter	lucide:usb	647A9E	nixwriter
+app.tintero.Tintero	Tintero	lucide:pen-tool	5E8F62	tintero
+org.vanillaos.ApxGUI	Apx GUI	lucide:box	587F78	apxgui,apx-gui
+com.ticktick.TickTick	TickTick	arc:ticktick	4772FA	ticktick
+fr.arnaudmichel.launcherstudio	Launcher Studio	lucide:rocket	4F6FB5	launcherstudio,launcher-studio
+io.github.N3kosempai.hetairos-ai	Hetairos AI	lucide:heart	80679A	hetairos-ai
+org.gnome.TwentyFortyEight	2048	lucide:grid-2x2	8E5BB5	twentyfortyeight,2048
+vn.hoabinh.quan.CoBang	CoBang	lucide:qr-code	5E8F62	cobang
+io.github.meehow.Receiver	Receiver	lucide:radio	5B62A8	receiver
+org.kde.kaffeine	Kaffeine	lucide:tv-minimal-play	9C5F9E	kaffeine
+io.github.diegoivan.pdf_metadata_editor	Paper Clip	lucide:paperclip	587F78	pdf_metadata_editor,paper-clip
+eu.usdx.UltraStarDeluxe	UltraStar Deluxe	lucide:mic-vocal	8E5BB5	ultrastardeluxe,ultrastar-deluxe
+io.github.nacho.mundi	Mundi	lucide:globe	4D86A0	mundi
+menu.kando.Kando	Kando	si:kando	EACFCF	kando
+space.rirusha.Cassette	Cassette	lucide:cassette-tape	B0526A	cassette
+org.kde.kapman	Kapman	lucide:ghost	A4538F	kapman
+io.github.sitraorg.sitra	Sitra	lucide:type	80679A	sitra
+org.gnome.design.IconLibrary	Icon Library	lucide:shapes	647A9E	iconlibrary,icon-library
+org.kde.kshisen	KShisen	lucide:layout-grid	6C68AE	kshisen
+org.spyder_ide.spyder	Spyder	lucide:bug-play	5B62A8	spyder
+org.kde.labplot	LabPlot	lucide:chart-spline	A86F3E	labplot
+com.github.Flacon	Flacon	lucide:split	C0567A	flacon
+one.alynx.FlipClock	FlipClock	lucide:clock-12	587F78	flipclock
+io.github.hvdwofl.jExifToolGUI	jExifToolGUI	lucide:tags	7D6BB0	jexiftoolgui
+io.github.tanaybhomia.Whisp	Whisp	lucide:lightbulb	587F78	whisp
+io.github.hakuneko.HakuNeko	HakuNeko	lucide:cat	5576B8	hakuneko
+moe.nomm.Nomm	NOMM	lucide:puzzle	A4538F	nomm
+dev.lasheen.qr	QR Scanner	lucide:qr-code	587F78	qr-scanner
+net.trowell.mojitori	Mojitori	lucide:scan-text	587F78	mojitori
+app.rednotebook.RedNotebook	RedNotebook	lucide:book-heart	4C7FA8	rednotebook
+net.sourceforge.chromium-bsu	Chromium B.S.U.	lucide:rocket	A4538F	chromium-bsu,chromium-b-s-u
+org.gnome.gitlab.YaLTeR.Identity	Identity	lucide:git-compare-arrows	C0567A	identity
+io.trezor.suite	Trezor Suite	lucide:wallet	8A7A45	suite,trezor-suite
+de.leopoldluley.Clapgrep	Clapgrep	lucide:text-search	80679A	clapgrep
+org.alienarena.alienarena	Alien Arena	lucide:crosshair	A4538F	alienarena,alien-arena
+com.neosubhamoy.neodlp	NeoDLP	lucide:download	80679A	neodlp
+org.speed_dreams.SpeedDreams	Speed Dreams	lucide:flag	A4538F	speeddreams,speed-dreams
+com.jetpackduba.Gitnuro	Gitnuro	lucide:git-branch	3F7C9E	gitnuro
+org.kde.ktouch	KTouch	lucide:keyboard	4D86A0	ktouch
+org.pegasus_frontend.Pegasus	Pegasus	lucide:wand-sparkles	8E5BB5	pegasus
+dev.overlayed.Overlayed	Overlayed	lucide:layers	647A9E	overlayed
+io.github.sugarycandybar.Hosty	Hosty	lucide:server	80679A	hosty
+org.frozen_bubble.frozen-bubble	Frozen Bubble	arc:frozenbubble	A4538F	frozen-bubble
+ca.edestcroix.Recordbox	Recordbox	lucide:disc-album	C0567A	recordbox
+org.kde.ksudoku	KSudoku	lucide:grid-3x3	8E5BB5	ksudoku
+info.bibletime.BibleTime	BibleTime	lucide:book-marked	4D86A0	bibletime
+me.proton.Meet	Proton Meet	arc:proton_meet	5576B8	proton-meet
+org.kde.arianna	Arianna	lucide:book-open	5576B8	arianna
+camp.nook.nookdesktop	Nook Desktop	lucide:leaf	9C5F9E	nookdesktop,nook-desktop
+com.betterstickies.BetterStickies	Better Stickies	lucide:sticky-note	5E8F62	betterstickies,better-stickies
+one.flipperzero.qFlipper	qFlipper	lucide:usb	587F78	qflipper
+org.surge_synth_team.surge-xt	Surge XT Synthesizer	lucide:audio-waveform	C0567A	surge-xt,surge-xt-synthesizer
+com.github.unrud.djpdf	Scans to PDF	lucide:scan-line	7D6BB0	djpdf,scans-to-pdf
+io.github.prateekmedia.pstube	PsTube	lucide:tv-minimal-play	80679A	pstube
+us.pixls.art.ART	ART	lucide:aperture	B8674E	
+com.warlordsoftwares.jpeg2pdf	JPEG2PDF	lucide:file-image	647A9E	jpeg2pdf
+eu.vcmi.VCMI	VCMI - Open Heroes 3	lucide:castle	8E5BB5	vcmi,vcmi-open-heroes-3
+io.github.v81d.Wattage	Wattage	lucide:plug-zap	80679A	wattage
+com.gitlab.bitseater.meteo	Meteo	lucide:cloud-sun	4D86A0	meteo
+com.beavernotes.beavernotes	Beaver Notes	lucide:notebook	80679A	beavernotes,beaver-notes
+io.github.ra3xdh.qucs_s	Qucs-S	lucide:cpu	3C8C7E	qucs_s,qucs-s
+org.gnome.GHex	GHex	lucide:binary	4F6FB5	ghex
+com.jaquadro.NBTExplorer	NBTExplorer	lucide:braces	6C68AE	nbtexplorer
+com.jeffser.Nocturne	Nocturne	lucide:disc-album	B0526A	nocturne
+org.gnome.gitlab.TitouanReal.Era	Era	lucide:hourglass	4C7FA8	
+net.cubers.assault.AssaultCube	AssaultCube	lucide:crosshair	6C68AE	assaultcube
+app.bluebubbles.BlueBubbles	BlueBubbles	lucide:messages-square	5576B8	bluebubbles
+org.pencil2d.Pencil2D	Pencil2D	lucide:pencil	A9608A	pencil2d
+com.github.polymeilex.neothesia	Neothesia	lucide:piano	A4538F	neothesia
+org.flathub.electron-sample-app	Electron Sample App	lucide:app-window	80679A	electron-sample-app
+org.gottcode.FocusWriter	FocusWriter	lucide:type	8A7A45	focuswriter
+org.nickvision.tagger	Tagger	lucide:tag	C0567A	tagger
+org.geeqie.Geeqie	Geeqie	lucide:image	A9608A	geeqie
+io.keet.Keet	Keet	lucide:lock	2F8F8A	keet
+net._86box._86Box	86Box	lucide:save	80679A	_86box,86box
+io.github.dp0sk.Crosspipe	Crosspipe	lucide:cable	B0526A	crosspipe
+com.github.robertsanseries.ciano	Ciano	lucide:repeat	9C5F9E	ciano
+io.github.Duecki1.CalibRaw	CalibRaw	lucide:aperture	7D6BB0	calibraw
+io.github.everestapi.Olympus	Olympus	lucide:mountain-snow	8E5BB5	olympus
+org.chipass.ChiPass	ChiPass	lucide:key-round	647A9E	chipass
+io.github.nuttyartist.notes	Notes	lucide:notebook-pen	647A9E	
+com.ulaa.Ulaa	Ulaa	lucide:globe	2F8F8A	ulaa
+com.github.utsushi.Utsushi	Image Scan	lucide:scan	A9608A	utsushi,image-scan
+io.github.Predidit.Kazumi	Kazumi	lucide:tv	C0567A	kazumi
+dev.nicx.mimick	Mimick	lucide:image-up	587F78	mimick
+com._2ksbox._2ksbox	2ksbox	lucide:monitor	4E7A86	_2ksbox,2ksbox
+io.github.teacond.Morse	Morse	lucide:audio-lines	4D86A0	morse
+net.veloren.airshipper	Airshipper	lucide:rocket	8E5BB5	airshipper
+com.prof18.feedflow	FeedFlow	lucide:rss	647A9E	feedflow
+org.kde.kbreakout	KBreakOut	lucide:brick-wall	A4538F	kbreakout
+com.github.artemanufrij.playmyvideos	Cinema	lucide:film	C0567A	playmyvideos,cinema
+eu.ithz.umftpd	Usermode FTP Server	lucide:hard-drive-upload	5576B8	umftpd,usermode-ftp-server
+com.authormore.penpotdesktop	Penpot Desktop	arc:penpot	000000	penpotdesktop,penpot-desktop
+org.mpz_player.mpz	mpz Music Player	lucide:music	C0567A	mpz,mpz-music-player
+net.lrclib.lrcget	LRCGET	lucide:mic-vocal	C0567A	lrcget
+org.kde.subtitlecomposer	Subtitle Composer	lucide:captions	C0567A	subtitlecomposer,subtitle-composer
+io.github.nokse22.asciidraw	ASCII Draw	lucide:baseline	7D6BB0	asciidraw,ascii-draw
+dev.ftb.ftb-app	FTB Electron App	lucide:pickaxe	8E5BB5	ftb-app,ftb-electron-app
+io.github.nokse22.inspector	Inspector	lucide:info	587F78	inspector
+it.mijorus.whisper	Whisper	lucide:ear	647A9E	whisper
+org.widelands.Widelands	Widelands	lucide:castle	6C68AE	widelands
+org.famistudio.FamiStudio	FamiStudio	arc:famistudio	B0526A	famistudio
+com.artemchep.keyguard	Keyguard	lucide:key-round	80679A	keyguard
+se.sjoerd.lockpicker	Lockpicker	lucide:lock-open	647A9E	lockpicker
+net.sourceforge.m64py.M64Py	M64Py	lucide:gamepad	8E5BB5	m64py
+com.pikatorrent.PikaTorrent	PikaTorrent	lucide:magnet	5576B8	pikatorrent
+org.gnome.OCRFeeder	OCRFeeder	lucide:scan-text	5E8F62	ocrfeeder
+org.hedgewars.Hedgewars	Hedgewars	lucide:bomb	8E5BB5	hedgewars
+net.armatik.Kitsune	Kitsune	lucide:cat	9C5F9E	kitsune
+net.froemling.bombsquad	BombSquad	lucide:bomb	6C68AE	bombsquad
+org.speedcrunch.SpeedCrunch	SpeedCrunch	lucide:calculator	587F78	speedcrunch
+io.github.adrienverge.PhotoCollage	PhotoCollage	lucide:layout-dashboard	7D6BB0	photocollage
+com.flashforge.FlashPrint	FlashPrint	lucide:printer	5B62A8	flashprint
+io.github.luandevcodes.Crimson	Crimson	lucide:film	9C5F9E	crimson
+com.synology.SynologyAssistant	Synology Assistant	lucide:server-cog	3E86A8	synologyassistant,synology-assistant
+io.github.jorchube.monitorets	Monitorets	lucide:activity	4E7A86	monitorets
+org.gnome.gitlab.bazylevnik0.Convolution	Convolution	lucide:route	6C68AE	convolution
+page.codeberg.vendillah.GamepadMirror	Gamepad Mirror	lucide:gamepad-2	587F78	gamepadmirror,gamepad-mirror
+com.biglybt.BiglyBT	BiglyBT	arc:biglybt	5576B8	biglybt
+io.m51.Gelly	Gelly	lucide:music-2	C0567A	gelly
+io.github.ec_.Quake3e.OpenArena	OpenArena	arc:openarena	A4538F	openarena
+com.oppzippy.OpenSCQ30	OpenSCQ30	arc:openscq30	587F78	openscq30
+com.github.unrud.RemoteTouchpad	Remote Touchpad	lucide:mouse	5576B8	remotetouchpad,remote-touchpad
+dev.edfloreshz.WritingTools	Writing Tools	lucide:pen-line	647A9E	writingtools,writing-tools
+eu.codepoems.xl-converter	XL Converter	lucide:images	B8674E	xl-converter
+io.github.justinrdonnelly.bouncer	Bouncer	lucide:shield-check	2F8F8A	bouncer
+io.github.sameboy.SameBoy	SameBoy	lucide:gamepad	8E5BB5	sameboy
+com.github.AlizaMedicalImaging.AlizaMS	Aliza MS	lucide:scan-heart	7D6BB0	alizams,aliza-ms
+net.sourceforge.projectM	projectM	arc:projectm	9C5F9E	projectm
+net.zdechov.app.x2048	2048	lucide:grid-2x2	A4538F	x2048
+re.sonny.Tangram	Tangram	lucide:app-window	2F8F8A	tangram
+org.gnome.Nibbles	Nibbles	lucide:worm	6C68AE	nibbles
+re.sonny.Retro	Retro	lucide:clock	4D86A0	retro
+io.github.gamingdoom.Datcord	Datcord	lucide:message-circle	5576B8	datcord
+app.drey.Biblioteca	Biblioteca	lucide:book-marked	3F7C9E	biblioteca
+org.kde.glaxnimate	Glaxnimate	lucide:spline	A9608A	glaxnimate
+org.synfig.SynfigStudio	Synfig Studio	lucide:clapperboard	7D6BB0	synfigstudio,synfig-studio
+com.jeffser.Popcorn	Popcorn	lucide:popcorn	9C5F9E	popcorn
+io.github.dyegoaurelio.simple-wireplumber-gui	Simple Wireplumber GUI	lucide:workflow	B0526A	simple-wireplumber-gui
+re.sonny.Junction	Junction	lucide:split	4E7A86	junction
+gg.minion.Minion	Minion	lucide:puzzle	A4538F	minion
+im.dino.Dino	Dino	lucide:message-square	3E86A8	dino
+org.firestormviewer.FirestormViewer	Firestorm Viewer	lucide:globe	2F8F8A	firestormviewer,firestorm-viewer
+com.ylsoftware.qmmp.Qmmp	Qmmp	lucide:music	C0567A	qmmp
+io.github.basshift.Recall	Recall	lucide:brain	6C68AE	recall
+io.github.snesrev.Zelda3	zelda3	lucide:sword	8E5BB5	zelda3
+org.bino3d.bino	Bino	lucide:view	C0567A	bino
+zone.dos.Browser	DOS Browser	lucide:save	5576B8	dos-browser
+io.github.manisandro.gImageReader	gImageReader	lucide:scan-text	A9608A	gimagereader
+net.sourceforge.mcomix	MComix	lucide:book-image	A9608A	mcomix
+app.irori.Irori	Irori	lucide:store	6C68AE	irori
+io.github.martinrotter.rssguard	RSS Guard	lucide:rss	5576B8	rssguard,rss-guard
+io.github.N3kosempai.klia-scaler-player	Klia Scaler Player	lucide:maximize	9C5F9E	klia-scaler-player
+io.sourceforge.trigger_rally.TriggerRally	Trigger Rally	lucide:car	8E5BB5	triggerrally,trigger-rally
+net.filebot.FileBot	FileBot	lucide:file-pen	9C5F9E	filebot
+io.github.Micro856.KittiesGtk	Kitties	lucide:cat	80679A	kittiesgtk,kitties
+it.fabiodistasio.AntaresSQL	Antares SQL	lucide:database	5B62A8	antaressql,antares-sql
+com.viewizard.AstroMenace	AstroMenace	lucide:rocket	A4538F	astromenace
+dev.geopjr.Calligraphy	Calligraphy	lucide:case-upper	587F78	calligraphy
+com.github.gabutakut.gabutdm	Gabut Download Manager	lucide:download	3E86A8	gabutdm,gabut-download-manager
+cafe.avery.Delfin	Delfin	lucide:popcorn	9C5F9E	delfin
+io.github.taboulet.BiggerTask	BiggerTask	lucide:repeat	587F78	biggertask
+io.github.ForWard_Technologies_LLC.Pylux	Pylux	lucide:gamepad-2	A4538F	pylux
+io.github.wdaniau.fstl	fstl-e	lucide:rotate-3d	647A9E	fstl,fstl-e
+ch.theologeek.Manuskript	Manuskript	lucide:notebook-pen	4C7FA8	manuskript
+com.sayonara_player.Sayonara	Sayonara	lucide:music-2	C0567A	sayonara
+eu.skribisto.skribisto	Skribisto	lucide:feather	8A7A45	skribisto
+org.armagetronad.ArmagetronAdvanced	Armagetron Advanced	lucide:bike	6C68AE	armagetronadvanced,armagetron-advanced
+org.rncbc.qtractor	Qtractor	lucide:piano	C0567A	qtractor
+gg.norisk.NoRiskClientLauncherV3	NoRisk Client Launcher	lucide:rocket	8E5BB5	noriskclientlauncherv3,norisk-client-launcher
+com.pojtinger.felicitas.Sessions	Sessions	lucide:timer	4C7FA8	sessions
+net.sourceforge.Klavaro	Klavaro	lucide:keyboard	4D86A0	klavaro
+com.github.sakya.corechess	CoreChess	lucide:chess-rook	8E5BB5	corechess
+org.dune3d.dune3d	Dune 3D	lucide:drafting-compass	B8674E	dune3d,dune-3d
+org.gnome.World.Citations	Citations	lucide:quote	3C8C7E	citations
+org.sauerbraten.Sauerbraten	Sauerbraten	lucide:crosshair	6C68AE	sauerbraten
+org.kde.audex	Audex	lucide:disc	B0526A	audex
+org.previewqt.PreviewQt	PreviewQt	lucide:eye	A9608A	previewqt
+uk.co.powdertoy.tpt	The Powder Toy	lucide:flask-conical	6C68AE	tpt,the-powder-toy
+io.github.riyaniii.Kaori	Kaori	lucide:book-image	587F78	kaori
+org.gnome.glabels-3	gLabels	lucide:tag	8A7A45	glabels-3,glabels
+io.github.foldynl.QLog	QLog	lucide:antenna	647A9E	qlog
+com.felipekinoshita.Kana	Kana	lucide:languages	A86F3E	kana
+org.easyrpg.player	EasyRPG Player	arc:easyrpg_player	8E5BB5	easyrpg-player
+org.godotengine.GodotSharp	Godot Engine (C#/.NET)	arc:godot	3F7C9E	godotsharp,godot-engine-c-net
+com.tux4kids.tuxmath	Tux, of Math Command	lucide:calculator	4D86A0	tuxmath,tux-of-math-command
+net.christianbeier.MultiVNC	MultiVNC	lucide:monitor-up	3E86A8	multivnc
+io.github.BrisklyDev.Brisk	Brisk	lucide:zap	2F8F8A	brisk
+io.github.C_Yassin.FlameGet	FlameGet	lucide:download	3E86A8	flameget
+org.openchemistry.Avogadro2	Avogadro	lucide:atom	3C8C7E	avogadro2,avogadro
+io.github.Geocld.PeaSyo4Desk	PeaSyo4Desk	lucide:gamepad-2	3E86A8	peasyo4desk
+net.fsuae.FS-UAE	FS-UAE	lucide:save	4E7A86	fs-uae
+io.github.dweymouth.supersonic	Supersonic	lucide:disc-3	587F78	supersonic
+net.sourceforge.fuse_emulator.Fuse	Fuse	lucide:rainbow	6C68AE	fuse
+net.base_art.Glide	Glide	lucide:circle-play	B0526A	glide
+as.may.moat	Museum of All Things	lucide:landmark	8E5BB5	museum-of-all-things
+app.risuko.Risuko	Risuko	lucide:download	5576B8	risuko
+com.jagex.RuneScape	RuneScape	arc:runescape	8E5BB5	runescape
+tech.digiroad.Convertidor	Convertidor	lucide:ruler	647A9E	convertidor
+dev.deimoshall.Metamorphosis	Metamorphosis	lucide:tags	B8674E	metamorphosis
+fr.natron.Natron	Natron	lucide:layers-2	7D6BB0	natron
+dev.lapce.lapce	Lapce	si:lapce	3B82F6	lapce
+org.gnome.Gnote	Gnote	lucide:sticky-note	647A9E	gnote
+app.drey.Damask	Damask	lucide:wallpaper	647A9E	damask
+cc.spek.Spek	Spek	lucide:audio-lines	9C5F9E	spek
+com.rioterm.Rio	Rio	lucide:square-terminal	4E7A86	rio
+com.nitrokey.nitrokey-app2	Nitrokey App2	lucide:key-square	8A7A45	nitrokey-app2
+net.drawpile.drawpile	Drawpile	lucide:brush	7D6BB0	drawpile
+dev.pulsar_edit.Pulsar	Pulsar	lucide:code	5B62A8	pulsar
+io.exodus.Exodus	Exodus	lucide:wallet	647A9E	exodus
+org.meshtastic.meshtasticd	Meshtastic	arc:meshtastic	5576B8	meshtasticd,meshtastic
+org.srb2.SRB2Kart	Sonic Robo Blast 2 Kart	lucide:car	8E5BB5	srb2kart,sonic-robo-blast-2-kart
+eu.grimripper.grimripper	Grim Ripper	lucide:disc	C0567A	grimripper,grim-ripper
+io.github.rinigus.PureMaps	Pure Maps	lucide:navigation	5A72A8	puremaps,pure-maps
+org.kde.kblocks	KBlocks	lucide:toy-brick	8E5BB5	kblocks
+dev.andy128k.Hearts	Hearts	lucide:heart	8E5BB5	hearts
+io.github.achetagames.epic_asset_manager	Epic Asset Manager	lucide:package-search	5B62A8	epic_asset_manager,epic-asset-manager
+org.aegisub.Aegisub	Aegisub	lucide:captions	B0526A	aegisub
+io.github.ciromattia.kcc	KCC	lucide:book-image	647A9E	kcc
+io.github.Querz.mcaselector	MCA Selector	lucide:blocks	8E5BB5	mcaselector,mca-selector
+io.github.dprietob.queue	Queue	lucide:list-todo	5E8F62	queue
+es.gob.afirma	Autofirma	lucide:signature	5E8F62	afirma,autofirma
+tech.digiroad.ImageFlow	ImageFlow	lucide:image-play	B0526A	imageflow
+io.github._0xzer0x.qurancompanion	Quran Companion	lucide:book-open-text	A86F3E	qurancompanion,quran-companion
+com.bktus.gpgfrontend	Gpg Frontend	lucide:lock-keyhole	587F78	gpgfrontend,gpg-frontend
+io.github.chnapy.pkvault	PKVault	lucide:save	647A9E	pkvault
+org.bluej.BlueJ	BlueJ	lucide:coffee	5B62A8	bluej
+org.kde.okteta	Okteta	lucide:binary	587F78	okteta
+com.ulduzsoft.Birdtray	Birdtray	lucide:mail	8A7A45	birdtray
+io.github.ashbuk.dabri	Dabri	lucide:speech	647A9E	dabri
+io.github.punesemu.puNES	puNES	lucide:gamepad	8E5BB5	punes
+com.transmissionbt.Transmission-qt	Transmission (Qt)	arc:transmission	D70008	
+eu.scarpetta.PDFMixTool	PDF Mix Tool	lucide:combine	8A7A45	pdfmixtool,pdf-mix-tool
+io.gitlab.aimtrain.aimtrain	Aim Train	lucide:target	6C68AE	aimtrain,aim-train
+io.github.dtsudo.ChessCompStompWithHacks	Chess Comp Stomp with Hacks	lucide:chess-pawn	6C68AE	chesscompstompwithhacks,chess-comp-stomp-with-hacks
+com.etlegacy.ETLegacy	ET: Legacy	arc:et_legacy	8E5BB5	etlegacy,et-legacy
+com.tux4kids.tuxtype	Tux Typing	lucide:keyboard	A86F3E	tuxtype,tux-typing
+com.github.PopoutApps.popout3d	Popout3D	lucide:box	B8674E	popout3d
+org.hydrogenmusic.Hydrogen	Hydrogen	lucide:drum	80679A	hydrogen
+de.bforartists.Bforartists	Bforartists	lucide:box	A9608A	bforartists
+org.fcast.Receiver	FCast Receiver	lucide:cast	C0567A	fcast-receiver
+com.openutau.OpenUtau	OpenUtau	lucide:mic-vocal	B0526A	openutau
+io.github.MakovWait.Godots	Godots	lucide:bot	3F7C9E	godots
+me.broken_by.PdfMetadataEditor	Pdf Metadata Editor	lucide:file-cog	647A9E	pdfmetadataeditor,pdf-metadata-editor
+app.freelens.Freelens	Freelens	lucide:ship-wheel	5B62A8	freelens
+io.github.gutopardini.wayshot	WayShot	lucide:camera	A9608A	wayshot
+io.github.josephmawa.SpellingBee	Spelling Bee	lucide:spell-check	A86F3E	spellingbee,spelling-bee
+space.f1nn.chorus	Chorus	lucide:mic-vocal	587F78	chorus
+ar.xjuan.Cambalache	Cambalache	lucide:layout-template	5B62A8	cambalache
+dev.manufloso.sim_65c02	65C02 SIM	lucide:microchip	5B62A8	sim_65c02,65c02-sim
+io.github.juergenfleiss.aTrain	aTrain	lucide:captions	C0567A	atrain
+org.kde.index	Index	lucide:folder	6A7480	index
+com.sigil_ebook.Sigil	Sigil	lucide:book-open-check	8A7A45	sigil
+com.github.gmg137.netease-cloud-music-gtk	NetEase Cloud Music Gtk4	lucide:cloud	9C5F9E	netease-cloud-music-gtk,netease-cloud-music-gtk4
+org.gnome.design.Emblem	Emblem	lucide:badge	647A9E	emblem
+org.kde.tellico	Tellico	lucide:library	4C7FA8	tellico
+app.drey.KeyRack	Key Rack	lucide:key-round	80679A	keyrack,key-rack
+com.eduke32.EDuke32	EDuke32	lucide:skull	6C68AE	eduke32
+io.github.onionware_github.onionmedia	OnionMedia X	lucide:cloud-download	80679A	onionmedia,onionmedia-x
+me.dusansimic.DynamicWallpaper	Dynamic Wallpaper	lucide:sun-moon	647A9E	dynamicwallpaper,dynamic-wallpaper
+org.ioquake3.ioquake3	ioquake3	lucide:crosshair	A4538F	ioquake3
+org.scilab.Scilab	Scilab	si:scilab	CD1925	scilab
+com.binarynonsense.acbr	ACBR	lucide:book-image	A9608A	acbr
