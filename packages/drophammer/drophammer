@@ -1,0 +1,31 @@
+#!/bin/sh
+# Drophammer: Emacs with Forge's own configuration. It never reads
+# ~/.emacs.d or ~/.config/emacs; its state lives in
+# ~/.local/share/drophammer and your own settings in
+# ~/.config/forge/emacs/user.el. `drophammer -nw` runs in the terminal.
+
+root=${FORGE_EMACS_ROOT:-/usr/share/forge/emacs}
+# Under the name it had as Forge Emacs, if that is where the state is; nothing
+# is moved (docs/RENAME-MAP.md).
+app_path() {  # $1 = base, $2 = new name, $3 = old name
+    if [ ! -e "$1/$2" ] && [ ! -L "$1/$2" ] && { [ -e "$1/$3" ] || [ -L "$1/$3" ]; }; then
+        printf '%s\n' "$1/$3"
+    else
+        printf '%s\n' "$1/$2"
+    fi
+}
+data=$(app_path "${XDG_DATA_HOME:-$HOME/.local/share}" drophammer forge-emacs)
+mkdir -p "$data"
+
+# Emacs reads its init files from --init-directory and keeps its state
+# there; two small files hand over to the real ones in $root.
+for f in early-init init; do
+    stub=";; -*- lexical-binding: t -*-
+;; Written by drophammer on every start; your own settings go in
+;; ~/.config/forge/emacs/user.el.
+(load (expand-file-name \"$f\" (getenv \"FORGE_EMACS_ROOT\")) nil t)"
+    [ "$(cat "$data/$f.el" 2>/dev/null)" = "$stub" ] || printf '%s\n' "$stub" >"$data/$f.el"
+done
+
+export FORGE_EMACS_ROOT="$root"
+exec emacs --init-directory="$data" "$@"

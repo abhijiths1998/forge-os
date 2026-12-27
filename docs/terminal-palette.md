@@ -1,7 +1,7 @@
 # The terminal palette from the accent
 
-The zsh prompt (`theme.sh` from `forge-theme-sync`), Forge Code's Neovim
-and Forge Emacs all make their 16 ANSI colours with the algorithm below, so
+The zsh prompt (`theme.sh` from `forge-theme-sync`), Smithy's Neovim
+and Drophammer all make their 16 ANSI colours with the algorithm below, so
 changing the accent changes all of them the same way. (Meniscus, the
 terminal, has its own lit themes; its `forge` theme follows the accent.) It
 is implemented once per language and kept in step by shared test vectors:
@@ -9,12 +9,12 @@ is implemented once per language and kept in step by shared test vectors:
 | Where | Function |
 |---|---|
 | `profile/airootfs/usr/local/bin/forge-theme-sync` | `terminal_palette()` |
-| `packages/forge-code/nvim/lua/forge/palette.lua` | `M.ansi()` |
-| `packages/forge-emacs/emacs/lisp/forge-palette.el` | `forge-palette-ansi` |
+| `packages/smithy/nvim/lua/forge/palette.lua` | `M.ansi()` |
+| `packages/drophammer/emacs/lisp/forge-palette.el` | `forge-palette-ansi` |
 | Test vectors | `docs/terminal-palette-vectors.json` |
 
 `tests/test_terminal_palette.py` (Python, and Lua through `nvim -l`) and
-`packages/forge-emacs/tests/forge-palette-test.el` check them. To change the
+`packages/drophammer/tests/forge-palette-test.el` check them. To change the
 algorithm: change every one, then
 `forge-theme-sync --palette-vectors > docs/terminal-palette-vectors.json`.
 

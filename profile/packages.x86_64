@@ -249,15 +249,15 @@ noto-fonts-cjk
 # apps/build-packages.sh): the Meta+Space command bar, in place of KRunner.
 firesteel
 
-# Forge Code (packages/forge-code): Neovim with Forge's offline config.
+# Smithy (packages/smithy): Neovim with Forge's offline config.
 neovim
-forge-code
+smithy
 
-# Forge Emacs (packages/forge-emacs): Emacs with Forge's offline config:
+# Drophammer (packages/drophammer): Emacs with Forge's offline config:
 # Evil, language servers, lint, word prediction, Dirvish, Magit, the local
 # model. Its language servers and linters are the optional ones below.
 emacs-wayland
-forge-emacs
+drophammer
 ruff
 shellcheck
 shfmt
@@ -407,9 +407,9 @@ cinder
 firebrand-daemon
 firebrand
 
-# Language servers for Forge Code (listed above; it replaces
+# Language servers for Smithy (listed above; it replaces
 # gnome-text-editor). They are optional on purpose; these
-# are the ones Forge Code supports out of the box (docs/HYPRLAND.md, M8).
+# are the ones Smithy supports out of the box (docs/HYPRLAND.md, M8).
 ripgrep
 fd
 lua-language-server

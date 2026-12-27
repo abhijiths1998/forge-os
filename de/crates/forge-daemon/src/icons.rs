@@ -53,7 +53,7 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.ingot", 0.0, 0.0, 1.0),
     icon!("org.forgeos.prospector", 40.0, 0.04, 1.0),
     icon!("org.forgeos.meniscus", 0.0, -0.23, 0.35),
-    icon!("org.forgeos.code", -40.0, -0.07, 1.0),
+    icon!("org.forgeos.smithy", -40.0, -0.07, 1.0),
     icon!("org.forgeos.music", 70.0, -0.04, 0.95),
     icon!("org.forgeos.etch", 55.0, 0.06, 0.9),
     icon!("org.forgeos.firebrand", -70.0, -0.05, 0.9),
@@ -67,7 +67,7 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.firstheat", 20.0, 0.06, 0.75),
     icon!("org.forgeos.firesteel", -50.0, -0.03, 0.5),
     icon!("org.forgeos.cinder", 90.0, 0.02, 0.8),
-    icon!("org.forgeos.emacs", -90.0, -0.09, 0.8),
+    icon!("org.forgeos.drophammer", -90.0, -0.09, 0.8),
     // The games, spread over the same steps.
     icon!("bramble-bound", 30.0, 0.02, 1.1),
     icon!("hardlight", -45.0, -0.08, 0.55),
@@ -447,7 +447,7 @@ pub(crate) mod tests {
         assert!(apply(&p, Some(("#1f6d6b", false))).unwrap());
         assert_ne!(std::fs::read_to_string(&files).unwrap(), dusk);
         // Edited by the user since: theirs now.
-        let code = p.hicolor.join("scalable/apps/org.forgeos.code.svg");
+        let code = p.hicolor.join("scalable/apps/org.forgeos.smithy.svg");
         std::fs::write(&code, "edited").unwrap();
 
         assert!(apply(&p, None).unwrap());

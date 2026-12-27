@@ -189,7 +189,7 @@ fn open_command(editor: &str, terminal: &str, path: &str, line: u32) -> Option<S
     let program = editor.split_whitespace().next()?.rsplit('/').next()?;
     Some(match program {
         // Neovim runs in a terminal.
-        "forge-code" | "nvim" | "vim" => format!("{terminal} -e {editor} +{line} -- {quoted}"),
+        "smithy" | "forge-code" | "nvim" | "vim" => format!("{terminal} -e {editor} +{line} -- {quoted}"),
         "code" | "codium" | "code-oss" | "vscodium" => format!("{editor} --goto {quoted}:{line}"),
         "kate" | "kwrite" => format!("{editor} --line {line} {quoted}"),
         _ => return None,
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn opening_at_a_line_quotes_the_path() {
-        assert_eq!(open_command("forge-code", "meniscus", "/h/a b's; rm.md", 4).unwrap(), "meniscus -e forge-code +4 -- '/h/a b'\\''s; rm.md'");
+        assert_eq!(open_command("smithy", "meniscus", "/h/a b's; rm.md", 4).unwrap(), "meniscus -e smithy +4 -- '/h/a b'\\''s; rm.md'");
         assert_eq!(open_command("code", "t", "/h/$(x)", 9).unwrap(), "code --goto '/h/$(x)':9");
         assert_eq!(open_command("gedit", "t", "/h/a", 1), None);
     }

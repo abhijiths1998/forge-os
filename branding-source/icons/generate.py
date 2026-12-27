@@ -38,7 +38,7 @@ APPS = [
     ("org.forgeos.ingot", "folder", "#7fb4c4", "#4b7f99", "apps/ingot/data/icons"),
     ("org.forgeos.prospector", "compass", "#f0b18c", "#cf7a6b", "apps/prospector/data/icons"),
     ("org.forgeos.meniscus", "terminal", "#4a5370", "#232a42", "apps/meniscus/data/icons"),
-    ("org.forgeos.code", "braces", "#8fa6dd", "#5168a8", "packages/forge-code/icons"),
+    ("org.forgeos.smithy", "braces", "#8fa6dd", "#5168a8", "packages/smithy/icons"),
     ("org.forgeos.music", "music-2", "#d596ad", "#97608f", "de/session/icons"),
     ("org.forgeos.etch", "notebook-pen", "#f1d3a0", "#d19a5e", "apps/etch/data/icons"),
     ("org.forgeos.firebrand", "gamepad-2", "#a9a2dc", "#6c68ae", "apps/firebrand/data/icons"),
@@ -52,7 +52,7 @@ APPS = [
     ("org.forgeos.firstheat", "sparkles", "#f0c6a6", "#c28873", "apps/firstheat/data/icons"),
     ("org.forgeos.firesteel", "search", "#aab3d6", "#5c6493", "apps/firesteel/data/icons"),
     ("org.forgeos.cinder", "joystick", "#b9cf90", "#6e9155", "apps/cinder/data/icons"),
-    ("org.forgeos.emacs", "command", "#9b8ec3", "#584d85", "packages/forge-emacs/icons"),
+    ("org.forgeos.drophammer", "command", "#9b8ec3", "#584d85", "packages/drophammer/icons"),
 ]
 
 GAMES = [

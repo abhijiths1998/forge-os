@@ -70,7 +70,7 @@ class ForgeTheme {
   final int menuOpacity; // the shell's panels and popups
   final int terminalOpacity; // terminals themed by forge-theme-sync
 
-  /// The 16 terminal colours of the prompt and Forge Code:
+  /// The 16 terminal colours of the prompt and Smithy:
   /// 'accent' makes them from the accent (docs/terminal-palette.md),
   /// 'classic' keeps the earlier fixed sets.
   final String terminalPalette;

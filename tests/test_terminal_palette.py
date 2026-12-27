@@ -1,5 +1,5 @@
 """The terminal palette from the accent (docs/terminal-palette.md): forge-theme-sync's
-and Forge Code's implementations against the shared vectors (Forge
+and Smithy's implementations against the shared vectors (Forge
 Emacs checks its own), the contrast rules, and theme.sh."""
 import importlib.machinery
 import importlib.util
@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SYNC = ROOT / "profile/airootfs/usr/local/bin/forge-theme-sync"
 VECTORS = ROOT / "docs/terminal-palette-vectors.json"
-NVIM_LUA = ROOT / "packages/forge-code/nvim/lua"
+NVIM_LUA = ROOT / "packages/smithy/nvim/lua"
 
 
 @pytest.fixture
@@ -68,7 +68,7 @@ LUA = shutil.which("nvim") or shutil.which("luajit")
 
 @pytest.mark.skipif(not LUA, reason="neither Neovim nor LuaJIT (Neovim's Lua) is installed")
 def test_lua_matches_vectors(tmp_path):
-    """Forge Code's palette.ansi(), run by Neovim (or plain LuaJIT, which is what
+    """Smithy's palette.ansi(), run by Neovim (or plain LuaJIT, which is what
     Neovim runs), with plain Lua around it so either can run it."""
     cases = vectors()
     calls = ", ".join(f'{{"{c['accent']}", {str(c['dark']).lower()}}}' for c in cases)

@@ -122,7 +122,7 @@ def gtk_theme_name(t):
 
 
 # --- the terminal palette (docs/terminal-palette.md) -------------------------
-# Also in Forge Code (palette.lua) and Forge Emacs (forge-palette.el), all
+# Also in Smithy (palette.lua) and Drophammer (forge-palette.el), all
 # kept in step by docs/terminal-palette-vectors.json.
 def _hue_sat(hex_colour):
     """HSL hue (degrees) and saturation (percent) of a colour."""

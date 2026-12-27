@@ -1,0 +1,37 @@
+#!/bin/sh
+# Smithy: Neovim with Forge's own config. NVIM_APPNAME keeps its data,
+# state and cache in ~/.local/{share,state}/smithy and ~/.cache/smithy (or forge-code);
+# -u loads init.lua from the package, so ~/.config/nvim is never read.
+# `smithy --gui` runs the same thing in Neovide, if it is installed.
+
+root=${FORGE_CODE_ROOT:-/usr/share/forge/nvim}
+# NVIM_APPNAME names all three folders, so one choice for all: the name it had
+# as Forge Code while there is data or state under it and none under the new
+# one. Nothing is moved (docs/RENAME-MAP.md).
+app_path() {  # $1 = base, $2 = new name, $3 = old name
+    if [ ! -e "$1/$2" ] && [ ! -L "$1/$2" ] && { [ -e "$1/$3" ] || [ -L "$1/$3" ]; }; then
+        printf '%s\n' "$1/$3"
+    else
+        printf '%s\n' "$1/$2"
+    fi
+}
+name=smithy
+for base in "${XDG_DATA_HOME:-$HOME/.local/share}" "${XDG_STATE_HOME:-$HOME/.local/state}"; do
+    [ "$(app_path "$base" smithy forge-code)" = "$base/smithy" ] || name=forge-code
+done
+if [ -e "${XDG_DATA_HOME:-$HOME/.local/share}/smithy" ] || [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/smithy" ]; then
+    name=smithy
+fi
+export NVIM_APPNAME="$name"
+export FORGE_CODE_ROOT="$root"
+
+if [ "$1" = "--gui" ]; then
+    shift
+    if ! command -v neovide >/dev/null 2>&1; then
+        echo "smithy: --gui needs neovide (pacman -S neovide)" >&2
+        exit 1
+    fi
+    exec neovide -- -u "$root/init.lua" "$@"
+fi
+
+exec nvim -u "$root/init.lua" "$@"

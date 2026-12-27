@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the Forge apps (every apps/*/PKGBUILD) and Forge's builds of other
-# packages (every packages/*/PKGBUILD: Forge Code, Forge's games) into the build
+# packages (every packages/*/PKGBUILD: Smithy, Forge's games) into the build
 # container's local repo, so mkarchiso installs them like any other package
 # (profile/pacman.conf lists that repo first).
 #
@@ -58,7 +58,7 @@ mkdir -p "${work}/apps"
 for d in forge_ui common; do shared "$d" "${work}/$d"; done
 for d in forge_ui common forge_widget_kit daymark; do shared "$d" "${work}/apps/$d"; done
 chown -R builder: "${work}/forge_ui" "${work}/common" "${work}/apps"
-# The shared terminal palette vectors Forge Emacs's check() tests against
+# The shared terminal palette vectors Drophammer's check() tests against
 # (its test finds them by relative path in the repo, not in this copy).
 vectors="${REPO_ROOT}/docs/terminal-palette-vectors.json"
 [ -f "${vectors}" ] && install -m644 "${vectors}" "${work}/palette-vectors.json"

@@ -86,7 +86,7 @@ reaches as much of the system as can take one:
 |---|---|
 | ForgeDE: blur, the lit edge, corners, shadows | forge-comp watches theme.json |
 | Forge's shell (bar, Control Center, panels) | reads theme.json live |
-| Forge apps (Launcher, Store, Files, Terminal...) and Forge Code | read theme.json |
+| Forge apps (Launcher, Store, Files, Terminal...) and Smithy | read theme.json |
 | GTK 3 and 4 apps | `forge.css` (libadwaita's named colours, which adw-gtk3 follows), light/dark, icons, fonts, cursor |
 | Qt 5 and 6 apps | a Forge Glass palette through qt5ct/qt6ct |
 | Firefox, Chromium/Brave, Electron apps, web pages | the appearance portal (light/dark and the accent, from GNOME's settings) |
@@ -228,7 +228,7 @@ takes about 40 minutes; the ISO lands in `out/forge-os-<version>-<date>-x86_64.i
   hard freezes, switch the default kernel, pin the NVIDIA driver (see
   `utils/README.md`).
 - `packages/` — Forge's builds of other packages, built the same way:
-  Forge Code (Neovim) and Forge's games.
+  Smithy (Neovim) and Forge's games.
 - `branding-source/` — the logo source and the Forge Glass generators.
 - `docs/ROADMAP.md` — what's built, what's deferred, and why.
 

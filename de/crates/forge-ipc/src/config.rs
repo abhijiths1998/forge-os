@@ -421,7 +421,7 @@ impl Default for DefaultApps {
             terminal: "meniscus".into(),
             browser: "prospector".into(),
             files: "ingot".into(),
-            editor: "forge-code".into(),
+            editor: "smithy".into(),
             settings: "forge-de-settings".into(),
             monitor: "forge-monitor".into(),
             thermal: "quench".into(),
