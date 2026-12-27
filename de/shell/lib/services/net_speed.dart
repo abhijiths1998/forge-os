@@ -3,6 +3,8 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 /// Cumulative receive/transmit byte counters across non-loopback interfaces.
 class NetCounters {
   const NetCounters(this.rxBytes, this.txBytes);
@@ -77,6 +79,9 @@ class NetSpeed {
   /// Latest measured rate, or null if `/proc/net/dev` is unavailable or only
   /// one sample has been taken so far.
   NetRate? get rate => _rate;
+
+  @visibleForTesting
+  set rate(NetRate? r) => _rate = r;
 
   /// Compact key for repaint gating.
   String get displayKey => _rate == null ? '' : '${formatRate(_rate!.down)}|${formatRate(_rate!.up)}';

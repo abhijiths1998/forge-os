@@ -207,7 +207,7 @@ class _Right extends StatelessWidget {
     );
     if (!showStats) return status;
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      _HardwareStats(style: style, sys: sys, compact: room < 520),
+      _HardwareStats(style: style, sys: sys, room: room, temps: s.config?.panel.showTemperature ?? true),
       Container(width: 1, height: 14, color: style.ink.withValues(alpha: 0.16)),
       status,
     ]);
@@ -215,12 +215,14 @@ class _Right extends StatelessWidget {
 }
 
 /// Compact network speed, CPU, optional GPU, and RAM readout inside the right
-/// pill. Clicking opens Forge Thermal.
+/// pill, each load with its temperature where [temps] and the sensor allow.
+/// Clicking opens Forge Thermal.
 class _HardwareStats extends StatelessWidget {
-  const _HardwareStats({required this.style, required this.sys, required this.compact});
+  const _HardwareStats({required this.style, required this.sys, required this.room, required this.temps});
   final StillWater style;
   final DaemonState sys;
-  final bool compact;
+  final double room;
+  final bool temps;
 
   @override
   Widget build(BuildContext context) {
@@ -232,13 +234,23 @@ class _HardwareStats extends StatelessWidget {
     final ram = (st.memUsedMb / 1024).toStringAsFixed(1);
     final ramTotal = (st.memTotalMb / 1024).toStringAsFixed(1);
     final gpu = st.gpuPercent;
+    // What gives way as the room shrinks, so the pill never reaches the
+    // clock's: the upload figure, the GPU (load and temperature), then the
+    // CPU temperature. The tooltip keeps all of them.
+    final compact = room < 520;
+    final showUp = room >= (temps ? 650 : 590);
+    String? degrees(double? t) => temps && t != null ? '${t.round()}°' : null;
+    final cpuTemp = degrees(sys.thermal.cpuTemp);
+    final gpuTemp = degrees(sys.thermal.gpuTemp);
+    final showCpuTemp = cpuTemp != null && room >= (compact ? 480 : 535);
+    final showGpuTemp = gpuTemp != null && room >= 575;
     final parts = <Widget>[];
     if (net != null) {
       parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
         LineIcon('arrow-down', size: 12, color: dimColor, stroke: 2),
         const SizedBox(width: 2),
         Text(formatRate(net.down), style: numStyle),
-        if (!compact) ...[
+        if (showUp) ...[
           const SizedBox(width: 6),
           LineIcon('arrow-up', size: 12, color: dimColor, stroke: 2),
           const SizedBox(width: 2),
@@ -250,12 +262,20 @@ class _HardwareStats extends StatelessWidget {
       LineIcon('cpu', size: 14, color: dimColor),
       const SizedBox(width: 4),
       Text('$cpu%', style: numStyle),
+      if (showCpuTemp) ...[
+        const SizedBox(width: 5),
+        Text(cpuTemp, style: numStyle.copyWith(color: dimColor)),
+      ],
     ]));
     if (gpu != null && !compact) {
       parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
         LineIcon('gauge', size: 14, color: dimColor),
         const SizedBox(width: 4),
         Text('$gpu%', style: numStyle),
+        if (showGpuTemp) ...[
+          const SizedBox(width: 5),
+          Text(gpuTemp, style: numStyle.copyWith(color: dimColor)),
+        ],
       ]));
     }
     parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
@@ -264,8 +284,8 @@ class _HardwareStats extends StatelessWidget {
       Text('${ram}G', style: numStyle),
     ]));
     final tip = [
-      'CPU $cpu%',
-      if (gpu != null) 'GPU $gpu%',
+      ['CPU $cpu%', ?cpuTemp].join(' '),
+      if (gpu != null) ['GPU $gpu%', ?gpuTemp].join(' '),
       'RAM $ram / $ramTotal GB',
       if (net != null) 'Net ↓ ${formatRate(net.down)} ↑ ${formatRate(net.up)}',
     ].join(' · ');

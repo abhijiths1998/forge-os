@@ -48,6 +48,9 @@ Object _signature(String role) {
         s.activeWorkspace,
         s.keepAwake,
         _glance(sys),
+        // The still-water pill shows live figures; ShellState decides which
+        // ticks move them enough to draw.
+        if (still) s.statsSerial,
         for (final t in s.toplevels) '${t.id}:${t.appId}:${t.workspace}${still ? '' : ':${t.minimized}:${t.focused}:${t.title}'}',
         // The other styles show the open popup, dots per workspace and stats.
         if (!still) ...[s.popup, for (final w in s.workspaces) '${w.id}:${w.windows}:${w.tiling}', _stats(sys)],
