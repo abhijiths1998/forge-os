@@ -103,7 +103,13 @@ ln -sfn "$prefix/lib/hearth/settings/temper" "$r/bin/temper"
 # Its name before 2.0.
 compat "$r/bin/forge-de-settings" temper
 
-install -Dm644 "$D/session/forgede.desktop" "$r/share/wayland-sessions/forgede.desktop"
+install -Dm644 "$D/session/hearth.desktop" "$r/share/wayland-sessions/hearth.desktop"
+# The entry under the old name is hidden and starts Hearth, for autologin
+# files that name it. An older desktop's own entry stays as it is, visible.
+e="$r/share/wayland-sessions/forgede.desktop"
+if [[ ! -e $e && ! -L $e ]] || grep -qx Exec=hearth-session "$e"; then
+    install -Dm644 "$D/session/forgede.desktop" "$e"
+fi
 for u in "$D"/session/systemd/*; do
     install -Dm644 "$u" "$r/lib/systemd/user/$(basename "$u")"
 done

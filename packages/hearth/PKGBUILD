@@ -10,6 +10,7 @@ pkgdesc="Hearth: Forge OS's own Wayland desktop (Rust compositor, Flutter shell)
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
+install=hearth.install
 # Was forgede. The old commands stay as links (tools/install.sh), and a hidden
 # forgede.desktop keeps autologin and remembered sessions working.
 replaces=('forgede')

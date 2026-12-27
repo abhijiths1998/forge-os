@@ -1,8 +1,8 @@
 [Desktop Entry]
-Name=ForgeDE
-Comment=Forge's own desktop: Rust compositor, Flutter shell
-Exec=forgede-session
-TryExec=forgede-session
+Name=Hearth
+Comment=The name ForgeDE's login entry had: autologin and remembered sessions still find it
+Exec=hearth-session
+TryExec=hearth-session
 Type=Application
 DesktopNames=Forge
-Keywords=wayland;forge;
+NoDisplay=true

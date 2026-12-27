@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Hearth
+Comment=Forge's own desktop: Rust compositor, Flutter shell
+Exec=hearth-session
+TryExec=hearth-session
+Type=Application
+DesktopNames=Forge
+Keywords=wayland;forge;forgede;

@@ -31,7 +31,7 @@ def desktop_entries():
     out = []
     for pattern in ("*.desktop", "*.desktop.in"):
         for p in files(pattern):
-            if p.name == "forgede.desktop":  # the login session, not an app
+            if p.name in ("hearth.desktop", "forgede.desktop"):  # the login session, not an app
                 continue
             app = p.name.removesuffix(".in").removesuffix(".desktop").removesuffix("-autostart")
             out.append((app, re.search(r"(?m)^Icon=(.*)$", p.read_text())))

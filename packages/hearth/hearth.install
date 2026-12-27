@@ -1,0 +1,9 @@
+# Autologin and SDDM's remembered session named the old login entry. The
+# greeter skips hidden entries, so a remembered forgede would fall back to the
+# first session in the list.
+post_install() {
+    state=/var/lib/sddm/state.conf
+    if [ -f "$state" ]; then
+        sed -i 's#^\(Session=\(.*/\)\{0,1\}\)forgede\.desktop$#\1hearth.desktop#' "$state"
+    fi
+}

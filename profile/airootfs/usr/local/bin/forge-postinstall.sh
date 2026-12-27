@@ -169,7 +169,7 @@ rm -f /etc/sddm.conf.d/autologin.conf
 # Hearth; SDDM still remembers whatever the user picks from then on.
 install -Dm644 /dev/stdin /var/lib/sddm/state.conf <<'EOF'
 [Last]
-Session=/usr/share/wayland-sessions/forgede.desktop
+Session=/usr/share/wayland-sessions/hearth.desktop
 EOF
 
 # archiso's "To install Arch Linux follow the installation guide" banner.
