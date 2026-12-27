@@ -45,7 +45,7 @@ APPS = [
     ("org.forgeos.bloomery", "shopping-bag", "#9dc2a4", "#5b8f83", "apps/bloomery/data/icons"),
     ("org.forgeos.desktopsettings", "sliders-horizontal", "#b9c1cf", "#77839a", "de/session/icons"),
     ("org.forgeos.daymark", "calendar-days", "#e7a3a0", "#b4606e", "apps/daymark/data/icons"),
-    ("org.forgeos.thermal", "thermometer", "#e9968a", "#a84f5e", "apps/forge-thermal/data/icons"),
+    ("org.forgeos.quench", "thermometer", "#e9968a", "#a84f5e", "apps/forge-thermal/data/icons"),
     ("org.forgeos.patina", "palette", "#c9a5db", "#8a62a6", "apps/patina/data/icons"),
     ("org.forgeos.wallpapers", "image", "#8cc8c0", "#3f8385", "apps/patina/data/icons"),
     ("org.forgeos.hallmark", "camera", "#9cc4e0", "#4d7dad", "apps/hallmark/data/icons"),

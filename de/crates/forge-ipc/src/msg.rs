@@ -441,7 +441,7 @@ pub struct PowerProfiles {
     pub profiles: Vec<String>,
 }
 
-/// Forge Thermal (forge-thermal: CPU/GPU limits, Lenovo firmware profiles).
+/// Quench (forge-thermal: CPU/GPU limits, Lenovo firmware profiles).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Thermal {
     pub available: bool,

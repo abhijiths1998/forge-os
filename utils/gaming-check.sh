@@ -54,7 +54,7 @@ if [[ "$(cat /sys/class/power_supply/AC*/online 2>/dev/null | head -n1)" == 1 ]]
 else warn "on battery: the GPU is held far below its full power" "plug in for games"; fi
 have powerprofilesctl && info "power profile: $(powerprofilesctl get)"
 [[ -r /sys/firmware/acpi/platform_profile ]] && info "firmware profile: $(cat /sys/firmware/acpi/platform_profile)"
-have forge-thermal && info "Forge Thermal profile: $(forge-thermal status | sed -n 's/^profile=//p')"
+have forge-thermal && info "Quench profile: $(forge-thermal status | sed -n 's/^profile=//p')"
 info "CPU governor $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null), EPP $(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null)"
 
 echo; echo "Memory and disk"

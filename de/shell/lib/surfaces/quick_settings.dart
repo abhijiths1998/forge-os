@@ -624,7 +624,7 @@ class _More extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
           child: Row(children: [
             Expanded(
-              child: GestureDetector(onTap: () => s.runRole('thermal'), child: Text('Forge Thermal', style: style.strong)),
+              child: GestureDetector(onTap: () => s.runRole('thermal'), child: Text('Quench', style: style.strong)),
             ),
             if (sys.thermal.heldByGame) Text('held by a game', style: style.small),
           ]),

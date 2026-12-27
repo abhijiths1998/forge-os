@@ -1,4 +1,4 @@
-//! Forge Thermal: profile and limits through the `forge-thermal` tool,
+//! Quench: profile and limits through the `forge-thermal` tool,
 //! temperatures from hwmon, GPU numbers from NVML (only while the GPU is awake).
 
 use std::path::{Path, PathBuf};

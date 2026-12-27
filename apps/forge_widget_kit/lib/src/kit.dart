@@ -93,7 +93,7 @@ class WidgetKind {
   final WidgetBuilderFn build;
   final List<WidgetOption> options;
 
-  /// A tap on the card outside its own buttons (e.g. open Forge Thermal).
+  /// A tap on the card outside its own buttons (e.g. open Quench).
   final void Function(WidgetSpec spec)? onTap;
 }
 

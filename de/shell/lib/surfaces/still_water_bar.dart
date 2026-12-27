@@ -139,7 +139,7 @@ class _CentreState extends State<_Centre> with Ticking {
 
 /// Live hardware stats (network speed, CPU, GPU, RAM), Wi-Fi, Bluetooth,
 /// sound and battery, each only if the machine has it. Clicking stats opens
-/// Forge Thermal; clicking the status icons opens quick settings; scrolling on
+/// Quench; clicking the status icons opens quick settings; scrolling on
 /// the speaker changes the volume.
 class _Right extends StatelessWidget {
   const _Right({super.key, required this.style, required this.room});
@@ -216,7 +216,7 @@ class _Right extends StatelessWidget {
 
 /// Compact network speed, CPU, optional GPU, and RAM readout inside the right
 /// pill, each load with its temperature where [temps] and the sensor allow.
-/// Clicking opens Forge Thermal.
+/// Clicking opens Quench.
 class _HardwareStats extends StatelessWidget {
   const _HardwareStats({required this.style, required this.sys, required this.room, required this.temps});
   final StillWater style;
@@ -290,7 +290,7 @@ class _HardwareStats extends StatelessWidget {
       if (net != null) 'Net ↓ ${formatRate(net.down)} ↑ ${formatRate(net.up)}',
     ].join(' · ');
     return Tooltip(
-      message: '$tip\nOpen Forge Thermal',
+      message: '$tip\nOpen Quench',
       waitDuration: const Duration(milliseconds: 500),
       child: _Pressable(
         onTap: () => ShellState.instance.runRole('thermal'),

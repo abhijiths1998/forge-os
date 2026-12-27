@@ -1,5 +1,5 @@
 // The top panel: Forge button (launcher), workspaces, the taskbar, the
-// clock (notifications), live CPU/RAM/temperature (Forge Thermal opens on
+// clock (notifications), live CPU/RAM/temperature (Quench opens on
 // click), status icons (quick settings) and the shortcut-panel button.
 //
 // panel.style picks the layout, in the spirit of Waybar themes; colours
@@ -392,7 +392,7 @@ class _Stats extends StatelessWidget {
     final t = sys.thermal.cpuTemp;
     final hot = (t ?? 0) >= 85;
     return HoverButton(
-      tooltip: 'Open Forge Thermal · profile ${sys.thermal.profile}${sys.thermal.heldByGame ? ' (held by a game)' : ''}',
+      tooltip: 'Open Quench · profile ${sys.thermal.profile}${sys.thermal.heldByGame ? ' (held by a game)' : ''}',
       onTap: () => s.runRole('thermal'),
       child: Row(children: [
         const Icon(Icons.memory_rounded, size: 16),

@@ -424,7 +424,7 @@ impl Default for DefaultApps {
             editor: "forge-code".into(),
             settings: "forge-de-settings".into(),
             monitor: "forge-monitor".into(),
-            thermal: "forge-thermal".into(),
+            thermal: "quench".into(),
             theming: "patina".into(),
             wallpapers: "patina --page wallpapers".into(),
             games: "forge-gaming".into(),

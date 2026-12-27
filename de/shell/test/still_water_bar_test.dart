@@ -82,7 +82,7 @@ void main() {
   double gap(WidgetTester t) => t.getRect(find.byKey(right)).left - t.getRect(find.byKey(centre)).right;
 
   String tip(WidgetTester t) =>
-      t.widgetList<Tooltip>(find.byType(Tooltip)).map((w) => w.message!).singleWhere((m) => m.contains('Forge Thermal'));
+      t.widgetList<Tooltip>(find.byType(Tooltip)).map((w) => w.message!).singleWhere((m) => m.contains('Quench'));
 
   testWidgets('temperatures show beside the loads, dimmer, and in the tooltip', (t) async {
     await pump(t, 1920, state: _state(cpuTemp: 61.6, gpuTemp: 55));

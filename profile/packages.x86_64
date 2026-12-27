@@ -266,9 +266,9 @@ stylua
 # Firstheat (apps/firstheat): first-boot choices + Keyboard Dojo.
 firstheat
 
-# Forge Thermal (apps/forge-thermal): the app for forge-thermal's cooling
+# Quench (apps/quench): the app for forge-thermal's cooling
 # profiles and firmware limits.
-forge-thermal
+quench
 
 # Hallmark (apps/hallmark): screenshots and screen recording on the
 # Print keys.

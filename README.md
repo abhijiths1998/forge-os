@@ -24,7 +24,7 @@ history of the KDE → Hyprland → ForgeDE move. The version is set in
 - **Tuned like Nobara/Bazzite/CachyOS:** linux-zen kernel, zram swap,
   ananicy-cpp with CachyOS's rules, irqbalance, split-lock throttling off,
   per-drive I/O schedulers, power profiles.
-- **Forge Thermal:** CPU and GPU clock profiles to keep temperatures down,
+- **Quench:** CPU and GPU clock profiles to keep temperatures down,
   from the app or `forge thermal`. The default, Balanced, runs the CPU at
   90% of its maximum.
 - **Safe to tinker:** btrfs with snapper snapshots you can boot from GRUB
@@ -37,7 +37,7 @@ Forge's own Wayland desktop (`de/`, see `de/README.md`): `forge-comp` (Rust,
 Smithay) draws the windows, their glass title bars, workspaces, snapping,
 per-workspace tiling, Alt+Tab, the lock screen and the wallpaper;
 `forge-daemon` (Rust) serves notifications, network, Bluetooth, sound,
-battery, power and Forge Thermal; the Flutter shell draws the panel, the
+battery, power and Quench; the Flutter shell draws the panel, the
 launcher, quick settings and the shortcut panel. A calm pastel "liquid
 glass" look, Plus Jakarta Sans type, light and dark. Nothing to memorise:
 Super opens the launcher and Super+K the shortcut panel, whose buttons do
@@ -100,7 +100,7 @@ place stands, and `forge theme sync` runs it by hand. Not reached: Steam
 (its own skin) and apps with their own theme settings (Discord, Brave's own
 theme).
 
-## Forge Thermal
+## Quench
 
 Caps the CPU's and GPU's maximum clocks at a share of what the hardware
 allows, so the machine runs cooler and quieter:
@@ -119,7 +119,7 @@ GPU it's a clock lock on NVIDIA, a power cap on AMD and a maximum frequency
 on Intel. Where the firmware takes limits itself (Lenovo LOQ/Legion, through
 `lenovo-wmi-other`), profiles can also set the CPU and GPU temperature limits
 and the CPU's sustained and boost watts, which costs less speed than a clock
-cap; the app (`apps/forge-thermal`) shows the live temperatures, a two-minute
+cap; the app (`apps/quench`) shows the live temperatures, a two-minute
 graph, the fan speed and sliders for those limits. The choice is kept across reboots and suspend, and the user at the
 machine can switch without a password. Profiles live in
 `/etc/forge-thermal/profiles/` and are plain `KEY=value` files.
@@ -218,7 +218,7 @@ takes about 40 minutes; the ISO lands in `out/forge-os-<version>-<date>-x86_64.i
   the installed system.
 - `profile/airootfs/etc/calamares/` — the installer configuration.
 - `profile/airootfs/usr/local/bin/` — Forge OS's own tools: `forge`,
-  `forge-thermal` (its app is `apps/forge-thermal`), and `forge-postinstall.sh`
+  `forge-thermal` (its app is `apps/quench`), and `forge-postinstall.sh`
   (run by the installer).
 - `apps/` — Forge OS's in-house apps (see "Forge apps"), each with a
   PKGBUILD; `apps/build-packages.sh` builds every one into the local repo

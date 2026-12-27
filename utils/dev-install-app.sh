@@ -2,7 +2,7 @@
 # dev-install-app.sh: build a Forge app from this checkout and install it
 # for the current user, to try a change without building a package or ISO.
 #
-#   utils/dev-install-app.sh forge-thermal
+#   utils/dev-install-app.sh quench
 #   utils/dev-install-app.sh forge-control hallmark   (several at once)
 #
 # Flutter apps (pubspec.yaml) and meson ones (Meniscus) both work.
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-(( $# )) || { echo "which app? $(cd "${ROOT}/apps" && ls -d forge-*/ | tr -d / | tr '\n' ' ')" >&2; exit 1; }
+(( $# )) || { echo "which app? $(cd "${ROOT}/apps" && ls -d */ | grep -v '^forge_\|^common' | tr -d / | tr '\n' ' ')" >&2; exit 1; }
 
 for app in "$@"; do
     src="${ROOT}/apps/${app}"

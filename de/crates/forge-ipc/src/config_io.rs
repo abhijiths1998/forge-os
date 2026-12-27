@@ -211,7 +211,7 @@ impl DefaultApps {
             "editor" => &["forge-code", "code", "codium", "zed", "kate", "gnome-text-editor", "gedit"],
             "settings" => &["forge-de-settings"],
             "monitor" => &["forge-monitor", "missioncenter", "gnome-system-monitor", "meniscus -e btop", "foot btop"],
-            "thermal" => &["forge-thermal-app", "forge-thermal"],
+            "thermal" => &["quench", "forge-thermal"],
             "theming" => &["patina", "forge-themekit", "forge-de-settings"],
             "wallpapers" => &["patina --page wallpapers", "forge-de-settings"],
             "games" => &["forge-gaming", "steam", "lutris", "heroic"],
@@ -245,6 +245,10 @@ impl Config {
         for list in pins {
             let mut seen = std::collections::HashSet::new();
             *list = list.iter().map(|id| crate::legacy::app_id(id)).filter(|id| seen.insert(id.clone())).collect();
+        }
+        // The old default named the command-line tool, not the app.
+        if self.default_apps.thermal == "forge-thermal" {
+            self.default_apps.thermal = "quench".into();
         }
         for rule in &mut self.window_rules {
             rule.app_id = crate::legacy::app_id(&rule.app_id);

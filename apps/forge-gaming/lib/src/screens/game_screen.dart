@@ -233,7 +233,7 @@ class GameScreen extends StatelessWidget {
             Text('Cooling', style: TextStyle(color: p.text, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             if (!sys.thermalAvailable)
-              Text('Forge Thermal is not available on this system.', style: TextStyle(color: p.dimText, fontSize: 12.5))
+              Text('Quench is not available on this system.', style: TextStyle(color: p.dimText, fontSize: 12.5))
             else
               Wrap(spacing: 10, runSpacing: 10, children: [
                 GlassChip(

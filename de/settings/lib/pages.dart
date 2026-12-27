@@ -598,7 +598,7 @@ class PanelPage extends StatelessWidget {
         }, (v) => p.style = v),
         if (!still) ...[
           slider(m, 'Height', p.height.toDouble(), 28, 56, (v) => p.height = v.round(), divisions: 14, label: (v) => '${v.round()} px'),
-          toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Forge Thermal', p.showSystemStats, (v) => p.showSystemStats = v),
+          toggle(m, 'CPU and memory', 'Live, from forge-daemon; click opens Quench', p.showSystemStats, (v) => p.showSystemStats = v),
           toggle(m, 'CPU temperature', null, p.showTemperature, (v) => p.showTemperature = v),
         ],
         toggle(m, '24-hour clock', null, p.clock24H, (v) => p.clock24H = v),
@@ -1043,8 +1043,8 @@ class PowerPage extends StatelessWidget {
       if (th.available)
         Section(
           m: m,
-          title: 'Forge Thermal',
-          trailing: TextButton(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.thermal)), child: const Text('Open Forge Thermal')),
+          title: 'Quench',
+          trailing: TextButton(onPressed: () => m.comp(Request.launch(command: m.config.defaultApps.thermal)), child: const Text('Open Quench')),
           children: [
             ListTile(
               title: Text('CPU ${th.cpuTemp?.round() ?? '–'}°C · GPU ${th.gpuTemp?.round() ?? '–'}°C'),

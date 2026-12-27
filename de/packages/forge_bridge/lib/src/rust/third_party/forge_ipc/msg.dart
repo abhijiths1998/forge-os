@@ -786,7 +786,7 @@ class SystemStats {
           load1 == other.load1;
 }
 
-/// Forge Thermal (forge-thermal: CPU/GPU limits, Lenovo firmware profiles).
+/// Quench (forge-thermal: CPU/GPU limits, Lenovo firmware profiles).
 class Thermal {
   final bool available;
   final String profile;

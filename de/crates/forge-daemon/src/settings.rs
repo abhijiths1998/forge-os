@@ -1,5 +1,5 @@
 //! File-backed settings: do-not-disturb (dnd.json), dark mode (the Forge
-//! theme), and the inotify watcher that keeps them and Forge Thermal's
+//! theme), and the inotify watcher that keeps them and Quench's
 //! profile live.
 
 use std::{path::PathBuf, sync::Arc, time::Duration};

@@ -7,7 +7,7 @@ window frame or lag the mouse.
 | Program | What | Language |
 |---|---|---|
 | `forge-comp` | compositor: windows, title bars, workspaces, snapping, tiling, alt-tab, lock screen, wallpaper, effects | Rust (Smithay) |
-| `forge-daemon` | system state: notifications, network, Bluetooth, sound, brightness, battery, power profiles, Forge Thermal, CPU/GPU/RAM stats, media; replaces the Python `forged` (same D-Bus API) | Rust (tokio, zbus) |
+| `forge-daemon` | system state: notifications, network, Bluetooth, sound, brightness, battery, power profiles, Quench, CPU/GPU/RAM stats, media; replaces the Python `forged` (same D-Bus API) | Rust (tokio, zbus) |
 | `forge-shell` | panel, launcher, shortcut panel, quick settings, notifications, OSD | Flutter (one engine, two layer surfaces) |
 | `forge-de-settings` | settings app; writes `~/.config/forge/forge.toml` | Flutter |
 | `forgectl` | everything from the command line | Rust |

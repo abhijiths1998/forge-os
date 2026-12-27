@@ -138,7 +138,7 @@ class GameProfile {
     return GameProfile(thermal: _sn(j['thermal']), quiet: _b(j['quiet']));
   }
 
-  /// A Forge Thermal profile, or null for the desktop's automatic rule.
+  /// A Quench profile, or null for the desktop's automatic rule.
   final String? thermal;
 
   /// Do not disturb while playing.

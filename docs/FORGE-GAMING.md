@@ -216,7 +216,7 @@ undone when it stops:
 
 | Field | Effect |
 |---|---|
-| `thermal` | a Forge Thermal profile (`forged set thermal <name>`), or null to leave cooling to the desktop's own rule (the `gaming` profile while a game is full screen) |
+| `thermal` | a Quench profile (`forged set thermal <name>`), or null to leave cooling to the desktop's own rule (the `gaming` profile while a game is full screen) |
 | `quiet` | do not disturb while playing (`forged set dnd on`) |
 
 The setting in force before the game is remembered and put back. While a
