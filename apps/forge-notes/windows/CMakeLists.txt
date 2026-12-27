@@ -54,6 +54,8 @@ add_subdirectory("runner")
 
 # The sound/screen recorder helper, installed to tools/.
 add_subdirectory("capture")
+# Teams live captions reader, installed to tools/.
+add_subdirectory("captions")
 
 
 # Generated plugin build rules, which manage building the plugins and adding
@@ -81,6 +83,11 @@ install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
 # The recorder helper (capture/), next to ffmpeg in tools/.
 install(TARGETS fn-capture RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/tools"
   COMPONENT Runtime)
+install(TARGETS fn-captions RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}/tools"
+  COMPONENT Runtime)
+# Captions recordings: the area picker and Windows text recognition.
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fn-region.ps1" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/fn-ocr.ps1"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/tools" COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)

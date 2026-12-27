@@ -1,6 +1,7 @@
 // Forge Notes: notes that can listen. Write notes; record a class, meeting or
 // your screen into a note, and get its transcript and AI notes added to it.
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -91,6 +92,7 @@ class _NotesAppState extends State<NotesApp> {
     if (_n % 2 == 0) {
       _mergeFinished();
       if (_n % 10 == 0) _recoverStale();
+      if (isWin && _n % 4 == 0) _checkTeamsCall();
       _editorKey.currentState?.reloadIfChangedOnDisk();
       _reload();
     }
@@ -145,6 +147,40 @@ class _NotesAppState extends State<NotesApp> {
     _recovering = false;
   }
 
+  /// Windows: when a Teams call starts, offer to record it; when it ends,
+  /// offer to stop a recording made for it. Off with teams_detect=0.
+  bool _inCall = false, _checkingCall = false;
+  String? _callRecording; // the recording started for a Teams call
+  Future<void> _checkTeamsCall() async {
+    if (_checkingCall || readConfig()['teams_detect'] == '0') return;
+    _checkingCall = true;
+    final now = await teamsInCall();
+    _checkingCall = false;
+    if (!mounted || now == _inCall) return;
+    _inCall = now;
+    if (now && live == null) {
+      _offer('Teams call started. Record it with who said what?', 'Record', () => _quickRecord(teamsCall: true));
+    } else if (!now && live != null && live!.dir == _callRecording) {
+      _callRecording = null;
+      _offer('The Teams call ended.', 'Stop recording', () async {
+        final e = await stopRecording();
+        if (e != null) _toast(e);
+      });
+    }
+  }
+
+  void _offer(String msg, String action, VoidCallback onTap) => _messenger.currentState
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(msg, style: TextStyle(color: _p.text)),
+      action: SnackBarAction(label: action, textColor: _p.accent, onPressed: onTap),
+      duration: const Duration(seconds: 30),
+      backgroundColor: _p.surface,
+      behavior: SnackBarBehavior.floating,
+      width: 460,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ));
+
   Note? get _open => notes.where((n) => n.dir == openDir).firstOrNull;
 
   void _toast(String msg) => _messenger.currentState
@@ -175,18 +211,24 @@ class _NotesAppState extends State<NotesApp> {
     });
   }
 
-  Future<void> _quickRecord() async {
+  /// [teamsCall]: a note "Teams call · (date)", with the microphone (your
+  /// own voice isn't in what the speakers play).
+  Future<void> _quickRecord({bool teamsCall = false}) async {
     if (live != null) {
       _select(live!.note);
       return;
     }
     // The engine makes the note and starts, or cleans up if it can't.
     _editorKey.currentState?.flush();
-    final err = await quickRecording();
+    // A Teams call with a captions area set: film the captions too.
+    final err = teamsCall
+        ? await quickRecording(title: 'Teams call', mic: true, region: isWin ? captionArea : null)
+        : await quickRecording();
     if (err != null) {
       _toast(err);
       return;
     }
+    if (teamsCall) _callRecording = liveRecording()?.dir;
     _search.clear();
     setState(() {
       panel = true;
@@ -554,7 +596,16 @@ class SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<SettingsDialog> {
   late final Map<String, String> c = readConfig();
   late String ai = c['ai'] ?? 'auto';
+  late String style = const {'precise', 'standard', 'detailed'}.contains(c['style']) ? c['style']! : 'standard';
   late final model = TextEditingController(text: c['ollama_model'] ?? '');
+  late String notesLang = c['notes_lang'] ?? 'English';
+  late bool teamsCaptions = c['teams_captions'] != '0';
+  late bool teamsDetect = c['teams_detect'] != '0';
+  late final nvidiaModelController = TextEditingController(text: c['nvidia_model'] ?? '');
+  late final nvidiaApiKeyController = TextEditingController(text: c['nvidia_api_key'] ?? '');
+  List<String>? _nvidiaModels; // null = not loaded / load failed
+  bool _loadingModels = false;
+  String? _modelsError;
   ModelChoice? fits;
 
   @override
@@ -563,6 +614,34 @@ class _SettingsDialogState extends State<SettingsDialog> {
     detectDevice().then((d) {
       if (mounted) setState(() => fits = recommendModel(d));
     });
+    if (_hasNvidiaKey) _loadNvidiaModels();
+  }
+
+  bool get _hasNvidiaKey =>
+      (c['nvidia_api_key'] ?? '').trim().isNotEmpty || (Platform.environment['NVIDIA_API_KEY']?.isNotEmpty ?? false);
+
+  /// Fills the model dropdown from the key's live /v1/models list.
+  Future<void> _loadNvidiaModels() async {
+    if (_loadingModels) return;
+    setState(() {
+      _loadingModels = true;
+      _modelsError = null;
+    });
+    try {
+      final models = await nvidiaModels();
+      if (!mounted) return;
+      setState(() {
+        _nvidiaModels = models;
+        _loadingModels = false;
+        if (models.isEmpty) _modelsError = 'build.nvidia.com listed no models for this key.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _modelsError = '$e';
+        _loadingModels = false;
+      });
+    }
   }
 
   @override
@@ -573,6 +652,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return AlertDialog(
       backgroundColor: p.surface,
       title: const Text('Settings'),
+      scrollable: true,
       content: SizedBox(
         width: 460,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -580,7 +660,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           const SizedBox(height: 8),
           Segmented<String>(
             palette: p,
-            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off'},
+            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off', 'nvidia': 'NVIDIA'},
             value: ai,
             onChanged: (v) => setState(() => ai = v),
           ),
@@ -590,8 +670,25 @@ class _SettingsDialogState extends State<SettingsDialog> {
               'claude' => 'Uses the Claude Code CLI you are signed in to${avail(d?.claude)}. Best notes; the transcript is sent to Claude.',
               'ollama' => 'Uses Ollama on this computer${avail(d?.ollama)}. Private, slower on small models. '
                   '${d == null || d.localReady ? '' : isWin ? 'Not set up yet: run the Forge Notes setup again and tick AI notes.' : 'Not set up yet: ollama pull ${fits?.model ?? 'qwen3:4b'}'}',
+              'nvidia' => 'Uses NVIDIA\'s cloud API (build.nvidia.com); the transcript is sent to NVIDIA. Needs an API key.',
               'none' => 'Transcript only.',
               _ => 'Claude if it is installed, else the local model, else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
+            },
+            style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          Segmented<String>(
+            palette: p,
+            options: const {'precise': 'Precise', 'standard': 'Standard', 'detailed': 'Detailed'},
+            value: style,
+            onChanged: (v) => setState(() => style = v),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            switch (style) {
+              'precise' => 'Terse, factual notes: a short summary, action items and key terms only.',
+              'detailed' => 'Study-guide notes: emoji-headed sections, tables, code blocks and an exam-style takeaway checklist.',
+              _ => 'Balanced notes: summary, action items, detailed notes, key terms, Q&A and to-review.',
             },
             style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
           ),
@@ -608,6 +705,121 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 hintStyle: TextStyle(color: p.dimText),
               ),
             ),
+          ],
+          if (ai == 'nvidia') ...[
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _nvidiaModels == null
+                      ? TextField(
+                          controller: nvidiaModelController,
+                          style: TextStyle(color: p.text),
+                          decoration: InputDecoration(
+                            labelText: 'NVIDIA model',
+                            hintText: defaultNvidiaModel,
+                            helperText: 'Any model id from build.nvidia.com; empty = $defaultNvidiaModel',
+                            helperStyle: TextStyle(color: p.dimText),
+                            hintStyle: TextStyle(color: p.dimText),
+                          ),
+                        )
+                      : Builder(builder: (context) {
+                          final current = nvidiaModelController.text.trim();
+                          final effective = current.isEmpty ? defaultNvidiaModel : current;
+                          final items = {...?_nvidiaModels, defaultNvidiaModel, effective}.toList()..sort();
+                          return DropdownButtonFormField<String>(
+                            initialValue: effective,
+                            isExpanded: true,
+                            menuMaxHeight: 420,
+                            dropdownColor: p.surface,
+                            style: TextStyle(color: p.text, fontSize: 14),
+                            decoration: InputDecoration(
+                              labelText: 'NVIDIA model',
+                              helperText: 'Free models on build.nvidia.com (this key’s catalog)',
+                              helperStyle: TextStyle(color: p.dimText),
+                            ),
+                            items: [
+                              for (final m in items)
+                                DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() => nvidiaModelController.text = v);
+                            },
+                          );
+                        }),
+                ),
+                IconButton(
+                  tooltip: 'Reload models from build.nvidia.com',
+                  onPressed: _loadingModels ? null : _loadNvidiaModels,
+                  icon: _loadingModels
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : Icon(Icons.refresh, color: p.dimText),
+                ),
+              ],
+            ),
+            if (_modelsError != null) ...[
+              const SizedBox(height: 6),
+              Text(_modelsError!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 11.5, height: 1.35)),
+            ],
+            const SizedBox(height: 14),
+            TextField(
+              controller: nvidiaApiKeyController,
+              style: TextStyle(color: p.text),
+              decoration: InputDecoration(
+                labelText: 'NVIDIA API Key',
+                hintText: 'nvapi-... (from build.nvidia.com)',
+                helperText: c['nvidia_api_key']?.isNotEmpty == true
+                    ? 'Saved'
+                    : (Platform.environment['NVIDIA_API_KEY']?.isNotEmpty ?? false)
+                        ? 'Not saved: using \$NVIDIA_API_KEY from the environment'
+                        : 'Not set',
+                helperStyle: TextStyle(color: p.dimText),
+                hintStyle: TextStyle(color: p.dimText),
+              ),
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+            ),
+          ],
+          if (ai != 'none')
+            Row(children: [
+              Expanded(
+                child: Text('Write notes in (for recordings in several languages)',
+                    style: TextStyle(color: p.text, fontSize: 13)),
+              ),
+              DropdownButton<String>(
+                value: notesLang,
+                underline: const SizedBox(),
+                dropdownColor: p.surface,
+                style: TextStyle(color: p.text, fontSize: 13),
+                items: [
+                  for (final l in {'English', 'Malayalam', 'Tamil', 'Hindi', notesLang})
+                    DropdownMenuItem(value: l, child: Text(l)),
+                ],
+                onChanged: (v) => setState(() => notesLang = v ?? 'English'),
+              ),
+            ]),
+          if (isWin) ...[
+            const SizedBox(height: 20),
+            SectionLabel('MICROSOFT TEAMS', palette: p),
+            const SizedBox(height: 4),
+            Row(children: [
+              Expanded(child: Text('Who said what, from Teams live captions', style: TextStyle(color: p.text, fontSize: 13))),
+              Switch(value: teamsCaptions, activeThumbColor: p.accent, onChanged: (v) => setState(() => teamsCaptions = v)),
+            ]),
+            Text(
+              d != null && !d.teamsCaptions
+                  ? 'Missing from this install. Reinstall Forge Notes.'
+                  : 'Turn on live captions in the meeting (More > Language and speech). The transcript then '
+                      'comes from Teams, with each speaker’s name, instead of from the sound.',
+              style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
+            ),
+            Row(children: [
+              Expanded(child: Text('Offer to record when a Teams call starts', style: TextStyle(color: p.text, fontSize: 13))),
+              Switch(value: teamsDetect, activeThumbColor: p.accent, onChanged: (v) => setState(() => teamsDetect = v)),
+            ]),
           ],
           const SizedBox(height: 20),
           SectionLabel('WHERE NOTES LIVE', palette: p),
@@ -627,7 +839,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
         FilledButton(
           onPressed: () {
             c['ai'] = ai;
+            c['style'] = style;
             c['ollama_model'] = model.text.trim();
+            c['notes_lang'] = notesLang;
+            if (isWin) {
+              c['teams_captions'] = teamsCaptions ? '1' : '0';
+              c['teams_detect'] = teamsDetect ? '1' : '0';
+            }
+            c['nvidia_model'] = nvidiaModelController.text.trim();
+            c['nvidia_api_key'] = nvidiaApiKeyController.text.trim(); // empty = forget it
             writeConfig(c);
             Navigator.pop(context);
           },

@@ -5,25 +5,29 @@
 # The app only reads what this leaves on disk, so recordings keep going (and
 # processing finishes) with the window closed.
 #
-#   forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx]
+#   forge-notes-rec start <note-dir> [--screen] [--mic] [--lang xx | --langs ml,ta,en]
 #   forge-notes-rec quick [--screen]       new note "Recording · <date>" + start
 #   forge-notes-rec pause | resume | toggle-pause | stop
 #   forge-notes-rec toggle                 stop if recording, else quick (launcher/keys)
 #   forge-notes-rec status                 key=value lines (state=idle|recording|paused ...)
 #   forge-notes-rec process <rec-dir>      transcribe + AI notes (run by stop)
 #   forge-notes-rec summarize <rec-dir>    redo only the AI notes
-#   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx]
+#   forge-notes-rec import <note-dir> <audio-or-video-file> [--lang xx | --langs ml,ta,en]
 #   forge-notes-rec doctor                 what is available (key=value)
 #   forge-notes-rec setup                  download the speech models
 #
 # Settings: ~/.config/forge-notes/config (key=value):
-#   ai=auto|claude|ollama|none   ollama_model=qwen3:4b   lang=en   mic=0
+#   ai=auto|claude|ollama|nvidia|none   ollama_model=qwen3:4b   lang=en   mic=0
+#   notes_lang=English                   the language the AI notes are written in
+#   style=precise|standard|detailed      how thorough the AI notes are
 set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:$PATH"
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/forge-notes"
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/forge-notes/config"
 STATE="${XDG_RUNTIME_DIR:-/tmp/forge-notes-$UID}/forge-notes"
+NVIDIA_URL="https://integrate.api.nvidia.com/v1/chat/completions"
+NVIDIA_DEFAULT_MODEL="nvidia/nemotron-3.5-lightning-30b-a3b"
 MODEL_NAME="ggml-large-v3-turbo-q5_0.bin"
 VAD_NAME="ggml-silero-v5.1.2.bin"
 MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL_NAME"
@@ -76,12 +80,18 @@ find_model() {  # $1 = file name
   return 0
 }
 has_gsr() { command -v gpu-screen-recorder >/dev/null; }
+# The app sends --langs ml,ta,en (the languages spoken). whisper-cli takes one:
+# that language, or auto (whisper guesses) when there are several. Mixed-language
+# transcription (fn-transcribe) is Windows only for now.
+langs_to_lang() { [[ $1 == *,* ]] && echo auto || echo "${1:-en}"; }
+default_lang() { local l; l=$(conf langs ""); [[ -n $l ]] && langs_to_lang "$l" || conf lang en; }
+nvidia_key() { conf nvidia_api_key "${NVIDIA_API_KEY:-}"; }  # Settings first, then env
 ai_backend() {
   local a; a=$(conf ai auto)
   if [[ $a == auto ]]; then
     if command -v claude >/dev/null; then a=claude
     elif curl -sf -m 2 "$OLLAMA/api/version" >/dev/null; then a=ollama
-    elif [[ -n "$(conf nvidia_api_key "")" ]]; then a=nvidia
+    elif [[ -n "$(nvidia_key)" ]]; then a=nvidia
     else a=none; fi
   fi
   echo "$a"
@@ -95,8 +105,9 @@ cmd_doctor() {
   echo "screen=$(has_gsr && echo yes || echo no)"
   echo "claude=$(command -v claude >/dev/null && echo yes || echo no)"
   echo "ollama=$(curl -sf -m 2 "$OLLAMA/api/version" >/dev/null && echo yes || echo no)"
-  local nvidia_key=$(conf nvidia_api_key "")
-  echo "nvidia_key=$( [[ -n "$nvidia_key" ]] && echo yes || echo no)"
+  echo "nvidia_key=$( [[ -n "$(nvidia_key)" ]] && echo yes || echo no)"
+  echo "mixed_langs=no"   # fn-transcribe is Windows only
+  echo "langs=$(conf langs "$(conf lang en)")"
   echo "ai=$(ai_backend)"
 }
 
@@ -123,7 +134,7 @@ start_segment() {  # audio mode: each pause/resume makes a new segment
   local args=(ffmpeg -hide_banner -loglevel error -nostdin -f pulse -i "@DEFAULT_MONITOR@")
   [[ $(st mic) == 1 ]] && args+=(-f pulse -i "@DEFAULT_SOURCE@" -filter_complex "amix=inputs=2:duration=longest:normalize=0")
   args+=(-ac 1 -ar 16000 -c:a libopus -b:a 32k -application voip "$out")
-  "${args[@]}" >>"$dir/record.log" 2>&1 </dev/null &
+  setsid "${args[@]}" >>"$dir/record.log" 2>&1 </dev/null &
   put pid $!
 }
 
@@ -142,11 +153,13 @@ stop_pid() {  # graceful stop so files are finalized
 
 cmd_start() {
   local note="" screen=0 mic lang
-  mic=$(conf mic 0); lang=$(conf lang en)
+  mic=$(conf mic 0); lang=$(default_lang)
   while (($#)); do
     case "$1" in
       --screen) screen=1 ;; --mic) mic=1 ;; --no-mic) mic=0 ;;
       --lang) lang="$2"; shift ;;
+      --langs) lang=$(langs_to_lang "$2"); shift ;;
+      --region) die "captions recordings are Windows only" ;;
       *) note="$1" ;;
     esac; shift
   done
@@ -169,7 +182,7 @@ cmd_start() {
       local out; out=$(hyprctl monitors -j | jq -r ".[] | select(.focused) | .name")
       [[ -n "$out" ]] && target=(-w "$out")
     fi
-    gpu-screen-recorder "${target[@]}" -c mp4 -k h264 -f 30 -q high \
+    setsid gpu-screen-recorder "${target[@]}" -c mp4 -k h264 -f 30 -q high \
       -a "$audio" -o "$dir/screen.mp4" >>"$dir/record.log" 2>&1 </dev/null &
     put pid $!
   else
@@ -353,10 +366,55 @@ note_title() {
   echo "${t:-$(basename "$1")}"
 }
 
-summary_prompt() {
-  cat <<'EOF'
-Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
+_prompt_preamble='Below is an automatic transcript of a recording (a class, lecture, meeting or video) that
 I did not watch live. It may contain transcription errors; fix obvious ones from context.
+'
+
+summary_prompt() {  # the notes style (conf style): precise|standard|detailed
+  case "$(conf style standard)" in
+    precise)
+      printf '%s' "$_prompt_preamble"
+      cat <<'EOF'
+Write my notes in Markdown, using exactly these sections (use ### headings, the note
+already has a title):
+
+### Summary
+2–3 one-line bullets.
+### Action items & deadlines
+Only assignments, exams, due dates, tasks and decisions explicitly stated. "None mentioned" if none.
+### Key terms
+term: one-line definition
+
+Be terse and strictly factual; skip anything not clearly stated. Output only the Markdown, nothing before or after it.
+EOF
+      ;;
+    detailed)
+      printf '%s' "$_prompt_preamble"
+      cat <<'EOF'
+Create detailed, structured study notes from it — the kind of document someone revises from
+instead of watching the recording. Requirements:
+
+- Open with a single H1 line naming the subject (e.g. "# SQL & Data Engineering Study Notes"),
+  then an italic line naming the session topics.
+- Organise by topic, not chronologically. Use "## " headings with an emoji that fits the topic,
+  and "### " sub-headings inside them.
+- Capture logistical items (dates, deadlines, breaks, announcements, action items) in a first
+  "Session announcements"-style table, so nothing administrative is lost.
+- Turn definitions, syntax, comparisons and procedures into tables where they fit.
+- Put all commands, SQL, code and formulas in fenced code blocks with a language tag, and write
+  complete runnable examples where the transcript contains them.
+- Bold key terms on first use. Use callout quotes ("> **Note:** …", "> **Warning:** …") for
+  rules, gotchas and mistakes to avoid.
+- Include a "## Quick command reference" of the commands/syntax shown in the session, and finish
+  with "## ✅ Key takeaways": a checklist of exam/interview-ready points drawn from the session.
+- Be exhaustive: cover everything taught, plus every date, deadline and task mentioned.
+  Base every fact strictly on the transcript; never invent content to fill gaps.
+- Output only the Markdown, nothing before or after it.
+EOF
+      ;;
+    *)
+      printf '%s' "$_prompt_preamble"
+      cat <<'EOF'
 Write my notes in Markdown, using exactly these sections (use ### headings, the note
 already has a title):
 
@@ -375,6 +433,10 @@ Anything unclear in the transcript, or flagged as important.
 
 Output only the Markdown, nothing before or after it.
 EOF
+      ;;
+  esac
+  local nl; nl=$(conf notes_lang English)
+  [[ $nl == English ]] || printf '\nWrite all the notes in %s, keeping people'"'"'s names, and give a key term in its original language too where that helps.\n' "$nl"
 }
 
 # Free the GPU memory an idle local model holds (Forge Mind reloads on demand).
@@ -409,23 +471,48 @@ ollama_gen() {  # stdin = prompt; prints response
   jq -n --arg m "$model" --arg p "$prompt" --argjson c "$ctx" --argjson t "$think" \
     "{model:\$m, stream:false, think:\$t, messages:[{role:\"user\", content:\$p}], options:{num_ctx:\$c, temperature:0.3}}" \
     | curl -sf -m 1800 "$OLLAMA/api/chat" -d @- \
-    | jq -r ".message.content" | sed "/think/,/<\\/think>/d"  # thinking comes back separately
+    | jq -r ".message.content" | sed "/<think>/,/<\\/think>/d"  # thinking comes back separately
 }
 
 nvidia_gen() {  # stdin = prompt; prints response
-  local model; model=$(conf nvidia_model "nvidia/nemotron")
-  local key; key=$(conf nvidia_api_key "")
-  [[ -z "$key" ]] && { say "NVIDIA API key not set"; return 1; }
-  local prompt; prompt=$(cat)
-  jq -n --arg m "$model" --arg p "$prompt" \
-    '{model:$m, messages:[{role:"user", content:$p}], max_tokens:2048, temperature:0.3}' \
-    | curl -sf -m 1800 -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
-      -d @- "https://api.nvidia.com/v1/chat/completions" \
-    | jq -r ".choices[0].message.content"
+  local model; model=$(conf nvidia_model "$NVIDIA_DEFAULT_MODEL")
+  local key; key=$(nvidia_key)
+  [[ -z "$key" ]] && { say "NVIDIA API key not set" >&2; return 1; }
+  local prompt nothink=true; prompt=$(cat)
+  # Stream: the gateway answers 504 after ~5 min to non-streaming calls, which a
+  # slow model exceeds; SSE responses are not cut off. Retry transient failures.
+  local attempt
+  for attempt in 1 2 3; do
+    local resp code out
+    while :; do
+      # Thinking off: reasoning models otherwise spend the whole budget thinking and return no notes.
+      # The key goes in as a header file, not on argv (where ps would show it).
+      resp=$(jq -n --arg m "$model" --arg p "$prompt" --argjson nt "$nothink" \
+          '{model:$m, messages:[{role:"user", content:$p}], max_tokens:4096, temperature:0.3, stream:true}
+           + (if $nt then {chat_template_kwargs:{enable_thinking:false}} else {} end)' \
+        | curl -sS -m 1800 -w '\n%{http_code}' -H @<(printf 'Authorization: Bearer %s\n' "$key") \
+          -H "Content-Type: application/json" -d @- "$NVIDIA_URL") || { resp=""; code=000; break; }
+      code=${resp##*$'\n'}; resp=${resp%$'\n'*}
+      # A model that rejects the thinking switch: ask again without it.
+      [[ $code == 400 && $nothink == true ]] && { nothink=false; continue; }
+      break
+    done
+    if [[ $code == 200 ]]; then
+      out=$(sed -n 's/^data: *//p' <<<"$resp" \
+        | jq -r -R -s 'split("\n") | map(select(length > 0 and . != "[DONE]") | (fromjson? | .choices[0].delta.content // empty)) | join("")')
+      out=$(sed '/<think>/,/<\/think>/d' <<<"$out")
+      if [[ -n "$out" ]]; then printf '%s\n' "$out"; return 0; fi
+    else
+      say "NVIDIA API error $code: ${resp:0:300}" >&2
+    fi
+    (( attempt < 3 )) && sleep 10
+  done
+  return 1
 }
 
 summarize() {
-  local dir="$1" ai; ai=$(ai_backend)
+  local dir="$1" ai style; ai=$(ai_backend); style=$(conf style standard)
+  case "$style" in precise|standard|detailed) ;; *) style=standard ;; esac
   [[ $ai == none ]] && { say "AI notes off"; return 0; }
   [[ -s "$dir/transcript.txt" ]] || return 0
   echo summarizing >"$dir/.status"
@@ -455,7 +542,7 @@ summarize() {
       { summary_prompt; echo; echo "TRANSCRIPT:"; cat "$dir/transcript.txt"; } | nvidia_gen >"$out" && ok=1 ;;
   esac
   if ((ok)) && [[ -s "$out" ]]; then
-    { echo "<!-- forge-notes ai=$ai -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"
+    { echo "<!-- forge-notes ai=$ai style=$style -->"; cat "$out"; } >"$dir/summary.md"; rm -f "$out"
     rm -f "$dir/.merged"   # new notes: the app adds them to the note again
     say "summary written ($ai)"
   else
@@ -464,9 +551,9 @@ summarize() {
 }
 
 cmd_import() {
-  local note="" file="" lang; lang=$(conf lang en)
+  local note="" file="" lang; lang=$(default_lang)
   while (($#)); do
-    case "$1" in --lang) lang="$2"; shift ;; *) [[ -z "$note" ]] && note="$1" || file="$1" ;; esac; shift
+    case "$1" in --lang) lang="$2"; shift ;; --langs) lang=$(langs_to_lang "$2"); shift ;; *) [[ -z "$note" ]] && note="$1" || file="$1" ;; esac; shift
   done
   [[ -d "$note" && -f "$file" ]] || die "usage: import <note-dir> <file>"
   local dir; dir="$(realpath "$note")/recordings/$(date +%Y-%m-%d_%H%M%S)"
