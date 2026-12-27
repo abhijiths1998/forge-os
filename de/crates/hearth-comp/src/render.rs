@@ -358,10 +358,17 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                 parts.iter().map(|(r, round)| (warp.rect_px(Rectangle::new(r.loc + global.loc, r.size)), [*round; 4], Thickness::Thin)).collect()
             };
             let key = layer.wl_surface().id();
-            // The widget cards' glass is as dense as their text needs.
-            let floors = if layer.namespace() == "forge-widgets" {
+            // The widget cards' and the bar pills' glass is as dense as
+            // their text needs. A pill's width follows its figures: a few
+            // pixels of that ask nothing new of the picture.
+            let guard: Option<(crate::glass::Need, i32)> = match layer.namespace() {
+                "forge-widgets" => Some((contrast::needed_on_card, 0)),
+                "forge-bar" if !parts.is_empty() => Some((contrast::needed_on_pill, (24.0 * scale) as i32)),
+                _ => None,
+            };
+            let floors = if let Some((need, slack)) = guard {
                 let rects: Vec<_> = panes.iter().map(|p| p.0).collect();
-                let (floors, busy) = glass.guard_cards(renderer, &key, &rects, &theme, dt);
+                let (floors, busy) = glass.guard_cards(renderer, &key, &rects, &theme, dt, need, slack);
                 if busy {
                     layer_anim.set(true);
                 }

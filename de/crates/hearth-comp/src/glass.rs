@@ -336,12 +336,17 @@ fn colours(bytes: &[u8]) -> Vec<[f32; 3]> {
     bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]].map(|c| c as f32 / 255.0)).collect()
 }
 
-/// The contrast guard of one widget card (they have no panes of their own:
-/// they are pieces of the widgets' input region).
+/// What a guarded piece's backdrop asks (contrast::needed_on_card, _pill):
+/// samples, material, dark, already raised.
+pub type Need = fn(&[[f32; 3]], &Material, bool, bool) -> f32;
+
+/// The contrast guard of one widget card or bar pill (they have no panes of
+/// their own: they are pieces of the surface's input region).
 struct Card {
     rect: Rectangle<i32, Physical>,
     /// Where and in which blur it was last read, and the read under way.
-    read: Option<(Rectangle<i32, Physical>, u64)>,
+    /// Where it was read, which wallpaper blur, and for which tint and mode.
+    read: Option<(Rectangle<i32, Physical>, u64, (u32, bool))>,
     reading: Option<GlesMapping>,
     answered: bool,
     target: f32,
@@ -796,12 +801,15 @@ impl Glass {
         Ok(())
     }
 
-    /// The contrast guard for the widget cards behind the surface `key`: the
-    /// least tint each of `rects` may have. Each is read once for every
-    /// place it is in and every new wallpaper, a frame later and without
+    /// The contrast guard for the widget cards and bar pills behind the
+    /// surface `key`: the least tint each of `rects` may have, as `need` sees
+    /// its backdrop. Each is read once for every place it is in (give or take
+    /// `slack` px of size, so a figure's width costs nothing) and every new
+    /// wallpaper, a frame later and without
     /// waiting. Also true while another frame is needed: an answer is on its
     /// way or a tint still easing. Call outside a frame.
-    pub fn guard_cards(&self, renderer: &mut GlesRenderer, key: &ObjectId, rects: &[Rectangle<i32, Physical>], theme: &Theme, dt: f64) -> (Vec<f32>, bool) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn guard_cards(&self, renderer: &mut GlesRenderer, key: &ObjectId, rects: &[Rectangle<i32, Physical>], theme: &Theme, dt: f64, need: Need, slack: i32) -> (Vec<f32>, bool) {
         let mut all = self.cards.borrow_mut();
         let mut old = all.remove(key).unwrap_or_default();
         let which = index_of(Thickness::Thin);
@@ -820,7 +828,7 @@ impl Glass {
             if let Some(mapping) = card.reading.take() {
                 match renderer.map_texture(&mapping) {
                     Ok(bytes) => {
-                        let needed = contrast::needed_on_card(&colours(bytes), &material, theme.dark, card.target > 0.0);
+                        let needed = need(&colours(bytes), &material, theme.dark, card.target > 0.0);
                         card.target = contrast::settle(card.target, needed);
                         // The first answer comes with the card: nothing to ease.
                         if !std::mem::replace(&mut card.answered, true) {
@@ -832,8 +840,12 @@ impl Glass {
             }
             busy |= card.tint.step(card.target as f64, OMEGA_TINT, dt.min(1.0 / 30.0), 0.004);
             if let (Some(texture), Some(on_screen)) = (&blurred, rect.intersection(Rectangle::from_size(self.size))) {
-                if card.read != Some((rect, self.generation)) {
-                    card.read = Some((rect, self.generation));
+                let look = (material.tint_alpha.to_bits(), theme.dark);
+                let same = card.read.is_some_and(|(r, g, l)| {
+                    g == self.generation && l == look && (r.size.w - rect.size.w).abs() + (r.size.h - rect.size.h).abs() <= slack && (r.loc.x - rect.loc.x).abs() + (r.loc.y - rect.loc.y).abs() <= slack
+                });
+                if !same {
+                    card.read = Some((rect, self.generation, look));
                     match probe_rect(renderer, texture, self.size, on_screen) {
                         Ok(mapping) => {
                             card.reading = Some(mapping);

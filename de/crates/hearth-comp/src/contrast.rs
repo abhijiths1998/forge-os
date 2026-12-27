@@ -77,6 +77,54 @@ pub fn needed(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool) -> f
     guard(samples, m, dark, raised, a, SECONDARY_FLOOR)
 }
 
+/// The bar's dimmed text (temperatures, the stats' icons): the shell's ink
+/// at this strength (still_water_bar.dart), and what it has to reach.
+pub const PILL_DIM: f32 = 0.65;
+pub const PILL_DIM_WANTED: f32 = 3.0;
+
+/// The tint alpha a bar pill needs, its words straight on the glass (no tile):
+/// 0 while the design's own tint keeps the main text at 4.5:1 and the dimmed
+/// text near 3:1 (SECONDARY_FLOOR, so the Still Water wallpapers keep the
+/// design's tint), else the least that gives 4.5:1 and 3:1.
+pub fn needed_on_pill(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool) -> f32 {
+    let Some(worst) = worst(samples, dark) else { return 0.0 };
+    let ink = if dark { INK_DARK.0 } else { INK_LIGHT.0 };
+    let dim = |alpha: f32| {
+        let bg = pane(worst, m, alpha);
+        ratio(luminance(mix(bg, ink, PILL_DIM)), luminance(bg))
+    };
+    let spare = if raised { RELEASE } else { 0.0 };
+    if primary(worst, m, m.tint_alpha, dark) >= WANTED + spare && dim(m.tint_alpha) >= SECONDARY_FLOOR + spare {
+        return 0.0;
+    }
+    let enough = |alpha: f32| primary(worst, m, alpha, dark) >= WANTED && dim(alpha) >= PILL_DIM_WANTED;
+    least(m.tint_alpha, enough)
+}
+
+/// The least alpha from `from` to MAX_ALPHA that is `enough`, or MAX_ALPHA.
+fn least(from: f32, enough: impl Fn(f32) -> bool) -> f32 {
+    let (mut lo, mut hi) = (from, MAX_ALPHA.max(from));
+    if !enough(hi) {
+        return hi;
+    }
+    for _ in 0..8 {
+        let mid = (lo + hi) / 2.0;
+        if enough(mid) { hi = mid } else { lo = mid }
+    }
+    hi
+}
+
+/// The sample that reads worst (the brightest behind light text, the darkest
+/// behind dark), a few stray pixels (the worst fiftieth) left out.
+fn worst(samples: &[[f32; 3]], dark: bool) -> Option<[f32; 3]> {
+    let mut sorted: Vec<[f32; 3]> = samples.to_vec();
+    sorted.sort_by(|a, b| {
+        let o = luminance(*a).total_cmp(&luminance(*b));
+        if dark { o.reverse() } else { o }
+    });
+    sorted.get(sorted.len() / 50).copied()
+}
+
 /// The same for a widget card, where all text has to reach 4.5:1: in the
 /// dark it is all the full ink, in the light its quietest (a field's hint)
 /// is the secondary one.
@@ -87,16 +135,7 @@ pub fn needed_on_card(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bo
 /// `ink` is how strong the quietest text is, `floor` what it may sink to
 /// before the tint is raised.
 fn guard(samples: &[[f32; 3]], m: &Material, dark: bool, raised: bool, ink: f32, floor: f32) -> f32 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    let mut sorted: Vec<[f32; 3]> = samples.to_vec();
-    // Worst first: the brightest behind light text, the darkest behind dark.
-    sorted.sort_by(|a, b| {
-        let o = luminance(*a).total_cmp(&luminance(*b));
-        if dark { o.reverse() } else { o }
-    });
-    let worst = sorted[sorted.len() / 50];
+    let Some(worst) = worst(samples, dark) else { return 0.0 };
     let spare = if raised { RELEASE } else { 0.0 };
     if primary(worst, m, m.tint_alpha, dark) >= WANTED + spare && on_tile(worst, m, m.tint_alpha, dark, ink) >= floor + spare {
         return 0.0;
@@ -185,6 +224,15 @@ mod tests {
                 let samples: Vec<[f32; 3]> = probe.pixels().map(|p| p.0.map(|c| c as f32 / 255.0)).collect();
                 assert_eq!(needed(&samples, &thick(dark), dark, false), 0.0, "{name} at {place:?}");
             }
+            // The bar's three pills, on the picture's own side of the mode.
+            for place in [[14u32, 12, 90, 38], [878, 12, 180, 38], [1520, 12, 386, 38]] {
+                let [x, y, w, h] = place.map(|v| v / 4);
+                let part = image::imageops::crop_imm(&picture, x, y, w, h.max(1)).to_image();
+                let probe = image::imageops::resize(&part, 16, 16, image::imageops::FilterType::Triangle);
+                let samples: Vec<[f32; 3]> = probe.pixels().map(|p| p.0.map(|c| c as f32 / 255.0)).collect();
+                let thin = Thickness::Thin.material(&Theme { dark, ..Theme::default() });
+                assert_eq!(needed_on_pill(&samples, &thin, dark, false), 0.0, "{name} pill at {place:?}");
+            }
         }
     }
 
@@ -198,6 +246,37 @@ mod tests {
         assert!(a > m.tint_alpha && a < MAX_ALPHA, "{a}");
         assert!(on_tile(pink[0], &m, a, true, 1.0) >= WANTED - 0.05);
         assert_eq!(needed_on_card(&[[0.1, 0.1, 0.2]; 64], &m, true, false), 0.0);
+    }
+
+    #[test]
+    fn a_pill_on_the_wrong_picture_reads() {
+        // Light mode over the night sky, dark mode over the day sky, and
+        // both over mid grey.
+        for (behind, dark) in [([0.10, 0.13, 0.25], false), ([0.60, 0.80, 0.92], true), ([0.5, 0.5, 0.5], false), ([0.5, 0.5, 0.5], true)] {
+            let m = Thickness::Thin.material(&Theme { dark, ..Theme::default() });
+            let ink = if dark { INK_DARK.0 } else { INK_LIGHT.0 };
+            let read = |a: f32| {
+                let bg = pane(behind, &m, a);
+                (primary(behind, &m, a, dark), ratio(luminance(mix(bg, ink, PILL_DIM)), luminance(bg)))
+            };
+            let a = needed_on_pill(&[behind; 64], &m, dark, false);
+            let (main, dim) = read(a.max(m.tint_alpha));
+            assert!(main >= WANTED && dim >= PILL_DIM_WANTED, "{behind:?} {dark}: {a} {main} {dim}");
+            // And no denser than it has to be.
+            if a > 0.0 {
+                let (main, dim) = read(a - 0.02);
+                assert!(main < WANTED || dim < PILL_DIM_WANTED, "{behind:?} {dark}: {a}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pill_on_the_right_picture_keeps_the_design() {
+        for (behind, dark) in [([0.10, 0.13, 0.25], true), ([0.60, 0.80, 0.92], false)] {
+            let m = Thickness::Thin.material(&Theme { dark, ..Theme::default() });
+            assert_eq!(needed_on_pill(&[behind; 64], &m, dark, false), 0.0, "{behind:?}");
+        }
+        assert_eq!(needed_on_pill(&[], &thick(true), true, false), 0.0);
     }
 
     #[test]
