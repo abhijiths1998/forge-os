@@ -91,9 +91,9 @@ of the launcher (11). All in `apps/forge-terminal`, in C.
 
 ## Changed after the plan (27 December 2026)
 
-The user: "meniscus looks out of place with the rest of the ui - fix it". The
-window no longer paints its own slab, rainbow edge or lit pill, and its chrome is
-no longer the page's. forge-comp's glass shows as behind every other window
-(plus 24 % navy for reading, 62 % on the light theme), and the header, dots, type
-and fills are forge_ui's. Martian Mono, the colour themes, the fetch screen and
-the pill's contents stay. Tab chips show from two tabs on.
+The user: "meniscus looks out of place with the rest of the ui - fix it", then "i
+like the tabs and the fonts - it was just the glass style". Only the glass
+changed: the window no longer paints its own slab, rainbow edge or lit pill.
+forge-comp's glass shows as behind every other window (plus 24 % navy for
+reading, 62 % on the light theme), and the pill is a flat 10 % white fill. Tabs,
+fonts, header, dots and the pill's contents stay Meniscus's own.

@@ -1,8 +1,7 @@
-/* Meniscus: the terminal's window, in the Still Water look of the other Forge
- * apps (apps/forge_ui): their type, header, dots and fills. forge-comp draws
- * the glass, its tint and its lit rim behind every window, so nothing of that
- * is painted here (main.c adds a little navy under the text); on other
- * desktops the window brings a plain tint. */
+/* Meniscus: the terminal's window. forge-comp draws the glass, its tint and its
+ * lit rim behind every window, so none of that is painted here (main.c adds a
+ * little navy under the text); on other desktops the window brings a plain
+ * tint. */
 #include "meniscus.h"
 #include "meniscus-gl.h"
 
@@ -285,10 +284,8 @@ struct _MeniscusDesk {
     GFileMonitor *state_mon;
     char *theme;
     char *last_clock, *last_day;
-    int last_minute;
     guint clock_id;
     gboolean compact;
-
 };
 
 G_DEFINE_TYPE(MeniscusDesk, meniscus_desk, GTK_TYPE_WIDGET)
@@ -296,54 +293,91 @@ G_DEFINE_TYPE(MeniscusDesk, meniscus_desk, GTK_TYPE_WIDGET)
 enum { SIGNAL_THEME_CHANGED, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
-static const char desk_css[] =
-    "meniscus-desk, meniscus-desk * { font-family: \"Plus Jakarta Sans\", sans-serif; }\n"
-    "meniscus-desk { background: transparent; color: #f3f1f6; font-size: 13px; font-weight: 500; }\n"
-    /* No compositor glass behind: the design's tint and a hairline of light. */
-    "meniscus-desk.own-tint { background: rgba(24,28,52,0.64); border-radius: 18px;"
-    " box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }\n"
-    ".meniscus-term { padding: 0 0 12px; }\n"
-    /* forge_ui's WindowBar: 40 high, the first dot's centre 28 from the left. */
-    ".meniscus-header { min-height: 40px; padding: 0 10px 0 18px; }\n"
-    ".meniscus-title { font-weight: 600; margin-left: 4px; }\n"
-    ".meniscus-where { color: alpha(#f3f1f6, 0.72); }\n"
-    ".meniscus-content { padding: 0 22px; }\n"
-    ".meniscus-content-pad { padding-top: 10px; }\n"
-    ".meniscus-bar-wrap { margin-top: 8px; }\n"
-    /* The panel's pills: 38 high, a fill, no edge of its own. */
-    ".meniscus-bar { min-height: 38px; padding: 0 10px 0 18px; border-radius: 999px;"
-    " background-color: rgba(255,255,255,0.10); }\n"
-    ".meniscus-bar.compact { padding-left: 16px; }\n"
-    ".meniscus-clock { font-size: 14px; font-weight: 600; }\n"
-    ".meniscus-day { color: alpha(#f3f1f6, 0.72); font-size: 12.5px; }\n"
-    ".meniscus-size, .meniscus-tabs { font-feature-settings: \"tnum\"; }\n"
-    /* forge_ui's WindowDots: 12 px, 21 apart. main.c has their colours, which
-     * follow the accent. */
-    "meniscus-desk .forge-dot { min-width: 12px; min-height: 12px; padding: 0; margin: 8px 5px 8px 4px;"
-    " border: none; border-radius: 999px; background-image: none; outline: none; box-shadow: none;"
-    " color: transparent; font-size: 10px; font-weight: 700; text-shadow: none; }\n"
-    /* Tabs and header buttons: fills, no lines. */
-    "meniscus-desk .forge-tab { min-height: 26px; padding: 0 5px 0 11px; border-radius: 10px;"
-    " color: alpha(#f3f1f6, 0.72); font-size: 12.5px; transition: background-color 120ms, color 120ms; }\n"
-    "meniscus-desk .forge-tab:hover { background-color: rgba(255,255,255,0.08); color: #f3f1f6; }\n"
-    "meniscus-desk .forge-tab.active { background-color: rgba(255,255,255,0.18); color: #f3f1f6; }\n"
-    "meniscus-desk .forge-tab label { min-width: 3em; }\n"
-    "meniscus-desk .forge-tab button { min-width: 18px; min-height: 18px; padding: 0; margin-left: 2px;"
-    " border-radius: 999px; background: none; border: none; outline: none; box-shadow: none;"
-    " color: alpha(#f3f1f6, 0.72); }\n"
-    "meniscus-desk .forge-tab button:hover { background-color: rgba(255,255,255,0.18); color: #f3f1f6; }\n"
-    "meniscus-desk .meniscus-hdr-btn { min-width: 28px; min-height: 28px; padding: 0; margin: 0;"
-    " border-radius: 10px; background: none; border: none; outline: none; box-shadow: none;"
-    " color: alpha(#f3f1f6, 0.72); transition: background-color 120ms, color 120ms; }\n"
-    "meniscus-desk .meniscus-hdr-btn:hover { background-color: rgba(255,255,255,0.08); color: #f3f1f6; }\n"
-    "meniscus-desk paned > separator { min-width: 1px; min-height: 1px; padding: 0; margin: 0;"
-    " background-image: none; background-color: rgba(255,255,255,0.18); }\n";
+static char *make_css(void)
+{
+    GString *s = g_string_new(NULL);
+    g_string_append(s,
+        "meniscus-desk, meniscus-desk * { font-family: \"Martian Mono\", monospace; }\n");
+    if (!font_loaded)
+        g_string_append(s, "meniscus-desk, meniscus-desk * { font-family: monospace; }\n");
+    g_string_append_printf(s,
+        "meniscus-desk { background: transparent; color: #fff; font-size: 13px; line-height: 1.7;"
+        " font-variation-settings: \"wdth\" 87.5; }\n"
+        /* No compositor glass behind: the design's tint and a hairline. */
+        "meniscus-desk.own-tint { background: rgba(24,28,52,0.64); border-radius: 18px;"
+        " box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16); }\n"
+        ".meniscus-term {"
+        "  border-radius: 18px;"
+        "  padding: 12px 22px 14px;"
+        "  background: transparent;"
+        "  color: #fff;"
+        "  text-shadow: 0 1px 3px rgba(0,0,0,0.62), 0 0 10px rgba(0,0,0,0.28);\n"
+        "}\n"
+        ".meniscus-header { min-height: 36px; margin-bottom: 4px; }\n"
+        ".meniscus-title { font-size: 14px; font-weight: 600; }\n"
+        ".meniscus-where { color: rgba(255,255,255,0.78); font-size: 12px; }\n"
+        ".meniscus-content { padding-top: 0; }\n"
+        ".meniscus-content-pad { padding-top: 18px; }\n"
+        ".meniscus-bar-wrap { margin-top: 8px; }\n"
+        ".meniscus-bar {"
+        "  padding: 4px 10px 4px 20px;"
+        "  border-radius: 999px;"
+        "  background: rgba(255,255,255,0.10);"
+        "  color: #fff;"
+        "  text-shadow: 0 1px 3px rgba(0,0,0,0.58);\n"
+        "}\n"
+        ".meniscus-bar.compact { padding-left: 16px; }\n"
+        ".meniscus-clock { font-size: 16px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.2; }\n"
+        ".meniscus-day { color: rgba(255,255,255,0.80); font-size: 12px; font-variant-numeric: tabular-nums; }\n"
+        /* Top-left Mac-style traffic light buttons. */
+        "meniscus-desk .forge-dots { opacity: 1; }\n"
+        "meniscus-desk .forge-dot { min-width: 12px; min-height: 12px; padding: 0; margin: 8px 4px;"
+        " border: none; border-radius: 999px;"
+        " background-image: none; outline: none;"
+        " box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.30), 0 1px 2px rgba(0,0,0,0.28);"
+        " color: transparent; font-size: 9px; font-weight: 700; line-height: 12px; text-shadow: none; }\n"
+        "meniscus-desk .forge-dot.close { background-color: #ff5f57; }\n"
+        "meniscus-desk .forge-dot.minimise { background-color: #febc2e; }\n"
+        "meniscus-desk .forge-dot.maximise { background-color: #28c840; }\n"
+        "meniscus-desk .forge-dot.close:hover { background-color: #ff6e66; }\n"
+        "meniscus-desk .forge-dot.minimise:hover { background-color: #ffc84a; }\n"
+        "meniscus-desk .forge-dot.maximise:hover { background-color: #36d44e; }\n"
+        "meniscus-desk .forge-dots:hover .forge-dot.close { color: #4d0000; }\n"
+        "meniscus-desk .forge-dots:hover .forge-dot.minimise { color: #6e4500; }\n"
+        "meniscus-desk .forge-dots:hover .forge-dot.maximise { color: #005200; }\n"
+        "window:backdrop meniscus-desk .forge-dot { background-color: rgba(255,255,255,0.24);"
+        " box-shadow: none; }\n"
+        /* Tabs & header action buttons. */
+        "meniscus-desk .forge-tab { padding: 3px 6px 3px 10px; border-radius: 9px;"
+        " color: rgba(255,255,255,0.72); font-size: 12px; line-height: 1.2;"
+        " transition: background-color 140ms, color 140ms; }\n"
+        "meniscus-desk .forge-tab:hover { background-color: rgba(255,255,255,0.12); color: #fff; }\n"
+        "meniscus-desk .forge-tab.active { background-color: rgba(255,255,255,0.16); color: #fff;"
+        " box-shadow: inset 0 1px 0 rgba(255,255,255,0.42), inset 0 -1px 0 rgba(255,255,255,0.14),"
+        " inset 0 0 0 1px rgba(255,255,255,0.16); }\n"
+        "meniscus-desk .forge-tab label { min-width: 3em; }\n"
+        "meniscus-desk .forge-tab button { min-width: 16px; min-height: 16px; padding: 0; margin-left: 2px;"
+        " border-radius: 999px; background: none; background-image: none; border: none;"
+        " box-shadow: none; color: rgba(255,255,255,0.65); font-size: 12px; line-height: 1; }\n"
+        "meniscus-desk .forge-tab button:hover { background-color: rgba(255,255,255,0.22); color: #fff; }\n"
+        "meniscus-desk .meniscus-hdr-btn { min-width: 26px; min-height: 26px; padding: 0 5px; margin: 0;"
+        " border-radius: 8px; background: none; background-image: none; border: none;"
+        " box-shadow: none; outline: none; color: rgba(255,255,255,0.82);"
+        " font-size: 14px; line-height: 1; transition: background-color 140ms, color 140ms; }\n"
+        "meniscus-desk .meniscus-hdr-btn:hover { background-color: rgba(255,255,255,0.16); color: #fff; }\n"
+        "meniscus-desk .meniscus-hdr-sep { min-width: 1px; min-height: 16px; margin: 0 3px;"
+        " background-color: rgba(255,255,255,0.22); }\n"
+        "meniscus-desk paned > separator { min-width: 1px; min-height: 1px; padding: 0; margin: 0;"
+        " background-image: none; background-color: rgba(255,255,255,0.22); }\n");
+    return g_string_free(s, FALSE);
+}
 
 static void load_css(MeniscusDesk *self)
 {
     if (!self->display)
         return;
-    gtk_css_provider_load_from_string(self->css, desk_css);
+    g_autofree char *text = make_css();
+    gtk_css_provider_load_from_string(self->css, text);
 }
 
 /* ---- state file --------------------------------------------------------- */
@@ -411,26 +445,10 @@ static void save_theme(const char *name)
 
 /* ---- clock -------------------------------------------------------------- */
 
-/* The panel's own choice: `clock_24h = true` in forge.toml, else 12 hours. */
-static gboolean clock_24h(void)
-{
-    g_autofree char *path = forge_config_path("forge.toml");
-    g_autofree char *data = NULL;
-    return g_file_get_contents(path, &data, NULL, NULL)
-        && g_regex_match_simple("^\\s*clock_24h\\s*=\\s*true\\b", data, G_REGEX_MULTILINE, 0);
-}
-
 static void update_clock(MeniscusDesk *self)
 {
     g_autoptr(GDateTime) dt = g_date_time_new_now_local();
-    int minute = g_date_time_get_hour(dt) * 60 + g_date_time_get_minute(dt);
-    if (minute == self->last_minute)
-        return;
-    self->last_minute = minute;
-    int hour = minute / 60;
-    g_autofree char *hm = clock_24h()
-        ? g_strdup_printf("%02d:%02d", hour, minute % 60)
-        : g_strdup_printf("%d:%02d %s", hour % 12 ? hour % 12 : 12, minute % 60, hour < 12 ? "AM" : "PM");
+    g_autofree char *hm = g_date_time_format(dt, "%H:%M");
     g_autofree char *wd = g_date_time_format(dt, "%a");
     g_autofree char *mo = g_date_time_format(dt, "%b");
     g_autofree char *day = g_strdup_printf("%s %d %s", wd, g_date_time_get_day_of_month(dt), mo);
@@ -662,6 +680,7 @@ static void meniscus_desk_size_allocate(GtkWidget *widget, int width, int height
     if (compact != self->compact) {
         self->compact = compact;
         gtk_widget_set_visible(self->day, !compact);
+        gtk_box_set_spacing(GTK_BOX(self->bar), compact ? 10 : 16);
         if (compact)
             gtk_widget_add_css_class(self->bar, "compact");
         else
@@ -731,7 +750,6 @@ static void meniscus_desk_class_init(MeniscusDeskClass *klass)
 static void meniscus_desk_init(MeniscusDesk *self)
 {
     meniscus_load_font();
-    self->last_minute = -1;
     if (g_strcmp0(g_getenv("XDG_CURRENT_DESKTOP"), "Forge") != 0)
         gtk_widget_add_css_class(GTK_WIDGET(self), "own-tint");
     GdkDisplay *dpy = gdk_display_get_default();
@@ -782,11 +800,11 @@ static void meniscus_desk_init(MeniscusDesk *self)
     gtk_box_append(GTK_BOX(self->content), self->content_pad);
     gtk_box_append(GTK_BOX(self->term), self->content);
 
-    /* The pill inside the bottom edge: day, then time, as in the panel. */
+    /* The pill inside the bottom edge. */
     self->bar_wrap = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(self->bar_wrap, "meniscus-bar-wrap");
     gtk_widget_set_halign(self->bar_wrap, GTK_ALIGN_CENTER);
-    self->bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    self->bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
     gtk_widget_add_css_class(self->bar, "meniscus-bar");
     self->clock = gtk_label_new("00:00");
     gtk_widget_add_css_class(self->clock, "meniscus-clock");
@@ -794,8 +812,8 @@ static void meniscus_desk_init(MeniscusDesk *self)
     self->day = gtk_label_new("");
     gtk_widget_add_css_class(self->day, "meniscus-day");
     gtk_widget_set_valign(self->day, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(self->bar), self->day);
     gtk_box_append(GTK_BOX(self->bar), self->clock);
+    gtk_box_append(GTK_BOX(self->bar), self->day);
     gtk_box_append(GTK_BOX(self->bar), build_info(self));
     gtk_box_append(GTK_BOX(self->bar_wrap), self->bar);
     gtk_box_append(GTK_BOX(self->term), self->bar_wrap);

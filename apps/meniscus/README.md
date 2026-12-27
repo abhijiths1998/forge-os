@@ -4,11 +4,10 @@ A liquid glass terminal for Linux, written in C on GTK 4 and VTE. It is the
 terminal of [Forge OS](https://github.com/abhijiths1998/forge-os), and runs on
 other Wayland desktops too.
 
-- **Glass.** The window sits on the desktop's own glass, with the header, dots
-  and type of the other Forge apps, and a pill with the day, the time, the
-  folder's git branch and the terminal's size (outside a repository, the size and
-  the number of tabs). On other desktops it brings a plain tint; where they
-  support it, what is behind the window is blurred.
+- **Glass.** The window sits on the desktop's own glass, with a pill for the
+  clock, the folder's git branch and the terminal's size (outside a repository,
+  the size and the number of tabs). On other desktops it brings a plain tint;
+  where they support it, what is behind the window is blurred.
 - **Lit themes.** `reef`, `ember`, `glacier`, `kelp` and `ink`, plus `forge`,
   which follows the desktop's accent. Every text colour stays readable
   (4.5:1 against the glass, 3:1 for bright black). The choice is remembered. Pick one
@@ -51,9 +50,7 @@ meniscus --help | --version
 All optional, and read again when they change:
 - `~/.config/forge/terminal.json`: `scrollback` (10000 lines) and
   `fetchOnStart` (true: the fetch screen in new tabs).
-- `~/.config/forge/theme.json`: `accent` (`#rrggbb`), for the close dot and
-  the `forge` theme, and `dark`.
-- `~/.config/forge/forge.toml`: `clock_24h`, the panel's clock, for the pill's.
+- `~/.config/forge/theme.json`: `accent` (`#rrggbb`), for the `forge` theme.
 
 ## Building
 Needs GTK 4, VTE for GTK 4, gtk4-layer-shell, json-glib and libepoxy, with
@@ -75,7 +72,7 @@ link, so older shortcuts keep working.
 
 ## Known limits
 - No images in the terminal: VTE 0.84 removed its sixel support.
-- The terminal font is Martian Mono at a fixed size; use the zoom keys.
+- The font is Martian Mono at a fixed size; use the zoom keys.
 
 ## Licence
 GPL-3.0-or-later (`LICENSE`). Martian Mono is under the SIL Open Font Licence

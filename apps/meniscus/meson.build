@@ -1,5 +1,5 @@
 project('meniscus', 'c',
-  version: '2.1.1',
+  version: '2.1.2',
   license: 'GPL-3.0-or-later',
   default_options: ['c_std=c11', 'warning_level=2'])
 
@@ -48,7 +48,7 @@ meniscus_shot = executable('meniscus-shot', 'tests/meniscus-shot.c',
 test('meniscus renderer', meniscus_shot, args: ['--check'])
 
 test_meniscus = executable('test-meniscus', 'tests/test-meniscus.c',
-  link_with: [meniscus, meniscus_gl, meniscus_logos, theme],
+  link_with: [meniscus, meniscus_gl, meniscus_logos],
   dependencies: [epoxy, gtk, json, m],
   install: false)
 test('meniscus palettes', test_meniscus,

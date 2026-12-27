@@ -5,7 +5,6 @@
 #include <gtk/gtk.h>
 #include <gtk4-layer-shell.h>
 #include <pwd.h>
-#include <math.h>
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -111,42 +110,20 @@ static char *css_rgba(GdkRGBA c, double alpha)
 
 static void apply_css(void)
 {
-    GdkRGBA a = the_theme.accent;
-    g_autofree char *line = css_rgba(a, 0.30);
-    g_autofree char *close = css_rgba(a, 1.0);
-    g_autofree char *close_away = css_rgba(a, 0.5);
-    /* forge_ui's onAccent: a dark ink on a light accent, else white. */
-    double c[3] = { a.red, a.green, a.blue };
-    for (int i = 0; i < 3; i++)
-        c[i] = c[i] <= 0.03928 ? c[i] / 12.92 : pow((c[i] + 0.055) / 1.055, 2.4);
-    const char *on_close = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.35 ? "#2a1a22" : "#fff";
+    g_autofree char *line = css_rgba(the_theme.accent, 0.30);
     g_autofree char *text = g_strdup_printf(
-        /* The glass is translucent: ask the compositor to blur what's behind
+        /* Small light text over any wallpaper: a little more of the glass's
+         * navy than other windows have, and much more on light glass.
+         * The glass is translucent: ask the compositor to blur what's behind
          * (GTK 4.22 and later send ext-background-effect for this; older ones
          * ignore it). */
-        "window.meniscus { backdrop-filter: blur(18px); box-shadow: none; color: #fff; }\n"
+        "window.meniscus { background: rgba(24,28,52,%s); border-radius: 18px; backdrop-filter: blur(18px); box-shadow: none; color: #fff; }\n"
         /* The GTK theme gives the terminal widget an opaque view colour; VTE
          * draws its own (clear) background, so the theme's goes. */
         "vte-terminal { background-color: transparent; padding: 0; }\n"
-        ".meniscus-search { background-color: rgba(255,255,255,0.10); padding: 5px; margin-top: 8px; border-radius: 12px; }\n"
-        ".meniscus-search entry, .meniscus-search button { min-height: 28px; border: none; border-radius: 8px; box-shadow: none;"
-        " background: rgba(255,255,255,0.10); color: #f3f1f6; }\n"
-        ".meniscus-search button:hover { background: rgba(255,255,255,0.18); }\n"
-        ".meniscus-search entry:focus-within { outline: 1.5px solid %s; outline-offset: -1px; }\n"
-        "paned > separator { min-width: 1px; min-height: 1px; background-color: %s; background-clip: border-box; }\n"
-        /* The dots every Forge window has: close in the accent, the others
-         * faint, their symbols only under the pointer. */
-        "meniscus-desk .forge-dot { background-color: rgba(255,255,255,0.18); }\n"
-        "meniscus-desk .forge-dot.close { background-color: %s; }\n"
-        "window:backdrop meniscus-desk .forge-dots:not(:hover) .forge-dot { background-color: rgba(255,255,255,0.126); }\n"
-        "window:backdrop meniscus-desk .forge-dots:not(:hover) .forge-dot.close { background-color: %s; }\n"
-        "meniscus-desk .forge-dots:hover .forge-dot { color: #f3f1f6; }\n"
-        "meniscus-desk .forge-dots:hover .forge-dot.close { color: %s; }\n"
-        /* Small light text over any wallpaper: a little more of the glass's
-         * navy than other windows have, and much more on light glass. */
-        "window.meniscus { background: rgba(24,28,52,%s); border-radius: 18px; }\n",
-        close, line, close, close_away, on_close,
-        the_theme.dark ? "0.24" : "0.62");
+        ".meniscus-search { background-color: rgba(0,0,0,0.45); padding: 5px 8px; border-top: 1px solid rgba(255,255,255,0.18); }\n"
+        "paned > separator { min-width: 1px; min-height: 1px; background-color: %s; background-clip: border-box; }\n",
+        the_theme.dark ? "0.24" : "0.62", line);
     gtk_css_provider_load_from_string(css, text);
 
     GtkSettings *gs = gtk_settings_get_default();
@@ -1169,19 +1146,12 @@ static void split(Win *w, GtkOrientation o)
     gtk_widget_grab_focus(GTK_WIDGET(nt));
 }
 
-/* The chips, from two tabs on: the header already names a lone one's folder. */
-static void show_tabs(Win *w)
-{
-    gtk_widget_set_visible(w->tabbox, w->tabs->len > 1);
-}
-
 static void tab_select(Win *w, Tab *tab)
 {
     if (w->current && w->current->button)
         gtk_widget_remove_css_class(w->current->button, "active");
     w->current = tab;
     gtk_widget_add_css_class(tab->button, "active");
-    show_tabs(w);
     gtk_stack_set_visible_child(GTK_STACK(w->stack), tab->page);
     update_title(tab);
     VteTerminal *t = tab->focus ? tab->focus : first_term(tab->page);
@@ -1212,7 +1182,6 @@ static void tab_close_now(Tab *tab)
     if (w->current == tab)
         w->current = NULL;
     g_free(tab);
-    show_tabs(w);
     if (w->tabs->len == 0) {
         if (w->dropdown)
             dropdown_hide(w); /* a fresh tab opens next time it's shown */
@@ -1257,55 +1226,6 @@ static void on_tab_close_clicked(GtkButton *b, gpointer data)
     tab_close(tab->win, tab);
 }
 
-/* Line icons in the label colour, as thin as the other apps'. */
-static void draw_icon(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data)
-{
-    GdkRGBA c;
-    gtk_widget_get_color(GTK_WIDGET(area), &c);
-    gdk_cairo_set_source_rgba(cr, &c);
-    cairo_translate(cr, w / 2.0, h / 2.0);
-    cairo_set_line_width(cr, 1.4);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    char kind = *(const char *)data;
-    if (kind == '+' || kind == 'x') {
-        double r = kind == 'x' ? 3.0 : 5.0;
-        if (kind == 'x')
-            cairo_rotate(cr, G_PI / 4);
-        cairo_move_to(cr, -r, 0);
-        cairo_line_to(cr, r, 0);
-        cairo_move_to(cr, 0, -r);
-        cairo_line_to(cr, 0, r);
-    } else {
-        const double x = 6, y = 5, r = 2;
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, x - r, -y + r, r, -G_PI / 2, 0);
-        cairo_arc(cr, x - r, y - r, r, 0, G_PI / 2);
-        cairo_arc(cr, -x + r, y - r, r, G_PI / 2, G_PI);
-        cairo_arc(cr, -x + r, -y + r, r, G_PI, 1.5 * G_PI);
-        cairo_close_path(cr);
-        cairo_move_to(cr, kind == '|' ? 0 : -x, kind == '|' ? -y : 0);
-        cairo_line_to(cr, kind == '|' ? 0 : x, kind == '|' ? y : 0);
-    }
-    cairo_stroke(cr);
-}
-
-/* kind: "+", "x", "|" (side by side) or "-" (stacked). */
-static GtkWidget *icon_button(const char *kind, const char *tip)
-{
-    GtkWidget *b = gtk_button_new(), *icon = gtk_drawing_area_new();
-    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(icon), 16);
-    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(icon), 16);
-    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(icon), draw_icon, (gpointer)kind, NULL);
-    gtk_widget_set_halign(icon, GTK_ALIGN_CENTER);
-    gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
-    gtk_button_set_child(GTK_BUTTON(b), icon);
-    gtk_widget_set_focusable(b, FALSE);
-    gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
-    gtk_widget_set_tooltip_text(b, tip);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, tip, -1);
-    return b;
-}
-
 static Tab *new_tab(Win *w, const char *workdir, char **command)
 {
     Tab *tab = g_new0(Tab, 1);
@@ -1319,8 +1239,10 @@ static Tab *new_tab(Win *w, const char *workdir, char **command)
     tab->label = gtk_label_new("Terminal");
     gtk_label_set_ellipsize(GTK_LABEL(tab->label), PANGO_ELLIPSIZE_END);
     gtk_label_set_max_width_chars(GTK_LABEL(tab->label), 22);
-    GtkWidget *x = icon_button("x", "Close tab");
+    GtkWidget *x = gtk_button_new_with_label("×");
     gtk_widget_set_focus_on_click(x, FALSE);
+    gtk_widget_set_focusable(x, FALSE);
+    gtk_widget_set_tooltip_text(x, "Close tab");
     g_signal_connect(x, "clicked", G_CALLBACK(on_tab_close_clicked), tab);
     gtk_box_append(GTK_BOX(tab->button), tab->label);
     gtk_box_append(GTK_BOX(tab->button), x);
@@ -1702,18 +1624,32 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
     gtk_box_append(GTK_BOX(meniscus_desk_get_header_start(w->desk)), dots);
 
     gtk_widget_add_css_class(w->tabbox, "meniscus-no-drag");
+    gtk_widget_set_visible(w->tabbox, TRUE);
 
-    GtkWidget *plus = icon_button("+", "New tab (Ctrl+Shift+T)");
+    GtkWidget *plus = gtk_button_new_with_label("+");
+    gtk_widget_set_focusable(plus, FALSE);
+    gtk_widget_set_valign(plus, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(plus, "New tab (Ctrl+Shift+T)");
     gtk_widget_add_css_class(plus, "meniscus-hdr-btn");
     gtk_widget_add_css_class(plus, "meniscus-no-drag");
     g_signal_connect(plus, "clicked", G_CALLBACK(on_new_tab_clicked), w);
 
-    GtkWidget *split_h = icon_button("|", "Split side by side (Ctrl+Shift+E)");
+    GtkWidget *sep = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_valign(sep, GTK_ALIGN_CENTER);
+    gtk_widget_add_css_class(sep, "meniscus-hdr-sep");
+
+    GtkWidget *split_h = gtk_button_new_with_label("◧");
+    gtk_widget_set_focusable(split_h, FALSE);
+    gtk_widget_set_valign(split_h, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(split_h, "Split side by side (Ctrl+Shift+E)");
     gtk_widget_add_css_class(split_h, "meniscus-hdr-btn");
     gtk_widget_add_css_class(split_h, "meniscus-no-drag");
     g_signal_connect(split_h, "clicked", G_CALLBACK(on_split_h_clicked), w);
 
-    GtkWidget *split_v = icon_button("-", "Split stacked (Ctrl+Shift+O)");
+    GtkWidget *split_v = gtk_button_new_with_label("⬒");
+    gtk_widget_set_focusable(split_v, FALSE);
+    gtk_widget_set_valign(split_v, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(split_v, "Split stacked (Ctrl+Shift+O)");
     gtk_widget_add_css_class(split_v, "meniscus-hdr-btn");
     gtk_widget_add_css_class(split_v, "meniscus-no-drag");
     g_signal_connect(split_v, "clicked", G_CALLBACK(on_split_v_clicked), w);
@@ -1721,6 +1657,7 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
     GtkWidget *header_end = meniscus_desk_get_header_end(w->desk);
     gtk_box_append(GTK_BOX(header_end), w->tabbox);
     gtk_box_append(GTK_BOX(header_end), plus);
+    gtk_box_append(GTK_BOX(header_end), sep);
     gtk_box_append(GTK_BOX(header_end), split_h);
     gtk_box_append(GTK_BOX(header_end), split_v);
 
