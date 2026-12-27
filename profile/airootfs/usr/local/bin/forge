@@ -155,10 +155,10 @@ case "${cmd}" in
         esac
         # With the Theming Kit, every theme goes through it, so the Forge
         # apps' colours (~/.config/forge/theme.json) stay in step.
-        if have forge-themes; then
+        if have patina; then
             want="${1:-}"
             if [[ "${want}" == list ]]; then
-                forge-themes --list 2>/dev/null | while IFS=$'\t' read -r id name; do
+                patina --list 2>/dev/null | while IFS=$'\t' read -r id name; do
                     printf '  %s%-20s%s %s\n' "${PERI}" "${id}" "${OFF}" "${name}"
                 done
                 exit 0
@@ -171,7 +171,7 @@ case "${cmd}" in
                 light) want=forge-glass-light ;;
                 dark)  want=forge-glass ;;
             esac
-            forge-themes --apply "${want}" >/dev/null 2>&1 \
+            patina --apply "${want}" >/dev/null 2>&1 \
                 || fail "no theme ${PERI}${want}${OFF} ${GREY}(forge theme list)${OFF}"
             ok "theme ${want}"
             exit 0

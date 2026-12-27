@@ -360,7 +360,7 @@ class _LauncherState extends State<Launcher> {
       for (final h in _texts)
         if (!recent.any((r) => r.path == h.path) && !_files.any((f) => f.path == h.path)) _hitRow(style, h),
       if (words == null && lower.length >= 2 && ('find a wallpaper'.contains(lower)))
-        LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Forge Themes', run: () => s.runRole('wallpapers')),
+        LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Patina', run: () => s.runRole('wallpapers')),
     ];
     // (A question is not a command, when it can be asked.)
     if (items.isEmpty && q.isNotEmpty && words == null && !((_settings?.ask ?? true) && readsLikeQuestion(q))) {

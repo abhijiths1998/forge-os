@@ -61,7 +61,7 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.desktopsettings", 0.0, 0.02, 0.28),
     icon!("org.forgeos.daymark", 45.0, -0.05, 1.05),
     icon!("org.forgeos.thermal", 20.0, -0.08, 1.15),
-    icon!("org.forgeos.themes", -55.0, 0.04, 0.85),
+    icon!("org.forgeos.patina", -55.0, 0.04, 0.85),
     icon!("org.forgeos.wallpapers", -15.0, -0.08, 1.0),
     icon!("org.forgeos.hallmark", -30.0, 0.01, 1.1),
     icon!("org.forgeos.firstheat", 20.0, 0.06, 0.75),

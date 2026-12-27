@@ -591,7 +591,7 @@ class _More extends StatelessWidget {
         onTap: () => s.daemon(const Request.wallpaperNext()),
         trailing: GestureDetector(
           key: const ValueKey('wallpapers'),
-          onTap: () => s.run('forge-themes --page wallpapers'),
+          onTap: () => s.run('patina --page wallpapers'),
           child: Padding(padding: const EdgeInsets.all(4), child: LineIcon('chevron-right', size: 16, color: style.ink)),
         ),
       ),

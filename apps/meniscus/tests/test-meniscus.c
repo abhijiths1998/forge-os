@@ -338,7 +338,7 @@ static void test_state_file(void)
     g_autofree char *path = g_build_filename(g_get_user_state_dir(), "forge", "meniscus.json", NULL);
     GtkWidget *win, *desk = show_desk(960, &win);
     MeniscusDesk *d = MENISCUS_DESK(desk);
-    /* As `meniscus theme ember` and Forge Themes write it. */
+    /* As `meniscus theme ember` and Patina write it. */
     g_assert_true(g_file_set_contents(path, "{\"theme\":\"ember\",\"logo\":\"knot\",\"extra\":1}\n", -1, NULL));
     for (int i = 0; i < 40 && strcmp(meniscus_desk_get_theme(d), "ember"); i++)
         spin(100);

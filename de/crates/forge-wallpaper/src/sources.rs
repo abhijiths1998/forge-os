@@ -253,7 +253,7 @@ fn civil_date(t: SystemTime) -> String {
 }
 
 fn need_key<'a>(k: &'a Option<String>, source: &str) -> Result<&'a str, String> {
-    k.as_deref().filter(|k| !k.is_empty()).ok_or(format!("{source} needs your API key (Forge Themes → Wallpapers → Online → Keys)"))
+    k.as_deref().filter(|k| !k.is_empty()).ok_or(format!("{source} needs your API key (Patina → Wallpapers → Online → Keys)"))
 }
 
 fn unsplash(q: &Query, settings: &Settings) -> Result<Vec<OnlineItem>, String> {

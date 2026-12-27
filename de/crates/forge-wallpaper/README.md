@@ -56,7 +56,7 @@ the details.
   `forgede-wallpaper-login.service` and the Hyprland session's
   `forge-wallpaper.service` run `--login`.
 - **Quick access** (ForgeDE shell): a Wallpaper tile (tap: next; arrow:
-  Forge Themes) and a Colour from wallpaper tile in quick settings; Next
+  Patina) and a Colour from wallpaper tile in quick settings; Next
   wallpaper and Favourite wallpaper on the shortcut panel; `wallpaper
   <words>` in the launcher. The Hyprland session's shell has none of these
   yet (`forgectl wallpaper next` can be bound to a key there).
@@ -73,7 +73,7 @@ forgectl wallpaper fav [file] [--off]     palette <file>
 
 Online, tested 29 Nov 2026: a real Wallhaven anime search (24 results,
 ~9 s the first time for the thumbnails, 4 ms from the cache), download
-with credit, set from Forge Themes; a NASA APOD page; Unsplash without a
+with credit, set from Patina; a NASA APOD page; Unsplash without a
 key says so; the keys file at 600. Not tried: Unsplash and Pexels with
 real keys, Wallhaven beyond SFW, the download cap being reached.
 

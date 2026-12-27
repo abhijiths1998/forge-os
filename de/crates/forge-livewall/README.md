@@ -10,7 +10,7 @@ forgectl wallpaper live aurora        a shader by name, a .frag file, or a video
 forgectl wallpaper live off           back to the still wallpaper from before
 forgectl wallpaper live set fps=15 scale=0.5 fullscreen=on games=on battery=off battery_below=20 low_power=on
 ```
-Forge Themes has a Live page for the same. systemd runs it
+Patina has a Live page for the same. systemd runs it
 (`forge-livewall.service`, at login and after a crash); with nothing set it
 exits at once.
 

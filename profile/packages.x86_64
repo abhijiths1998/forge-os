@@ -192,10 +192,10 @@ wireguard-tools
 bluez
 bluez-utils
 
-# Forge Themes (apps/forge-themes, built into the local repo by
+# Patina (apps/patina, built into the local repo by
 # apps/build-packages.sh): themes, wallpapers, colour and liquid glass, the
 # terminal's fetch screen. Replaces the Theming Kit and Forge Wallpapers.
-forge-themes
+patina
 
 # Forge Glass (pastel liquid glass; forge-comp draws the glass itself). The
 # pieces it builds on:

@@ -24,7 +24,7 @@ the buttons, Esc stops a request and then closes.
    list in `core/src/action.rs`; unknown names, out-of-range values and numbers
    or names that weren't in the request make Striker ask back.
 3. `core/src/engine.rs` reads the old value, changes it through forge-ipc (the
-   accent and "automatic" appearance through theme.json, as Forge Themes does),
+   accent and "automatic" appearance through theme.json, as Patina does),
    reads it back, and records both.
 
 The model is sent the request and nothing else: no window titles, file names or

@@ -11,7 +11,7 @@ other Wayland desktops too.
 - **Lit themes.** `reef`, `ember`, `glacier`, `kelp` and `ink`, plus `forge`,
   which follows the desktop's accent. Every text colour stays readable
   (4.5:1 against the glass, 3:1 for bright black). The choice is remembered. Pick one
-  with `meniscus theme NAME` or in Forge Themes, under Terminal & Fetch.
+  with `meniscus theme NAME` or in Patina, under Terminal & Fetch.
 - **Tabs and splits**, side by side or stacked. New ones open in the current
   folder. Closing a tab that is still running something asks first.
 - **A drop-down terminal.** `meniscus --dropdown` slides one in from the top,

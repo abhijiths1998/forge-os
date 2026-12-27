@@ -98,7 +98,7 @@ impl Settings {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let text = format!("# Forge's wallpapers (forgectl wallpaper, Forge Themes).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
+        let text = format!("# Forge's wallpapers (forgectl wallpaper, Patina).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
         write_atomic(&Self::path(), text.as_bytes())?;
         // API keys are in here: for the user only.
         use std::os::unix::fs::PermissionsExt;
