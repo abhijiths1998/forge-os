@@ -1167,7 +1167,7 @@ static void split(Win *w, GtkOrientation o)
 static void update_meniscus_tabs(Win *w)
 {
     if (w->meniscus && w->tabbox)
-        gtk_widget_set_visible(w->tabbox, w->tabs->len >= 2);
+        gtk_widget_set_visible(w->tabbox, TRUE);
 }
 
 static void tab_select(Win *w, Tab *tab)
@@ -1549,6 +1549,18 @@ static void on_new_tab_clicked(GtkButton *b, gpointer data)
     new_tab_here(data);
 }
 
+static void on_split_h_clicked(GtkButton *b, gpointer data)
+{
+    (void)b;
+    split(data, GTK_ORIENTATION_HORIZONTAL);
+}
+
+static void on_split_v_clicked(GtkButton *b, gpointer data)
+{
+    (void)b;
+    split(data, GTK_ORIENTATION_VERTICAL);
+}
+
 static void on_minimise_clicked(GtkButton *b, gpointer data)
 {
     (void)b;
@@ -1651,11 +1663,47 @@ static Win *build_window(GtkApplication *app, gboolean dropdown, gboolean menisc
         gtk_window_set_default_size(w->window, 1000, 800);
         w->desk = MENISCUS_DESK(meniscus_desk_new());
         g_signal_connect(w->desk, "theme-changed", G_CALLBACK(on_meniscus_theme_changed), w);
+        gtk_widget_add_css_class(dots, "meniscus-no-drag");
+        gtk_box_append(GTK_BOX(meniscus_desk_get_header_start(w->desk)), dots);
+
         gtk_widget_add_css_class(w->tabbox, "meniscus-no-drag");
-        gtk_widget_set_visible(w->tabbox, FALSE);
+        gtk_widget_set_visible(w->tabbox, TRUE);
+
+        GtkWidget *plus = gtk_button_new_with_label("+");
+        gtk_widget_set_focusable(plus, FALSE);
+        gtk_widget_set_valign(plus, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(plus, "New tab (Ctrl+Shift+T)");
+        gtk_widget_add_css_class(plus, "meniscus-hdr-btn");
+        gtk_widget_add_css_class(plus, "meniscus-no-drag");
+        g_signal_connect(plus, "clicked", G_CALLBACK(on_new_tab_clicked), w);
+
+        GtkWidget *sep = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_widget_set_valign(sep, GTK_ALIGN_CENTER);
+        gtk_widget_add_css_class(sep, "meniscus-hdr-sep");
+
+        GtkWidget *split_h = gtk_button_new_with_label("◧");
+        gtk_widget_set_focusable(split_h, FALSE);
+        gtk_widget_set_valign(split_h, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(split_h, "Split side by side (Ctrl+Shift+E)");
+        gtk_widget_add_css_class(split_h, "meniscus-hdr-btn");
+        gtk_widget_add_css_class(split_h, "meniscus-no-drag");
+        g_signal_connect(split_h, "clicked", G_CALLBACK(on_split_h_clicked), w);
+
+        GtkWidget *split_v = gtk_button_new_with_label("⬒");
+        gtk_widget_set_focusable(split_v, FALSE);
+        gtk_widget_set_valign(split_v, GTK_ALIGN_CENTER);
+        gtk_widget_set_tooltip_text(split_v, "Split stacked (Ctrl+Shift+O)");
+        gtk_widget_add_css_class(split_v, "meniscus-hdr-btn");
+        gtk_widget_add_css_class(split_v, "meniscus-no-drag");
+        g_signal_connect(split_v, "clicked", G_CALLBACK(on_split_v_clicked), w);
+
         GtkWidget *header_end = meniscus_desk_get_header_end(w->desk);
         gtk_box_append(GTK_BOX(header_end), w->tabbox);
-        gtk_box_append(GTK_BOX(header_end), dots);
+        gtk_box_append(GTK_BOX(header_end), plus);
+        gtk_box_append(GTK_BOX(header_end), sep);
+        gtk_box_append(GTK_BOX(header_end), split_h);
+        gtk_box_append(GTK_BOX(header_end), split_v);
+
         GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_widget_set_hexpand(content, TRUE);
         gtk_widget_set_vexpand(content, TRUE);

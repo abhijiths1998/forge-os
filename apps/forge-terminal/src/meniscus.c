@@ -249,7 +249,7 @@ typedef struct {
 struct _MeniscusDesk {
     GtkWidget parent_instance;
 
-    GtkWidget *gl, *term, *bar, *header, *where, *header_end, *content, *content_pad;
+    GtkWidget *gl, *term, *bar, *header, *header_start, *where, *header_end, *content, *content_pad;
     GtkWidget *content_child, *clock, *day;
     GtkWidget *swatches[5];
     GtkCssProvider *css;
@@ -351,22 +351,41 @@ static char *make_css(const MeniscusTheme *t)
         ".meniscus-disc { border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.4); }\n"
         ".meniscus-swatch.selected .meniscus-disc { box-shadow: 0 0 0 2px rgba(0,0,0,0.4), 0 0 0 4px #fff; }\n"
         ".meniscus-swatch:focus-visible { outline: 2px solid #ffe6c8; outline-offset: 2px; }\n"
-        "meniscus-desk .forge-dots { opacity: 0; transition: opacity 160ms; }\n"
-        "meniscus-desk .header-hover .forge-dots { opacity: 1; }\n"
-        "meniscus-desk .forge-dot { min-width: 12px; min-height: 12px; padding: 0; margin: 0;"
-        " border: solid transparent; border-width: 8px 4.5px; border-radius: 10.5px / 14px;"
-        " background-image: none; box-shadow: none; outline: none;"
-        " background-clip: padding-box; background-color: rgba(255,255,255,0.30); color: transparent;"
-        " font-size: 10px; line-height: 12px; }\n"
-        "meniscus-desk .forge-dot.close { background-color: rgba(255,104,72,0.92); }\n"
-        "meniscus-desk .forge-dot:hover { background-color: rgba(255,255,255,0.62); }\n"
-        "meniscus-desk .forge-dot.close:hover { background-color: #ff6848; }\n"
-        "meniscus-desk .forge-dots:hover .forge-dot { color: #222; }\n"
-        "meniscus-desk .forge-dots:hover .forge-dot.close { color: #2a1a22; }\n"
-        "meniscus-desk .forge-tab { padding: 2px 6px; border-radius: 8px; color: rgba(255,255,255,0.62); }\n"
-        "meniscus-desk .forge-tab.active { background: rgba(255,255,255,0.14); color: #fff; }\n"
-        "meniscus-desk .forge-tab button { min-width: 0; min-height: 0; padding: 0 2px;"
-        " background: none; background-image: none; border: none; box-shadow: none; color: inherit; }\n"
+        "meniscus-desk .forge-dots { opacity: 1; }\n"
+        "meniscus-desk .forge-dot { min-width: 12px; min-height: 12px; padding: 0; margin: 8px 4px;"
+        " border: none; border-radius: 999px;"
+        " background-image: none; outline: none;"
+        " box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.28);"
+        " color: transparent; font-size: 9px; font-weight: 700; line-height: 12px; text-shadow: none; }\n"
+        "meniscus-desk .forge-dot.close { background-color: #ff5f57; }\n"
+        "meniscus-desk .forge-dot.minimise { background-color: #febc2e; }\n"
+        "meniscus-desk .forge-dot.maximise { background-color: #28c840; }\n"
+        "meniscus-desk .forge-dot.close:hover { background-color: #ff6e66; }\n"
+        "meniscus-desk .forge-dot.minimise:hover { background-color: #ffc84a; }\n"
+        "meniscus-desk .forge-dot.maximise:hover { background-color: #36d44e; }\n"
+        "meniscus-desk .forge-dots:hover .forge-dot.close { color: #4d0000; }\n"
+        "meniscus-desk .forge-dots:hover .forge-dot.minimise { color: #6e4500; }\n"
+        "meniscus-desk .forge-dots:hover .forge-dot.maximise { color: #005200; }\n"
+        "window:backdrop meniscus-desk .forge-dot { background-color: rgba(255,255,255,0.24);"
+        " box-shadow: none; }\n"
+        "meniscus-desk .forge-tab { padding: 3px 6px 3px 10px; border-radius: 9px;"
+        " color: rgba(255,255,255,0.68); font-size: 12px; line-height: 1.2;"
+        " transition: background-color 140ms, color 140ms; }\n"
+        "meniscus-desk .forge-tab:hover { background-color: rgba(255,255,255,0.09); color: #fff; }\n"
+        "meniscus-desk .forge-tab.active { background-color: rgba(255,255,255,0.16); color: #fff;"
+        " box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); }\n"
+        "meniscus-desk .forge-tab label { min-width: 3em; }\n"
+        "meniscus-desk .forge-tab button { min-width: 16px; min-height: 16px; padding: 0; margin-left: 2px;"
+        " border-radius: 999px; background: none; background-image: none; border: none;"
+        " box-shadow: none; color: rgba(255,255,255,0.60); font-size: 12px; line-height: 1; }\n"
+        "meniscus-desk .forge-tab button:hover { background-color: rgba(255,255,255,0.18); color: #fff; }\n"
+        "meniscus-desk .meniscus-hdr-btn { min-width: 26px; min-height: 26px; padding: 0 5px; margin: 0;"
+        " border-radius: 8px; background: none; background-image: none; border: none;"
+        " box-shadow: none; outline: none; color: rgba(255,255,255,0.78);"
+        " font-size: 14px; line-height: 1; transition: background-color 140ms, color 140ms; }\n"
+        "meniscus-desk .meniscus-hdr-btn:hover { background-color: rgba(255,255,255,0.14); color: #fff; }\n"
+        "meniscus-desk .meniscus-hdr-sep { min-width: 1px; min-height: 16px; margin: 0 3px;"
+        " background-color: rgba(255,255,255,0.18); }\n"
         "meniscus-desk .meniscus-plus { min-width: 0; min-height: 0; padding: 0 4px;"
         " background: none; border: none; box-shadow: none; color: rgba(255,255,255,0.79);"
         " font-size: 15px; }\n"
@@ -1200,6 +1219,8 @@ static void meniscus_desk_init(MeniscusDesk *self)
 
     self->header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_add_css_class(self->header, "meniscus-header");
+    self->header_start = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_valign(self->header_start, GTK_ALIGN_CENTER);
     GtkWidget *title = gtk_label_new("Meniscus");
     gtk_widget_add_css_class(title, "meniscus-title");
     gtk_widget_set_valign(title, GTK_ALIGN_CENTER);
@@ -1209,8 +1230,9 @@ static void meniscus_desk_init(MeniscusDesk *self)
     gtk_widget_set_halign(self->where, GTK_ALIGN_START);
     gtk_label_set_ellipsize(GTK_LABEL(self->where), PANGO_ELLIPSIZE_END);
     gtk_label_set_single_line_mode(GTK_LABEL(self->where), TRUE);
-    self->header_end = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    self->header_end = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     gtk_widget_set_valign(self->header_end, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(self->header), self->header_start);
     gtk_box_append(GTK_BOX(self->header), title);
     gtk_box_append(GTK_BOX(self->header), self->where);
     gtk_box_append(GTK_BOX(self->header), self->header_end);
@@ -1322,6 +1344,12 @@ void meniscus_desk_set_content(MeniscusDesk *desk, GtkWidget *child)
     desk->content_child = child;
     if (child)
         gtk_box_append(GTK_BOX(desk->content_pad), child);
+}
+
+GtkWidget *meniscus_desk_get_header_start(MeniscusDesk *desk)
+{
+    g_return_val_if_fail(MENISCUS_IS_DESK(desk), NULL);
+    return desk->header_start;
 }
 
 GtkWidget *meniscus_desk_get_header_end(MeniscusDesk *desk)

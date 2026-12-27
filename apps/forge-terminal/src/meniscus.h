@@ -14,6 +14,7 @@ G_DECLARE_FINAL_TYPE(MeniscusDesk, meniscus_desk, MENISCUS, DESK, GtkWidget)
 
 GtkWidget *meniscus_desk_new(void);
 void meniscus_desk_set_content(MeniscusDesk *desk, GtkWidget *child);
+GtkWidget *meniscus_desk_get_header_start(MeniscusDesk *desk);
 GtkWidget *meniscus_desk_get_header_end(MeniscusDesk *desk);
 void meniscus_desk_set_where(MeniscusDesk *desk, const char *folder);
 void meniscus_desk_ripple(MeniscusDesk *desk, double x, double y, double amp);
