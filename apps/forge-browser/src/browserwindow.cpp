@@ -69,16 +69,18 @@ QString elided(const QString& title) {
 }
 
 // QTabBar subclass that keeps sizeHint snug against the last tab pill so the
-// "+" button never drifts far right behind hidden scroll buttons.
+// "+" button never drifts far right behind hidden scroll buttons. It adds up the
+// tabs' own sizes: tabRect() moves when the bar scrolls, so measuring from it made
+// the bar narrower, which scrolled it more, until the tabs were out of sight.
 class PillTabBar : public QTabBar {
  public:
   using QTabBar::QTabBar;
   QSize sizeHint() const override {
     QSize s = QTabBar::sizeHint();
     if (count() > 0) {
-      int right = 0;
-      for (int i = 0; i < count(); i++) right = std::max(right, tabRect(i).right());
-      if (right > 0) s.setWidth(right + 2);
+      int width = 0;
+      for (int i = 0; i < count(); i++) width += tabSizeHint(i).width();
+      s.setWidth(width + 2);
     } else {
       s.setWidth(0);
     }
@@ -163,18 +165,18 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   tabStrip_->setObjectName("forgeTabStrip");
   tabStrip_->setFixedHeight(40);
   tabStrip_->installEventFilter(this);
-  auto* tabRow = new QHBoxLayout(tabStrip_);
-  tabRow->setContentsMargins(12, 6, 12, 2);
-  tabRow->setSpacing(4);
-  tabRow->addWidget(lights_, 0, Qt::AlignVCenter);
-  tabRow->addSpacing(6);
-  tabRow->addWidget(tabs_, 0, Qt::AlignVCenter);
-  tabRow->addWidget(newTabBtn_, 0, Qt::AlignVCenter);
-  tabRow->addStretch(1);
+  tabRow_ = new QHBoxLayout(tabStrip_);
+  tabRow_->setContentsMargins(12, 6, 12, 2);
+  tabRow_->setSpacing(4);
+  tabRow_->addWidget(lights_, 0, Qt::AlignVCenter);
+  tabRow_->addSpacing(6);
+  tabRow_->addWidget(tabs_, 0, Qt::AlignVCenter);
+  tabRow_->addWidget(newTabBtn_, 0, Qt::AlignVCenter);
+  tabRow_->addStretch(1);
   if (private_) {
     auto* badge = new QLabel("Private");
     badge->setObjectName("forgePrivateBadge");
-    tabRow->addWidget(badge, 0, Qt::AlignVCenter);
+    tabRow_->addWidget(badge, 0, Qt::AlignVCenter);
   }
 
   // --- Toolbar.
@@ -217,21 +219,23 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   downloads_->setMenu(new QMenu(this));
   downloads_->hide();
 
-  auto* toolRow = new QHBoxLayout;
-  toolRow->setContentsMargins(10, 4, 10, 8);
-  toolRow->setSpacing(4);
+  toolBar_ = new QWidget;
+  toolBar_->installEventFilter(this);
+  toolRow_ = new QHBoxLayout(toolBar_);
+  toolRow_->setContentsMargins(10, 4, 10, 8);
+  toolRow_->setSpacing(4);
   for (QWidget* w : {static_cast<QWidget*>(back_), static_cast<QWidget*>(forward_),
                      static_cast<QWidget*>(reload_)}) {
-    toolRow->addWidget(w);
+    toolRow_->addWidget(w);
   }
-  toolRow->addSpacing(4);
-  toolRow->addWidget(security_);
-  toolRow->addWidget(address_, 1);
-  toolRow->addSpacing(4);
-  toolRow->addWidget(shield_);
-  toolRow->addWidget(downloads_);
-  toolRow->addWidget(star_);
-  toolRow->addWidget(menu_);
+  toolRow_->addSpacing(4);
+  toolRow_->addWidget(security_);
+  toolRow_->addWidget(address_, 1);
+  toolRow_->addSpacing(4);
+  toolRow_->addWidget(shield_);
+  toolRow_->addWidget(downloads_);
+  toolRow_->addWidget(star_);
+  toolRow_->addWidget(menu_);
 
   chrome_ = new QWidget;
   chrome_->setObjectName("forgeChrome");
@@ -239,7 +243,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   chromeLayout->setContentsMargins(0, 0, 0, 0);
   chromeLayout->setSpacing(0);
   chromeLayout->addWidget(tabStrip_);
-  chromeLayout->addLayout(toolRow);
+  chromeLayout->addWidget(toolBar_);
 
   // --- Find bar.
   findBar_ = new QWidget;
@@ -759,18 +763,19 @@ bool BrowserWindow::eventFilter(QObject* watched, QEvent* event) {
     applyViewportMask();
     update();
   }
-  if (watched == tabStrip_) {
+  if (watched == tabStrip_ || watched == toolBar_) {
+    auto* bar = static_cast<QWidget*>(watched);
     if (event->type() == QEvent::MouseButtonPress) {
       auto* me = static_cast<QMouseEvent*>(event);
       if (me->button() == Qt::LeftButton && windowHandle() &&
-          tabStrip_->childAt(me->position().toPoint()) == nullptr) {
+          bar->childAt(me->position().toPoint()) == nullptr) {
         windowHandle()->startSystemMove();
         return true;
       }
     } else if (event->type() == QEvent::MouseButtonDblClick) {
       auto* me = static_cast<QMouseEvent*>(event);
       if (me->button() == Qt::LeftButton &&
-          tabStrip_->childAt(me->position().toPoint()) == nullptr) {
+          bar->childAt(me->position().toPoint()) == nullptr) {
         if (isMaximized()) showNormal();
         else showMaximized();
         return true;
@@ -1212,8 +1217,20 @@ void BrowserWindow::trackDownload(QWebEngineDownloadRequest* download) {
 void BrowserWindow::setVerticalTabs(bool vertical) {
   vertical_ = vertical;
   tabStrip_->setVisible(!vertical);
+  // Keep Mac traffic lights visible in the toolbar when the tab strip hides.
+  if (vertical) {
+    tabRow_->removeWidget(lights_);
+    toolRow_->insertWidget(0, lights_, 0, Qt::AlignVCenter);
+    toolRow_->setContentsMargins(12, 8, 12, 8);
+  } else {
+    toolRow_->removeWidget(lights_);
+    tabRow_->insertWidget(0, lights_, 0, Qt::AlignVCenter);
+    toolRow_->setContentsMargins(10, 4, 10, 8);
+  }
+  lights_->show();
   sidebar_->setActive(vertical && !(isFullScreen() && chrome_->isHidden()));
   sidebar_->refresh();
   verticalAction_->setChecked(vertical);
   QSettings().setValue("tabs/vertical", vertical);
+  updateChrome();
 }

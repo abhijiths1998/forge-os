@@ -108,7 +108,9 @@ void configureProfile(QWebEngineProfile* profile, App* app) {
   s->setAttribute(S::JavascriptCanOpenWindows, false);  // clicks still can
   s->setAttribute(S::JavascriptCanAccessClipboard, false);
   s->setAttribute(S::JavascriptCanPaste, false);
-  s->setAttribute(S::PluginsEnabled, false);
+  // The PDF viewer is the only "plugin" left in Qt WebEngine, and it needs this:
+  // without it every PDF is downloaded instead of opened.
+  s->setAttribute(S::PluginsEnabled, true);
   // "Allow" hands other programs' links to WebPage::acceptNavigationRequest,
   // which never lets the engine open one itself: it asks, then opens. ("Disallow"
   // would drop them before the question.)

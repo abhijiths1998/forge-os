@@ -319,6 +319,13 @@ void BrowserTests::tabsAndSession() {
   QCOMPARE(tabs->count(), 3);
   QTRY_COMPARE(w->current()->title(), "/3");
 
+  // Every tab has room: the bar once shrank with each new tab until none showed.
+  for (int i = 0; i < 3; i++) w->addTab();
+  QTRY_VERIFY(tabs->tabRect(0).left() >= 0 &&
+              tabs->tabRect(tabs->count() - 1).right() <= tabs->width());
+  for (int i = 0; i < 3; i++) emit tabs->tabCloseRequested(tabs->currentIndex());
+  QCOMPARE(tabs->count(), 3);
+
   // A private window's tabs are never saved.
   auto* p = env().app->openWindow({url("/1")}, true);
   p->close();

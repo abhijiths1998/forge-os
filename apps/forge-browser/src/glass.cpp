@@ -292,6 +292,7 @@ QString chromeStyle(const Theme& theme, bool isPrivate) {
              "QWidget#forgeSidebar {"
              "  background: %12; border-right: 1px solid %11; color: %1;"
              "}"
+             "QWidget#forgeSidebar QListWidget QWidget { color: %1; }"
              "QWidget#forgeSidebar QListWidget {"
              "  background: transparent; border: none; outline: none;"
              "}"

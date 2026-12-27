@@ -107,6 +107,9 @@ class BrowserWindow : public QMainWindow {
   QStackedWidget* stack_;
   QWidget* chrome_;  // tab bar + toolbar, hidden in full screen
   QWidget* tabStrip_;  // the horizontal tab row
+  class QHBoxLayout* tabRow_ = nullptr;
+  QWidget* toolBar_ = nullptr;
+  class QHBoxLayout* toolRow_ = nullptr;
   TabSidebar* sidebar_;
   QAction* verticalAction_;
   bool vertical_ = false;

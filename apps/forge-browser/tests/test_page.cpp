@@ -241,6 +241,9 @@ void PageTests::lockedSettings() {
     QVERIFY(!settings->testAttribute(attribute));
   }
   QVERIFY(settings->testAttribute(S::WebRTCPublicInterfacesOnly));
+  // The PDF viewer needs both.
+  QVERIFY(settings->testAttribute(S::PdfViewerEnabled) &&
+          settings->testAttribute(S::PluginsEnabled));
   // No raw LAN address in WebRTC candidates.
   const QString candidates = jsAsync(page(w),
       "new Promise(async done => { const pc = new RTCPeerConnection(); "
