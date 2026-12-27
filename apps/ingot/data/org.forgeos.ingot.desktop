@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Ingot
+GenericName=File Manager
+Comment=Browse, find and organise your files
+Exec=ingot %U
+Icon=org.forgeos.ingot
+Terminal=false
+Categories=System;FileTools;FileManager;
+Keywords=files;forge files;folders;file manager;explorer;browse;documents;trash;usb;drive;
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=org.forgeos.ingot
+Actions=NewWindow;Trash;
+
+[Desktop Action NewWindow]
+Name=New Window
+Exec=ingot
+
+[Desktop Action Trash]
+Name=Trash
+Exec=ingot trash:///

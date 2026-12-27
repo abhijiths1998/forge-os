@@ -624,7 +624,7 @@ mod tests {
         }
         // And thirty the set doesn't know, each with an SVG logo to draw.
         let logo = h.root.join("logo.svg");
-        std::fs::write(&logo, include_str!("../icons/org.forgeos.files.svg").replace("@FROM@", "#3a6ea5").replace("@TO@", "#5a8ec5")).unwrap();
+        std::fs::write(&logo, include_str!("../icons/org.forgeos.ingot.svg").replace("@FROM@", "#3a6ea5").replace("@TO@", "#5a8ec5")).unwrap();
         for i in 0..30 {
             h.app(&format!("zz.unknown.App{i}"), &logo.to_string_lossy());
         }

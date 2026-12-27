@@ -1,0 +1,42 @@
+# Ingot: Forge OS's file manager (Flutter, forge_ui). Built from this
+# directory, next to ../forge_ui, by apps/build-packages.sh during the ISO
+# build.
+pkgname=ingot
+pkgver=1.0.0
+pkgrel=1
+# Was forge-files: pacman swaps them in one step, and old and new are never both there.
+replaces=('forge-files')
+provides=('forge-files')
+conflicts=('forge-files')
+pkgdesc="Ingot: places, drives, trash, thumbnails and search"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+# gio: open, trash and launch; udisks2: drives; xdg-utils: Open with.
+depends=('gtk3' 'glib2' 'udisks2' 'xdg-utils' 'coreutils' 'util-linux')
+optdepends=('ffmpeg: video thumbnails'
+            'poppler: PDF thumbnails'
+            'meniscus: Open terminal here')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release --no-tree-shake-icons
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/ingot" "${pkgdir}/usr/bin/ingot"
+    ln -s ingot "${pkgdir}/usr/bin/forge-files"
+    install -Dm644 data/org.forgeos.ingot.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.ingot.desktop"
+    # The old id, hidden (see the file).
+    install -Dm644 data/org.forgeos.files.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.files.desktop"
+    # Its own icon (branding-source/icons/generate.py).
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+}

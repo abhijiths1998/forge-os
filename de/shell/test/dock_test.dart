@@ -48,7 +48,7 @@ void main() {
   });
 
   test('defaults pin one installed app for each role', () {
-    expect(defaultPinned(['firefox', 'org.forgeos.files', 'thunar', 'kitty']), ['org.forgeos.files', 'firefox', 'kitty']);
+    expect(defaultPinned(['firefox', 'org.forgeos.ingot', 'thunar', 'kitty']), ['org.forgeos.ingot', 'firefox', 'kitty']);
   });
 
   test('dragging reorders, and pins what was not pinned', () {

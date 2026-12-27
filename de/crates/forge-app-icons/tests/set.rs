@@ -55,8 +55,8 @@ fn every_tile_parses() {
 fn tile_is_generate_pys() {
     let glyph = &set().glyphs()[0].clone();
     for (small, theirs) in [
-        (false, include_str!("../../forge-daemon/icons/org.forgeos.files.svg")),
-        (true, include_str!("../../forge-daemon/icons/org.forgeos.files.small.svg")),
+        (false, include_str!("../../forge-daemon/icons/org.forgeos.ingot.svg")),
+        (true, include_str!("../../forge-daemon/icons/org.forgeos.ingot.small.svg")),
     ] {
         let ours = tile_svg(glyph, "@FROM@", "@TO@", small);
         let head = |s: &str| s[..s.find("stroke-linejoin=\"round\">").expect("group")].to_string();

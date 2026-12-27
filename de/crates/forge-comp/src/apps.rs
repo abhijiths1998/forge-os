@@ -1,7 +1,7 @@
 //! Finding the programs that shortcuts and the launcher start.
 //!
 //! A login manager starts the session with a bare system PATH, but Forge's
-//! own apps (meniscus, forge-files, …) live in ~/.local/bin, so
+//! own apps (meniscus, ingot, …) live in ~/.local/bin, so
 //! programs are looked up, and children started, with the user's bin
 //! folders added.
 

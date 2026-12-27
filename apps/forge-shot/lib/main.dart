@@ -127,7 +127,7 @@ class _ShotAppState extends State<ShotApp> {
   Future<void> _showInFolder() async {
     final f = _saved;
     if (f == null) return;
-    // The file manager, with the file selected (FileManager1: Forge Files
+    // The file manager, with the file selected (FileManager1: Ingot
     // and most others answer it); else just its folder.
     final shown = await Process.run('gdbus', [
       'call', '--session', '--dest', 'org.freedesktop.FileManager1',

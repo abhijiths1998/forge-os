@@ -10,7 +10,7 @@ the phone runs the ordinary KDE Connect app (Android or iOS).
     weld                      open Weld
     weld status [--json]      devices and their state
     weld send FILE…           send files
-                              (Forge Files: right-click, Send to phone)
+                              (Ingot: right-click, Send to phone)
     weld ring                 make the phone ring
     weld clipboard            send the clipboard
       --device NAME|ID        needed when several devices are reachable

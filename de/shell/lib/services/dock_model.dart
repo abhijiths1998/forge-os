@@ -67,7 +67,7 @@ DockAction dockClick(List<Toplevel> windows, {int? lastUsed}) {
 /// Each role's candidates, the first installed one being pinned. No player
 /// installed: no music tile.
 const _roles = [
-  ['org.forgeos.files', 'org.gnome.Nautilus', 'org.kde.dolphin', 'thunar', 'nemo'],
+  ['org.forgeos.ingot', 'org.gnome.Nautilus', 'org.kde.dolphin', 'thunar', 'nemo'],
   ['org.forgeos.browser', 'firefox', 'chromium', 'google-chrome', 'brave-browser'],
   ['org.forgeos.meniscus', 'kitty', 'Alacritty', 'foot', 'org.gnome.Console', 'org.kde.konsole'],
   ['org.forgeos.code', 'code', 'code-oss', 'org.forgeos.emacs', 'org.gnome.TextEditor', 'org.kde.kate'],

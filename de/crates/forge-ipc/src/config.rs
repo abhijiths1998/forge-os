@@ -420,7 +420,7 @@ impl Default for DefaultApps {
         DefaultApps {
             terminal: "meniscus".into(),
             browser: "forge-browser".into(),
-            files: "forge-files".into(),
+            files: "ingot".into(),
             editor: "forge-code".into(),
             settings: "forge-de-settings".into(),
             monitor: "forge-monitor".into(),
@@ -446,7 +446,7 @@ impl Default for Panel {
             clock_seconds: false,
             pinned: vec![
                 "org.forgeos.meniscus".into(),
-                "org.forgeos.files".into(),
+                "org.forgeos.ingot".into(),
                 "org.forgeos.browser".into(),
                 "org.forgeos.gaming".into(),
             ],

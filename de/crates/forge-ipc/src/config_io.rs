@@ -207,7 +207,7 @@ impl DefaultApps {
         match name {
             "terminal" => &["meniscus", "foot", "kitty", "alacritty", "ghostty", "wezterm", "gnome-terminal", "xterm"],
             "browser" => &["forge-browser", "firefox", "chromium", "google-chrome-stable", "brave", "xdg-open https://"],
-            "files" => &["forge-files", "nautilus", "thunar", "nemo", "pcmanfm"],
+            "files" => &["ingot", "nautilus", "thunar", "nemo", "pcmanfm"],
             "editor" => &["forge-code", "code", "codium", "zed", "kate", "gnome-text-editor", "gedit"],
             "settings" => &["forge-de-settings"],
             "monitor" => &["forge-monitor", "missioncenter", "gnome-system-monitor", "meniscus -e btop", "foot btop"],

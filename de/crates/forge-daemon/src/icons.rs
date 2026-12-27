@@ -50,7 +50,7 @@ const HUE_SPREAD: f64 = 0.7;
 
 /// The dock's usual neighbours get the biggest steps from each other.
 pub(crate) const FAMILY: &[Family] = &[
-    icon!("org.forgeos.files", 0.0, 0.0, 1.0),
+    icon!("org.forgeos.ingot", 0.0, 0.0, 1.0),
     icon!("org.forgeos.browser", 40.0, 0.04, 1.0),
     icon!("org.forgeos.meniscus", 0.0, -0.23, 0.35),
     icon!("org.forgeos.code", -40.0, -0.07, 1.0),
@@ -438,7 +438,7 @@ pub(crate) mod tests {
         write_atomic(&users, "the user's").unwrap();
         assert!(apply(&p, Some(("#f4b08f", true))).unwrap());
         assert!(!apply(&p, Some(("#F4B08F", true))).unwrap(), "same accent: nothing written");
-        let files = p.hicolor.join("scalable/apps/org.forgeos.files.svg");
+        let files = p.hicolor.join("scalable/apps/org.forgeos.ingot.svg");
         let dusk = std::fs::read_to_string(&files).unwrap();
         assert!(!dusk.contains("@FROM@"));
         assert_eq!(std::fs::read_to_string(&users).unwrap(), "the user's");

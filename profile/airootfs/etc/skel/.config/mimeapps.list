@@ -1,8 +1,8 @@
 # Forge's own apps open what they're for: Forge Browser web links and pages
-# (Widevine included, Brave stays as a second browser), Forge Files folders,
+# (Widevine included, Brave stays as a second browser), Ingot folders,
 # Forge Calendar .ics files.
 [Default Applications]
-inode/directory=org.forgeos.files.desktop
+inode/directory=org.forgeos.ingot.desktop
 text/calendar=org.forgeos.calendar.desktop
 text/html=org.forgeos.browser.desktop
 application/xhtml+xml=org.forgeos.browser.desktop
@@ -10,7 +10,7 @@ x-scheme-handler/http=org.forgeos.browser.desktop
 x-scheme-handler/https=org.forgeos.browser.desktop
 
 [Added Associations]
-inode/directory=org.forgeos.files.desktop;
+inode/directory=org.forgeos.ingot.desktop;
 text/calendar=org.forgeos.calendar.desktop;
 text/html=org.forgeos.browser.desktop;
 x-scheme-handler/http=org.forgeos.browser.desktop;

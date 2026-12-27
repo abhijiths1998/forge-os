@@ -124,7 +124,7 @@ pub fn size(n: usize) -> (i32, i32) {
     (WIDTH as i32, (2.0 * INSET - 6.0 + ROW * n.min(MAX_ROWS) as f32) as i32)
 }
 
-/// "org.forgeos.files" as people say it: "Files".
+/// "org.forgeos.ingot" as people say it: "Files".
 fn app_name(id: &str) -> String {
     let last = id.rsplit('.').find(|p| !p.is_empty() && *p != "desktop").unwrap_or(id);
     let mut c = last.chars();
@@ -135,7 +135,7 @@ fn app_name(id: &str) -> String {
 mod tests {
     #[test]
     fn app_ids_read_as_names() {
-        for (id, name) in [("org.forgeos.files", "Files"), ("firefox", "Firefox"), ("org.gnome.Nautilus", "Nautilus"), ("x.desktop", "X"), ("", "")] {
+        for (id, name) in [("org.forgeos.ingot", "Files"), ("firefox", "Firefox"), ("org.gnome.Nautilus", "Nautilus"), ("x.desktop", "X"), ("", "")] {
             assert_eq!(super::app_name(id), name);
         }
     }
