@@ -466,7 +466,9 @@ struct _MeniscusDesk {
     GtkWidget *term, *header, *header_start, *where, *header_end;
     GtkWidget *content, *content_pad, *content_child;
     GtkWidget *bar_wrap, *bar, *clock, *day;
-    GtkWidget *swatches[5];
+    GtkWidget *info, *branch_mark, *branch, *size, *count;
+    GFileMonitor *head_mon;
+    char *folder, *head_path;
     GtkCssProvider *css;
     GdkDisplay *display;
     GFileMonitor *state_mon;
@@ -495,7 +497,7 @@ static void clear_glass_cache(MeniscusDesk *self)
     self->glass_dirty = TRUE;
 }
 
-static char *make_css(const MeniscusTheme *t)
+static char *make_css(void)
 {
     GString *s = g_string_new(NULL);
     g_string_append(s,
@@ -529,12 +531,7 @@ static char *make_css(const MeniscusTheme *t)
         "}\n"
         ".meniscus-bar.compact { padding-left: 16px; }\n"
         ".meniscus-clock { font-size: 16px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.2; }\n"
-        ".meniscus-day { color: rgba(255,255,255,0.80); font-size: 12px; }\n"
-        ".meniscus-swatch { background: none; background-image: none; border: none; outline: none;"
-        " box-shadow: none; margin: 0; padding: 7px; min-width: 0; min-height: 0; border-radius: 999px; }\n"
-        ".meniscus-disc { border-radius: 999px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.48), 0 1px 3px rgba(0,0,0,0.30); }\n"
-        ".meniscus-swatch.selected .meniscus-disc { box-shadow: 0 0 0 2px rgba(0,0,0,0.50), 0 0 0 3.5px #fff; }\n"
-        ".meniscus-swatch:focus-visible { outline: 2px solid %s; outline-offset: 2px; }\n"
+        ".meniscus-day { color: rgba(255,255,255,0.80); font-size: 12px; font-variant-numeric: tabular-nums; }\n"
         /* Top-left Mac-style traffic light buttons. */
         "meniscus-desk .forge-dots { opacity: 1; }\n"
         "meniscus-desk .forge-dot { min-width: 12px; min-height: 12px; padding: 0; margin: 8px 4px;"
@@ -574,16 +571,7 @@ static char *make_css(const MeniscusTheme *t)
         "meniscus-desk .meniscus-hdr-sep { min-width: 1px; min-height: 16px; margin: 0 3px;"
         " background-color: rgba(255,255,255,0.22); }\n"
         "meniscus-desk paned > separator { min-width: 1px; min-height: 1px; padding: 0; margin: 0;"
-        " background-image: none; background-color: rgba(255,255,255,0.22); }\n",
-        t->colours[3]);
-
-    for (int i = 0; i < (int)G_N_ELEMENTS(meniscus_themes); i++) {
-        const MeniscusTheme *m = &meniscus_themes[i];
-        g_string_append_printf(s,
-            "meniscus-desk .meniscus-swatch.%s .meniscus-disc {"
-            " background: linear-gradient(135deg, %s 8%%, %s 40%%, %s 70%%, %s); }\n",
-            m->name, m->colours[0], m->colours[1], m->colours[2], m->colours[3]);
-    }
+        " background-image: none; background-color: rgba(255,255,255,0.22); }\n");
     return g_string_free(s, FALSE);
 }
 
@@ -591,10 +579,7 @@ static void load_css(MeniscusDesk *self)
 {
     if (!self->display)
         return;
-    const MeniscusTheme *t = find_theme(self->theme);
-    if (!t)
-        t = &meniscus_themes[0];
-    g_autofree char *text = make_css(t);
+    g_autofree char *text = make_css();
     gtk_css_provider_load_from_string(self->css, text);
 }
 
@@ -740,13 +725,151 @@ static void header_dblclick(GtkGestureClick *g, int n, double x, double y, gpoin
         gtk_window_maximize(win);
 }
 
-static void swatch_clicked(GtkButton *b, gpointer data)
+/* ---- branch and size, beside the clock ---------------------------------- */
+
+/* As wide as the theme dots that used to be here, whatever it says: the pill
+ * must not move with a branch name. */
+#define INFO_W 160
+#define INFO_H 32
+#define INFO_MARGIN 3
+
+static void info_measure(GtkWidget *w, GtkOrientation o, int for_size,
+                         int *min, int *nat, int *min_b, int *nat_b)
 {
-    MeniscusDesk *self = data;
-    const char *name = g_object_get_data(G_OBJECT(b), "meniscus-theme");
-    if (!name)
-        return;
-    meniscus_desk_set_theme(self, name);
+    (void)for_size;
+    GtkWidget *child = gtk_widget_get_first_child(w);
+    int cmin = 0, cnat = 0;
+    gtk_widget_measure(child, o, -1, &cmin, &cnat, NULL, NULL);
+    *min = *nat = o == GTK_ORIENTATION_HORIZONTAL ? INFO_W : MAX(INFO_H, cnat);
+    *min_b = *nat_b = -1;
+}
+
+static void info_allocate(GtkWidget *w, int width, int height, int baseline)
+{
+    (void)baseline;
+    GtkWidget *child = gtk_widget_get_first_child(w);
+    int min = 0, nat = 0;
+    gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &min, &nat, NULL, NULL);
+    int cw = MAX(min, MIN(nat, width - 2 * INFO_MARGIN));
+    GtkAllocation a = { (width - cw) / 2, 0, cw, height };
+    gtk_widget_size_allocate(child, &a, -1);
+}
+
+/* Two branches of a line, in the label's own colour. */
+static void draw_branch_mark(GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data)
+{
+    (void)w; (void)h; (void)data;
+    GdkRGBA c;
+    gtk_widget_get_color(GTK_WIDGET(area), &c);
+    gdk_cairo_set_source_rgba(cr, &c);
+    cairo_set_line_width(cr, 1.2);
+    cairo_move_to(cr, 2.5, 4);
+    cairo_line_to(cr, 2.5, 8);
+    cairo_move_to(cr, 7.5, 5);
+    cairo_curve_to(cr, 7.5, 8, 2.5, 6, 2.5, 8);
+    cairo_stroke(cr);
+    static const double dots[3][2] = { { 2.5, 2.5 }, { 2.5, 9.5 }, { 7.5, 3.5 } };
+    for (int i = 0; i < 3; i++) {
+        cairo_new_sub_path(cr);
+        cairo_arc(cr, dots[i][0], dots[i][1], 1.6, 0, 2 * G_PI);
+        cairo_stroke(cr);
+    }
+}
+
+static void set_text(GtkWidget *label, const char *text)
+{
+    if (strcmp(gtk_label_get_text(GTK_LABEL(label)), text) != 0)
+        gtk_label_set_text(GTK_LABEL(label), text);
+}
+
+static void on_head_changed(GFileMonitor *m, GFile *f, GFile *o, GFileMonitorEvent ev, gpointer data);
+
+/* Reads the folder's HEAD again and watches the one that was read. Nothing is
+ * touched unless it says something new: an idle terminal draws no frames. */
+static void refresh_branch(MeniscusDesk *self)
+{
+    char *head = NULL;
+    g_autofree char *branch = meniscus_git_branch(self->folder, &head);
+    if (g_strcmp0(head, self->head_path) != 0) {
+        g_clear_object(&self->head_mon);
+        g_free(self->head_path);
+        self->head_path = head;
+        if (head) {
+            g_autoptr(GFile) f = g_file_new_for_path(head);
+            self->head_mon = g_file_monitor_file(f, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+            if (self->head_mon)
+                g_signal_connect(self->head_mon, "changed", G_CALLBACK(on_head_changed), self);
+        }
+    } else {
+        g_free(head);
+    }
+    set_text(self->branch, branch ? branch : "");
+    if (g_strcmp0(gtk_widget_get_tooltip_text(self->info), branch) != 0)
+        gtk_widget_set_tooltip_text(self->info, branch);
+    gtk_widget_set_visible(self->branch_mark, branch != NULL);
+    gtk_widget_set_visible(self->branch, branch != NULL);
+    gtk_widget_set_visible(self->count, branch == NULL);
+}
+
+static void on_head_changed(GFileMonitor *m, GFile *f, GFile *o, GFileMonitorEvent ev, gpointer data)
+{
+    (void)m; (void)f; (void)o; (void)ev;
+    refresh_branch(data);
+}
+
+void meniscus_desk_set_info(MeniscusDesk *desk, const char *folder, int columns, int rows, int tabs)
+{
+    g_return_if_fail(MENISCUS_IS_DESK(desk));
+    g_autofree char *size = g_strdup_printf("%d\u00d7%d", columns, rows);
+    g_autofree char *count = g_strdup_printf("%d %s", tabs, tabs == 1 ? "tab" : "tabs");
+    set_text(desk->size, size);
+    set_text(desk->count, count);
+    if (folder != desk->folder) {
+        g_free(desk->folder);
+        desk->folder = g_strdup(folder);
+    }
+    refresh_branch(desk);
+}
+
+static GtkWidget *info_label(void)
+{
+    GtkWidget *l = gtk_label_new("");
+    gtk_widget_add_css_class(l, "meniscus-day");
+    gtk_label_set_single_line_mode(GTK_LABEL(l), TRUE);
+    return l;
+}
+
+static GtkWidget *build_info(MeniscusDesk *self)
+{
+    self->info = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(self->info, "meniscus-info");
+    gtk_widget_set_layout_manager(self->info, gtk_custom_layout_new(NULL, info_measure, info_allocate));
+    gtk_widget_set_valign(self->info, GTK_ALIGN_CENTER);
+
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    self->branch_mark = gtk_drawing_area_new();
+    gtk_widget_add_css_class(self->branch_mark, "meniscus-day");
+    gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(self->branch_mark), 10);
+    gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(self->branch_mark), 12);
+    gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(self->branch_mark), draw_branch_mark, NULL, NULL);
+    gtk_widget_set_valign(self->branch_mark, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_end(self->branch_mark, 4);
+    self->branch = info_label();
+    gtk_widget_add_css_class(self->branch, "meniscus-branch");
+    gtk_label_set_ellipsize(GTK_LABEL(self->branch), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_widget_set_margin_end(self->branch, 8);
+    self->size = info_label();
+    gtk_widget_add_css_class(self->size, "meniscus-size");
+    self->count = info_label();
+    gtk_widget_add_css_class(self->count, "meniscus-tabs");
+    gtk_widget_set_margin_start(self->count, 10);
+    gtk_box_append(GTK_BOX(row), self->branch_mark);
+    gtk_box_append(GTK_BOX(row), self->branch);
+    gtk_box_append(GTK_BOX(row), self->size);
+    gtk_box_append(GTK_BOX(row), self->count);
+    gtk_box_append(GTK_BOX(self->info), row);
+    meniscus_desk_set_info(self, NULL, 80, 24, 1);
+    return self->info;
 }
 
 /* ---- widget ------------------------------------------------------------- */
@@ -837,6 +960,8 @@ static void meniscus_desk_measure(GtkWidget *widget, GtkOrientation o, int for_s
     gtk_widget_measure(self->term, o, for_size, min, nat, min_b, nat_b);
 }
 
+static gboolean apply_theme(MeniscusDesk *desk, const char *name);
+
 static void on_state_changed(GFileMonitor *m, GFile *f, GFile *o,
                              GFileMonitorEvent ev, gpointer data)
 {
@@ -847,8 +972,9 @@ static void on_state_changed(GFileMonitor *m, GFile *f, GFile *o,
         return;
     MeniscusDesk *self = data;
     g_autofree char *saved = load_saved_theme();
+    /* Someone else's write: shown, not written back over what else it holds. */
     if (saved && g_strcmp0(saved, self->theme) != 0)
-        meniscus_desk_set_theme(self, saved);
+        apply_theme(self, saved);
 }
 
 static void meniscus_desk_dispose(GObject *obj)
@@ -856,6 +982,9 @@ static void meniscus_desk_dispose(GObject *obj)
     MeniscusDesk *self = MENISCUS_DESK(obj);
     g_clear_handle_id(&self->clock_id, g_source_remove);
     g_clear_object(&self->state_mon);
+    g_clear_object(&self->head_mon);
+    g_clear_pointer(&self->folder, g_free);
+    g_clear_pointer(&self->head_path, g_free);
     clear_glass_cache(self);
     g_clear_pointer(&self->term, gtk_widget_unparent);
     if (self->css && self->display)
@@ -947,31 +1076,9 @@ static void meniscus_desk_init(MeniscusDesk *self)
     self->day = gtk_label_new("");
     gtk_widget_add_css_class(self->day, "meniscus-day");
     gtk_widget_set_valign(self->day, GTK_ALIGN_CENTER);
-    GtkWidget *sw = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_valign(sw, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(self->bar), self->clock);
     gtk_box_append(GTK_BOX(self->bar), self->day);
-    gtk_box_append(GTK_BOX(self->bar), sw);
-    for (int i = 0; i < (int)G_N_ELEMENTS(meniscus_themes); i++) {
-        const MeniscusTheme *m = &meniscus_themes[i];
-        GtkWidget *b = gtk_button_new();
-        gtk_widget_add_css_class(b, "meniscus-swatch");
-        gtk_widget_add_css_class(b, m->name);
-        if (g_strcmp0(m->name, self->theme) == 0)
-            gtk_widget_add_css_class(b, "selected");
-        gtk_widget_set_size_request(b, 32, 32);
-        gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
-        gtk_widget_set_focus_on_click(b, FALSE);
-        gtk_widget_set_tooltip_text(b, m->name);
-        g_object_set_data(G_OBJECT(b), "meniscus-theme", (gpointer)m->name);
-        GtkWidget *disc = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-        gtk_widget_add_css_class(disc, "meniscus-disc");
-        gtk_widget_set_size_request(disc, 18, 18);
-        gtk_button_set_child(GTK_BUTTON(b), disc);
-        g_signal_connect(b, "clicked", G_CALLBACK(swatch_clicked), self);
-        gtk_box_append(GTK_BOX(sw), b);
-        self->swatches[i] = b;
-    }
+    gtk_box_append(GTK_BOX(self->bar), build_info(self));
     gtk_box_append(GTK_BOX(self->bar_wrap), self->bar);
     gtk_box_append(GTK_BOX(self->term), self->bar_wrap);
     update_clock(self);
@@ -1049,26 +1156,25 @@ const char *meniscus_desk_get_theme(MeniscusDesk *desk)
     return desk->theme;
 }
 
-gboolean meniscus_desk_set_theme(MeniscusDesk *desk, const char *name)
+static gboolean apply_theme(MeniscusDesk *desk, const char *name)
 {
-    g_return_val_if_fail(MENISCUS_IS_DESK(desk), FALSE);
     const MeniscusTheme *t = find_theme(name);
     if (!t)
         return FALSE;
     g_free(desk->theme);
     desk->theme = g_strdup(t->name);
-    load_css(desk);
     clear_glass_cache(desk);
-    for (int i = 0; i < (int)G_N_ELEMENTS(meniscus_themes); i++) {
-        gboolean selected = g_strcmp0(meniscus_themes[i].name, desk->theme) == 0;
-        if (selected)
-            gtk_widget_add_css_class(desk->swatches[i], "selected");
-        else
-            gtk_widget_remove_css_class(desk->swatches[i], "selected");
-    }
-    save_theme(desk->theme);
     gtk_widget_queue_draw(GTK_WIDGET(desk));
     g_signal_emit(desk, signals[SIGNAL_THEME_CHANGED], 0, desk->theme);
+    return TRUE;
+}
+
+gboolean meniscus_desk_set_theme(MeniscusDesk *desk, const char *name)
+{
+    g_return_val_if_fail(MENISCUS_IS_DESK(desk), FALSE);
+    if (!apply_theme(desk, name))
+        return FALSE;
+    save_theme(desk->theme);
     return TRUE;
 }
 
@@ -1077,7 +1183,6 @@ void meniscus_desk_refresh_forge_accent(MeniscusDesk *desk)
     g_return_if_fail(MENISCUS_IS_DESK(desk));
     if (g_strcmp0(desk->theme, "forge") != 0)
         return;
-    load_css(desk);
     clear_glass_cache(desk);
     gtk_widget_queue_draw(GTK_WIDGET(desk));
     g_signal_emit(desk, signals[SIGNAL_THEME_CHANGED], 0, desk->theme);

@@ -5,7 +5,7 @@
 //                     surfaces, shape: glass and shape apply live as sliders
 //                     move, colours on release
 //   Motion            how windows open, close, minimise and settle (motion.dart)
-//   Terminal & Fetch  Meniscus's fetch screen (fetch.dart)
+//   Terminal & Fetch  Meniscus's colours and fetch screen (fetch.dart)
 //
 //   forge-themes [--page themes|wallpapers|live|colours|motion|fetch]
 //   forge-themes --apply <theme>  apply a built-in or saved theme (by id) or a

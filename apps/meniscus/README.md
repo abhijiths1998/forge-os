@@ -5,12 +5,14 @@ terminal of [Forge OS](https://github.com/abhijiths1998/forge-os), and runs on
 other Wayland desktops too.
 
 - **Glass and light.** One slab of refracting glass with a lit edge, a floating
-  pill with the clock and the themes, and ripples when you type, press Enter or
-  change theme. Where the desktop supports it, what is behind the window is
+  pill with the clock, the folder's git branch and the terminal's size (outside a
+  repository, the size and the number of tabs), and ripples when you type, press
+  Enter or change theme. Where the desktop supports it, what is behind the window is
   blurred.
 - **Lit themes.** `reef`, `ember`, `glacier`, `kelp` and `ink`, plus `forge`,
   which follows the desktop's accent. Every text colour stays readable
-  (4.5:1 against the glass, 3:1 for bright black). The choice is remembered.
+  (4.5:1 against the glass, 3:1 for bright black). The choice is remembered. Pick one
+  with `meniscus theme NAME` or in Forge Themes, under Terminal & Fetch.
 - **Tabs and splits**, side by side or stacked. New ones open in the current
   folder. Closing a tab that is still running something asks first.
 - **A drop-down terminal.** `meniscus --dropdown` slides one in from the top,

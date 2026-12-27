@@ -3,7 +3,7 @@
 # Built from this directory by apps/build-packages.sh during the ISO build.
 pkgname=meniscus
 pkgver=2.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="A liquid glass terminal: tabs, splits, a drop-down mode and lit themes"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"

@@ -17,7 +17,7 @@ add_project_arguments('-DFORGE_VERSION="@0@"'.format(meson.project_version()),
   language: 'c')
 
 theme = static_library('forge-theme', 'src/theme.c', dependencies: [gtk, json, m])
-meniscus = static_library('meniscus', 'src/meniscus.c',
+meniscus = static_library('meniscus', ['src/meniscus.c', 'src/meniscus-git.c'],
   dependencies: [epoxy, m, dependency('glib-2.0'), gtk, json])
 meniscus_logos = static_library('meniscus-logos', 'src/meniscus-logos.c',
   dependencies: [m, dependency('glib-2.0')])
@@ -51,4 +51,5 @@ test_meniscus = executable('test-meniscus', 'tests/test-meniscus.c',
   link_with: [meniscus, meniscus_gl, meniscus_logos],
   dependencies: [epoxy, gtk, json, m],
   install: false)
-test('meniscus palettes', test_meniscus)
+test('meniscus palettes', test_meniscus,
+  env: ['MENISCUS_DATADIR=' + meson.project_source_root() / 'data'])

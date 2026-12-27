@@ -224,11 +224,16 @@ typedef struct {
     char theme[32];
     int surf_size;
     cairo_surface_t *surf[MENISCUS_LOGO_COUNT];
+    /* What the pill was last told about this terminal. */
+    long columns, rows, line;
+    guint info_idle;
 } LogoLayer;
 
 static void logo_layer_free(gpointer data)
 {
     LogoLayer *ll = data;
+    if (ll->info_idle)
+        g_source_remove(ll->info_idle);
     for (int i = 0; i < MENISCUS_LOGO_COUNT; i++)
         if (ll->surf[i])
             cairo_surface_destroy(ll->surf[i]);
@@ -283,12 +288,45 @@ static cairo_surface_t *logo_layer_get(LogoLayer *ll, const char *name, int px_s
     return ll->surf[idx];
 }
 
+static void update_info(Win *w);
+static gboolean has_running_child(VteTerminal *t);
+
+static gboolean info_idle(gpointer data)
+{
+    LogoLayer *ll = data;
+    ll->info_idle = 0;
+    Tab *tab = g_object_get_data(G_OBJECT(ll->term), "forge-tab");
+    if (tab && tab == ll->win->current && tab->focus == ll->term)
+        update_info(ll->win);
+    return G_SOURCE_REMOVE;
+}
+
+/* This layer is redrawn when the terminal's size or text changes, which is
+ * when the pill may be out of date: a new grid, or the shell waiting on a new
+ * line (a command such as git checkout has finished). No timer. */
+static void watch_info(LogoLayer *ll)
+{
+    long columns = vte_terminal_get_column_count(ll->term), rows = vte_terminal_get_row_count(ll->term);
+    long col = 0, line = 0;
+    vte_terminal_get_cursor_position(ll->term, &col, &line);
+    if (line != ll->line && has_running_child(ll->term))
+        line = ll->line;
+    if (columns == ll->columns && rows == ll->rows && line == ll->line)
+        return;
+    ll->columns = columns;
+    ll->rows = rows;
+    ll->line = line;
+    if (!ll->info_idle)
+        ll->info_idle = g_idle_add(info_idle, ll);
+}
+
 static void logo_layer_draw(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data)
 {
     (void)area; (void)width;
     LogoLayer *ll = data;
     if (!ll || !ll->term)
         return;
+    watch_info(ll);
     double cw = (double)vte_terminal_get_char_width(ll->term);
     double ch = (double)vte_terminal_get_char_height(ll->term);
     if (cw < 1.0 || ch < 1.0)
@@ -392,6 +430,7 @@ static GtkWidget *wrap_with_logo_layer(Win *w, VteTerminal *t)
     g_object_set_data(G_OBJECT(t), "meniscus-logo-layer", da);
 
     g_signal_connect_swapped(t, "contents-changed", G_CALLBACK(gtk_widget_queue_draw), da);
+    g_signal_connect_swapped(t, "char-size-changed", G_CALLBACK(gtk_widget_queue_draw), da);
     GtkAdjustment *vadj = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(t));
     if (vadj)
         g_signal_connect(vadj, "value-changed", G_CALLBACK(queue_logo_draw), da);
@@ -529,6 +568,45 @@ static char *format_where(const char *dir)
     return g_strdup(dir);
 }
 
+/* The folder whose branch the pill shows: the shell's, if it is on this
+ * machine. Shells that don't say (no vte.sh) are asked through /proc. */
+static char *local_folder(VteTerminal *t)
+{
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    const char *uri = vte_terminal_get_current_directory_uri(t);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    if (uri) {
+        g_autofree char *host = NULL;
+        char *dir = g_filename_from_uri(uri, &host, NULL);
+        if (host && *host && g_ascii_strcasecmp(host, "localhost")
+            && g_ascii_strcasecmp(host, g_get_host_name()))
+            g_clear_pointer(&dir, g_free);
+        return dir;
+    }
+    int pid = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(t), "forge-pid"));
+    if (pid <= 0)
+        return NULL;
+    g_autofree char *link = g_strdup_printf("/proc/%d/cwd", pid);
+    return g_file_read_link(link, NULL);
+}
+
+static void update_info(Win *w)
+{
+    Tab *tab = w->current;
+    if (!w->desk || w->closing || !tab || !tab->focus)
+        return;
+    g_autofree char *folder = local_folder(tab->focus);
+    meniscus_desk_set_info(w->desk, folder, (int)vte_terminal_get_column_count(tab->focus),
+                           (int)vte_terminal_get_row_count(tab->focus), (int)w->tabs->len);
+}
+
+static void on_window_active(GObject *window, GParamSpec *pspec, gpointer data)
+{
+    (void)pspec;
+    if (gtk_window_is_active(GTK_WINDOW(window)))
+        update_info(data);
+}
+
 static void update_title(Tab *tab)
 {
     const char *t = tab->focus ? vte_terminal_get_termprop_string_by_id(
@@ -540,13 +618,15 @@ static void update_title(Tab *tab)
     if (tab->win->desk && tab == tab->win->current) {
         g_autofree char *pretty = format_where(dir ? dir : tab->win->workdir);
         meniscus_desk_set_where(tab->win->desk, pretty);
+        update_info(tab->win);
     }
 }
 
 static void on_termprop(VteTerminal *t, const char *prop, gpointer data)
 {
     (void)t;
-    if (!strcmp(prop, VTE_TERMPROP_XTERM_TITLE) || !strcmp(prop, VTE_TERMPROP_CURRENT_DIRECTORY_URI))
+    if (!strcmp(prop, VTE_TERMPROP_XTERM_TITLE) || !strcmp(prop, VTE_TERMPROP_CURRENT_DIRECTORY_URI)
+        || !strcmp(prop, VTE_TERMPROP_SHELL_PRECMD))
         update_title(data);
 }
 
@@ -1109,6 +1189,8 @@ static void tab_close_now(Tab *tab)
     }
     if (!w->current)
         tab_select(w, g_ptr_array_index(w->tabs, MIN(i, (int)w->tabs->len - 1)));
+    else
+        update_info(w); /* one tab fewer */
 }
 
 static void tab_close_confirmed(gpointer data)
@@ -1588,6 +1670,7 @@ static Win *build_window(GtkApplication *app, gboolean dropdown)
     add_shortcuts(w);
     g_signal_connect(w->window, "close-request", G_CALLBACK(on_close_request), w);
     g_signal_connect(w->window, "destroy", G_CALLBACK(on_window_destroy), w);
+    g_signal_connect(w->window, "notify::is-active", G_CALLBACK(on_window_active), w);
     return w;
 }
 

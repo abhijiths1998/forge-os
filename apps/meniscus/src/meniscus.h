@@ -17,6 +17,13 @@ void meniscus_desk_set_content(MeniscusDesk *desk, GtkWidget *child);
 GtkWidget *meniscus_desk_get_header_start(MeniscusDesk *desk);
 GtkWidget *meniscus_desk_get_header_end(MeniscusDesk *desk);
 void meniscus_desk_set_where(MeniscusDesk *desk, const char *folder);
+/* What the pill says beside the clock: the folder's git branch (folder: an
+ * absolute local path, or NULL for none or a remote one), the active
+ * terminal's size and, outside a repository, the number of tabs. */
+void meniscus_desk_set_info(MeniscusDesk *desk, const char *folder, int columns, int rows, int tabs);
+/* The branch (or short hash) checked out around folder, or NULL; head_path,
+ * if given, gets the HEAD file that was looked at. */
+char *meniscus_git_branch(const char *folder, char **head_path);
 void meniscus_desk_ripple(MeniscusDesk *desk, double x, double y, double amp);
 void meniscus_desk_poke(MeniscusDesk *desk);
 const char *meniscus_desk_get_theme(MeniscusDesk *desk);
