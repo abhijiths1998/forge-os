@@ -2,8 +2,8 @@
 # search and a drop-down mode on layer shell. Was forge-terminal until 2.0.
 # Built from this directory by apps/build-packages.sh during the ISO build.
 pkgname=meniscus
-pkgver=2.1.0
-pkgrel=2
+pkgver=2.1.1
+pkgrel=1
 pkgdesc="A liquid glass terminal: tabs, splits, a drop-down mode and lit themes"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
