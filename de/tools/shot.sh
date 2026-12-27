@@ -127,7 +127,7 @@ if [[ -n $compare ]]; then python3 -c 'import PIL' 2>/dev/null || die "--compare
 out=$(realpath -m "$out")
 mkdir -p "$(dirname "$out")"
 
-W=$(mktemp -d "${TMPDIR:-/tmp}/forge-shot.XXXXXX") || die "mktemp"
+W=$(mktemp -d "${TMPDIR:-/tmp}/hallmark.XXXXXX") || die "mktemp"
 : >"$W/shot-run"
 mkdir -p "$W/home" "$W/config/forge" "$W/data" "$W/cache" "$W/state"
 mkdir -m 700 "$W/run"

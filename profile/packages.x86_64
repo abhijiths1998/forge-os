@@ -263,16 +263,16 @@ shellcheck
 shfmt
 stylua
 
-# Forge Welcome (apps/forge-welcome): first-boot choices + Keyboard Dojo.
-forge-welcome
+# Firstheat (apps/firstheat): first-boot choices + Keyboard Dojo.
+firstheat
 
 # Forge Thermal (apps/forge-thermal): the app for forge-thermal's cooling
 # profiles and firmware limits.
 forge-thermal
 
-# Forge Shot (apps/forge-shot): screenshots and screen recording on the
+# Hallmark (apps/hallmark): screenshots and screen recording on the
 # Print keys.
-forge-shot
+hallmark
 
 # Default shell: zsh + Oh My Zsh (for its plugins; the prompt is our own,
 # see /etc/skel/.zshrc) + autosuggestions/syntax-highlighting.

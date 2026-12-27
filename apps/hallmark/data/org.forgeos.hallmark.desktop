@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Hallmark
+GenericName=Screenshot
+Comment=Capture an area, a window or the whole screen, then mark it up, copy it or read its text
+# The Print keys are Hyprland binds (forge-session's keybinds.lua runs
+# forge-screenshot, which hands over to Hallmark).
+Exec=hallmark region
+Icon=org.forgeos.hallmark
+Categories=Utility;
+Keywords=screenshot;forge shot;screen;capture;snip;snipping;print;area;window;annotate;markup;ocr;text;
+StartupNotify=false
+Actions=full;window;
+
+[Desktop Action full]
+Name=Whole Screen
+Exec=hallmark full
+
+[Desktop Action window]
+Name=A Window
+Exec=hallmark window

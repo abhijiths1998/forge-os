@@ -3,7 +3,7 @@
 # for the current user, to try a change without building a package or ISO.
 #
 #   utils/dev-install-app.sh forge-thermal
-#   utils/dev-install-app.sh forge-control forge-shot   (several at once)
+#   utils/dev-install-app.sh forge-control hallmark   (several at once)
 #
 # Flutter apps (pubspec.yaml) and meson ones (Meniscus) both work.
 # Goes to ~/.local: the bundle in ~/.local/lib/<app>, a command in

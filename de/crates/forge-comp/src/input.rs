@@ -538,7 +538,7 @@ impl Forge {
                 self.screenshot = Some((path, None));
                 self.request_redraw_all();
             }
-            Binding::ScreenshotRegion => self.spawn("forge-shot region || grim -g \"$(slurp)\" - | wl-copy"),
+            Binding::ScreenshotRegion => self.spawn("hallmark region || grim -g \"$(slurp)\" - | wl-copy"),
             Binding::Quit => self.quit(),
             Binding::ReloadConfig => self.reload_config(),
             Binding::Shell(action) => {

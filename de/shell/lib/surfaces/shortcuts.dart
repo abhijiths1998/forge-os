@@ -53,7 +53,7 @@ class ShortcutPanel extends StatelessWidget {
       ('arrow-left', 'Previous workspace', 'prev-workspace', () => comp(const Request.cycleWorkspace(delta: -1))),
       ('layout-grid', 'Tiling on/off', 'toggle-tiling', () => comp(const Request.toggleTiling())),
       ('camera', 'Screenshot', 'screenshot', () => comp(const Request.screenshot())),
-      ('crop', 'Screenshot area', 'screenshot-region', () => s.run('forge-shot region || grim -g "\$(slurp)" - | wl-copy')),
+      ('crop', 'Screenshot area', 'screenshot-region', () => s.run('hallmark region || grim -g "\$(slurp)" - | wl-copy')),
       ('terminal', 'Terminal', 'spawn terminal', () => s.runRole('terminal')),
       ('arrow-down', 'Drop-down terminal', 'spawn meniscus --dropdown', () => s.run('meniscus --dropdown')),
       ('folder', 'Files', 'spawn files', () => s.runRole('files')),

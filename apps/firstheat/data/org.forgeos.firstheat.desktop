@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Firstheat
+GenericName=Welcome Tour
+Keywords=welcome;forge welcome;tour;tutorial;shortcuts;
+Comment=Forge OS first-boot choices and Keyboard Dojo shortcut tutorial
+Exec=firstheat
+Icon=org.forgeos.firstheat
+Terminal=false
+Type=Application
+Categories=Settings;DesktopSettings;

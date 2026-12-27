@@ -16,7 +16,7 @@ options=('!strip' '!debug')
 
 build() {
     cd "${startdir}"
-    # Keep the whole icon font (Forge Shot found tree-shaking drops glyphs).
+    # Keep the whole icon font (Hallmark found tree-shaking drops glyphs).
     flutter build linux --release --no-tree-shake-icons
 }
 
