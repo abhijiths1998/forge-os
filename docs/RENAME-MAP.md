@@ -1,0 +1,104 @@
+# Rename map (Forge OS 2.0, unit A: the apps)
+
+Every identity an app had, what it becomes, and what stays. Names and rules:
+docs/FORGE-2.0.md. Unit B (ForgeDE, forge-comp, forge-shell, forge-daemon,
+forge-portal, forgectl, the session files) is not part of this.
+
+## Rules used everywhere
+
+- App id `org.forgeos.<old>` becomes `org.forgeos.<new>`. It is the .desktop
+  id, the GTK/Wayland app id, the WM class, the GApplication bus name and the
+  icon name, all at once.
+- Old commands stay as links in the new package, which `replaces`,
+  `provides` and `conflicts` the old one.
+- Data is not moved: the new folder if it is there, else the old one in place,
+  else the new one. Helpers: `apps/forge_ui/lib/legacy.dart`,
+  `apps/common/app_dir.hpp`, and `app_path` in the three shell scripts.
+- Old app ids read as new ones: `de/crates/forge-ipc/src/legacy.rs` (pins,
+  window rules) and its Dart copy (windows of a still-running old binary, the
+  launcher's usage counts).
+- Environment variables keep their names (`FORGE_NOTES_DIR`,
+  `FORGE_LAUNCHER_QUERY`, ...): people and tests set them, nothing shows them.
+
+## Apps
+
+| App | Folder | Package and command | Old commands (links) | Old app id |
+|---|---|---|---|---|
+| Prospector | apps/forge-browser -> apps/prospector | forge-browser -> prospector | forge-browser | org.forgeos.browser |
+| Ingot | apps/forge-files -> apps/ingot | forge-files -> ingot | forge-files | org.forgeos.files |
+| Etch | apps/forge-notes -> apps/etch | forge-notes -> etch | forge-notes, forge-notes-rec | org.forgeos.notes |
+| Daymark | apps/forge-calendar -> apps/daymark | forge-calendar -> daymark | forge-calendar | org.forgeos.calendar |
+| Bloomery | apps/forge-store -> apps/bloomery | forge-store -> bloomery | forge-store | org.forgeos.store |
+| Firebrand | apps/forge-gaming -> apps/firebrand | forge-gaming -> firebrand | forge-gaming | org.forgeos.gaming |
+| Firebrand's daemon | apps/forge-gamed -> apps/firebrand-daemon | forge-gamed -> firebrand-daemon | forge-gamed, forge-gamed.service | |
+| Cinder | apps/forge-arcade -> apps/cinder | forge-arcade -> cinder | forge-arcade | org.forgeos.arcade |
+| Hallmark | apps/forge-shot -> apps/hallmark | forge-shot -> hallmark | forge-shot | org.forgeos.shot |
+| Patina | apps/forge-themes -> apps/patina | forge-themes -> patina | forge-themes, forge-themekit | org.forgeos.themes |
+| Quench | apps/forge-thermal -> apps/quench | forge-thermal -> quench | forge-thermal-app | org.forgeos.thermal |
+| Firesteel | apps/forge-launcher -> apps/firesteel | forge-launcher -> firesteel | forge-launcher | org.forgeos.launcher |
+| Temper | de/settings (stays) | forge-de-settings -> temper | forge-de-settings, forge-settings | org.forgeos.desktopsettings |
+| Firstheat | apps/forge-welcome -> apps/firstheat | forge-welcome -> firstheat | forge-welcome | org.forgeos.welcome |
+| Smithy | packages/forge-code -> packages/smithy | forge-code -> smithy | forge-code | org.forgeos.code |
+| Drophammer | packages/forge-emacs -> packages/drophammer | forge-emacs -> drophammer | forge-emacs | org.forgeos.emacs |
+
+Meniscus, Tongs, Bellows, Striker, Diecast, Weld and Smelter keep their names.
+
+## Data, state, sockets and other identities
+
+| App | Identity | New | Old, still used when the new one is absent | Note |
+|---|---|---|---|---|
+| Prospector | data, config, cache (`forgeos/<name>` under each XDG base; Qt derives them from the application name) | prospector | forge-browser | one choice for all three, so a profile is never split |
+| Prospector | Secret Service attribute `application` | | forge-browser, always | changing it would sign everyone out |
+| Prospector | single-instance socket `$XDG_RUNTIME_DIR/forge-browser-<uid>` | | kept | an old and a new binary must see each other |
+| Prospector | `profile.lock` | in the profile folder | | follows the profile |
+| Prospector | `forge://` pages | | kept | saved tabs and bookmarks use it |
+| Ingot | `~/.config/forge/files.json`, `~/.cache/forgeos/files/thumbs` | | kept | no app name in them |
+| Etch | config, data (models, tools), runtime state | etch (Windows: Etch) | forge-notes (Windows: Forge Notes) | |
+| Etch | `~/Documents/Forge Notes` (Windows: `Documents\Forge Notes`) | | kept, also for new installs | the user's own folder |
+| Etch | `/usr/share/etch/models` | etch | forge-notes | |
+| Etch | Windows installer `AppId`, mutex `ForgeNotesSingleInstance` | | kept | the new setup upgrades the old install |
+| Etch | release tags `forge-notes-v*`, `forge-notes-models` | | kept | published releases and the model download URL |
+| Daymark | `~/.local/share/forgeos/calendar`, `~/.config/forge/calendar.json` | | kept | no app name in them |
+| Firebrand | `~/.local/share/<name>` (library, covers, Wine prefixes), `~/.local/state/<name>` | firebrand | forge-gaming | prefixes hold absolute paths: never moved |
+| Firebrand | socket `$XDG_RUNTIME_DIR/forge-gamed.sock` | | kept | a still-running old daemon answers the new app, so there are never two |
+| Firebrand | `$XDG_RUNTIME_DIR/forge/gamed-holds.json`, `thermal-held-by-game` | | kept | shared with the OS's own tools |
+| Patina | `~/.config/forge/<name>.json` | patina.json | forge-themes.json | |
+| Patina | `~/.config/forge/theme.json`, `wallpapers.toml` | | kept | the OS's |
+| Quench | the `forge-thermal` tool, `/etc/forge-thermal`, `forge-thermal.service`, polkit action `org.forgeos.thermal` | | kept | the OS's tool behind `forge thermal`, not the app |
+| Firesteel | `~/.local/share/<name>/usage.json` | firesteel | forge-launcher | old ids in it are read as new |
+| Firesteel | layer-shell namespace | firesteel | | |
+| Firesteel, Daymark | `/etc/xdg/autostart/org.forgeos.<name>-autostart.desktop` | new id | | |
+| Hallmark | layer-shell namespace, `$XDG_RUNTIME_DIR/<name>` (temporary files) | hallmark | | nothing to keep |
+| Smithy | `NVIM_APPNAME`, so `~/.local/share`, `~/.local/state`, `~/.cache` | smithy | forge-code | one choice for all three |
+| Smithy, Drophammer | `/usr/share/forge/{nvim,emacs}`, `~/.config/forge/emacs/user.el` | | kept | the OS's folders |
+| Drophammer | `~/.local/share/<name>`, `~/.cache/<name>/eln` | drophammer | forge-emacs | |
+| Temper | method channels, D-Bus: GApplication id only | org.forgeos.temper | | |
+
+No app has a URL scheme of its own besides Prospector's `forge://`. No app
+owns a D-Bus name besides its GApplication id.
+
+## Who refers to the apps
+
+The dock's defaults and the launcher (de/shell), window rules and pins
+(de/crates/forge-ipc), the screenshot key (de/crates/forge-comp/src/input.rs),
+app icon colours (de/crates/forge-daemon/src/icons.rs), "open file at line"
+(de/crates/forge-bridge/src/api/ask.rs), the session target and install and
+test tools (de/session, de/tools), the ISO (profile/), packages
+(apps/*/PKGBUILD, packages/forgede, apps/build-packages.sh), CI
+(.github/workflows), icons (branding-source/icons/generate.py), Weld, Bellows,
+forge_widget_kit (which imports Daymark's package), utils/ and the docs.
+
+## Menu entries under the old ids
+
+`NoDisplay=true` entries are kept only where something in a user's home can
+name the old .desktop id and nothing of ours can translate it:
+`mimeapps.list` default applications, read by GIO and xdg-open. That is
+Prospector, Ingot, Daymark, Smithy and Drophammer (the apps with `MimeType`).
+They declare no `MimeType` themselves, so they never show under "Open with".
+The other old ids have no entry: pins and window rules are translated.
+Old icon names are links to the renamed drawings, for icon themes and old
+entries.
+
+## Remaining old names
+
+Filled in by the final `git grep` (end of this file).

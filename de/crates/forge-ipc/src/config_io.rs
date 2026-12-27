@@ -234,7 +234,21 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Config, String> {
-        toml::from_str(text).map_err(|e| e.to_string())
+        let mut config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        config.rename_old_ids();
+        Ok(config)
+    }
+
+    /// Pins and window rules written before 2.0 name the apps as they were.
+    fn rename_old_ids(&mut self) {
+        let pins = self.dock.pinned.iter_mut().chain(std::iter::once(&mut self.panel.pinned));
+        for list in pins {
+            let mut seen = std::collections::HashSet::new();
+            *list = list.iter().map(|id| crate::legacy::app_id(id)).filter(|id| seen.insert(id.clone())).collect();
+        }
+        for rule in &mut self.window_rules {
+            rule.app_id = crate::legacy::app_id(&rule.app_id);
+        }
     }
 
     /// The config on disk; defaults when missing. A broken file is reported
