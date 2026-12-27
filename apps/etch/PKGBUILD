@@ -4,7 +4,7 @@
 # Built from this directory, next to ../forge_ui, by apps/build-packages.sh
 # during the ISO build.
 pkgname=etch
-pkgver=1.1.0
+pkgver=1.3.1
 pkgrel=1
 # Was forge-notes: pacman swaps them in one step, and old and new are never both there.
 replaces=('forge-notes')

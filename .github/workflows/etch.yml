@@ -3,7 +3,7 @@
 # artifacts (the run's page, Artifacts).
 #
 # Runs on pushes that touch the app. A push to master also publishes the
-# builds as a GitHub Release (a pre-release, tag etch-v<version> from
+# builds as a GitHub Release (a pre-release, tag forge-notes-v<version> from
 # pubspec.yaml), replaced by each later push until the version changes. To
 # publish from another branch, start it by hand: Actions > Etch > Run
 # workflow, with "Publish a release" ticked.
