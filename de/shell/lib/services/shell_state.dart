@@ -531,7 +531,23 @@ class ShellState extends ChangeNotifier {
   /// The configured app for a role ("terminal", "files", "thermal"…).
   String defaultApp(String role) {
     final d = config?.defaultApps;
-    if (d == null) return 'forge-$role';
+    // No config yet: the apps' own commands, as forge.toml's defaults have them.
+    if (d == null) {
+      const own = {
+        'terminal': 'meniscus',
+        'browser': 'prospector',
+        'files': 'ingot',
+        'editor': 'smithy',
+        'settings': 'temper',
+        'thermal': 'quench',
+        'theming': 'patina',
+        'wallpapers': 'patina --page wallpapers',
+        'games': 'firebrand',
+        'arcade': 'cinder',
+        'screenshot': 'forgectl screenshot',
+      };
+      return own[role] ?? 'forge-$role';
+    }
     return switch (role) {
       'terminal' => d.terminal,
       'browser' => d.browser,

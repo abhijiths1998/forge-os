@@ -239,8 +239,8 @@ seen = {}
 # --- actions -----------------------------------------------------------------
 
 SUPER, ALT, CTRL, ESC, TAB, ENTER, DEL = 125, 56, 29, 1, 15, 28, 111
-APPS = ["files", "notes", "calendar", "themes", "thermal", "store", "terminal"]
-binaries = {a: f"{D}/../apps/forge-{a}/build/linux/x64/release/bundle/forge-{a}" for a in APPS}
+APPS = ["ingot", "etch", "daymark", "patina", "quench", "bloomery", "terminal"]
+binaries = {a: f"{D}/../apps/{a}/build/linux/x64/release/bundle/{a}" for a in APPS}
 binaries["terminal"] = f"{D}/../apps/meniscus/build/meniscus"
 APPS = [a for a in APPS if os.access(binaries[a], os.X_OK)]
 if len(APPS) < 3:
@@ -664,13 +664,13 @@ def rest():
     key(SUPER, 57)
     time.sleep(3)
     if cycle % 3 == 0:
-        for app in ("files", "notes"):
+        for app in ("ingot", "etch"):
             if app in APPS:
                 ctl("launch", binaries[app])
                 time.sleep(3)
         point(900, 500)
         time.sleep(3)
-        still("with Files and Notes open")
+        still("with Ingot and Etch open")
         clear()
         time.sleep(3)
     check()
