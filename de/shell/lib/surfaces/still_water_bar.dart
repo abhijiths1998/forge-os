@@ -9,6 +9,7 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 import 'package:forge_widget_kit/forge_widget_kit.dart' show Ticking;
 
+import '../services/net_speed.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 import 'minimap.dart';
@@ -31,12 +32,13 @@ class StillWaterBar extends StatelessWidget {
     // Half the screen, less half the clock's pill (at its widest) and the
     // gaps: what the left pill may take.
     final leftRoom = width / 2 - 120 - pillSide - 12;
+    final rightRoom = leftRoom;
     return DefaultTextStyle(
       style: style.body,
       child: Stack(children: [
         Positioned(left: pillSide, top: pillTop, height: pillHeight, child: _left(s, style, leftRoom)),
         Positioned(left: 0, right: 0, top: pillTop, height: pillHeight, child: Center(child: _Centre(key: centreKey, style: style))),
-        Positioned(right: pillSide, top: pillTop, height: pillHeight, child: _Right(key: rightKey, style: style)),
+        Positioned(right: pillSide, top: pillTop, height: pillHeight, child: _Right(key: rightKey, style: style, room: rightRoom)),
       ]),
     );
   }
@@ -135,16 +137,20 @@ class _CentreState extends State<_Centre> with Ticking {
   }
 }
 
-/// Wi-Fi, Bluetooth, sound and battery, each only if the machine has it. A
-/// click opens quick settings; scrolling on the speaker changes the volume.
+/// Live hardware stats (network speed, CPU, GPU, RAM), Wi-Fi, Bluetooth,
+/// sound and battery, each only if the machine has it. Clicking stats opens
+/// Forge Thermal; clicking the status icons opens quick settings; scrolling on
+/// the speaker changes the volume.
 class _Right extends StatelessWidget {
-  const _Right({super.key, required this.style});
+  const _Right({super.key, required this.style, required this.room});
   final StillWater style;
+  final double room;
 
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
     final sys = s.system;
+    final showStats = sys != null && (s.config?.panel.showSystemStats ?? true) && room >= 380;
     Widget icon(String name, [double size = 17]) => LineIcon(name, size: size, color: style.ink);
     final items = <Widget>[];
     if (sys != null) {
@@ -192,14 +198,112 @@ class _Right extends StatelessWidget {
       }
     }
     if (items.isEmpty) items.add(icon('layout-grid', 16));
-    return _Pressable(
+    final status = _Pressable(
       onTap: () => s.toggle(Popup.quickSettings),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.only(left: showStats ? 12 : 16, right: 16),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         for (final (i, w) in items.indexed) ...[if (i > 0) const SizedBox(width: 13), w],
       ]),
     );
+    if (!showStats) return status;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _HardwareStats(style: style, sys: sys, compact: room < 520),
+      Container(width: 1, height: 14, color: style.ink.withValues(alpha: 0.16)),
+      status,
+    ]);
   }
+}
+
+/// Compact network speed, CPU, optional GPU, and RAM readout inside the right
+/// pill. Clicking opens Forge Thermal.
+class _HardwareStats extends StatelessWidget {
+  const _HardwareStats({required this.style, required this.sys, required this.compact});
+  final StillWater style;
+  final DaemonState sys;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final st = sys.system;
+    final net = NetSpeed.instance.rate;
+    final numStyle = style.body.copyWith(fontSize: 12.5, fontFeatures: tabularFigures);
+    final dimColor = style.ink.withValues(alpha: 0.65);
+    final cpu = st.cpuPercent.round();
+    final ram = (st.memUsedMb / 1024).toStringAsFixed(1);
+    final ramTotal = (st.memTotalMb / 1024).toStringAsFixed(1);
+    final gpu = st.gpuPercent;
+    final parts = <Widget>[];
+    if (net != null) {
+      parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
+        LineIcon('arrow-down', size: 12, color: dimColor, stroke: 2),
+        const SizedBox(width: 2),
+        Text(formatRate(net.down), style: numStyle),
+        if (!compact) ...[
+          const SizedBox(width: 6),
+          LineIcon('arrow-up', size: 12, color: dimColor, stroke: 2),
+          const SizedBox(width: 2),
+          Text(formatRate(net.up), style: numStyle),
+        ],
+      ]));
+    }
+    parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
+      LineIcon('cpu', size: 14, color: dimColor),
+      const SizedBox(width: 4),
+      Text('$cpu%', style: numStyle),
+    ]));
+    if (gpu != null && !compact) {
+      parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
+        LineIcon('gauge', size: 14, color: dimColor),
+        const SizedBox(width: 4),
+        Text('$gpu%', style: numStyle),
+      ]));
+    }
+    parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
+      CustomPaint(size: const Size(15, 11), painter: _RamIcon(dimColor)),
+      const SizedBox(width: 4),
+      Text('${ram}G', style: numStyle),
+    ]));
+    final tip = [
+      'CPU $cpu%',
+      if (gpu != null) 'GPU $gpu%',
+      'RAM $ram / $ramTotal GB',
+      if (net != null) 'Net ↓ ${formatRate(net.down)} ↑ ${formatRate(net.up)}',
+    ].join(' · ');
+    return Tooltip(
+      message: '$tip\nOpen Forge Thermal',
+      waitDuration: const Duration(milliseconds: 500),
+      child: _Pressable(
+        onTap: () => ShellState.instance.runRole('thermal'),
+        padding: const EdgeInsets.only(left: 14, right: 12),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final (i, w) in parts.indexed) ...[if (i > 0) const SizedBox(width: 11), w],
+        ]),
+      ),
+    );
+  }
+}
+
+/// A minimal 15x11 RAM stick outline matching [_Battery]'s stroke weight.
+class _RamIcon extends CustomPainter {
+  _RamIcon(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3
+      ..color = color;
+    canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(0.75, 1.25, 13.5, 7), const Radius.circular(1.5)), p);
+    final fill = Paint()..color = color;
+    for (final x in const [3.5, 6.75, 10.0]) {
+      canvas.drawRect(Rect.fromLTWH(x, 3.25, 1.6, 3), fill);
+      canvas.drawRect(Rect.fromLTWH(x + 0.2, 8.6, 1.2, 1.6), fill);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RamIcon old) => old.color != color;
 }
 
 /// A whole pill as a button.

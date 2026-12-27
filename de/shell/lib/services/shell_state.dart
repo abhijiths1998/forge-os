@@ -13,6 +13,7 @@ import 'package:forge_ui/forge_ui.dart';
 import '../widgets/common.dart';
 import '../widgets/presence.dart';
 import 'dock_model.dart';
+import 'net_speed.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
@@ -117,6 +118,8 @@ class ShellState extends ChangeNotifier {
       if (r case Reply_Daemon(field0: final s)) {
         system = s;
         StatsHistory.instance.add(s);
+        NetSpeed.instance.sample();
+        NetSpeed.instance.markPainted();
         daemonConnected = true;
         notifyListeners();
       }
@@ -220,12 +223,13 @@ class ShellState extends ChangeNotifier {
         _shellAction(action);
       case Event_Daemon(:final state):
         StatsHistory.instance.add(state);
+        NetSpeed.instance.sample();
         // These show the numbers or the player's progress as they move. Any
         // other popup doesn't, and a repaint of the shell under open glass
         // blurs it again.
         const live = {Popup.quickSettings, Popup.widgets, Popup.notifications};
         final quiet = popup == Popup.none
-            ? _sameAtAGlance(system, state)
+            ? _sameAtAGlance(system, state) && !NetSpeed.instance.changedSincePaint
             // Under open glass the panel's CPU figure can wait.
             : !live.contains(popup) && system != null && _glance(system!) == _glance(state);
         if (state.media != system?.media) mediaAt = DateTime.now();
@@ -233,6 +237,7 @@ class ShellState extends ChangeNotifier {
         daemonConnected = true;
         // Only the stats ticked, by less than the panel shows: no repaint.
         if (quiet) return;
+        NetSpeed.instance.markPainted();
       case Event_Notification(:final notification):
         _toast(notification);
       case Event_NotificationClosed(:final id):
@@ -560,6 +565,7 @@ bool _sameAtAGlance(DaemonState? a, DaemonState b) {
   if (a == null) return false;
   final sa = a.system, sb = b.system;
   if ((sa.cpuPercent - sb.cpuPercent).abs() >= 3) return false;
+  if (((sa.gpuPercent ?? -1) - (sb.gpuPercent ?? -1)).abs() >= 3) return false;
   if ((sa.memUsedMb - sb.memUsedMb).abs() >= 100) return false;
   if (((a.thermal.cpuTemp ?? 0) - (b.thermal.cpuTemp ?? 0)).abs() >= 2) return false;
   return _glance(a) == _glance(b);
