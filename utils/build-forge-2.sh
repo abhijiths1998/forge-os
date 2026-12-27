@@ -28,26 +28,25 @@ mkdir -p "$src"
 git -C "$ROOT" archive HEAD apps packages games de docs/terminal-palette-vectors.json \
     profile/airootfs/usr/local/bin/forge-theme-sync | tar -x -C "$src"
 
-# The same layout apps/build-packages.sh makes: each package in its own folder,
-# the code they share by relative path beside them. Build output of an earlier
+# The same layout apps/build-packages.sh makes: apps under apps/, as in the repo,
+# with the code they share by relative path beside them. Build output of an earlier
 # run stays (build/, src/), so a rebuild is quick.
 copy() { mkdir -p "$2"; cp -r "$1/." "$2/"; }
 copy "$src/de" "$work/de"
 install -Dm755 "$src/profile/airootfs/usr/local/bin/forge-theme-sync" "$work/de/session/bin/forge-theme-sync"
-for d in forge_ui common; do copy "$src/apps/$d" "$work/$d"; done
 for d in forge_ui common forge_widget_kit daymark; do copy "$src/apps/$d" "$work/apps/$d"; done
 copy "$src/games" "$work/games"
 install -m644 "$src/docs/terminal-palette-vectors.json" "$work/palette-vectors.json"
 
 failed=()
 for name in "${want[@]}"; do
-    dir="$src/apps/$name"
-    [[ -f $dir/PKGBUILD ]] || dir="$src/packages/$name"
+    dir="$src/apps/$name" at="$work/apps/$name"
+    [[ -f $dir/PKGBUILD ]] || dir="$src/packages/$name" at="$work/$name"
     [[ -f $dir/PKGBUILD ]] || { echo "no package $name" >&2; exit 1; }
-    copy "$dir" "$work/$name"
+    copy "$dir" "$at"
     echo "==> building $name from ${head:0:12}"
     rm -f "$pkgs/$name".head
-    if (cd "$work/$name" &&
+    if (cd "$at" &&
         FORGE_PALETTE_VECTORS="$work/palette-vectors.json" PKGDEST="$OUT/new" SRCDEST="$OUT/sources" \
         makepkg --noconfirm --nodeps --force) >"$OUT/$name.log" 2>&1; then
         for old in "$pkgs"/*.pkg.tar.zst; do

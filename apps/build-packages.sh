@@ -47,17 +47,17 @@ if [ -d "${REPO_ROOT}/de" ]; then
     chown -R builder: "${work}/de"
 fi
 
-# Shared code the apps use by relative path: forge_ui (path: ../forge_ui) and
-# common/ (the renamed apps' old-data helper) beside each app's copy, and, for
-# Hearth's shell (path: ../../apps/...), the packages it takes from apps/.
-shared() {  # $1 = directory under apps/, $2 = where to
-    cp -r "${REPO_ROOT}/apps/$1" "$2"
-    rm -rf "$2/.dart_tool" "$2/build"
+# The apps are built where they are in the repo, under apps/, with what they use
+# by relative path beside them: forge_ui (path: ../forge_ui), common/ (the
+# renamed apps' old-data helper), what Hearth's shell takes from apps/, and,
+# for Striker's core, de/ above (../../../de).
+shared() {  # $1 = directory under apps/
+    cp -r "${REPO_ROOT}/apps/$1" "${work}/apps/$1"
+    rm -rf "${work}/apps/$1/.dart_tool" "${work}/apps/$1/build"
 }
 mkdir -p "${work}/apps"
-for d in forge_ui common; do shared "$d" "${work}/$d"; done
-for d in forge_ui common forge_widget_kit daymark; do shared "$d" "${work}/apps/$d"; done
-chown -R builder: "${work}/forge_ui" "${work}/common" "${work}/apps"
+for d in forge_ui common forge_widget_kit daymark; do shared "$d"; done
+chown -R builder: "${work}/apps"
 # The shared terminal palette vectors Drophammer's check() tests against
 # (its test finds them by relative path in the repo, not in this copy).
 vectors="${REPO_ROOT}/docs/terminal-palette-vectors.json"
@@ -84,9 +84,12 @@ fi
 for pkgbuild in "${pkgbuilds[@]}"; do
     app="$(basename "$(dirname "${pkgbuild}")")"
     echo "==> building ${app}"
-    cp -r "$(dirname "${pkgbuild}")" "${work}/${app}"
-    rm -rf "${work}/${app}/build" "${work}/${app}/.dart_tool"
-    chown -R builder: "${work}/${app}"
+    dir="${work}/${app}"
+    [[ ${pkgbuild} != "${REPO_ROOT}"/apps/* ]] || dir="${work}/apps/${app}"
+    rm -rf "${dir}"
+    cp -r "$(dirname "${pkgbuild}")" "${dir}"
+    rm -rf "${dir}/build" "${dir}/.dart_tool"
+    chown -R builder: "${dir}"
     # The flutter-bin SDK is owned by another uid; git (which flutter runs)
     # refuses such repos unless they're marked safe.
     su builder -c "
@@ -94,10 +97,10 @@ for pkgbuild in "${pkgbuilds[@]}"; do
         export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
         export FLUTTER_SUPPRESS_ANALYTICS=true
         export FORGE_PALETTE_VECTORS='${work}/palette-vectors.json'
-        cd '${work}/${app}'
+        cd '${dir}'
         makepkg --noconfirm --nodeps --force
     "
-    cp "${work}/${app}"/*.pkg.tar.zst "${LOCAL_REPO}/"
+    cp "${dir}"/*.pkg.tar.zst "${LOCAL_REPO}/"
 done
 
 repo-add "${LOCAL_REPO}/forge-os-local.db.tar.gz" "${LOCAL_REPO}"/*.pkg.tar.zst
