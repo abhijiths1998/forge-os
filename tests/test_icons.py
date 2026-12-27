@@ -25,16 +25,26 @@ def icons():
     return owners
 
 
+def stands_in(app, text):
+    """A hidden entry under an old id, kept so that id still opens the app it
+    was renamed to: NoDisplay, and the icon is another app's. (A hidden entry
+    with its own icon, like Firesteel's, is an app of its own.)"""
+    icon = re.search(r"(?m)^Icon=(.*)$", text)
+    return bool(icon and icon[1] != app and re.search(r"(?m)^NoDisplay=true$", text))
+
+
 def desktop_entries():
     """(app, Icon=) for every Forge desktop file, autostart entries counted
-    as their app's."""
+    as their app's and old ids left out (stands_in)."""
     out = []
     for pattern in ("*.desktop", "*.desktop.in"):
         for p in files(pattern):
             if p.name in ("hearth.desktop", "forgede.desktop"):  # the login session, not an app
                 continue
             app = p.name.removesuffix(".in").removesuffix(".desktop").removesuffix("-autostart")
-            out.append((app, re.search(r"(?m)^Icon=(.*)$", p.read_text())))
+            text = p.read_text()
+            if not stands_in(app, text):
+                out.append((app, re.search(r"(?m)^Icon=(.*)$", text)))
     install = (REPO / "de/tools/install.sh").read_text()
     for app, body in re.findall(r"applications/([\w.-]+)\.desktop\" <<(?:'?)DESK(?:'?)\n(.*?)\nDESK", install, re.S):
         out.append((app, re.search(r"(?m)^Icon=(.*)$", body)))
@@ -45,13 +55,23 @@ def test_every_desktop_file_has_its_own_icon():
     ours = icons()
     used = {}
     entries = desktop_entries()
-    assert len({app for app, _ in entries}) == 27
+    assert len({app for app, _ in entries}) == 33
     for app, icon in entries:
         assert icon, f"{app}: no Icon="
         name = icon[1]
         assert name in ours, f"{app}: Icon={name} is not one of Forge's"
         assert used.setdefault(name, app) == app, f"{app} and {used[name]} share {name}"
         assert name == app, f"{app}: its icon is named {name}"
+
+
+def test_old_ids_show_the_icon_of_an_app():
+    """What stands_in leaves out still has to point somewhere real."""
+    apps = {app for app, _ in desktop_entries()}
+    for p in files("*.desktop"):
+        app = p.name.removesuffix(".desktop").removesuffix("-autostart")
+        text = p.read_text()
+        if stands_in(app, text):
+            assert re.search(r"(?m)^Icon=(.*)$", text)[1] in apps, p.name
 
 
 def test_each_icon_has_one_owner_with_every_size():

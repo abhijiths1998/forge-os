@@ -19,7 +19,7 @@ use forge_ipc::Config;
 use crate::util::{config_dir, state_dir};
 
 /// Bump when the drawings or the colour function change, to write them anew.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 macro_rules! icon {
     ($name:literal, $dh:literal, $dl:literal, $chroma:literal) => {
@@ -68,6 +68,12 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.firesteel", -50.0, -0.03, 0.5),
     icon!("org.forgeos.cinder", 90.0, 0.02, 0.8),
     icon!("org.forgeos.drophammer", -90.0, -0.09, 0.8),
+    icon!("org.forgeos.tongs", -80.0, 0.04, 0.6),
+    icon!("org.forgeos.bellows", 105.0, 0.02, 0.85),
+    icon!("org.forgeos.striker", 35.0, 0.07, 1.15),
+    icon!("org.forgeos.diecast", -35.0, 0.0, 1.05),
+    icon!("org.forgeos.weld", 5.0, -0.09, 1.1),
+    icon!("org.forgeos.smelter", 60.0, -0.09, 1.1),
     // The games, spread over the same steps.
     icon!("bramble-bound", 30.0, 0.02, 1.1),
     icon!("hardlight", -45.0, -0.08, 0.55),
@@ -413,7 +419,7 @@ pub(crate) mod tests {
             let name = file.trim_end_matches(".svg").trim_end_matches(".small");
             assert!(name == "folder" || FAMILY.iter().any(|f| f.name == name), "{name}");
         }
-        assert_eq!(FAMILY.len(), 28);
+        assert_eq!(FAMILY.len(), 34);
     }
 
     #[test]

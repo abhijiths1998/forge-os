@@ -47,4 +47,16 @@ GLYPHS = {
     "lancer": '<path d="M12 2l3 8 6 7v3l-6-2-3 3-3-3-6 2v-3l6-7z"/><path d="M12 9v5"/><path d="M5 4h.01M19 5h.01M20 10h.01M4 10h.01"/>',
     # Relic Runner: the Sunstone.
     "sunstone": '<path d="M8.5 9h7l2.5 3.5-6 8.5-6-8.5z"/><path d="M6 12.5h12"/><path d="M12 2v3.5M5 4.500l2.200 2.500M19 4.500l-2.200 2.500"/>',
+    # Tongs: forge tongs, long reins and short jaws, holding a clipping.
+    "tongs": '<g transform="rotate(45 12 12)"><path d="M6.500 23 12 14C7 12.500 5.500 9 7.500 5.500L9.500 4"/><path d="M17.500 23 12 14c5-1.500 6.500-5 4.500-8.500L14.500 4"/><rect x="9" y="0.500" width="6" height="7" rx="1" fill="#ffffff"/></g>',
+    # Bellows: a forge bellows blowing, its breath for the voice.
+    "bellows": '<path d="M1.500 4 8 8M1.500 20 8 16" stroke-width="2.8"/><path d="M8 8c5-2 8 1 10 3v2c-2 2-5 5-10 3-2-2.500-2-5.500 0-8z" fill="#ffffff"/><path d="M18 12h1.500" stroke-width="3"/><path d="M22 8q2 4 0 8"/>',
+    # Striker: a fire steel and the spark it throws.
+    "striker": '<path d="m2 17 5-5 7 1.500 2 5.500-4.500 3H5z"/><path d="M3.500 8 10 1.500" stroke-width="3.2"/><path d="m17 3 1.400 4.600L23 9l-4.600 1.400L17 15l-1.400-4.600L11 9l4.600-1.400z" fill="#ffffff"/>',
+    # Diecast: a web page's globe pressed in a mould.
+    "diecast": '<path d="M2 9v10a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3V9"/><circle cx="12" cy="9.5" r="7.5"/><path d="M4.5 9.5h15M12 2c-4 4-4 11 0 15M12 2c4 4 4 11 0 15"/>',
+    # Weld: a screen and a phone joined by a seam.
+    "weld": '<path d="M10 14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v2"/><path d="M6 18h4M8 14v4"/><rect x="14" y="10" width="8" height="12" rx="2"/><path d="M10 14l1.300-2 1.400 3 1.300-2" stroke-width="2.4"/>',
+    # Smelter: a crucible tipped, pouring.
+    "smelter": '<g transform="rotate(40 9.500 8.500)"><path d="M1.500 4h16"/><path d="M3.500 4.500l1.700 7.800a2.500 2.500 0 0 0 2.400 2h3.800a2.500 2.500 0 0 0 2.400-2l1.700-7.800z" fill="#ffffff"/></g><path d="M17 14q2 1.500 1.800 4.500" stroke-width="2.6"/><path d="M12 19.500h11l-1.500 3h-8z" fill="#ffffff"/>',
 }
