@@ -1,10 +1,10 @@
 # forge-games: the user's own C11/SDL2 games, packaged for Forge OS. Their
 # source lives in this repo at games/ (merged in with its history from
-# github.com/abhijiths1998/games). Forge Arcade (apps/forge-arcade) lists them.
+# github.com/abhijiths1998/games). Cinder (apps/cinder) lists them.
 pkgname=forge-games
 pkgver=0.1.0
 pkgrel=2
-pkgdesc="Ten small SDL2 games (Port Calder, Hardlight, Bramble Bound and more) for Forge Arcade"
+pkgdesc="Ten small SDL2 games (Port Calder, Hardlight, Bramble Bound and more) for Cinder"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os/tree/master/games"
 license=('custom')
@@ -106,7 +106,7 @@ WRAP
         chmod 755 "${pkgdir}/usr/bin/${name}"
 
         # The games' own .desktop.in, with the real path (their Makefiles would
-        # bake in the build directory) and the Forge Arcade category.
+        # bake in the build directory) and Cinder category.
         app="${pkgdir}/usr/share/applications/${name}.desktop"
         install -d "${pkgdir}/usr/share/applications"
         sed -e "s|@BIN@|/usr/bin/${name}|" \

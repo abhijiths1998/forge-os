@@ -51,7 +51,7 @@ APPS = [
     ("org.forgeos.shot", "camera", "#9cc4e0", "#4d7dad", "apps/forge-shot/data/icons"),
     ("org.forgeos.welcome", "sparkles", "#f0c6a6", "#c28873", "apps/forge-welcome/data/icons"),
     ("org.forgeos.firesteel", "search", "#aab3d6", "#5c6493", "apps/firesteel/data/icons"),
-    ("org.forgeos.arcade", "joystick", "#b9cf90", "#6e9155", "apps/forge-arcade/data/icons"),
+    ("org.forgeos.cinder", "joystick", "#b9cf90", "#6e9155", "apps/cinder/data/icons"),
     ("org.forgeos.emacs", "command", "#9b8ec3", "#584d85", "packages/forge-emacs/icons"),
 ]
 

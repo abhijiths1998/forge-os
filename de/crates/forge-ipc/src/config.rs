@@ -428,7 +428,7 @@ impl Default for DefaultApps {
             theming: "forge-themes".into(),
             wallpapers: "forge-themes --page wallpapers".into(),
             games: "forge-gaming".into(),
-            arcade: "forge-arcade".into(),
+            arcade: "cinder".into(),
             screenshot: "forgectl screenshot".into(),
         }
     }

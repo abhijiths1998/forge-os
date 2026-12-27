@@ -1,7 +1,7 @@
 # forge-games
 
 The ten games in this repo's `games/` (merged in, with their history, from
-github.com/abhijiths1998/games at `2a19cdc`), built from source for Forge Arcade (`apps/forge-arcade`): Port Calder, Hardlight,
+github.com/abhijiths1998/games at `2a19cdc`), built from source for Cinder (`apps/cinder`): Port Calder, Hardlight,
 Bramble Bound, Orbit Golf, Prism Smash, Lumen Drift, Relic Runner, Ember
 Isle, Nova Lancer and Deep Delve. Depends on `sdl2`, and `mesa` for the two
 OpenGL games.

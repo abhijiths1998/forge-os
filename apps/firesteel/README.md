@@ -10,7 +10,7 @@ updates) and power actions, does quick maths, and runs commands.
 | `2*(3+4)`, `sqrt(2)`, `pi/4` | maths; Enter copies the result |
 | `dark`, `tiling`, `cool`, `update` | Forge actions |
 | `lock`, `sleep`, `restart` | power actions |
-| `install <pkg>` | find it in Forge Store (or `forge install` without it) |
+| `install <pkg>` | find it in Bloomery (or `forge install` without it) |
 | `the pdf from march`, `screenshots last week` | files, from Forge Mind; a request of three or more words gets a second look from its local model, when there is one |
 | `> command` | run it in the terminal |
 | `? words`, or any URL | web search / open the page |

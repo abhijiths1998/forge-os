@@ -215,7 +215,7 @@ impl DefaultApps {
             "theming" => &["forge-themes", "forge-themekit", "forge-de-settings"],
             "wallpapers" => &["forge-themes --page wallpapers", "forge-de-settings"],
             "games" => &["forge-gaming", "steam", "lutris", "heroic"],
-            "arcade" => &["forge-arcade", "forge-gaming", "steam"],
+            "arcade" => &["cinder", "forge-gaming", "steam"],
             _ => &[],
         }
     }
