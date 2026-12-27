@@ -375,14 +375,15 @@ void main() {
       const limits = BoxLimits(memory: 256 << 20, tasks: 32, tmp: 16 << 20);
       final r = await inside(
           'dd if=/dev/zero of=/dev/null bs=512M count=1 2>&1 | head -1; echo --; '
-          // Only builtins while the box is full: nothing more can be started.
-          'for i in {1..80}; do sleep 3 & done 2>/tmp/e; jobs -rp >/tmp/j; mapfile -t a </tmp/j; echo \${#a[@]}; echo --; '
-          'kill \${a[@]} 2>/dev/null; wait; '
+          // Not bash's own jobs: it retries a refused fork for seconds, and
+          // gives up on the whole script when a job ends meanwhile.
+          'perl -e "for (1..80) { \\\$p = fork; last if !defined \\\$p; if (!\\\$p) { sleep 60; exit } push @k, \\\$p } '
+          'print scalar(@k), qq(\\n); kill 9, @k"; echo --; '
           'dd if=/dev/zero of=/tmp/big bs=1M count=64 2>&1 | grep -o "No space.*"',
           limits: limits);
       final parts = utf8.decode(r.out).split('--\n');
       expect(parts[0], contains('memory exhausted'));
-      expect(int.parse(parts[1].trim()), lessThan(32));
+      expect(int.parse(parts[1].trim()), inInclusiveRange(16, 31));
       expect(parts[2], contains('No space'));
       final f = await inside('dd if=/dev/zero of=/work/f bs=1M count=100 2>/dev/null; stat -c %s /work/f',
           env: box.envWith(limits: const Limits(maxTotal: 1 << 20)));
