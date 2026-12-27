@@ -26,7 +26,16 @@ void ShieldInterceptor::interceptRequest(QWebEngineUrlRequestInfo& info) {
     return;
   }
 
+  // Block hyperlink/beacon pings at the request layer as well as via flags.
+  if (info.resourceType() == QWebEngineUrlRequestInfo::ResourceTypePing) {
+    info.block(true);
+    return;
+  }
+
   if (policy->get(Policy::SendGpc)) info.setHttpHeader("Sec-GPC", "1");
+
+  // Never send Chromium variation/cohort identifiers.
+  info.setHttpHeader("X-Client-Data", {});
 
   // Cross-site requests learn the origin they came from, not the page.
   const QByteArray referer = info.httpHeaders().value("Referer");

@@ -42,7 +42,8 @@ constexpr const char* kAllowed[] = {
     "process-per-site", "disable-background-networking",
     "disable-background-timer-throttling", "disable-renderer-backgrounding",
     "disable-reading-from-canvas", "enable-logging", "log-level", "v",
-    "disable-domain-reliability", "no-pings", "widevine-path",
+    "disable-domain-reliability", "disable-breakpad",
+    "disable-client-side-phishing-detection", "no-pings", "widevine-path",
 };
 
 // Forge's own options and Qt's harmless ones, on the command line only.
@@ -79,9 +80,19 @@ bool allowed(const QString& word, bool commandLine) {
   }
   if (!known) return false;
   if (name == "enable-features" || name == "disable-features") {
-    const QString features = value.toLower();
-    return std::none_of(std::begin(kGuarded), std::end(kGuarded),
-                        [&](const char* g) { return features.contains(g); });
+    for (const QString& raw : value.split(',', Qt::SkipEmptyParts)) {
+      const QString feat = raw.trimmed().toLower();
+      if (name == "enable-features" &&
+          (feat == "strictoriginisolation" ||
+           feat == "blockinsecureprivatenetworkrequests")) {
+        continue;
+      }
+      if (std::any_of(std::begin(kGuarded), std::end(kGuarded),
+                      [&](const char* g) { return feat.contains(g); })) {
+        return false;
+      }
+    }
+    return true;
   }
   // A library the engine loads: only from where Widevine lives.
   if (name == "widevine-path") return widevinePaths().contains(value);
@@ -125,7 +136,12 @@ void setChromiumFlags() {
   if (!flags.isEmpty()) flags += ' ';
   flags +=
       "--disable-features=BrowsingTopics,InterestGroupStorage,Fledge,"
-      "AttributionReporting,SharedStorageAPI --disable-domain-reliability --no-pings";
+      "AttributionReporting,SharedStorageAPI,OptimizationHints,MediaRouter,"
+      "NetworkPrediction,PrefetchPrivacyChanges,Translate,"
+      "AutofillServerCommunication"
+      " --enable-features=StrictOriginIsolation,BlockInsecurePrivateNetworkRequests"
+      " --disable-domain-reliability --disable-background-networking"
+      " --disable-breakpad --disable-client-side-phishing-detection --no-pings";
   qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
 }
 
