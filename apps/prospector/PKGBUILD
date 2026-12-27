@@ -1,0 +1,30 @@
+# Prospector: Qt WebEngine browser with built-in ad blocking.
+# Built from this directory by apps/build-packages.sh during the ISO build.
+pkgname=prospector
+pkgver=1.0.0
+pkgrel=3
+# Was forge-browser: pacman swaps them in one step, and old and new are never both there.
+replaces=('forge-browser')
+provides=('forge-browser')
+conflicts=('forge-browser')
+pkgdesc="Forge OS web browser (Qt WebEngine) with built-in ad and tracker blocking"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('qt6-base' 'qt6-webengine' 'libpsl' 'icu' 'libsecret' 'libsodium' 'sqlite'
+         'xdg-utils')
+optdepends=('chromium-widevine: DRM video and music (Netflix, Spotify, Prime Video)'
+            'gnome-keyring: stay signed in (or another Secret Service, such as KWallet)')
+makedepends=('cmake' 'ninja' 'pkgconf')
+options=('!debug')
+
+build() {
+    cmake -S "${startdir}" -B "${srcdir}/build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build "${srcdir}/build"
+}
+
+package() {
+    DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
+    ln -s prospector "${pkgdir}/usr/bin/forge-browser"
+}

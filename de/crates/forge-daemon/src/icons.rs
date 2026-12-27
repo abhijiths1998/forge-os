@@ -51,7 +51,7 @@ const HUE_SPREAD: f64 = 0.7;
 /// The dock's usual neighbours get the biggest steps from each other.
 pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.ingot", 0.0, 0.0, 1.0),
-    icon!("org.forgeos.browser", 40.0, 0.04, 1.0),
+    icon!("org.forgeos.prospector", 40.0, 0.04, 1.0),
     icon!("org.forgeos.meniscus", 0.0, -0.23, 0.35),
     icon!("org.forgeos.code", -40.0, -0.07, 1.0),
     icon!("org.forgeos.music", 70.0, -0.04, 0.95),

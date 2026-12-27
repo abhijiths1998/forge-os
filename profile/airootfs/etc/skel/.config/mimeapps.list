@@ -1,17 +1,17 @@
-# Forge's own apps open what they're for: Forge Browser web links and pages
+# Forge's own apps open what they're for: Prospector web links and pages
 # (Widevine included, Brave stays as a second browser), Ingot folders,
 # Daymark .ics files.
 [Default Applications]
 inode/directory=org.forgeos.ingot.desktop
 text/calendar=org.forgeos.daymark.desktop
-text/html=org.forgeos.browser.desktop
-application/xhtml+xml=org.forgeos.browser.desktop
-x-scheme-handler/http=org.forgeos.browser.desktop
-x-scheme-handler/https=org.forgeos.browser.desktop
+text/html=org.forgeos.prospector.desktop
+application/xhtml+xml=org.forgeos.prospector.desktop
+x-scheme-handler/http=org.forgeos.prospector.desktop
+x-scheme-handler/https=org.forgeos.prospector.desktop
 
 [Added Associations]
 inode/directory=org.forgeos.ingot.desktop;
 text/calendar=org.forgeos.daymark.desktop;
-text/html=org.forgeos.browser.desktop;
-x-scheme-handler/http=org.forgeos.browser.desktop;
-x-scheme-handler/https=org.forgeos.browser.desktop;
+text/html=org.forgeos.prospector.desktop;
+x-scheme-handler/http=org.forgeos.prospector.desktop;
+x-scheme-handler/https=org.forgeos.prospector.desktop;

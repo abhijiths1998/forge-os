@@ -1,0 +1,9 @@
+[Desktop Entry]
+# The id this app had before Forge OS 2.0. A user's mimeapps.list may still
+# name it as a default, so it stays: hidden, and with no MimeType of its own.
+Type=Application
+Name=Prospector
+Exec=prospector %U
+Icon=org.forgeos.prospector
+Terminal=false
+NoDisplay=true

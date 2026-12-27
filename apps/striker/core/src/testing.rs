@@ -75,7 +75,7 @@ impl Fake {
         let apps = vec![
             app("org.forgeos.etch", "Etch", "etch", "Notes"),
             app("org.forgeos.ingot", "Ingot", "ingot", "File Manager"),
-            app("org.forgeos.browser", "Forge Browser", "forge-browser", "Web Browser"),
+            app("org.forgeos.prospector", "Prospector", "prospector", "Web Browser"),
             app("firefox", "Firefox", "firefox", "Web Browser"),
             app("org.forgeos.meniscus", "Meniscus", "meniscus", "Terminal"),
         ];

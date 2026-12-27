@@ -36,7 +36,7 @@ SIZES = (16, 24, 32, 48, 64, 128, 256)
 # name, glyph, from, to (the pictures' nine first), where its package keeps it.
 APPS = [
     ("org.forgeos.ingot", "folder", "#7fb4c4", "#4b7f99", "apps/ingot/data/icons"),
-    ("org.forgeos.browser", "compass", "#f0b18c", "#cf7a6b", "apps/forge-browser/data/icons"),
+    ("org.forgeos.prospector", "compass", "#f0b18c", "#cf7a6b", "apps/prospector/data/icons"),
     ("org.forgeos.meniscus", "terminal", "#4a5370", "#232a42", "apps/meniscus/data/icons"),
     ("org.forgeos.code", "braces", "#8fa6dd", "#5168a8", "packages/forge-code/icons"),
     ("org.forgeos.music", "music-2", "#d596ad", "#97608f", "de/session/icons"),

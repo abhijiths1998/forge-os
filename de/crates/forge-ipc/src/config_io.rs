@@ -206,7 +206,7 @@ impl DefaultApps {
     pub fn fallbacks(name: &str) -> &'static [&'static str] {
         match name {
             "terminal" => &["meniscus", "foot", "kitty", "alacritty", "ghostty", "wezterm", "gnome-terminal", "xterm"],
-            "browser" => &["forge-browser", "firefox", "chromium", "google-chrome-stable", "brave", "xdg-open https://"],
+            "browser" => &["prospector", "firefox", "chromium", "google-chrome-stable", "brave", "xdg-open https://"],
             "files" => &["ingot", "nautilus", "thunar", "nemo", "pcmanfm"],
             "editor" => &["forge-code", "code", "codium", "zed", "kate", "gnome-text-editor", "gedit"],
             "settings" => &["forge-de-settings"],

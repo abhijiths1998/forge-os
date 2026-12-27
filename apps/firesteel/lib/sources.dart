@@ -336,7 +336,7 @@ class Sources {
             kind: Kind.web,
             title: url,
             subtitle: 'Open in browser',
-            iconName: 'org.forgeos.browser',
+            iconName: 'org.forgeos.prospector',
             score: 99,
             run: () => openUrl(url),
           ));
@@ -349,7 +349,7 @@ class Sources {
         kind: Kind.web,
         title: 'Search the web for “$q”',
         subtitle: 'DuckDuckGo',
-        iconName: 'org.forgeos.browser',
+        iconName: 'org.forgeos.prospector',
         score: 0,
         run: () => openUrl(
             'https://duckduckgo.com/?q=${Uri.encodeQueryComponent(q)}'),

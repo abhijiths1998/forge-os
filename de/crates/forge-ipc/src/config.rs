@@ -419,7 +419,7 @@ impl Default for DefaultApps {
     fn default() -> Self {
         DefaultApps {
             terminal: "meniscus".into(),
-            browser: "forge-browser".into(),
+            browser: "prospector".into(),
             files: "ingot".into(),
             editor: "forge-code".into(),
             settings: "forge-de-settings".into(),
@@ -447,7 +447,7 @@ impl Default for Panel {
             pinned: vec![
                 "org.forgeos.meniscus".into(),
                 "org.forgeos.ingot".into(),
-                "org.forgeos.browser".into(),
+                "org.forgeos.prospector".into(),
                 "org.forgeos.firebrand".into(),
             ],
             shortcut_dock: true,
