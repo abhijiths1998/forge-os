@@ -25,7 +25,11 @@ pub struct Idle {
     /// Whether another screen was on when the lid action last ran.
     lid_external: bool,
     pub keep_awake: bool,
+    /// How long boxes alone can hold off the lock with no input.
+    pub box_hold: Duration,
 }
+
+const BOX_HOLD: Duration = Duration::from_secs(4 * 3600);
 
 impl Default for Idle {
     fn default() -> Self {
@@ -38,6 +42,7 @@ impl Default for Idle {
             lid_closed: false,
             lid_external: false,
             keep_awake: false,
+            box_hold: BOX_HOLD,
         }
     }
 }
@@ -107,7 +112,8 @@ impl Forge {
 
         if self.idle.inhibited || self.idle.keep_awake {
             // Check again later; activity may stay zero the whole video.
-            return next.max(Duration::from_secs(30));
+            // Soon whatever the deadlines: what holds it off may end.
+            return Duration::from_secs(30);
         }
         if self.idle.screens_off && !self.idle.lid_closed && idle_for < Duration::from_secs(off_after.max(1) as u64) {
             self.set_screens_off(false);

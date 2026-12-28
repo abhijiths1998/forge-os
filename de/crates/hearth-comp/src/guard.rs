@@ -28,6 +28,13 @@ pub const RECENT: Duration = Duration::from_secs(10);
 /// Serials kept: a few keys and clicks, presses and releases.
 const KEPT: usize = 16;
 
+/// A box, all its connections together, or else one connection.
+#[derive(PartialEq)]
+pub enum Owner {
+    Box(Instant),
+    Client(ClientId),
+}
+
 #[derive(Default)]
 pub struct Guard {
     /// The user's last key or click in any window.
@@ -45,14 +52,36 @@ impl Forge {
         self.display_handle.get_client(surface.id()).ok()
     }
 
+    /// The user did something that has no serial for a client to use:
+    /// scrolled, touched, drew.
+    pub fn note_input(&mut self) {
+        self.guard.typed_at = Some(Instant::now());
+    }
+
+    /// What the limits on what a client may pile up are counted by.
+    pub fn owner(&self, client: &ClientId) -> Owner {
+        let data = self.display_handle.backend_handle().get_client_data(client.clone()).ok();
+        let since = data.and_then(|d| d.downcast_ref::<ClientState>().filter(|c| c.sandboxed).and_then(|c| c.since));
+        since.map_or_else(|| Owner::Client(client.clone()), Owner::Box)
+    }
+
+    /// None once its program is gone.
+    pub fn owner_of(&self, surface: &WlSurface) -> Option<Owner> {
+        self.client_of(surface).map(|c| self.owner(&c.id()))
+    }
+
     /// The user's own key or click, with `serial`, went to the focused window.
-    pub fn note_window_input(&mut self, serial: Serial) {
+    /// A release is not something new the user did.
+    pub fn note_window_input(&mut self, serial: Serial, pressed: bool) {
         let Some(surface) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return };
         if self.window_for(&surface).is_none() {
             return;
         }
+        // One time for both: what stands on this press is not older than it.
         let now = Instant::now();
-        self.guard.typed_at = Some(now);
+        if pressed {
+            self.guard.typed_at = Some(now);
+        }
         if let Some(client) = self.client_of(&surface).filter(|c| boxed_since(c).is_some()) {
             self.guard.serials.truncate(KEPT - 1);
             self.guard.serials.push_front((serial, client.id(), now));
@@ -74,17 +103,32 @@ impl Forge {
         self.client_of(surface).is_some_and(|c| boxed_since(&c).is_some())
     }
 
+    /// Whether `focus` is this program's: the same connection, or another of
+    /// the same box.
+    fn same_program(&self, focus: &WlSurface, client: &Client) -> bool {
+        let since = boxed_since(client).flatten();
+        self.client_of(focus).is_some_and(|holder| holder.id() == client.id() || (since.is_some() && boxed_since(&holder).flatten() == since))
+    }
+
+    /// Whether, since `at`, the user has gone on to do something and another
+    /// program than this surface's has the keyboard.
+    pub fn used_elsewhere_since(&self, surface: &WlSurface, at: Instant) -> bool {
+        let Some(client) = self.client_of(surface) else { return false };
+        if self.guard.typed_at.is_none_or(|typed| typed <= at) {
+            return false;
+        }
+        let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
+        focus.is_some_and(|f| !f.wl().is_some_and(|f| self.same_program(&f, &client)))
+    }
+
     /// Whether a window of this surface's program may take the keyboard now.
     pub fn may_take_focus(&self, surface: &WlSurface) -> bool {
         let Some(client) = self.client_of(surface) else { return true };
         let Some(since) = boxed_since(&client) else { return true };
         if let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) {
             let Some(focus) = focus.wl() else { return false };
-            if let Some(holder) = self.client_of(&focus) {
-                // Its own, another connection of the same box included.
-                if holder.id() == client.id() || (since.is_some() && boxed_since(&holder) == Some(since)) {
-                    return true;
-                }
+            if self.same_program(&focus, &client) {
+                return true;
             }
             // The shell has the keyboard (the launcher, a question).
             if self.window_for(&focus).is_none() {

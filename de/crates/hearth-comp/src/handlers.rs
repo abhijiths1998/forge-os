@@ -56,6 +56,9 @@ use crate::{
 
 // --- Surfaces -------------------------------------------------------------------
 
+/// Windows, and popups, one box may have at once.
+const BOX_WINDOWS: usize = 100;
+
 impl CompositorHandler for Forge {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
@@ -150,6 +153,7 @@ impl CompositorHandler for Forge {
             }
         }
 
+        self.note_picture(surface);
         self.popups.commit(surface);
         if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface) {
             if !popup.is_initial_configure_sent() {
@@ -390,6 +394,12 @@ impl XdgShellHandler for Forge {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        let mine = self.owner_of(surface.wl_surface());
+        let theirs = self.xdg_shell_state.toplevel_surfaces().iter().filter(|t| self.owner_of(t.wl_surface()) == mine).count();
+        if theirs > BOX_WINDOWS && self.is_boxed(surface.wl_surface()) {
+            surface.xdg_toplevel().post_error(0u32, "too many windows");
+            return;
+        }
         // Windows float; it's placed properly once it has a size.
         surface.with_pending_state(|state| {
             for s in [
@@ -447,6 +457,13 @@ impl XdgShellHandler for Forge {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        // Every commit looks through them all.
+        let mine = self.owner_of(surface.wl_surface());
+        let theirs = self.xdg_shell_state.popup_surfaces().iter().filter(|p| self.owner_of(p.wl_surface()) == mine).count();
+        if theirs > BOX_WINDOWS && self.is_boxed(surface.wl_surface()) {
+            surface.xdg_popup().post_error(0u32, "too many popups");
+            return;
+        }
         self.unconstrain_popup(&surface);
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }

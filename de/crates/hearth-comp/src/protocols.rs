@@ -9,11 +9,14 @@
 //! Every new global needs a decision: may a sandboxed app see it? If not,
 //! give it `vkeyboard::trusted` as its filter. (sandbox_tests.rs lists them.)
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::atomic::{AtomicU8, Ordering},
+};
 
 use smithay::{
     delegate_cursor_shape, delegate_data_control, delegate_fractional_scale, delegate_idle_inhibit,
-    delegate_idle_notify, delegate_keyboard_shortcuts_inhibit, delegate_pointer_constraints,
+    delegate_keyboard_shortcuts_inhibit, delegate_pointer_constraints,
     delegate_presentation, delegate_relative_pointer, delegate_single_pixel_buffer, delegate_viewporter,
     delegate_xdg_activation,
     input::{
@@ -32,7 +35,7 @@ use smithay::{
         foreign_toplevel_list::{ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState},
         fractional_scale::{FractionalScaleHandler, FractionalScaleManagerState, with_fractional_scale},
         idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState},
-        idle_notify::{IdleNotifierHandler, IdleNotifierState},
+        idle_notify::{IdleNotificationUserData, IdleNotifierHandler, IdleNotifierState},
         keyboard_shortcuts_inhibit::{
             KeyboardShortcutsInhibitHandler, KeyboardShortcutsInhibitState, KeyboardShortcutsInhibitor,
         },
@@ -49,6 +52,24 @@ use smithay::{
 };
 
 use std::time::Instant;
+
+use smithay::{
+    reexports::{
+        wayland_protocols::ext::idle_notify::v1::server::{ext_idle_notification_v1::ExtIdleNotificationV1, ext_idle_notifier_v1::ExtIdleNotifierV1},
+        wayland_server::{Client, DataInit, GlobalDispatch, New, delegate_dispatch},
+    },
+    backend::{
+        allocator::{Buffer as _, format::has_alpha},
+        renderer::utils::{RendererSurfaceState, RendererSurfaceStateUserData},
+    },
+    reexports::wayland_server::protocol::wl_shm,
+    wayland::{
+        compositor::{TraversalAction, with_surface_tree_downward},
+        dmabuf::get_dmabuf,
+        shm::with_buffer_contents,
+        single_pixel_buffer::get_single_pixel_buffer,
+    },
+};
 
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
@@ -74,8 +95,10 @@ pub struct Protocols {
     pub cursor_shape: CursorShapeManagerState,
     /// Set by the DRM backend when the GPU supports syncobj eventfds.
     pub syncobj: Option<DrmSyncobjState>,
-    /// Surfaces that keep the screen awake (videos, games).
-    pub inhibitors: Vec<WlSurface>,
+    /// The surfaces with an idle inhibitor, and how many each has.
+    // Hashed by the object's id, which does not change.
+    #[allow(clippy::mutable_key_type)]
+    pub inhibitors: HashMap<WlSurface, u32>,
 }
 
 impl Protocols {
@@ -96,7 +119,7 @@ impl Protocols {
             single_pixel: SinglePixelBufferState::new::<Forge>(dh),
             cursor_shape: CursorShapeManagerState::new::<Forge>(dh),
             syncobj: None,
-            inhibitors: Vec::new(),
+            inhibitors: HashMap::new(),
         }
     }
 }
@@ -124,6 +147,9 @@ delegate_cursor_shape!(Forge);
 
 // --- xdg-activation: an app may raise another (a link opening the browser) -----------
 
+/// Activation tokens a box may have unspent.
+const TOKENS: usize = 8;
+
 /// Left on a token that may bring a window to the front.
 struct Stands(Instant);
 
@@ -138,6 +164,14 @@ impl XdgActivationHandler for Forge {
             .as_ref()
             .and_then(|id| self.display_handle.backend_handle().get_client_data(id.clone()).ok())
             .is_some_and(|d| d.downcast_ref::<ClientState>().is_some_and(|c| c.sandboxed));
+        // Old ones are of no use, and a box may have only a few at a time.
+        self.protocols.activation.retain_tokens(|_, d| d.timestamp.elapsed() < crate::guard::RECENT);
+        if boxed && let Some(mine) = data.client_id.as_ref().map(|c| self.owner(c)) {
+            let theirs = self.protocols.activation.tokens().filter(|(_, d)| d.client_id.as_ref().is_some_and(|c| self.owner(c) == mine));
+            if theirs.count() >= TOKENS {
+                return false;
+            }
+        }
         // A box's token stands on the user's own key or click in its window.
         // Outside a box, launchers make tokens without one: that stays.
         let stands = match (boxed, data.client_id.as_ref(), data.serial.as_ref()) {
@@ -163,7 +197,9 @@ impl XdgActivationHandler for Forge {
             return;
         }
         let Some(window) = self.window_for(&surface) else { return };
-        if token_data.user_data.get::<Stands>().is_some_and(|s| s.0.elapsed() < crate::guard::RECENT) {
+        // Asked again here: what stood when the token was made may not now.
+        let stands = |s: &Stands| s.0.elapsed() < crate::guard::RECENT && !(self.is_boxed(&surface) && self.used_elsewhere_since(&surface, s.0));
+        if token_data.user_data.get::<Stands>().is_some_and(stands) {
             self.activate(&window);
         } else {
             self.wants_attention(&window);
@@ -195,14 +231,29 @@ delegate_fractional_scale!(Forge);
 
 // --- Idle --------------------------------------------------------------------------------
 impl IdleInhibitHandler for Forge {
+    // Counted by surface, and only a change in the surfaces is looked into:
+    // a program may make and drop these as fast as it likes.
     fn inhibit(&mut self, surface: WlSurface) {
-        self.protocols.inhibitors.push(surface);
+        if let Some(n) = self.protocols.inhibitors.get_mut(&surface) {
+            *n += 1;
+            return;
+        }
+        let mine = self.owner_of(&surface);
+        let theirs = self.protocols.inhibitors.keys().filter(|s| self.owner_of(s) == mine).count();
+        if theirs >= INHIBITED_SURFACES {
+            return;
+        }
+        self.protocols.inhibitors.insert(surface, 1);
         self.update_idle_inhibit();
     }
 
     fn uninhibit(&mut self, surface: WlSurface) {
-        self.protocols.inhibitors.retain(|s| *s != surface);
-        self.update_idle_inhibit();
+        let Some(n) = self.protocols.inhibitors.get_mut(&surface) else { return };
+        *n -= 1;
+        if *n == 0 {
+            self.protocols.inhibitors.remove(&surface);
+            self.update_idle_inhibit();
+        }
     }
 }
 delegate_idle_inhibit!(Forge);
@@ -212,21 +263,125 @@ impl IdleNotifierHandler for Forge {
         &mut self.protocols.idle_notifier
     }
 }
-delegate_idle_notify!(Forge);
+// Not for boxes: it says when the user is at the keyboard, and smithay sets
+// no bound to it. So the global's filter is ours, not `delegate_idle_notify`.
+impl GlobalDispatch<ExtIdleNotifierV1, ()> for Forge {
+    fn bind(_: &mut Forge, _: &DisplayHandle, _: &Client, resource: New<ExtIdleNotifierV1>, _: &(), init: &mut DataInit<'_, Forge>) {
+        init.init(resource, ());
+    }
 
+    fn can_view(client: Client, _: &()) -> bool {
+        crate::vkeyboard::trusted(&client)
+    }
+}
+delegate_dispatch!(Forge: [ExtIdleNotifierV1: ()] => IdleNotifierState<Forge>);
+delegate_dispatch!(Forge: [ExtIdleNotificationV1: IdleNotificationUserData] => IdleNotifierState<Forge>);
+
+/// Surfaces one box, or program, may hold the screen awake with.
+const INHIBITED_SURFACES: usize = 8;
 /// A window narrower or lower than this is not one anybody watches.
 const SEEN: i32 = 64;
+/// What of a box's window without the keyboard must show: this much in one
+/// piece, and a quarter of it in all.
+const PART: (i32, i32) = (200, 150);
+
+/// What a surface's last picture is known to show, from the least.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Picture {
+    /// Nothing, or nothing to speak of.
+    Clear,
+    /// It may be see-through all over, and that cannot be known cheaply.
+    Unknown,
+    Shown,
+}
+
+/// Left on a box's surface at each commit.
+struct Committed(AtomicU8);
+
+/// Of 256 points, how many must be a quarter opaque for a picture to count.
+const OPAQUE_POINTS: usize = 32;
+
+fn look(state: &RendererSurfaceState) -> Picture {
+    let Some(buffer) = state.buffer() else { return Picture::Clear };
+    if let Ok(pixel) = get_single_pixel_buffer(buffer) {
+        return if pixel.rgba8888()[3] >= 64 { Picture::Shown } else { Picture::Clear };
+    }
+    // SAFETY: read within the length given, while smithay holds the pool.
+    let shm = with_buffer_contents(buffer, |ptr, len, data| {
+        match data.format {
+            wl_shm::Format::Xrgb8888 | wl_shm::Format::Xbgr8888 => return Picture::Shown,
+            wl_shm::Format::Argb8888 | wl_shm::Format::Abgr8888 => {}
+            _ => return Picture::Unknown,
+        }
+        let (w, h, stride, start) = (data.width.max(0) as usize, data.height.max(0) as usize, data.stride.max(0) as usize, data.offset.max(0) as usize);
+        let opaque = (0..256)
+            .filter(|i| {
+                let (x, y) = ((2 * (i % 16) + 1) * w / 32, (2 * (i / 16) + 1) * h / 32);
+                let at = start + y * stride + x * 4 + 3;
+                at < len && unsafe { ptr.add(at).read_volatile() } >= 64
+            })
+            .count();
+        if opaque >= OPAQUE_POINTS { Picture::Shown } else { Picture::Clear }
+    });
+    if let Ok(picture) = shm {
+        return picture;
+    }
+    let see_through = get_dmabuf(buffer).map_or(true, |d| has_alpha(d.format().code));
+    // What the program calls opaque is drawn so.
+    let said = state.opaque_regions().is_some_and(|r| r.iter().any(|r| r.size.w >= SEEN && r.size.h >= SEEN));
+    if !see_through || said { Picture::Shown } else { Picture::Unknown }
+}
 
 impl Forge {
+    /// Keeps what a box's surfaces show as they commit it: looked at later,
+    /// the memory could hold something else than what is on the screen.
+    pub fn note_picture(&mut self, surface: &WlSurface) {
+        if !self.is_boxed(surface) {
+            return;
+        }
+        with_surface_tree_downward(
+            surface,
+            (),
+            |_, _, _| TraversalAction::DoChildren(()),
+            |_, states, _| {
+                let Some(state) = states.data_map.get::<RendererSurfaceStateUserData>() else { return };
+                let state = state.lock().unwrap();
+                let big = state.view().is_some_and(|v| v.dst.w >= SEEN && v.dst.h >= SEEN);
+                let picture = if big { look(&state) } else { Picture::Clear };
+                states.data_map.insert_if_missing_threadsafe(|| Committed(AtomicU8::new(0)));
+                states.data_map.get::<Committed>().unwrap().0.store(picture as u8, Ordering::Relaxed);
+            },
+            |_, _, _| true,
+        );
+    }
+
+    /// The most any surface of this window shows.
+    fn window_picture(&self, window: &Window) -> Picture {
+        let mut most = Picture::Clear as u8;
+        if let Some(root) = window.wl_surface() {
+            with_surface_tree_downward(
+                &root,
+                (),
+                |_, _, _| TraversalAction::DoChildren(()),
+                |_, states, _| most = most.max(states.data_map.get::<Committed>().map_or(0, |c| c.0.load(Ordering::Relaxed))),
+                |_, _, _| true,
+            );
+        }
+        [Picture::Clear, Picture::Unknown, Picture::Shown][most as usize]
+    }
+
     pub fn update_idle_inhibit(&mut self) {
         use smithay::utils::IsAlive;
-        self.protocols.inhibitors.retain(|s| s.alive());
+        self.protocols.inhibitors.retain(|s, _| s.alive());
+        // A box alone holds it off only so long with nobody there.
+        let box_may = self.idle.last_activity.elapsed() < self.idle.box_hold;
+        let holds = |s: &WlSurface| self.on_screen(s) && (box_may || !self.is_boxed(s));
         // Only what can be seen keeps the screen awake: else any program, with
         // a surface it never shows, would keep it from ever locking.
         let inhibited = !self.lock.is_locked()
-            && (self.protocols.inhibitors.iter().any(|s| self.on_screen(s))
+            && (self.protocols.inhibitors.keys().any(&holds)
                 // A fullscreen window on screen also does (games, video).
-                || self.space.elements().any(|w| win_data(w, |d| d.fullscreen) && w.wl_surface().is_none_or(|s| self.on_screen(&s))));
+                || self.space.elements().any(|w| win_data(w, |d| d.fullscreen) && w.wl_surface().is_none_or(|s| holds(&s))));
         self.protocols.idle_notifier.set_is_inhibited(inhibited);
         self.idle.inhibited = inhibited;
     }
@@ -256,8 +411,9 @@ impl Forge {
         outputs.iter().any(|o| layer_map_for_output(o).layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).is_some())
     }
 
-    /// What a box's window must be for it to count: of a size to be seen, with
-    /// some part on a screen that no window above it covers.
+    /// What a box's window must be for it to count: of a size to be seen, not
+    /// see-through, on a screen and uncovered; and then the one the user is
+    /// at, one that fills a screen, or one with a good part showing.
     fn in_view(&self, window: &Window) -> bool {
         let size = window.geometry().size;
         if size.w < SEEN || size.h < SEEN {
@@ -265,10 +421,21 @@ impl Forge {
         }
         let Some(frame) = self.frame(window) else { return false };
         let above: Vec<_> = self.space.elements().skip_while(|w| *w != window).skip(1).filter_map(|w| self.frame(w)).collect();
-        self.space
-            .outputs()
-            .filter_map(|o| self.space.output_geometry(o)?.intersection(frame))
-            .any(|shown| !shown.subtract_rects(above.iter().copied()).is_empty())
+        let outputs: Vec<_> = self.space.outputs().filter_map(|o| self.space.output_geometry(o)).collect();
+        let parts: Vec<_> = outputs.iter().filter_map(|o| o.intersection(frame)).flat_map(|shown| shown.subtract_rects(above.iter().copied())).collect();
+        let focused = self.focused_window().as_ref() == Some(window);
+        match self.window_picture(window) {
+            Picture::Clear => false,
+            Picture::Unknown => focused && !parts.is_empty(),
+            Picture::Shown if parts.is_empty() => false,
+            Picture::Shown => {
+                let area = |w: i32, h: i32| i64::from(w) * i64::from(h);
+                focused
+                    || outputs.iter().any(|o| frame.contains_rect(*o))
+                    || (parts.iter().any(|r| r.size.w >= PART.0 && r.size.h >= PART.1)
+                        && 4 * parts.iter().map(|r| area(r.size.w, r.size.h)).sum::<i64>() >= area(frame.size.w, frame.size.h))
+            }
+        }
     }
 }
 

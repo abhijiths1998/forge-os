@@ -277,9 +277,17 @@ impl Forge {
                     }
                 }
                 let pointer = self.seat.get_pointer().unwrap();
+                if matches!(self.under(pointer.current_location()), Hit::Surface(..)) {
+                    self.note_input();
+                }
                 pointer.axis(self, frame);
                 pointer.frame(self);
             }
+            // Not handed to programs, but the user's doing all the same.
+            InputEvent::TouchDown { .. }
+            | InputEvent::TouchMotion { .. }
+            | InputEvent::TabletToolTip { .. }
+            | InputEvent::TabletToolButton { .. } => self.note_input(),
             _ => {}
         }
     }
@@ -402,7 +410,7 @@ impl Forge {
         });
         // The window got this key.
         if action.is_none() && !locked {
-            self.note_window_input(serial);
+            self.note_window_input(serial, state == KeyState::Pressed);
         }
         if state == KeyState::Pressed && action.is_none() {
             self.grant_clipboard();
@@ -737,7 +745,7 @@ impl Forge {
         if let Hit::Surface(surface, _) = self.under(pointer.current_location()) {
             // In the window that has the keyboard, not on the shell beside it.
             if self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()).is_some_and(|f| surface_root(&f) == surface_root(&surface)) {
-                self.note_window_input(serial);
+                self.note_window_input(serial, pressed);
             }
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });

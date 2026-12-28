@@ -18,7 +18,6 @@ use crate::state::{ClientState, Forge, win_data};
 
 /// What a sandboxed app may use. A new global goes here or in `PRIVILEGED`.
 const ORDINARY: &[&str] = &[
-    "ext_idle_notifier_v1",
     "org_kde_kwin_server_decoration_manager",
     "wl_compositor",
     "wl_data_device_manager",
@@ -45,6 +44,7 @@ const ORDINARY: &[&str] = &[
 /// Only for the session's own programs.
 const PRIVILEGED: &[&str] = &[
     "ext_foreign_toplevel_list_v1",
+    "ext_idle_notifier_v1",
     "wp_security_context_manager_v1",
     "zwlr_data_control_manager_v1",
     "zwlr_layer_shell_v1",
@@ -306,8 +306,13 @@ impl Client {
         }
     }
 
-    /// An shm buffer.
+    /// An shm buffer, without alpha.
     fn buffer_of(&mut self, width: u32, height: u32) -> u32 {
+        self.buffer_in(1, width, height)
+    }
+
+    /// An shm buffer of zeros in this `wl_shm` format.
+    fn buffer_in(&mut self, format: u32, width: u32, height: u32) -> u32 {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
         let shm = self.bind("wl_shm");
         let size = width * height * 4;
@@ -317,7 +322,7 @@ impl Client {
         let pool = self.id();
         self.send_file(shm, 0, &[pool.to_ne_bytes(), size.to_ne_bytes()].concat(), file.as_raw_fd());
         let buffer = self.id();
-        let args: Vec<u8> = [buffer, 0, width, height, width * 4, 1].iter().flat_map(|v| v.to_ne_bytes()).collect();
+        let args: Vec<u8> = [buffer, 0, width, height, width * 4, format].iter().flat_map(|v| v.to_ne_bytes()).collect();
         self.send(pool, 0, &args);
         buffer
     }
@@ -705,7 +710,7 @@ impl App {
 
     fn paint(&mut self, surface: u32) {
         let buffer = self.client.id();
-        self.send(self.pixels, 1, &[buffer, 0, 0, 0, 0]);
+        self.send(self.pixels, 1, &[buffer, 0, 0, 0, u32::MAX]);
         self.send(surface, 1, &[buffer, 0, 0]);
         self.send(surface, 6, &[]);
     }
@@ -968,4 +973,184 @@ fn a_window_held_back_asks_for_attention_until_it_has_the_keyboard() {
     let behind = server.forge.space.elements().find(|w| win_data(w, |d| d.attention)).cloned().expect("it");
     server.forge.focus_window(&behind);
     assert_eq!(asking(&server), 0);
+}
+
+/// A box's token is good only while the user has not gone on to something
+/// else in another program: asked when it is used, not only when it is made.
+#[test]
+fn a_box_token_is_void_once_the_user_works_elsewhere() {
+    for how in ["types", "scrolls or touches"] {
+        let mut server = Server::new();
+        let mut boxed = App::boxed(&mut server);
+        let mut editor = App::new(&mut server, ClientState::default());
+        let window = boxed.window(&mut server);
+        let theirs = server.forge.focused_window().expect("the box");
+        server.forge.test_key(A);
+        boxed.client.roundtrip(&mut server).expect("key");
+        let serial = boxed.last(boxed.keyboard, 3).expect("a key event");
+        let token = boxed.token(&mut server, Some(serial));
+        editor.window(&mut server);
+        let typing = server.forge.focused_window().filter(|w| *w != theirs);
+        let typing = typing.unwrap_or_else(|| {
+            let other = server.forge.space.elements().find(|w| **w != theirs).cloned().expect("the editor");
+            server.forge.focus_window(&other);
+            other
+        });
+        std::thread::sleep(Duration::from_millis(2));
+        if how == "types" {
+            server.forge.test_key(A);
+        } else {
+            server.forge.note_input();
+        }
+        boxed.activate_with(&mut server, window, token);
+        assert_eq!(server.forge.focused_window(), Some(typing), "the user {how} elsewhere");
+    }
+}
+
+#[test]
+fn a_see_through_window_of_a_box_does_not_keep_the_screen_awake() {
+    for boxed in [true, false] {
+        // One clear pixel stretched, and a clear shm picture with alpha.
+        for shm in [false, true] {
+            let mut server = Server::new();
+            let mut app = if boxed { App::boxed(&mut server) } else { App::new(&mut server, ClientState::default()) };
+            let window = app.unshown(&mut server);
+            let buffer = if shm {
+                app.client.buffer_in(0, 200, 150)
+            } else {
+                let buffer = app.client.id();
+                app.send(app.pixels, 1, &[buffer, 0, 0, 0, 0]);
+                let viewport = app.client.id();
+                app.send(app.viewporter, 1, &[viewport, window.surface]);
+                app.send(viewport, 2, &[200, 150]);
+                buffer
+            };
+            app.send(window.surface, 1, &[buffer, 0, 0]);
+            app.send(window.surface, 6, &[]);
+            app.client.roundtrip(&mut server).expect("shown");
+            app.keep_awake(&mut server, window.surface);
+            assert_eq!(server.forge.idle.inhibited, !boxed, "shm: {shm}");
+        }
+    }
+}
+
+/// A video beside an editor keeps the screen awake; a sliver does not.
+#[test]
+fn a_box_needs_a_good_part_of_its_window_showing() {
+    for (shown, counts) in [(1, false), (80, false), (250, true)] {
+        let mut server = Server::new();
+        let mut app = App::boxed(&mut server);
+        let video = app.sized(&mut server, 400, 300);
+        app.keep_awake(&mut server, video.surface);
+        let video = server.forge.focused_window().expect("it");
+        let mut editor = App::new(&mut server, ClientState::default());
+        editor.sized(&mut server, 500, 500);
+        let beside = server.forge.space.elements().find(|w| **w != video).cloned().expect("the editor");
+        server.forge.space.map_element(video.clone(), (10, 100), false);
+        server.forge.space.map_element(beside.clone(), (10 + shown, 50), false);
+        server.forge.focus_window(&beside);
+        server.forge.update_idle_inhibit();
+        assert_eq!(server.forge.idle.inhibited, counts, "{shown} columns showing");
+    }
+}
+
+#[test]
+fn a_box_alone_holds_off_the_lock_only_so_long() {
+    for boxed in [true, false] {
+        let mut server = Server::new();
+        let mut app = if boxed { App::boxed(&mut server) } else { App::new(&mut server, ClientState::default()) };
+        let window = app.window(&mut server);
+        app.keep_awake(&mut server, window.surface);
+        assert!(server.forge.idle.inhibited);
+        assert_eq!(server.forge.idle.box_hold, Duration::from_secs(4 * 3600));
+        // As after that long with nobody there.
+        server.forge.idle.box_hold = Duration::ZERO;
+        server.forge.update_idle_inhibit();
+        assert_eq!(server.forge.idle.inhibited, !boxed);
+    }
+}
+
+#[test]
+fn what_a_box_can_pile_up_is_bounded() {
+    let mut server = Server::new();
+    let mut app = App::boxed(&mut server);
+    let window = app.window(&mut server);
+    for _ in 0..50 {
+        app.keep_awake(&mut server, window.surface);
+    }
+    for _ in 0..50 {
+        let surface = app.surface();
+        app.keep_awake(&mut server, surface);
+    }
+    assert_eq!(server.forge.protocols.inhibitors.len(), 8);
+    for _ in 0..30 {
+        app.token(&mut server, None);
+    }
+    assert_eq!(server.forge.protocols.activation.tokens().count(), 8);
+    let mut made = 1;
+    while made < 120 {
+        let surface = app.surface();
+        let xdg = app.client.id();
+        app.send(app.wm, 2, &[xdg, surface]);
+        let toplevel = app.client.id();
+        app.send(xdg, 1, &[toplevel]);
+        if app.client.roundtrip(&mut server).is_err() {
+            break;
+        }
+        made += 1;
+    }
+    assert!((100..=101).contains(&made), "{made} windows");
+}
+
+/// A click or key in one program that opens another: the second comes forward,
+/// with the release arrived before it or not.
+#[test]
+fn a_token_from_the_press_itself_raises_another_box() {
+    for released in [false, true] {
+        let mut server = Server::new();
+        // Both started before the user's key, so neither is just started.
+        let mut browser = App::boxed(&mut server);
+        let mut chat = App::boxed(&mut server);
+        chat.window(&mut server);
+        server.forge.test_key(A | forge_ipc::TEST_KEY_PRESS);
+        chat.client.roundtrip(&mut server).expect("key");
+        let serial = chat.last(chat.keyboard, 3).expect("a key event");
+        let (_, token) = chat.token(&mut server, Some(serial));
+        if released {
+            server.forge.test_key(A | forge_ipc::TEST_KEY_RELEASE);
+        }
+        let in_chat = server.forge.focused_window().expect("the chat");
+        let page = browser.window(&mut server);
+        assert_eq!(server.forge.focused_window(), Some(in_chat.clone()), "came up by itself");
+        let activation = browser.client.bind("xdg_activation_v1");
+        browser.activate_with(&mut server, page, (activation, token));
+        assert_ne!(server.forge.focused_window(), Some(in_chat), "released: {released}");
+    }
+}
+
+#[test]
+fn the_limits_count_a_box_not_its_connections() {
+    let mut server = Server::new();
+    let since = Some(Instant::now());
+    let connection = || ClientState { sandboxed: true, since, ..Default::default() };
+    let mut one = App::new(&mut server, connection());
+    let mut two = App::new(&mut server, connection());
+    for app in [&mut one, &mut two] {
+        for _ in 0..6 {
+            let surface = app.surface();
+            app.keep_awake(&mut server, surface);
+            app.token(&mut server, None);
+        }
+    }
+    assert_eq!(server.forge.protocols.inhibitors.len(), 8);
+    assert_eq!(server.forge.protocols.activation.tokens().count(), 8);
+    for _ in 0..100 {
+        one.unshown(&mut server);
+    }
+    let surface = two.surface();
+    let xdg = two.client.id();
+    two.send(two.wm, 2, &[xdg, surface]);
+    let toplevel = two.client.id();
+    two.send(xdg, 1, &[toplevel]);
+    assert!(two.client.roundtrip(&mut server).is_err(), "a second connection had windows of its own");
 }
