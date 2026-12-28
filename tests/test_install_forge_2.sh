@@ -122,6 +122,12 @@ old_machine() {
     put "$R/usr/lib/systemd/user/forgede-shell.service" 644 "old unit"
     put "$R/usr/lib/systemd/user/forge-clipboard-text.service" 644 "old shared unit"
     put "$R/etc/pam.d/forge-lock" 644 "old pam"
+    # Its portal setup, under the names Hearth uses too.
+    put "$R/usr/share/xdg-desktop-portal/forge-portals.conf" 644 "old portals.conf"
+    put "$R/usr/share/xdg-desktop-portal/portals/forge.portal" 644 "old forge.portal"
+    put "$R/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service" 644 "old portal service"
+    # Permission choices made earlier: the user's, whatever happens.
+    put "$H/.local/state/touchstone/permissions.json" 600 '{}'
     put "$R/etc/gamemode.ini" 644 "old gamemode"
     put "$R/usr/share/applications/org.forgeos.desktopsettings.desktop" 644 "old settings entry"
     # An icon no package owns, where a new package wants its own.
@@ -246,6 +252,10 @@ check "no sudo, no pacman -U or -S" bash -c '! grep -E "^sudo|-U|-S " "$1"' _ "$
 check "no backup made" no "$H/forge-2-backups"
 check "dry run lists the pins" grep -q "org.forgeos.notes -> org.forgeos.etch" "$T/dry.txt"
 check "dry run lists the theme sync" grep -q "link to /usr/bin/forge-theme-sync" "$T/dry.txt"
+for w in /usr/bin/touchstone /usr/lib/systemd/user/touchstone.service xdg-desktop-portal.service.d/50-hearth.conf \
+    /usr/lib/hearth/xdg/ "app permissions (~/.local/state/touchstone)"; do
+    check "dry run lists $w" grep -qF "$w" "$T/dry.txt"
+done
 check "dry run mentions --with-editors" grep -q -- --with-editors "$T/dry.txt"
 check "dry run leaves the editors out" bash -c '! grep -E "smithy|drophammer|neovim" "$1" | grep -v -- --with-editors' _ "$T/dry.txt"
 
@@ -266,6 +276,19 @@ check "old shell kept" content "$R/usr/lib/forgede/shell/forge-shell" "old shell
 check "old settings link kept" linkto "$R/usr/bin/forge-de-settings" /usr/lib/forgede/settings/forge-de-settings
 check "old login entry kept" grep -qx Exec=forgede-session "$R/usr/share/wayland-sessions/forgede.desktop"
 check "old unit kept" content "$R/usr/lib/systemd/user/forgede-shell.service" "old unit"
+check "old portals.conf kept" content "$R/usr/share/xdg-desktop-portal/forge-portals.conf" "old portals.conf"
+check "Hearth's own portals.conf" grep -q "ScreenCast=forge" "$R/usr/lib/hearth/xdg/xdg-desktop-portal/forge-portals.conf"
+check "the portal's name starts the session helper" grep -qx "Exec=/usr/bin/hearth-session portal-backend" \
+    "$R/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
+check "portal drop-in" has "$R/usr/lib/systemd/user/xdg-desktop-portal.service.d/50-hearth.conf"
+check "broker unit" has "$R/usr/lib/systemd/user/touchstone.service"
+check "the session wants the broker" grep -q "Wants=.*touchstone.service" "$R/usr/lib/systemd/user/hearth-session.target"
+check "nothing enables the broker" bash -c '! find "$1/usr/lib/systemd/user" -path "*.wants/touchstone.service" | grep -q .' _ "$R"
+# The broker trusts callers by /proc/PID/exe: each path must be the program
+# itself, not a link or a script.
+for p in $(grep -oP '\("\K/usr/[^"]+(?=",\s*Role::)' "$REPO/de/crates/touchstone/src/server.rs") /usr/bin/touchstone; do
+    check "a program at $p" bash -c '[[ -f $1 && ! -L $1 && $(head -c4 "$1") == $'"'"'\x7fELF'"'"' ]]' _ "$R$p"
+done
 check "Hearth login entry" has "$R/usr/share/wayland-sessions/hearth.desktop"
 for f in hearth-comp hearth-daemon hearthctl hearth-portal hearth-session temper prospector ingot etch etch-rec daymark bloomery \
     firebrand firebrand-daemon cinder hallmark patina quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter; do
@@ -323,6 +346,7 @@ echo "== undo"
 echo '"Super+V" = "spawn tongs"' >>"$H/.config/forge/forge.toml"
 install $'y\ny' --undo >"$T/undo.txt" 2>&1 || { tail -30 "$T/undo.txt"; bad "undo runs"; }
 check "everything as before" same "$T/before"
+check "undo says the permissions are kept" grep -q "local/state/touchstone" "$T/undo.txt"
 cp "$T/diff" "$T/diff-undo"
 
 for when in before after; do

@@ -13,7 +13,7 @@ dest=${2:-}
 r="${dest}${prefix}"
 t="${CARGO_TARGET_DIR:-$D/target}/release"
 
-bins=(hearth-comp hearth-daemon hearthctl hearth-portal forge-fetch forge-livewall)
+bins=(hearth-comp hearth-daemon hearthctl hearth-portal forge-fetch forge-livewall touchstone)
 
 # An old name as a link to the new one: only where nothing is there, or our
 # own link is. Anything else belongs to the older desktop.
@@ -110,7 +110,7 @@ e="$r/share/wayland-sessions/forgede.desktop"
 if [[ ! -e $e && ! -L $e ]] || grep -qx Exec=hearth-session "$e"; then
     install -Dm644 "$D/session/forgede.desktop" "$e"
 fi
-for u in "$D"/session/systemd/*; do
+for u in "$D"/session/systemd/*.{service,target,timer}; do
     install -Dm644 "$u" "$r/lib/systemd/user/$(basename "$u")"
 done
 # The wallpaper rotation timer runs for every user (it does nothing until
@@ -120,9 +120,23 @@ ln -sf ../forge-wallpaper-rotate.timer "$r/lib/systemd/user/timers.target.wants/
 install -Dm644 "$D/session/pam/forge-lock" "${dest}/etc/pam.d/forge-lock"
 install -Dm644 "$D/session/udev/70-forge-battery-care.rules" "$r/lib/udev/rules.d/70-forge-battery-care.rules"
 install -Dm644 "$D/session/portals/forge.portal" "$r/share/xdg-desktop-portal/portals/forge.portal"
-install -Dm644 "$D/session/portals/forge-portals.conf" "$r/share/xdg-desktop-portal/forge-portals.conf"
-install -Dm644 "$D/session/portals/org.freedesktop.impl.portal.desktop.forge.service" \
-    "$r/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
+# An older ForgeDE's forge-portals.conf is under share/ and stays its own:
+# Hearth's is read from lib/hearth, in a Hearth session only.
+install -Dm644 "$D/session/portals/forge-portals.conf" "$r/lib/hearth/xdg/xdg-desktop-portal/forge-portals.conf"
+install -d "$r/lib/systemd/user/xdg-desktop-portal.service.d"
+cat >"$r/lib/systemd/user/xdg-desktop-portal.service.d/50-hearth.conf" <<CONF
+# Hearth sends permission dialogs, screenshots and screen sharing to
+# hearth-portal; an older ForgeDE beside it keeps its own setup. This adds
+# Hearth's only while Hearth's compositor runs.
+[Service]
+ExecStartPre=-$prefix/bin/hearth-session portal-env %t/hearth-portal.env
+EnvironmentFile=-%t/hearth-portal.env
+CONF
+# The backend's D-Bus name is shared with that ForgeDE too.
+s=org.freedesktop.impl.portal.desktop.forge.service
+install -d "$r/share/dbus-1/services"
+sed "s#^Exec=.*#Exec=$prefix/bin/hearth-session portal-backend#" "$D/session/portals/$s" >"$r/share/dbus-1/services/$s"
+chmod 644 "$r/share/dbus-1/services/$s"
 install -d "$r/share/applications"
 # Hearth's own two icons; every app's package ships its app's.
 mkdir -p "$r/share/icons"

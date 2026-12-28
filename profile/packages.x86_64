@@ -213,6 +213,10 @@ ttf-jetbrains-mono-nerd
 # SDDM logs into. It brings the portals, polkit agent, idle/lock, clipboard
 # history (cliphist), auto-mount (udiskie) and the wallpaper.
 hearth
+# Its permission broker (Touchstone) boxes apps with these.
+bubblewrap
+xdg-dbus-proxy
+xdg-desktop-portal
 xdg-desktop-portal-gtk
 qt6-wayland
 qt5-wayland

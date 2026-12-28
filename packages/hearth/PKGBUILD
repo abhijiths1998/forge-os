@@ -20,7 +20,10 @@ depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-s
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
          'xdg-desktop-portal-wlr' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome'
          'cliphist' 'wl-clip-persist' 'udiskie'
-         'python' 'qt6ct' 'adw-gtk-theme' 'wireplumber' 'brightnessctl' 'playerctl' 'xdg-utils')
+         'python' 'qt6ct' 'adw-gtk-theme' 'wireplumber' 'brightnessctl' 'playerctl' 'xdg-utils'
+         # Touchstone, the permission broker: the boxes apps run in, their bus
+         # filter, and the sound server whose protocol its filter speaks.
+         'bubblewrap' 'xdg-dbus-proxy' 'pipewire-pulse')
 makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 # No LTO: makepkg's -flto turns ring's C code (rustls) into GCC LTO objects
 # the linker can't read (undefined ring_core_* symbols). No strip: the Flutter
@@ -40,7 +43,7 @@ build() {
     local de; de="$(_de)"
     cd "${de}"
     export CARGO_TARGET_DIR="${de}/target"
-    cargo build --release --locked -p hearth-comp -p hearth-daemon -p hearthctl -p hearth-portal -p forge-fetch -p forge-livewall
+    cargo build --release --locked -p hearth-comp -p hearth-daemon -p hearthctl -p hearth-portal -p forge-fetch -p forge-livewall -p touchstone
     (cd shell && flutter build linux --release --no-tree-shake-icons)
     (cd settings && flutter build linux --release --no-tree-shake-icons)
 }

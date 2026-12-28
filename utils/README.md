@@ -17,7 +17,7 @@ the system.
 | Script | What it does |
 |---|---|
 | `build-forge-2.sh [package...]` | Builds Hearth and every app as packages from the last commit into `de/target/forge-2/` (no root, nothing installed) |
-| `install-forge-2.sh [--with-editors] [--dry-run \| --undo]` | Installs that build: Hearth beside the old desktop, the apps as packages, after a dated backup in `~/forge-2-backups/`; `--undo` puts everything back |
+| `install-forge-2.sh [--with-editors] [--dry-run \| --undo]` | Installs that build: Hearth beside the old desktop, the apps as packages, after a dated backup in `~/forge-2-backups/`; `--undo` puts everything back (app permissions in `~/.local/state/touchstone` are the user's and stay) |
 
 ## Games and freezes
 

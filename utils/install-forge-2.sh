@@ -94,6 +94,10 @@ repin() { # pairs, reverse, file, found
     ' "$1" "$3"
 }
 
+# What the permission broker writes is the user's: no run of this removes it.
+permissions_kept="Your app permissions (~/.local/state/touchstone) and the files of boxed apps
+(~/.local/share/touchstone) are yours: --undo keeps them."
+
 # ------------------------------------------------------------------- undo ---
 # A backup folder holds: system.tar and home.tar (everything that was changed
 # or removed), settings.tar (~/.config/forge), forge.toml.orig and .new with
@@ -175,6 +179,7 @@ if [[ $mode == undo ]]; then
     for b in "${todo[@]}"; do undo_one "$b"; done
     systemctl --user daemon-reload 2>/dev/null || true
     say "Put back. Save your work, log out and log in again."
+    echo "$permissions_kept"
     exit 0
 fi
 
@@ -461,6 +466,7 @@ report() {
     printf '  %s\n' "${kept_home[@]}"
     echo "In your home, new or rewritten:"
     for p in "${!newhome[@]}" "${caches[@]}"; do echo "  $p"; done | sort -u
+    echo "$permissions_kept"
     ((enable_daemon == 0)) || echo "User service enabled: firebrand-daemon.service (was forge-gamed.service)"
 }
 
