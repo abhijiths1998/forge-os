@@ -1,0 +1,82 @@
+[
+ {
+  "disk": {
+   "path": "/dev/nvme0n1",
+   "model": "Samsung SSD 990",
+   "serial": "S",
+   "size": 1000000000000,
+   "table_hash": "h"
+  },
+  "mode": {
+   "kind": "erase"
+  },
+  "encrypt": true,
+  "account": {
+   "full_name": "Asha Rao",
+   "username": "asha"
+  },
+  "hostname": "forge-pc",
+  "locale": "en_US.UTF-8",
+  "timezone": "Asia/Kolkata",
+  "keyboard": {
+   "layout": "us",
+   "variant": ""
+  }
+ },
+ {
+  "disk": {
+   "path": "/dev/nvme0n1",
+   "model": "Samsung SSD 990",
+   "serial": "S",
+   "size": 1000000000000,
+   "table_hash": "h"
+  },
+  "mode": {
+   "kind": "beside",
+   "forge_bytes": 300000000000
+  },
+  "encrypt": true,
+  "account": {
+   "full_name": "Asha Rao",
+   "username": "asha"
+  },
+  "hostname": "forge-pc",
+  "locale": "en_US.UTF-8",
+  "timezone": "Asia/Kolkata",
+  "keyboard": {
+   "layout": "us",
+   "variant": ""
+  }
+ },
+ {
+  "disk": {
+   "path": "/dev/nvme0n1",
+   "model": "Samsung SSD 990",
+   "serial": "S",
+   "size": 1000000000000,
+   "table_hash": "h"
+  },
+  "mode": {
+   "kind": "own",
+   "root": "/dev/nvme0n1p3",
+   "esp": "/dev/nvme0n1p1",
+   "boot": null,
+   "home": {
+    "part": "/dev/nvme0n1p4",
+    "format": false
+   }
+  },
+  "encrypt": true,
+  "account": {
+   "full_name": "Asha Rao",
+   "username": "asha"
+  },
+  "hostname": "forge-pc",
+  "locale": "en_US.UTF-8",
+  "timezone": "Asia/Kolkata",
+  "keyboard": {
+   "layout": "us",
+   "variant": ""
+  }
+ }
+]

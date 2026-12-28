@@ -1,0 +1,45 @@
+# Crucible: Forge OS's setup, for the live medium (the screens in Flutter,
+# the disk work in Rust in core/). Built from this directory, next to
+# ../forge_ui, by apps/build-packages.sh during the ISO build. It removes
+# itself from the system it installs.
+pkgname=crucible
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS setup: installs the live system onto a disk"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+# Everything crucible-run starts, plus sudo to start it. gparted is only for
+# "Set it up myself"; the wallpapers (night and dawn) come with hearth.
+depends=('gtk3' 'glib2' 'sudo' 'util-linux' 'coreutils' 'systemd' 'shadow' 'pacman'
+         'cryptsetup' 'btrfs-progs' 'dosfstools' 'e2fsprogs' 'ntfsprogs'
+         'rsync' 'grub' 'efibootmgr')
+optdepends=('gparted: making and resizing partitions for "Set it up myself"')
+makedepends=('flutter-bin' 'cargo' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    cargo build --release --locked --manifest-path core/Cargo.toml --target-dir build/cargo
+    flutter build linux --release --no-tree-shake-icons
+}
+
+check() {
+    cd "${startdir}"
+    # The image tests use cryptsetup and ntfsprogs on plain files.
+    cargo test --release --locked --manifest-path core/Cargo.toml --target-dir build/cargo --test safety --test exec
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    install -Dm755 build/cargo/release/crucible-core "${pkgdir}/usr/lib/${pkgname}/crucible-core"
+    # Run through sudo, so it lives where only root can change it.
+    install -Dm755 build/cargo/release/crucible-run "${pkgdir}/usr/bin/crucible-run"
+    ln -s "/usr/lib/${pkgname}/crucible" "${pkgdir}/usr/bin/crucible"
+    install -Dm644 data/org.forgeos.crucible.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.crucible.desktop"
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+}

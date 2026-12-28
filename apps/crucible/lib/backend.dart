@@ -1,0 +1,275 @@
+// Everything the screens need from the computer. `LiveBackend` talks to
+// crucible-core (unprivileged) and crucible-run (root, on the live stick).
+//
+// The password crosses to crucible-run on its stdin only: never an argument, a
+// file or a log.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+typedef Json = Map<String, dynamic>;
+
+/// Facts about the running computer for the top of the screen and the checks.
+class Machine {
+  const Machine({this.network = '', this.power = '', this.onBattery = false, this.graphics = ''});
+
+  final String network;
+  final String power;
+  final bool onBattery;
+  final String graphics;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Machine && other.network == network && other.power == power && other.onBattery == onBattery && other.graphics == graphics;
+
+  @override
+  int get hashCode => Object.hash(network, power, onBattery, graphics);
+}
+
+class BackendError implements Exception {
+  BackendError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+abstract class Backend {
+  /// The disks, languages and keyboards.
+  Future<Json> probe();
+
+  /// What the NTFS partitions allow (needs root; reads only).
+  Future<List<dynamic>> inspect();
+
+  /// {"summary":…, "plan":…}, or a BackendError saying why not.
+  Future<Json> plan(Json choice, List<dynamic> ntfs);
+
+  /// The events of one install, ending with "done" or "failed".
+  Stream<Json> install(Json plan, String password);
+
+  Future<Machine> machine();
+  Future<List<String>> timezones();
+  Future<String> localTime(String zone);
+
+  /// The live session types with this layout from now on.
+  Future<void> setKeyboard(String layout, String variant);
+  Future<void> openPartitionEditor();
+  Future<String> readLog(String path);
+  Future<void> restart();
+}
+
+class LiveBackend implements Backend {
+  LiveBackend({Map<String, String>? environment}) : _env = environment ?? Platform.environment;
+
+  final Map<String, String> _env;
+
+  /// Only there on the live medium.
+  bool get _live => Directory('/run/archiso/airootfs').existsSync();
+
+  String _beside(String name) {
+    final path = '${File(Platform.resolvedExecutable).parent.path}/$name';
+    return File(path).existsSync() ? path : '/usr/bin/$name';
+  }
+
+  String get _core => _env['CRUCIBLE_CORE'] ?? _beside('crucible-core');
+
+  /// The root part, through sudo (the live user needs no password for it).
+  /// CRUCIBLE_RUN replaces it, without sudo, for screenshots and tests.
+  List<String> _run(String what) {
+    final stand = _env['CRUCIBLE_RUN'];
+    return stand != null ? [stand, what] : ['sudo', '-n', '/usr/bin/crucible-run', what];
+  }
+
+  Future<String> _output(List<String> command, {String? input}) async {
+    final Process p;
+    try {
+      p = await Process.start(command.first, command.sublist(1));
+    } on ProcessException {
+      throw BackendError('A part of setup is missing (${command.first}).');
+    }
+    if (input != null) p.stdin.write(input);
+    await p.stdin.close().catchError((_) {});
+    final out = p.stdout.transform(utf8.decoder).join();
+    final err = p.stderr.transform(utf8.decoder).join();
+    final code = await p.exitCode;
+    final text = await out;
+    if (code != 0) {
+      Object? j;
+      try {
+        j = jsonDecode(text);
+      } catch (_) {}
+      if (j is Map && (j['error'] ?? j['message']) is String) throw BackendError((j['error'] ?? j['message']) as String);
+      final why = (await err).trim();
+      throw BackendError(why.isEmpty ? 'Setup could not look at this computer.' : why.split('\n').last);
+    }
+    return text;
+  }
+
+  @override
+  Future<Json> probe() async => jsonDecode(await _output([_core, 'probe'])) as Json;
+
+  @override
+  Future<List<dynamic>> inspect() async => jsonDecode(await _output(_run('inspect'))) as List<dynamic>;
+
+  @override
+  Future<Json> plan(Json choice, List<dynamic> ntfs) async =>
+      jsonDecode(await _output([_core, 'plan'], input: jsonEncode({'choice': choice, 'ntfs': ntfs}))) as Json;
+
+  @override
+  Stream<Json> install(Json plan, String password) async* {
+    final command = _run('install');
+    final Process p;
+    try {
+      p = await Process.start(command.first, command.sublist(1));
+    } on ProcessException {
+      yield {'type': 'failed', 'message': 'A part of setup is missing.', 'disk_state': 'Nothing on any disk was changed.', 'log': ''};
+      return;
+    }
+    p.stdin.writeln(jsonEncode(plan));
+    p.stdin.writeln(jsonEncode({'password': password}));
+    await p.stdin.close().catchError((_) {});
+    p.stderr.drain<void>().ignore();
+    var ended = false;
+    await for (final line in p.stdout.transform(utf8.decoder).transform(const LineSplitter())) {
+      final Object? event;
+      try {
+        event = jsonDecode(line);
+      } catch (_) {
+        continue;
+      }
+      if (event is Json) {
+        ended = ended || event['type'] == 'done' || event['type'] == 'failed';
+        yield event;
+      }
+    }
+    if (!ended) {
+      // Never let a silent stop look like anything but a failure.
+      yield {
+        'type': 'failed',
+        'message': 'Setup stopped without saying why.',
+        'disk_state': 'The disk may be partly written. Don’t rely on it until setup has finished once.',
+        'log': '/var/log/crucible.log',
+      };
+    }
+  }
+
+  static String _read(String path) {
+    try {
+      return File(path).readAsStringSync().trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static List<Directory> _dirs(String path) {
+    try {
+      return Directory(path).listSync().map((e) => Directory(e.path)).toList()..sort((a, b) => a.path.compareTo(b.path));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  Future<Machine> machine() async {
+    var network = 'Not connected';
+    try {
+      final r = await Process.run('nmcli', ['-t', '-f', 'TYPE,NAME', 'connection', 'show', '--active']);
+      for (final line in (r.stdout as String).split('\n')) {
+        if (line.startsWith('802-11-wireless:')) {
+          network = 'Wi-Fi: ${line.substring(16).replaceAll(r'\:', ':')}';
+          break;
+        }
+        if (line.startsWith('802-3-ethernet:')) network = 'Wired network';
+      }
+    } catch (_) {
+      network = '';
+    }
+    var percent = '';
+    var plugged = true;
+    var batteries = false;
+    for (final d in _dirs('/sys/class/power_supply')) {
+      if (_read('${d.path}/type') == 'Battery' && _read('${d.path}/scope') != 'Device') {
+        batteries = true;
+        percent = _read('${d.path}/capacity');
+        plugged = _read('${d.path}/status') != 'Discharging';
+      }
+    }
+    final power = !batteries ? 'Mains power' : '${plugged ? 'Plugged in' : 'On battery'}${percent.isEmpty ? '' : ', $percent%'}';
+    final vendors = _dirs('/sys/class/drm').map((d) => _read('${d.path}/device/vendor')).toSet();
+    final graphics = vendors.contains('0x10de')
+        ? 'NVIDIA driver included'
+        : vendors.contains('0x1002')
+            ? 'AMD, ready to use'
+            : vendors.contains('0x8086')
+                ? 'Intel, ready to use'
+                : 'Standard driver';
+    return Machine(network: network, power: power, onBattery: batteries && !plugged, graphics: graphics);
+  }
+
+  @override
+  Future<List<String>> timezones() async {
+    final zones = <String>['UTC'];
+    try {
+      for (final line in File('/usr/share/zoneinfo/zone1970.tab').readAsLinesSync()) {
+        final f = line.split('\t');
+        if (!line.startsWith('#') && f.length > 2) zones.add(f[2]);
+      }
+    } catch (_) {}
+    // Kolkata is listed under India's own line; keep the familiar names too.
+    for (final z in ['Asia/Kolkata', 'Europe/London']) {
+      if (!zones.contains(z)) zones.add(z);
+    }
+    return zones..sort();
+  }
+
+  @override
+  Future<String> localTime(String zone) async {
+    try {
+      final r = await Process.run('date', ['+%H:%M'], environment: {'TZ': zone});
+      return (r.stdout as String).trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  @override
+  Future<void> setKeyboard(String layout, String variant) async {
+    // Only the live session's own settings: never anyone's real ones.
+    if (!_live) return;
+    final config = _env['XDG_CONFIG_HOME'] ?? '${_env['HOME']}/.config';
+    final file = File('$config/forge/forge.toml');
+    final old = file.existsSync() ? file.readAsStringSync() : '';
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(withKeyboard(old, layout, variant));
+  }
+
+  @override
+  Future<void> openPartitionEditor() async {
+    await Process.start('gparted', const [], mode: ProcessStartMode.detached);
+  }
+
+  @override
+  Future<String> readLog(String path) async {
+    try {
+      return await File(path).readAsString();
+    } catch (_) {
+      return 'The log could not be read ($path).';
+    }
+  }
+
+  @override
+  Future<void> restart() async {
+    if (_live) await Process.run('systemctl', ['reboot']);
+  }
+}
+
+/// forge.toml's text with `[input]`'s keyboard set, everything else as it was.
+String withKeyboard(String toml, String layout, String variant) {
+  final lines = toml.isEmpty ? <String>[] : toml.trimRight().split('\n');
+  final wanted = ['keyboard_layout = "$layout"', 'keyboard_variant = "$variant"'];
+  final at = lines.indexWhere((l) => l.trim() == '[input]');
+  if (at < 0) return [...lines, if (lines.isNotEmpty) '', '[input]', ...wanted, ''].join('\n');
+  var end = lines.indexWhere((l) => l.trim().startsWith('['), at + 1);
+  if (end < 0) end = lines.length;
+  final kept = lines.sublist(at + 1, end).where((l) => !l.trimLeft().startsWith(RegExp(r'keyboard_(layout|variant)\s*=')));
+  return [...lines.sublist(0, at + 1), ...wanted, ...kept, ...lines.sublist(end), ''].join('\n');
+}

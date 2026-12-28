@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Crucible
+GenericName=Install Forge OS
+Comment=Install Forge OS on this computer
+Exec=crucible
+Icon=org.forgeos.crucible
+Categories=System;
+Keywords=install;installer;setup;disk;
+StartupNotify=true
+StartupWMClass=org.forgeos.crucible

@@ -1,0 +1,24 @@
+# Crucible's brain: finds disks, turns choices into a plan, checks it, and
+# (crucible-run, as root, on the live medium) carries it out.
+[package]
+name = "crucible"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "crucible_core"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = "0.3"
+libc = "0.2"
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "thin"

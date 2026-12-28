@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Runs as root inside the live system in a throwaway virtual machine (vm/drive.py
+starts it): prepares the pretend disk, then installs with crucible-core and
+crucible-run exactly as the screens would."""
+import glob, hashlib, json, os, subprocess, sys, time
+
+HOST = "/mnt/host"
+PASSWORD = "Stillwater9x"
+scenario = sys.argv[1]
+assert "archisobasedir=forge" in open("/proc/cmdline").read(), "not the live VM"
+
+
+def sh(*args, text=None, check=True):
+    r = subprocess.run(args, input=text, capture_output=True, text=True)
+    if check and r.returncode:
+        sys.exit(f"FAIL {' '.join(args)}: {r.stderr}")
+    return r.stdout
+
+
+def settle():
+    sh("udevadm", "settle")
+
+
+def say(*a):
+    print("GUEST", *a, flush=True)
+
+
+def probe():
+    return json.loads(sh(f"{HOST}/crucible-core", "probe"))
+
+
+def target():
+    """The disk under test is the one whose serial says so."""
+    for d in probe()["disks"]:
+        if d["id"]["serial"].startswith("TARGET"):
+            return d
+    sys.exit("FAIL no target disk")
+
+
+def mounted(dev, fs, at, opts="rw"):
+    os.makedirs(at, exist_ok=True)
+    sh("mount", "-t", fs, "-o", opts, dev, at)
+    return at
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
+
+
+def part(dev, n):
+    return f"{dev}p{n}" if dev[-1].isdigit() else f"{dev}{n}"
+
+
+ESP, MSR, BASIC = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE", "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+LINUX = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+kept = {}
+
+
+def make_windows(dev):
+    sh("sfdisk", "-q", dev, text=f'label: gpt\nsize=100MiB, type={ESP}\nsize=16MiB, type={MSR}\nsize=100GiB, type={BASIC}\nsize=800MiB, type={BASIC}\n')
+    settle()
+    sh("mkfs.fat", "-F", "32", part(dev, 1))
+    sh("mkfs.ntfs", "--fast", "-L", "Windows", part(dev, 3))
+    sh("mkfs.ntfs", "--fast", "-L", "Recovery", part(dev, 4))
+    settle()
+    shell = next(p for p in ("/run/archiso/bootmnt/shellx64.efi", "/usr/share/edk2-shell/x64/Shell.efi") if os.path.exists(p))
+    esp = mounted(part(dev, 1), "vfat", "/tmp/esp")
+    for p in ("EFI/Microsoft/Boot/bootmgfw.efi", "EFI/BOOT/BOOTX64.EFI"):
+        os.makedirs(os.path.dirname(f"{esp}/{p}"), exist_ok=True)
+        sh("cp", shell, f"{esp}/{p}")
+        kept[p] = sha(f"{esp}/{p}")
+    sh("umount", esp)
+    c = mounted(part(dev, 3), "ntfs3", "/tmp/c")
+    os.makedirs(f"{c}/Windows/System32")
+    os.makedirs(f"{c}/Users/asha/Documents")
+    open(f"{c}/Windows/System32/ntoskrnl.exe", "wb").write(os.urandom(1 << 20))
+    for i in range(8):
+        p = f"Users/asha/Documents/file{i}.bin"
+        # Far apart, so that shrinking has something to move.
+        sh("fallocate", "-l", "9GiB", f"{c}/filler{i}")
+        open(f"{c}/{p}", "wb").write(os.urandom(24 << 20))
+        kept[p] = sha(f"{c}/{p}")
+    for i in range(8):
+        os.remove(f"{c}/filler{i}")
+    sh("umount", c)
+
+
+def make_own(dev):
+    """Partitions as someone would have made them in GParted."""
+    bios = not os.path.exists("/sys/firmware/efi")
+    first = 'size=1MiB, type=21686148-6449-6E6F-744E-656564454649' if bios else f'size=1GiB, type={ESP}'
+    sh("sfdisk", "-q", dev, text=f'label: gpt\n{first}\nsize=40GiB, type={LINUX}\nsize=5GiB, type={LINUX}\nsize=2GiB, type={LINUX}\n')
+    settle()
+    if not bios:
+        sh("mkfs.fat", "-F", "32", part(dev, 1))
+    for n, label in ((2, "oldroot"), (3, "oldhome"), (4, "data")):
+        sh("mkfs.ext4", "-q", "-F", "-L", label, part(dev, n))
+    for n, p in ((3, "asha/keepme.txt"), (4, "precious.txt")):
+        at = mounted(part(dev, n), "ext4", "/tmp/m")
+        os.makedirs(os.path.dirname(f"{at}/{p}"), exist_ok=True)
+        open(f"{at}/{p}", "w").write(f"keep {n}\n")
+        sh("umount", at)
+
+
+def plan_for(disk, mode, encrypt, ntfs):
+    choice = {
+        "disk": disk["id"], "mode": mode, "encrypt": encrypt,
+        "account": {"full_name": "Asha Rao", "username": "asha"}, "hostname": "forge-vm",
+        "locale": "en_IN.UTF-8", "timezone": "Asia/Kolkata", "keyboard": {"layout": "us", "variant": ""},
+    }
+    r = subprocess.run([f"{HOST}/crucible-core", "plan"], input=json.dumps({"choice": choice, "ntfs": ntfs}), capture_output=True, text=True)
+    return json.loads(r.stdout)
+
+
+def inspect():
+    return json.loads(sh(f"{HOST}/crucible-run", "inspect"))
+
+
+def patient():
+    """The machine this runs on is shared and slow at times; a disk that takes
+    a minute must not be reset under the guest's feet."""
+    for timeout in glob.glob("/sys/block/sd*/device/timeout"):
+        open(timeout, "w").write("600")
+
+
+def main():
+    patient()
+    disks = probe()["disks"]
+    for d in disks:
+        say("disk", d["id"]["path"], d["id"]["serial"], d["size_text"], "excluded:", d["excluded"])
+    usb = [d for d in disks if d["usb"]]
+    assert usb and usb[0]["excluded"] == "boot_medium", "the stick must be excluded"
+    say("check stick-excluded ok")
+    dev = target()["id"]["path"]
+    encrypt = scenario.startswith("enc")
+    ntfs = []
+    if scenario == "beside":
+        make_windows(dev)
+        # A hibernated Windows must be refused, and nothing touched.
+        c = mounted(part(dev, 3), "ntfs3", "/tmp/c")
+        open(f"{c}/hiberfil.sys", "wb").write(b"hibr" + bytes(8188))
+        sh("umount", c)
+        settle()
+        r = plan_for(target(), {"kind": "beside", "forge_bytes": 60_000_000_000}, False, inspect())
+        assert "hibernated" in r.get("error", ""), r
+        say("check hibernated-refused ok:", r["error"])
+        c = mounted(part(dev, 3), "ntfs3", "/tmp/c")
+        os.remove(f"{c}/hiberfil.sys")
+        sh("umount", c)
+        settle()
+        ntfs = inspect()
+        say("ntfs", json.dumps(ntfs))
+        mode = {"kind": "beside", "forge_bytes": 62_000_000_000}
+    elif scenario == "own":
+        make_own(dev)
+        settle()
+        esp = None if not os.path.exists("/sys/firmware/efi") else part(dev, 1)
+        mode = {"kind": "own", "root": part(dev, 2), "esp": esp, "boot": None, "home": {"part": part(dev, 3), "format": False}}
+    else:
+        mode = {"kind": "erase"}
+    settle()
+    made = plan_for(target(), mode, encrypt, ntfs)
+    if "error" in made:
+        sys.exit(f"FAIL plan: {made['error']}")
+    say("words", made["summary"]["loss"], "|", made["summary"]["loss_more"])
+
+    started = time.time()
+    p = subprocess.Popen([f"{HOST}/crucible-run", "install"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p.stdin.write(json.dumps(made["plan"]) + "\n" + json.dumps({"password": PASSWORD}) + "\n")
+    p.stdin.close()
+    last = None
+    for line in p.stdout:
+        last = json.loads(line)
+        if last["type"] != "progress" or last["percent"] % 10 == 0:
+            say("event", "done (with a recovery key)" if last.get("recovery_key") else line.strip())
+    code = p.wait()
+    say(f"install exit {code} after {int(time.time() - started)} s")
+    log = open("/var/log/crucible.log").read()
+    open(f"{HOST}/out-{scenario}.log", "w").write(log)
+    if code or last["type"] != "done":
+        sys.exit("FAIL install")
+    assert PASSWORD not in log, "password in the log"
+    if last.get("recovery_key"):
+        assert last["recovery_key"] not in log, "recovery key in the log"
+        open(f"{HOST}/out-{scenario}.key", "w").write(last["recovery_key"])
+    say("check no-secrets-in-log ok")
+    # In every mount namespace, not just this one.
+    for table in glob.glob("/proc/[0-9]*/mountinfo"):
+        try:
+            mounts = open(table).read()
+        except OSError:
+            continue
+        assert "/run/crucible/target" not in mounts, f"left mounted in {table}"
+    assert not os.path.exists("/dev/mapper/cryptroot"), "left open"
+    say("check nothing-left-open ok")
+
+    settle()
+    if scenario == "beside":
+        c = mounted(part(dev, 3), "ntfs3", "/tmp/c", "ro,force")
+        for p_, h in kept.items():
+            if p_.startswith("Users"):
+                assert sha(f"{c}/{p_}") == h, p_
+        sh("umount", c)
+        esp = mounted(part(dev, 1), "vfat", "/tmp/esp", "ro")
+        for p_, h in kept.items():
+            if p_.startswith("EFI"):
+                assert sha(f"{esp}/{p_}") == h, p_
+        sh("umount", esp)
+        say("check windows-files-and-loader-unchanged ok")
+    if scenario == "own":
+        at = mounted(part(dev, 4), "ext4", "/tmp/m", "ro")
+        assert open(f"{at}/precious.txt").read() == "keep 4\n"
+        sh("umount", at)
+        at = mounted(part(dev, 3), "ext4", "/tmp/m", "ro")
+        assert open(f"{at}/asha/keepme.txt").read() == "keep 3\n"
+        sh("umount", at)
+        say("check kept-partitions ok")
+    say("table", sh("lsblk", "-o", "NAME,SIZE,FSTYPE,PARTLABEL", dev).replace("\n", " ; "))
+    say("ALL-OK")
+
+
+try:
+    main()
+except SystemExit as e:
+    say(e)
+except Exception as e:
+    say("FAIL", type(e).__name__, e)
+say("END")
