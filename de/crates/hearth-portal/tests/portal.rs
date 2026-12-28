@@ -129,6 +129,8 @@ impl Permissions {
 #[derive(Default)]
 struct User {
     answer: Mutex<Option<Term>>,
+    /// Questions about this app are left up.
+    ignore: Mutex<Option<String>>,
     asked: Mutex<Vec<(String, Permission)>>,
     /// The sources offered in the last picker, and which one to take.
     offered: Mutex<Vec<String>>,
@@ -192,6 +194,9 @@ fn broker(dir: &std::path::Path, user: Arc<User>) {
             match event {
                 Event::Ask(q) => {
                     user.asked.lock().unwrap().push((q.app.to_string(), q.permission));
+                    if user.ignore.lock().unwrap().as_deref() == Some(q.app.as_str()) {
+                        continue;
+                    }
                     std::thread::sleep(Duration::from_millis(ARM_MS + 100));
                     let allow = *user.answer.lock().unwrap();
                     *user.offered.lock().unwrap() = q.pick.iter().map(|s| s.id.clone()).collect();
@@ -413,6 +418,28 @@ async fn only_what_was_picked_is_shared_and_a_closed_window_ends_it() {
     rig.select("", &session, 3).await;
     assert_eq!(rig.start("", &session).await, 0);
     assert_eq!(rig.user.asked.lock().unwrap().last().unwrap().0, "local.program.hearth-portal");
+}
+
+#[tokio::test]
+async fn an_unanswered_picker_does_not_hold_up_other_shares() {
+    let rig = Rig::new("stall", true).await;
+    rig.answer(Some(Term::Once));
+    *rig.user.ignore.lock().unwrap() = Some(APP.into());
+    let waiting = rig.create(APP, "/session/1").await;
+    let stuck = rig.start_screen(APP, &waiting);
+    let others = async {
+        until("the first picker", || !rig.user.asked.lock().unwrap().is_empty()).await;
+        for (app, path) in [("org.example.other", "/session/2"), ("", "/session/3")] {
+            let session = rig.create(app, path).await;
+            let code = tokio::time::timeout(Duration::from_secs(8), rig.start_screen(app, &session)).await;
+            assert_eq!(code.expect("held up by another app's picker"), 0);
+        }
+        assert_eq!(rig.heard("chose Monitor: TEST-1"), 2, "{:?}", rig.heard.lock().unwrap());
+    };
+    tokio::select! {
+        _ = stuck => panic!("the unanswered picker ended"),
+        () = others => {}
+    }
 }
 
 #[tokio::test]

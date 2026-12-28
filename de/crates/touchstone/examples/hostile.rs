@@ -184,7 +184,18 @@ fn watch(dir: &str) {
 fn stay() {
     let made = unsafe { libc::unshare(libc::CLONE_NEWUSER) };
     say("nested", sys(made as i64));
+    // Descriptors beyond the standard three: what was handed in.
+    let fds: Vec<String> = std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().parse::<u32>().is_ok_and(|n| n > 2))
+        .filter_map(|e| std::fs::read_link(e.path()).ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        // The listing's own.
+        .filter(|p| !p.ends_with("/fd"))
+        .collect();
     say("ready", "yes");
+    say("fds", fds.join(","));
     let mut line = String::new();
     let _ = std::io::stdin().read_line(&mut line);
 }

@@ -114,9 +114,13 @@ impl Audio {
                     _ => {}
                 }
             })));
-            ctx.borrow_mut()
-                .connect(None, CtxFlags::NOFAIL, None)
-                .map_err(|e| format!("pulse connect: {e}"))?;
+            let connected = ctx.borrow_mut().connect(None, CtxFlags::NOFAIL, None);
+            if let Err(e) = connected {
+                // Freeing a loop that is running and locked never returns.
+                ml.borrow_mut().unlock();
+                ml.borrow_mut().stop();
+                return Err(format!("pulse connect: {e}"));
+            }
         }
         ml.borrow_mut().unlock();
         let pa = Pa { ml, ctx };

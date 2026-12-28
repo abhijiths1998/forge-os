@@ -123,9 +123,13 @@ async fn run(args: Args) -> Result<(), String> {
             (audio::Audio::none(), tokio::sync::mpsc::unbounded_channel().1)
         }
     };
+    // Notifications have a connection of their own with nothing else on it: an
+    // app in a box that may notify can reach every object of whoever owns that
+    // name.
+    let notify_bus = zbus::Connection::session().await.map_err(|e| format!("session bus: {e}"))?;
     let thermal_tool = util::find_tool("forge-thermal");
     let system_bus = system.clone();
-    let ctx = Arc::new(Ctx { hub: hub.clone(), session: session.clone(), system, audio: audio.clone(), thermal_tool: thermal_tool.clone(), sync_theme: args.forged_compat || args.theme_sync });
+    let ctx = Arc::new(Ctx { hub: hub.clone(), session: session.clone(), notify_bus: notify_bus.clone(), owners: Default::default(), system, audio: audio.clone(), thermal_tool: thermal_tool.clone(), sync_theme: args.forged_compat || args.theme_sync });
 
     // Thermal profiles are static; load them before anyone connects.
     if let Some(tool) = &thermal_tool {
@@ -159,8 +163,8 @@ async fn run(args: Args) -> Result<(), String> {
     tokio::spawn(stats::run(ctx.clone()));
 
     if args.notifications {
-        session.object_server().at(notifications::PATH, notifications::Notifications { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;
-        own_name(&session, &args.notif_name, args.replace).await;
+        notify_bus.object_server().at(notifications::PATH, notifications::Notifications { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;
+        own_name(&notify_bus, &args.notif_name, args.replace).await;
     }
     if args.forged_compat {
         session.object_server().at(forged_compat::PATH, forged_compat::Forged { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;

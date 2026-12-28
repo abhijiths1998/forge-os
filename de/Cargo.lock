@@ -3421,14 +3421,18 @@ name = "touchstone"
 version = "0.1.0"
 dependencies = [
  "forge_ipc",
+ "futures-util",
  "libc",
  "serde",
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
+ "tokio",
+ "unicode-properties",
  "wayland-client",
  "wayland-protocols",
  "wayland-server",
+ "zbus",
 ]
 
 [[package]]

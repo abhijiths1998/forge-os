@@ -8,8 +8,12 @@ use std::{
     collections::HashMap,
     io::{BufRead, BufReader, Write},
     os::{
+        fd::AsRawFd,
         linux::net::SocketAddrExt,
-        unix::net::{SocketAddr, UnixListener},
+        unix::{
+            net::{SocketAddr, UnixListener},
+            process::CommandExt,
+        },
     },
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
@@ -21,10 +25,10 @@ use common::*;
 use touchstone::{
     clock::ManualClock,
     engine::Question,
-    ipc::{Client, Event, Reply, Request, Role, Subject},
+    ipc::{Client, Event, Reply, Request, Role, Secret, Subject},
     launcher::{self, App},
     portal_store::{Busctl, PortalStore},
-    types::{AppId, Effect, Folder, Permission as P, Setting},
+    types::{AppId, Effect, Folder, Kind, Permission as P, Setting},
 };
 
 const TOUCHSTONE: &str = env!("CARGO_BIN_EXE_touchstone");
@@ -517,6 +521,46 @@ fn descendants(of: i32) -> Vec<i32> {
 
 /// The real xdg-desktop-portal must see a box as a sandboxed app with our id,
 /// and our "Never" must stop it.
+#[test]
+fn nothing_the_caller_holds_open_is_handed_on() {
+    let mut world = World::new();
+    world.start_broker();
+    // Open in whoever starts the app, and not marked to close.
+    let secret = world.sandbox.paths.home.join("secret.txt");
+    let file = std::fs::File::open(&secret).unwrap();
+    let holds = |pid: i32| {
+        std::fs::read_dir(format!("/proc/{pid}/fd")).into_iter().flatten().flatten().any(|e| std::fs::read_link(e.path()).is_ok_and(|p| p == secret))
+    };
+    let check = |world: &World, boxed: bool| {
+        let fd = file.as_raw_fd();
+        let mut c = world.env(TOUCHSTONE);
+        c.arg("run").arg(hostile()).args(["--", "stay"]).stdin(Stdio::piped()).stdout(Stdio::piped());
+        // SAFETY: only dup2 between fork and exec.
+        unsafe {
+            c.pre_exec(move || if libc::dup2(fd, 100) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+        }
+        let mut child = spawn(&mut c);
+        let mut lines = BufReader::new(child.0.stdout.take().unwrap()).lines().map(Result::unwrap);
+        lines.find(|l| l == "ready=yes").unwrap();
+        let fds = lines.next().unwrap();
+        assert!(fds.starts_with("fds=") && !fds.contains("secret.txt"), "boxed={boxed}: the program got {fds}");
+        let started = child.0.id() as i32;
+        // The launcher itself has it, as it was given; nothing it started may.
+        // (With full access the launcher has become the program.)
+        let pids = if boxed { descendants(started) } else { vec![started] };
+        assert!(!pids.is_empty());
+        for pid in pids {
+            assert!(!holds(pid), "boxed={boxed}: {:?} holds it", std::fs::read_to_string(format!("/proc/{pid}/cmdline")));
+        }
+        child.0.stdin.take().unwrap().write_all(b"\n").unwrap();
+        child.0.wait().unwrap();
+    };
+    check(&world, true);
+    let kind = Request::SetKind { app: world.app().id, kind: Kind::Full, password: Some(Secret(b"sesame".to_vec())) };
+    assert!(matches!(world.admin().request(kind).unwrap(), Reply::Changed(_)));
+    check(&world, false);
+}
+
 #[test]
 fn portals_treat_the_box_as_that_app() {
     let mut world = World::new();

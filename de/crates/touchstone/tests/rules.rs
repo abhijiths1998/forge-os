@@ -176,6 +176,26 @@ fn rule_04_app_words_are_cleaned() {
     assert_eq!(touchstone::clean::clean("  \u{2066}\u{2069} ", 40), "");
 }
 
+#[test]
+fn rule_04_blanks_and_towers_go_and_names_stay() {
+    use touchstone::clean::{NAME, clean};
+    // The braille blank looks like a space and is not one.
+    assert_eq!(clean("Bank\u{2800}\u{2800}App", NAME), "BankApp");
+    // Towers of marks from outside the accent blocks: Thai, Telugu, Devanagari,
+    // Myanmar, an enclosing one.
+    for mark in ['\u{0E49}', '\u{0C3E}', '\u{093F}', '\u{102D}', '\u{0488}', '\u{1DA00}'] {
+        let got = clean(&format!("a{}b", mark.to_string().repeat(30)), NAME);
+        assert!(got.chars().count() <= 6, "{mark:?}: {got:?}");
+        // With nothing to sit on, it goes.
+        assert_eq!(clean(&mark.to_string(), NAME), "");
+    }
+    for name in [
+        "हिन्दी ज़िंदगी फ़ोटो लड़कियों", "తెలుగు ఫోటోలు స్త్రీ", "ที่นี่ กุ้ง ผู้ใช้", "مُحَمَّد الصُّوَر الرَّحْمَٰن", "Tiếng Việt",
+    ] {
+        assert_eq!(clean(name, 80), name);
+    }
+}
+
 // 5. Taking back works at once, or says that it can't.
 #[test]
 fn rule_05_taking_back_is_honest() {

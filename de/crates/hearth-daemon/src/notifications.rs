@@ -1,9 +1,9 @@
 //! org.freedesktop.Notifications (spec 1.2) and the notification history.
 
-use std::{collections::HashMap, path::PathBuf, sync::Arc, sync::atomic::Ordering};
+use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc, sync::atomic::Ordering};
 
 use forge_ipc::{Event, Notification, NotificationAction};
-use zbus::{interface, zvariant::{OwnedValue, Structure}};
+use zbus::{interface, message::Header, zvariant::{OwnedValue, Structure}};
 
 use crate::{
     state::{Ctx, Hub},
@@ -17,6 +17,37 @@ const HISTORY_CAP: usize = 100;
 // NotificationClosed reasons.
 pub const DISMISSED: u32 = 2;
 pub const CLOSED: u32 = 3;
+
+/// How many senders are remembered.
+const OWNERS_CAP: usize = 500;
+
+/// Who sent a notification.
+#[derive(Clone)]
+pub struct Owner {
+    /// The sandboxed app; `None`: a program of the user's own.
+    app: Option<String>,
+    /// Its bus connection, the only one told what becomes of it.
+    sender: String,
+}
+
+pub type Owners = BTreeMap<u32, Owner>;
+
+/// The sandboxed app behind a caller. Its bus proxy carries `.flatpak-info`;
+/// a caller that can't be looked at counts as an app of its own.
+async fn sandboxed(bus: &zbus::Connection, sender: &str) -> Option<String> {
+    let unknown = || Some(sender.to_string());
+    let dbus = "org.freedesktop.DBus";
+    let Ok(reply) = bus.call_method(Some(dbus), "/org/freedesktop/DBus", Some(dbus), "GetConnectionUnixProcessID", &sender).await else {
+        return unknown();
+    };
+    let Ok(pid) = reply.body().deserialize::<u32>() else { return unknown() };
+    let root = format!("/proc/{pid}/root");
+    match std::fs::read_to_string(format!("{root}/.flatpak-info")) {
+        Ok(info) => info.lines().find_map(|l| l.strip_prefix("name=")).map(str::to_string).or_else(unknown),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && std::fs::metadata(&root).is_ok() => None,
+        Err(_) => unknown(),
+    }
+}
 
 pub struct Notifications {
     pub ctx: Arc<Ctx>,
@@ -118,7 +149,16 @@ pub fn store(hub: &Hub, mut n: Notification, transient: bool) -> (Notification, 
 impl Ctx {
     pub async fn emit_closed(&self, id: u32, reason: u32) {
         self.hub.emit(Event::NotificationClosed { id });
-        let _ = self.session.emit_signal(None::<&str>, PATH, NAME, "NotificationClosed", &(id, reason)).await;
+        let owner = self.owners.lock().unwrap().remove(&id);
+        if let Some(o) = owner {
+            let _ = self.notify_bus.emit_signal(Some(o.sender.as_str()), PATH, NAME, "NotificationClosed", &(id, reason)).await;
+        }
+    }
+
+    /// Whether a caller may replace or close this notification: a boxed app
+    /// only its own.
+    fn may_touch(&self, app: Option<&str>, id: u32) -> bool {
+        app.is_none() || self.owners.lock().unwrap().get(&id).is_some_and(|o| o.app.as_deref() == app)
     }
 
     /// Remove from history (and the image file); false if it wasn't there.
@@ -141,7 +181,10 @@ impl Ctx {
         if !exists {
             return Err("no such notification".into());
         }
-        self.session.emit_signal(None::<&str>, PATH, NAME, "ActionInvoked", &(id, key)).await.map_err(|e| e.to_string())?;
+        let owner = self.owners.lock().unwrap().get(&id).cloned();
+        if let Some(o) = owner {
+            self.notify_bus.emit_signal(Some(o.sender.as_str()), PATH, NAME, "ActionInvoked", &(id, key)).await.map_err(|e| e.to_string())?;
+        }
         self.close_notification(id, DISMISSED).await;
         Ok(())
     }
@@ -167,9 +210,15 @@ impl Notifications {
         actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] bus: &zbus::Connection,
     ) -> u32 {
+        let sender = header.sender().map(ToString::to_string).unwrap_or_default();
+        let app = sandboxed(bus, &sender).await;
         let hub = &self.ctx.hub;
-        let exists = replaces_id != 0 && hub.read(|s| s.notifications.iter().any(|n| n.id == replaces_id));
+        let exists = replaces_id != 0
+            && hub.read(|s| s.notifications.iter().any(|n| n.id == replaces_id))
+            && self.ctx.may_touch(app.as_deref(), replaces_id);
         let id = if exists { replaces_id } else { hub.next_notification_id.fetch_add(1, Ordering::Relaxed) };
         let urgency = hints.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()).map_or(1, |u| u.min(2) as u32);
         let transient = hints.get("transient").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
@@ -187,6 +236,13 @@ impl Notifications {
             timeout_ms: expire_timeout,
             image,
         };
+        {
+            let mut owners = self.ctx.owners.lock().unwrap();
+            owners.insert(id, Owner { app, sender });
+            while owners.len() > OWNERS_CAP {
+                owners.pop_first();
+            }
+        }
         let (n, popup) = store(hub, n, transient);
         if popup {
             hub.emit(Event::Notification { notification: n });
@@ -194,8 +250,12 @@ impl Notifications {
         id
     }
 
-    async fn close_notification(&self, id: u32) {
-        self.ctx.close_notification(id, CLOSED).await;
+    async fn close_notification(&self, id: u32, #[zbus(header)] header: Header<'_>, #[zbus(connection)] bus: &zbus::Connection) {
+        let sender = header.sender().map(ToString::to_string).unwrap_or_default();
+        let app = sandboxed(bus, &sender).await;
+        if self.ctx.may_touch(app.as_deref(), id) {
+            self.ctx.close_notification(id, CLOSED).await;
+        }
     }
 
     fn get_capabilities(&self) -> Vec<&'static str> {

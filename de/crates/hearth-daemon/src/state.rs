@@ -119,6 +119,10 @@ impl Hub {
 pub struct Ctx {
     pub hub: Arc<Hub>,
     pub session: zbus::Connection,
+    /// Serves org.freedesktop.Notifications, and nothing else.
+    pub notify_bus: zbus::Connection,
+    /// Who sent each notification.
+    pub owners: Mutex<crate::notifications::Owners>,
     pub system: Option<zbus::Connection>,
     pub audio: Audio,
     pub thermal_tool: Option<std::path::PathBuf>,

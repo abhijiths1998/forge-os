@@ -418,11 +418,16 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     a
 }
 
-/// Lets exactly these descriptors through to the child.
+/// Lets exactly these descriptors through to the program started, beside the
+/// three standard ones. Whatever else this process was handed stays behind.
 fn pass(command: &mut Command, fds: Vec<i32>) {
-    // SAFETY: only fcntl between fork and exec.
+    // SAFETY: only system calls between fork and exec.
     unsafe {
         command.pre_exec(move || {
+            // Marked, not closed: the pipe that reports a failed exec is one.
+            if libc::syscall(libc::SYS_close_range, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) < 0 {
+                return Err(io::Error::last_os_error());
+            }
             for fd in &fds {
                 if libc::fcntl(*fd, libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
@@ -431,6 +436,14 @@ fn pass(command: &mut Command, fds: Vec<i32>) {
             Ok(())
         });
     }
+}
+
+/// Replaces this process with a program that gets no box.
+fn hand_over(argv: &[OsString]) -> io::Error {
+    let mut c = Command::new(&argv[0]);
+    c.args(&argv[1..]);
+    pass(&mut c, Vec::new());
+    c.exec()
 }
 
 fn memfd(bytes: &[u8]) -> io::Result<fs::File> {
@@ -498,8 +511,14 @@ fn start_proxy(session: &Session, app: &App, grants: &Grants, dir: &Path, instan
     if grants.portals {
         c.arg("--talk=org.freedesktop.portal.Desktop").arg("--talk=org.freedesktop.portal.Documents");
     }
+    // Not --talk, which would open every object of whoever serves the name.
+    // No --broadcast either: what a server broadcasts is about everyone's
+    // notifications, and ours tells the sender alone.
     if grants.notifications {
-        c.arg("--talk=org.freedesktop.Notifications");
+        let name = "org.freedesktop.Notifications";
+        for method in ["Notify", "CloseNotification", "GetCapabilities", "GetServerInformation"] {
+            c.arg(format!("--call={name}={name}.{method}@/org/freedesktop/Notifications"));
+        }
     }
     pass(&mut c, vec![info_write.as_raw_fd(), ready_write.as_raw_fd()]);
     let child = c.spawn()?;
@@ -596,7 +615,7 @@ impl Drop for Cleanup {
 /// Flatpak, replace this process instead.
 pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i32> {
     if app.flatpak {
-        return Err(Command::new(&app.argv[0]).args(&app.argv[1..]).exec());
+        return Err(hand_over(&app.argv));
     }
     let paths = &session.paths;
     let launch = Launch {
@@ -621,7 +640,7 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
         if let (Some(file), Some(first)) = (&app.file, argv.first_mut()) {
             *first = file.into();
         }
-        return Err(Command::new(&argv[0]).args(&argv[1..]).exec());
+        return Err(hand_over(&argv));
     }
 
     let dir = paths.runtime.join("ts").join(&instance);

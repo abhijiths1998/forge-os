@@ -143,6 +143,20 @@ long time, so it must not block an event loop.
   nothing.
 - While locked a shared window or screen sends nothing, and goes on after
   unlocking.
+- **Open: a share can stay on its old picture after a window is resized**
+  (xdg-desktop-portal-wlr 0.8.4, PipeWire 1.6.12). Seen in most runs of a rig
+  that resizes over and over. hearth-comp sends the new size and `done`, then
+  answers the next frames `ready` with full damage; xdpw queues both of its
+  buffers into the renegotiated stream, the consumer receives neither, they
+  never come back, and xdpw logs "out of buffers" for good. The same with a
+  consumer that returns at once (`fakesink sync=false`), with `always-copy` and
+  with `min-buffers=8`, and with the frame not failed at all. So the loss is
+  between xdpw and PipeWire's renegotiation; the exact step is not found, and no
+  workaround in the compositor was found. Stopping the share and starting it
+  again recovers. The same "out of buffers" for good has also appeared at the
+  start of a share with no resize, also with a compositor from before these
+  changes. xdpw also segfaulted once while a session was being closed. Not
+  tried: a browser as the consumer.
 
 ### Who may have full access (changed in review)
 
@@ -251,13 +265,27 @@ minute and one of any every five seconds, never from inside a box.
 A box never gets the sound server's socket. `touchstone run` serves its own
 PulseAudio socket, forwarding an allowlist: the app's own playback always;
 recording only after a `Check(microphone)` and never from a speaker's monitor or
-another app's stream; no shared memory; routing properties removed. It is sent
+another app's stream; no shared memory; routing properties removed. A reply is
+read only as the answer to the command sent under its tag (a tag still waiting
+is refused), and a microphone taken back while a request is being decided
+refuses it. It is sent
 `InUse`, and `Revoked` cuts the recording at once (no restart). Native PipeWire
 clients and JACK programs get no sound.
 
 Protocol, added without changing any message: a launcher may `Check` and `InUse`
 its own box's instance; it receives `Revoked` for the microphone; a gate's
 `InUse{Pid}` for a host program is filed under `local.program.<name>`.
+
+### What a box may say on the bus
+
+`--talk` opens every object of whoever serves a name, so notifications are
+`--call` rules for the four methods, with no broadcasts, and hearth-daemon
+serves them from a connection with nothing else on it. A boxed app (known by the
+`.flatpak-info` of its bus proxy) may replace or close only its own, and
+`ActionInvoked` and `NotificationClosed` go to the sender alone. The portals
+keep `--talk`: they are made to face sandboxed apps and tell them apart.
+Descriptors the launcher was handed are closed for the box, the bus proxy and a
+full-access start alike.
 
 ### Later
 
@@ -280,6 +308,11 @@ into" folder (a fresh `~/Videos/<App>`).
 - **Clipboard:** a box's window the user has typed into or clicked can read and
   set the clipboard, as any focused window can.
 - **X11** (off by default) has no isolation: keys and windows of all X programs.
+  An app given X11 can also take the keyboard focus: its windows come through
+  XWayland, where the compositor can't tell which box they are from, so the
+  rule that keeps a box's window behind doesn't apply. Temper's warning: "With
+  X11 this app can see what you type into other X11 apps, and can put its own
+  window in front to catch your typing."
 - **GPU** (on by default, render and compute nodes only) exposes the driver
   and much of `/sys`.
 - **userns** (off by default; browsers and Electron need it) exposes far more of

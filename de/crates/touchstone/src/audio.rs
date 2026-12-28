@@ -17,12 +17,16 @@
 //!   removed, and the app's id is ours, not what it claims.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io::{self, Read, Write},
     net::Shutdown,
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
     time::Duration,
 };
 
@@ -44,6 +48,8 @@ impl Microphone for NoMicrophone {
 
 const MAX_FRAME: usize = 4 << 20;
 const MAX_CLIENTS: usize = 32;
+/// Commands of one connection still waiting for the server's answer.
+const MAX_PENDING: usize = 4096;
 const COMMAND: u32 = u32::MAX;
 const INVALID: u32 = u32::MAX;
 /// Tags from here up are our own questions to the server.
@@ -61,6 +67,7 @@ mod cmd {
     pub const GET_SOURCE_INFO: u32 = 23;
     pub const GET_SINK_INPUT_INFO: u32 = 29;
     pub const SET_SINK_INPUT_VOLUME: u32 = 37;
+    pub const PLAYBACK_STREAM_KILLED: u32 = 64;
     pub const SUBSCRIBE_EVENT: u32 = 66;
     pub const SET_SINK_INPUT_MUTE: u32 = 69;
     pub const UPDATE_RECORD_PROPLIST: u32 = 80;
@@ -249,15 +256,21 @@ fn refusal(tag: u32) -> Vec<u8> {
 
 #[derive(Default)]
 struct State {
-    playback_channels: HashSet<u32>,
-    /// Sink-input indexes of this client's own streams.
-    own_streams: HashSet<u32>,
-    creating_playback: HashSet<u32>,
-    creating_record: HashSet<u32>,
+    /// This client's playback channels, each with its sink-input index.
+    playback: HashMap<u32, u32>,
+    /// Tags forwarded and not yet answered, with their command: a reply is
+    /// only ever read as the answer to that command.
+    pending: HashMap<u32, u32>,
     record_channels: HashSet<u32>,
     may_record: bool,
     /// Counted among the connections that are recording.
     reporting: bool,
+}
+
+impl State {
+    fn own(&self, sink_input: u32) -> bool {
+        self.playback.values().any(|i| *i == sink_input)
+    }
 }
 
 struct Link {
@@ -285,12 +298,14 @@ pub struct Proxy {
     links: Mutex<Vec<Arc<Link>>>,
     /// Connections recording now: "in use" until the last one stops.
     recording: Mutex<usize>,
+    /// How often the microphone has been taken back.
+    revoked: AtomicU64,
 }
 
 impl Proxy {
     /// Serves `listener` on its own threads; they sleep while nothing plays.
     pub fn start(listener: UnixListener, server: PathBuf, app: String, mic: Arc<dyn Microphone>) -> Arc<Proxy> {
-        let proxy = Arc::new(Proxy { server, app, mic, links: Mutex::new(Vec::new()), recording: Mutex::new(0) });
+        let proxy = Arc::new(Proxy { server, app, mic, links: Mutex::new(Vec::new()), recording: Mutex::new(0), revoked: AtomicU64::new(0) });
         let accepting = proxy.clone();
         std::thread::spawn(move || {
             for client in listener.incoming() {
@@ -305,6 +320,9 @@ impl Proxy {
 
     /// The microphone was taken back: every recording ends now.
     pub fn stop_recording(&self) {
+        // Counted first: a request still being decided sees it under its
+        // connection's lock, or is already marked and is cut off below.
+        self.revoked.fetch_add(1, Ordering::SeqCst);
         for link in self.links.lock().unwrap().iter() {
             let state = link.state.lock().unwrap();
             if state.may_record {
@@ -364,7 +382,7 @@ impl Proxy {
             let frame = read_frame(&mut from)?;
             if frame.channel != COMMAND {
                 // Sound to be played, for a stream of its own.
-                if link.state.lock().unwrap().playback_channels.contains(&frame.channel) {
+                if link.state.lock().unwrap().playback.contains_key(&frame.channel) {
                     to.write_all(&frame_bytes(frame.channel, frame.offset, frame.flags, &frame.body))?;
                 }
                 continue;
@@ -375,6 +393,13 @@ impl Proxy {
             let (Some(what), Some(tag)) = (command_value.u32(), tag_value.u32()) else { return Err(bad()) };
             if tag >= OURS {
                 return Err(bad());
+            }
+            {
+                let state = link.state.lock().unwrap();
+                // Two commands under one tag: their answers couldn't be told apart.
+                if state.pending.contains_key(&tag) || state.pending.len() >= MAX_PENDING {
+                    return Err(bad());
+                }
             }
             let forward = match what {
                 cmd::CREATE_RECORD => {
@@ -387,12 +412,7 @@ impl Proxy {
                 link.answer(&refusal(tag))?;
                 continue;
             };
-            if what == cmd::CREATE_PLAYBACK {
-                link.state.lock().unwrap().creating_playback.insert(tag);
-            }
-            if what == cmd::CREATE_RECORD {
-                link.state.lock().unwrap().creating_record.insert(tag);
-            }
+            link.state.lock().unwrap().pending.insert(tag, what);
             to.write_all(&command(what, tag, &args))?;
         }
     }
@@ -410,12 +430,12 @@ impl Proxy {
         let first = rest.first().and_then(Value::u32);
         match what {
             cmd::GET_SINK_INPUT_INFO | cmd::SET_SINK_INPUT_VOLUME | cmd::SET_SINK_INPUT_MUTE
-                if !first.is_some_and(|i| state.own_streams.contains(&i)) =>
+                if !first.is_some_and(|i| state.own(i)) =>
             {
                 return None;
             }
             cmd::DELETE_PLAYBACK => {
-                state.playback_channels.remove(&first?);
+                state.playback.remove(&first?);
             }
             cmd::DELETE_RECORD if state.record_channels.remove(&first?) && state.record_channels.is_empty() => {
                 self.recorded(&mut state, false);
@@ -463,6 +483,7 @@ impl Proxy {
         if rest.get(proplist_at + 1).and_then(Value::u32) != Some(INVALID) {
             return Ok(None);
         }
+        let taken_back = self.revoked.load(Ordering::SeqCst);
         if !self.mic.allowed() {
             return Ok(None);
         }
@@ -495,6 +516,10 @@ impl Proxy {
             }
         }
         let mut state = link.state.lock().unwrap();
+        // Taken back while the answer was on its way.
+        if self.revoked.load(Ordering::SeqCst) != taken_back {
+            return Ok(None);
+        }
         state.may_record = true;
         self.recorded(&mut state, true);
         Ok(Some(out))
@@ -522,14 +547,24 @@ fn from_server(link: &Link, answers: mpsc::Sender<Vec<u8>>) -> io::Result<()> {
         }
         let mut state = link.state.lock().unwrap();
         match what {
-            cmd::REPLY if state.creating_playback.remove(&tag) => {
-                if let (Some(channel), Some(index)) = (word(2), word(3)) {
-                    state.playback_channels.insert(channel);
-                    state.own_streams.insert(index);
+            cmd::REPLY | cmd::ERROR => {
+                // An answer to nothing that was asked is not passed on.
+                let Some(asked) = state.pending.remove(&tag) else { continue };
+                match (what, asked) {
+                    (cmd::REPLY, cmd::CREATE_PLAYBACK) => {
+                        if let (Some(channel), Some(index)) = (word(2), word(3)) {
+                            state.playback.insert(channel, index);
+                        }
+                    }
+                    (cmd::REPLY, cmd::CREATE_RECORD) => state.record_channels.extend(word(2)),
+                    _ => {}
                 }
             }
-            cmd::REPLY if state.creating_record.remove(&tag) => {
-                state.record_channels.extend(word(2));
+            // The server may hand its index to someone else.
+            cmd::PLAYBACK_STREAM_KILLED => {
+                if let Some(channel) = word(2) {
+                    state.playback.remove(&channel);
+                }
             }
             cmd::SUBSCRIBE_EVENT => {
                 let (Some(event), Some(index)) = (word(2), word(3)) else { continue };
@@ -538,7 +573,7 @@ fn from_server(link: &Link, answers: mpsc::Sender<Vec<u8>>) -> io::Result<()> {
                 let fine = match event & 0x0F {
                     0 | 7 | 9 => true,
                     1 => state.may_record,
-                    2 => state.own_streams.contains(&index),
+                    2 => state.own(index),
                     _ => false,
                 };
                 if !fine {
@@ -577,6 +612,71 @@ mod tests {
         let keys: Vec<&[u8]> = proplist(&out).unwrap().0.iter().map(|e| e.0).collect();
         assert_eq!(keys, [&b"media.name"[..], b"application.id"]);
         assert!(out.windows(10).any(|w| w == b"org.x.mine") && !out.windows(5).any(|w| w == b"other"));
+    }
+
+    fn words(words: &[u32]) -> Vec<u8> {
+        let mut out = Vec::new();
+        words.iter().for_each(|w| put_u32(&mut out, *w));
+        out
+    }
+
+    /// The command, tag and first argument of the next frame.
+    fn next(from: &mut UnixStream) -> io::Result<(u32, u32, Option<u32>)> {
+        let frame = read_frame(from)?;
+        let args = values(&frame.body).unwrap();
+        Ok((args[0].u32().unwrap(), args[1].u32().unwrap(), args.get(2).and_then(Value::u32)))
+    }
+
+    /// A filter in front of a scripted server: the client, and the server's end.
+    fn rig(name: &str) -> (UnixStream, UnixStream) {
+        let dir = std::env::temp_dir().join(format!("ts-audio-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let listener = UnixListener::bind(dir.join("server")).unwrap();
+        let ours = UnixListener::bind(dir.join("box")).unwrap();
+        Proxy::start(ours, dir.join("server"), "org.x.app".into(), Arc::new(NoMicrophone));
+        let client = UnixStream::connect(dir.join("box")).unwrap();
+        let server = listener.accept().unwrap().0;
+        for s in [&client, &server] {
+            s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        (client, server)
+    }
+
+    #[test]
+    fn a_refused_playback_does_not_lend_its_tag_to_another_reply() {
+        let (mut client, mut server) = rig("error");
+        // The server refuses a stream.
+        client.write_all(&command(cmd::CREATE_PLAYBACK, 1, &[])).unwrap();
+        assert_eq!(next(&mut server).unwrap().1, 1);
+        server.write_all(&command(cmd::ERROR, 1, &words(&[3]))).unwrap();
+        assert_eq!(next(&mut client).unwrap().0, cmd::ERROR);
+        // The same tag for a question whose answer looks like (channel, index).
+        client.write_all(&command(20, 1, &[])).unwrap();
+        next(&mut server).unwrap();
+        server.write_all(&command(cmd::REPLY, 1, &words(&[0, 777]))).unwrap();
+        assert_eq!(next(&mut client).unwrap().0, cmd::REPLY);
+        // 777 is someone else's stream, and stays so.
+        client.write_all(&command(cmd::SET_SINK_INPUT_VOLUME, 2, &words(&[777]))).unwrap();
+        assert_eq!(next(&mut client).unwrap(), (cmd::ERROR, 2, Some(1)));
+        // A stream the server did make is the app's own.
+        client.write_all(&command(cmd::CREATE_PLAYBACK, 3, &[])).unwrap();
+        assert_eq!(next(&mut server).unwrap().1, 3, "the refused command reached the server");
+        server.write_all(&command(cmd::REPLY, 3, &words(&[0, 5]))).unwrap();
+        next(&mut client).unwrap();
+        client.write_all(&command(cmd::SET_SINK_INPUT_VOLUME, 4, &words(&[5]))).unwrap();
+        assert_eq!(next(&mut server).unwrap(), (cmd::SET_SINK_INPUT_VOLUME, 4, Some(5)));
+    }
+
+    #[test]
+    fn a_tag_still_waiting_is_not_taken_twice() {
+        let (mut client, mut server) = rig("twice");
+        client.write_all(&command(cmd::CREATE_PLAYBACK, 1, &[])).unwrap();
+        next(&mut server).unwrap();
+        client.write_all(&command(20, 1, &[])).unwrap();
+        // Hung up, with nothing more forwarded.
+        assert!(next(&mut server).is_err());
+        assert!(next(&mut client).is_err());
     }
 
     #[test]

@@ -42,7 +42,8 @@ pub struct ScreenCast {
     /// What each session selected, kept back from the streamer until the
     /// user has picked: it runs its chooser while being told.
     selected: Mutex<HashMap<OwnedObjectPath, Selected>>,
-    /// One start at a time, so the chooser answers for the right one.
+    /// One chooser at a time, so it answers for the right start. Never held
+    /// while a person is asked.
     starting: tokio::sync::Mutex<()>,
     chosen: Chosen,
 }
@@ -206,7 +207,6 @@ impl ScreenCast {
         options: HashMap<String, Value<'_>>,
         #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
-        let _one = self.starting.lock().await;
         let Some(selected) = self.selected.lock().unwrap().remove(&session_handle) else {
             return (FAILED, Results::new());
         };
@@ -218,9 +218,13 @@ impl ScreenCast {
             Ok(Err(())) if app_id.is_empty() => None,
             _ => return (CANCELLED, Results::new()),
         };
-        *self.chosen.lock().unwrap() = source.clone();
-        let told = forward(connection, "SelectSources", &(&selected.handle, &session_handle, app_id, &selected.options)).await;
-        *self.chosen.lock().unwrap() = None;
+        let told = {
+            let _one = self.starting.lock().await;
+            *self.chosen.lock().unwrap() = source.clone();
+            let told = forward(connection, "SelectSources", &(&selected.handle, &session_handle, app_id, &selected.options)).await;
+            *self.chosen.lock().unwrap() = None;
+            told
+        };
         if told.0 != 0 {
             return told;
         }

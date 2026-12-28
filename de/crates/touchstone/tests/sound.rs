@@ -280,6 +280,33 @@ fn with_the_microphone_only_a_microphone_can_be_recorded() {
     assert_eq!(record(&boxed, &[]), (false, 0));
 }
 
+/// Says yes, and has the permission taken back before the answer arrives.
+#[derive(Default)]
+struct TakenBack {
+    proxy: std::sync::OnceLock<Arc<Proxy>>,
+    recording: AtomicUsize,
+}
+
+impl Microphone for TakenBack {
+    fn allowed(&self) -> bool {
+        self.proxy.get().unwrap().stop_recording();
+        true
+    }
+    fn in_use(&self, on: bool) {
+        self.recording.fetch_add(usize::from(on), Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_microphone_taken_back_while_asking_records_nothing() {
+    let sound = Sound::new();
+    let mic = Arc::new(TakenBack::default());
+    let (boxed, proxy) = sound.proxy("box", mic.clone());
+    let _ = mic.proxy.set(proxy);
+    assert_eq!(record(&boxed, &[]), (false, 0));
+    assert_eq!(mic.recording.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn a_program_of_the_users_that_records_is_seen_on_the_graph() {
     let sound = Sound::new();
