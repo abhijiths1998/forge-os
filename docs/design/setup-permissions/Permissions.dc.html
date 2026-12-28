@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Permissions in Temper</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#f4b08f}a:hover{color:#ffd0b8}
+.r{font:500 15px/1.45 'Plus Jakarta Sans',sans-serif;color:#f3f1f6;font-variant-numeric:tabular-nums}
+.r *{box-sizing:border-box}
+.r button,.r input,.r select{font:inherit;color:inherit}
+.g{background:linear-gradient(165deg,#ffffff21,#ffffff05 38%),#181c34b8;backdrop-filter:blur(22px) saturate(1.45);border:1px solid #ffffff3d;border-top-color:#ffffff8c;box-shadow:0 18px 50px -12px #0a0e2299}
+.r .b{height:46px;padding:0 20px;border:0;border-radius:15px;background:#ffffff1f;font-weight:600;cursor:pointer}.r .b:hover{background:#ffffff33}
+.r .p{background:#f4b08f;color:#2a1a22}.r .p:hover{background:#ffc4a7}
+.r .o{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:1.5px solid transparent;border-radius:16px;background:#ffffff14;padding:12px 14px;cursor:pointer}
+.r .o:hover{background:#ffffff24}.r .on{background:#ffffff30;border-color:#f4b08f}
+.r .f{height:44px;border:0;border-radius:13px;background:#ffffff1f;padding:0 12px;cursor:pointer}.r option{background:#262b4a}
+.r .a{border:0;padding:0;display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 0 #ffffff66,0 2px 6px #0b102433;flex:none}
+.r :focus-visible{outline:2px solid #f4b08f;outline-offset:2px}
+.d{color:#d6d3e2;font-size:13.5px}
+</style>
+</helmet>
+<div class="r" style="position:relative;width:1280px;height:800px;overflow:hidden;background:#1b2144">
+<img src="/_blob/77475906d592c15779f1f687ff3ff335" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+<div class="g" style="position:absolute;left:60px;top:48px;width:1160px;height:704px;border-radius:22px;display:flex;overflow:hidden">
+<nav aria-label="Apps" style="width:312px;background:#ffffff0d;padding:20px 14px;display:flex;flex-direction:column;gap:4px">
+<div style="display:flex;gap:9px;padding:0 10px 14px" aria-hidden="true"><i style="width:12px;height:12px;border-radius:6px;background:#f4b08f"></i><i style="width:12px;height:12px;border-radius:6px;background:#ffffff40"></i><i style="width:12px;height:12px;border-radius:6px;background:#ffffff40"></i></div>
+<div style="display:flex;background:#ffffff17;border-radius:15px;padding:4px;margin-bottom:10px"><button class="b" style="flex:1;height:44px;border-radius:12px;background:{{tabA}}" onClick="{{showApps}}" aria-pressed="{{isApps}}">Apps</button><button class="b" style="flex:1;height:44px;border-radius:12px;background:{{tabB}}" onClick="{{showLog}}" aria-pressed="{{isLog}}">Activity</button></div>
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="2"><div class="d" style="padding:10px 12px 6px">{{g.n}}</div><sc-for list="{{g.apps}}" as="a" hint-placeholder-count="4"><button class="{{a.cls}}" onClick="{{a.go}}" style="padding:9px 12px;background:{{a.back}}"><span class="a" style="width:36px;height:36px;border-radius:11px;background:{{a.bg}};font-weight:700">{{a.l}}</span><span style="flex:1"><b style="font-weight:600;display:block;line-height:1.3">{{a.n}}</b><span class="d">{{a.s}}</span></span></button></sc-for></sc-for>
+</nav>
+<main style="flex:1;padding:28px 32px;overflow:hidden">
+<sc-if value="{{isApps}}" hint-placeholder-val="{{true}}">
+<div style="display:flex;gap:18px;align-items:center"><span class="a" style="width:60px;height:60px;border-radius:18px;background:{{app.bg}};font-size:24px;font-weight:700">{{app.l}}</span><div style="flex:1"><h1 style="margin:0;font-size:29px;line-height:1.15;font-weight:500;letter-spacing:-.02em">{{app.n}}</h1><span class="d">{{app.from}}</span></div><sc-if value="{{app.boxed}}" hint-placeholder-val="{{true}}"><button class="b" onClick="{{reset}}">Take everything back</button></sc-if></div>
+<div style="margin:20px 0 14px;border-radius:18px;padding:15px 18px;background:{{app.noteBg}};color:{{app.noteC}}"><b style="font-weight:600;display:block">{{app.noteA}}</b><span>{{app.noteB}}</span></div>
+<div style="display:grid;gap:6px"><sc-for list="{{rows}}" as="p" hint-placeholder-count="7"><div style="display:flex;gap:16px;align-items:center;background:#ffffff12;border-radius:15px;padding:7px 8px 7px 18px;min-height:58px"><span style="flex:1"><b style="font-weight:600;display:block;line-height:1.3">{{p.n}}</b><span class="d">{{p.i}}</span></span><sc-if value="{{p.can}}" hint-placeholder-val="{{true}}"><select class="f" style="width:172px" aria-label="{{p.n}}" value="{{p.v}}" onChange="{{p.set}}"><sc-for list="{{p.opts}}" as="o" hint-placeholder-count="3"><option value="{{o}}">{{o}}</option></sc-for></select></sc-if><sc-if value="{{p.fixed}}" hint-placeholder-val="{{false}}"><span style="padding-right:14px;font-weight:600">{{p.v}}</span></sc-if></div></sc-for></div>
+</sc-if>
+<sc-if value="{{isLog}}" hint-placeholder-val="{{false}}">
+<h1 style="margin:0 0 6px;font-size:29px;line-height:1.15;font-weight:500;letter-spacing:-.02em">Who used what today</h1>
+<p style="margin:0 0 20px" class="d">Kept on this laptop for 30 days, then deleted. Apps can't read or change it.</p>
+<div style="display:grid;gap:7px"><sc-for list="{{log}}" as="e" hint-placeholder-count="8"><div style="display:flex;gap:18px;align-items:center;background:{{e.bg}};border-radius:15px;padding:12px 18px"><span style="width:52px">{{e.t}}</span><b style="font-weight:600;width:130px">{{e.a}}</b><span style="flex:1">{{e.w}}</span><span class="d">{{e.r}}</span></div></sc-for></div>
+</sc-if>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { tab: 'apps', i: 0, v: {} }; }
+  renderVals() {
+    const S = this.state;
+    const A = [
+      { n: 'Huddle', l: 'H', s: 'Camera, microphone', from: 'Installed from Bloomery', boxed: true, bg: 'linear-gradient(160deg,#8fa3e6,#5a6bb8)', v: ['While open', 'While open', 'Ask', 'Never', 'Files you pick', 'Allowed', 'Never'] },
+      { n: 'Reel', l: 'R', s: 'Asks for the screen', from: 'Opened from a downloaded AppImage', boxed: true, bg: 'linear-gradient(160deg,#e59bb0,#a85f86)', v: ['Never', 'Ask', 'Ask', 'Never', 'Files you pick', 'Blocked', 'Never'] },
+      { n: 'Darkroom', l: 'D', s: 'Pictures folder', from: 'Installed from Bloomery', boxed: true, bg: 'linear-gradient(160deg,#f3cf8e,#c98f4c)', v: ['Never', 'Never', 'Never', 'Never', 'Pictures', 'Allowed', 'Never'] },
+      { n: 'PasteBuddy', l: 'P', s: 'Nothing allowed', from: 'Opened from a downloaded .deb, unknown maker', boxed: true, bg: 'linear-gradient(160deg,#aab0c6,#727a96)', v: ['Never', 'Never', 'Never', 'Never', 'Files you pick', 'Blocked', 'Never'] },
+      { n: 'Terminal', l: 'T', s: 'Everything', from: 'Part of Forge OS', bg: 'linear-gradient(160deg,#4a5378,#282e4d)' },
+      { n: 'Steam', l: 'S', s: 'Everything', from: 'Installed with pacman', bg: 'linear-gradient(160deg,#a89be0,#6c60ac)' },
+    ];
+    const app = A[S.i];
+    const P = [['Camera', 'Used today at 07:12', ['Ask', 'While open', 'Always', 'Never']], ['Microphone', 'Used today at 07:12', ['Ask', 'While open', 'Always', 'Never']], ['See the screen', 'You pick a window each time', ['Ask', 'Never']], ['Read what you copy', 'Without you pasting', ['Ask', 'While open', 'Never']], ['Files', 'Opening a file yourself always works', ['Files you pick', 'Pictures', 'Documents', 'Home folder']], ['Internet', 'Includes your home network', ['Allowed', 'Blocked']], ['Keys and mouse', 'Listen or type in other apps', ['Ask', 'Never']]];
+    const get = (k) => (S.v[S.i] || app.v)[k];
+    const put = (k, val) => { const a = [...(S.v[S.i] || app.v)]; a[k] = val; this.setState({ v: { ...S.v, [S.i]: a } }); };
+    const row = (a, i) => ({ ...a, cls: i === S.i && S.tab === 'apps' ? 'o on' : 'o', back: i === S.i && S.tab === 'apps' ? '#ffffff30' : 'transparent', go: () => this.setState({ i, tab: 'apps' }) });
+    const all = A.map(row);
+    return {
+      isApps: S.tab === 'apps', isLog: S.tab === 'log',
+      tabA: S.tab === 'apps' ? '#ffffff33' : 'transparent', tabB: S.tab === 'log' ? '#ffffff33' : 'transparent',
+      showApps: () => this.setState({ tab: 'apps' }), showLog: () => this.setState({ tab: 'log' }),
+      groups: [{ n: 'Contained', apps: all.filter((a) => a.boxed) }, { n: 'Full access', apps: all.filter((a) => !a.boxed) }],
+      app: { ...app, noteBg: app.boxed ? '#ffffff17' : '#f4b08f', noteC: app.boxed ? '#f3f1f6' : '#2a1a22',
+        noteA: app.boxed ? 'Contained' : 'Touchstone can\'t limit this app',
+        noteB: app.boxed ? 'It runs in its own box and gets only what is listed here. Changes work at once.' : 'It runs with your full account, like any classic Linux program. It can read your files and see what you copy.' },
+      rows: app.boxed ? P.map(([n, i, opts], k) => ({ n, i: k < 2 && S.i !== 0 ? 'Not used' : i, opts, can: true, v: get(k), set: (e) => put(k, e.target.value) }))
+        : [['Files', 'Everything in your home folder'], ['Camera and microphone', 'Shown in the top bar while in use'], ['See the screen', 'Shown in the top bar while in use'], ['Internet', 'Any address']].map(([n, i]) => ({ n, i, fixed: true, v: 'Yes' })),
+      reset: () => this.setState({ v: { ...S.v, [S.i]: ['Never', 'Never', 'Never', 'Never', 'Files you pick', 'Blocked', 'Never'] } }),
+      log: [['07:28', 'PasteBuddy', 'Tried to read what you copied', 'Blocked', 1], ['07:26', 'PasteBuddy', 'Tried to reach the internet', 'Blocked', 1], ['07:12', 'Huddle', 'Camera and microphone', '14 minutes'], ['07:04', 'Darkroom', 'Changed 3 files in Pictures', 'Allowed'], ['06:58', 'Reel', 'Saw the window Slides', '2 minutes'], ['06:41', 'Weatherly', 'Your town', 'Once'], ['06:40', 'Terminal', 'Took a picture of the screen', 'Full access']].map(([t, a, w, r, b]) => ({ t, a, w, r, bg: b ? '#f4b08f38' : '#ffffff12' })),
+    };
+  }
+}
+</script>
+</body>
+</html>

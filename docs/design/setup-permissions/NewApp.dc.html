@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Opening a new app</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#f4b08f}a:hover{color:#ffd0b8}
+.r{font:500 15px/1.45 'Plus Jakarta Sans',sans-serif;color:#f3f1f6;font-variant-numeric:tabular-nums}
+.r *{box-sizing:border-box}
+.r button,.r input,.r select{font:inherit;color:inherit}
+.g{background:linear-gradient(165deg,#ffffff21,#ffffff05 38%),#181c34b8;backdrop-filter:blur(22px) saturate(1.45);border:1px solid #ffffff3d;border-top-color:#ffffff8c;box-shadow:0 18px 50px -12px #0a0e2299}
+.r .b{height:46px;padding:0 20px;border:0;border-radius:15px;background:#ffffff1f;font-weight:600;cursor:pointer}.r .b:hover{background:#ffffff33}
+.r .p{background:#f4b08f;color:#2a1a22}.r .p:hover{background:#ffc4a7}
+.r .o{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:1.5px solid transparent;border-radius:16px;background:#ffffff14;padding:12px 14px;cursor:pointer}
+.r .o:hover{background:#ffffff24}.r .on{background:#ffffff30;border-color:#f4b08f}
+.r .f{height:44px;border:0;border-radius:13px;background:#ffffff1f;padding:0 12px;cursor:pointer}.r option{background:#262b4a}
+.r .a{border:0;padding:0;display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 0 #ffffff66,0 2px 6px #0b102433;flex:none}
+.r :focus-visible{outline:2px solid #f4b08f;outline-offset:2px}
+.d{color:#d6d3e2;font-size:13.5px}
+</style>
+</helmet>
+<div class="r" style="position:relative;width:1280px;height:800px;overflow:hidden;background:#1b2144">
+<img src="/_blob/77475906d592c15779f1f687ff3ff335" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+<div style="position:absolute;inset:0;background:#0b0f2480"></div>
+<section class="g" style="position:absolute;left:150px;top:60px;width:980px;height:680px;border-radius:28px;display:flex;overflow:hidden">
+<div style="width:360px;background:#ffffff0f;padding:36px 32px;display:flex;flex-direction:column">
+<span class="a" style="width:84px;height:84px;border-radius:25px;background:linear-gradient(160deg,#e59bb0,#a85f86)"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg></span>
+<h1 style="margin:24px 0 8px;font-size:34px;line-height:1.1;font-weight:500;letter-spacing:-.025em">Open Reel for the first time?</h1>
+<p style="margin:0;color:#eceaf3">You downloaded it from reel.example yesterday. Nobody has checked this copy.</p>
+<dl style="margin:auto 0 0;display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px 12px"><dt class="d">File</dt><dd style="margin:0;overflow-wrap:anywhere">Reel-3.2.AppImage</dd><dt class="d">Size</dt><dd style="margin:0">84 MB</dd><dt class="d">Maker</dt><dd style="margin:0">Not signed</dd></dl>
+</div>
+<div style="flex:1;padding:32px;display:flex;flex-direction:column;gap:12px">
+<button class="{{boxCls}}" onClick="{{pickBox}}" aria-pressed="{{box}}" style="padding:18px"><span style="width:20px;height:20px;border-radius:10px;border:{{boxRing}};flex:none"></span><span><b style="font-weight:600;font-size:17px;display:block">Contained</b><span class="d">Its own box. It asks before it touches anything of yours.</span></span></button>
+<button class="{{fullCls}}" onClick="{{pickFull}}" aria-pressed="{{full}}" style="padding:18px"><span style="width:20px;height:20px;border-radius:10px;border:{{fullRing}};flex:none"></span><span><b style="font-weight:600;font-size:17px;display:block">Full access</b><span class="d">For programs that can't work in a box. Needs your password.</span></span></button>
+<sc-if value="{{box}}" hint-placeholder-val="{{true}}"><h2 style="margin:12px 0 0;font-size:16px;font-weight:600">To begin with, Reel may</h2>
+<div style="display:grid;gap:8px"><sc-for list="{{gives}}" as="p" hint-placeholder-count="4"><label class="o" for="{{p.id}}"><input id="{{p.id}}" type="checkbox" checked="{{p.on}}" onChange="{{p.go}}" style="width:22px;height:22px;margin:0;accent-color:#f4b08f"><span style="flex:1"><b style="font-weight:600;display:block">{{p.n}}</b><span class="d">{{p.i}}</span></span></label></sc-for></div></sc-if>
+<sc-if value="{{full}}" hint-placeholder-val="{{false}}"><div style="background:#f4b08f;color:#2a1a22;border-radius:20px;padding:20px 22px;margin-top:12px"><b style="font-size:18px;font-weight:700;display:block">Reel could do anything you can</b><span>Read and delete your files, watch the screen, see passwords you copy, and use the internet. Touchstone can't stop it later, except by removing it.</span></div><label style="font-weight:600" for="pw">Your password<input id="pw" type="password" style="display:block;margin-top:8px;width:100%;height:46px;border:1.5px solid #ffffff2e;border-radius:14px;background:#0c102266;padding:0 14px" value="{{pw}}" onChange="{{setPw}}"></label></sc-if>
+<div style="display:flex;gap:12px;margin-top:auto"><button class="b" onClick="{{del}}">Move to trash</button><span role="status" class="d" style="flex:1;align-self:center;text-align:center">{{msg}}</span><button class="b p" onClick="{{openIt}}" disabled="{{stuck}}" style="opacity:{{dimmed}}">{{openText}}</button></div>
+</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { box: true, on: [false, true, false], pw: '', msg: '' }; }
+  renderVals() {
+    const S = this.state, on = '6px solid #f4b08f', off = '2px solid #ffffff80';
+    return {
+      box: S.box, full: !S.box, pw: S.pw, msg: S.msg,
+      boxCls: S.box ? 'o on' : 'o', fullCls: S.box ? 'o' : 'o on', boxRing: S.box ? on : off, fullRing: S.box ? off : on,
+      pickBox: () => this.setState({ box: true, msg: '' }), pickFull: () => this.setState({ box: false, msg: '' }),
+      gives: [['Use the internet', 'Off is safer. Most recorders don\'t need it.'], ['Save into Videos', 'New files only. It can\'t open what is already there.'], ['Send notifications', 'Shown with its name']].map(([n, i], k) => ({ id: 'give' + k, n, i, on: S.on[k], go: (e) => { const a = [...S.on]; a[k] = e.target.checked; this.setState({ on: a }); } })),
+      setPw: (e) => this.setState({ pw: e.target.value }),
+      stuck: !S.box && !S.pw, dimmed: !S.box && !S.pw ? 0.5 : 1, openText: S.box ? 'Open contained' : 'Open with full access',
+      openIt: () => this.setState({ msg: S.box ? 'Opened in its box' : 'Opened with full access' }), del: () => this.setState({ msg: 'Moved to trash' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

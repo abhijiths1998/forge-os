@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>When an app asks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+a{color:#f4b08f}a:hover{color:#ffd0b8}
+.r{font:500 15px/1.45 'Plus Jakarta Sans',sans-serif;color:#f3f1f6;font-variant-numeric:tabular-nums}
+.r *{box-sizing:border-box}
+.r button,.r input,.r select{font:inherit;color:inherit}
+.g{background:linear-gradient(165deg,#ffffff21,#ffffff05 38%),#181c34b8;backdrop-filter:blur(22px) saturate(1.45);border:1px solid #ffffff3d;border-top-color:#ffffff8c;box-shadow:0 18px 50px -12px #0a0e2299}
+.r .b{height:46px;padding:0 20px;border:0;border-radius:15px;background:#ffffff1f;font-weight:600;cursor:pointer}.r .b:hover{background:#ffffff33}
+.r .p{background:#f4b08f;color:#2a1a22}.r .p:hover{background:#ffc4a7}
+.r .o{display:flex;gap:14px;align-items:center;width:100%;text-align:left;border:1.5px solid transparent;border-radius:16px;background:#ffffff14;padding:12px 14px;cursor:pointer}
+.r .o:hover{background:#ffffff24}.r .on{background:#ffffff30;border-color:#f4b08f}
+.r .f{height:44px;border:0;border-radius:13px;background:#ffffff1f;padding:0 12px;cursor:pointer}.r option{background:#262b4a}
+.r .a{border:0;padding:0;display:grid;place-items:center;color:#fff;box-shadow:inset 0 1px 0 #ffffff66,0 2px 6px #0b102433;flex:none}
+.r :focus-visible{outline:2px solid #f4b08f;outline-offset:2px}
+.d{color:#d6d3e2;font-size:13.5px}
+</style>
+</helmet>
+<div class="r" style="position:relative;width:1280px;height:800px;overflow:hidden;background:#1b2144">
+<img src="/_blob/77475906d592c15779f1f687ff3ff335" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+<sc-if value="{{asking}}" hint-placeholder-val="{{true}}"><div style="position:absolute;inset:0;background:#0b0f249e"></div></sc-if>
+<div class="g" style="position:absolute;top:14px;left:50%;transform:translateX(-50%);height:42px;border-radius:21px;padding:0 18px;display:flex;align-items:center;gap:10px;white-space:nowrap"><span>Mon 28 Dec</span><b style="font-weight:600">07:31</b></div>
+<sc-if value="{{live}}" hint-placeholder-val="{{false}}">
+<button class="g" onClick="{{toggle}}" aria-expanded="{{open}}" style="position:absolute;top:14px;right:14px;height:44px;border-radius:22px;padding:0 18px;display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600"><span style="width:10px;height:10px;border-radius:5px;background:#f4b08f"></span>{{liveText}}</button>
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}"><div class="g" style="position:absolute;top:68px;right:14px;width:380px;border-radius:26px;padding:18px;display:grid;gap:12px"><sc-for list="{{uses}}" as="u" hint-placeholder-count="1"><div style="display:flex;gap:14px;align-items:center;background:#ffffff17;border-radius:18px;padding:12px 14px"><span class="a" style="width:40px;height:40px;border-radius:12px;background:{{u.bg}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{u.ic}}"/></svg></span><span style="flex:1"><b style="font-weight:600;display:block">{{u.app}}</b><span class="d">{{u.uses}}</span></span><button class="b" style="height:44px;padding:0 14px" onClick="{{u.stop}}">Stop</button></div></sc-for><span class="d" style="padding:0 6px">Stop takes the permission back at once. The app stays open.</span></div></sc-if>
+</sc-if>
+
+<sc-if value="{{asking}}" hint-placeholder-val="{{true}}">
+<section class="g" role="dialog" aria-labelledby="q" style="position:absolute;left:50%;top:68px;transform:translateX(-50%);width:560px;border-radius:28px;padding:28px">
+<div style="display:flex;gap:16px;align-items:center"><span class="a" style="width:60px;height:60px;border-radius:18px;background:{{r.bg}}"><svg width="29" height="29" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.ic}}"/></svg></span><span><b style="font-weight:600;font-size:17px;display:block">{{r.app}}</b><span class="d">{{r.from}}</span></span></div>
+<h1 id="q" style="margin:22px 0 8px;font-size:29px;line-height:1.2;font-weight:500;letter-spacing:-.02em">{{r.q}}</h1>
+<p style="margin:0 0 18px;color:#eceaf3">{{r.why}}</p>
+<sc-if value="{{r.pick}}" hint-placeholder-val="{{false}}"><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px"><sc-for list="{{wins}}" as="w" hint-placeholder-count="3"><button class="{{w.cls}}" onClick="{{w.go}}" aria-pressed="{{w.sel}}" style="flex-direction:column;align-items:stretch;gap:9px;padding:9px"><span style="display:block;height:50px;border-radius:10px;background:{{w.bg}};box-shadow:inset 0 0 0 1px #ffffff40;padding:9px 10px"><span style="display:block;width:55%;height:6px;border-radius:3px;background:#ffffffb8"></span><span style="display:block;width:80%;height:5px;border-radius:3px;background:#ffffff66;margin-top:7px"></span><span style="display:block;width:68%;height:5px;border-radius:3px;background:#ffffff66;margin-top:6px"></span></span><span style="font-size:13.5px;font-weight:600">{{w.n}}</span></button></sc-for></div></sc-if>
+<div style="display:grid;gap:9px"><sc-for list="{{terms}}" as="t" hint-placeholder-count="3"><button class="{{t.cls}}" onClick="{{t.go}}" aria-pressed="{{t.sel}}"><span style="width:18px;height:18px;border-radius:9px;border:{{t.ring}};flex:none"></span><span style="flex:1;font-weight:600">{{t.n}}</span><span class="d">{{t.i}}</span></button></sc-for></div>
+<div style="display:flex;gap:12px;margin-top:20px"><button class="b" style="flex:1" onClick="{{deny}}">Don't allow</button><button class="b p" style="flex:1" onClick="{{allow}}">Allow</button></div>
+</section>
+</sc-if>
+
+<sc-if value="{{said}}" hint-placeholder-val="{{false}}"><div role="status" class="g" style="position:absolute;left:50%;top:300px;transform:translateX(-50%);border-radius:24px;padding:22px 28px;max-width:480px;text-align:center"><b style="font-weight:600;font-size:19px;display:block">{{sayA}}</b><span>{{sayB}}</span></div></sc-if>
+
+<div class="g" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);border-radius:26px;padding:12px 16px;display:flex;gap:10px"><sc-for list="{{apps}}" as="a" hint-placeholder-count="5"><button onClick="{{a.go}}" aria-label="{{a.l}}" style="border:0;background:transparent;width:104px;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:7px;font-size:13px;font-weight:600"><span class="a" style="width:50px;height:50px;border-radius:15px;background:{{a.bg}};outline:{{a.out}};outline-offset:3px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{a.ic}}"/></svg></span>{{a.app}}</button></sc-for></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { i: 0, asking: true, term: 1, win: 1, uses: [], open: true, said: false, sayA: '', sayB: '' }; }
+  renderVals() {
+    const S = this.state;
+    const R = [
+      { app: 'Huddle', from: 'Video calls, installed from Bloomery', q: 'Let Huddle use your camera and microphone?', why: 'You pressed Join call. A dot stays in the top bar while either is on.', uses: 'Camera and microphone', short: 'Camera on', bg: 'linear-gradient(160deg,#8fa3e6,#5a6bb8)', ic: 'M4 7h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM16 11l6-3v8l-6-3' },
+      { app: 'Reel', from: 'Screen recorder, from a downloaded AppImage', q: 'What may Reel see?', why: 'It gets only what you pick. Messages, passwords and the lock screen are left out.', uses: 'One window', short: 'Screen shared', pick: true, bg: 'linear-gradient(160deg,#e59bb0,#a85f86)', ic: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z' },
+      { app: 'Darkroom', from: 'Photo editor, installed from Bloomery', q: 'Let Darkroom open your Pictures folder?', why: 'It can read and change files in Pictures. It can\'t see any other folder.', uses: 'Pictures folder', short: '', bg: 'linear-gradient(160deg,#f3cf8e,#c98f4c)', ic: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
+      { app: 'PasteBuddy', from: 'Unknown maker, from a downloaded .deb', q: 'Let PasteBuddy read everything you copy?', why: 'This includes passwords you copy. It asked while you were using another app.', uses: 'Clipboard, all the time', short: '', risky: true, bg: 'linear-gradient(160deg,#aab0c6,#727a96)', ic: 'M8 4h8v4H8zM8 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2M8 13h8M8 17h5' },
+      { app: 'Weatherly', from: 'Website app, made with Diecast', q: 'Share where you are with Weatherly?', why: 'It gets your town, not your street. You can type a town in the app instead.', uses: 'Town only', short: 'Location used', bg: 'linear-gradient(160deg,#8cc6cf,#4b8797)', ic: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z' },
+    ];
+    const r = R[S.i];
+    const T = r.risky ? [['Only this once', 'One paste'], ['Until it closes', 'Then it asks again']] : [['Only this once', 'Asks next time'], ['While it is open', 'Stops when it closes'], ['Always', 'Change it in Temper']];
+    const term = Math.min(S.term, T.length - 1);
+    const say = (a, b, x) => this.setState({ asking: false, said: true, sayA: a, sayB: b, ...x });
+    const uses = S.uses.map((i) => ({ ...R[i], stop: () => say(R[i].app + ' can\'t use that any more', 'It has to ask again.', { uses: S.uses.filter((u) => u !== i) }) }));
+    return {
+      ...S, r, uses, live: S.uses.length > 0,
+      liveText: S.uses.length > 1 ? S.uses.length + ' apps have access' : uses[0] ? (uses[0].short || uses[0].uses) : '',
+      toggle: () => this.setState({ open: !S.open }),
+      apps: R.map((a, i) => ({ ...a, l: 'Show what ' + a.app + ' asks for', out: S.asking && i === S.i ? '2px solid #f4b08f' : 'none', go: () => this.setState({ i, asking: true, said: false, term: R[i].risky ? 0 : 1 }) })),
+      wins: [['This window only', 'linear-gradient(160deg,#3d466f,#262c4d)'], ['Slides', 'linear-gradient(160deg,#b57a72,#6d4a63)'], ['Whole screen', 'linear-gradient(160deg,#5a679c,#8f6d86)']].map(([n, bg], i) => ({ n: i === 0 ? 'Terminal' : n, bg, sel: i === S.win, cls: i === S.win ? 'o on' : 'o', go: () => this.setState({ win: i }) })),
+      terms: T.map(([n, i], k) => ({ n, i, sel: k === term, cls: k === term ? 'o on' : 'o', ring: k === term ? '6px solid #f4b08f' : '2px solid #ffffff80', go: () => this.setState({ term: k }) })),
+      deny: () => say(r.app + ' didn\'t get access', 'It keeps working without it, and won\'t ask again today.', { uses: S.uses.filter((u) => u !== S.i) }),
+      allow: () => say(r.app + ' can go ahead', T[term][0] + '. Take it back from the dot in the top bar.', { uses: [...S.uses.filter((u) => u !== S.i), S.i], open: true }),
+    };
+  }
+}
+</script>
+</body>
+</html>
