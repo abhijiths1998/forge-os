@@ -369,7 +369,39 @@ Future<String?> restore(List<Entry> entries) async {
   return null;
 }
 
-Future<void> emptyTrash() => run('gio', ['trash', '--empty']);
+/// Deletes what the Trash folder shows, which is the home trash: the trashes
+/// of other drives are left alone. Returns the names that could not be
+/// deleted.
+Future<List<String>> emptyTrash() async {
+  final files = Directory('$_trashDir/files');
+  final info = Directory('$_trashDir/info');
+  // Through a link these would be somebody else's files.
+  if (FileSystemEntity.isLinkSync(files.path) || FileSystemEntity.isLinkSync(info.path)) {
+    return [basename(FileSystemEntity.isLinkSync(files.path) ? files.path : info.path)];
+  }
+  final left = <String>[];
+  if (files.existsSync()) {
+    for (final e in files.listSync(followLinks: false)) {
+      final error = await deleteForever([e.path]);
+      if (error != null) left.add(basename(e.path));
+    }
+  }
+  // Records of things that are no longer there.
+  if (info.existsSync()) {
+    for (final e in info.listSync(followLinks: false)) {
+      final name = basename(e.path);
+      if (e is! File || !name.endsWith('.trashinfo')) continue;
+      final item = '${files.path}/${name.substring(0, name.length - '.trashinfo'.length)}';
+      if (FileSystemEntity.typeSync(item, followLinks: false) != FileSystemEntityType.notFound) continue;
+      try {
+        e.deleteSync();
+      } on FileSystemException {
+        // Nothing is shown for it.
+      }
+    }
+  }
+  return left;
+}
 
 // ---------------------------------------------------------------- operations
 
@@ -412,6 +444,13 @@ Future<String?> deleteForever(List<String> paths) async {
         // on dangling ones.
         await Link(p).delete();
       } else if (type == FileSystemEntityType.directory) {
+        // A read-only folder keeps its contents: in the trash that is no
+        // reason to keep them. find changes each folder before going into
+        // it and doesn't go through links.
+        if (p.startsWith('$_trashDir/files/')) {
+          await run('find', [p, '-type', 'd', '-exec', 'chmod', 'u+rwx', '{}', ';']);
+        }
+        // Links inside are removed, not followed.
         await Directory(p).delete(recursive: true);
       } else {
         await File(p).delete();

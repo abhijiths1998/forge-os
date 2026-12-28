@@ -1,6 +1,7 @@
 //! ~/.config/forge/forge.toml: the one config file. temper writes
 //! it, the compositor and daemon hot-reload it. Every field has a default,
-//! so a missing or partial file is fine; unknown keys are ignored.
+//! so a missing or partial file is fine; unknown keys are ignored (and kept
+//! when Forge saves).
 //!
 //! The look (accent, dark mode, corner radius, glass) still comes from the
 //! Forge theme (~/.config/forge/theme.json, written by the Theming Kit) when

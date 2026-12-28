@@ -31,7 +31,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         useTheme(dark: dark);
-        await tester.pumpWidget(const WelcomeApp());
+        await tester.pumpWidget(WelcomeApp(runner: (c, a, onLine) async => 0));
         expect(tester.takeException(), isNull, reason: 'welcome');
         await tester.tap(find.text('Keyboard Dojo'));
         await tester.pumpAndSettle();

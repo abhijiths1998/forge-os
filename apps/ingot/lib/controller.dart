@@ -464,8 +464,13 @@ class FilesController extends ChangeNotifier {
   }
 
   Future<void> empty() async {
-    await emptyTrash();
-    say('The trash is empty');
+    final left = await emptyTrash();
+    if (left.isEmpty) {
+      say('The trash is empty');
+    } else {
+      final what = left.length == 1 ? '"${left.first}"' : '${left.length} items, "${left.first}" among them';
+      say('Couldn\'t delete $what. The rest of the trash was emptied.', error: true);
+    }
     await reload();
   }
 

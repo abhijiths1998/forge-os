@@ -1,7 +1,7 @@
 // Firstheat: first-boot onboarding for Forge OS (Hearth).
 //
-// Shows first-boot choices (Flathub opt-in, NVIDIA re-check, codecs,
-// optional extra apps) plus the Keyboard Dojo tutorial that teaches the
+// Shows first-boot choices (Flathub, codecs, optional extra apps, see
+// setup.dart) plus the Keyboard Dojo tutorial that teaches the
 // most important shortcuts through guided, interactive exercises.
 //
 // Flutter on forge_ui. The .desktop, PKGBUILD and README live next to this.
@@ -9,10 +9,13 @@
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'setup.dart';
+
 void main() => runApp(const WelcomeApp());
 
 class WelcomeApp extends StatelessWidget {
-  const WelcomeApp({super.key});
+  const WelcomeApp({super.key, this.runner = runProgram});
+  final Runner runner;
 
   @override
   Widget build(BuildContext context) {
@@ -22,13 +25,14 @@ class WelcomeApp extends StatelessWidget {
       title: 'Firstheat',
       color: Colors.transparent,
       theme: p.materialTheme(),
-      home: const WelcomeHome(),
+      home: WelcomeHome(runner: runner),
     );
   }
 }
 
 class WelcomeHome extends StatefulWidget {
-  const WelcomeHome({super.key});
+  const WelcomeHome({super.key, required this.runner});
+  final Runner runner;
 
   @override
   State<WelcomeHome> createState() => _WelcomeHomeState();
@@ -36,9 +40,17 @@ class WelcomeHome extends StatefulWidget {
 
 class _WelcomeHomeState extends State<WelcomeHome> {
   int _page = 0;
+  // Kept here so that a setup goes on while the other tab is open.
+  late final _setup = Setup(widget.runner)..check();
 
-  static final _pages = <(String, WidgetBuilder)>[
-    ('Welcome', (_) => const WelcomePage()),
+  @override
+  void dispose() {
+    _setup.dispose();
+    super.dispose();
+  }
+
+  late final _pages = <(String, WidgetBuilder)>[
+    ('Welcome', (_) => WelcomePage(setup: _setup)),
     ('Keyboard Dojo', (_) => const DojoPage()),
   ];
 
@@ -114,60 +126,84 @@ class _WelcomeHomeState extends State<WelcomeHome> {
   }
 }
 
-/// First-boot choices: Flathub, NVIDIA, codecs, extra apps.
+/// First-boot choices: Flathub, codecs, extra apps.
 class WelcomePage extends StatelessWidget {
-  const WelcomePage({super.key});
+  const WelcomePage({super.key, required this.setup});
+  final Setup setup;
+
+  static const _steps = {
+    SetupStep.flathub: ('Enable Flathub', 'Adds Flathub for your account, so Bloomery also shows Flatpak apps.'),
+    SetupStep.codecs: ('Install media codecs', 'Plays more kinds of video and audio.'),
+    SetupStep.extras: (
+      'Optional extra apps',
+      'Text editor, archives, pictures, documents, calculator, disk partitions, passwords and keys.'
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
     final p = ForgePalette.current();
-    return SettingsPage(
-      palette: p,
-      title: 'First-boot choices',
-      sub: 'Set up Forge OS for your machine.',
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SettingToggle(
-            palette: p,
-            label: 'Enable Flathub',
-            value: true,
-            desc: 'Add Flathub as a Flatpak remote so Bloomery shows Flatpak apps.',
-            onChanged: (_) {},
-          ),
-          const SizedBox(height: 16),
-          SettingToggle(
-            palette: p,
-            label: 'Re-check NVIDIA driver',
-            value: true,
-            desc: 'Confirm the pinned NVIDIA driver (610.57.04) is right for your GPU.',
-            onChanged: (_) {},
-          ),
-          const SizedBox(height: 16),
-          SettingToggle(
-            palette: p,
-            label: 'Install media codecs',
-            value: true,
-            desc: 'gstreamer codecs for video and audio playback.',
-            onChanged: (_) {},
-          ),
-          const SizedBox(height: 16),
-          SettingToggle(
-            palette: p,
-            label: 'Optional extra apps',
-            value: false,
-            desc: 'gnome-text-editor, file-roller, loupe, papers, gnome-calculator, gparted, seahorse.',
-            onChanged: (_) {},
-          ),
-          const SizedBox(height: 24),
-          PillButton(
-            palette: p,
-            label: 'Finish setup',
-            filled: true,
-            onTap: () {},
-          ),
-        ],
+    return ListenableBuilder(
+      listenable: setup,
+      builder: (context, _) => SettingsPage(
+        palette: p,
+        title: 'First-boot choices',
+        sub: 'Nothing changes until you press Finish setup.',
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final MapEntry(key: step, value: (label, desc)) in _steps.entries) ...[
+              _row(p, step, label, desc),
+              const SizedBox(height: 16),
+            ],
+            const SizedBox(height: 8),
+            if (setup.busy) ...[
+              // A bar that never stops moving, unless motion is turned down.
+              if (!MediaQuery.disableAnimationsOf(context)) ...[
+                LinearProgressIndicator(color: p.accent, backgroundColor: p.hover),
+                const SizedBox(height: 8),
+              ],
+              Text(
+                setup.progress.isEmpty ? 'Working...' : setup.progress,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: p.dimText),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (setup.result != null) ...[
+              Text(setup.result!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
+              const SizedBox(height: 12),
+            ],
+            PillButton(
+              palette: p,
+              label: 'Finish setup',
+              filled: true,
+              onTap: setup.busy || setup.state.values.contains(SetupState.checking) ? null : setup.finish,
+            ),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _row(ForgePalette p, SetupStep step, String label, String desc) {
+    final state = setup.state[step]!;
+    final status = switch (state) {
+      SetupState.checking => 'Checking...',
+      SetupState.done => 'Already set up',
+      SetupState.working => 'Setting up...',
+      SetupState.skipped || SetupState.failed => setup.note[step],
+      SetupState.missing => null,
+    };
+    return SettingToggle(
+      palette: p,
+      label: label,
+      value: state == SetupState.done || setup.chosen[step]!,
+      desc: desc,
+      status: status,
+      failed: state == SetupState.failed,
+      onChanged: setup.busy || state == SetupState.done || state == SetupState.checking ? null : (v) => setup.choose(step, v),
     );
   }
 }
@@ -301,6 +337,8 @@ class SettingToggle extends StatelessWidget {
     required this.label,
     required this.value,
     this.desc,
+    this.status,
+    this.failed = false,
     required this.onChanged,
   });
 
@@ -308,7 +346,10 @@ class SettingToggle extends StatelessWidget {
   final String label;
   final bool value;
   final String? desc;
-  final ValueChanged<bool> onChanged;
+  /// Where this stands, under the description.
+  final String? status;
+  final bool failed;
+  final ValueChanged<bool>? onChanged; // null: not a choice
 
   @override
   Widget build(BuildContext context) {
@@ -339,6 +380,17 @@ class SettingToggle extends StatelessWidget {
             child: Text(
               desc!,
               style: TextStyle(fontSize: 12, color: palette.dimText),
+            ),
+          ),
+        if (status != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              status!,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: failed ? Theme.of(context).colorScheme.error : palette.text),
             ),
           ),
       ],

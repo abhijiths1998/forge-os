@@ -37,6 +37,16 @@ void main() {
   void pick(FilesController c, String name, {bool ctrl = false, bool shift = false}) =>
       c.click(c.entries.indexWhere((e) => e.name == name), ctrl: ctrl, shift: shift);
 
+  test('emptying the trash says so when something stays', () async {
+    final kept = file('${root()}/outside/kept');
+    folder('${root()}/data/Trash');
+    Link('${root()}/data/Trash/files').createSync(kept.parent.path);
+    final c = await open(trashFolder);
+    await c.empty();
+    expect(c.toast, contains("Couldn't delete"));
+    expect(c.toastIsError, isTrue);
+  });
+
   test('a cut that fails halfway can be pasted again for what is left', () async {
     final from = folder('${root()}/from').path, to = folder('${root()}/to').path;
     file('$from/a', 'a');

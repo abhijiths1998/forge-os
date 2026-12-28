@@ -258,9 +258,13 @@ impl Config {
     /// The config on disk; defaults when missing. A broken file is reported
     /// and the defaults used, so a typo never stops the desktop.
     pub fn load() -> (Config, Option<String>) {
-        match std::fs::read_to_string(Self::path()) {
+        let path = Self::path();
+        match std::fs::read_to_string(&path) {
             Ok(text) => match Self::parse(&text) {
-                Ok(c) => (c, None),
+                Ok(c) => {
+                    crate::save::remember(path, &c);
+                    (c, None)
+                }
                 Err(e) => (Config::default(), Some(e)),
             },
             Err(_) => (Config::default(), None),
@@ -282,9 +286,7 @@ impl Config {
             return Ok(());
         }
         if let Some(new) = add_new_keybinds(&text) {
-            let tmp = path.with_extension("toml.tmp");
-            std::fs::write(&tmp, new)?;
-            std::fs::rename(tmp, &path)?;
+            crate::save::write_atomic(&path, &new)?;
         }
         std::fs::write(stamp, "2.0\n")
     }
@@ -293,15 +295,10 @@ impl Config {
         toml::to_string_pretty(self).unwrap_or_default()
     }
 
-    /// Write atomically (temp file + rename), so readers never see half.
+    /// Saves what changed, leaving comments, key order and unknown keys as
+    /// written, atomically. A file that doesn't parse is not written over.
     pub fn save(&self) -> std::io::Result<()> {
-        let path = Self::path();
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, self.to_toml())?;
-        std::fs::rename(tmp, path)
+        crate::save::save(Self::path(), self)
     }
 
     pub fn workspace_name(&self, id: u32) -> String {

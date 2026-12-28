@@ -176,6 +176,60 @@ void main() {
       expect(File('${root()}/data/Trash/info/f.trashinfo').existsSync(), isTrue);
     });
 
+    test('emptying deletes what is shown, read-only folders too', () async {
+      file(trashed('f', '/x/f'));
+      final box = trashed('box', '/x/box');
+      file('$box/sub/deeper/f');
+      Process.runSync('chmod', ['-R', 'a-w', box]);
+      file(trashed('.hidden', '/x/.hidden'));
+      final orphan = file('${root()}/data/Trash/info/gone.trashinfo');
+      expect(await emptyTrash(), isEmpty);
+      expect(await listTrash(), isEmpty);
+      expect(Directory('${root()}/data/Trash/info').listSync(), isEmpty);
+      expect(orphan.existsSync(), isFalse);
+      expect(trashEmpty, isTrue);
+    });
+
+    test('emptying never follows a link out of the trash', () async {
+      final kept = file('${root()}/outside/kept');
+      Process.runSync('chmod', ['a-w', '${root()}/outside']);
+      final box = trashed('box', '/x/box');
+      folder(box);
+      Link('$box/to-folder').createSync('${root()}/outside');
+      Link(trashed('link', '/x/link')).createSync('${root()}/outside');
+      Link('$box/to-file').createSync(kept.path);
+      expect(await emptyTrash(), isEmpty);
+      expect(kept.readAsStringSync(), 'x');
+      expect(FileStat.statSync('${root()}/outside').modeString(), startsWith('r-x'));
+      expect(await listTrash(), isEmpty);
+    });
+
+    test('what cannot be deleted is named and keeps its record', () async {
+      file(trashed('ok', '/x/ok'));
+      final box = trashed('stuck', '/x/stuck');
+      file('$box/f');
+      // As with a folder of another user's: not to be changed.
+      run = (c, a) async {
+        if (c == 'find') {
+          Process.runSync('chmod', ['a-w', box]);
+          return ProcessResult(0, 1, '', 'not permitted');
+        }
+        return Process.run(c, a);
+      };
+      expect(await emptyTrash(), ['stuck']);
+      expect((await listTrash()).map((e) => e.name), ['stuck']);
+      expect(File('${root()}/data/Trash/info/stuck.trashinfo').existsSync(), isTrue);
+      expect(exists('${root()}/data/Trash/files/ok'), isFalse);
+    });
+
+    test('a trash folder that is a link is not emptied', () async {
+      final kept = file('${root()}/outside/kept');
+      folder('${root()}/data/Trash');
+      Link('${root()}/data/Trash/files').createSync('${root()}/outside');
+      expect(await emptyTrash(), ['files']);
+      expect(kept.existsSync(), isTrue);
+    });
+
     test('paths reach gio after "--", one argument each', () async {
       final calls = <List<String>>[];
       run = (c, a) async {
