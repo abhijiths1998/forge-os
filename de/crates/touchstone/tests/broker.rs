@@ -9,7 +9,7 @@ use touchstone::{
     clock::ManualClock,
     engine::{ARM_MS, Launch, TIMEOUT_MS},
     ipc::{Client, ClientMsg, Event, PROTOCOL_VERSION, Reply, Request, Role, ServerMsg, Subject},
-    types::{Permission as P, Setting, Term},
+    types::{Effect, Origin, Permission as P, Setting, Term},
 };
 
 fn start(paths: &Paths, clock: &ManualClock, roles: Vec<(std::path::PathBuf, Role)>) -> Broker {
@@ -148,7 +148,7 @@ fn rule_10_an_idle_broker_never_wakes() {
     let mut shell = broker.client("shell");
     shell.subscribe().unwrap();
     shell.request(Request::Apps).unwrap();
-    // How often each of our threads has gone to sleep and been woken.
+    // How often the broker's thread has gone to sleep and been woken.
     let switches = || -> Vec<(String, u64)> {
         std::fs::read_dir("/proc/self/task")
             .unwrap()
@@ -157,7 +157,8 @@ fn rule_10_an_idle_broker_never_wakes() {
                 let status = std::fs::read_to_string(t.path().join("status")).ok()?;
                 let line = status.lines().find_map(|l| l.strip_prefix("voluntary_ctxt_switches:"))?;
                 let wchan = std::fs::read_to_string(t.path().join("wchan")).ok()?;
-                wchan.contains("poll").then(|| (t.file_name().to_string_lossy().into_owned(), line.trim().parse().unwrap()))
+                let ours = std::fs::read_to_string(t.path().join("comm")).ok()?.trim() == broker.thread_name;
+                (ours && wchan.contains("poll")).then(|| (t.file_name().to_string_lossy().into_owned(), line.trim().parse().unwrap()))
             })
             .collect()
     };
@@ -166,4 +167,117 @@ fn rule_10_an_idle_broker_never_wakes() {
     assert!(!before.is_empty(), "the broker thread sleeps in poll");
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert_eq!(switches(), before);
+}
+
+/// A launcher may ask for the box it started (the microphone, through its
+/// sound filter) and for nothing else.
+#[test]
+fn rule_02_a_launcher_asks_only_for_its_own_box() {
+    let s = Sandbox::new();
+    let clock = ManualClock::at(NOON);
+    let me = std::env::current_exe().unwrap();
+    let broker = start(&s.paths, &clock, vec![(me, Role::Launcher)]);
+    let mut launcher = broker.client("run");
+    let launch = Launch { app: app("org.x.a"), name: "A".into(), downloaded: false, contained_by_default: true, force_contained: false };
+    let Reply::Registered { instance, grants } = launcher.request(Request::Register(launch)).unwrap() else { panic!() };
+    // Installed, so the network is on; graphics too.
+    assert!(grants.network && grants.gpu);
+    let ask = |i: &str| Request::Check { subject: Subject::Instance(i.into()), permission: P::Microphone, app_words: None };
+    // Its second connection, as the sound filter makes.
+    let mut sound = broker.client("sound");
+    assert_eq!(sound.request(ask(&instance)).unwrap(), Reply::Decision(false), "nobody to ask: no");
+    assert!(sound.request(ask("another")).unwrap_err().to_string().contains("may not"));
+    let other = Request::Check { subject: Subject::Portal("org.x.a".into()), permission: P::Microphone, app_words: None };
+    assert!(sound.request(other).unwrap_err().to_string().contains("may not"));
+
+    let launch = Launch { app: app("org.x.got"), name: "G".into(), downloaded: true, contained_by_default: true, force_contained: false };
+    let Reply::Registered { grants, .. } = broker.client("run2").request(Request::Register(launch)).unwrap() else { panic!() };
+    assert!(!grants.network, "a downloaded file starts without the network");
+}
+
+/// Rules 5 and 6: nothing says a stream stopped before its gate does, and the
+/// question says where the app came from, with "while open" only for an app
+/// that can be seen to close.
+#[test]
+fn rule_05_stop_says_now_only_once_the_stream_is_over() {
+    let s = Sandbox::new();
+    let clock = ManualClock::at(NOON);
+    let mut roles = my_roles();
+    roles.push((std::env::current_exe().unwrap(), Role::Launcher));
+    let broker = start(&s.paths, &clock, roles);
+    let mut shell = broker.client("shell");
+    shell.subscribe().unwrap();
+    shell.request(Request::Apps).unwrap();
+    let mut gate = broker.client("gate");
+    let id = app("org.x.boxed");
+
+    let portal = check(&mut gate, "org.x.flat");
+    let q = ask(&mut shell);
+    assert_eq!((q.origin, q.terms), (Origin::Flatpak, vec![Term::Once, Term::Always]), "no while open without an instance");
+    clock.advance_ms(ARM_MS);
+    let while_open = Request::Answer { question: q.id, nonce: q.nonce, allow: Some(Term::WhileOpen) };
+    assert!(shell.request(while_open).is_err());
+    shell.request(Request::Answer { question: q.id, nonce: q.nonce, allow: None }).unwrap();
+    assert_eq!(gate.wait(portal).unwrap(), Reply::Decision(false));
+
+    let launch = Launch { app: id.clone(), name: "B".into(), downloaded: true, contained_by_default: true, force_contained: false };
+    let mut run = broker.client("run");
+    run.request(Request::Register(launch)).unwrap();
+
+    let subject = Subject::Portal(id.as_str().into());
+    let on = |on| Request::InUse { subject: subject.clone(), permission: P::Screen, on };
+    let stop = Request::Stop { app: id.clone(), permission: P::Screen, close_app: false };
+    let ending = |shell: &mut Client| loop {
+        if let Event::InUse(uses) = shell.next_event().unwrap() {
+            if uses.first().is_some_and(|u| u.ending) {
+                return uses.len();
+            }
+        }
+    };
+
+    // The gate confirms: now.
+    gate.request(on(true)).unwrap();
+    let mut admin = broker.client("admin");
+    let stopped = admin.send(stop.clone()).unwrap();
+    assert_eq!(ending(&mut shell), 1, "still listed, as ending");
+    gate.request(on(false)).unwrap();
+    assert_eq!(admin.wait(stopped).unwrap(), Reply::Changed(Effect::Now));
+
+    // It says nothing: not now, and the dot stays.
+    gate.request(on(true)).unwrap();
+    assert_eq!(admin.request(stop.clone()).unwrap(), Reply::Changed(Effect::NeedsRestart));
+    // What the dot shows now: the last of everything said so far.
+    let listed = |shell: &mut Client| {
+        shell.backlog.clear();
+        shell.subscribe().unwrap();
+        shell.request(Request::Apps).unwrap();
+        let last = shell.backlog.iter().rev().find_map(|e| match e {
+            Event::InUse(uses) => Some(uses.len()),
+            _ => None,
+        });
+        last.expect("a subscriber is told what is in use")
+    };
+    // A gate that goes away takes its streams with it.
+    drop(gate);
+    let mut left = 1;
+    for _ in 0..50 {
+        left = listed(&mut shell);
+        if left == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(left, 0);
+
+    // A program that has exited can still be reported done.
+    let mut gate = broker.client("gate");
+    let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+    let screen = |on| Request::InUse { subject: Subject::Pid(child.id() as i32), permission: P::Screen, on };
+    let (begin, end) = (screen(true), screen(false));
+    gate.request(begin).unwrap();
+    assert_eq!(listed(&mut shell), 1);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    gate.request(end).unwrap();
+    assert_eq!(listed(&mut shell), 0);
 }

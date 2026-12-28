@@ -110,6 +110,8 @@ pub struct Broker {
     stop: Option<OwnedFd>,
     thread: Option<JoinHandle<()>>,
     pub socket: PathBuf,
+    /// Its thread's name, so a test can watch that one and no other test's.
+    pub thread_name: String,
 }
 
 impl Broker {
@@ -117,8 +119,13 @@ impl Broker {
         let socket = paths.socket();
         let mut server = Server::bind(&socket, Roles(roles), engine).unwrap();
         let (read, write) = io::pipe().unwrap();
-        let thread = std::thread::spawn(move || server.run(Some(read.as_raw_fd())).unwrap());
-        Broker { stop: Some(write.into()), thread: Some(thread), socket }
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let thread_name = format!("broker-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let thread = std::thread::Builder::new()
+            .name(thread_name.clone())
+            .spawn(move || server.run(Some(read.as_raw_fd())).unwrap())
+            .unwrap();
+        Broker { stop: Some(write.into()), thread: Some(thread), socket, thread_name }
     }
 
     pub fn client(&self, name: &str) -> Client {

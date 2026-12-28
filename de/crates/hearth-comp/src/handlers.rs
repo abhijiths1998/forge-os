@@ -238,6 +238,7 @@ impl Forge {
         if self.refit() {
             self.relayout();
         }
+        self.question_committed(surface);
         // A layer that wants the keyboard when it appears (a launcher) gets
         // it; one that stops wanting it gives it back.
         self.focus_exclusive_layer();
@@ -275,9 +276,37 @@ impl SeatHandler for Forge {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&crate::focus::KbFocus>) {
         let dh = &self.display_handle;
-        let client = focused.and_then(|f| f.wl()).and_then(|s| dh.get_client(s.id()).ok());
+        let mut client = focused.and_then(|f| f.wl()).and_then(|s| dh.get_client(s.id()).ok());
+        // A box's window may take the keyboard just by appearing: it reads
+        // the clipboard only once the user types into it or clicks it.
+        if client.as_ref().is_some_and(|c| boxed(c) && self.clipboard_client != Some(c.id())) {
+            client = None;
+        }
+        self.clipboard_client = client.as_ref().map(|c| c.id());
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
+    }
+}
+
+/// Came in through a security context (XWayland didn't: it has its own
+/// kind of client data, and X11's clipboard goes through the window manager).
+fn boxed(client: &Client) -> bool {
+    client.get_data::<ClientState>().is_some_and(|c| c.sandboxed)
+}
+
+impl Forge {
+    /// The user's own key or click went to the focused window: a box's gets
+    /// the clipboard now, before the key arrives after it.
+    pub fn grant_clipboard(&mut self) {
+        let Some(surface) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return };
+        let dh = self.display_handle.clone();
+        let Ok(client) = dh.get_client(surface.id()) else { return };
+        if !boxed(&client) || self.clipboard_client == Some(client.id()) {
+            return;
+        }
+        self.clipboard_client = Some(client.id());
+        set_data_device_focus(&dh, &self.seat, Some(client.clone()));
+        set_primary_focus(&dh, &self.seat, Some(client));
     }
 }
 
@@ -527,6 +556,15 @@ impl WlrLayerShellHandler for Forge {
 
     fn new_layer_surface(&mut self, surface: WlrLayerSurface, output: Option<WlOutput>, _layer: Layer, namespace: String) {
         let layer = LayerSurface::new(surface, namespace);
+        // Only the shell draws the permission question.
+        if layer.namespace() == crate::permissions::ASK {
+            let client = layer.wl_surface().client();
+            if !client.is_some_and(|c| self.may_ask(&c)) {
+                tracing::warn!("a program that isn't the shell asked to draw a permission question");
+                layer.layer_surface().send_close();
+                return;
+            }
+        }
         let Some(output) = output
             .as_ref()
             .and_then(Output::from_resource)
@@ -546,6 +584,10 @@ impl WlrLayerShellHandler for Forge {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
+        // Whether the question is still up is seen once this one is gone.
+        if self.asking {
+            self.loop_handle.insert_idle(|state| state.asking = state.question().is_some());
+        }
         self.pending_layers.retain(|l| l.layer_surface() != &surface);
         for output in &self.space.outputs().cloned().collect::<Vec<_>>() {
             let mut map = layer_map_for_output(output);

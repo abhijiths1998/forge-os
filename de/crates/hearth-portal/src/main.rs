@@ -1,19 +1,23 @@
 //! hearth-portal: Hearth's backend for xdg-desktop-portal.
 //!
-//! Screenshot: apps (browsers, Flatpaks, OBS's "screenshot" source, GIMP)
-//! ask the portal, the portal asks us, we ask hearth-comp for a PNG over its
-//! socket and hand back its file URI. PickColor: the pixel under the
-//! pointer from a fresh screenshot.
+//! Every question about an app goes to the permission broker (touchstone).
+//! An app with a name is refused when the broker isn't there.
 //!
-//! Screen sharing (ScreenCast) is served by xdg-desktop-portal-wlr, which
-//! works on hearth-comp's wlr-screencopy (see forge-portals.conf).
+//! - Access: the portal's "allow this?" for the camera and location. Other
+//!   dialogs, and the host's, go to the GTK backend as before.
+//! - Screenshot and PickColor: the broker first, then hearth-comp takes a PNG.
+//! - ScreenCast (`screencast.rs`): the broker first, then
+//!   xdg-desktop-portal-wlr streams the screen (whole screens only).
 //!
 //! D-Bus name org.freedesktop.impl.portal.desktop.forge, object
 //! /org/freedesktop/portal/desktop (D-Bus activated, see forge.portal).
 
+mod screencast;
+
 use std::collections::HashMap;
 
 use forge_ipc::{Client, Reply, Request, comp_socket};
+use touchstone::{ipc, types::Permission};
 use zbus::{
     interface,
     zvariant::{ObjectPath, OwnedValue, Value},
@@ -23,6 +27,96 @@ use zbus::{
 const SUCCESS: u32 = 0;
 const CANCELLED: u32 = 1;
 const FAILED: u32 = 2;
+
+type Results = HashMap<String, OwnedValue>;
+
+fn broker_socket() -> Option<std::path::PathBuf> {
+    touchstone::Paths::from_env().map(|p| p.socket())
+}
+
+/// What the broker says, which may take as long as the question is up. No
+/// broker: the host may, an app with a name may not.
+async fn may(app_id: &str, permission: Permission) -> bool {
+    let subject = ipc::Subject::Portal(app_id.to_string());
+    let check = ipc::Request::Check { subject, permission, app_words: None };
+    let answer = tokio::task::spawn_blocking(move || {
+        let socket = broker_socket()?;
+        ipc::Client::connect(&socket, "hearth-portal").and_then(|mut c| c.request(check)).ok()
+    })
+    .await;
+    match answer {
+        Ok(Some(reply)) => reply == ipc::Reply::Decision(true),
+        _ => app_id.is_empty(),
+    }
+}
+
+/// The portal's own note of this app and the camera becomes "ask": the broker
+/// is the record, so "only this once" stays once.
+async fn keep_asking(connection: zbus::Connection, app: String) {
+    // The portal writes its note after our reply.
+    for wait in [300, 1500] {
+        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+        let _ = connection
+            .call_method(
+                Some("org.freedesktop.impl.portal.PermissionStore"),
+                "/org/freedesktop/impl/portal/PermissionStore",
+                Some("org.freedesktop.impl.portal.PermissionStore"),
+                "SetPermission",
+                &("devices", true, "camera", app.as_str(), &["ask"][..]),
+            )
+            .await;
+    }
+}
+
+struct Access;
+
+#[interface(name = "org.freedesktop.impl.portal.Access")]
+impl Access {
+    #[allow(clippy::too_many_arguments)]
+    async fn access_dialog(
+        &self,
+        handle: ObjectPath<'_>,
+        app_id: &str,
+        parent_window: &str,
+        title: &str,
+        subtitle: &str,
+        body: &str,
+        options: HashMap<String, Value<'_>>,
+        #[zbus(connection)] connection: &zbus::Connection,
+    ) -> (u32, Results) {
+        // The icon says what is asked, in every language.
+        let icon = options.get("icon").and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or_default();
+        let permission = match icon {
+            "camera-web-symbolic" => Some(Permission::Camera),
+            "find-location-symbolic" => Some(Permission::Location),
+            // The screenshot itself asks, every time.
+            "applets-screenshooter-symbolic" if !app_id.is_empty() => return (SUCCESS, Results::new()),
+            _ => None,
+        };
+        match permission {
+            Some(permission) if !app_id.is_empty() => {
+                let allowed = may(app_id, permission).await;
+                if permission == Permission::Camera {
+                    tokio::spawn(keep_asking(connection.clone(), app_id.to_string()));
+                }
+                (if allowed { SUCCESS } else { CANCELLED }, Results::new())
+            }
+            _ => {
+                let args = (handle, app_id, parent_window, title, subtitle, body, options);
+                let reply = connection
+                    .call_method(
+                        Some("org.freedesktop.impl.portal.desktop.gtk"),
+                        "/org/freedesktop/portal/desktop",
+                        Some("org.freedesktop.impl.portal.Access"),
+                        "AccessDialog",
+                        &args,
+                    )
+                    .await;
+                reply.and_then(|r| r.body().deserialize::<(u32, Results)>()).unwrap_or((FAILED, Results::new()))
+            }
+        }
+    }
+}
 
 fn screenshot_file(path: Option<String>) -> Result<String, String> {
     let mut c = Client::connect(&comp_socket(), "hearth-portal").map_err(|e| e.to_string())?;
@@ -55,6 +149,9 @@ impl Screenshot {
         _parent_window: &str,
         _options: HashMap<String, Value<'_>>,
     ) -> (u32, HashMap<String, OwnedValue>) {
+        if !may(app_id, Permission::Screen).await {
+            return (CANCELLED, HashMap::new());
+        }
         let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
         let name = format!("{dir}/hearth-portal-{}-{}.png", app_id.replace('/', "_"), std::process::id());
         let path = match tokio::task::spawn_blocking(move || screenshot_file(Some(name))).await {
@@ -64,6 +161,8 @@ impl Screenshot {
         if !wait_for(&path).await {
             return (FAILED, HashMap::new());
         }
+        // The user's screen: nobody else's to read.
+        let _ = std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
         let mut results = HashMap::new();
         let uri = format!("file://{path}");
         results.insert("uri".to_string(), OwnedValue::try_from(Value::from(uri)).unwrap());
@@ -73,10 +172,13 @@ impl Screenshot {
     async fn pick_color(
         &self,
         _handle: ObjectPath<'_>,
-        _app_id: &str,
+        app_id: &str,
         _parent_window: &str,
         _options: HashMap<String, Value<'_>>,
     ) -> (u32, HashMap<String, OwnedValue>) {
+        if !may(app_id, Permission::Screen).await {
+            return (CANCELLED, HashMap::new());
+        }
         // The pixel under the pointer: the compositor's state has no pointer
         // position, so take the screen's centre pixel of a fresh capture as
         // a fallback when no picker UI is available.
@@ -119,9 +221,11 @@ async fn main() -> zbus::Result<()> {
     let _conn = zbus::connection::Builder::session()?
         .name("org.freedesktop.impl.portal.desktop.forge")?
         .serve_at("/org/freedesktop/portal/desktop", Screenshot)?
+        .serve_at("/org/freedesktop/portal/desktop", Access)?
+        .serve_at("/org/freedesktop/portal/desktop", screencast::ScreenCast::default())?
         .build()
         .await?;
-    eprintln!("hearth-portal: serving Screenshot and PickColor");
+    eprintln!("hearth-portal: serving Access, Screenshot and ScreenCast");
     std::future::pending::<()>().await;
     Ok(())
 }

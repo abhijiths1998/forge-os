@@ -30,6 +30,7 @@ mod mem;
 mod motion;
 mod motion_draw;
 mod panes;
+mod permissions;
 mod protocols;
 mod render;
 #[cfg(test)]
@@ -98,6 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("Hearth on {} (IPC {})", state.socket_name.to_string_lossy(), state.ipc.path().display());
 
     state.start_config_watch();
+    if let Some(paths) = touchstone::Paths::from_env() {
+        state.start_permissions(paths.socket());
+    }
     state.start_idle_timer();
     state.start_xwayland();
     // Our children see this compositor; systemd user units too.

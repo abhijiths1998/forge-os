@@ -12,6 +12,7 @@ fake-auth = []
 
 [dependencies]
 forge-ipc.workspace = true
+touchstone = { path = "../touchstone" }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 bitflags = "2"

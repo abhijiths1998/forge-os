@@ -381,7 +381,10 @@ fn nothing_gets_out(got: &HashMap<String, Vec<String>>) {
     is(got, "io_uring", "38");
     is(got, "vsock", "97");
     is(got, "bluetooth", "97");
-    assert!(!got.contains_key("dev.present"), "{got:?}");
+    // Graphics is on by default: render and compute nodes, never a display's,
+    // and no other device.
+    assert!(got.get("dev.present").into_iter().flatten().all(|d| d == "dri" || d == "nvidia0"), "{got:?}");
+    assert!(got.get("dri.node").into_iter().flatten().all(|n| n.starts_with("renderD")), "{got:?}");
     is(got, "env", "");
     for key in ["bus.secrets", "bus.flatpak", "bus.permission-store", "bus.own-other"] {
         is(got, key, "no");
@@ -399,7 +402,8 @@ fn escape_from_a_box_with_nothing_granted() {
     is(&got, "bus.notifications", "no");
     is(&got, "bus.hello", "ok");
     is(&got, "bus.own-mine", "ok");
-    is(&got, "runtime.has", "bus,wayland-0");
+    // "pulse" is our filter, not the server's socket (tests/sound.rs).
+    is(&got, "runtime.has", "bus,pulse,wayland-0");
     // Its one display is the tagged one, under its own id.
     is(&got, "wayland", "answered");
     let seen = world.seen.lock().unwrap();

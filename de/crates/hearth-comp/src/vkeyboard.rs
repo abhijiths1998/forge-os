@@ -89,8 +89,11 @@ impl<Id: std::hash::Hash + Eq> Held<Id> {
 impl SecurityContextHandler for Forge {
     fn context_created(&mut self, source: SecurityContextListenerSource, context: SecurityContext) {
         tracing::info!("sandbox socket for {:?} ({:?})", context.app_id, context.sandbox_engine);
-        let added = self.loop_handle.insert_source(source, |stream, _, state| {
-            let data = ClientState { sandboxed: true, ..Default::default() };
+        let app = matches!(context.sandbox_engine.as_deref(), Some("org.forgeos.touchstone" | "org.flatpak"))
+            .then(|| context.app_id.clone().map(|a| (a, context.instance_id.clone())))
+            .flatten();
+        let added = self.loop_handle.insert_source(source, move |stream, _, state| {
+            let data = ClientState { sandboxed: true, app: app.clone(), ..Default::default() };
             if let Err(e) = state.display_handle.insert_client(stream, Arc::new(data)) {
                 tracing::warn!("sandboxed client refused: {e}");
             }
@@ -116,7 +119,8 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData<Forge>> for Forge {
         dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Forge>,
     ) {
-        let locked = state.lock.is_locked();
+        // The permission question takes only real input, like the lock.
+        let locked = state.lock.is_locked() || state.question().is_some();
         match &request {
             zwp_virtual_keyboard_v1::Request::Key { key, state: pressed, .. } => {
                 if !state.virtual_keys.key(resource.id(), *key, *pressed == 1, locked) {

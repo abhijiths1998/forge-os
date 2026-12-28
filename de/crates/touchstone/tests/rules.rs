@@ -126,6 +126,11 @@ fn rule_01_a_prompter_that_goes_takes_its_questions_with_it() {
 #[test]
 fn rule_03_no_early_and_no_blind_allow() {
     let mut r = rig();
+    // "While open" only for an app that can be seen to close.
+    r.engine.check(&who("org.x.unseen"), P::Clipboard, None);
+    assert_eq!(asked(&mut r.engine).terms, [Term::Once]);
+    launch(&mut r.engine, "1", "org.x.a");
+    r.engine.take_events();
     r.engine.check(&who("org.x.a"), P::Clipboard, None);
     let q = asked(&mut r.engine);
     assert_eq!(q.terms, [Term::Once, Term::WhileOpen]);
@@ -185,7 +190,14 @@ fn rule_05_taking_back_is_honest() {
     assert_eq!(r.engine.stop(&a, CAM), Ok(Effect::Now));
     let events = r.engine.take_events();
     assert!(events.contains(&Out::Revoked { app: a.clone(), permission: CAM }));
+    // Listed, as ending, until whoever watches the stream says it is over.
+    assert!(r.engine.in_use().iter().all(|u| u.ending) && r.engine.ending(&a));
+    r.engine.used(&a, CAM, false);
     assert!(r.engine.in_use().is_empty());
+    // A camera that was really handed out: only closing the app is sure.
+    r.engine.set(&a, CAM, Setting::Always).unwrap();
+    assert_eq!(r.engine.check(&who("org.x.a"), CAM, None), Verdict::Allow);
+    assert_eq!(r.engine.stop(&a, CAM), Ok(Effect::NeedsRestart));
     assert!(matches!(r.engine.check(&who("org.x.a"), CAM, None), Verdict::Wait(_)));
     assert_eq!(r.engine.set(&a, P::Files(Folder::Pictures), Setting::Never), Ok(Effect::NowButOpenFilesStay));
     assert_eq!(r.engine.set(&a, P::Network, Setting::Never), Ok(Effect::NeedsRestart));

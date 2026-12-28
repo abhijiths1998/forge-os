@@ -14,13 +14,14 @@ use touchstone::{
     store::Store,
 };
 
-const USAGE: &str = "usage: touchstone broker\n       touchstone run [--contained] <desktop id | file> [-- arguments]";
+const USAGE: &str = "usage: touchstone broker\n       touchstone run [--contained] <desktop id | file> [-- arguments]\n       touchstone id <desktop id | file>";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let result = match args.first().and_then(|a| a.to_str()) {
         Some("broker") => broker(),
         Some("run") => run(&args[1..]),
+        Some("id") => id(&args[1..]),
         Some("box-init") => box_init(&args[1..]),
         Some("detach") => detach(&args[1..]),
         _ => Err(USAGE.into()),
@@ -67,6 +68,14 @@ fn run(args: &[OsString]) -> Outcome {
     let session = launcher::Session::from_env().ok_or("HOME and XDG_RUNTIME_DIR must be set")?;
     let app = launcher::resolve(&session.paths, target, rest)?;
     Ok(launcher::run(&session, &app, force)? as u8)
+}
+
+/// The id a program will run under, so that it can be set up beforehand.
+fn id(args: &[OsString]) -> Outcome {
+    let target = args.first().and_then(|a| a.to_str()).ok_or(USAGE)?;
+    let paths = Paths::from_env().ok_or("HOME and XDG_RUNTIME_DIR must be set")?;
+    println!("{}", launcher::resolve(&paths, target, &[])?.id);
+    Ok(0)
 }
 
 /// Inside the box, last thing before the app.

@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use smithay::wayland::shell::wlr_layer::KeyboardInteractivity;
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
     reexports::{
@@ -277,6 +278,7 @@ impl Forge {
         }
         tracing::info!("locking");
         self.lock.locked = true;
+        self.tell_broker(touchstone::ipc::Request::Locked(true));
         self.lock.locked_at = Some(Instant::now());
         self.lock.leaving = None;
         self.lock.entry = Entry::default();
@@ -317,6 +319,7 @@ impl Forge {
         self.lock.leaving = Some(Instant::now());
         self.lock.locked = false;
         self.lock.entry = Entry::default();
+        self.tell_broker(touchstone::ipc::Request::Locked(false));
         self.ipc_event(forge_ipc::Event::Locked { locked: false });
         if let Some(top) = self.top_window() {
             self.focus_window(&top);
@@ -330,6 +333,12 @@ impl Forge {
     /// window or layer that appears then.
     pub fn give_keyboard(&mut self, focus: Option<KbFocus>) {
         let focus = focus.filter(|_| !self.lock.locked);
+        // Nothing takes the keyboard from the permission question.
+        let question = self
+            .question()
+            .filter(|l| l.cached_state().keyboard_interactivity != KeyboardInteractivity::None)
+            .map(|l| KbFocus::from(l.wl_surface().clone()));
+        let focus = question.or(focus);
         let keyboard = self.seat.get_keyboard().unwrap();
         keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
     }

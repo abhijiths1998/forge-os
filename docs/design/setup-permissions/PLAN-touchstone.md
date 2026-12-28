@@ -83,30 +83,39 @@ long time, so it must not block an event loop.
 
 ## Wiring, per file
 
-### Unit 2: hearth-comp
+### Unit 2: hearth-comp (built: `permissions.rs`)
 
-- `state.rs`: `ClientState` gains `app: Option<(String, String)>` (app id and
-  instance id). A `broker: Option<Broker>` field.
-- `vkeyboard.rs` `context_created`: copy `context.app_id` and
-  `context.instance_id` into the `ClientState` (today only `sandboxed` is set;
-  trust these only when `sandbox_engine` is `org.forgeos.touchstone` or
-  `org.flatpak`). `trusted` stays as it is.
-- New `touchstone.rs`: a non-blocking connection in calloop (`FrameDecoder`);
-  sends `Locked` from `lock.rs` on every change and once on connect; on
-  `Revoked` ends that client's streams and inhibitors.
-- `lock.rs`: call it.
-- `capture.rs`: screencopy stays hidden from boxes. Send
-  `InUse{Instance|Pid, Screen}` around a capture by any client that isn't the
-  shell, so the dot also shows for full-access programs.
-- `protocols.rs` / `state.rs`: data control and virtual keyboard stay hidden from
-  boxes. So a box can't get `clipboard` or `input` yet; Temper shows "Blocked".
-  Opening them per app needs a filter that reads a cached grant; its own unit.
-- Rule 3: the question's layer surface (namespace `touchstone-ask`, only from the
-  shell's process) is drawn above every layer including fullscreen; while it is
-  mapped, drop virtual-keyboard keys and pointer events (`vkeyboard.rs`), and
-  XTEST can't reach it (it isn't an X window). Lock surfaces stay above it.
-- `sandbox_tests.rs`: a case for app id and instance, and for the question's
-  stacking and input.
+- A non-blocking connection to the broker, found again by watching for its
+  socket. It sends `Locked`, and `InUse{Pid, Screen}` while a program other than
+  the shell (or xdg-desktop-portal-wlr, see unit 4) takes screencopy frames; it
+  ends 2 s after the last frame. `Revoked(screen)` fails that connection's frames.
+- The question: namespace `touchstone-ask`, mapped only by the shell (paths
+  below); anyone else's is closed. It is drawn over everything but
+  the lock, takes the pointer and keyboard, ends grabs, and virtual-keyboard keys
+  are dropped while it is up.
+- **Contract for the shell:** while a `touchstone-ask` surface is larger than
+  1x1 it blocks the keyboard. Destroy it (or shrink to 1x1) when there is no
+  question.
+- **Clipboard:** a box's window is offered it only after the user types into or
+  clicks that window, not on getting the keyboard by appearing. Data control
+  stays hidden from boxes.
+
+### Additions for the shell (in `touchstone::ipc`, no message removed or renamed)
+
+- `Question.origin`: `Unknown | Package | Flatpak | Website | DownloadedFile |
+  DownloadedPackage`, worked out by the broker from what its launcher found,
+  never from the app.
+- `Question.terms` has no `WhileOpen` when the broker has no instance of the app
+  to see close (Flatpaks, portal callers); answering it anyway is refused.
+- `Use.ending`: taken back, but no gate has said the stream is over. It stays
+  listed until one does (or that gate disconnects, or the app closes).
+- The reply to `Stop`, `Set`, `TakeEverything` waits up to 1.5 s for the gate to
+  send `InUse{on:false}`: then `Now`, else `NeedsRestart`. Camera and location
+  that were allowed, and a Flatpak's microphone, are never watched by anyone, so
+  they are always `NeedsRestart`.
+- hearth-comp takes `touchstone-ask` only from
+  `/usr/lib/hearth/shell/hearth-shell`. A compositor that is not under `/usr` and
+  has `FORGE_TEST_INPUT=1` also takes `$HEARTH_SHELL_BIN`.
 
 ### Unit 3: hearth-shell (the Prompter) and the lock
 
@@ -118,20 +127,22 @@ long time, so it must not block an event loop.
   `Stop{close_app:false}` and words the reply's `Effect` truthfully.
 - Send `Answer` with the question's `id` and `nonce`.
 
-### Unit 4: hearth-portal
+### Unit 4: hearth-portal (built: Access, Screenshot, ScreenCast)
 
-- `main.rs`: add `org.freedesktop.impl.portal.Access` (camera, microphone,
-  location dialogs go through it): map to `Check{Portal(app_id), ..}`, reply
-  0 for true, 1 for false. Screenshot: `Check{.., Screen}` when `app_id` isn't
-  empty. `InUse` around streams.
-- ScreenCast is xdg-desktop-portal-wlr today, whose chooser knows nothing of
-  this: hearth-portal needs its own ScreenCast (or a chooser that asks).
-- `de/session/portals/forge-portals.conf`, `forge.portal`: name the interfaces.
-- FileChooser must be one that fills the document portal for our boxes.
-- To check on a real session: that the portal keeps "ask" and doesn't overwrite
-  it after an answer, and that pipewire-pulse treats our boxes as Flatpaks.
-- Whoever reads the PipeWire graph (hearth-daemon `audio.rs` already watches it)
-  should report real camera and microphone use.
+- Access: camera and location go to the broker (told apart by the dialog's
+  icon); the screenshot dialog is answered yes because Screenshot asks itself;
+  everything else, and the host's, goes to the GTK backend. After a camera
+  answer the portal store's note is set back to "ask". xdg-desktop-portal 1.22
+  has no microphone dialog: the microphone is asked by the box's sound filter.
+- Screenshot, PickColor: `Check(screen)`; no broker means no, for an app.
+- ScreenCast: `Check(screen)` at every `Start`, then xdg-desktop-portal-wlr
+  streams. `InUse` while the session lives, closed on `Revoked`. **Whole screens
+  only.** Sharing one window (Reel in `Prompts.dc.html`) is not built: it needs
+  per-window capture in hearth-comp (ext-image-copy-capture) and a PipeWire
+  stream of our own in place of xdg-desktop-portal-wlr.
+- Still open: FileChooser filling the document portal; whether the portal keeps
+  "ask" for a Flatpak that was never asked (needs a real Flatpak); real camera
+  and microphone use for the dot from the PipeWire graph.
 
 ### Unit 5: Temper (Admin)
 
@@ -163,12 +174,23 @@ Activity from `Activity`. Flatpaks that were never asked come from
   `Restart=on-failure`) wanted by the Hearth session, started after the bus.
 - ISO: the same, and a check that Landlock ABI is at least 6.
 
-### Unit 8: sound, and the leftovers
+### Sound (built: `audio.rs`)
 
-A playback-only PipeWire socket (security context plus a WirePlumber rule), so
-that boxed apps have sound without the microphone. Then `passt` networking, the
-per-app clipboard/input gate, and a write-only "save into" folder (a fresh
-`~/Videos/<App>`).
+A box never gets the sound server's socket. `touchstone run` serves its own
+PulseAudio socket, forwarding an allowlist: the app's own playback always;
+recording only after a `Check(microphone)` and never from a speaker's monitor or
+another app's stream; no shared memory; routing properties removed. It is sent
+`InUse`, and `Revoked` cuts the recording at once (no restart). Native PipeWire
+clients and JACK programs get no sound.
+
+Protocol, added without changing any message: a launcher may `Check` and `InUse`
+its own box's instance; it receives `Revoked` for the microphone; a gate's
+`InUse{Pid}` for a host program is filed under `local.program.<name>`.
+
+### Later
+
+`passt` networking, the per-app clipboard and input gate, a write-only "save
+into" folder (a fresh `~/Videos/<App>`), per-window sharing.
 
 ## What this can't stop
 
@@ -180,10 +202,13 @@ per-app clipboard/input gate, and a write-only "save into" folder (a fresh
 - **A granted folder** can be filled with things the user later runs outside the
   box (a script, a git hook, a `.desktop` file on the Desktop). Files already
   open stay open after "take back".
-- **Microphone** hands over the whole PulseAudio socket today: recording what
-  plays, moving streams. And without it a box has **no sound at all**.
+- **Sound** goes through our filter, which is new code parsing what a box
+  sends; a hole in it is a hole to the sound server. A box can make noise at any
+  volume of its own stream.
+- **Clipboard:** a box's window the user has typed into or clicked can read and
+  set the clipboard, as any focused window can.
 - **X11** (off by default) has no isolation: keys and windows of all X programs.
-- **GPU** (off by default, so boxed apps render in software) exposes the driver
+- **GPU** (on by default, render and compute nodes only) exposes the driver
   and much of `/sys`.
 - **userns** (off by default; browsers and Electron need it) exposes far more of
   the kernel. Any kernel or bubblewrap bug is a way out: this is not a VM.
@@ -203,10 +228,12 @@ per-app clipboard/input gate, and a write-only "save into" folder (a fresh
 
 ## Not tried here
 
-The real compositor (the tests use a stand-in that implements only security
-contexts, and hearth-comp's existing tests cover what it hides), the document
-portal, a real sound or camera device, a real password (`unix_chkpwd`), a real
-AppImage, a real Flatpak, and any graphical app inside a box.
+`crates/touchstone/tests/rig.sh` runs the real compositor, shell, broker and a
+boxed Flutter app (Etch) in a headless weston with a private PipeWire, and
+`rig_ask.sh` the shell's question there (held key, keys that answer, lock). Not tried:
+a real session, xdg-desktop-portal-wlr,
+the document portal, a real sound or camera device, a real password
+(`unix_chkpwd`), a real AppImage, a real Flatpak.
 
 ## Decided in review (2026-12-28)
 

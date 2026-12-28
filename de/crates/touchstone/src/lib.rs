@@ -10,6 +10,7 @@
 //! the wiring into the desktop and the limits are in
 //! `docs/design/setup-permissions/PLAN-touchstone.md`.
 
+pub mod audio;
 pub mod clean;
 pub mod clock;
 pub mod engine;

@@ -16,7 +16,7 @@ use crate::types::{AppId, Kind, Permission, Setting};
 pub const VERSION: u32 = 1;
 const MAX_SIZE: u64 = 4 << 20;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Record {
     #[serde(default)]
     pub name: String,
@@ -31,14 +31,33 @@ pub struct Record {
     /// May make user namespaces (browsers need them for their own sandbox).
     #[serde(default)]
     pub userns: bool,
-    /// May open the GPU's render node.
-    #[serde(default)]
+    /// May open the GPU's render nodes (on unless switched off).
+    #[serde(default = "on")]
     pub gpu: bool,
     #[serde(default)]
     pub grants: BTreeMap<Permission, Setting>,
     /// "Don't allow": don't ask again before this time (unix seconds).
     #[serde(default)]
     pub refused: BTreeMap<Permission, u64>,
+}
+
+fn on() -> bool {
+    true
+}
+
+impl Default for Record {
+    fn default() -> Self {
+        Record {
+            name: String::new(),
+            kind: None,
+            downloaded: false,
+            x11: false,
+            userns: false,
+            gpu: true,
+            grants: BTreeMap::new(),
+            refused: BTreeMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

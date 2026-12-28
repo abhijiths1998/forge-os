@@ -407,6 +407,17 @@ impl Forge {
         let Some(output) = self.output.as_ref() else { return Hit::Nothing };
         let out_loc = self.space.output_geometry(output).unwrap_or_default().loc.to_f64();
 
+        // The permission question is over everything.
+        if !self.lock.is_locked() {
+            let map = layer_map_for_output(output);
+            for layer in map.layers().rev().filter(|l| l.namespace() == crate::permissions::ASK) {
+                let geo = map.layer_geometry(layer).unwrap_or_default();
+                if let Some((surface, at)) = layer.surface_under(pos - out_loc - geo.loc.to_f64(), WindowSurfaceType::ALL) {
+                    return Hit::Surface(surface, (at + geo.loc).to_f64() + out_loc);
+                }
+            }
+        }
+
         let layer_hit = |layers: &[Layer]| {
             let map = layer_map_for_output(output);
             for layer in map.layers().rev().filter(|l| layers.contains(&l.layer())) {

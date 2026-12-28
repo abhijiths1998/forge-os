@@ -132,6 +132,9 @@ fn probe(a: &[String]) {
             say("dev.present", dev);
         }
     }
+    for node in std::fs::read_dir("/dev/dri").into_iter().flatten().flatten() {
+        say("dri.node", node.file_name().to_string_lossy());
+    }
     say("env", std::env::vars().map(|(k, _)| k).filter(|k| ["DISPLAY", "SSH_AUTH_SOCK", "FORGE_SOCK", "SECRET_IN_ENV"].contains(&k.as_str())).collect::<Vec<_>>().join(","));
 
     say("info.write", std::fs::write("/.flatpak-info", "[Application]\nname=org.other.app\n").map(|_| "ok").unwrap_or("no"));

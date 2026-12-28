@@ -243,3 +243,17 @@ mod tests {
         assert!("files:etc".parse::<Permission>().is_err());
     }
 }
+
+/// Where an app came from, as the broker worked it out: the question shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Origin {
+    #[default]
+    Unknown,
+    /// Installed by the package manager (Bloomery, pacman).
+    Package,
+    Flatpak,
+    /// A website added as an app.
+    Website,
+    DownloadedFile,
+    DownloadedPackage,
+}

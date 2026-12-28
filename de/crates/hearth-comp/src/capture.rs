@@ -19,6 +19,7 @@ use smithay::{
         },
         wayland_server::{
             Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
+            backend::ClientId,
             protocol::{wl_buffer::WlBuffer, wl_shm},
         },
     },
@@ -84,6 +85,12 @@ pub struct PendingCopy {
     with_damage: bool,
 }
 
+impl PendingCopy {
+    pub fn client(&self) -> Option<ClientId> {
+        self.frame.client().map(|c| c.id())
+    }
+}
+
 /// What a frame object knows before the client hands it a buffer.
 pub struct FrameData {
     output: Output,
@@ -135,12 +142,16 @@ impl Dispatch<ZwlrScreencopyManagerV1, ()> for Forge {
 }
 
 impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Forge {
-    fn request(state: &mut Self, _client: &Client, frame: &ZwlrScreencopyFrameV1, request: zwlr_screencopy_frame_v1::Request, data: &FrameData, _dh: &DisplayHandle, _init: &mut DataInit<'_, Self>) {
+    fn request(state: &mut Self, client: &Client, frame: &ZwlrScreencopyFrameV1, request: zwlr_screencopy_frame_v1::Request, data: &FrameData, _dh: &DisplayHandle, _init: &mut DataInit<'_, Self>) {
         let (buffer, with_damage) = match request {
             zwlr_screencopy_frame_v1::Request::Copy { buffer } => (buffer, false),
             zwlr_screencopy_frame_v1::Request::CopyWithDamage { buffer } => (buffer, true),
             _ => return,
         };
+        if !state.screen_captured(client) {
+            frame.failed();
+            return;
+        }
         state.screencopies.push(PendingCopy { frame: frame.clone(), output: data.output.clone(), region: data.region, buffer, with_damage });
         // A plain copy is wanted now, and an idle screen draws nothing by
         // itself. (With damage, it waits for some.)
@@ -151,6 +162,17 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData> for Forge {
 }
 
 impl Forge {
+    /// That client was told to stop: its waiting copies fail.
+    pub fn fail_copies_of(&mut self, client: &ClientId) {
+        self.screencopies.retain(|c| {
+            let theirs = c.client().as_ref() == Some(client);
+            if theirs && c.frame.is_alive() {
+                c.frame.failed();
+            }
+            !theirs
+        });
+    }
+
     /// `output` is gone: its waiting copies will never be drawn.
     pub fn fail_screencopies(&mut self, output: &Output) {
         self.screencopies.retain(|c| {

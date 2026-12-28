@@ -12,6 +12,7 @@ use std::{
         },
     },
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use forge_ipc::{decode, encode};
@@ -20,7 +21,7 @@ use crate::{
     engine::{Engine, Out, Verdict, Who, random_u64},
     identity,
     ipc::{AppState, ClientMsg, Event, MAX_FRAME, PROTOCOL_VERSION, Reply, Request, Role, ServerMsg, Subject},
-    types::{AppId, Permission},
+    types::{AppId, Effect, Permission},
 };
 
 /// Which programs may take which role, by executable path. A program with the
@@ -35,10 +36,8 @@ impl Roles {
         for (path, role) in [
             ("/usr/bin/hearth-comp", Role::Gate),
             ("/usr/bin/hearth-portal", Role::Gate),
-            ("/usr/bin/hearth-shell", Role::Prompter),
-            ("/usr/lib/hearth-shell/hearth-shell", Role::Prompter),
-            ("/usr/bin/temper", Role::Admin),
-            ("/usr/lib/temper/temper", Role::Admin),
+            ("/usr/lib/hearth/shell/hearth-shell", Role::Prompter),
+            ("/usr/lib/hearth/settings/temper", Role::Admin),
             ("/usr/lib/smelter/smelter", Role::Admin),
         ] {
             all.push((PathBuf::from(path), role));
@@ -75,6 +74,31 @@ pub struct Server {
     boxes: HashMap<u64, String>,
     /// Question id to the Checks waiting for it.
     waiting: HashMap<u64, Vec<(u64, u32)>>,
+    /// Replies held until a gate says the taken-back stream is over.
+    stopping: Vec<Stopping>,
+    /// Streams reported running: by which connection, about whom. So that
+    /// "off" still finds the app when the program has exited, and a gate that
+    /// disappears takes its reports with it.
+    held: Vec<Held>,
+}
+
+struct Held {
+    conn: u64,
+    subject: Subject,
+    permission: Permission,
+    app: AppId,
+}
+
+/// How long a gate has to end a stream before we stop saying "now".
+pub const CONFIRM_MS: u64 = 1500;
+
+struct Stopping {
+    conn: u64,
+    id: u32,
+    app: AppId,
+    /// What it is once the stream is over.
+    then: Effect,
+    by: Instant,
 }
 
 impl Server {
@@ -89,7 +113,7 @@ impl Server {
         listener.set_nonblocking(true)?;
         // Before anyone connects, so every byte comes with its writer.
         pass_credentials(&listener)?;
-        Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new() })
+        Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new(), stopping: Vec::new(), held: Vec::new() })
     }
 
     /// Serves until `stop` has something to read or is closed (`None`: forever).
@@ -102,7 +126,9 @@ impl Server {
                 let want = if c.outbox.is_empty() { libc::POLLIN } else { libc::POLLIN | libc::POLLOUT };
                 fds.push(pollfd(c.stream.as_raw_fd(), want));
             }
-            let wait = self.engine.next_deadline().map_or(-1, |ms| ms.min(i32::MAX as u64) as i32);
+            let confirm = self.stopping.iter().map(|s| s.by.saturating_duration_since(Instant::now()).as_millis() as u64 + 1).min();
+            let next = self.engine.next_deadline().into_iter().chain(confirm).min();
+            let wait = next.map_or(-1, |ms| ms.min(i32::MAX as u64) as i32);
             // SAFETY: a valid array of pollfd of this length.
             if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, wait) } < 0 {
                 let e = io::Error::last_os_error();
@@ -267,7 +293,15 @@ impl Server {
             Stop { .. } | Apps => &[Role::Admin, Role::Prompter],
             Set { .. } | TakeEverything { .. } | SetKind { .. } | SetFlags { .. } | Activity | ResetStore => &[Role::Admin],
         };
-        if !allowed.iter().any(|r| has.contains(r)) {
+        // A launcher may also ask and report for the box it started: that is
+        // how sound gets the microphone question.
+        let own = match &req {
+            Check { subject: Subject::Instance(i), .. } | InUse { subject: Subject::Instance(i), .. } => {
+                has.contains(&Role::Launcher) && self.conns.values().any(|c| c.pid == pid && c.instance.as_ref() == Some(i))
+            }
+            _ => false,
+        };
+        if !own && !allowed.iter().any(|r| has.contains(r)) {
             return Some(Err("this program may not ask that".into()));
         }
         let text = |e: crate::engine::Refused| e.to_string();
@@ -315,9 +349,7 @@ impl Server {
                 }
             }
             InUse { subject, permission, on } => {
-                if let Who::App { app, .. } = self.subject(&subject) {
-                    self.engine.used(&app, permission, on);
-                }
+                self.in_use(conn, subject, permission, on);
                 Ok(Reply::Ok)
             }
             Locked(locked) => {
@@ -339,15 +371,21 @@ impl Server {
                     .collect();
                 Ok(Reply::Apps { apps, store_broken: self.engine.store().broken().map(str::to_string) })
             }
-            Set { app, permission, setting } => self.engine.set(&app, permission, setting).map(Reply::Changed).map_err(text),
+            Set { app, permission, setting } => {
+                let result = self.engine.set(&app, permission, setting);
+                return self.changed(conn, req_id, app, result);
+            }
             Stop { app, permission, close_app } => {
-                let result = self.engine.stop(&app, permission).map(Reply::Changed).map_err(text);
+                let result = self.engine.stop(&app, permission);
                 if close_app {
                     self.tell_launchers(&app, Event::Close);
                 }
-                result
+                return self.changed(conn, req_id, app, result);
             }
-            TakeEverything { app } => self.engine.take_everything(&app).map(Reply::Changed).map_err(text),
+            TakeEverything { app } => {
+                let result = self.engine.take_everything(&app);
+                return self.changed(conn, req_id, app, result);
+            }
             SetKind { app, kind, password } => {
                 self.engine.set_kind(&app, kind, password.as_ref().map(|s| s.0.as_slice())).map(Reply::Changed).map_err(text)
             }
@@ -355,6 +393,76 @@ impl Server {
             Activity => Ok(Reply::Activity(self.engine.activity())),
             ResetStore => self.engine.reset_store().map(|()| Reply::Ok).map_err(text),
         })
+    }
+
+    /// "It is taken back" waits for the gate to say the stream is over.
+    fn changed(
+        &mut self,
+        conn: u64,
+        id: u32,
+        app: AppId,
+        result: Result<Effect, crate::engine::Refused>,
+    ) -> Option<Result<Reply, String>> {
+        match result {
+            Ok(then) if then != Effect::NeedsRestart && self.engine.ending(&app) => {
+                let by = Instant::now() + Duration::from_millis(CONFIRM_MS);
+                self.stopping.push(Stopping { conn, id, app, then, by });
+                None
+            }
+            result => Some(result.map(Reply::Changed).map_err(|e| e.to_string())),
+        }
+    }
+
+    fn confirm_stops(&mut self) {
+        let mut i = 0;
+        while i < self.stopping.len() {
+            let ending = self.engine.ending(&self.stopping[i].app);
+            if ending && Instant::now() < self.stopping[i].by {
+                i += 1;
+                continue;
+            }
+            let s = self.stopping.remove(i);
+            let effect = if ending { Effect::NeedsRestart } else { s.then };
+            self.reply(s.conn, s.id, Ok(Reply::Changed(effect)));
+        }
+    }
+
+    fn in_use(&mut self, conn: u64, subject: Subject, permission: Permission, on: bool) {
+        let at = self.held.iter().position(|h| h.subject == subject && h.permission == permission);
+        if !on {
+            match at.map(|i| self.held.remove(i)) {
+                Some(h) => self.let_go(&h.app, permission),
+                None => {
+                    if let Who::App { app, .. } = self.subject(&subject) {
+                        self.let_go(&app, permission);
+                    }
+                }
+            }
+            return;
+        }
+        let app = match self.subject(&subject) {
+            Who::App { app, .. } => Some(app),
+            Who::Host => match subject {
+                Subject::Pid(p) => std::fs::read_link(format!("/proc/{p}/exe"))
+                    .ok()
+                    .and_then(|e| self.engine.program(&e.file_name()?.to_string_lossy())),
+                _ => None,
+            },
+            Who::Unknown => None,
+        };
+        let Some(app) = app else { return };
+        self.engine.used(&app, permission, true);
+        match at {
+            Some(i) => self.held[i].conn = conn,
+            None => self.held.push(Held { conn, subject, permission, app }),
+        }
+    }
+
+    /// The stream is over, unless someone else still reports the app's.
+    fn let_go(&mut self, app: &AppId, permission: Permission) {
+        if !self.held.iter().any(|h| h.app == *app && h.permission == permission) {
+            self.engine.used(app, permission, false);
+        }
     }
 
     fn tell_launchers(&mut self, app: &AppId, event: Event) {
@@ -377,6 +485,7 @@ impl Server {
     /// Delivers what the engine queued, writes what waits, drops the dead.
     fn settle(&mut self) {
         loop {
+            self.confirm_stops();
             let events = self.engine.take_events();
             for out in &events {
                 match out {
@@ -404,6 +513,16 @@ impl Server {
                 for list in self.waiting.values_mut() {
                     list.retain(|(conn, _)| conn != id);
                 }
+                self.stopping.retain(|s| s.conn != *id);
+                let mut i = 0;
+                while i < self.held.len() {
+                    if self.held[i].conn == *id {
+                        let h = self.held.remove(i);
+                        self.let_go(&h.app, h.permission);
+                    } else {
+                        i += 1;
+                    }
+                }
                 if let Some(instance) = c.instance.clone() {
                     self.boxes.retain(|_, i| *i != instance);
                     self.engine.closed(&instance);
@@ -420,11 +539,15 @@ impl Server {
     }
 
     fn revoked(&mut self, app: &AppId, permission: Permission) {
-        if let Permission::Files(folder) = permission {
-            self.tell_launchers(app, Event::Detach(folder));
+        let instances: Vec<String> = self.engine.instances_of(app).map(str::to_string).collect();
+        let event = Event::Revoked { app: app.clone(), permission, instances };
+        match permission {
+            Permission::Files(folder) => self.tell_launchers(app, Event::Detach(folder)),
+            // The box's sound goes through its launcher.
+            Permission::Microphone => self.tell_launchers(app, event.clone()),
+            _ => {}
         }
-        let instances = self.engine.instances_of(app).map(str::to_string).collect();
-        self.broadcast(&[Role::Gate], Event::Revoked { app: app.clone(), permission, instances });
+        self.broadcast(&[Role::Gate], event);
     }
 }
 

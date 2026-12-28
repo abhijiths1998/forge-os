@@ -391,6 +391,10 @@ impl Forge {
             }
             FilterResult::Forward
         });
+        // The window got this key.
+        if state == KeyState::Pressed && action.is_none() {
+            self.grant_clipboard();
+        }
         if alt_released {
             self.switcher_commit();
         }
@@ -714,6 +718,10 @@ impl Forge {
             }
         }
 
+        // A click inside the focused window, not on its frame or elsewhere.
+        if pressed && matches!(self.under(pointer.current_location()), Hit::Surface(..)) {
+            self.grant_clipboard();
+        }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
         if let Some(start) = start {

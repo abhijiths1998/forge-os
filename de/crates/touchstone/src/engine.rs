@@ -13,7 +13,7 @@ use crate::{
     password::PasswordCheck,
     portal_store::{self, PortalStore},
     store::{Record, Store},
-    types::{AppId, Effect, Folder, Kind, Permission, Setting, Term},
+    types::{AppId, Effect, Folder, Kind, Origin, Permission, Setting, Term, element},
 };
 
 /// A question nobody answers is "no" after this long.
@@ -44,6 +44,8 @@ pub struct Question {
     pub app_words: Option<String>,
     /// The terms to offer. Don't allow is always there.
     pub terms: Vec<Term>,
+    #[serde(default)]
+    pub origin: Origin,
 }
 
 struct Pending {
@@ -102,6 +104,21 @@ pub struct Launch {
 struct Instance {
     app: AppId,
     got: Grants,
+    origin: Origin,
+}
+
+/// From what the launcher (our own program, never the app) found out.
+fn origin_of(launch: &Launch) -> Origin {
+    if launch.app.as_str().starts_with("file.") {
+        return Origin::DownloadedFile;
+    }
+    match (launch.downloaded, launch.contained_by_default) {
+        (true, true) => Origin::DownloadedPackage,
+        (false, true) => Origin::Website,
+        (false, false) => Origin::Package,
+        // A menu entry someone added: we can't say.
+        (true, false) => Origin::Unknown,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +127,9 @@ pub struct Use {
     pub name: String,
     pub permission: Permission,
     pub since: u64,
+    /// Taken back, and nobody has yet said the stream is over.
+    #[serde(default)]
+    pub ending: bool,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -138,6 +158,8 @@ pub struct Engine {
     pending: Vec<Pending>,
     while_open: BTreeSet<(AppId, Permission)>,
     in_use: Vec<Use>,
+    /// What was allowed since the app (or the broker) started.
+    given: BTreeSet<(AppId, Permission)>,
     locked: bool,
     prompter: bool,
     next_question: u64,
@@ -157,6 +179,7 @@ impl Engine {
             pending: Vec::new(),
             while_open: BTreeSet::new(),
             in_use: Vec::new(),
+            given: BTreeSet::new(),
             locked: false,
             prompter: false,
             next_question: 1,
@@ -206,6 +229,14 @@ impl Engine {
 
     /// May this app do this, now?
     pub fn check(&mut self, who: &Who, permission: Permission, app_words: Option<&str>) -> Verdict {
+        let verdict = self.decide(who, permission, app_words);
+        if let (Verdict::Allow, Who::App { app, .. }) = (&verdict, who) {
+            self.given.insert((app.clone(), permission));
+        }
+        verdict
+    }
+
+    fn decide(&mut self, who: &Who, permission: Permission, app_words: Option<&str>) -> Verdict {
         if self.locked {
             return match who {
                 Who::App { app, .. } => self.deny(&app.clone(), permission),
@@ -230,7 +261,13 @@ impl Engine {
         // honoured for Flatpaks, whose truth that store is.
         match self.portal.get(permission, &app) {
             Ok(Some(v)) if v == "no" => return self.deny(&app, permission),
-            Ok(Some(v)) if v == "yes" && flatpak => {
+            // Without it the portal would write our answer down for good,
+            // "only this once" included.
+            Ok(None) if flatpak && portal_store::key(permission).is_some() && permission != Permission::Notifications => {
+                let _ = self.portal.set(permission, &app, "ask");
+            }
+            // Never for what can't be given for good, whatever is stored.
+            Ok(Some(v)) if v == "yes" && flatpak && permission.allows(Term::Always) => {
                 self.note(&app, permission, Outcome::Allowed);
                 return Verdict::Allow;
             }
@@ -260,12 +297,25 @@ impl Engine {
         }
         let id = self.next_question;
         self.next_question += 1;
+        let instance = self.instances.values().find(|i| i.app == app);
+        let origin = match instance {
+            Some(i) => i.origin,
+            None if flatpak => Origin::Flatpak,
+            None if app.as_str().starts_with("file.") => Origin::DownloadedFile,
+            None => Origin::Unknown,
+        };
+        // "While open" only where we will see it close.
+        let tied = instance.is_some();
         let q = Question {
+            origin,
             id,
             nonce: random_u64(),
             name: clean::clean(&self.name_of(&app), clean::NAME),
             app_words: app_words.map(|w| clean::clean(w, clean::WORDS)).filter(|w| !w.is_empty()),
-            terms: [Term::Once, Term::WhileOpen, Term::Always].into_iter().filter(|t| permission.allows(*t)).collect(),
+            terms: [Term::Once, Term::WhileOpen, Term::Always]
+                .into_iter()
+                .filter(|t| permission.allows(*t) && (*t != Term::WhileOpen || tied))
+                .collect(),
             app,
             permission,
         };
@@ -321,13 +371,12 @@ impl Engine {
                 if self.clock.mono() < shown.saturating_add(ARM_MS) {
                     return Err(Refused::TooSoon);
                 }
-                if !permission.allows(term) {
+                if !self.pending[index].q.terms.contains(&term) {
                     return Err(Refused::NoSuchTerm);
                 }
                 match term {
                     Term::Once => {}
-                    // Only an app whose end we will see can hold it "while
-                    // open"; otherwise it is once.
+                    // The box may have closed since the question was put.
                     Term::WhileOpen => {
                         if self.instances.values().any(|i| i.app == app) {
                             self.while_open.insert((app.clone(), permission));
@@ -346,6 +395,7 @@ impl Engine {
                     }
                 }
                 allowed = true;
+                self.given.insert((app.clone(), permission));
             }
         }
         self.finish(index, allowed);
@@ -428,14 +478,19 @@ impl Engine {
         if kind == Kind::Contained && self.store.broken().is_none() {
             let always = |p: Permission| record.grants.get(&p) == Some(&Setting::Always);
             let held = |p: Permission| always(p) || self.while_open.contains(&(app.clone(), p));
-            got.network = held(Permission::Network);
+            // Not said either way: on for what was installed, off for what
+            // was downloaded.
+            got.network = match record.grants.get(&Permission::Network) {
+                Some(Setting::Never) => false,
+                _ => held(Permission::Network) || !record.downloaded,
+            };
             got.folders = Folder::ALL.into_iter().filter(|f| held(Permission::Files(*f))).collect();
             got.microphone = held(Permission::Microphone);
             got.notifications = held(Permission::Notifications);
             (got.x11, got.userns, got.gpu) = (record.x11, record.userns, record.gpu);
             got.portals = self.prepare_portals(&app, &record);
         }
-        self.instances.insert(instance.to_string(), Instance { app, got: got.clone() });
+        self.instances.insert(instance.to_string(), Instance { app, got: got.clone(), origin: origin_of(launch) });
         self.out.push(Out::Changed);
         got
     }
@@ -461,6 +516,7 @@ impl Engine {
         let Some(gone) = self.instances.remove(instance) else { return };
         if !self.instances.values().any(|i| i.app == gone.app) {
             self.while_open.retain(|(a, _)| *a != gone.app);
+            self.given.retain(|(a, _)| *a != gone.app);
             let uses: Vec<Use> = self.in_use.iter().filter(|u| u.app == gone.app).cloned().collect();
             for u in uses {
                 self.used(&u.app, u.permission, false);
@@ -482,14 +538,31 @@ impl Engine {
 
     // --- In use ----------------------------------------------------------------------
 
+    /// A full-access program seen using something: it gets a name, so that
+    /// the dot can show it and "Stop" has something to stop.
+    pub fn program(&mut self, exe: &str) -> Option<AppId> {
+        let app = AppId::new(&format!("local.program.{}", element(exe)))?;
+        if self.store.app(&app).is_none() {
+            // The portal casting for a program that isn't boxed.
+            let shown = if exe == "hearth-portal" { "Screen sharing" } else { exe };
+            let name = clean::clean(shown, clean::NAME);
+            let _ = self.store.update(&app, |r| {
+                r.name = name;
+                r.kind = Some(Kind::Full);
+            });
+        }
+        Some(app)
+    }
+
     /// The compositor or a portal says a stream started or stopped.
     pub fn used(&mut self, app: &AppId, permission: Permission, on: bool) {
         let now = self.clock.unix();
         let found = self.in_use.iter().position(|u| u.app == *app && u.permission == permission);
         match (on, found) {
             (true, None) => {
-                self.in_use.push(Use { app: app.clone(), name: self.name_of(app), permission, since: now });
+                self.in_use.push(Use { app: app.clone(), name: self.name_of(app), permission, since: now, ending: false });
             }
+            (true, Some(i)) if self.in_use[i].ending => self.in_use[i].ending = false,
             (false, Some(i)) => {
                 let u = self.in_use.remove(i);
                 self.log.add(now, app, permission, Outcome::Used(now.saturating_sub(u.since)));
@@ -503,6 +576,11 @@ impl Engine {
         self.in_use.clone()
     }
 
+    /// Whether something taken back from `app` is still reported running.
+    pub fn ending(&self, app: &AppId) -> bool {
+        self.in_use.iter().any(|u| u.app == *app && u.ending)
+    }
+
     // --- The user changing their mind -------------------------------------------------
 
     /// How soon taking `permission` from `app` is true.
@@ -511,7 +589,6 @@ impl Engine {
             let effect = match permission {
                 // A running box keeps its network and sockets.
                 Permission::Network if i.got.network => Effect::NeedsRestart,
-                Permission::Microphone if i.got.microphone => Effect::NeedsRestart,
                 Permission::Notifications if i.got.notifications => Effect::NeedsRestart,
                 Permission::Files(f) if i.got.folders.contains(&f) => {
                     // An app that makes its own namespaces may hold a copy.
@@ -524,9 +601,24 @@ impl Engine {
     }
 
     fn take_away(&mut self, app: &AppId, permission: Permission) -> Effect {
-        let effect = self.effect(app, permission);
+        let mut effect = self.effect(app, permission);
         self.while_open.remove(&(app.clone(), permission));
-        self.used(app, permission, false);
+        // Streams nobody watches: a camera or location handed out through
+        // the portals, and a Flatpak's own line to the sound server. If it
+        // was allowed, only closing the app is sure to end it.
+        let unwatched = match permission {
+            Permission::Camera | Permission::Location => true,
+            Permission::Microphone => !self.ours(app),
+            _ => false,
+        };
+        if unwatched && self.given.contains(&(app.clone(), permission)) {
+            effect = effect.worse(Effect::NeedsRestart);
+        }
+        // It stays in the list, as ending, until its gate says it is over.
+        if let Some(u) = self.in_use.iter_mut().find(|u| u.app == *app && u.permission == permission && !u.ending) {
+            u.ending = true;
+            self.out.push(Out::InUse);
+        }
         while let Some(i) = self.pending.iter().position(|p| p.q.app == *app && p.q.permission == permission) {
             self.finish(i, false);
         }
@@ -569,7 +661,6 @@ impl Engine {
                     && match permission {
                         Permission::Network => !i.got.network,
                         Permission::Files(f) => !i.got.folders.contains(&f),
-                        Permission::Microphone => !i.got.microphone,
                         _ => false,
                     }
             });

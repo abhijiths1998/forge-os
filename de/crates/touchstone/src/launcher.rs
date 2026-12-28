@@ -17,17 +17,19 @@ use std::{
     },
     path::{Component, Path, PathBuf},
     process::{Child, Command},
+    sync::{Arc, Mutex},
 };
 
 use sha2::{Digest, Sha256};
 
 use crate::{
     Paths,
+    audio::{self, Microphone},
     engine::{Grants, Launch, random_u64},
     identity::ini_value,
-    ipc::{Client, Event, Reply, Request},
+    ipc::{Client, Event, Reply, Request, Subject},
     seccomp,
-    types::{AppId, Folder, Kind, element},
+    types::{AppId, Folder, Kind, Permission, element},
     wayland,
 };
 
@@ -69,7 +71,12 @@ impl Session {
             Some((number, std::env::var_os("XAUTHORITY").map(PathBuf::from)))
         });
         let keep = |k: &str| {
-            matches!(k, "LANG" | "LANGUAGE" | "TERM" | "TZ" | "XDG_CURRENT_DESKTOP" | "XDG_SESSION_TYPE" | "XCURSOR_THEME" | "XCURSOR_SIZE")
+            matches!(
+                k,
+                "LANG" | "LANGUAGE" | "TERM" | "TZ" | "XDG_CURRENT_DESKTOP" | "XDG_SESSION_TYPE" | "XCURSOR_THEME" | "XCURSOR_SIZE"
+                    // Which graphics driver: the NVIDIA one isn't found without.
+                    | "GBM_BACKEND" | "__GLX_VENDOR_LIBRARY_NAME" | "LIBVA_DRIVER_NAME"
+            )
                 || k.starts_with("LC_")
         };
         Some(Session {
@@ -125,11 +132,10 @@ fn from_file(path: &Path) -> io::Result<App> {
 fn from_desktop(paths: &Paths, id: &str) -> io::Result<App> {
     let stem = id.strip_suffix(".desktop").unwrap_or(id);
     let name = format!("{stem}.desktop");
-    let text = paths
+    let (dir, text) = paths
         .data_dirs
         .iter()
-        .map(|d| d.join("applications").join(&name))
-        .find_map(|p| fs::read_to_string(p).ok())
+        .find_map(|d| fs::read_to_string(d.join("applications").join(&name)).ok().map(|t| (d, t)))
         .ok_or_else(|| err(format!("no app called {stem}")))?;
     let get = |key| ini_value(&text, "Desktop Entry", key);
     let exec = get("Exec").ok_or_else(|| err("the desktop entry starts nothing"))?;
@@ -144,13 +150,17 @@ fn from_desktop(paths: &Paths, id: &str) -> io::Result<App> {
     };
     // Website apps and what Smelter installed are contained unless the user
     // chose otherwise.
-    let outside = get("X-Smelter").is_some() || get("X-Diecast").is_some() || argv[0] == "diecast";
+    let website = get("X-Diecast").is_some() || argv[0] == "diecast";
+    let outside = get("X-Smelter").is_some() || website;
+    // Installed by a package manager, or a website the user added: everything
+    // else counts as downloaded (no network until given).
+    let downloaded = get("X-Smelter").is_some() || (*dir == paths.data && !website);
     Ok(App {
         id,
         name: get("Name").unwrap_or(stem).to_string(),
         argv,
         file: None,
-        downloaded: get("X-Smelter").is_some(),
+        downloaded,
         contained_by_default: outside,
         flatpak,
     })
@@ -288,7 +298,7 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     }
     let mut etc = vec![
         "ld.so.cache", "ld.so.conf", "ld.so.conf.d", "fonts", "localtime", "ssl", "ca-certificates", "pki", "alternatives",
-        "xdg", "gtk-3.0", "gtk-4.0", "vulkan", "glvnd", "mime.types", "nsswitch.conf",
+        "xdg", "gtk-3.0", "gtk-4.0", "vulkan", "glvnd", "mime.types", "nsswitch.conf", "alsa", "asound.conf", "pulse/client.conf",
     ];
     if grants.network {
         etc.extend(["resolv.conf", "hosts", "host.conf", "gai.conf"]);
@@ -332,14 +342,20 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     if grants.portals && docs.is_dir() {
         arg!("--bind", docs, run.join("doc"));
     }
-    if grants.microphone {
-        arg!("--ro-bind-try", paths.runtime.join("pulse/native"), run.join("pulse/native"));
+    // Our filter, never the sound server itself.
+    if dir.join("a").exists() {
+        let inside = run.join("pulse/native");
+        arg!("--bind", dir.join("a"), inside);
+        arg!("--setenv", "PULSE_SERVER", format!("unix:{}", inside.display()));
     }
     if grants.gpu {
         let devices = fs::read_dir("/dev/dri").into_iter().flatten().chain(fs::read_dir("/dev").into_iter().flatten()).flatten();
         for d in devices {
             let n = d.file_name();
-            if n.as_bytes().starts_with(b"renderD") || n.as_bytes().starts_with(b"nvidia") {
+            // Render and compute nodes only, never the display's.
+            let n = n.as_bytes();
+            let nvidia = n.strip_prefix(b"nvidia").is_some_and(|r| !r.is_empty() && r.iter().all(u8::is_ascii_digit));
+            if n.starts_with(b"renderD") || nvidia || matches!(n, b"nvidiactl" | b"nvidia-uvm") {
                 arg!("--dev-bind-try", d.path(), d.path());
             }
         }
@@ -478,6 +494,52 @@ fn write_box_files(session: &Session, app: &App, grants: &Grants, dir: &Path, in
     )
 }
 
+/// The microphone, as the broker says: asked at the moment of recording.
+struct Ask {
+    socket: PathBuf,
+    instance: String,
+    /// Keeps the "in use" reports in order and on one connection.
+    report: Mutex<Option<Client>>,
+}
+
+impl Microphone for Ask {
+    fn allowed(&self) -> bool {
+        let subject = Subject::Instance(self.instance.clone());
+        let check = Request::Check { subject, permission: Permission::Microphone, app_words: None };
+        Client::connect(&self.socket, "touchstone-sound")
+            .and_then(|mut c| c.request(check))
+            .is_ok_and(|r| r == Reply::Decision(true))
+    }
+
+    fn in_use(&self, on: bool) {
+        let mut report = self.report.lock().unwrap();
+        if report.is_none() {
+            *report = Client::connect(&self.socket, "touchstone-sound").ok();
+        }
+        let subject = Subject::Instance(self.instance.clone());
+        let request = Request::InUse { subject, permission: Permission::Microphone, on };
+        if report.as_mut().is_some_and(|c| c.request(request).is_err()) {
+            *report = None;
+        }
+    }
+}
+
+/// The box's sound socket, if this session has a sound server. Without a
+/// broker it plays and never records.
+fn start_sound(session: &Session, app: &App, dir: &Path, instance: &str, broker: bool) -> Option<Arc<audio::Proxy>> {
+    let server = session.paths.runtime.join("pulse/native");
+    if !server.exists() {
+        return None;
+    }
+    let listener = std::os::unix::net::UnixListener::bind(dir.join("a")).ok()?;
+    let mic: Arc<dyn Microphone> = if broker {
+        Arc::new(Ask { socket: session.paths.socket(), instance: instance.into(), report: Mutex::new(None) })
+    } else {
+        Arc::new(audio::NoMicrophone)
+    };
+    Some(audio::Proxy::start(listener, server, app.id.to_string(), mic))
+}
+
 /// Removes the instance's runtime files however the run ends.
 struct Cleanup(Vec<PathBuf>);
 
@@ -557,6 +619,8 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
             .ok()
     });
 
+    let sound = start_sound(session, app, &dir, &instance, broker.is_some());
+
     let filter = memfd(&seccomp::bytes(&seccomp::filter(grants.userns)))?;
     let (info_read, info_write) = io::pipe()?;
     let (block_read, mut block_write) = io::pipe()?;
@@ -582,7 +646,7 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
     }
     block_write.write_all(b"1")?;
     drop(block_write);
-    let status = supervise(session, &mut child, inside, broker, folders)?;
+    let status = supervise(session, &mut child, inside, broker, folders, sound)?;
     Ok(status)
 }
 
@@ -602,6 +666,7 @@ fn supervise(
     inside: i32,
     mut broker: Option<Client>,
     mut folders: Vec<(Folder, Vec<Bind>)>,
+    sound: Option<Arc<audio::Proxy>>,
 ) -> io::Result<i32> {
     // SAFETY: a new descriptor for our own child, owned here.
     let pidfd = unsafe {
@@ -634,6 +699,9 @@ fn supervise(
                         // Broker gone: nobody can take things back later, so
                         // take back now what can be taken.
                         broker = None;
+                        if let Some(s) = &sound {
+                            s.stop_recording();
+                        }
                         events.extend(folders.iter().map(|(f, _)| Event::Detach(*f)));
                     }
                 }
@@ -650,6 +718,11 @@ fn supervise(
                     }
                 }
                 Event::Close => child.kill()?,
+                Event::Revoked { permission: Permission::Microphone, .. } => {
+                    if let Some(s) = &sound {
+                        s.stop_recording();
+                    }
+                }
                 _ => {}
             }
         }

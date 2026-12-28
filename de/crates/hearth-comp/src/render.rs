@@ -65,7 +65,7 @@ render_elements! {
 }
 
 /// Panels that open where the pointer is, not on the first screen.
-pub const FOLLOWS_POINTER: [&str; 4] = ["tongs", "tongs-outside", "striker", "bellows"];
+pub const FOLLOWS_POINTER: [&str; 5] = ["tongs", "tongs-outside", "striker", "bellows", crate::permissions::ASK];
 
 /// The shell's surfaces that sit on glass: their corner radii (top-left,
 /// top-right, bottom-right, bottom-left), as Forge Shell, Forge Control and
@@ -304,10 +304,10 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
 
     let shadow = shadow_program(state, renderer);
     let layer_anim = std::cell::Cell::new(false);
-    let layer_elements = |renderer: &mut GlesRenderer, which: &[Layer], glass: Option<&Glass>| -> Vec<ForgeElement> {
+    let layer_elements = |renderer: &mut GlesRenderer, which: &[Layer], glass: Option<&Glass>, question: bool| -> Vec<ForgeElement> {
         let mut v = Vec::new();
         let map = layer_map_for_output(output);
-        for layer in map.layers().rev().filter(|l| which.contains(&l.layer()) && l.namespace() != "forge-overlay") {
+        for layer in map.layers().rev().filter(|l| which.contains(&l.layer()) && l.namespace() != "forge-overlay" && (l.namespace() == crate::permissions::ASK) == question) {
             let geo = map.layer_geometry(layer).unwrap_or_default();
             let animates = !matches!(layer.layer(), Layer::Background | Layer::Bottom);
             layer.user_data().insert_if_missing(|| RefCell::new(LayerAnim::default()));
@@ -404,14 +404,14 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     };
 
     // Glass only for the layers that ask (the widget cards).
-    let wallpaper = layer_elements(renderer, &[Layer::Bottom, Layer::Background], glass);
+    let wallpaper = layer_elements(renderer, &[Layer::Bottom, Layer::Background], glass, false);
     out.extend(snap_elements(state, output));
 
     let fullscreen_top = state.space.elements().last().is_some_and(|w| win_data(w, |d| d.fullscreen));
     if fullscreen_top {
-        out.extend(layer_elements(renderer, &[Layer::Overlay], glass));
+        out.extend(layer_elements(renderer, &[Layer::Overlay], glass, false));
     } else {
-        out.extend(layer_elements(renderer, &[Layer::Overlay, Layer::Top], glass));
+        out.extend(layer_elements(renderer, &[Layer::Overlay, Layer::Top], glass, false));
     }
 
     // Windows on their way out, over the rest.
@@ -549,9 +549,12 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     }
 
     if fullscreen_top {
-        out.extend(layer_elements(renderer, &[Layer::Top], glass));
+        out.extend(layer_elements(renderer, &[Layer::Top], glass, false));
     }
     out.extend(wallpaper);
+    // The permission question goes over everything, the switcher and the
+    // shell's overlay included.
+    let question = layer_elements(renderer, &[Layer::Overlay, Layer::Top], glass, true);
     if layer_anim.get() {
         state.animating_now = true;
     }
@@ -559,6 +562,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     // What pops up goes on top, and sees all of the above behind its glass.
     let mut top = popup_elements(state, renderer, output, glass, &out, speed);
     top.extend(out);
+    let mut top: Vec<ForgeElement> = question.into_iter().chain(top).collect();
     // Unlocked: the lock screen fades away over the desktop.
     if let Some(left) = state.lock.leaving_left(speed, now) {
         state.animating_now = true;

@@ -82,6 +82,8 @@ pub struct Forge {
     pub output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Forge>,
     pub data_device_state: DataDeviceState,
+    /// Who was last offered the clipboard: see `focus_changed`.
+    pub clipboard_client: Option<smithay::reexports::wayland_server::backend::ClientId>,
     pub primary_selection_state: PrimarySelectionState,
     pub data_control_state: DataControlState,
     pub seat: Seat<Forge>,
@@ -154,6 +156,9 @@ pub struct Forge {
     pub held: crate::input::Held,
     /// Keys held by virtual keyboards (vkeyboard.rs).
     pub virtual_keys: crate::vkeyboard::Held,
+    pub permissions: crate::permissions::Permissions,
+    /// The permission question is up: see `permissions.rs`.
+    pub asking: bool,
     /// Blur and animations off after repeated crashes (crash.rs).
     pub safe_effects: bool,
     pub shadow_shader: Option<Option<smithay::backend::renderer::gles::GlesPixelProgram>>,
@@ -287,6 +292,7 @@ impl Forge {
             output_manager_state,
             seat_state,
             data_device_state,
+            clipboard_client: None,
             primary_selection_state,
             data_control_state,
             seat,
@@ -333,6 +339,8 @@ impl Forge {
             swallowed: Vec::new(),
             held: Default::default(),
             virtual_keys: Default::default(),
+            permissions: crate::permissions::Permissions::new(),
+            asking: false,
             shadow_shader: None,
             safe_effects: false,
         };
@@ -490,9 +498,16 @@ pub struct ClientState {
     pub compositor_state: CompositorClientState,
     /// Came in through a security context: see `vkeyboard::trusted`.
     pub sandboxed: bool,
+    /// The app and instance a box's context named, when touchstone or
+    /// Flatpak made it.
+    pub app: Option<(String, Option<String>)>,
 }
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, _client_id: ClientId, reason: DisconnectReason) {
+        if let Some((app, instance)) = &self.app {
+            tracing::debug!("a window of {app} (box {instance:?}) left: {reason:?}");
+        }
+    }
 }
