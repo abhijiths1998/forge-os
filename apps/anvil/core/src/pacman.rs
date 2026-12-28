@@ -192,8 +192,12 @@ impl State {
     }
 }
 
-/// Runs pacman as the administrator. The system's prompt shows the command,
-/// so the full list of what was asked is in front of whoever types.
+/// Runs pacman as the administrator. The password prompt is not where the list
+/// can be read: pkexec's message ("Authentication is needed to run `…' as the
+/// super user"), which our agent (polkit-gnome) shows, cuts a command over 80
+/// characters down to its two ends, and names only what was asked, never the
+/// dependencies. The whole line goes along as a detail the agent may show
+/// behind "Details". So the plan has to be shown before this is run.
 fn elevated(env: &Env, op: &str, names: &[String]) -> Result<(), String> {
     let out = Command::new(&env.pkexec)
         .arg(&env.pacman)

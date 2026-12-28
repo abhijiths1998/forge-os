@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use forge_ipc::{Binding, Config};
+use forge_ipc::{Binding, Config, ShellAction};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -122,6 +122,51 @@ pub fn valid_app(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && !id.starts_with(['-', '.']) && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
+/// A combo as the compositor reads it: which modifiers, and the key (the last
+/// one named, whatever its case).
+fn combo(s: &str) -> (u8, String) {
+    let (mut mods, mut key) = (0, String::new());
+    for part in s.split('+').map(|p| p.trim().to_ascii_lowercase()).filter(|p| !p.is_empty()) {
+        match part.as_str() {
+            "super" | "logo" | "mod4" | "win" | "meta" => mods |= 1,
+            "ctrl" | "control" => mods |= 2,
+            "alt" | "mod1" => mods |= 4,
+            "shift" => mods |= 8,
+            _ => {
+                key = match part.replace('_', "").as_str() {
+                    "prior" => "pageup".into(),
+                    "next" => "pagedown".into(),
+                    other => other.into(),
+                }
+            }
+        }
+    }
+    (mods, key)
+}
+
+/// A key given by number ("0x6c", "U006C") would slip past the names below.
+fn by_number(s: &str) -> bool {
+    let key = combo(s).1;
+    key.starts_with("0x") || key.strip_prefix('u').is_some_and(|n| n.len() >= 3 && n.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Keys a mould may not give another job: what locks or logs out (by default,
+/// or in the user's own forge.toml), and the ways out the compositor keeps.
+fn guarded(keys: &str, action: &str) -> bool {
+    let (mods, key) = combo(keys);
+    let function = key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+    if key.starts_with("xf86switchvt") || key == "xf86poweroff" || (mods & 6 == 6 && (key == "backspace" || function)) {
+        return true;
+    }
+    let wanted = Binding::parse(action);
+    forge_ipc::config_io::default_keybinds().into_iter().chain(Config::load().0.keybinds).any(|k| {
+        let held = Binding::parse(&k.action);
+        matches!(held, Some(Binding::Lock | Binding::Quit | Binding::Shell(ShellAction::TogglePowerMenu)))
+            && combo(&k.combo) == (mods, key.clone())
+            && wanted != held
+    })
+}
+
 /// Whether a shortcut's action starts a program.
 pub fn runs(action: &str) -> bool {
     !matches!(
@@ -217,11 +262,14 @@ impl Mould {
             check_value(&key, &value)?;
         }
         for (combo, action) in &self.shortcuts {
-            if combo.is_empty() || combo.len() > 40 || !combo.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '_') {
+            if combo.is_empty() || combo.len() > 40 || !combo.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '_') || by_number(combo) {
                 return Err(format!("{combo:?} is not a key combination"));
             }
             if !plain(action, 200) || Binding::parse(action).is_none() {
                 return Err(format!("{combo}: not an action Forge knows"));
+            }
+            if guarded(combo, action) {
+                return Err(format!("{combo} locks, logs out or gets you out of a stuck screen; a mould may not change it"));
             }
         }
         if self.commands.iter().any(|c| c.run.trim().is_empty() || !plain(&c.run, 500) || !plain(&c.why, 200)) {

@@ -66,7 +66,12 @@ pub fn list(env: &Env) -> (Vec<Entry>, Vec<String>) {
 }
 
 pub fn get(env: &Env, id: &str) -> Result<Entry, String> {
-    list(env).0.into_iter().find(|e| e.id == id).ok_or_else(|| format!("there is no mould {id:?}"))
+    let (all, errors) = list(env);
+    // One that is there but refused says why.
+    all.into_iter().find(|e| e.id == id).ok_or_else(|| {
+        let why = errors.into_iter().find(|e| e.starts_with(&format!("{id}: ")));
+        why.unwrap_or_else(|| format!("there is no mould {id:?}"))
+    })
 }
 
 /// The features a mould can use: shipped, the user's, and its own.

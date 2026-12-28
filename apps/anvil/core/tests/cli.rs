@@ -275,3 +275,18 @@ fn every_template_makes_a_project_and_refuses_bad_names() {
     }
     assert!(!rig.run(&["new", "go", "my-go", "."]).0, "not over what is there");
 }
+
+#[test]
+fn only_the_plan_that_was_shown_is_installed() {
+    let rig = Rig::new("expect");
+    let shown = "delve=1.0-1,git=1.0-1,go=1.0-1,go-tools=1.0-1,golangci-lint=1.0-1,gopls=1.0-1,perl=1.0-1";
+    // A dependency more, one fewer, or another version: nothing happens.
+    for other in [shown.replace(",perl=1.0-1", ""), format!("{shown},extra=1-1"), shown.replace("perl=1.0-1", "perl=0.9-1"), String::new()] {
+        let (ok, v, text) = rig.run(&["add", "go", "--yes", "--json", "--expect", &other]);
+        assert!(!ok && v["error"].as_str().unwrap_or("").contains("plan has changed"), "{other}: {text}");
+        assert_eq!(rig.read("log"), "");
+    }
+    let (ok, _, text) = rig.run(&["add", "go", "--yes", "--json", "--expect", shown]);
+    assert!(ok, "{text}");
+    assert!(rig.read("log").starts_with("--noconfirm -- delve git go go-tools golangci-lint gopls\n"));
+}

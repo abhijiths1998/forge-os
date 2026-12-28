@@ -31,10 +31,12 @@ A mould is a folder with `mould.toml`: `name`, `icon`, `description`,
   mould set it; what you changed by hand since stays (lists are merged).
 - A mould can set only the keys listed in `core/src/model.rs`: nothing that
   runs a program, names a file or changes the lock screen.
+- A mould may not give another job to a key that locks or logs out (by
+  default or in your forge.toml), or to the compositor's ways out.
 - Commands, and shortcuts that start programs, run only with their own yes,
   every time, shipped or not.
-- Mould installs nothing by itself; it asks Anvil, which asks for the
-  password. Apps it opened and commands it ran are not undone.
+- Mould installs nothing by itself. It shows Anvil's whole plan, asks, and
+  Anvil installs only that, asking for the password. Apps it opened and commands it ran are not undone.
 
 ## Test
 

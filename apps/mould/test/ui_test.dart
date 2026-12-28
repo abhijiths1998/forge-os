@@ -14,6 +14,9 @@ class Fake implements Core {
   String? saved;
   String? active;
 
+  /// The step Anvil refuses, as when its plan is no longer the one shown.
+  String? changed;
+
   Map<String, dynamic> mould(String id, {bool builtin = true}) => {
         'id': id, 'name': 'Mould $id', 'icon': 'code', 'description': 'About $id', 'builtin': builtin, 'imported': false,
         'packages': ['gimp'], 'anvil': <String>[], 'apps': ['org.forgeos.smithy'], 'focus': null, 'features': <String>[],
@@ -48,7 +51,23 @@ class Fake implements Core {
   }
 
   @override
-  Future<void> anvil(List<String> args) async => installs.add(args.join(' '));
+  Future<Map<String, dynamic>> anvilPlan(List<String> args) async {
+    calls.add('anvil ${args.join(' ')} --dry-run');
+    Map<String, dynamic> item(String name, {bool asked = true, String? foreign}) =>
+        {'name': name, 'version': '1-1', 'foreign': foreign, 'installed_size': 1048576, 'download_size': 1048576, 'asked': asked};
+    return {
+      'install': args.contains('--packages')
+          ? [item('gimp'), item('babl', asked: false)]
+          : [item('rustup', foreign: 'chaotic-aur'), item('babl', asked: false), item('llvm-libs', asked: false)],
+      'unavailable': <String>[], 'partial': false,
+    };
+  }
+
+  @override
+  Future<void> anvil(List<String> args) async {
+    if (args.join(' ').startsWith(changed ?? '-')) throw MouldError('The plan has changed.');
+    installs.add(args.join(' '));
+  }
 }
 
 Future<void> start(WidgetTester t, Fake core, {bool dark = true, String? at}) async {
@@ -81,6 +100,51 @@ void main() {
       expect(find.textContaining('your changes to the list are kept'), findsOneWidget);
     });
   }
+
+  Future<void> askToInstall(WidgetTester t, Fake core) async {
+    await start(t, core);
+    await t.tap(find.byKey(const ValueKey('switch')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Install what it needs with Anvil'));
+    await t.tap(find.text('Install what it needs with Anvil'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Switch'));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('all that would be installed is shown first, and only that goes in', (t) async {
+    final core = Fake();
+    await askToInstall(t, core);
+    for (final name in ['gimp', 'babl', 'llvm-libs', 'rustup']) {
+      expect(find.descendant(of: find.byType(Dialog), matching: find.text(name)), findsOneWidget, reason: name);
+    }
+    expect(find.textContaining('rustup (chaotic-aur)'), findsOneWidget);
+    expect(find.textContaining('4 MiB to download'), findsOneWidget);
+    expect(core.installs, isEmpty);
+    expect(core.calls.any((c) => c.startsWith('apply')), isFalse);
+    await t.tap(find.text('Install and switch'));
+    await t.pumpAndSettle();
+    expect(core.installs, ['add --packages gimp --expect gimp=1-1,babl=1-1', 'add rust --expect rustup=1-1,llvm-libs=1-1']);
+    expect(core.calls, contains('apply dev'));
+  });
+
+  testWidgets('saying no to the list installs and switches nothing', (t) async {
+    final core = Fake();
+    await askToInstall(t, core);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(core.installs, isEmpty);
+    expect(core.calls.any((c) => c.startsWith('apply')), isFalse);
+  });
+
+  testWidgets('a plan that has changed stops the installing', (t) async {
+    final core = Fake()..changed = 'add --packages';
+    await askToInstall(t, core);
+    await t.tap(find.text('Install and switch'));
+    await t.pumpAndSettle();
+    expect(core.installs, isEmpty, reason: 'nothing after the step that was refused');
+    expect(find.textContaining('The plan has changed.'), findsOneWidget);
+  });
 
   testWidgets('an import is shown in full, its features too', (t) async {
     final core = Fake();

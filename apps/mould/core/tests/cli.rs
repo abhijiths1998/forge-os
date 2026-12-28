@@ -302,3 +302,31 @@ fn packages_that_are_missing_are_listed_not_installed() {
     let p = rig.ok(&["plan", "developer", "--json"]);
     assert_eq!(p["missing_packages"], json!(["smithy"]));
 }
+
+#[test]
+fn keys_that_lock_log_out_or_get_you_out_are_not_a_moulds_to_change() {
+    let rig = Rig::new("guarded");
+    let mine = format!("{MINE}\n[keybinds]\n\"Super+L\" = \"lock\"\n\"Super+F2\" = \"lock\"\n\"Super+F3\" = \"quit\"\n\"Super+Page_Up\" = \"lock\"\n");
+    rig.write(FORGE, &mine);
+    let combos = [
+        "Super+L", "super+l", "L+Super", "Logo+L", "Super+A+L", "Super+U006C", "Super+0x6c", "Super+F2", "Super+F3",
+        "Super+Prior", "Super+Shift+E", "Ctrl+Alt+Delete", "Ctrl+Alt+BackSpace", "control+mod1+F3", "XF86PowerOff",
+    ];
+    for combo in combos {
+        rig.mine("bad", &format!("name = \"Bad\"\n[shortcuts]\n\"{combo}\" = \"close\"\n"));
+        let (ok, v, text) = rig.run(&["apply", "bad", "--no-open", "--json"]);
+        assert!(!ok, "{combo}: {text}");
+        assert!(v["error"].as_str().unwrap_or("").contains(combo), "{combo}: {text}");
+        assert_eq!(rig.read(FORGE), mine, "{combo}");
+    }
+    // The same through a feature, and at the door.
+    rig.mine("sly", "name = \"Sly\"\nfeatures = [\"f\"]\n");
+    rig.write("home/.local/share/mould/moulds/sly/features/f.toml", "name = \"F\"\n[shortcuts]\n\"Super+F2\" = \"close\"\n");
+    let (_, _, text) = rig.run(&["apply", "sly", "--no-open"]);
+    assert!(rig.read(FORGE).contains("\"Super+F2\" = \"lock\""), "{text}");
+    rig.write("theirs.mould", "name = \"Theirs\"\n[shortcuts]\n\"Super+L\" = \"spawn x\"\n");
+    assert!(!rig.run(&["import", "theirs.mould"]).0);
+    // Leaving a key as it is, adding another way to lock, a neighbouring key.
+    rig.mine("fine", "name = \"Fine\"\n[shortcuts]\n\"Super+L\" = \"lock\"\n\"Super+F9\" = \"lock\"\n\"Super+Shift+L\" = \"close\"\n");
+    rig.ok(&["apply", "fine", "--no-open"]);
+}

@@ -287,11 +287,32 @@ class _HomeState extends State<Home> {
         if (!yes) return null;
         final said = <String>[];
         if (choice.install) {
-          final missing = (plan['missing_packages'] as List).cast<String>();
           try {
-            if (missing.isNotEmpty) await widget.core.anvil(['add', '--packages', missing.join(',')]);
-            for (final set in (plan['anvil'] as List).cast<String>()) {
-              await widget.core.anvil(['add', set]);
+            final missing = (plan['missing_packages'] as List).cast<String>();
+            final steps = <List<String>>[
+              if (missing.isNotEmpty) ['add', '--packages', missing.join(',')],
+              for (final set in (plan['anvil'] as List).cast<String>()) ['add', set],
+            ];
+            final plans = [for (final step in steps) await widget.core.anvilPlan(step)];
+            final gone = {for (final a in plans) ...(a['unavailable'] as List).cast<String>()};
+            if (gone.isNotEmpty) said.add('Not in the repositories, left out: ${gone.join(', ')}');
+            // What each step adds that no step before it already has.
+            final seen = <String>{};
+            final each = [
+              for (final a in plans) [for (final i in (a['install'] as List).cast<Json>()) if (seen.add(i['name'] as String)) i]
+            ];
+            if (seen.isNotEmpty) {
+              if (!mounted) return null;
+              final go = await ask(context, p,
+                  title: 'Install these?',
+                  yes: 'Install and switch',
+                  body: InstallList(
+                      palette: p, items: [for (final step in each) ...step], partial: plans.any((a) => a['partial'] == true), gone: gone.toList()));
+              if (!go) return null;
+              for (var n = 0; n < steps.length; n++) {
+                if (each[n].isEmpty) continue;
+                await widget.core.anvil([...steps[n], '--expect', each[n].map((i) => '${i['name']}=${i['version']}').join(',')]);
+              }
             }
           } on MouldError catch (e) {
             // The desktop can still be switched.

@@ -23,8 +23,10 @@ Developer toolchains for Forge OS, from Arch's own repositories.
 
 ## Installing and removing
 
-`pkexec pacman -S` or `-R` with the names on the command line, so the system's
-password prompt shows what is asked. Nothing is fetched outside pacman, and AUR
+`pkexec pacman -S` or `-R` with the names on the command line. The password
+prompt cuts a long command short and never lists dependencies, so the plan is
+shown before it; `--expect` then refuses if the plan is no longer that one.
+Nothing is fetched outside pacman, and AUR
 packages are only named. What was added is kept in
 `~/.local/state/anvil/added.json`.
 

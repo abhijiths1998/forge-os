@@ -14,6 +14,9 @@ abstract class Core {
   /// One command; `input` goes to its standard input.
   Future<dynamic> run(List<String> args, {String? input});
 
+  /// What `anvil` would install for these words. Changes nothing.
+  Future<Map<String, dynamic>> anvilPlan(List<String> args);
+
   /// Installs through Anvil, which asks for the password.
   Future<void> anvil(List<String> args);
 }
@@ -53,14 +56,24 @@ class ProcessCore implements Core {
   }
 
   @override
-  Future<void> anvil(List<String> args) async {
+  Future<Map<String, dynamic>> anvilPlan(List<String> args) async => await _anvil([...args, '--dry-run']) as Map<String, dynamic>;
+
+  @override
+  Future<void> anvil(List<String> args) => _anvil([...args, '--yes']);
+
+  Future<dynamic> _anvil(List<String> args) async {
     final ProcessResult r;
     try {
-      r = await Process.run('anvil', [...args, '--yes', '--json']);
+      r = await Process.run('anvil', [...args, '--json']);
     } on ProcessException {
       throw MouldError('Anvil isn\'t installed, so nothing was installed.');
     }
-    if (r.exitCode != 0) throw MouldError('Anvil: ${r.stdout}${r.stderr}'.trim());
+    dynamic answer;
+    try {
+      answer = jsonDecode((r.stdout as String).trim().split('\n').last);
+    } catch (_) {}
+    if (r.exitCode == 0 && answer != null) return answer;
+    final said = answer is Map ? answer['error'] : null;
+    throw MouldError('Anvil: ${said ?? '${r.stdout}${r.stderr}'.trim()}');
   }
 }
-

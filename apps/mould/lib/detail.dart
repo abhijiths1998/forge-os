@@ -194,3 +194,46 @@ class _SwitchSheetState extends State<SwitchSheet> {
     ]);
   }
 }
+
+String _size(num bytes) {
+  final mib = bytes / 1048576;
+  if (mib >= 1024) return '${(mib / 1024).toStringAsFixed(1)} GiB';
+  if (mib > 0 && mib < 1) return 'under 1 MiB';
+  return '${mib.round()} MiB';
+}
+
+/// Everything Anvil's plan would install, dependencies included.
+class InstallList extends StatelessWidget {
+  const InstallList({super.key, required this.palette, required this.items, required this.partial, required this.gone});
+  final ForgePalette palette;
+  final List<Json> items;
+  final bool partial;
+  final List<String> gone;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    num total(String key) => items.fold<num>(0, (sum, i) => sum + (i[key] as num));
+    final foreign = [for (final i in items) if (i['foreign'] != null) '${i['name']} (${i['foreign']})'];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+          '${items.length} packages, ${_size(total('download_size'))} to download, ${_size(total('installed_size'))} on disk. '
+          'Those in bold were asked for; the rest come with them. The system asks for your password next.',
+          style: dim(p)),
+      if (partial) Text('The dependencies could not be worked out, so Anvil will not install this from here.', style: TextStyle(fontSize: 12.5, color: bad(p))),
+      if (gone.isNotEmpty) Text('Left out, not in the repositories: ${gone.join(', ')}', style: TextStyle(fontSize: 12.5, color: bad(p))),
+      if (foreign.isNotEmpty)
+        Text('Not from Arch\'s own repositories: ${foreign.join(', ')}. These are built by others.', style: TextStyle(fontSize: 12.5, color: warn(p))),
+      const SizedBox(height: 10),
+      for (final i in items)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text('${i['name']}', style: i['asked'] == true ? strong(p, 12.5) : dim(p))),
+            Text('${i['version']}', style: dim(p, 11)),
+            SizedBox(width: 90, child: Text(_size(i['installed_size'] as num), textAlign: TextAlign.right, style: dim(p, 11.5))),
+          ]),
+        ),
+    ]);
+  }
+}

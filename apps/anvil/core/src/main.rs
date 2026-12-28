@@ -1,6 +1,7 @@
 //! `anvil`: the window, or one request from a terminal (`--json` for the
 //! window itself).
 
+use std::collections::BTreeSet;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,6 +17,7 @@ const HELP: &str = "anvil                                   open the window
 anvil list                              the sets and what of them is here
 anvil add SET… [--parts a,b] [--yes]    install a set, or parts of it
 anvil add --packages a,b [--yes]        install packages by name
+      --expect name=version,…           only if the plan is still exactly this
 anvil remove SET [--yes]                take away what Anvil added for it
 anvil doctor                            versions, and what is wrong with PATH
 anvil templates                         the project templates
@@ -30,10 +32,12 @@ struct Args {
     dry: bool,
     parts: Option<Vec<String>>,
     packages: Option<Vec<String>>,
+    /// "name=version" of everything the plan that was shown would install.
+    expect: Option<Vec<String>>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
-    let mut a = Args { words: Vec::new(), json: false, yes: false, dry: false, parts: None, packages: None };
+    let mut a = Args { words: Vec::new(), json: false, yes: false, dry: false, parts: None, packages: None, expect: None };
     let mut args = args;
     let list = |v: Option<String>| v.map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect()).ok_or("a list is missing");
     while let Some(x) = args.next() {
@@ -43,6 +47,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--dry-run" => a.dry = true,
             "--parts" => a.parts = Some(list(args.next())?),
             "--packages" => a.packages = Some(list(args.next())?),
+            "--expect" => a.expect = Some(list(args.next())?),
             "--help" | "-h" => a.words.insert(0, "help".into()),
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
             _ => a.words.push(x),
@@ -183,9 +188,9 @@ fn run(env: &Env, a: &Args) -> Result<(), String> {
             let (record, names) = match (&a.packages, ids) {
                 (Some(p), []) => ("extras".to_string(), p.clone()),
                 (None, [id]) => (id.to_string(), wanted(env, id, a.parts.as_deref())?),
-                (None, [_, _, ..]) if a.parts.is_none() => {
+                (None, [_, _, ..]) if a.parts.is_none() && a.expect.is_none() => {
                     for id in ids {
-                        let one = Args { words: vec!["add".into(), id.to_string()], packages: None, parts: None, ..*a };
+                        let one = Args { words: vec!["add".into(), id.to_string()], packages: None, parts: None, expect: None, ..*a };
                         run(env, &one)?;
                     }
                     return Ok(());
@@ -193,6 +198,12 @@ fn run(env: &Env, a: &Args) -> Result<(), String> {
                 _ => return Err("add what? (anvil add SET, or anvil add --packages a,b)".into()),
             };
             let plan = pacman::plan(env, &names)?;
+            if let Some(shown) = &a.expect {
+                let now: BTreeSet<String> = plan.install.iter().map(|i| format!("{}={}", i.name, i.version)).collect();
+                if plan.partial || now != shown.iter().cloned().collect() {
+                    return Err("The plan has changed since it was shown, so nothing was installed.".into());
+                }
+            }
             if a.dry {
                 if a.json {
                     print_json(&plan);
