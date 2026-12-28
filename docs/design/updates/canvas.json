@@ -1,0 +1,144 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-28T15:11:44.457Z"
+ },
+ "title": "Forge OS updates in Settings",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 840,
+   "title": "Updates (press Play to try it)",
+   "is_interactive": true
+  },
+  "Ready.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 840,
+   "title": "Ready to install",
+   "is_interactive": true
+  },
+  "Told.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 840,
+   "title": "One quiet notice",
+   "is_interactive": true
+  },
+  "Confirm.dc.html": {
+   "x": 0,
+   "y": 960,
+   "w": 1280,
+   "h": 840,
+   "title": "Before the restart",
+   "is_interactive": true
+  },
+  "Installing.dc.html": {
+   "x": 1360,
+   "y": 960,
+   "w": 1280,
+   "h": 840,
+   "title": "While it updates",
+   "is_interactive": true
+  },
+  "Welcome.dc.html": {
+   "x": 2720,
+   "y": 960,
+   "w": 1280,
+   "h": 840,
+   "title": "Back at the desktop",
+   "is_interactive": true
+  },
+  "Updated.dc.html": {
+   "x": 0,
+   "y": 1920,
+   "w": 1280,
+   "h": 840,
+   "title": "Up to date, with a way back",
+   "is_interactive": true
+  },
+  "GoBack.dc.html": {
+   "x": 1360,
+   "y": 1920,
+   "w": 1280,
+   "h": 840,
+   "title": "Going back",
+   "is_interactive": true
+  },
+  "Undone.dc.html": {
+   "x": 2720,
+   "y": 1920,
+   "w": 1280,
+   "h": 840,
+   "title": "It went back by itself",
+   "is_interactive": true
+  },
+  "Downloading.dc.html": {
+   "x": 0,
+   "y": 2880,
+   "w": 1280,
+   "h": 840,
+   "title": "Downloading",
+   "is_interactive": true
+  },
+  "Offline.dc.html": {
+   "x": 1360,
+   "y": 2880,
+   "w": 1280,
+   "h": 840,
+   "title": "No internet",
+   "is_interactive": true
+  },
+  "Refused.dc.html": {
+   "x": 2720,
+   "y": 2880,
+   "w": 1280,
+   "h": 840,
+   "title": "A download that is not genuine",
+   "is_interactive": true
+  },
+  "Light.dc.html": {
+   "x": 0,
+   "y": 3840,
+   "w": 1280,
+   "h": 840,
+   "title": "Light theme",
+   "is_interactive": true
+  },
+  "Violet.dc.html": {
+   "x": 1360,
+   "y": 3840,
+   "w": 1280,
+   "h": 840,
+   "title": "Violet accent",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Ready.dc.html",
+  "Told.dc.html",
+  "Confirm.dc.html",
+  "Installing.dc.html",
+  "Welcome.dc.html",
+  "Updated.dc.html",
+  "GoBack.dc.html",
+  "Undone.dc.html",
+  "Downloading.dc.html",
+  "Offline.dc.html",
+  "Refused.dc.html",
+  "Light.dc.html",
+  "Violet.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

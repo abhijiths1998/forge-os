@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Updates in Temper</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+.k{font:500 14px/1.4 'Plus Jakarta Sans',sans-serif;color:var(--i);font-variant-numeric:tabular-nums;--i:#f3f1f6;--d:#f3f1f6b8;--t:#ffffff1a;--h:#ffffff24;--on:#ffffff2e;--a:#f4b08f;--oa:#2a1a22;--g:24,28,52;--s:#1c2039}
+.k.violet{--a:#7f8ef5}.k.day{--i:#14302f;--d:#14302fc4;--t:#ffffff59;--h:#ffffff73;--on:#ffffff8c;--a:#1f6d6b;--oa:#fff;--g:244,249,246;--s:#eff5f3}
+.k *{box-sizing:border-box}.k button,.k input,.k select{font:inherit;color:inherit}.k select option{color:#14302f}
+.k .g{isolation:isolate;background:linear-gradient(165deg,#ffffff21,#ffffff05 38%),rgba(var(--g),.6);backdrop-filter:blur(22px) saturate(1.45);box-shadow:0 18px 50px -12px #0a0e226b,0 2px 8px #0a0e221f,inset 0 -14px 26px -18px #ffffff47}
+.k .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.3px;background:linear-gradient(150deg,#ffffffd9,#ffffff29 28%,#ffffff12 62%,#ffffff6b);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.k .b{min-height:44px;padding:0 18px;border:0;border-radius:20px;background:var(--t);font-weight:600;cursor:pointer;white-space:nowrap}.k .b:hover{background:var(--on)}
+.k .p{background:var(--a);color:var(--oa)}.k .p:hover{background:var(--a);filter:brightness(1.07)}.k .p:disabled{opacity:.5;cursor:default}
+.k .q{background:none;color:var(--a);padding:0 12px}
+.k .o{position:relative;display:flex;gap:13px;align-items:center;width:100%;text-align:left;border:0;border-radius:14px;background:var(--t);padding:12px 18px;cursor:pointer}.k .o:hover{background:var(--h)}.k .on,.k .on:hover{background:var(--on)}
+.k .v{background:none}.k [aria-pressed=true]:before,.k [aria-selected=true]:before{content:"";position:absolute;left:6px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:3px;background:var(--a)}
+.k .c{width:20px;height:20px;margin:0;accent-color:var(--a);flex:none}.k .d{color:var(--d);font-size:12.5px}.k b,.k h1,.k h2{font-weight:650;margin:0}
+.k .f{height:44px;border:0;border-radius:12px;background:var(--t);padding:0 14px}.k .f::placeholder{color:var(--d)}
+.k :focus-visible{outline:2px solid var(--a);outline-offset:2px}
+</style>
+</helmet>
+<div class="{{root}}" style="position:relative;width:1280px;height:840px;overflow:hidden;background:#2a3158">
+<img src="{{wall}}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+
+<sc-if value="{{desk}}" hint-placeholder-val="{{true}}">
+<div class="g" style="position:absolute;top:12px;left:14px;height:36px;border-radius:18px;padding:0 14px;display:flex;align-items:center;gap:12px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1.500-2 .5-6 2-9.500z"/></svg><b>{{app}}</b></div>
+<div class="g" style="position:absolute;top:12px;left:50%;transform:translateX(-50%);height:36px;border-radius:18px;padding:0 18px;display:flex;align-items:center">Mon 28 Dec&ensp;20:14</div>
+<div class="g" style="position:absolute;top:12px;right:14px;height:36px;border-radius:18px;padding:0 16px;display:flex;align-items:center;gap:14px"><span>Home 5G</span><span>82%</span></div>
+</sc-if>
+
+<sc-if value="{{win}}" hint-placeholder-val="{{true}}">
+<div class="g" style="position:absolute;inset:62px 28px 24px;border-radius:18px;display:flex;overflow:hidden">
+<nav aria-label="Temper" style="width:212px;padding:18px 11px;display:flex;flex-direction:column;gap:2px;background:#ffffff0d">
+<div style="display:flex;gap:9px;padding:2px 10px 18px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:6px;background:var(--a)"></span><span style="width:12px;height:12px;border-radius:6px;background:var(--on)"></span><span style="width:12px;height:12px;border-radius:6px;background:var(--on)"></span></div>
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="16"><button class="{{n.cls}}" aria-current="{{n.cur}}" style="min-height:39px;padding:6px 13px;border-radius:11px;font-size:13.5px">{{n.n}}</button></sc-for>
+</nav>
+<main style="flex:1;min-width:0;padding:22px 26px;display:flex;flex-direction:column;gap:20px">
+<h1 style="font-size:22px;line-height:28px;font-weight:700">Updates</h1>
+
+<section aria-live="polite" style="background:var(--t);border-radius:18px;padding:24px 26px;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;align-items:center;gap:22px">
+<div style="flex:1;min-width:0"><h2 style="font-size:30px;line-height:1.2;font-weight:300;letter-spacing:-.02em">{{big}}</h2><p class="d" style="margin:6px 0 0;font-size:14px">{{small}}</p></div>
+<sc-if value="{{second}}" hint-placeholder-val="{{false}}"><button class="b q" onClick="{{act2}}">{{second}}</button></sc-if>
+<button class="{{btnCls}}" onClick="{{act}}" style="min-width:170px">{{btn}}</button>
+</div>
+<sc-if value="{{bar}}" hint-placeholder-val="{{false}}"><div role="progressbar" aria-label="Download" aria-valuenow="46" aria-valuemin="0" aria-valuemax="100" style="height:6px;border-radius:3px;background:var(--on);overflow:hidden"><div style="width:46%;height:100%;background:var(--a)"></div></div></sc-if>
+</section>
+
+<sc-if value="{{news}}" hint-placeholder-val="{{false}}">
+<section><h2 style="font-size:14px;margin:0 2px 8px">New in 2.1</h2>
+<ul style="margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Focus from the panel</b><span class="d" style="display:block;margin-top:3px">Start a quiet hour with one click on the clock.</span></li>
+<li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Less memory</b><span class="d" style="display:block;margin-top:3px">The desktop gives back what it no longer needs.</span></li>
+<li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Security fixes</b><span class="d" style="display:block;margin-top:3px">Prospector and 41 system packages.</span></li>
+</ul></section>
+</sc-if>
+
+<section><h2 style="font-size:14px;margin:0 2px 8px">How updates arrive</h2>
+<div style="display:grid;gap:6px">
+<div style="background:var(--t);border-radius:14px;padding:9px 12px 9px 18px;display:flex;align-items:center;gap:16px"><span style="flex:1"><b>Look for updates</b></span>
+<div role="group" aria-label="Look for updates" style="display:flex;gap:4px"><sc-for list="{{often}}" as="o" hint-placeholder-count="3"><button class="{{o.cls}}" onClick="{{o.set}}" aria-pressed="{{o.on}}" style="width:auto;min-height:44px;padding:0 18px;border-radius:12px">{{o.n}}</button></sc-for></div></div>
+<label class="o"><span style="flex:1"><b>Download by itself</b><span class="d" style="display:block">Never on a phone hotspot or another metered connection</span></span><input class="c" type="checkbox" checked="{{auto}}" onChange="{{setAuto}}"></label>
+<label class="o"><span style="flex:1"><b>Early versions</b><span class="d" style="display:block">New things sooner, with more rough edges</span></span><input class="c" type="checkbox" checked="{{early}}" onChange="{{setEarly}}"></label>
+</div></section>
+
+<sc-if value="{{past}}" hint-placeholder-val="{{false}}">
+<section style="background:var(--t);border-radius:14px;padding:9px 12px 9px 18px;display:flex;align-items:center;gap:16px"><span style="flex:1"><b>{{pastHead}}</b><span class="d" style="display:block">{{pastText}}</span></span><button class="b" onClick="{{askBack}}">Go back to {{old}}</button></section>
+</sc-if>
+</main></div>
+</sc-if>
+
+<sc-if value="{{asking}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;inset:0;background:#0a0e2266;display:flex;align-items:center;justify-content:center">
+<div class="g" role="dialog" aria-modal="true" aria-labelledby="qh" style="position:relative;width:460px;border-radius:24px;padding:28px"><h2 id="qh" style="font-size:22px;line-height:1.25">{{qHead}}</h2><p style="margin:10px 0 24px;color:var(--d)">{{qText}}</p><div style="display:flex;justify-content:flex-end;gap:10px"><button class="b" onClick="{{no}}">Not now</button><button class="b p" onClick="{{yes}}">{{qYes}}</button></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{note}}" hint-placeholder-val="{{false}}">
+<div class="g" role="status" style="position:absolute;top:62px;right:14px;width:380px;border-radius:20px;padding:18px 20px"><b style="font-size:15px">{{noteHead}}</b><p style="margin:4px 0 14px;color:var(--d)">{{noteText}}</p><div style="display:flex;gap:8px"><button class="b p" onClick="{{noteAct}}">{{noteYes}}</button><button class="b" onClick="{{noteNo}}">{{noteLater}}</button></div></div>
+</sc-if>
+
+<sc-if value="{{boot}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;inset:0;background:var(--s);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+<svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1.500-2 .5-6 2-9.500z"/></svg>
+<h1 style="font-size:30px;font-weight:300;letter-spacing:-.02em;margin-top:26px">{{bootHead}}</h1><p style="margin:8px 0 30px;color:var(--d)">{{bootText}}</p>
+<div role="progressbar" aria-label="Progress" aria-valuenow="{{bootPct}}" aria-valuemin="0" aria-valuemax="100" style="width:360px;height:6px;border-radius:3px;background:var(--on);overflow:hidden"><div style="width:{{bootPct}}%;height:100%;background:var(--a)"></div></div>
+<button class="b" onClick="{{bootDone}}" style="margin-top:46px">Skip ahead (only in this design)</button>
+</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["dusk","violet","day"],"default":"dusk"},"start":{"editor":"enum","options":["ok","found","down","ready","tell","boot","done","updated","undoing","undone","offline","failed"],"default":"found"},"ask":{"editor":null},"$preview":{"width":1280,"height":840}}'>
+class Component extends DCLogic {
+  state = { s: this.props.start ?? 'found', q: this.props.ask ?? '', often: 0, auto: true, early: false };
+  renderVals() {
+    const { s, q, often, auto, early } = this.state;
+    const go = (s) => () => this.setState({ s, q: '' });
+    const ask = (q) => () => this.setState({ q });
+    const T = {
+      ok: ['Forge is up to date', 'Version 2.0. Last looked today at 09:12.', 'Look now', go('found')],
+      found: ['Forge 2.1 is here', '640 MB to download. You can keep working.', 'Download', go('down')],
+      down: ['Downloading Forge 2.1', '294 of 640 MB, about 2 minutes left. You can keep working.', 'Pause', go('found')],
+      ready: ['Forge 2.1 is ready', 'Restarting takes about 4 minutes. Your files are not touched.', 'Restart and update', ask('go')],
+      updated: ['Forge is up to date', 'Version 2.1, installed today at 20:10.', 'Look now', go('updated')],
+      undone: ['You are back on Forge 2.0', 'Version 2.1 did not start properly, so Forge went back by itself. Your files are as they were.', 'Try 2.1 again', go('ready')],
+      offline: ['No internet connection', 'Forge will look again when you are connected. You have version 2.0.', 'Try again', go('ok')],
+      failed: ['This download was not genuine', 'It did not carry the Forge signature, so it was deleted. Nothing was installed.', 'Download again', go('down')],
+    };
+    const t = T[s] ?? T.ok, back = q === 'back', boot = s === 'boot' || s === 'undoing', tell = s === 'tell', done = s === 'done';
+    const names = ['Displays', 'Appearance', 'Windows & workspaces', 'Shortcuts', 'Keyboard & mouse', 'Panel', 'Focus', 'Search & Ask', 'Default apps', 'Permissions', 'Network', 'Bluetooth', 'Sound', 'Power & battery', 'Updates', 'About'];
+    return {
+      root: 'k ' + (this.props.look ?? 'dusk'),
+      wall: this.props.look === 'day' ? '/_blob/c457f32cde7ea8aac2f596476afa4c35' : '/_blob/5032678794c6ec3126920aec7a327921',
+      desk: !boot, win: !boot && !tell && !done, app: tell || done ? 'Forge' : 'Temper',
+      nav: names.map((n) => ({ n, cls: n === 'Updates' ? 'o on' : 'o v', cur: n === 'Updates' ? 'page' : undefined })),
+      big: t[0], small: t[1], btn: t[2], act: t[3], btnCls: ['ok', 'updated', 'down'].includes(s) ? 'b' : 'b p',
+      second: s === 'ready' ? 'Tonight at shutdown' : s === 'undone' ? 'Wait for the next version' : '', act2: go('ok'),
+      bar: s === 'down', news: ['found', 'down', 'ready'].includes(s),
+      often: ['Daily', 'Weekly', 'When I ask'].map((n, i) => ({ n, on: i === often, cls: i === often ? 'o on' : 'o v', set: () => this.setState({ often: i }) })),
+      auto, early, setAuto: () => this.setState({ auto: !auto }), setEarly: () => this.setState({ early: !early }),
+      past: s === 'updated', old: '2.0', pastHead: 'Something not right?', pastText: 'Version 2.0 is kept until 11 January. Your files stay as they are.', askBack: ask('back'),
+      asking: q !== '', no: ask(''), yes: go(back ? 'undoing' : 'boot'),
+      qHead: back ? 'Go back to Forge 2.0?' : 'Restart and update now?',
+      qText: back ? 'The computer restarts into version 2.0. Your files stay. Programs you installed since the update have to be installed again.' : 'Save your open work first. The computer restarts, updates for about 4 minutes and comes back to the login screen.',
+      qYes: back ? 'Restart and go back' : 'Restart and update',
+      note: tell || done, noteHead: tell ? 'Forge 2.1 is ready' : 'You are on Forge 2.1', noteText: tell ? 'It installs with a restart of about 4 minutes, whenever it suits you.' : 'The update went well. If something is not right, you can go back for 14 days.',
+      noteYes: tell ? 'Restart and update' : 'See what is new', noteAct: tell ? ask('go') : go('updated'), noteLater: tell ? 'Later' : 'Close', noteNo: go(tell ? 'ready' : 'updated'),
+      boot, bootHead: s === 'undoing' ? 'Going back to Forge 2.0' : 'Updating to Forge 2.1', bootText: s === 'undoing' ? 'This takes about a minute.' : 'Please leave the computer on. If anything goes wrong, version 2.0 comes back by itself.', bootPct: 62, bootDone: go(s === 'undoing' ? 'ok' : 'done'),
+    };
+  }
+}
+</script>
+</body>
+</html>
