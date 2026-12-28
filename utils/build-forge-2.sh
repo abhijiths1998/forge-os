@@ -61,5 +61,6 @@ for name in "${want[@]}"; do
     fi
     rm -rf "$OUT/new"
 done
-(cd "$pkgs" && sha256sum -- *.pkg.tar.zst >SHA256SUMS)
+built=("$pkgs"/*.pkg.tar.zst)
+(( ${#built[@]} == 0 )) || (cd "$pkgs" && sha256sum -- *.pkg.tar.zst >SHA256SUMS)
 (( ${#failed[@]} == 0 )) || { echo "failed: ${failed[*]}" >&2; exit 1; }

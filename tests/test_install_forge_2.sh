@@ -38,12 +38,12 @@ file() { printf 'install -Dm%s /dev/stdin "$pkgdir%s" <<<"old %s"\n' "${2:-644}"
 
 # Everything the new packages depend on, as one stand-in, except two so that
 # the installer has something to ask pacman for.
-deps=$(for f in "$OUT"/pkgs/*.pkg.tar.zst; do bsdtar -xOf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u |
+deps=$(for f in "$OUT"/pkgs/*.pkg.tar.zst; do bsdtar -xOqf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u |
     grep -vxE 'noto-fonts-emoji|whisper-cpp|hearth|forge-games|firebrand-daemon' | sed 's/[<>=].*//' | tr '\n' ' ')
 mkpkg deps-stand-in "provides=($deps)" ""
 mkpkg forge-arcade "" "$(file /usr/bin/forge-arcade 755); $(file /usr/lib/forge-arcade/data/a); $(file /usr/share/applications/org.forgeos.arcade.desktop)"
 mkpkg forge-browser "" "$(file /usr/bin/forge-browser 755); $(file /usr/share/applications/org.forgeos.browser.desktop)"
-mkpkg meniscus "" "$(file /usr/bin/meniscus 755); install -d \"\$pkgdir/usr/bin\"; ln -s meniscus \"\$pkgdir/usr/bin/forge-terminal\""
+mkpkg meniscus "" "$(file /usr/bin/meniscus 755); $(file /usr/share/applications/org.forgeos.meniscus.desktop); install -d \"\$pkgdir/usr/bin\"; ln -s meniscus \"\$pkgdir/usr/bin/forge-terminal\""
 mkpkg forge-games "" "$(file /usr/bin/hardlight 755)"
 
 cat >"$T/pacman.conf" <<C
@@ -80,11 +80,22 @@ if ((up)) && [[ \${FAIL_U:-} == before ]]; then exit 1; fi
 /usr/bin/pacman --config "$T/pacman.conf" "\$@" || exit
 if ((up)) && [[ \${FAIL_U:-} == after ]]; then exit 1; fi
 S
-printf '#!/usr/bin/env bash\necho "sudo $*" >>%q\n# fakeroot cannot fake the chown tar makes here.\n[[ $1 == tar ]] && set -- "$@" --no-same-owner\nexec fakeroot -- "$@"\n' "$T/calls" >"$T/stubs/sudo"
+cat >"$T/stubs/sudo" <<S
+#!/usr/bin/env bash
+echo "sudo \$*" >>"$T/calls"
+[[ -z \${FAIL_TAR:-} || \$1 != tar || \$2 != -cpf ]] || { echo "tar: No space left on device" >&2; exit 2; }
+[[ -z \${FAIL_UNTAR:-} || \$1 != tar || \$2 != -xpf ]] || exit 2
+# fakeroot cannot fake the chown tar makes here.
+[[ \$1 == tar ]] && set -- "\$@" --no-same-owner
+if [[ -n \${FAIL_DESKTOP:-} && \$1 == */tools/install.sh ]]; then fakeroot -- "\$@"; exit 1; fi
+exec fakeroot -- "\$@"
+S
+printf '#!/usr/bin/env bash\n[[ -n ${DF_FULL:-} ]] && { echo Avail; echo 1000; exit 0; }\nexec /usr/bin/df "$@"\n' >"$T/stubs/df"
 printf '#!/usr/bin/env bash\necho "systemctl $*" >>%q\n' "$T/calls" >"$T/stubs/systemctl"
 chmod +x "$T"/stubs/*
 
-R="$T/root" H="$T/home"
+# Spaces in both, as a home folder may have.
+R="$T/the root" H="$T/old home"
 put() { # path, mode, content
     mkdir -p "$(dirname "$1")"
     printf '%s\n' "$3" >"$1"
@@ -141,21 +152,47 @@ old_machine() {
     put "$H/.local/share/forge-notes/models/m.bin" 644 model
     put "$H/.local/share/forge-gaming/library.json" 644 '{}'
     put "$H/.local/share/forgeos/forge-browser/Cookies" 600 cookies
-    put "$H/.config/forge/forge.toml" 644 'files = "forge-files"'
+    put "$H/.config/forge/forge.toml" 644 '[panel]
+pinned = ["org.forgeos.meniscus", "org.forgeos.files", "org.forgeos.gaming"]
+
+[dock]
+pinned = [
+    "org.forgeos.files",
+    "org.forgeos.meniscus",
+    "org.forgeos.browser.desktop",
+    "org.forgeos.notes",
+    "org.forgeos.store",
+    "org.forgeos.desktopsettings",
+]
+
+[default_apps]
+files = "forge-files"
+
+[[window_rules]]
+app_id = "org.forgeos.notes*"'
+    # An older theme sync that wins over any in /usr/bin, a regular file where
+    # Hearth has a link, and what an earlier KWin session left behind.
+    put "$R/usr/local/bin/forge-theme-sync" 755 "older theme sync"
+    put "$R/usr/share/icons/hicolor/48x48/apps/org.forgeos.desktopsettings.png" 644 "old icon"
+    put "$R/usr/share/wayland-sessions/forgede-kwin.desktop" 644 "old kwin"
+    put "$R/usr/share/doc/hearth/adr/0000-old.md" 644 "old adr"
     put "$H/Documents/Forge Notes/a.md" 644 note
 }
 
 # Everything in the fake machine: type, mode, link target, contents. The
-# pacman log and the backups are records, not state.
+# pacman log and the backups are records, not state. With NO_DATES, pacman's
+# install dates are left out too.
 snapshot() {
-    (cd "$T" && find root home \( -path root/var/log -o -path root/var/cache -o -path home/forge-2-backups \) -prune -o -print0 |
-        sort -z | while IFS= read -r -d '' p; do
-            if [[ -L $p ]]; then echo "l $p $(readlink "$p")"
-            elif [[ -d $p ]]; then echo "d $(stat -c %a "$p") $p"
-            elif [[ -n ${NO_DATES:-} && $p == root/var/lib/pacman/local/*/desc ]]; then
-                echo "f $(stat -c %a "$p") $p $(sed '/%INSTALLDATE%/,+1d' "$p" | sha256sum)"
-            else echo "f $(stat -c %a "$p") $p $(sha256sum <"$p")"; fi
-        done)
+    (
+        cd "$T"
+        skip=(\( -path "the root/var/log" -o -path "the root/var/cache" -o -path "old home/forge-2-backups" \) -prune -o)
+        desc="the root/var/lib/pacman/local/*/desc"
+        [[ -n ${NO_DATES:-} ]] || desc=""
+        find "the root" "old home" "${skip[@]}" \( -type l -printf 'l %p %l\n' -o -type d -printf 'd %m %p\n' -o -printf 'f %m %p\n' \) | sort
+        find "the root" "old home" "${skip[@]}" -type f ! -path "$desc" -print0 | sort -z | xargs -0 -r sha256sum
+        [[ -z $desc ]] || find "the root/var/lib/pacman/local" -name desc -print0 | sort -z |
+            while IFS= read -r -d '' p; do echo "$p $(sed '/%INSTALLDATE%/,+1d' "$p" | sha256sum)"; done
+    )
 }
 
 install() { # answers, args...
@@ -168,15 +205,41 @@ has() { [[ -e "$1" || -L "$1" ]]; }
 no() { ! has "$1"; }
 linkto() { [[ $(readlink "$1") == "$2" ]]; }
 content() { [[ $(cat "$1") == "$2" ]]; }
+# The pins of one forge.toml table, one a line.
+pins() { sed -n "/^\[$1\]/,/^\[/p" "$H/.config/forge/forge.toml" | sed -n "/pinned/,/\]/p" | grep -o "\"[^\"]*\"" | tr -d \"; }
+# As the desktop before the rename finds a pin: the first entry of that name,
+# and only if it is not hidden.
+resolves() {
+    local id=${1%.desktop} f
+    for f in "$H/.local/share/applications/$id.desktop" "$R/usr/share/applications/$id.desktop"; do
+        [[ -f $f ]] || continue
+        ! grep -qx -e NoDisplay=true -e Hidden=true "$f"
+        return
+    done
+    return 1
+}
+all_resolve() {
+    local t p n=0 bad=0
+    for t in panel dock; do
+        while read -r p; do
+            n=$((n + 1))
+            resolves "$p" || { echo "    no menu entry for the pin $p"; bad=1; }
+        done < <(pins "$t")
+    done
+    ((n > 0 && bad == 0))
+}
 
 echo "== dry run changes nothing"
 old_machine
+check "the old machine's pins all resolve" all_resolve
 snapshot >"$T/before"
 : >"$T/calls"
 install "" --dry-run >"$T/dry.txt" 2>&1 || { cat "$T/dry.txt"; bad "dry run runs"; }
 check "nothing changed" same "$T/before"
 check "no sudo, no pacman -U or -S" bash -c '! grep -E "^sudo|-U|-S " "$1"' _ "$T/calls"
 check "no backup made" no "$H/forge-2-backups"
+check "dry run lists the pins" grep -q "org.forgeos.notes -> org.forgeos.etch" "$T/dry.txt"
+check "dry run lists the theme sync" grep -q "link to /usr/bin/forge-theme-sync" "$T/dry.txt"
 
 echo "== saying no changes nothing"
 install "n" >"$T/no.txt" 2>&1 || true
@@ -225,7 +288,14 @@ check "models kept" has "$H/.local/share/forge-notes/models/m.bin"
 check "game library kept" has "$H/.local/share/forge-gaming/library.json"
 check "browser profile kept" has "$H/.local/share/forgeos/forge-browser/Cookies"
 check "notes kept" has "$H/Documents/Forge Notes/a.md"
-check "a backup" test -f "$(echo "$H"/forge-2-backups/*/complete)"
+check "a backup" compgen -G "$H/forge-2-backups/*/complete"
+check "old theme sync is a link to the new" linkto "$R/usr/local/bin/forge-theme-sync" /usr/bin/forge-theme-sync
+check "the new theme sync is there" has "$R/usr/bin/forge-theme-sync"
+check "every pin still has a menu entry" all_resolve
+check "dock pins renamed" test "$(pins dock | tr "\n" " ")" = "org.forgeos.ingot org.forgeos.meniscus org.forgeos.prospector.desktop org.forgeos.etch org.forgeos.bloomery org.forgeos.desktopsettings "
+check "panel pins renamed" test "$(pins panel | tr "\n" " ")" = "org.forgeos.meniscus org.forgeos.ingot org.forgeos.firebrand "
+check "window rule renamed" grep -qxF "app_id = \"org.forgeos.etch*\"" "$H/.config/forge/forge.toml"
+check "commands in forge.toml left" grep -qx "files = \"forge-files\"" "$H/.config/forge/forge.toml"
 NO_DATES=1 snapshot >"$T/installed"
 first=$(sha256sum "$H"/forge-2-backups/*/{system,home}.tar)
 
@@ -251,6 +321,7 @@ for when in before after; do
     FAIL_U=$when install "y" >"$T/fail-$when.txt" 2>&1 && bad "it should fail" || ok "stops with an error"
     check "says how to undo" grep -q -- --undo "$T/fail-$when.txt"
     check "developer installs still there" has "$H/.local/lib/forge-files/forge-files"
+    check "the old desktop's pins all resolve" all_resolve
     install "y" --undo >"$T/undo-$when.txt" 2>&1 || { tail -30 "$T/undo-$when.txt"; bad "undo runs"; }
     check "everything as before" same "$T/before"
 done
@@ -261,7 +332,71 @@ install "y" >"$T/install3.txt" 2>&1 || { tail -30 "$T/install3.txt"; bad "instal
 echo "# since" >>"$H/.config/forge/forge.toml"
 install $'y\nn' --undo >"$T/undo3.txt" 2>&1 || { tail -30 "$T/undo3.txt"; bad "undo runs"; }
 check "settings kept" grep -qx "# since" "$H/.config/forge/forge.toml"
+check "kept settings name the old apps again" all_resolve
+check "no new id left in them" bash -c '! grep -E "org\.forgeos\.(ingot|etch|prospector|bloomery|firebrand)" "$1"' _ "$H/.config/forge/forge.toml"
 check "says where the earlier ones are" grep -q settings.tar "$T/undo3.txt"
+
+echo "== undo straight after: no question about the settings"
+old_machine
+snapshot >"$T/before"
+install "y" >"$T/install4.txt" 2>&1 || { tail -30 "$T/install4.txt"; bad "install runs"; }
+install "y" --undo >"$T/undo4.txt" 2>&1 || { tail -30 "$T/undo4.txt"; bad "undo runs"; }
+check "everything as before" same "$T/before"
+check "nothing asked about settings" bash -c '! grep -q "have changed" "$1"' _ "$T/undo4.txt"
+install "y" --undo >"$T/undo5.txt" 2>&1 && bad "a second undo should say there is none" || ok "a second undo says so"
+check "and changes nothing" same "$T/before"
+
+echo "== undo after Hearth has saved its pins"
+old_machine
+install "y" >"$T/install5.txt" 2>&1 || { tail -30 "$T/install5.txt"; bad "install runs"; }
+sed -i 's/org\.forgeos\.desktopsettings/org.forgeos.temper/' "$H/.config/forge/forge.toml"
+install $'y\nn' --undo >"$T/undo6.txt" 2>&1 || { tail -30 "$T/undo6.txt"; bad "undo runs"; }
+check "every pin resolves, Temper's too" all_resolve
+
+echo "== no room on the disk"
+old_machine
+snapshot >"$T/before"
+: >"$T/calls"
+DF_FULL=1 install "y" >"$T/full.txt" 2>&1 && bad "it should stop" || ok "stops"
+check "says so" grep -q "not enough room" "$T/full.txt"
+check "nothing changed" same "$T/before"
+check "no sudo" bash -c '! grep -q ^sudo "$1"' _ "$T/calls"
+
+echo "== the disk fills during the backup"
+old_machine
+FAIL_TAR=1 install "y" >"$T/tar.txt" 2>&1 && bad "it should stop" || ok "stops"
+check "says the backup failed" grep -q "backup failed" "$T/tar.txt"
+check "no half backup left" bash -c '! compgen -G "$1/forge-2-backups/*"' _ "$H"
+check "Hearth not installed" no "$R/usr/bin/hearth-comp"
+check "theme sync untouched" content "$R/usr/local/bin/forge-theme-sync" "older theme sync"
+check "developer installs there" has "$H/.local/lib/forge-files/forge-files"
+
+echo "== pacman busy"
+old_machine
+: >"$R/var/lib/pacman/db.lck"
+snapshot >"$T/before"
+install "y" >"$T/lock.txt" 2>&1 && bad "it should stop" || ok "stops"
+check "nothing changed" same "$T/before"
+
+echo "== the desktop step fails halfway, run again, then undo"
+old_machine
+snapshot >"$T/before"
+FAIL_DESKTOP=1 install "y" >"$T/half.txt" 2>&1 && bad "it should fail" || ok "stops with an error"
+check "says how to undo" grep -q -- --undo "$T/half.txt"
+sleep 1
+install "y" >"$T/half2.txt" 2>&1 || { tail -30 "$T/half2.txt"; bad "a second run finishes"; }
+check "pins renamed by the second run" grep -q org.forgeos.etch "$H/.config/forge/forge.toml"
+install "y" --undo >"$T/undo7.txt" 2>&1 || { tail -30 "$T/undo7.txt"; bad "undo runs"; }
+check "everything as before" same "$T/before"
+
+echo "== an undo that stops halfway can be run again"
+old_machine
+snapshot >"$T/before"
+install "y" >"$T/install8.txt" 2>&1 || { tail -30 "$T/install8.txt"; bad "install runs"; }
+FAIL_UNTAR=1 install "y" --undo >"$T/undo8.txt" 2>&1 && bad "it should fail" || ok "stops with an error"
+check "says to run it again" grep -q "run it again" "$T/undo8.txt"
+install "y" --undo >"$T/undo9.txt" 2>&1 || { tail -30 "$T/undo9.txt"; bad "the second undo runs"; }
+check "everything as before" same "$T/before"
 
 echo
 ((fails == 0)) && echo "all passed" || { echo "$fails failed"; exit 1; }

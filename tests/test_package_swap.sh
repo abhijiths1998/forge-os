@@ -131,6 +131,23 @@ for c in "${cmds[@]}"; do
 done
 ok "${#cmds[@]} old commands checked"
 
+echo "== an older desktop beside them"
+# utils/install-forge-2.sh renames forge.toml's pins to these ids: the older
+# desktop shows a pin only if a menu entry of that id is not hidden.
+while read -r new; do
+    e="$R/usr/share/applications/$new.desktop"
+    { [[ -f $e ]] && ! grep -qx -e NoDisplay=true -e Hidden=true "$e"; } || bad "no visible menu entry $new"
+done < <(sed -n 's/^ *("org\.forgeos\.[a-z]*", "\(org\.forgeos\.[a-z]*\)"),$/\1/p' "$REPO/de/crates/forge-ipc/src/legacy.rs" |
+    while read -r id; do
+        # Temper comes with Hearth's install script, not a package; the launcher's
+        # entry was never shown, before the rename or after, so never pinned.
+        [[ $id == org.forgeos.temper || $id == org.forgeos.firesteel || $ours != *" ${id##*.} "* ]] || echo "$id"
+    done)
+ok "renamed apps have their entries"
+# The older desktop's session wants forge-gamed.service.
+[[ $(readlink "$R/usr/lib/systemd/user/forge-gamed.service") == *firebrand-daemon.service ]] &&
+    ok "forge-gamed.service is firebrand-daemon's" || bad "no forge-gamed.service for the older session"
+
 echo "== hearth.install"
 # A remembered session under the old login entry becomes Hearth's.
 hearth=("$OUT"/pkgs/hearth-*.pkg.tar.zst)

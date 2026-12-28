@@ -59,9 +59,37 @@ esac
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-2.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
+conf="$HOME/.config/forge/forge.toml"
+# forge.toml with the app ids in its pins and window rules renamed, on stdout.
+# The pairs file has "old new" lines; reverse=1 goes from new to old. The
+# pairs that were found are written to the last argument.
+repin() { # pairs, reverse, file, found
+    : >"$4"
+    awk -v rev="$2" -v found="$4" '
+        NR == FNR { if (NF == 2) { if (rev) map[$2] = $1; else map[$1] = $2 } next }
+        /^[ \t]*pinned[ \t]*=/ { inpin = 1 }
+        inpin || /^[ \t]*app_id[ \t]*=/ {
+            for (o in map) {
+                split("|.desktop|*", end, "|")
+                for (s = 1; s <= 3; s++) {
+                    from = "\"" o end[s] "\""
+                    while ((i = index($0, from))) {
+                        $0 = substr($0, 1, i - 1) "\"" map[o] end[s] "\"" substr($0, i + length(from))
+                        used[o " " map[o]] = 1
+                    }
+                }
+            }
+        }
+        inpin && /\]/ { inpin = 0 }
+        { print }
+        END { for (k in used) print k >found }
+    ' "$1" "$3"
+}
+
 # ------------------------------------------------------------------- undo ---
 # A backup folder holds: system.tar and home.tar (everything that was changed
-# or removed), settings.tar (~/.config/forge), new-files-{system,home} and new-dirs-{system,home} (what did not
+# or removed), settings.tar (~/.config/forge), forge.toml.orig and .new with
+# pins-renamed, new-files-{system,home} and new-dirs-{system,home} (what did not
 # exist), and packages-{added,before,deps}. "complete" is written once the backup is
 # whole, before anything is changed.
 undo_one() {
@@ -93,6 +121,10 @@ undo_one() {
     while IFS= read -r -d '' p; do rm -f "$p"; done <"$b/new-files-home"
     [[ ! -s $b/home.tar ]] || tar -xpf "$b/home.tar" -C "$HOME"
     while IFS= read -r -d '' d; do rmdir "$d" 2>/dev/null || true; done <"$b/new-dirs-home"
+    # The pins the install renamed, if nothing has touched forge.toml since.
+    if [[ -s $b/pins-renamed ]] && cmp -s "$b/forge.toml.new" "$conf"; then
+        cp -p "$b/forge.toml.orig" "$conf"
+    fi
     # Not unasked: this would lose what was set since.
     if [[ -s $b/settings.tar ]] && ! tar -df "$b/settings.tar" -C "$HOME" >/dev/null 2>&1; then
         echo "Your desktop settings (~/.config/forge) have changed since the install."
@@ -102,6 +134,18 @@ undo_one() {
             tar -xpf "$b/settings.tar" -C "$HOME"
         else
             echo "Kept as they are. The earlier ones: $b/settings.tar"
+        fi
+    fi
+    # Settings that are kept must still name apps the old desktop has: the new
+    # ids (from the install, or saved by Hearth since) go back to the old ones.
+    if [[ -f $b/forge.toml.orig && -f $conf ]] && ! cmp -s "$b/forge.toml.orig" "$conf"; then
+        cp "$b/pins-renamed" "$tmp/pairs"
+        # Hearth renames this one itself; the install does not.
+        ! grep -q '"org\.forgeos\.desktopsettings' "$b/forge.toml.orig" ||
+            echo "org.forgeos.desktopsettings org.forgeos.temper" >>"$tmp/pairs"
+        if [[ -s $tmp/pairs ]]; then
+            repin "$tmp/pairs" 1 "$conf" "$tmp/found" >"$tmp/conf"
+            [[ ! -s $tmp/found ]] || cat "$tmp/conf" >"$conf"
         fi
     fi
     date >"$b/undone"
@@ -117,6 +161,9 @@ if [[ $mode == undo ]]; then
     echo "from ${#todo[@]} backup(s), newest first:"
     printf '  %s\n' "${todo[@]}"
     ask "Go back?" || exit 0
+    [[ ! -e $ROOT/var/lib/pacman/db.lck ]] || die "pacman is busy (or was killed: $ROOT/var/lib/pacman/db.lck)"
+    trap 'printf "\nThe undo stopped early. Fix what is said above and run it again: %s --undo\n" "$0" >&2' ERR
+    set -E
     for b in "${todo[@]}"; do undo_one "$b"; done
     systemctl --user daemon-reload 2>/dev/null || true
     say "Put back. Save your work, log out and log in again."
@@ -142,7 +189,7 @@ source_paths() { # package name
 declare -A pkgfile
 stale=()
 for f in "$OUT"/pkgs/*.pkg.tar.zst; do
-    info="$(bsdtar -xOf "$f" .PKGINFO)"
+    info="$(bsdtar -xOqf "$f" .PKGINFO)"
     name="$(sed -n 's/^pkgname = //p' <<<"$info")"
     pkgfile[$name]=$f
     built="$(cat "$OUT/pkgs/$name.head" 2>/dev/null || true)"
@@ -173,7 +220,7 @@ declare -A ours=([hearth]=1)
 for n in "${apps[@]}"; do ours[$n]=1; done
 while read -r d; do
     [[ -n ${ours[${d%%[<>=]*}]:-} ]] || deps+=("$d")
-done < <(for f in "${pkgfile[@]}"; do bsdtar -xOf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u)
+done < <(for f in "${pkgfile[@]}"; do bsdtar -xOqf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u)
 mapfile -t need < <(pm -T "${deps[@]}" || true)
 # Not required, but without them a new app can do only half its job.
 extras=(sshfs ggml-vulkan)
@@ -186,6 +233,14 @@ stage="$tmp/stage"
 
 declare -A sys=() newsys=() homes=() newhome=() overwrite=()
 kept=()
+# An older copy of the theme sync in /usr/local/bin is found before the new one:
+# it is backed up and becomes a link to the new one.
+sync_old=/usr/local/bin/forge-theme-sync
+relink=0
+if exists "$ROOT$sync_old" && [[ "$(readlink "$ROOT$sync_old" || true)" != /usr/bin/forge-theme-sync ]]; then
+    relink=1
+    sys[$sync_old]=1
+fi
 while IFS= read -r -d '' f; do
     p="${f#"$stage"}"
     # The old desktop's own names are left alone where something is there.
@@ -212,7 +267,7 @@ while read -r n v; do installed[$n]=$v; done < <(pm -Q)
 added=() before=() replaced=()
 for n in "${apps[@]}"; do
     if [[ -n ${installed[$n]:-} ]]; then before+=("$n"); else added+=("$n"); fi
-    info="$(bsdtar -xOf "${pkgfile[$n]}" .PKGINFO)"
+    info="$(bsdtar -xOqf "${pkgfile[$n]}" .PKGINFO)"
     while read -r old; do
         if [[ $old != "$n" && -n ${installed[$old]:-} && " ${replaced[*]} " != *" $old "* ]]; then
             replaced+=("$old")
@@ -260,6 +315,23 @@ for n in "${apps[@]}"; do
 done
 gone=()
 for p in "${leaving[@]}"; do [[ -n ${packaged[$p]:-} ]] || gone+=("$p"); done
+# What Hearth's install script deletes before writing: backed up like the rest.
+for d in /usr/bin/{forgede-kwin-session,forge-kwin} /usr/share/wayland-sessions/forgede-kwin.desktop \
+    /usr/share/applications/org.forgeos.kwin.desktop /usr/lib/qt6/plugins/org.kde.kdecoration3/org.forgeos.decoration.so \
+    /usr/share/plasma/shells/org.forgeos.lockscreen /usr/share/doc/hearth/adr /usr/lib/hearth/{shell,settings}; do
+    exists "$ROOT$d" || continue
+    while IFS= read -r -d '' p; do
+        p="${p#"$ROOT"}"
+        [[ -n ${sys[$p]:-} ]] && continue
+        sys[$p]=1
+        gone+=("$p")
+    done < <(find "$ROOT$d" ! -type d -print0)
+done
+# Anything else in /usr/local/bin that wins over a command installed here.
+for p in "${!sys[@]}" "${!newsys[@]}"; do
+    l="/usr/local/bin/${p##*/}"
+    [[ $p == /usr/bin/* && $l != "$sync_old" ]] && exists "$ROOT$l" && kept+=("$l (found before the new $p)")
+done
 
 # The renamed apps' developer installs under ~/.local, which win over the
 # system's. Only those of an app installed now; only what is really the dev
@@ -328,6 +400,19 @@ if [[ -d $HOME/.local/share/applications ]]; then
 fi
 for p in "${remove_home[@]}"; do homes[$p]=1; done
 
+# Pins under the old ids. The old desktop only shows a pin that has a menu
+# entry, and the renamed apps' entries are under the new ids, which Hearth
+# writes too. So forge.toml's pins and window rules are renamed.
+for n in "${apps[@]}"; do
+    old=${old_names[$n]:-}
+    [[ -n $old ]] || continue
+    for id in ${old_ids[$old]:-}; do
+        [[ $id == *-autostart ]] || echo "org.forgeos.$id org.forgeos.$n"
+    done
+done >"$tmp/renames"
+: >"$tmp/pins-renamed"
+[[ ! -f $conf ]] || repin "$tmp/renames" 0 "$conf" "$tmp/pins-renamed" >/dev/null
+
 sorted() { local n=$1; local -n m=$n; ((${#m[@]})) && printf '%s\n' "${!m[@]}" | sort; }
 
 # ----------------------------------------------------------------- report ---
@@ -339,15 +424,20 @@ report() {
     ((${#want[@]} == 0)) || echo "Missing system packages (optional): ${want[*]}"
     echo
     echo "System files overwritten (backed up first):"
-    for p in $(sorted sys); do
+    while IFS= read -r p; do
         [[ " ${gone[*]} " == *" $p "* ]] || echo "  $p${overwrite[$p]:+   (not from a package: taken over)}"
-    done
-    echo "System files removed with the replaced packages (backed up first):"
+    done < <(sorted sys)
+    ((relink == 0)) || echo "Becomes a link to /usr/bin/forge-theme-sync: $sync_old"
+    echo "System files removed (backed up first):"
     printf '  %s\n' "${gone[@]}"
     echo "Old desktop files left as they are:"
     printf '  %s\n' "${kept[@]}"
     echo "New system files:"
-    for p in $(sorted newsys); do echo "  $p"; done
+    while IFS= read -r p; do echo "  $p"; done < <(sorted newsys)
+    if [[ -s $tmp/pins-renamed ]]; then
+        echo "Renamed in ~/.config/forge/forge.toml (pins and window rules), so both desktops find them:"
+        sort "$tmp/pins-renamed" | sed 's/^\([^ ]*\) /  \1 -> /'
+    fi
     echo "In your home, removed (backed up first):"
     printf '  %s\n' "${remove_home[@]}"
     echo "In your home, left as they are:"
@@ -373,12 +463,42 @@ ${#apps[@]} apps as packages.
   overwrites ${#sys[@]} system files, adds ${#newsys[@]}
   replaces the packages: ${replaced[*]:-none}
   removes ${#remove_home[@]} old developer installs under your home (not your data)
+  renames $(wc -l <"$tmp/pins-renamed") app ids in your dock and panel pins (~/.config/forge/forge.toml)
   missing packages to install with pacman: ${need[*]:-none} ${want[*]:+(optional: ${want[*]})}
 Everything changed or removed is backed up first; --undo puts it back.
 The full list: utils/install-forge-2.sh --dry-run
 Open Forge apps may stop working until you log in again, so save your work.
 END
 ask "Install now?" || exit 0
+
+# Before anything is done: pacman free, and room for the backup and the files.
+[[ ! -e $ROOT/var/lib/pacman/db.lck ]] || die "pacman is busy (or was killed: $ROOT/var/lib/pacman/db.lck); nothing was changed."
+bytes() { # NUL-separated paths on stdin: what they take
+    { du -scB1 --files0-from=- 2>/dev/null || true; } | tail -n1 | cut -f1
+}
+need_backup=$({
+    for p in "${!sys[@]}"; do printf '%s\0' "$ROOT$p"; done
+    for p in "${!homes[@]}" "$HOME/.config/forge"; do ! exists "$p" || printf '%s\0' "$p"; done
+} | bytes)
+need_system=$(du -sB1 "$stage" | cut -f1)
+for n in "${apps[@]}"; do
+    s=$(bsdtar -xOqf "${pkgfile[$n]}" .PKGINFO | sed -n 's/^size = //p')
+    need_system=$((need_system + ${s:-0}))
+done
+# Some to spare, for pacman's records and what the estimate misses.
+spare=$((200 * 1024 * 1024))
+room() { # folder, bytes
+    local free
+    free=$(df --output=avail -B1 "$1" | tail -n1)
+    ((free >= $2 + spare)) || die "not enough room where $1 is: $((($2 + spare) / 1048576)) MiB needed, $((free / 1048576)) MiB free.
+Nothing was changed."
+}
+if [[ $(stat -c %d "$HOME") == $(stat -c %d "${ROOT:-/}/usr") ]]; then
+    room "$HOME" $((need_backup + need_system))
+else
+    room "$HOME" "$need_backup"
+    room "${ROOT:-/}/usr" "$need_system"
+fi
 
 # What pacman adds now is noted, so that --undo can take it out again.
 pm -Qq | sort >"$tmp/had"
@@ -398,10 +518,20 @@ stamp="$(date +%Y-%m-%d_%H%M%S)"
 B="$BACKUPS/$stamp"
 i=2
 until mkdir "$B" 2>/dev/null; do
+    [[ -e $B ]] || die "cannot make $B; nothing was changed"
     B="$BACKUPS/${stamp}_$i"
     i=$((i + 1))
 done
+# A half-made backup is of no use and may be what filled the disk.
+no_backup() {
+    rm -rf "$B"
+    printf '\nThe backup failed (disk full?). None of your files were changed.\n' >&2
+}
+trap no_backup ERR
+trap 'no_backup; exit 130' INT TERM HUP
+set -E
 cp "$tmp/plan.txt" "$B/plan.txt"
+cp "$tmp/pins-renamed" "$B/pins-renamed"
 pm -Qq | sort | comm -13 "$tmp/had" - >"$B/packages-deps"
 
 # Folders that do not exist yet, deepest first, so undo can take them away.
@@ -426,7 +556,7 @@ printf '%s\n' "${added[@]}" | sed '/^$/d' >"$B/packages-added"
 printf '%s\n' "${before[@]}" | sed '/^$/d' >"$B/packages-before"
 
 syslist=()
-for p in $(sorted sys); do syslist+=("${p#/}"); done
+while IFS= read -r p; do syslist+=("${p#/}"); done < <(sorted sys)
 for n in "${before[@]}"; do syslist+=("var/lib/pacman/local/$n-${installed[$n]}"); done
 if ((${#syslist[@]})); then
     printf '%s\0' "${syslist[@]}" >"$tmp/system.list"
@@ -439,15 +569,38 @@ fi
 # The desktop's settings: the old desktop and Hearth share them, and Hearth adds
 # its new shortcuts at the first login.
 [[ ! -d $HOME/.config/forge ]] || tar -cpf "$B/settings.tar" -C "$HOME" .config/forge
-for t in "$B"/*.tar; do tar -tf "$t" >/dev/null || die "the backup $t cannot be read; nothing was changed"; done
+[[ ! -f $conf ]] || cp -p "$conf" "$B/forge.toml.orig"
+for t in "$B"/*.tar; do tar -tf "$t" >/dev/null || { no_backup; die "the backup cannot be read"; }; done
 touch "$B/complete"
 echo "Backup: $B"
 
-trap 'printf "\nStopped by an error (line %s). Send the text above to Claude.\nTo put everything back: %s --undo\n" "$LINENO" "$0" >&2' ERR
-set -E
+# Pins and window rules go to the new ids once those have their menu entries:
+# at the end, and when the install stops after the packages went in (which
+# takes the replaced packages' entries away from the old desktop).
+keep_pins() {
+    local old new
+    [[ -f $conf ]] || return 0
+    while read -r old new; do
+        [[ ! -f $ROOT/usr/share/applications/$new.desktop ]] || echo "$old $new"
+    done <"$tmp/renames" >"$tmp/there"
+    repin "$tmp/there" 0 "$conf" "$tmp/found" >"$tmp/conf"
+    [[ -s $tmp/found ]] || return 0
+    cp -p "$conf" "$B/forge.toml.orig"
+    cp "$tmp/found" "$B/pins-renamed"
+    cp "$tmp/conf" "$B/forge.toml.new"
+    cat "$tmp/conf" >"$conf"
+}
+stopped() { # what stopped it
+    trap - ERR
+    keep_pins || echo "Could not rename the pins in $conf." >&2
+    printf '\n%s Send the text above to Claude.\nTo put everything back: %s --undo\n' "$1" "$0" >&2
+}
+trap 'stopped "Stopped by an error (line $LINENO)."' ERR
+trap 'stopped "Stopped."; exit 130' INT TERM HUP
 
 say "2/3 Desktop"
 sudo "$de/tools/install.sh" /usr "$ROOT"
+((relink == 0)) || sudo ln -sfn /usr/bin/forge-theme-sync "$ROOT$sync_old"
 
 say "3/3 Apps"
 over=()
@@ -457,18 +610,20 @@ for n in "${apps[@]}"; do files+=("${pkgfile[$n]}"); done
 # Hearth is installed by its own script, not as a package (it must leave the
 # old desktop's files), so pacman is told it is there. --ask 4: yes to
 # removing the packages the renamed ones replace (listed above).
-hearth_version="$(bsdtar -xOf "${pkgfile[hearth]}" .PKGINFO | sed -n 's/^pkgver = //p')"
+hearth_version="$(bsdtar -xOqf "${pkgfile[hearth]}" .PKGINFO | sed -n 's/^pkgver = //p')"
 spm -U --noconfirm --ask 4 --assume-installed "hearth=$hearth_version" "${over[@]}" "${files[@]}"
 
 # The old installs go only now that the new ones are there.
-for n in "${apps[@]}"; do pm -Qq "$n" >/dev/null || die "$n did not install"; done
-[[ -x $ROOT/usr/bin/etch-rec ]] || die "etch-rec is not in place"
+for n in "${apps[@]}"; do pm -Qq "$n" >/dev/null || { keep_pins; die "$n did not install"; }; done
+[[ -x $ROOT/usr/bin/etch-rec ]] || { keep_pins; die "etch-rec is not in place"; }
 for p in "${remove_home[@]}"; do rm -rf "$p"; done
 if ((enable_daemon)); then
     mkdir -p "${new_link%/*}"
     ln -sfn /usr/lib/systemd/user/firebrand-daemon.service "$new_link"
 fi
 [[ ! -d $HOME/.local/share/applications ]] || update-desktop-database "$HOME/.local/share/applications" || true
+# Last, once the new entries are there.
+keep_pins
 systemctl --user daemon-reload 2>/dev/null || true
 
 say "Done"
