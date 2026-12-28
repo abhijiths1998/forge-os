@@ -634,6 +634,9 @@ class Unpack {
   List<String> args = [];
   String? fieldCode, icon, comment, categories, name;
 
+  /// Which of /etc and /var it has files for, which are not written.
+  List<String> left = [];
+
   /// What gets written: only usr/ and opt/.
   Iterable<Entry> get wanted => tree.values.where((e) => e.path.startsWith('usr/') || e.path.startsWith('opt/'));
 }
@@ -726,6 +729,10 @@ Unpack planUnpack(Env env, File tar, List<Entry> entries, String package, {List<
       throw Refused('It needs ${clean(interpreter, 60)}, which this system does not have.');
     }
   }
+  plan.left = [
+    for (final top in ['etc', 'var'])
+      if (tree.values.any((e) => e.kind != Kind.dir && e.path.startsWith('$top/'))) top,
+  ];
   plan.exec = program;
   plan.args = words.skip(1).where((w) => !w.startsWith('%')).toList();
   plan.fieldCode = words.where(fieldCodes.contains).firstOrNull;

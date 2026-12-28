@@ -56,7 +56,8 @@ esac''', system: true);
     // The id follows the file's contents, as the real one's does.
     if (touchstone) {
       stub('touchstone', r'''
-[ "$1" = id ] && echo "file.app.h$(/usr/bin/sha256sum "$2" | /usr/bin/cut -c1-16)"''', system: true);
+case "$2" in */smelter/apps/*/root/*) kind=unpacked ;; *) kind=file ;; esac
+[ "$1" = id ] && echo "$kind.app.h$(/usr/bin/sha256sum "$2" | /usr/bin/cut -c1-16)"''', system: true);
     }
     stub('pacman-conf', r'echo PackageOptional; echo PackageTrustedOnly', system: true);
     // The helper's unprivileged half: it goes on to pkexec.

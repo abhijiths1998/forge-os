@@ -33,7 +33,7 @@ class _Sheet extends StatefulWidget {
 }
 
 class _SheetState extends State<_Sheet> {
-  late bool full = !Engine.boxable(widget.c.asking!);
+  bool full = false;
   final give = <String>{};
 
   /// Thrown away after every attempt, with whatever it could undo back to.
@@ -147,18 +147,38 @@ class _SheetState extends State<_Sheet> {
   }
 
   List<Widget> _choices(Manifest m) {
-    final boxable = Engine.boxable(m);
     final folder = c.folder;
     final folderName = '${folder[0].toUpperCase()}${folder.substring(1)}';
+    final wont = [
+      for (final w in (m.about['wont'] ?? '').split(','))
+        ?switch (w) {
+          'etc' => 'It came with files for /etc, which were not installed.',
+          'var' => 'It came with files for /var, which were not installed.',
+          'multiarch' => 'Some of its libraries are in a folder this system does not search.',
+          'unknown' => 'Anything it had for /etc or /var was not installed.',
+          _ => null,
+        },
+    ];
     return [
+      if (wont.isNotEmpty) ...[
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          decoration: BoxDecoration(color: s.fill, borderRadius: BorderRadius.circular(16)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('It may not start, or not fully work', style: s.strong),
+            for (final line in wont) ...[const SizedBox(height: 4), Text(line, style: s.small)],
+            const SizedBox(height: 4),
+            Text('Full access does not add what is missing.', style: s.small),
+          ]),
+        ),
+        const SizedBox(height: 12),
+      ],
       _Option(
         palette: p,
         title: 'Contained',
-        text: boxable
-            ? 'Its own box, with its own files. It gets nothing of yours unless you allow it.'
-            : 'Not possible yet: this package is a folder of files, and only a single file can be put in a box.',
+        text: 'Its own box, with its own files. It gets nothing of yours unless you allow it.',
         on: !full,
-        onTap: boxable && !c.deciding ? () => setState(() => full = false) : null,
+        onTap: !c.deciding ? () => setState(() => full = false) : null,
       ),
       const SizedBox(height: 12),
       _Option(

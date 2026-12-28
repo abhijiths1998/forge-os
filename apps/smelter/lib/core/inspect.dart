@@ -162,10 +162,10 @@ Future<void> _decide(Info info, Env env) async {
           'Unpack its program files into your own applications folder, not into the system.',
           'Add it to the launcher.',
           'No password is needed.',
+          'Before it first starts, you decide what it may do.',
           if (scripts) 'Its setup scripts will not be run.',
         ];
         info.warnings.add('Built for another kind of Linux: it may not work.');
-        info.warnings.add('It cannot be put in a box: starting it needs full access and your password.');
         info.choices = [Choice(install, info.alternatives.isEmpty ? 'Install' : 'Unpack this file anyway')];
       case Format.exe || Format.msi:
         info.warnings.add('A Windows program can read and change your files. Wine is not a sandbox. '

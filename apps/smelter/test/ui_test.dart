@@ -120,9 +120,18 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).controller, isNot(same(controller)));
   });
 
-  testWidgets('a package says it cannot be boxed; no broker, no button', (tester) async {
+  testWidgets('a package: what it will miss; no broker, no button', (tester) async {
     final c = await sheet(tester, format: 'deb', problem: 'Touchstone is not answering.');
-    expect(find.textContaining('only a single file can be put in a box'), findsOneWidget);
+    expect(find.text('Open contained'), findsOneWidget);
+    expect(find.text('It may not start, or not fully work'), findsNothing);
+    c.asking = Manifest(id: 'd', format: 'deb', name: 'Old', access: '', about: const {'wont': 'etc,multiarch'});
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    c.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('It came with files for /etc, which were not installed.'), findsOneWidget);
+    expect(find.text('Some of its libraries are in a folder this system does not search.'), findsOneWidget);
+    await tester.tap(find.text('Full access'));
+    await tester.pumpAndSettle();
     expect(find.text('Touchstone is not answering.'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'pw');
     await tester.testTextInput.receiveAction(TextInputAction.done);

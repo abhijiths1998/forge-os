@@ -40,9 +40,9 @@ class Engine {
   /// Whether Touchstone decides how this is started.
   static bool covers(String format) => const {'appimage', 'deb', 'rpm'}.contains(format);
 
-  /// Whether it can run in a box. `touchstone run` puts one file in the box,
-  /// so an unpacked package, which is a folder of them, cannot yet.
-  static bool boxable(Manifest m) => m.format == 'appimage';
+  /// Whether it can run in a box: an AppImage as its one file, an unpacked
+  /// package as its whole folder.
+  static bool boxable(Manifest m) => covers(m.format);
 
   String get _manifests => '${env.root}/manifests';
   String appDir(String id) => '${env.root}/apps/$id';
@@ -357,7 +357,7 @@ class Engine {
     final dir = appDir(info.id);
     late final String exec, launcherText;
     String? icon, comment, categories, fieldCode;
-    var args = <String>[];
+    var args = <String>[], left = <String>[];
     try {
       answer = await boxed(env, 'unpack', file.path, work.path, [info.format.name, info.package]);
       Never bad([String? why]) => throw Refused(why ?? 'It could not be unpacked safely.');
@@ -382,6 +382,8 @@ class Engine {
       final list = answer['args'];
       if (list is! List || list.length > 32) bad();
       args = [for (final a in list) a is String && a.length < 1000 ? a : bad()];
+      final gone = answer['left'];
+      left = [for (final top in ['etc', 'var']) if (gone is List && gone.contains(top)) top];
       // Made (and so checked) before anything of an earlier install is touched.
       launcherText = desktopEntry(
         id: info.id,
@@ -407,7 +409,8 @@ class Engine {
         version: info.version,
         icon: iconPath,
         launch: launch,
-        files: [entry]);
+        files: [entry],
+        about: {'left': left.join(',')});
   }
 
   /// [path] in [out] if it is a picture that is safe to show, else null.
@@ -568,9 +571,29 @@ class Engine {
       'date': (stat?.modified ?? DateTime.now()).toIso8601String(),
       'signed': signature.startsWith('Carries a signature') ? 'yes' : '',
       'field': field,
+      if (m.format != 'appimage') 'wont': _wont(m).join(','),
     });
     _entry(covered);
     return covered;
+  }
+
+  /// What of an unpacked package will be missing or out of reach, for the
+  /// sheet: 'etc', 'var', 'multiarch', or 'unknown' when an earlier Smelter
+  /// unpacked it and did not record what it left out. Setuid programs are
+  /// refused at install, so there are none.
+  List<String> _wont(Manifest m) {
+    final left = m.about['left'];
+    bool libraries(String arch) {
+      final dir = '${appDir(m.id)}/root/usr/lib/$arch-linux-gnu';
+      // By name only: nothing of the package is read here.
+      return FileSystemEntity.typeSync(dir, followLinks: false) == FileSystemEntityType.directory &&
+          Directory(dir).listSync(followLinks: false).any((e) => e.path.split('/').last.contains('.so'));
+    }
+
+    return [
+      if (left == null) 'unknown' else ...left.split(',').where((w) => w == 'etc' || w == 'var'),
+      if (libraries('x86_64') || libraries('i386')) 'multiarch',
+    ];
   }
 
   /// Writes the menu entry [m]'s decision calls for, keeping the rest of it.
@@ -656,12 +679,8 @@ class Engine {
       try {
         final record = (await broker.apps())[app];
         if (full) {
-          // For a record it has not seen started, the broker would not look at
-          // the password at all.
-          if (record != null && !record.downloaded) {
-            throw Refused('The permission service would not check your password yet. '
-                'Open it contained once, then choose again.');
-          }
+          // The broker checks the password for anything not from a package
+          // manager, which nothing Smelter starts is.
           await broker.setKind(app, 'full', password);
         } else {
           if (record?.kind == 'full') await broker.setKind(app, 'contained', null);
@@ -769,8 +788,9 @@ class Engine {
       final app = await _boxId(m);
       final broker = await connect(env);
       try {
-        // Full access taken back since: what cannot run in a box asks again.
-        if (!boxable(m) && (await broker.apps())[app]?.kind != 'full') throw Undecided();
+        // Full access taken back since, or a program that has changed: ask
+        // again rather than show access it does not have.
+        if (m.access == 'full' && (await broker.apps())[app]?.kind != 'full') throw Undecided();
       } finally {
         broker.close();
       }

@@ -49,6 +49,7 @@ Future<int> boxedCli(List<String> args, Env outer, StringSink out) async {
           'comment': plan.comment,
           'categories': plan.categories,
           'fieldCode': plan.fieldCode,
+          'left': plan.left,
         }));
       } finally {
         removeTree(env, stage.path);

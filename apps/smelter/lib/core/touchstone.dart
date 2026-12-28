@@ -18,7 +18,7 @@ const brokerDown = 'Touchstone (the permission service) is not answering, so thi
 const wrongPassword = 'That password is not right.';
 
 /// An id Touchstone gives a program file. Also safe as a folder name.
-final boxIdPattern = RegExp(r'^file\.[A-Za-z0-9_-]{1,60}\.h[0-9a-f]{16}$');
+final boxIdPattern = RegExp(r'^(file|unpacked)\.[A-Za-z0-9_-]{1,60}\.h[0-9a-f]{16}$');
 
 /// What the broker remembers of one app.
 class BoxRecord {

@@ -42,7 +42,8 @@ class FakeBroker implements Broker {
     password?.fillRange(0, password.length, 0);
     asked.add('kind $kind');
     final r = _of(app);
-    if (kind == 'full' && (records[app]?.downloaded ?? true) && given != 'correct horse') throw Refused(wrongPassword);
+    // Nothing Smelter starts is a package manager's, so it always looks.
+    if (kind == 'full' && given != 'correct horse') throw Refused(wrongPassword);
     records[app] = BoxRecord(kind: kind, downloaded: r.downloaded, grants: r.grants);
   }
 
@@ -125,26 +126,41 @@ void main() {
     }
   });
 
-  test('a record the broker would not check the password for is refused', () async {
+  test('contained once, full access still takes the password', () async {
     final m = await engine().decide(await appimage(), full: false, give: {'network'});
-    final password = secret('anything');
-    await expectLater(
-        engine().decide(m, full: true, password: password), throwsA(predicate((e) => '$e'.contains('contained once'))));
-    expect(broker.asked, isNot(contains('kind full')));
-    expect(password, everyElement(0));
+    await expectLater(engine().decide(m, full: true, password: secret('anything')),
+        throwsA(predicate((e) => '$e' == wrongPassword)));
+    expect([engine().find(m.id)!.access, broker.records[m.boxes.single]!.kind], ['contained', null]);
+    expect((await engine().decide(m, full: true, password: secret('correct horse'))).access, 'full');
   });
 
-  test('a package cannot be boxed: only full access, with the password', () async {
+  test('a package is boxed like an AppImage, and asks first', () async {
     final m = await package();
-    expect([m.access, exec(m.id)], ['', '/usr/bin/smelter --open ${m.id}']);
-    await expectLater(engine().decide(m, full: false), throwsA(isA<Refused>()));
-    final full = await engine().decide(m, full: true, password: secret('correct horse'));
+    expect([m.access, exec(m.id), m.about['wont'], m.name], ['', '/usr/bin/smelter --open ${m.id}', '', 'Hello']);
+    expect(m.launch.first, startsWith('${engine().appDir(m.id)}/root/'));
+    final boxed = await engine().decide(m, full: false);
+    expect(boxed.boxes.single, startsWith('unpacked.'));
     expect(exec(m.id), '/usr/bin/touchstone run ${m.launch.first} -- --greet %U');
-    await engine().open(full);
+    await engine().open(boxed);
     expect(await started(), ['touchstone run ${m.launch.first} -- --greet']);
-    // Taken back in Temper: it cannot run in a box, so it asks again.
+    final full = await engine().decide(boxed, full: true, password: secret('correct horse'));
+    // Taken back in Temper, or the program changed since: ask again.
     broker.records[full.boxes.single] = BoxRecord(kind: 'contained', downloaded: true);
     await expectLater(engine().open(full), throwsA(isA<Undecided>()));
+  });
+
+  test('what an unpacked package will miss is noted for the sheet', () async {
+    final data = [
+      ...helloFiles(),
+      T('./etc/hello.conf', data: 'x=1\n'),
+      T('./var/lib/hello/state', data: 'x'),
+      T('./usr/lib/x86_64-linux-gnu/libhello.so.1', data: 'x'),
+    ];
+    final m = await engine().install(await inspect(box.file('hello.deb', deb(data: data)), box.env), (_) {});
+    expect(m.about['wont'], 'etc,var,multiarch');
+    // From an earlier Smelter, which did not record it.
+    _age(box, m);
+    expect(engine().find(m.id)!.about['wont'], 'unknown,multiarch');
   });
 
   test('no broker: nothing is decided or started', () async {
@@ -179,6 +195,8 @@ void main() {
     final other = await package();
     _age(box, m);
     _age(box, other);
+    expect(engine().find(other.id)!.access, '');
+    expect(exec(other.id), '/usr/bin/smelter --open ${other.id}');
     final moved = engine().find(m.id)!;
     expect([moved.access, exec(m.id)], ['', '/usr/bin/smelter --open ${m.id}']);
     expect(entry(m.id), allOf(contains('Name=Hello Image'), contains('Icon=${m.icon}'), contains('Categories=Utility;')));
@@ -225,6 +243,33 @@ void main() {
       }
     }
   });
+
+  final real = File('../../de/target/debug/touchstone');
+  test('the real touchstone boxes what was unpacked, with no broker', () async {
+    box.dispose();
+    box = Box(touchstone: false);
+    Link('${box.dir}/root/usr/bin/touchstone').createSync(real.resolveSymbolicLinksSync());
+    final run = Directory('${box.dir}/run')..createSync();
+    Process.runSync('chmod', ['700', run.path]);
+    final data = [
+      for (final f in helloFiles())
+        if (f.name != './opt/hello/hello') f,
+      T.exe('./opt/hello/hello', '#!/bin/sh\necho "args \$*"\necho "at \$0"\nls "\$HOME"\ncat "\$HOME/secret"\n'),
+    ];
+    final m = await engine().install(await inspect(box.file('hello.deb', deb(data: data)), box.env), (_) {});
+    File('${box.env.home}/secret').writeAsStringSync('the secret');
+    final env = {'HOME': box.env.home, 'PATH': '/usr/bin', 'XDG_RUNTIME_DIR': run.path};
+    Future<ProcessResult> ts(List<String> args) => Process.run(real.absolute.path, args, environment: env, includeParentEnvironment: false);
+    final id = (await ts(['id', m.launch.first])).stdout.toString().trim();
+    expect(id, matches(boxIdPattern));
+    expect(id, startsWith('unpacked.'));
+    final r = await ts(['run', m.launch.first, '--', ...m.launch.skip(1)]);
+    expect(r.stdout, 'args --greet\nat /opt/hello/hello\n', reason: '${r.stderr}');
+    expect(r.stderr, contains('secret: No such file'));
+    // A changed program is a different app, which has been allowed nothing.
+    File(m.launch.first).writeAsStringSync('# changed\n', mode: FileMode.append);
+    expect((await ts(['id', m.launch.first])).stdout.toString().trim(), isNot(id));
+  }, skip: real.existsSync() ? false : 'build de/crates/touchstone first', timeout: const Timeout(Duration(minutes: 2)));
 
   test('what is sent to the broker is the MessagePack it reads', () {
     expect(pack('Apps'), [0xa4, ...'Apps'.codeUnits]);
