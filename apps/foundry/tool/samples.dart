@@ -2,6 +2,7 @@
 // trials:  dart run tool/samples.dart <folder>
 import 'dart:io';
 
+import 'package:foundry/doc/files.dart';
 import 'package:foundry/engine/engine.dart';
 
 import 'package:foundry/ui/borders.dart';
@@ -99,6 +100,12 @@ Future<void> main(List<String> args) async {
   d.engine.send(['part', 0, 0]);
   await d.wait(800);
   (await d.save()).copySync('$out/Harbour survey.pptx');
+  await d.close();
+  d = await Doc.blank('docx');
+  d.type('locked words');
+  await d.wait(800);
+  await d.engine.save('l.docx', 'docx', lockOptions('docx', 'zebra'));
+  File('${d.dir.path}/l.docx').copySync('$out/Locked.docx');
   await d.close();
   exit(0);
 }

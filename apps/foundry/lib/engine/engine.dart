@@ -131,10 +131,12 @@ class Engine {
   /// [file] is a name inside [work], or a `private:factory/…` address.
   static Future<Engine> start(EngineSpec spec, Directory work, String file, {String password = ''}) async {
     Directory('${work.path}/home').createSync(recursive: true);
-    final line = spec.command(work.path, [file, if (password.isNotEmpty) password]);
+    // Never on the command line, which every program can read in /proc.
+    final line = spec.command(work.path, [file]);
     final process = await Process.start(line.first, line.sublist(1));
     final engine = Engine._(process, work);
     engine._listen();
+    engine.send(['password', password]);
     return engine;
   }
 

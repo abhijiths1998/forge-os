@@ -22,9 +22,8 @@ Future<T?> showForge<T>(BuildContext context, ForgePalette p,
             Flexible(child: SingleChildScrollView(child: body)),
             if (actions != null) ...[
               const SizedBox(height: 18),
-              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                for (final (i, a) in actions(context).indexed) ...[if (i > 0) const SizedBox(width: 8), a],
-              ]),
+              // Wraps: four long answers do not fit in one line.
+              Align(alignment: Alignment.centerRight, child: Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: actions(context))),
             ],
           ]),
         ),

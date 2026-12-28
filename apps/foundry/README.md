@@ -28,7 +28,15 @@ foundry [--text|--sheet|--slides] [--new] [file…]
 
 - Each engine runs in bubblewrap: no network, `/usr` read-only, and of the
   user's files only a private copy of the document (and their fonts).
-- Macros and active content are off; links to outside are never fetched.
+- Macros never run: LibreOfficeKit refuses them unless asked (Foundry does
+  not ask), and the profile forbids them too. A locked file's password goes
+  to the engine over stdin, never on a command line, and saved and recovery
+  copies are locked with it again (PDF, CSV and text cannot be; Foundry
+  asks first).
+- Nothing outside is fetched: the box has no network at all, and the profile
+  blocks linked content besides. `tool/safety.dart` tries a macro document
+  and a .docx with a picture on a web server, each with a control that does
+  run and does ask.
 - Saving writes a new file and moves it into place; the old one stays if
   anything fails. Formats that lose something ask first.
 - A copy for recovery is written every 30 s while there are changes, in
@@ -44,6 +52,7 @@ major version changes.
 ```
 flutter build linux --release
 flutter test
+FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/safety.dart    # passwords, macros, links
 FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/proof.dart     # speed, memory, crash isolation
 FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/coverage.dart  # docs/COVERAGE.md
 ```
@@ -52,6 +61,7 @@ FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/cover
 
 Typing through an input method (CJK composition), pictures from the system
 clipboard, charts, pivot tables, data validation, a table of contents,
-animations, playing transitions, a presenter view and speaker notes (the
+animations, setting or playing transitions, freezing panes, a master slide view,
+a presenter view and speaker notes (the
 engine can write them, but their page cannot be shown in the window). The full table, with
 what was tested, is `docs/COVERAGE.md`.

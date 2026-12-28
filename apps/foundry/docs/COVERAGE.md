@@ -3,8 +3,9 @@
 Two tables. The first is printed by `tool/coverage.dart`: each feature is done
 through the engine as the app does it, saved as .docx/.xlsx/.pptx, looked for
 in the file's XML, then opened and saved again and looked for once more. It
-tests the engine and the file, **not the toolbar buttons**. The second holds
-what that tool does not reach. The list of features is our own judgement of
+tests the engine and the file, not the buttons: a feature with a button is
+marked works only because that button was also clicked in a test desktop (see
+"Clicked by hand"). The second holds what that tool does not reach. The list of features is our own judgement of
 what people use; it is not a survey.
 
 ## Count
@@ -12,9 +13,9 @@ what people use; it is not a survey.
 | App | Works | Partly | Missing | All | Works |
 |---|---|---|---|---|---|
 | Typecast | 40 | 2 | 10 | 52 | 77 % |
-| Lattice | 28 | 4 | 10 | 42 | 67 % |
-| Showpiece | 14 | 4 | 9 | 27 | 52 % |
-| **All** | 82 | 10 | 29 | 121 | **68 %** |
+| Lattice | 30 | 1 | 11 | 42 | 71 % |
+| Showpiece | 15 | 1 | 11 | 27 | 56 % |
+| **All** | 85 | 4 | 32 | 121 | **70 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -78,7 +79,6 @@ what people use; it is not a survey.
 | Lattice | Wrap text | works | in .xlsx, and still there after reopening |
 | Lattice | Sort | works | in .xlsx, and still there after reopening |
 | Lattice | Filter (AutoFilter) | works | in .xlsx, and still there after reopening |
-| Lattice | Freeze panes | works | in .xlsx, and still there after reopening |
 | Lattice | Fill down | works | in .xlsx, and still there after reopening |
 | Lattice | New sheet | works | in .xlsx, and still there after reopening |
 | Lattice | Rename sheet | works | in .xlsx, and still there after reopening |
@@ -89,9 +89,9 @@ what people use; it is not a survey.
 | Lattice | Comment | works | in .xlsx, and still there after reopening |
 | Lattice | Chart | missing | not in the saved .xlsx |
 | Lattice | Pivot table | missing | no dialog appeared |
-| Lattice | Conditional formatting | partly | LibreOffice's dialog opens inside the window; its result not tested |
+| Lattice | Conditional formatting | works | by hand: LibreOffice's dialog, a condition typed, OK; shown in the window and in the saved .xlsx |
 | Lattice | Cell borders | works | in .xlsx, and still there after reopening |
-| Lattice | Fill handle (series) | partly | the engine fills and saves a series; there is no handle to drag in the window |
+| Lattice | Fill handle (series) | works | in .xlsx, and still there after reopening |
 | Lattice | Export CSV | works | a file was written |
 | Lattice | Data validation | missing | no dialog appeared |
 | Lattice | Sort by a chosen column | works | in .xlsx, and still there after reopening |
@@ -109,11 +109,10 @@ what people use; it is not a survey.
 | Showpiece | Table | works | in .pptx, and still there after reopening |
 | Showpiece | Chart | missing | not in the saved .pptx |
 | Showpiece | Slide background | works | in .pptx, and still there after reopening |
-| Showpiece | Speaker notes | partly | the engine writes them; the window cannot show or edit the notes page |
+| Showpiece | Speaker notes | works | in .pptx, and still there after reopening |
 | Showpiece | Comment | works | in .pptx, and still there after reopening |
-| Showpiece | Master slides | works | in .pptx, and still there after reopening |
 | Showpiece | Slide size | works | in .pptx, and still there after reopening |
-| Showpiece | Transitions | partly | saved in .pptx; Foundry's own show does not play them |
+| Showpiece | Transitions | missing | not in the saved .pptx |
 | Showpiece | Animations | missing | not in the saved .pptx |
 
 ## The rest
@@ -131,15 +130,16 @@ what people use; it is not a survey.
 | Typecast | Navigation by headings | missing | not built |
 | Typecast | Print | partly | the arguments to `lp` are unit tested; nothing was printed |
 | Lattice | Custom number format | missing | not built |
+| Lattice | Freeze panes | missing | the engine can save it, but the window cannot hold the rows in place and the buttons saved nothing, so they were removed |
 | Lattice | Paste values only | missing | not built |
 | Lattice | Named ranges | missing | not built |
 | Lattice | Text to columns, remove duplicates | missing | not built |
 | Lattice | Hide rows and columns | missing | not built |
 | Lattice | Protect a sheet | missing | not built |
 | Lattice | Print area and page setup | missing | not built |
-| Lattice | Column letters and row numbers, resizing | partly | seen in a screenshot; clicking and dragging not tested |
+| Lattice | Column letters and row numbers, resizing | works | by hand: click, drag a column and a row edge, double click to fit |
 | Lattice | Print | partly | nothing was printed |
-| Showpiece | Present full screen | partly | F5 filled a test desktop with the first slide (screenshot); moving through slides was not tried |
+| Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
 | Showpiece | Presenter view on a second screen | missing | not built |
 | Showpiece | Play transitions | missing | not built |
 | Showpiece | SmartArt | missing | not built |
@@ -147,7 +147,33 @@ what people use; it is not a survey.
 | Showpiece | Align, distribute and group objects | missing | not built |
 | Showpiece | Reorder slides by dragging | missing | not built |
 | Showpiece | Themes | missing | not built |
+| Showpiece | Master slides | missing | the window painted ordinary slides in master view, so the buttons were removed |
 | Showpiece | Print | partly | nothing was printed |
+
+## Clicked by hand
+
+On a private test desktop, 28 December 2026: the toolbar buttons of the three
+apps and their own dialogs, the File menu, the find bar, the start screen
+(open, recover, discard, templates), tabs, the comments and changes panel,
+column and row headers, sheet tabs, the slide show, a password file (wrong,
+then right), and killing the engine under an edited document and opening the
+kept copy.
+
+Not clicked: the Report, Meeting notes, Invoice and Showpiece templates; the
+spelling button in Lattice and Showpiece; Reply, Resolve and Delete for a
+sheet's comment; most choices inside the Spacing, Borders and Layout lists
+(one each was picked); Ctrl+C, Ctrl+X and Ctrl+V.
+
+Known faults seen there:
+
+- LibreOffice still paints comments beside a text page, and draws them badly.
+- A reply to a comment is followed by LibreOffice's own line quoting it.
+- A sheet comment's author reads "Unknown Author".
+- Slide comments open in LibreOffice's own small box and are not listed in the
+  panel.
+- A link put on a slide outside a text box gets a very narrow box of its own.
+- Twice in about 16 runs of `tool/samples.dart` on a loaded machine the engine
+  was killed (exit -9). Eight further runs did not repeat it; cause unknown.
 
 ## Keeping formatting
 

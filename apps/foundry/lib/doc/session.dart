@@ -45,6 +45,9 @@ class DocSession extends ChangeNotifier {
   /// The format it came in, for warnings.
   String format = '';
 
+  /// What opened it; every copy written of it is locked with the same.
+  String password = '';
+
   String get title => path == null ? untitled : path!.split('/').last;
   String untitled = 'Untitled';
 
@@ -113,7 +116,11 @@ class DocSession extends ChangeNotifier {
     var askedPassword = false;
     final session = DocSession._(engine, recovery, kind ?? DocKind.text, path);
     session._subscriptions.add(engine.events.listen((e) {
-      if (e['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete(e['type'] as int);
+      if (e['ev'] == 'loaded' && !loaded.isCompleted) {
+        // Before the next event, which already depends on it.
+        session.kind = DocKind.values[(e['type'] as int).clamp(0, 3)];
+        loaded.complete(e['type'] as int);
+      }
       if (e['ev'] == 'password') askedPassword = true;
       if ((e['ev'] == 'failed' || e['ev'] == 'exit') && !loaded.isCompleted) {
         loaded.completeError(askedPassword ? const PasswordNeeded() : StateError('${e['error'] ?? 'the engine stopped'}'));
@@ -122,13 +129,13 @@ class DocSession extends ChangeNotifier {
     }));
     session._subscriptions.add(engine.tiles.listen(session._tile));
     try {
-      final type = await loaded.future.timeout(const Duration(minutes: 2));
-      session.kind = DocKind.values[type.clamp(0, 3)];
+      await loaded.future.timeout(const Duration(minutes: 2));
     } catch (e) {
       engine.kill();
       if (recover == null) await recovery.remove();
       rethrow;
     }
+    session.password = password;
     session.format = (source ?? recover?.original ?? '').split('.').last.toLowerCase();
     if (recover != null) {
       session.untitled = recover.title;
@@ -213,7 +220,7 @@ class DocSession extends ChangeNotifier {
       case 'size':
         width = (e['w'] as num).toDouble();
         height = (e['h'] as num).toDouble();
-        part = e['part'] as int;
+        part = kind == DocKind.text ? 0 : e['part'] as int;
         parts = (e['names'] as List).cast<String>();
         thumbnail();
       case 'drop':
@@ -251,6 +258,9 @@ class DocSession extends ChangeNotifier {
       case 12:
         searchFailed = true;
       case 14:
+        // In a text document the "part" is the page the cursor is on. It is
+        // one flowing picture to us: painting by that part draws nothing.
+        if (kind == DocKind.text) return;
         final p = int.tryParse(data);
         if (p != null && p != part && p >= 0 && p < parts.length) setPart(p);
       case 15:
@@ -403,7 +413,7 @@ class DocSession extends ChangeNotifier {
     _unsavedCopy = false;
     final name = 'autosave.$nativeExtension';
     try {
-      final error = await engine.save('new-$name', nativeExtension);
+      final error = await engine.save('new-$name', nativeExtension, lockOptions(nativeExtension, password));
       if (error == null) {
         File('${recovery.directory.path}/new-$name').renameSync('${recovery.directory.path}/$name');
         recovery.copyName = name;
@@ -434,7 +444,7 @@ class DocSession extends ChangeNotifier {
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
       final name = 'saved.$ext';
-      final error = await engine.save(name, ext, ext == 'csv' ? '44,34,76' : '');
+      final error = await engine.save(name, ext, ext == 'csv' ? '44,34,76' : lockOptions(ext, password));
       if (error != null) {
         modified = wasModified;
         return error;

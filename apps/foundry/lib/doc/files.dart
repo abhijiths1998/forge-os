@@ -54,6 +54,13 @@ Map<String, String> saveFormats(DocKind kind) => switch (kind) {
 
 /// What saving as [ext] a document that came as [from] would lose, if
 /// anything worth saying.
+/// The formats a password can lock. LibreOffice reads it from the filter
+/// options, which reach the engine over stdin like everything else.
+const lockable = {'docx', 'xlsx', 'pptx', 'docm', 'xlsm', 'pptm', 'doc', 'xls', 'ppt', 'odt', 'ods', 'odp', 'dotx', 'xltx', 'potx', 'ott', 'ots', 'otp'};
+
+String lockOptions(String ext, String password) =>
+    password.isEmpty || !lockable.contains(ext) ? '' : ',Password=${password}PASSWORDEND';
+
 String? lossWarning(DocKind kind, String from, String ext) {
   if (ext == 'txt') return 'Plain text keeps only the words: formatting, pictures, tables and comments are left out.';
   if (ext == 'csv') return 'CSV keeps only the values of the sheet you are on: no formulas, formats, charts or other sheets.';

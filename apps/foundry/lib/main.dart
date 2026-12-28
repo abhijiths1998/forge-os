@@ -171,6 +171,21 @@ class _FoundryAppState extends State<FoundryApp> {
         }
       });
 
+  /// Runs [job], asking for the password for as long as it wants one.
+  Future<DocSession?> _unlocked(String name, Future<DocSession?> Function(String password) job) async {
+    var password = '';
+    while (true) {
+      try {
+        return await job(password);
+      } on PasswordNeeded {
+        final v = await prompt(_ctx, _p, 'Password', ['Password for $name'],
+            ok: 'Open', obscure: true, note: password.isEmpty ? null : 'That password did not open it.');
+        if (v == null || v[0].isEmpty) return null;
+        password = v[0];
+      }
+    }
+  }
+
   Future<void> _openPath(String path) async {
     final there = _tabs.indexWhere((t) => t.session.path == path);
     if (there >= 0) {
@@ -181,18 +196,8 @@ class _FoundryAppState extends State<FoundryApp> {
       await ask(_ctx, _p, 'No such file', path, ['Close']);
       return;
     }
-    var password = '';
-    DocSession? s;
-    while (true) {
-      try {
-        s = await _start('Opening ${path.split('/').last}…', () => DocSession.open(_engine, source: path, password: password));
-        break;
-      } on PasswordNeeded {
-        final v = await prompt(_ctx, _p, 'Password', ['Password for ${path.split('/').last}'], ok: 'Open', obscure: true);
-        if (v == null || v[0].isEmpty) return;
-        password = v[0];
-      }
-    }
+    final s = await _unlocked(path.split('/').last,
+        (password) => _start('Opening ${path.split('/').last}…', () => DocSession.open(_engine, source: path, password: password)));
     if (s == null) return;
     Recent.add(path);
     _add(s);
@@ -206,7 +211,7 @@ class _FoundryAppState extends State<FoundryApp> {
 
   Future<void> _recover(Recovery r) async {
     r.adopt();
-    final s = await _start('Recovering ${r.title}…', () => DocSession.open(_engine, recover: r));
+    final s = await _unlocked(r.title, (password) => _start('Recovering ${r.title}…', () => DocSession.open(_engine, recover: r, password: password)));
     if (s == null) return;
     setState(() => _recovered.remove(r));
     _add(s);
@@ -261,6 +266,10 @@ class _FoundryAppState extends State<FoundryApp> {
       final go = await ask(_ctx, _p, 'Save as .$to?', warning, ['Cancel', 'Save']);
       if (go != 'Save') return false;
     }
+    if (s.password.isNotEmpty && !lockable.contains(to)) {
+      final go = await ask(_ctx, _p, 'Save without the password?', 'A .$to file cannot be locked: anyone could read it.', ['Cancel', 'Save']);
+      if (go != 'Save') return false;
+    }
     final error = await _working('Saving…', () => s.save(target));
     if (error != null) {
       await ask(_ctx, _p, 'It was not saved', '$error\n\nThe file is as it was before.', ['Close']);
@@ -279,6 +288,10 @@ class _FoundryAppState extends State<FoundryApp> {
         extensions: const ['pdf'],
         folder: s.path == null ? null : File(s.path!).parent.path);
     if (target == null) return;
+    if (s.password.isNotEmpty) {
+      final go = await ask(_ctx, _p, 'Export without the password?', 'The PDF will not be locked: anyone could read it.', ['Cancel', 'Export']);
+      if (go != 'Export') return;
+    }
     final error = await _working('Exporting…', () => s.exportPdf(target));
     if (error != null) await ask(_ctx, _p, 'The PDF was not written', error, ['Close']);
   }
@@ -703,8 +716,10 @@ class _FoundryAppState extends State<FoundryApp> {
                 Icon(a.icon, size: 18, color: on ? _p.accent : _p.text),
                 if (a.text) ...[
                   const SizedBox(width: 5),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 130),
+                  // A width of its own for a value, so that the buttons after
+                  // it do not move as the cursor does.
+                  SizedBox(
+                    width: a.value == null ? null : (a.label == 'Font size' ? 30 : 96),
                     child: Text(_shown(a, d.session), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: _p.text)),
                   ),
                 ],
@@ -795,7 +810,11 @@ class _FoundryAppState extends State<FoundryApp> {
                     child: _page(tab),
                   ),
                 ),
-                if (_review) ReviewPanel(palette: _p, session: s, onClose: () => setState(() => _review = false)),
+                if (_review)
+                  ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
+                    setState(() => _review = false);
+                    _pageFocus.requestFocus();
+                  }),
               ]),
             ),
             if (s.kind == DocKind.sheet) SheetTabs(doer: d),

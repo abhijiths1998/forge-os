@@ -30,6 +30,7 @@ class Doc {
     final loaded = Completer<void>();
     e.events.listen((v) {
       if (v['ev'] == 'cb') doc.callbacks.add((v['type'] as int, v['data'] as String));
+      if (v['ev'] == 'exit' && v['code'] != 0) stderr.writeln('ENGINE $ext ${DateTime.now()} $v ${e.errors.join()}');
       if (v['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete();
       if ((v['ev'] == 'failed' || v['ev'] == 'exit') && !loaded.isCompleted) loaded.completeError(StateError('$v'));
     });
@@ -328,11 +329,6 @@ final features = <Feature>[
     await table(d);
     d.uno('.uno:DataFilterAutoFilter');
   }, '<autoFilter'),
-  calc('Freeze panes', (d) async {
-    await table(d);
-    d.go('B2');
-    d.uno('.uno:FreezePanes');
-  }, 'state="frozen"'),
   calc('Fill down', (d) async {
     d.cell('A1', '7');
     d.go('A1:A3');
@@ -434,9 +430,11 @@ final features = <Feature>[
     await d.wait(500);
   }, 'SAY', r'ppt/notesSlides/.*\.xml'),
   show('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'ppt/comments/.*\.xml'),
-  show('Master slides', (d) async => d.uno('.uno:SlideMasterPage'), r'<p:sldMaster', r'ppt/slideMasters/.*\.xml'),
   show('Slide size', (d) async => d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 25400), 'AttributePageSize.Height': ('long', 19050)}), 'sldSz cx="9144000" cy="6858000"', r'ppt/presentation\.xml'),
-  show('Transitions', (d) async => d.uno('.uno:SlideTransition', {'TransitionType': ('short', 37)}), '<p:transition'),
+  show('Transitions', (d) async => d.uno('.uno:SlideTransition', {'TransitionType': ('short', 37)}),
+      // Every slide is written with an empty <p:transition>: only one with an
+      // effect inside counts.
+      r'<p:transition[^>]*><p:(fade|wipe|push|dissolve)'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
     await d.wait(600);

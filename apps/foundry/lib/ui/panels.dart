@@ -33,6 +33,21 @@ class _FindBarState extends State<FindBar> {
   final _focus = FocusNode();
   bool _case = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // autofocus would leave the keyboard on the page, which has it already.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void didUpdateWidget(FindBar old) {
+    super.didUpdateWidget(old);
+    if (old.replace != widget.replace) _focus.requestFocus();
+  }
+
   void _search(int command, {bool back = false}) {
     if (_find.text.isEmpty) return;
     final s = widget.session..searchFailed = false;
@@ -51,12 +66,11 @@ class _FindBarState extends State<FindBar> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    Widget field(TextEditingController c, String hint, {FocusNode? focus, bool auto = false}) => SizedBox(
+    Widget field(TextEditingController c, String hint, {FocusNode? focus}) => SizedBox(
           width: 220,
           child: TextField(
             controller: c,
             focusNode: focus,
-            autofocus: auto,
             onSubmitted: (_) => _search(0, back: HardwareKeyboard.instance.isShiftPressed),
             style: TextStyle(fontSize: 13, color: p.text),
             decoration: InputDecoration(hintText: hint, isDense: true),
@@ -67,7 +81,7 @@ class _FindBarState extends State<FindBar> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          field(_find, 'Find', focus: _focus, auto: true),
+          field(_find, 'Find', focus: _focus),
           PillButton(palette: p, label: 'Next', onTap: () => _search(0)),
           PillButton(palette: p, label: 'Previous', onTap: () => _search(0, back: true)),
           if (widget.replace) ...[
@@ -89,11 +103,15 @@ class _FindBarState extends State<FindBar> {
 
 /// Comments and tracked changes beside the page.
 class ReviewPanel extends StatelessWidget {
-  const ReviewPanel({super.key, required this.palette, required this.session, required this.onClose});
+  const ReviewPanel({super.key, required this.palette, required this.session, required this.page, required this.onClose});
 
   final ForgePalette palette;
   final DocSession session;
   final VoidCallback onClose;
+
+  /// The page's keyboard focus, given back after an action so that typing
+  /// goes on into the document and not onto the button.
+  final FocusNode page;
 
   @override
   Widget build(BuildContext context) {
@@ -113,8 +131,12 @@ class ReviewPanel extends StatelessWidget {
             ]),
           ),
         );
-    Widget small(String label, VoidCallback onTap) =>
-        TextButton(onPressed: onTap, child: Text(label, style: TextStyle(fontSize: 12, color: p.accent)));
+    Widget small(String label, Future<void> Function() onTap) => TextButton(
+        onPressed: () async {
+          await onTap();
+          page.requestFocus();
+        },
+        child: Text(label, style: TextStyle(fontSize: 12, color: p.accent)));
 
     return SizedBox(
       width: 280,
@@ -133,6 +155,7 @@ class ReviewPanel extends StatelessWidget {
                 small('Reply', () async {
                   final v = await prompt(context, p, 'Reply', ['Reply'], ok: 'Reply', lines: 3);
                   if (v != null && v[0].isNotEmpty) {
+                    // LibreOffice adds a line quoting the comment after it.
                     s.run('.uno:ReplyComment', {'Id': ('string', c['id']!), 'Text': ('string', v[0])});
                     await s.refreshComments();
                   }
@@ -163,7 +186,14 @@ class ReviewPanel extends StatelessWidget {
     );
   }
 
-  static String _plain(String s) => s.replaceAll(RegExp(r'<[^>]*>'), '').trim();
+  static String _plain(String s) => s
+      .replaceAll(RegExp(r'<[^>]*>'), '')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'")
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&')
+      .trim();
 }
 
 /// The cell's name and what is in it, with the functions offered as one types.
@@ -477,13 +507,21 @@ class LoWindows extends StatelessWidget {
     if (open.isEmpty) return const SizedBox.shrink();
     return Stack(children: [
       const ModalBarrier(color: Color(0x55000000), dismissible: false),
-      for (final w in open) Center(child: _LoDialog(palette: palette, session: session, window: w)),
+      // LibreOffice sizes its own dialogs: one taller than the window is
+      // shown smaller, so its buttons stay within reach.
+      for (final w in open)
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: FittedBox(fit: BoxFit.scaleDown, child: _LoDialog(key: ValueKey(w.id), palette: palette, session: session, window: w)),
+          ),
+        ),
     ]);
   }
 }
 
 class _LoDialog extends StatefulWidget {
-  const _LoDialog({required this.palette, required this.session, required this.window});
+  const _LoDialog({super.key, required this.palette, required this.session, required this.window});
 
   final ForgePalette palette;
   final DocSession session;
@@ -495,6 +533,15 @@ class _LoDialog extends StatefulWidget {
 
 class _LoDialogState extends State<_LoDialog> {
   final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    // The page holds the keyboard already, so autofocus would not take it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
 
   @override
   void dispose() {
@@ -527,7 +574,6 @@ class _LoDialogState extends State<_LoDialog> {
         ),
         Focus(
           focusNode: _focus,
-          autofocus: true,
           onKeyEvent: (node, e) {
             final k = HardwareKeyboard.instance;
             final key = loKey(e, shift: k.isShiftPressed, ctrl: k.isControlPressed, alt: k.isAltPressed);

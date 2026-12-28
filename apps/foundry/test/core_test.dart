@@ -119,6 +119,12 @@ void main() {
     expect((all['InnerBorder'] as Map)['value'], hasLength(5));
   });
 
+  test('a password locks only the formats that can be', () {
+    expect(lockOptions('docx', 'a,b'), ',Password=a,bPASSWORDEND');
+    expect(lockOptions('csv', 'a'), '');
+    expect(lockOptions('docx', ''), '');
+  });
+
   test('centimetres', () {
     expect(centimetres('2,5'), 2500);
     expect(centimetres('x'), isNull);

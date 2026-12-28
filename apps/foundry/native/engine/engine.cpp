@@ -3,7 +3,8 @@
 // can be boxed with no network and nothing of the user's but its work folder,
 // and a crash takes one document's view with it and nothing else.
 //
-//   foundry-engine <work-dir> <file-in-work-dir | private:factory/…> [password]
+//   foundry-engine <work-dir> <file-in-work-dir | private:factory/…>
+// The first command on stdin is ["password", <the document's, or empty>].
 //
 // In:  [u32 length][fields separated by NUL]; the first field is the command.
 // Out: [u32 length]['J'][JSON]  or  [u32 length]['T'][7 x i32][RGBA pixels].
@@ -273,23 +274,65 @@ void invalidate(const char* payload) {
 
 // ---------------------------------------------------------------- callbacks
 
+/// Adding or deleting a sheet or slide moves LibreOffice to another part
+/// without the app asking: tiles must follow, and what was drawn under a part's
+/// number may now belong to a different one.
+void followParts(const std::string& names) {
+  static std::string last;
+  if (g_type == LOK_DOCTYPE_TEXT) return;
+  int current = g_doc->pClass->getPart(g_doc);
+  bool moved = current != g_part, renumbered = !last.empty() && names != last;
+  last = names;
+  if (!moved && !renumbered) return;
+  g_part = current;
+  if (renumbered) {
+    std::lock_guard<std::mutex> hold(g_state);
+    for (auto& tile : g_tiles) tile.second.dirty = true;
+  }
+  wantTiles();
+  char one = 1;
+  if (write(g_wake[1], &one, 1) < 0) {
+  }
+}
+
 void sendSize() {
   long w, h;
   docSize(w, h);
+  std::string names;
   std::string s = "{\"ev\":\"size\",\"w\":" + std::to_string(w) + ",\"h\":" + std::to_string(h) +
                   ",\"part\":" + std::to_string(g_doc->pClass->getPart(g_doc)) + ",\"names\":[";
   int parts = g_doc->pClass->getParts(g_doc);
   for (int i = 0; i < parts; ++i) {
-    if (i) s += ",";
-    s += quote(take(g_doc->pClass->getPartName(g_doc, i)).c_str());
+    if (i) names += ",";
+    names += quote(take(g_doc->pClass->getPartName(g_doc, i)).c_str());
   }
-  json(s + "]}");
+  json(s + names + "]}");
+  followParts(names);
+}
+
+bool g_saving_csv = false;
+
+/// Saving a workbook of several sheets as CSV opens a "only this sheet is
+/// saved" box inside saveAs, which would wait for ever: the app has asked that
+/// already, so answer it with Enter.
+void confirmCsvBox(const char* payload) {
+  const char* id = strstr(payload, "\"id\"");
+  if (!id || !strstr(payload, "\"created\"")) return;
+  id += 4;
+  while (*id && !isdigit(static_cast<unsigned char>(*id))) ++id;
+  unsigned window = strtoul(id, nullptr, 10);
+  for (int type : {LOK_KEYEVENT_KEYINPUT, LOK_KEYEVENT_KEYUP})
+    g_doc->pClass->postWindowKeyEvent(g_doc, window, type, 13, 1280);
 }
 
 void documentCallback(int type, const char* payload, void*) {
   g_heard = now();
   if (type == LOK_CALLBACK_INVALIDATE_TILES) {
     invalidate(payload ? payload : "EMPTY");
+    return;
+  }
+  if (g_saving_csv && type == LOK_CALLBACK_WINDOW && payload) {
+    confirmCsvBox(payload);
     return;
   }
   json("{\"ev\":\"cb\",\"type\":" + std::to_string(type) + ",\"data\":" + quote(payload) + "}");
@@ -356,6 +399,7 @@ void command(const std::vector<std::string>& a) {
     std::string v = take(k->getCommandValues(g_doc, str(a, 2)));
     json("{\"ev\":\"values\",\"id\":" + std::to_string(num(a, 1)) + ",\"data\":" + quote(v.c_str()) + "}");
   } else if (c == "part") {
+    if (g_type == LOK_DOCTYPE_TEXT) return;  // its parts are pages
     g_part = num(a, 1);
     g_mode = num(a, 2);
     k->setPartMode(g_doc, g_mode);
@@ -410,7 +454,9 @@ void command(const std::vector<std::string>& a) {
     if (name.find('/') == std::string::npos && !name.empty()) {
       std::string url = "file://" + g_work + "/" + name;
       const char* options = a.size() > 4 && !a[4].empty() ? a[4].c_str() : nullptr;
+      g_saving_csv = strcmp(str(a, 3), "csv") == 0;
       ok = k->saveAs(g_doc, url.c_str(), str(a, 3), options);
+      g_saving_csv = false;
       if (!ok) error = take(g_office->pClass->getError(g_office));
     }
     json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
@@ -449,22 +495,29 @@ void command(const std::vector<std::string>& a) {
   }
 }
 
+/// The next whole command in the input buffer, if there is one.
+bool takeCommand(std::vector<std::string>& fields) {
+  if (g_input.size() < 4) return false;
+  uint32_t len;
+  memcpy(&len, g_input.data(), 4);
+  if (len > (64u << 20)) _exit(1);
+  if (g_input.size() < 4 + static_cast<size_t>(len)) return false;
+  fields.clear();
+  size_t start = 4, end = 4 + len;
+  for (size_t i = start; i <= end; ++i)
+    if (i == end || g_input[i] == '\0') {
+      fields.emplace_back(g_input, start, i - start);
+      start = i + 1;
+    }
+  g_input.erase(0, end);
+  return true;
+}
+
 /// Whole commands waiting in the input buffer.
 bool dispatch() {
   bool any = false;
-  while (g_input.size() >= 4) {
-    uint32_t len;
-    memcpy(&len, g_input.data(), 4);
-    if (len > (64u << 20)) _exit(1);
-    if (g_input.size() < 4 + static_cast<size_t>(len)) break;
-    std::vector<std::string> fields;
-    size_t start = 4, end = 4 + len;
-    for (size_t i = start; i <= end; ++i)
-      if (i == end || g_input[i] == '\0') {
-        fields.emplace_back(g_input, start, i - start);
-        start = i + 1;
-      }
-    g_input.erase(0, end);
+  std::vector<std::string> fields;
+  while (takeCommand(fields)) {
     command(fields);
     any = true;
   }
@@ -523,6 +576,10 @@ void load() {
       g_office, LOK_FEATURE_DOCUMENT_PASSWORD | LOK_FEATURE_DOCUMENT_PASSWORD_TO_MODIFY |
                     LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK);
   g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "Batch=true");
+  // "Batch" loads in silence, which also means a locked Office file is turned
+  // down without the password being asked for: once more, not silent. Macros
+  // stay off either way (LibreOfficeKit never runs them unless told to).
+  if (!g_doc) g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "");
   if (!g_doc) {
     std::string e = take(g_office->pClass->getError(g_office));
     json("{\"ev\":\"failed\",\"error\":" + quote(e.c_str()) + "}");
@@ -534,7 +591,8 @@ void load() {
       "{\".uno:Author\":{\"type\":\"string\",\"value\":\"You\"},"
       "\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}");
   g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
-  g_part = g_doc->pClass->getPart(g_doc);
+  // A text document opened on its second page is still painted as one.
+  g_part = g_type == LOK_DOCTYPE_TEXT ? 0 : g_doc->pClass->getPart(g_doc);
   json("{\"ev\":\"loaded\",\"type\":" + std::to_string(g_type) + "}");
   sendSize();
 }
@@ -577,12 +635,16 @@ void serve() {
 
 int main(int argc, char** argv) {
   if (argc < 3) {
-    fprintf(stderr, "usage: foundry-engine <work-dir> <file|private:factory/…> [password]\n");
+    fprintf(stderr, "usage: foundry-engine <work-dir> <file|private:factory/…>\n");
     return 64;
   }
   g_work = argv[1];
   g_file = argv[2];
-  if (argc > 3) g_password = argv[3];
+  // The password, empty if none, is the first command: a command line can be
+  // read by any program in /proc.
+  std::vector<std::string> first;
+  while (!takeCommand(first) && !g_eof) readInput(-1);
+  if (first.size() > 1 && first[0] == "password") g_password = first[1];
   g_url = g_file.rfind("private:", 0) == 0 ? g_file : "file://" + g_work + "/" + g_file;
 
   // Keep the channel to the app clean of anything LibreOffice prints.

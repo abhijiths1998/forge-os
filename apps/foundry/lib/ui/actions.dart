@@ -96,6 +96,11 @@ class Doer {
     final v = await prompt(context, palette, 'New comment', ['Comment'], ok: 'Add', lines: 4);
     if (v != null && v[0].trim().isNotEmpty) {
       run('.uno:InsertAnnotation', {'Text': ('string', v[0])});
+      // Writer leaves the keyboard inside the new comment: back to the text.
+      if (session.kind == DocKind.text) {
+        session.engine.key(0, 0, 1281);
+        session.engine.key(1, 0, 1281);
+      }
       await session.refreshComments();
     }
   }
@@ -169,15 +174,6 @@ class Doer {
     run('.uno:InsertSection', {'Name': ('string', 'Columns${DateTime.now().millisecondsSinceEpoch % 100000}'), 'Columns': ('short', int.parse(n))});
   }
 
-  /// The change into this slide, saved for PowerPoint; Foundry's own show
-  /// does not play it.
-  Future<void> transition() async {
-    // com.sun.star.animations.TransitionType.
-    const kinds = {'None': 0, 'Fade': 37, 'Wipe': 1, 'Push': 35, 'Dissolve': 40};
-    final t = await pickOne(context, palette, 'Transition into this slide', kinds.keys.toList());
-    if (t != null) run('.uno:SlideTransition', {'TransitionType': ('short', kinds[t]!)});
-  }
-
   Future<void> spacing() async {
     const choices = {
       'Single lines': '.uno:SpacePara1',
@@ -231,6 +227,13 @@ int? centimetres(String s) {
 
 Act _u(String label, IconData icon, String command, {String? toggle, String? key, bool text = false}) =>
     Act(label, icon, (d) => d.run(command), toggle: toggle, key: key, text: text);
+
+/// A shape put on the slide. The arrow is taken back up afterwards, or the
+/// next click on the slide would draw another one.
+Act _shape(String label, IconData icon, String command) => Act(label, icon, (d) {
+      d.run(command);
+      d.session.look('.uno:SelectObject');
+    });
 
 /// A command that only opens something or moves about.
 Act _look(String label, IconData icon, String command, {String? toggle, String? key, bool text = false}) =>
@@ -313,7 +316,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Delete column', Icons.delete_outline_rounded, '.uno:DeleteColumns'),
             _u('Merge cells', Icons.merge_type_rounded, '.uno:MergeCells'),
           ],
-          'Review': _review(),
+          'Review': _review(tracked: true),
           'View': _view(),
         },
       DocKind.sheet => {
@@ -356,15 +359,17 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Filter', Icons.filter_alt_outlined, '.uno:DataFilterAutoFilter', toggle: '.uno:DataFilterAutoFilter', key: 'Ctrl+Shift+L', text: true),
             _u('Sum', Icons.functions_rounded, '.uno:AutoSum', key: 'Alt+=', text: true),
             _u('Fill down', Icons.vertical_align_bottom_rounded, '.uno:FillDown', key: 'Ctrl+D', text: true),
-            _u('Group', Icons.unfold_less_rounded, '.uno:Group', text: true),
+            // Without the argument LibreOffice asks "rows or columns?" in a
+            // dialog that never reaches the app. Calc's outline marks are not
+            // drawn either, so folding has buttons of its own.
+            Act('Group rows', Icons.unfold_less_rounded, (d) => d.run('.uno:Group', {'RowOrCol': ('string', 'R')}), text: true),
+            Act('Ungroup rows', Icons.unfold_more_rounded, (d) => d.run('.uno:Ungroup', {'RowOrCol': ('string', 'R')}), text: true),
+            _u('Hide group', Icons.visibility_off_outlined, '.uno:HideDetail', text: true),
+            _u('Show group', Icons.visibility_outlined, '.uno:ShowDetail', text: true),
           ],
+          // No freeze panes: the engine's tiles do not hold a row in place,
+          // and nothing is saved by it either.
           'Review': _review(),
-          'View': [
-            _u('Freeze panes', Icons.grid_on_rounded, '.uno:FreezePanes', toggle: '.uno:FreezePanes', text: true),
-            _u('Freeze first row', Icons.horizontal_rule_rounded, '.uno:FreezePanesFirstRow', text: true),
-            _u('Freeze first column', Icons.more_vert_rounded, '.uno:FreezePanesFirstColumn', text: true),
-            ..._view(),
-          ],
         },
       DocKind.slides || DocKind.drawing => {
           'Home': [
@@ -381,11 +386,11 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
-            _u('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
-            _u('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
-            _u('Line', Icons.horizontal_rule_rounded, '.uno:Line'),
-            _u('Arrow', Icons.arrow_right_alt_rounded, '.uno:ArrowShapes.right-arrow'),
-            _u('Star', Icons.star_outline_rounded, '.uno:StarShapes.star5'),
+            _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
+            _shape('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
+            _shape('Line', Icons.horizontal_rule_rounded, '.uno:Line'),
+            _shape('Arrow', Icons.arrow_right_alt_rounded, '.uno:ArrowShapes.right-arrow'),
+            _shape('Star', Icons.star_outline_rounded, '.uno:StarShapes.star5'),
             Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K'),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment()),
@@ -394,27 +399,29 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Bring forward', Icons.flip_to_front_rounded, '.uno:Forward'),
             _u('Send back', Icons.flip_to_back_rounded, '.uno:Backward'),
           ],
+          // No master slide view (the engine paints the ordinary slides there),
+          // and no transitions (.uno:SlideTransition saves none).
           'Design': [
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
-            Act('Transition', Icons.animation_rounded, (d) => d.transition(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
-            _look('Master slides', Icons.layers_outlined, '.uno:SlideMasterPage', text: true),
-            _look('Close master', Icons.layers_clear_outlined, '.uno:CloseMasterView', text: true),
           ],
           'Review': _review(),
-          'View': _view(),
         },
     };
 
-List<Act> _review() => [
+/// Tracked changes are Writer's alone here: Calc's are not kept in .xlsx and
+/// Impress has none.
+List<Act> _review({bool tracked = false}) => [
       _look('Spelling', Icons.spellcheck_rounded, '.uno:SpellingAndGrammarDialog', key: 'F7', text: true),
       _look('Mark misspellings', Icons.abc_rounded, '.uno:SpellOnline', toggle: '.uno:SpellOnline', text: true),
       Act('New comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
+      if (tracked) ...[
       _gap,
       _u('Track changes', Icons.edit_note_rounded, '.uno:TrackChanges', toggle: '.uno:TrackChanges', key: 'Ctrl+Shift+E', text: true),
       _look('Show changes', Icons.visibility_outlined, '.uno:ShowTrackedChanges', toggle: '.uno:ShowTrackedChanges', text: true),
       _u('Accept all', Icons.done_all_rounded, '.uno:AcceptAllTrackedChanges', text: true),
       _u('Reject all', Icons.remove_done_rounded, '.uno:RejectAllTrackedChanges', text: true),
+      ],
     ];
 
 List<Act> _view() => [
