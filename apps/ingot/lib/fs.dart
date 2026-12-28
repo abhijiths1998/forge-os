@@ -8,6 +8,11 @@ import 'dart:io';
 
 import 'package:mime/mime.dart';
 
+/// The environment folders are looked up in, and how commands are run.
+/// Tests point both elsewhere, so nothing of the user's is touched.
+Map<String, String> environment = Platform.environment;
+Future<ProcessResult> Function(String, List<String>) run = Process.run;
+
 final String home = Platform.environment['HOME'] ?? '/';
 
 class Entry {
@@ -182,6 +187,8 @@ List<Place> places() {
   return [for (final p in out) p.path.isEmpty ? Place(p.name, home, p.icon) : p];
 }
 
+String bookmarkPath(String uri) => Uri.decodeFull(uri.substring(7));
+
 /// GTK's bookmarks (shared with every GTK file dialog).
 List<Place> bookmarks() {
   try {
@@ -190,7 +197,7 @@ List<Place> bookmarks() {
         if (line.startsWith('file://'))
           () {
             final parts = line.split(' ');
-            final path = Uri.decodeFull(parts.first.substring(7));
+            final path = bookmarkPath(parts.first);
             return Place(parts.length > 1 ? parts.sublist(1).join(' ') : basename(path), path, 'bookmark');
           }(),
     ];
@@ -238,7 +245,7 @@ class Drive {
 /// the system's own (/, /boot, /home, swap...).
 Future<List<Drive>> listDrives() async {
   try {
-    final r = await Process.run('lsblk', ['-J', '-b', '-o', 'PATH,LABEL,SIZE,MOUNTPOINTS,FSTYPE,RM,HOTPLUG,TYPE,PARTTYPENAME']);
+    final r = await run('lsblk', ['-J', '-b', '-o', 'PATH,LABEL,SIZE,MOUNTPOINTS,FSTYPE,RM,HOTPLUG,TYPE,PARTTYPENAME']);
     final j = jsonDecode(r.stdout as String) as Map<String, dynamic>;
     final out = <Drive>[];
     void walk(List<dynamic> devices, bool removableParent) {
@@ -280,10 +287,10 @@ Future<List<Drive>> listDrives() async {
 /// Mount through udisks (polkit asks for a password where it must);
 /// returns the mount point or an error message.
 Future<(String?, String?)> mount(Drive d) async {
-  final r = await Process.run('udisksctl', ['mount', '--no-user-interaction', '-b', d.device]);
+  final r = await run('udisksctl', ['mount', '--no-user-interaction', '-b', d.device]);
   var out = '${r.stdout}${r.stderr}';
   if (r.exitCode != 0 && out.contains('NotAuthorized')) {
-    final r2 = await Process.run('udisksctl', ['mount', '-b', d.device]);
+    final r2 = await run('udisksctl', ['mount', '-b', d.device]);
     out = '${r2.stdout}${r2.stderr}';
     if (r2.exitCode != 0) return (null, _udisksError(out));
   } else if (r.exitCode != 0) {
@@ -294,9 +301,9 @@ Future<(String?, String?)> mount(Drive d) async {
 }
 
 Future<String?> unmount(Drive d, {bool eject = false}) async {
-  final r = await Process.run('udisksctl', ['unmount', '-b', d.device]);
+  final r = await run('udisksctl', ['unmount', '-b', d.device]);
   if (r.exitCode != 0) return _udisksError('${r.stderr}');
-  if (eject) await Process.run('udisksctl', ['power-off', '-b', d.device]);
+  if (eject) await run('udisksctl', ['power-off', '-b', d.device]);
   return null;
 }
 
@@ -309,7 +316,7 @@ String _udisksError(String s) {
 /// Free and total bytes on the file system holding [path].
 Future<(int, int)?> diskSpace(String path) async {
   try {
-    final r = await Process.run('df', ['-B1', '--output=avail,size', path]);
+    final r = await run('df', ['-B1', '--output=avail,size', path]);
     final f = (r.stdout as String).trim().split('\n').last.trim().split(RegExp(r'\s+'));
     return (int.parse(f[0]), int.parse(f[1]));
   } catch (_) {
@@ -323,7 +330,7 @@ Future<(int, int)?> diskSpace(String path) async {
 const trashFolder = 'trash:///';
 
 String get _trashDir {
-  final data = Platform.environment['XDG_DATA_HOME'] ?? '$home/.local/share';
+  final data = environment['XDG_DATA_HOME'] ?? '$home/.local/share';
   return '$data/Trash';
 }
 
@@ -350,19 +357,19 @@ bool get trashEmpty {
 }
 
 Future<String?> trash(List<String> paths) async {
-  final r = await Process.run('gio', ['trash', '--', ...paths]);
+  final r = await run('gio', ['trash', '--', ...paths]);
   return r.exitCode == 0 ? null : (r.stderr as String).trim();
 }
 
 Future<String?> restore(List<Entry> entries) async {
   for (final e in entries) {
-    final r = await Process.run('gio', ['trash', '--restore', 'trash:///${Uri.encodeComponent(e.name)}']);
+    final r = await run('gio', ['trash', '--restore', 'trash:///${Uri.encodeComponent(e.name)}']);
     if (r.exitCode != 0) return (r.stderr as String).trim();
   }
   return null;
 }
 
-Future<void> emptyTrash() => Process.run('gio', ['trash', '--empty']);
+Future<void> emptyTrash() => run('gio', ['trash', '--empty']);
 
 // ---------------------------------------------------------------- operations
 
@@ -389,8 +396,8 @@ Future<String?> transfer(List<String> paths, String dir, {required bool move}) a
     if (dir == src || dir.startsWith('$src/')) return 'Can\'t put a folder inside itself';
     final target = freeName(dir, basename(src));
     final r = move
-        ? await Process.run('mv', ['-n', '--', src, target])
-        : await Process.run('cp', ['-a', '--reflink=auto', '--', src, target]);
+        ? await run('mv', ['-n', '--', src, target])
+        : await run('cp', ['-a', '--reflink=auto', '--', src, target]);
     if (r.exitCode != 0) return (r.stderr as String).trim().split('\n').first;
   }
   return null;
@@ -400,14 +407,20 @@ Future<String?> deleteForever(List<String> paths) async {
   try {
     for (final p in paths) {
       final type = FileSystemEntity.typeSync(p, followLinks: false);
-      if (type == FileSystemEntityType.directory) {
+      if (type == FileSystemEntityType.link) {
+        // File.delete follows the link: it fails on links to folders and
+        // on dangling ones.
+        await Link(p).delete();
+      } else if (type == FileSystemEntityType.directory) {
         await Directory(p).delete(recursive: true);
       } else {
         await File(p).delete();
       }
-      // Its trash record, if it was in the trash.
+      // Its trash record, if it was in the trash. Only for the items
+      // themselves: a file inside a trashed folder may share a name with
+      // another item.
       final info = File('$_trashDir/info/${basename(p)}.trashinfo');
-      if (p.startsWith('$_trashDir/files/') && info.existsSync()) info.deleteSync();
+      if (dirname(p) == '$_trashDir/files' && info.existsSync()) info.deleteSync();
     }
     return null;
   } on FileSystemException catch (e) {
@@ -423,9 +436,13 @@ Future<String?> rename(String path, String newName) async {
     return '"$newName" already exists';
   }
   try {
-    await FileSystemEntity.isDirectory(path)
-        ? await Directory(path).rename(target)
-        : await File(path).rename(target);
+    if (await FileSystemEntity.isLink(path)) {
+      await Link(path).rename(target);
+    } else if (await FileSystemEntity.isDirectory(path)) {
+      await Directory(path).rename(target);
+    } else {
+      await File(path).rename(target);
+    }
     return null;
   } on FileSystemException catch (e) {
     return e.osError?.message ?? e.message;
@@ -449,7 +466,7 @@ Future<(String?, String?)> create(String dir, String name, {required bool folder
 /// Size of a folder's contents (du), for Properties.
 Future<int?> folderSize(String path) async {
   try {
-    final r = await Process.run('du', ['-sb', '--', path]);
+    final r = await run('du', ['-sb', '--', path]);
     return int.parse((r.stdout as String).split('\t').first);
   } catch (_) {
     return null;
@@ -499,7 +516,7 @@ class App {
 /// MimeType), the default one first.
 Future<List<App>> appsFor(String mime) async {
   final dirs = [
-    '${Platform.environment['XDG_DATA_HOME'] ?? '$home/.local/share'}/applications',
+    '${environment['XDG_DATA_HOME'] ?? '$home/.local/share'}/applications',
     ...(Platform.environment['XDG_DATA_DIRS'] ?? '/usr/local/share:/usr/share')
         .split(':')
         .map((d) => '$d/applications'),
@@ -553,7 +570,7 @@ App? _readDesktop(File f, String id) {
 
 Future<String?> defaultApp(String mime) async {
   try {
-    final r = await Process.run('xdg-mime', ['query', 'default', mime]);
+    final r = await run('xdg-mime', ['query', 'default', mime]);
     final s = (r.stdout as String).trim();
     return s.isEmpty ? null : s;
   } catch (_) {
@@ -561,11 +578,11 @@ Future<String?> defaultApp(String mime) async {
   }
 }
 
-Future<void> setDefaultApp(String mime, String appId) => Process.run('xdg-mime', ['default', appId, mime]);
+Future<void> setDefaultApp(String mime, String appId) => run('xdg-mime', ['default', appId, mime]);
 
 Future<String> mimeOf(String path) async {
   try {
-    final r = await Process.run('xdg-mime', ['query', 'filetype', path]);
+    final r = await run('xdg-mime', ['query', 'filetype', path]);
     final s = (r.stdout as String).trim();
     if (s.isNotEmpty) return s;
   } catch (_) {}
@@ -574,7 +591,7 @@ Future<String> mimeOf(String path) async {
 
 /// Open with the default app (gio follows mimeapps.list like everyone).
 Future<String?> openFile(String path) async {
-  final r = await Process.run('gio', ['open', path]);
+  final r = await run('gio', ['open', path]);
   return r.exitCode == 0 ? null : (r.stderr as String).trim();
 }
 
@@ -583,7 +600,7 @@ Future<void> openWith(App app, List<String> paths) =>
 
 String? _desktopPath(String id) {
   for (final d in [
-    '${Platform.environment['XDG_DATA_HOME'] ?? '$home/.local/share'}/applications',
+    '${environment['XDG_DATA_HOME'] ?? '$home/.local/share'}/applications',
     ...(Platform.environment['XDG_DATA_DIRS'] ?? '/usr/local/share:/usr/share').split(':').map((d) => '$d/applications'),
   ]) {
     if (File('$d/$id').existsSync()) return '$d/$id';

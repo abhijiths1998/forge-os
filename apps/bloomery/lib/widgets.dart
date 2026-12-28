@@ -60,7 +60,7 @@ class PackageButton extends StatelessWidget {
     final p = palette;
     if (tx.pending(pkg.name)) {
       return _Pill(
-        label: tx.current?.args.contains(pkg.name) ?? false
+        label: tx.current?.args.skip(1).contains(pkg.name) ?? false
             ? 'Working…'
             : 'Queued',
         color: p.hover,
@@ -304,7 +304,16 @@ class PackageRows extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Text(version, style: TextStyle(fontSize: 12, color: p.dimText)),
+              // Long versions give way in a narrow window.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                    maxWidth:
+                        MediaQuery.sizeOf(context).width < 1000 ? 110 : 280),
+                child: Text(version,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.dimText)),
+              ),
               const SizedBox(width: 14),
               PackageButton(
                   pkg: pkg, tx: tx, palette: p, showRemove: showRemove),

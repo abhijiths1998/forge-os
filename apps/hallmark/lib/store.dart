@@ -20,14 +20,23 @@ class Store {
 
   /// A part of an image, at its own resolution.
   static Future<ui.Image> crop(ui.Image image, Rect rect) {
-    final r = rect.intersect(Offset.zero & Size(image.width.toDouble(), image.height.toDouble()));
+    final inside = rect.intersect(Offset.zero & Size(image.width.toDouble(), image.height.toDouble()));
+    // At least a pixel: an empty image can't be made.
+    final w = inside.width.round().clamp(1, image.width), h = inside.height.round().clamp(1, image.height);
+    final r = Rect.fromLTWH(inside.left.clamp(0, image.width - w).toDouble(),
+        inside.top.clamp(0, image.height - h).toDouble(), w.toDouble(), h.toDouble());
     final recorder = ui.PictureRecorder();
     Canvas(recorder).drawImageRect(image, r, Offset.zero & r.size, Paint());
     return recorder.endRecording().toImage(r.width.round(), r.height.round());
   }
 
+  /// Where Pictures is, when not asking the system (tests).
+  static String? pictures;
+
   /// The Pictures folder's Screenshots folder, made if need be.
   static Future<Directory> folder() async {
+    final fixed = Store.pictures;
+    if (fixed != null) return Directory('$fixed/Screenshots').create(recursive: true);
     var pictures = '';
     try {
       final r = await Process.run('xdg-user-dir', ['PICTURES']);

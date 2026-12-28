@@ -5,7 +5,6 @@
 // most important shortcuts through guided, interactive exercises.
 //
 // Flutter on forge_ui. The .desktop, PKGBUILD and README live next to this.
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
@@ -106,7 +105,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: _pages[_page].$2(context),
+              child: SingleChildScrollView(child: _pages[_page].$2(context)),
             ),
           ),
         ],
@@ -233,7 +232,7 @@ class _DojoPageState extends State<DojoPage> {
                 fontSize: 24,
                 fontWeight: FontWeight.w700,
                 fontFamily: 'Plus Jakarta Sans',
-                color: p.onAccent,
+                color: p.text,
               ),
             ),
           ),

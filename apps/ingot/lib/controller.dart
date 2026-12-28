@@ -56,6 +56,7 @@ class FilesController extends ChangeNotifier {
   // ------------------------------------------------------------ clipboard
   static List<String> _clip = [];
   static bool _clipCut = false;
+  static String _clipText = ''; // what we put on the system clipboard
   bool get canPaste => _clip.isNotEmpty;
   bool isCut(String p) => _clipCut && _clip.contains(p);
 
@@ -77,6 +78,7 @@ class FilesController extends ChangeNotifier {
     _search?.cancel();
     _toastTimer?.cancel();
     _reloadDebounce?.cancel();
+    _tick?.cancel();
     super.dispose();
   }
 
@@ -103,6 +105,7 @@ class FilesController extends ChangeNotifier {
     anchor = null;
     cursor = null;
     await reload();
+    if (path != to) return; // gone on somewhere else meanwhile
     if (select != null) {
       final i = entries.indexWhere((e) => e.path == select);
       if (i >= 0) {
@@ -131,17 +134,30 @@ class FilesController extends ChangeNotifier {
     _go(dirname(path), select: path);
   }
 
-  Future<void> reload() async {
+  int _loads = 0; // only the newest listing counts
+
+  Future<void>? _latest;
+
+  /// Done when the listing is current, even if a newer reload (the folder
+  /// watcher's) took over from this one.
+  Future<void> reload() => _latest = _reload(++_loads);
+
+  Future<void> _reload(int mine) async {
+    final dir = path;
     loading = true;
     notifyListeners();
+    var all = <Entry>[];
+    String? failed;
     try {
-      _all = await listFolder(path);
-      error = null;
+      all = await listFolder(dir);
     } on FileSystemException catch (e) {
-      _all = [];
-      error = e.osError?.errorCode == 13 ? 'You don\'t have permission to see this folder' : (e.osError?.message ?? e.message);
+      failed = e.osError?.errorCode == 13 ? 'You don\'t have permission to see this folder' : (e.osError?.message ?? e.message);
     }
-    space = inTrash ? null : await diskSpace(path);
+    final free = dir == trashFolder ? null : await diskSpace(dir);
+    if (mine != _loads) return _latest;
+    _all = all;
+    error = failed;
+    space = free;
     loading = false;
     _apply();
   }
@@ -159,14 +175,18 @@ class FilesController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Hidden files, sort and search applied to the listing.
+  /// Hidden files and sort applied to the listing. Search results stay,
+  /// less what has gone since.
   void _apply() {
-    if (searching) return;
-    final list = [for (final e in _all) if (showHidden || !e.hidden) e];
-    sortEntries(list, sortBy, descending);
-    entries = list;
+    if (searching) {
+      entries.removeWhere((e) => FileSystemEntity.typeSync(e.path, followLinks: false) == FileSystemEntityType.notFound);
+    } else {
+      entries = [for (final e in _all) if (showHidden || !e.hidden) e];
+      sortEntries(entries, sortBy, descending);
+    }
     selected.removeWhere((p) => !entries.any((e) => e.path == p));
     if (cursor != null && cursor! >= entries.length) cursor = entries.isEmpty ? null : entries.length - 1;
+    if (anchor != null && anchor! >= entries.length) anchor = cursor;
     notifyListeners();
   }
 
@@ -344,20 +364,24 @@ class FilesController extends ChangeNotifier {
     _clip = selected.toList();
     _clipCut = cut;
     // Other apps get the paths as text.
-    Clipboard.setData(ClipboardData(text: _clip.join('\n')));
+    _clipText = _clip.join('\n');
+    Clipboard.setData(ClipboardData(text: _clipText));
     say('${cut ? 'Cut' : 'Copied'} ${_count(_clip.length)}');
     notifyListeners();
   }
 
-  Future<void> paste() async {
+  Future<void> paste([String? into]) async {
     if (inTrash) return;
+    final dir = into ?? path;
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     var paths = _clip;
     var cut = _clipCut;
-    if (paths.isEmpty) {
+    // Ours, unless something else has been copied since.
+    final ours = _clip.isNotEmpty && (text == null || text == _clipText);
+    if (!ours) {
       // Paths or file:// URIs copied in another app.
-      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
       paths = [
-        for (final l in const LineSplitter().convert(text))
+        for (final l in const LineSplitter().convert(text ?? ''))
           if (l.trim().startsWith('file://'))
             Uri.parse(l.trim()).toFilePath()
           else if (l.trim().startsWith('/') && FileSystemEntity.typeSync(l.trim()) != FileSystemEntityType.notFound)
@@ -366,8 +390,14 @@ class FilesController extends ChangeNotifier {
       cut = false;
     }
     if (paths.isEmpty) return;
-    await _transfer(paths, path, move: cut);
-    if (cut) _clip = [];
+    final done = await _transfer(paths, dir, move: cut);
+    if (cut && ours && identical(paths, _clip)) {
+      // What didn't move can still be pasted.
+      _clip = done
+          ? []
+          : [for (final p in paths) if (FileSystemEntity.typeSync(p, followLinks: false) != FileSystemEntityType.notFound) p];
+      notifyListeners();
+    }
   }
 
   Future<void> drop(List<String> paths, String dir, {required bool copy}) async {
@@ -379,14 +409,14 @@ class FilesController extends ChangeNotifier {
     // Across drives a drop copies, as everywhere else.
     var move = !copy;
     if (move) {
-      final r = await Process.run('stat', ['-c', '%d', paths.first, dir]);
+      final r = await run('stat', ['-c', '%d', paths.first, dir]);
       final devs = (r.stdout as String).trim().split('\n');
       if (devs.length == 2 && devs[0] != devs[1]) move = false;
     }
     await _transfer(paths, dir, move: move);
   }
 
-  Future<void> _transfer(List<String> paths, String dir, {required bool move}) async {
+  Future<bool> _transfer(List<String> paths, String dir, {required bool move}) async {
     busy = '${move ? 'Moving' : 'Copying'} ${_count(paths.length)}…';
     notifyListeners();
     final err = await transfer(paths, dir, move: move);
@@ -397,6 +427,7 @@ class FilesController extends ChangeNotifier {
       say('${move ? 'Moved' : 'Copied'} ${_count(paths.length)} to ${basename(dir)}');
     }
     await reload();
+    return err == null;
   }
 
   // ------------------------------------------------------------ changes
@@ -519,7 +550,7 @@ class FilesController extends ChangeNotifier {
   // ------------------------------------------------------------ settings
 
   static File get _settings =>
-      File('${Platform.environment['XDG_CONFIG_HOME'] ?? '$home/.config'}/forge/files.json');
+      File('${environment['XDG_CONFIG_HOME'] ?? '$home/.config'}/forge/files.json');
 
   void _loadSettings() {
     try {
@@ -528,7 +559,7 @@ class FilesController extends ChangeNotifier {
       sortBy = SortBy.values.asNameMap()[j['sortBy']] ?? SortBy.name;
       descending = j['descending'] as bool? ?? false;
       showHidden = j['showHidden'] as bool? ?? false;
-      zoom = (j['zoom'] as num?)?.toDouble() ?? 1;
+      zoom = ((j['zoom'] as num?)?.toDouble() ?? 1).clamp(0.6, 2.0);
     } catch (_) {}
   }
 

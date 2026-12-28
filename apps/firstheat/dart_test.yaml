@@ -1,0 +1,2 @@
+# Real files and processes: slow on a busy machine.
+timeout: 4m

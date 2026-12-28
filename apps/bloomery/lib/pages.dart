@@ -38,7 +38,9 @@ abstract class ListPageState<T extends ListPage> extends State<T> {
 
   Future<List<Package>> load();
 
-  void reload() => setState(() => future = load());
+  void reload() => setState(() {
+        future = load();
+      });
 
   @override
   void initState() {
@@ -298,7 +300,7 @@ class _UpdatesPageState extends ListPageState<UpdatesPage> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
-    final busy = widget.tx.pending('upgrade');
+    final busy = widget.tx.upgrading;
     return body(
       'Updates',
       'System packages${widget.aur ? ' and AUR' : ''}',

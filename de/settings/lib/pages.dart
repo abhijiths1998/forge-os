@@ -136,17 +136,22 @@ class _TextSettingState extends State<TextSetting> {
   }
 }
 
-Widget choice<T>(SettingsModel m, String title, T value, Map<T, String> options, void Function(T) set) => ListTile(
-      title: Text(title),
-      trailing: dropdown<T>(m, value, options, set),
+Widget choice<T>(SettingsModel m, String title, T value, Map<T, String> options, void Function(T) set) => Builder(
+      builder: (context) {
+        // In a narrow window long choices are cut short, not the title.
+        final narrow = MediaQuery.sizeOf(context).width < 1000;
+        final menu = dropdown<T>(m, value, options, set, expand: narrow);
+        return ListTile(title: Text(title), trailing: narrow ? SizedBox(width: 250, child: menu) : menu);
+      },
     );
 
 /// A dropdown on its own fill, like the other fields.
-Widget dropdown<T>(SettingsModel m, T value, Map<T, String> options, void Function(T) set) => Container(
+Widget dropdown<T>(SettingsModel m, T value, Map<T, String> options, void Function(T) set, {bool expand = false}) => Container(
       height: 40,
       padding: const EdgeInsets.only(left: 14, right: 8),
       decoration: BoxDecoration(color: m.palette.card, borderRadius: BorderRadius.circular(12)),
       child: DropdownButton<T>(
+        isExpanded: expand, // in a box of a set width, give way inside it
         value: options.containsKey(value) ? value : options.keys.first,
         underline: const SizedBox(),
         borderRadius: BorderRadius.circular(14),
@@ -154,7 +159,7 @@ Widget dropdown<T>(SettingsModel m, T value, Map<T, String> options, void Functi
         focusColor: Colors.transparent,
         style: weighted(500, size: 13.5, color: m.palette.text),
         iconEnabledColor: m.palette.dimText,
-        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+        items: [for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))],
         onChanged: (v) {
           if (v == null) return;
           set(v);
@@ -944,7 +949,7 @@ class PowerPage extends StatelessWidget {
   /// One idle timer with a dropdown for plugged in and one for battery.
   Widget _timer(String title, List<int> steps, int plugged, int battery, void Function(int) setPlugged, void Function(int) setBattery) {
     Widget drop(int value, void Function(int) set) =>
-        dropdown<int>(m, steps.contains(value) ? value : steps.first, {for (final s in steps) s: _minutes(s)}, set);
+        dropdown<int>(m, steps.contains(value) ? value : steps.first, {for (final s in steps) s: _minutes(s)}, set, expand: true);
     return ListTile(
       title: Text(title),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1069,6 +1074,12 @@ class AboutPage extends StatelessWidget {
   const AboutPage({super.key, required this.m});
   final SettingsModel m;
 
+  // A long value wraps rather than squeezing its title out.
+  static Widget _fact(String title, String value) => ListTile(
+        title: Text(title),
+        trailing: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: Text(value, textAlign: TextAlign.end)),
+      );
+
   // The names before 2.0 are read too: an older desktop may be what's running.
   static String _pss(List<String> procs) {
     try {
@@ -1096,12 +1107,12 @@ class AboutPage extends StatelessWidget {
     } catch (_) {}
     return Column(children: [
       Section(m: m, title: 'This computer', children: [
-        ListTile(title: const Text('System'), trailing: Text(release)),
-        ListTile(title: const Text('Desktop'), trailing: const Text('Hearth 0.1 (Rust compositor + Flutter shell)')),
+        _fact('System', release),
+        _fact('Desktop', 'Hearth 0.1 (Rust compositor + Flutter shell)'),
         if (st != null) ...[
-          ListTile(title: const Text('Memory'), trailing: Text('${(st.memUsedMb / 1024).toStringAsFixed(1)} of ${(st.memTotalMb / 1024).toStringAsFixed(1)} GB in use')),
-          ListTile(title: const Text('Processor'), trailing: Text('${st.perCore.length} threads · ${st.cpuMhz} MHz')),
-          ListTile(title: const Text('Up'), trailing: Text('${st.uptimeSecs ~/ 3600} h ${(st.uptimeSecs % 3600) ~/ 60} min')),
+          _fact('Memory', '${(st.memUsedMb / 1024).toStringAsFixed(1)} of ${(st.memTotalMb / 1024).toStringAsFixed(1)} GB in use'),
+          _fact('Processor', '${st.perCore.length} threads · ${st.cpuMhz} MHz'),
+          _fact('Up', '${st.uptimeSecs ~/ 3600} h ${(st.uptimeSecs % 3600) ~/ 60} min'),
         ],
       ]),
       Section(m: m, title: 'Hearth memory (PSS)', children: [

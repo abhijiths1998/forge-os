@@ -59,7 +59,9 @@ class _StoreAppState extends State<StoreApp> {
   @override
   void initState() {
     super.initState();
-    Pamac.aurEnabled().then((v) => setState(() => _aur = v));
+    Pamac.aurEnabled().then((v) {
+      if (mounted) setState(() => _aur = v);
+    });
     _tx.addListener(() => setState(() {}));
     _countUpdates();
     if (widget.initialQuery.isNotEmpty) {
@@ -102,7 +104,13 @@ class _StoreAppState extends State<StoreApp> {
     _debounce = Timer(const Duration(milliseconds: 300), () {
       final q = text.trim();
       if (q.length < 2) {
-        if (_section == Section.search) _go(Section.discover);
+        // Not _go: it would clear what is being typed.
+        if (_section == Section.search) {
+          setState(() {
+            _section = Section.discover;
+            _details = null;
+          });
+        }
         return;
       }
       setState(() {

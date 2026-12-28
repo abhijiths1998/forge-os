@@ -223,7 +223,7 @@ class _FilesAppState extends State<FilesApp> {
         item('Copy', c.copy, keys: 'Ctrl+C', icon: Icons.content_copy_rounded),
         item('Copy path', () => Clipboard.setData(ClipboardData(text: sel.map((e) => e.path).join('\n'))),
             icon: Icons.link_rounded),
-        if (one != null && one.isDir) item('Paste into folder', () => _pasteInto(one.path), icon: Icons.content_paste_rounded),
+        if (one != null && one.isDir) item('Paste into folder', () => c.paste(one.path), icon: Icons.content_paste_rounded),
         item('Rename…', _rename, keys: 'F2', icon: Icons.drive_file_rename_outline_rounded, enabled: one != null),
         if (one != null && one.isDir)
           item('Bookmark', () {
@@ -252,14 +252,6 @@ class _FilesAppState extends State<FilesApp> {
     c.say('Sending to ${phone.name}…');
     final (said, failed) = await sendToPhone(phone, [for (final e in sel) e.path]);
     c.say(said, error: failed);
-  }
-
-  Future<void> _pasteInto(String dir) async {
-    final old = c.path;
-    c.path = dir;
-    await c.paste();
-    c.path = old;
-    await c.reload();
   }
 
   // ------------------------------------------------------------ keys

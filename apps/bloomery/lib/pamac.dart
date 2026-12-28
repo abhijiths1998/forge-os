@@ -121,7 +121,7 @@ class Transactions extends ChangeNotifier {
     Pamac._channel.setMethodCallHandler((call) async {
       if (call.method == 'txOutput') {
         // pamac redraws progress lines with \r: keep the last state.
-        final line = (call.arguments as String).split('\r').last.trimRight();
+        final line = (call.arguments as String).trimRight().split('\r').last;
         if (line.isNotEmpty) {
           log.add(line);
           if (log.length > 400) log.removeRange(0, log.length - 400);
@@ -147,7 +147,10 @@ class Transactions extends ChangeNotifier {
   bool get busy => current != null;
 
   bool pending(String name) =>
-      [?current, ...queue].any((j) => j.args.contains(name));
+      [?current, ...queue].any((j) => j.args.skip(1).contains(name));
+
+  bool get upgrading =>
+      [?current, ...queue].any((j) => j.args.first == 'upgrade');
 
   void add(Job job) {
     queue.add(job);

@@ -14,7 +14,9 @@ import 'charts.dart';
 void main() => runApp(const ThermalApp());
 
 class ThermalApp extends StatefulWidget {
-  const ThermalApp({super.key});
+  const ThermalApp({super.key, this.thermal});
+
+  final Thermal? thermal;
 
   @override
   State<ThermalApp> createState() => _ThermalAppState();
@@ -27,7 +29,7 @@ class _ThermalAppState extends State<ThermalApp> {
   // The order the profiles read in, coolest first; others after.
   static const _order = ['silent', 'cool', 'balanced', 'gaming', 'performance', 'custom'];
 
-  final _thermal = Thermal();
+  late final _thermal = widget.thermal ?? Thermal();
   final _samples = <Sample>[];
   ForgePalette _p = ForgePalette.current();
   Status? _status;
@@ -120,11 +122,12 @@ class _ThermalAppState extends State<ThermalApp> {
 
   void _applyCustom() {
     final s = _status;
+    // What the sliders show: a saved value may be outside their range.
     final limits = <String, int>{
       for (final k in firmwareKeys)
-        if (s?.limit(k) != null) k: (_limits[k] ?? s!.limit(k)!.fallback.toDouble()).round(),
+        if (s?.limit(k) case final l?) k: (_limits[k]?.round() ?? l.fallback).clamp(l.min, l.max),
     };
-    _run('custom', () => _thermal.custom(_cpu.round(), _gpu.round(), limits));
+    _run('custom', () => _thermal.custom(_cpu.round().clamp(30, 100), _gpu.round().clamp(30, 100), limits));
   }
 
   @override
@@ -349,14 +352,19 @@ class _ThermalAppState extends State<ThermalApp> {
     required Widget gauge,
     required List<(String, String)> facts,
   }) {
+    // In a narrow window the facts go under the gauge.
+    final narrow = MediaQuery.sizeOf(context).width < 900;
     return GlassCard(
       palette: p,
       padding: const EdgeInsets.all(18),
-      child: Row(
+      child: Flex(
+        direction: narrow ? Axis.vertical : Axis.horizontal,
+        mainAxisSize: MainAxisSize.min,
         children: [
           gauge,
-          const SizedBox(width: 18),
-          Expanded(
+          const SizedBox(width: 18, height: 12),
+          Flexible(
+            fit: narrow ? FlexFit.loose : FlexFit.tight,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -385,14 +393,19 @@ class _ThermalAppState extends State<ThermalApp> {
                     child: Row(
                       children: [
                         Text(k, style: TextStyle(fontSize: 12.5, color: p.dimText)),
-                        const Spacer(),
-                        Text(
-                          v,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: p.text,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            v,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.text,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
                       ],

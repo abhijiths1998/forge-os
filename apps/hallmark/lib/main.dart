@@ -79,11 +79,14 @@ class _ShotAppState extends State<ShotApp> {
     var status = '';
     switch (action) {
       case ShotAction.saveAndCopy:
-        _saved = await Store.save(bytes);
-        status = await Native.copyImage(_saved!.path) ? 'Saved and copied' : 'Saved';
+        _saved = await _save(bytes);
+        final copied = await Native.copyImage(_saved?.path ?? await _temp(bytes, 'copied.png'));
+        status = _saved == null
+            ? (copied ? 'Couldn\'t save, copied instead' : 'Couldn\'t save')
+            : (copied ? 'Saved and copied' : 'Saved');
       case ShotAction.save:
-        _saved = await Store.save(bytes);
-        status = 'Saved';
+        _saved = await _save(bytes);
+        status = _saved == null ? 'Couldn\'t save' : 'Saved';
       case ShotAction.copy:
         status = await Native.copyImage(await _temp(bytes, 'copied.png')) ? 'Copied' : 'Couldn\'t copy';
       case ShotAction.text:
@@ -102,6 +105,15 @@ class _ShotAppState extends State<ShotApp> {
       _stage = _Stage.thumbnail;
     });
     await Native.present('thumbnail');
+  }
+
+  /// The saved file, or null when it couldn't be written.
+  Future<File?> _save(Uint8List bytes) async {
+    try {
+      return await Store.save(bytes);
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<void> _openEditor(String path) async {
@@ -143,7 +155,10 @@ class _ShotAppState extends State<ShotApp> {
   Future<void> _delete() async {
     try {
       await _saved?.delete();
-    } catch (_) {}
+    } catch (_) {
+      setState(() => _status = 'Couldn\'t delete');
+      return;
+    }
     setState(() {
       _status = 'Deleted';
       _saved = null;

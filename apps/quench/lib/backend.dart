@@ -1,6 +1,6 @@
 // forge-thermal, which does the work: `status` and `list` run as the user,
 // changing the profile goes through pkexec (polkit action
-// org.forgeos.quench: no password for the user at the machine).
+// org.forgeos.thermal: no password for the user at the machine).
 import 'dart:io';
 
 const helper = String.fromEnvironment('FORGE_THERMAL', defaultValue: '/usr/local/bin/forge-thermal');
@@ -22,6 +22,8 @@ class Limit {
   static Limit? parse(String? line) {
     final v = line?.split(' ').map(int.tryParse).toList();
     if (v == null || v.length != 4 || v.contains(null)) return null;
+    // No range, no slider.
+    if (v[1]! >= v[2]!) return null;
     return Limit(v[0]!, v[1]!, v[2]!, v[3]!);
   }
 }
@@ -70,8 +72,13 @@ class Profile {
 }
 
 class Thermal {
+  /// Tests answer for the helper and pkexec.
+  Thermal({this.run = Process.run});
+
+  final Future<ProcessResult> Function(String, List<String>) run;
+
   Future<Status> status() async {
-    final r = await Process.run(helper, ['status']);
+    final r = await run(helper, ['status']);
     return Status({
       for (final line in (r.stdout as String).split('\n'))
         if (line.contains('=')) line.substring(0, line.indexOf('=')): line.substring(line.indexOf('=') + 1),
@@ -79,7 +86,7 @@ class Thermal {
   }
 
   Future<List<Profile>> list() async {
-    final r = await Process.run(helper, ['list']);
+    final r = await run(helper, ['list']);
     return [
       for (final line in (r.stdout as String).split('\n'))
         if (line.split('\t').length >= 5) _profile(line.split('\t')),
@@ -101,7 +108,7 @@ class Thermal {
 
   Future<String> _root(List<String> args) async {
     try {
-      final r = await Process.run('pkexec', [helper, ...args]);
+      final r = await run('pkexec', [helper, ...args]);
       if (r.exitCode == 0) return '';
       // 126/127: the polkit dialog was dismissed, or no agent.
       if (r.exitCode == 126 || r.exitCode == 127) return 'Not allowed: the change needs permission';
