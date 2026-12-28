@@ -40,6 +40,13 @@ jobs:
           echo "FORGE_WORK_DIR=/mnt/forge/work" >> "$GITHUB_ENV"
           echo "FORGE_OUT_DIR=/mnt/forge/out" >> "$GITHUB_ENV"
 
+      # Ubuntu keeps programs without a profile from making a sandbox, which the
+      # tests of the apps that use bubblewrap (Smelter) need.
+      - name: Let the tests make sandboxes
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+
       - name: Build the ISO
         # pipefail: a failed build must fail the step, not only tee.
         shell: bash
