@@ -388,6 +388,7 @@ plymouth
 chaotic-keyring
 chaotic-mirrorlist
 calamares
+#held: crucible replaces calamares once its review and VM runs are finished
 
 # Forge Mind (forge-mind): Python, its D-Bus and GObject bindings, and
 # paccache for cleaning the package cache
