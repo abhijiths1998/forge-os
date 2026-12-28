@@ -13,38 +13,65 @@ Live computer (ForgeDE 1.x), read-only: the desktop's own processes were
 shell 151, compositor 65, live wallpaper 55, Xwayland 36 (plus 66 swapped),
 udiskie 32, daemon 30, portals and sound about 45, polkit agent 10.
 
-## Hearth 2.0 in the headless rig, before and after the two patches
+## Hearth 2.0 in the headless rig
 
-Three runs each, fresh desktop, 25 s idle, 1920x1080, NVIDIA RTX 3050, release
-builds. PSS + swap, mean (lowest to highest).
-
-| Process | Before | After |
-|---|---|---|
-| hearth-shell | 177 (172-183) | 146 (143-149) |
-| tongs (hidden) | 125 (121-128) | 116 (111-121) |
-| hearth-comp | 110 (109-111) | 109 (109-110) |
-| Xwayland | 81 | 81 |
-| hearth-daemon | 26 | 26 |
-| firebrand-daemon, clipboard, small ones | 12 | 12 |
-| **Total** | **531 (526-538)** | **491 (481-500)** |
+Fresh desktop, 25 s idle, 1920x1080, NVIDIA RTX 3050, release builds. PSS +
+swap. Three runs of the whole desktop with the session helpers: 531 MB
+(526-538): shell 177, Tongs hidden 125, compositor 110, Xwayland 81, daemon 26,
+Firebrand daemon and clipboard 12.
 
 Not in the rig: live wallpaper (about 87 with the aurora shader, plus 29 MiB of
 video memory), udiskie, polkit agent, portals, PipeWire, system services.
 GPU memory in the rig: compositor 118 MiB, shell 150 MiB (video memory, not RAM).
 
+### The shell: trim and Skia apart (three runs each, later build of the shell)
+
+| Runner | MB, mean (runs) |
+|---|---|
+| as it is (Impeller) | 190 (184, 196, 190) |
+| `malloc_trim` 15 s after start | 181 (184, 166, 192) |
+| Skia | 155 (147, 160, 158) |
+| both | 149 (146, 145, 157) |
+
+Skia gives most of it, but did not pass on frame times, so it is not proposed.
+Flutter's FrameTiming, release, three fresh starts each, on a loaded machine
+(load about 7). Longest raster time of a first opening, ms, per run:
+
+| First opening | Impeller | Skia |
+|---|---|---|
+| launcher | 23, 19, 28 | 21, 37, 40 |
+| quick settings | 15, 18, 36 | 14, 35, 21 |
+| notifications | 11, 24, 13 | 19, 22, 14 |
+| shortcut panel | 56, 52, 72 | 26, 66, 226 |
+
+By the tenth opening Skia was as fast or faster. Hearth has no workspace
+overview to open. A quiet machine might judge differently.
+
 ## Patches (in `de/target/mem-patches/`, not applied)
 
-| Patch | For | Saves | Cost |
+| Patch | For | Effect | Cost |
 |---|---|---|---|
-| `shell-runner-memory.patch` | owner of `de/shell` | 31 | Skia instead of Impeller; one `malloc_trim` 15 s after start |
-| `tongs-runner-memory.patch` | owner of `apps/tongs` | about 9 (close to run-to-run spread) | the same |
+| `shell-runner-memory.patch` | owner of `de/shell` | about 10 MB, within the spread between runs | one `malloc_trim` |
+| `panel-idle-frames.patch` | owner of `de/shell` | idle frames from 47 to 17 in 30 s on a busy machine | figures up to 6 s old; under 16 KB/s reads 0K/s |
 
-Both were compiled into copies of the release bundles and measured. The
-launcher looked the same side by side. Compositor frame times were unchanged
-(median 1.45 before, 1.39 ms after). Not measured: Flutter's own frame times
-under Skia, including first-use shader stutter; other screens of the shell.
-Impeller is on by default in every Flutter app here, so the same line in the
-other runners would likely save memory for each open app (not measured).
+The Tongs trim patch was withdrawn: 133 MB with it, 133 without (three runs).
+
+## Idle frames
+
+The panel's live figures draw them. hearth-daemon sends statistics every 2 s;
+on the rig every one of those changed a shown figure (network speed nearly
+every time, processor load often), so the panel repainted, and the embedder
+then commits all six views: about 3 compositor frames a time, 45-49 in 30 s.
+With `show_system_stats = false` there were 2-3 in 30 s (the clock's minute).
+
+The patch redraws for figures alone at most every 5 s (so every third tick)
+and shows network chatter under 16 KB/s as 0K/s. Rig, three runs: 47, 49, 46
+frames in 30 s before; 17, 16, 18 after. The shell's tests passed with the
+patch on the 20:55 copy of `de/shell` (97; one file could not load there for
+lack of a data file). `de/shell` has changed since: the patch still applies,
+but was not tested against the newer code. **That is still not 0** on a machine
+whose figures move. A quiet machine should get there; only the unit test shows
+it, the rig shares this computer's load. A strict 0 means hiding the figures.
 
 ## Found, not patched
 
@@ -72,7 +99,7 @@ laptop. An estimate, not a measurement of a booted image:
 
 | Part | Estimate |
 |---|---|
-| Desktop processes and session helpers, patched | about 0.6 GB |
+| Desktop processes and session helpers | about 0.6 GB |
 | System services and the login screen | up to 0.3 GB |
 | Kernel: unreclaimable slab, page tables, vmalloc | about 0.5 GB |
 | NVIDIA driver and other pages no counter owns | unknown; 1.2-1.9 GB with today's apps open |
@@ -102,9 +129,6 @@ builds. None of these is part of the desktop.
 
 ## Seen while measuring
 
-- The idle rig drew 13 to 19 frames in 10 s, with and without the patches, not
-  the 0 the rules ask for. The panel's live figures are the likely cause
-  (not checked).
 - From reading the code: Hearth runs no XDG autostart files, so Daymark's and
   Firesteel's `--background` entries do nothing there, and Daymark reminders
   would not arrive while it is closed. Not tested.
