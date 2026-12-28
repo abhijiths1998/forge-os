@@ -1,0 +1,458 @@
+//! A throwaway computer for the tests: a pacman root in a temporary folder,
+//! stand-ins for the programs that would touch the real one (btrfs, mount,
+//! GRUB, systemd), an "Arch" repository, a feed on a local web server and keys
+//! made for the run. Run under `unshare -rm`, which pacman needs.
+//!
+//! <dir>/pool/@        the root; other "subvolumes" appear beside it
+//! <dir>/boot          the boot partition, shared by all of them
+
+#![allow(dead_code)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+pub const CLIENT: &str = env!("CARGO_BIN_EXE_rekindle");
+pub const HELPER: &str = env!("CARGO_BIN_EXE_rekindle-root");
+pub const RELEASE: &str = env!("CARGO_BIN_EXE_rekindle-release");
+
+pub fn write(path: impl AsRef<Path>, text: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+pub fn read(path: impl AsRef<Path>) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn ok(c: &mut Command) -> String {
+    let out = c.output().unwrap();
+    assert!(out.status.success(), "{c:?}\n{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+const STUB: &str = r#"#!/bin/sh
+D=@DIR@
+name=${0##*/}
+# A power cut: the program that called the Nth stand-in dies there.
+die() {
+    [ -f $D/die-at ] || return 0
+    [ "$(cat $D/die-when)" = "$1" ] || return 0
+    n=$(($(cat $D/count) + 1))
+    echo $n >$D/count
+    [ $n = "$(cat $D/die-at)" ] || return 0
+    echo "$name $args" >$D/died
+    kill -9 $PPID
+    exit 1
+}
+args="$*"
+echo "$name $*" >>$D/calls
+boot_images() {
+    for m in $REKINDLE_ROOT/usr/lib/modules/*/; do
+        [ -f $m/vmlinuz ] && cp $m/vmlinuz $D/boot/vmlinuz-linux && cp $m/initramfs $D/boot/initramfs-linux.img
+    done
+    true
+}
+die before
+case $name in
+pacman)
+    /usr/bin/pacman "$@"
+    r=$?
+    # What Arch's mkinitcpio hook does after a kernel is installed.
+    case " $* " in
+    *--print* | *" -Suw "*) ;;
+    *" -Su "* | *" -U "*) [ $r = 0 ] && boot_images ;;
+    esac
+    die after
+    exit $r ;;
+uname) cat $D/uname ;;
+findmnt)
+    case "$2 $3" in
+    "FSTYPE /") cat $D/fstype ;;
+    "SOURCE /") echo /dev/vda2 ;;
+    "FSROOT /") echo /$(cat $D/rootsub) ;;
+    "UUID /boot") echo B007-0001 ;;
+    "UUID /") echo 0f0f-root ;;
+    esac ;;
+lsblk) echo part ;;
+mount) rmdir "$5" && ln -s $D/pool "$5" ;;
+umount) rm -f "$2" && mkdir "$2" ;;
+btrfs)
+    case "$2" in
+    snapshot) mkdir "$4" && cp -a "$3/." "$4/" ;;
+    delete) rm -rf "$4" ;;
+    esac ;;
+grub-editenv)
+    case $2 in
+    create) : >"$1" ;;
+    set) grep -v "^${3%%=*}=" "$1" >"$1.n"; echo "$3" >>"$1.n"; mv "$1.n" "$1" ;;
+    unset) grep -v "^$3=" "$1" >"$1.n"; mv "$1.n" "$1" ;;
+    esac ;;
+systemctl)
+    if [ "$1" = list-jobs ]; then cat $D/jobs 2>/dev/null; fi
+    echo "$*" >>$D/systemctl ;;
+loginctl)
+    if [ "$1" = list-sessions ]; then [ -f $D/session ] && echo "1 1000 me"
+    else printf 'Class=user\nType=wayland\nState=active\nTimestampMonotonic=0\n'; fi ;;
+dkms)
+    case "$*" in
+    status) cat $D/dkms 2>/dev/null ;;
+    *build*) [ -f $D/dkms-fail ] && exit 1 ;;
+    esac ;;
+busctl) cat $D/metered 2>/dev/null || echo "u 2" ;;
+notify-send) echo "$*" >>$D/notified ;;
+pkexec) [ -f $D/dismiss ] && exit 126; REKINDLE_ROOT=$REKINDLE_ROOT exec @HELPER@ "$@" ;;
+esac
+die after
+exit 0
+"#;
+
+/// A request the feed got.
+pub type Log = Arc<Mutex<Vec<String>>>;
+
+pub struct Feed {
+    pub url: String,
+    pub log: Log,
+    /// Cut the connection after this many bytes of the next large answer.
+    pub cut: Arc<AtomicU64>,
+}
+
+fn serve(dir: PathBuf) -> Feed {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/releases/download", listener.local_addr().unwrap());
+    let log: Log = Arc::default();
+    let cut = Arc::new(AtomicU64::new(u64::MAX));
+    let (l, c) = (log.clone(), cut.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap_or(0);
+            let mut from = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                    break;
+                }
+                let lower = line.to_ascii_lowercase();
+                if let Some(v) = lower.strip_prefix("range: bytes=") {
+                    from = v.trim().trim_end_matches('-').parse().unwrap_or(0);
+                }
+            }
+            let path = first.split(' ').nth(1).unwrap_or("").trim_start_matches("/releases/download/").to_string();
+            l.lock().unwrap().push(if from > 0 { format!("{path} from {from}") } else { path.clone() });
+            let mut stream = stream;
+            let Ok(data) = std::fs::read(dir.join(&path)) else {
+                let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                continue;
+            };
+            let rest = &data[from.min(data.len())..];
+            let status = if from > 0 { "206 Partial Content" } else { "200 OK" };
+            let range = if from > 0 {
+                format!("Content-Range: bytes {from}-{}/{}\r\n", data.len() - 1, data.len())
+            } else {
+                String::new()
+            };
+            let head = format!("HTTP/1.1 {status}\r\n{range}Content-Length: {}\r\nConnection: close\r\n\r\n", rest.len());
+            let limit = if rest.len() > 4096 { c.swap(u64::MAX, Ordering::SeqCst) as usize } else { usize::MAX };
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&rest[..rest.len().min(limit)]);
+        }
+    });
+    Feed { url, log, cut }
+}
+
+/// A package file: (path, contents) and extra .PKGINFO lines.
+pub fn package(into: &Path, name: &str, version: &str, files: &[(&str, &[u8])], extra: &[&str]) -> PathBuf {
+    let work = into.join(format!(".{name}-{version}"));
+    let _ = std::fs::remove_dir_all(&work);
+    let size: usize = files.iter().map(|f| f.1.len()).sum();
+    let mut info = format!("pkgname = {name}\npkgbase = {name}\npkgver = {version}\npkgdesc = test\nbuilddate = 1\nsize = {size}\narch = any\n");
+    for l in extra {
+        info.push_str(l);
+        info.push('\n');
+    }
+    write(work.join(".PKGINFO"), info);
+    let mut tops = std::collections::BTreeSet::new();
+    for (path, data) in files {
+        write(work.join(path), data);
+        tops.insert(path.split('/').next().unwrap());
+    }
+    let out = into.join(format!("{name}-{version}-any.pkg.tar.zst"));
+    std::fs::create_dir_all(into).unwrap();
+    ok(Command::new("bsdtar").arg("--zstd").arg("-cf").arg(&out).arg("-C").arg(&work).arg(".PKGINFO").args(tops));
+    std::fs::remove_dir_all(&work).unwrap();
+    out
+}
+
+pub fn kernel(into: &Path, version: &str, broken: bool) -> PathBuf {
+    let v = version.split('-').next().unwrap();
+    let file = |f: &str| format!("usr/lib/modules/{v}/{f}");
+    let image = format!("kernel {version}");
+    let initramfs: &[u8] = if broken { b"" } else { image.as_bytes() };
+    package(
+        into,
+        "linux",
+        version,
+        &[(&file("pkgbase"), b"linux\n"), (&file("vmlinuz"), image.as_bytes()), (&file("initramfs"), initramfs)],
+        &[],
+    )
+}
+
+/// What an app's file holds, big enough to be cut in half.
+pub fn body(name: &str, version: &str) -> Vec<u8> {
+    // Not compressible, so the package is as large as its content.
+    let mut x = name.len() as u64 * 7919 + version.len() as u64 + version.bytes().map(u64::from).sum::<u64>();
+    let mut out = format!("{name} {version}\n").into_bytes();
+    out.extend((0..20_000).map(|_| {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (x >> 33) as u8
+    }));
+    out
+}
+
+pub fn app(into: &Path, name: &str, version: &str, extra: &[&str]) -> PathBuf {
+    let path = format!("usr/bin/forge-{name}");
+    package(into, name, version, &[(&path, &body(name, version))], extra)
+}
+
+pub struct Computer {
+    pub dir: PathBuf,
+    pub feed: Feed,
+    pub key: PathBuf,
+    pub public: PathBuf,
+    serial: std::cell::Cell<u64>,
+    arch_time: std::cell::Cell<u64>,
+}
+
+impl Computer {
+    pub fn root(&self) -> PathBuf {
+        self.dir.join("pool/@")
+    }
+
+    pub fn new(name: &str) -> Computer {
+        assert_eq!(unsafe { libc::geteuid() }, 0, "run the tests under `unshare -rm`");
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("feed/feed")).unwrap();
+        let root = dir.join("pool/@");
+        for d in ["var/lib/pacman", "var/log", "boot-dir", "etc/pacman.d/gnupg", "usr/bin", "proc", "run", "usr/share/rekindle/keys", "var/cache/pacman/pkg"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::remove_dir(root.join("boot-dir")).unwrap();
+        std::fs::create_dir_all(dir.join("boot/grub")).unwrap();
+        std::os::unix::fs::symlink("../../boot", root.join("boot")).unwrap();
+        write(dir.join("boot/grub/grub.cfg"), "menu\n");
+
+        let stub = STUB.replace("@DIR@", dir.to_str().unwrap()).replace("@HELPER@", HELPER);
+        write(dir.join("stub"), stub);
+        ok(Command::new("chmod").arg("+x").arg(dir.join("stub")));
+        for n in ["pacman", "uname", "findmnt", "lsblk", "mount", "umount", "btrfs", "snapper", "grub-editenv", "plymouth", "systemctl", "loginctl", "dkms", "busctl", "notify-send", "pkexec"] {
+            std::os::unix::fs::symlink(dir.join("stub"), root.join("usr/bin").join(n)).unwrap();
+        }
+        write(dir.join("uname"), "6.1\n");
+        write(dir.join("fstype"), "btrfs\n");
+        write(dir.join("rootsub"), "@\n");
+        write(root.join("proc/uptime"), "1000.0 1.0\n");
+        write(root.join("proc/cmdline"), "BOOT_IMAGE=/vmlinuz-linux root=UUID=0f0f-root rw rootflags=subvol=@ quiet\n");
+        write(root.join("etc/pacman.conf"), format!(
+            "[options]\nArchitecture = auto\nSigLevel = Never\nLocalFileSigLevel = Never\nIgnorePkg = heldpkg\n\n[core]\nServer = file://{}/arch\n",
+            dir.display()
+        ));
+
+        let (key, public) = (dir.join("secret.key"), dir.join("public.pub"));
+        ok(Command::new(RELEASE).env("REKINDLE_KEY_PASSWORD", "").arg("keygen").arg(&key).arg(&public));
+        std::fs::copy(&public, root.join("usr/share/rekindle/keys/forge.pub")).unwrap();
+        let feed = serve(dir.join("feed"));
+        write(root.join("usr/share/rekindle/feed"), &feed.url);
+        write(root.join("usr/share/rekindle/version"), "2.0\n");
+        Computer { dir, feed, key, public, serial: 100.into(), arch_time: 1_700_000_000.into() }
+    }
+
+    /// Puts packages into "Arch", replacing its database.
+    pub fn arch(&self, packages: &[PathBuf]) {
+        let repo = self.dir.join("arch");
+        std::fs::create_dir_all(&repo).unwrap();
+        for p in packages {
+            let to = repo.join(p.file_name().unwrap());
+            std::fs::copy(p, &to).unwrap();
+            ok(Command::new("repo-add").arg("--quiet").arg(repo.join("core.db.tar.gz")).arg(&to));
+        }
+        // pacman takes a database only if its date is newer.
+        let t = self.arch_time.get() + 100;
+        self.arch_time.set(t);
+        ok(Command::new("touch").arg("-d").arg(format!("@{t}")).arg(repo.join("core.db")));
+    }
+
+    /// Installs package files as the computer's starting point.
+    pub fn install(&self, packages: &[PathBuf]) {
+        let root = self.root();
+        ok(Command::new("/usr/bin/pacman")
+            .args(["--disable-sandbox", "--noconfirm", "--root"])
+            .arg(&root)
+            .arg("--dbpath").arg(root.join("var/lib/pacman"))
+            .arg("--config").arg(root.join("etc/pacman.conf"))
+            .arg("--logfile").arg(root.join("var/log/pacman.log"))
+            .arg("--cachedir").arg(root.join("var/cache/pacman/pkg"))
+            .arg("-U").args(packages));
+        for e in std::fs::read_dir(root.join("usr/lib/modules")).into_iter().flatten().flatten() {
+            for (from, to) in [("vmlinuz", "vmlinuz-linux"), ("initramfs", "initramfs-linux.img")] {
+                let _ = std::fs::copy(e.path().join(from), self.dir.join("boot").join(to));
+            }
+        }
+    }
+
+    /// "name version" of everything installed.
+    pub fn installed(&self) -> String {
+        let root = self.root();
+        ok(Command::new("/usr/bin/pacman").arg("--root").arg(&root).arg("--dbpath").arg(root.join("var/lib/pacman")).arg("-Q"))
+    }
+
+    pub fn next_serial(&self) -> u64 {
+        self.serial.set(self.serial.get() + 1);
+        self.serial.get()
+    }
+
+    pub fn tool(&self, args: &[&str]) -> Output {
+        Command::new(RELEASE).env("REKINDLE_KEY_PASSWORD", "").args(args).output().unwrap()
+    }
+
+    pub fn sign(&self, file: &Path) {
+        ok(Command::new(RELEASE).env("REKINDLE_KEY_PASSWORD", "").arg("sign").arg(&self.key).arg(file));
+    }
+
+    /// Publishes a release: `new` packages are built for it, `keep` names stay
+    /// as the release before had them. `live` are the applications.
+    pub fn publish(&self, version: &str, new: &[PathBuf], keep: &[&str], previous: Option<&str>) -> PathBuf {
+        let tag = format!("v{version}");
+        let dir = self.dir.join("feed").join(&tag);
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(p) = previous {
+            std::fs::copy(self.dir.join(format!("feed/v{p}/forge-os.db")), dir.join("forge-os.db.tar.gz")).unwrap();
+        }
+        let mut built = String::new();
+        let mut files = Vec::new();
+        for p in new {
+            let to = dir.join(p.file_name().unwrap());
+            std::fs::copy(p, &to).unwrap();
+            let name = to.file_name().unwrap().to_str().unwrap().rsplitn(4, '-').nth(3).unwrap().to_string();
+            built.push_str(&format!("{name} hash-{version}\n"));
+            files.push(to);
+        }
+        ok(Command::new("repo-add").arg("--quiet").arg(dir.join("forge-os.db.tar.gz")).args(&files));
+        std::fs::remove_file(dir.join("forge-os.db")).unwrap();
+        std::fs::copy(dir.join("forge-os.db.tar.gz"), dir.join("forge-os.db")).unwrap();
+        std::fs::remove_file(dir.join("forge-os.db.tar.gz")).unwrap();
+        write(self.dir.join("built"), built);
+        write(self.dir.join("keep"), keep.iter().map(|n| format!("{n} old\n")).collect::<String>());
+        write(self.dir.join("notes"), "Better: Things are better.\n");
+        let previous = previous.map_or("-".into(), |p| self.dir.join(format!("feed/v{p}/release.json")).display().to_string());
+        let out = self.tool(&[
+            "manifest", dir.to_str().unwrap(),
+            &format!("version={version}"), "min-from=2.0", &format!("tag={tag}"),
+            &format!("notes={}", self.dir.join("notes").display()),
+            "optional=smithy", "live=etch cinder newapp",
+            &format!("previous={previous}"),
+            &format!("built={}", self.dir.join("built").display()),
+            &format!("keep={}", self.dir.join("keep").display()),
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        self.sign(&dir.join("release.json"));
+        self.point(version, self.next_serial(), 30, "", "");
+        dir
+    }
+
+    /// A channel list naming a description the release tool itself would not
+    /// write: the right key in the wrong hands.
+    pub fn point_at_anything(&self, version: &str) {
+        let channel = self.dir.join("feed/feed/channel-stable.json");
+        let mut list: serde_json::Value = serde_json::from_str(&read(&channel)).unwrap();
+        let release = std::fs::File::open(self.dir.join(format!("feed/v{version}/release.json"))).unwrap();
+        list["release_sha256"] = rekindle::feed::sha256_of(release.take(u64::MAX)).unwrap().into();
+        list["serial"] = self.next_serial().into();
+        write(&channel, serde_json::to_vec_pretty(&list).unwrap());
+        self.sign(&channel);
+    }
+
+    /// Writes and signs the channel file naming `version`.
+    pub fn point(&self, version: &str, serial: u64, days: u64, bad: &str, urgent: &str) {
+        let tag = format!("v{version}");
+        let feed = self.dir.join("feed/feed");
+        write(self.dir.join("bad"), bad);
+        let out = self.tool(&[
+            "channel", feed.to_str().unwrap(), "stable", &serial.to_string(), &days.to_string(), &tag,
+            self.dir.join(format!("feed/{tag}/release.json")).to_str().unwrap(),
+            self.dir.join("bad").to_str().unwrap(), urgent,
+        ]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        self.sign(&feed.join("channel-stable.json"));
+    }
+
+    fn env(&self, c: &mut Command) {
+        let home = self.dir.join("home");
+        c.env_clear()
+            .env("PATH", "/usr/bin")
+            .env("LC_ALL", "C.UTF-8")
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("REKINDLE_ROOT", self.root())
+            .env("REKINDLE_GOOD", "0")
+            .env("REKINDLE_POLL", "1")
+            .env("REKINDLE_WAIT", "2");
+    }
+
+    /// `rekindle --json ...`: whether it worked, and the status it printed.
+    pub fn client(&self, args: &[&str]) -> (bool, serde_json::Value) {
+        let mut c = Command::new(CLIENT);
+        self.env(&mut c);
+        let out = c.arg("--json").args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let status = serde_json::from_str(text.lines().last().unwrap_or("{}"))
+            .unwrap_or_else(|e| panic!("{e}: {text}{}", String::from_utf8_lossy(&out.stderr)));
+        (out.status.success(), status)
+    }
+
+    pub fn state(&self, args: &[&str]) -> String {
+        self.client(args).1["state"].as_str().unwrap().to_string()
+    }
+
+    pub fn helper(&self, args: &[&str], input: &[u8]) -> Output {
+        let mut c = Command::new(HELPER);
+        self.env(&mut c);
+        c.args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(input);
+        child.wait_with_output().unwrap()
+    }
+
+    pub fn root_state(&self) -> serde_json::Value {
+        serde_json::from_str(&read(self.root().join("var/lib/rekindle/state.json"))).unwrap_or_default()
+    }
+
+    pub fn grubenv(&self) -> String {
+        read(self.dir.join("boot/grub/grubenv"))
+    }
+
+    pub fn boot_file(&self, name: &str) -> String {
+        read(self.dir.join("boot").join(name))
+    }
+}
+
+pub fn text(out: &Output) -> String {
+    format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+}
+
+pub fn bytes(path: impl AsRef<Path>) -> Vec<u8> {
+    let mut v = Vec::new();
+    std::fs::File::open(path).unwrap().read_to_end(&mut v).unwrap();
+    v
+}

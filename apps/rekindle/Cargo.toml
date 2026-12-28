@@ -1,0 +1,48 @@
+# Rekindle: Forge OS's updates over the air. `rekindle` runs as the user,
+# `rekindle-root` as the administrator (pkexec and two services), and
+# `rekindle-release` makes and signs a release on the maintainer's computer.
+[package]
+name = "rekindle"
+version = "2.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[features]
+# The maintainer's signing tool; never part of the installed package.
+release = ["dep:minisign", "dep:rpassword"]
+# Lets the tests point every program at a throwaway root. Never in a package.
+test-hooks = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+libc = "0.2"
+rekindle-feed = { path = "feed" }
+minisign = { version = "0.9", optional = true }
+rpassword = { version = "7", optional = true }
+
+[dev-dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "rekindle"
+path = "src/bin/rekindle.rs"
+[[bin]]
+name = "rekindle-root"
+path = "src/bin/rekindle-root.rs"
+[[bin]]
+name = "rekindle-release"
+path = "src/bin/rekindle-release.rs"
+required-features = ["release"]
+
+[[test]]
+name = "update"
+required-features = ["test-hooks", "release"]
+
+[workspace]
+members = ["feed"]
+
+[profile.release]
+strip = true
+lto = "thin"

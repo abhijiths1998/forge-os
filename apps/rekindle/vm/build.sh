@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Makes the test machine's two disks: an EFI partition with GRUB (mounted at
+# /boot) and a btrfs with the subvolumes the setup app makes. Needs no root;
+# packages come from the computer's pacman cache, or are downloaded.
+# "Old" is linux-lts repackaged as linux, "new" is linux: two real kernels.
+#   vm/build.sh DIR PORT      then  vm/run.sh DIR PORT
+# DIR must be new or empty.
+set -euo pipefail
+APP="$(cd "$(dirname "$0")/.." && pwd)"
+D=$(realpath -m "${1:?a folder to build in}")
+PORT=${2:?a port for the feed}
+if [[ ${3:-} != inside ]]; then
+    mkdir -p "$D"
+    [[ -z $(ls -A "$D" | grep -v '^cache$') ]] || { echo "$D is not empty" >&2; exit 1; }
+    mkdir -p "$D/cache"
+    cargo build --release --locked --manifest-path "$APP/Cargo.toml" --target-dir "$APP/build/cargo"
+    cargo build --locked --features release,test-hooks --bin rekindle-release \
+        --manifest-path "$APP/Cargo.toml" --target-dir "$APP/build/cargo"
+    # The client alone may take its feed over plain http: the test feed has no
+    # certificate. The root part is the one that ships.
+    cargo build --release --locked --features test-hooks --bin rekindle \
+        --manifest-path "$APP/Cargo.toml" --target-dir "$APP/build/vm-client"
+    exec unshare -r -m bash "$0" "$D" "$PORT" inside
+fi
+export TMPDIR=/tmp
+tool="$APP/build/cargo/debug/rekindle-release"
+mkdir -p "$D"/{root,feed/releases/download/feed,pkg/old,pkg/new,esp,db}
+
+# Downloads only; unpacking is pacman's below.
+cat >"$D/fetch.conf" <<CONF
+[options]
+Architecture = auto
+SigLevel = Never
+CacheDir = $D/cache
+CacheDir = /var/cache/pacman/pkg
+[core]
+Include = /etc/pacman.d/mirrorlist
+[extra]
+Include = /etc/pacman.d/mirrorlist
+CONF
+fetch() { pacman --config "$D/fetch.conf" --dbpath "$D/db" --logfile /dev/null --disable-sandbox --noconfirm "$@"; }
+fetch -Sy >/dev/null
+fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot >/dev/null
+locate() { # package name
+    local f
+    f=$(fetch -Sp --print-format '%f' "$1" | tail -1)
+    [[ -f $D/cache/$f ]] && echo "$D/cache/$f" || echo "/var/cache/pacman/pkg/$f"
+}
+
+# A package repackaged under the name "linux".
+as_linux() { # source-package version into [extra-config]
+    local w
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    bsdtar -xf "$1" -C "$w"
+    rm -f "${w:?}/.MTREE" "${w:?}/.BUILDINFO" "${w:?}/.INSTALL"
+    local base
+    for base in "$w"/usr/lib/modules/*/pkgbase; do echo linux >"$base"; done
+    sed -i "s/^pkgname = .*/pkgname = linux/; s/^pkgbase = .*/pkgbase = linux/; s/^pkgver = .*/pkgver = $2/; /^provides = /d; /^conflict = /d; /^replaces = /d" "$w/.PKGINFO"
+    if [[ -n ${4:-} ]]; then
+        mkdir -p "$w/etc/mkinitcpio.conf.d" "$w/etc/initcpio/install" "$w/etc/initcpio/hooks"
+        echo "$4" >"$w/etc/mkinitcpio.conf.d/zz-test.conf"
+        # A start-up image that hangs for ever.
+        printf 'build() { add_runscript; }\n' >"$w/etc/initcpio/install/hang"
+        printf 'run_hook() { echo "this system does not start"; while :; do sleep 9; done; }\n' >"$w/etc/initcpio/hooks/hang"
+    fi
+    local top=()
+    for base in "$w"/*; do top+=("${base##*/}"); done
+    bsdtar --zstd -cf "$3/linux-$2-x86_64.pkg.tar.zst" -C "$w" .PKGINFO "${top[@]}"
+}
+as_linux "$(locate linux-lts)" 6.18-1 "$D/pkg/old"
+app() { # name version into
+    local w
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    mkdir -p "$w/usr/bin"
+    echo "$1 $2" >"$w/usr/bin/forge-$1"
+    printf 'pkgname = %s\npkgbase = %s\npkgver = %s\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = any\n' "$1" "$1" "$2" >"$w/.PKGINFO"
+    bsdtar --zstd -cf "$3/$1-$2-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+}
+app hearth 1.0-1 "$D/pkg/old"
+app hearth 1.0-2 "$D/pkg/new"
+
+# The root.
+R="$D/root"
+mkdir -p "$R"/{var/lib/pacman,var/log,etc/mkinitcpio.conf.d,boot,dev,proc,sys,run,tmp}
+# No autodetect: the images must suit the test machine, not this one.
+cat >"$R/etc/mkinitcpio.conf.d/test.conf" <<'CONF'
+MODULES=(virtio_blk virtio_pci btrfs vfat)
+HOOKS=(base udev modconf block btrfs filesystems)
+CONF
+others=()
+for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot); do
+    [[ -f $D/cache/$f ]] && others+=("$D/cache/$f") || others+=("/var/cache/pacman/pkg/$f")
+done
+# These end with the mount namespace, when this script does.
+mount --rbind /dev "$R/dev"
+mount --rbind /proc "$R/proc"
+mount --rbind /sys "$R/sys"
+mount -t tmpfs tmpfs "$R/tmp"
+printf '[options]\nArchitecture = auto\nSigLevel = Never\nLocalFileSigLevel = Never\n\n[core]\nServer = file:///var/log/vmtest/arch\n' >"$D/guest-pacman.conf"
+pacman --root "$R" --dbpath "$R/var/lib/pacman" --config "$D/guest-pacman.conf" --cachedir "$D/cache" \
+    --logfile "$R/var/log/pacman.log" --disable-sandbox --noconfirm -U "${others[@]}" "$D"/pkg/old/*.pkg.tar.zst \
+    >"$D/pacstrap.log" 2>&1 || { tail -30 "$D/pacstrap.log"; exit 1; }
+umount -l "$R/dev" "$R/proc" "$R/sys" "$R/tmp"
+test -s "$R/boot/initramfs-linux.img"
+install -m644 "$D/guest-pacman.conf" "$R/etc/pacman.conf"
+
+# The key and a feed with one release.
+REKINDLE_KEY_PASSWORD= "$tool" keygen "$D/secret.key" "$D/public.pub" >/dev/null
+release() { # version previous packages...
+    local v=$1 dir="$D/feed/releases/download/v$1" prev=$2
+    shift 2
+    mkdir -p "$dir"
+    cp "$@" "$dir/"
+    repo-add --quiet "$dir/forge-os.db.tar.gz" "$dir"/*.pkg.tar.zst >/dev/null
+    cp --remove-destination "$dir/forge-os.db.tar.gz" "$dir/forge-os.db"
+    rm -f "${dir:?}"/forge-os.db.tar.gz* "${dir:?}"/forge-os.files*
+    for f in "$dir"/*.pkg.tar.zst; do bsdtar -xOf "$f" .PKGINFO | sed -n "s/^pkgname = \(.*\)/\1 hash-$v/p"; done >"$D/built"
+    : >"$D/keep"
+    echo "Test: An update for the test machine." >"$D/notes"
+    "$tool" manifest "$dir" "version=$v" min-from=2.0 "tag=v$v" "notes=$D/notes" optional= live= \
+        "previous=$prev" "built=$D/built" "keep=$D/keep"
+    REKINDLE_KEY_PASSWORD= "$tool" sign "$D/secret.key" "$dir/release.json"
+}
+release 2.1 - "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
+"$tool" channel "$D/feed/releases/download/feed" stable 100 30 v2.1 "$D/feed/releases/download/v2.1/release.json" /dev/null ""
+REKINDLE_KEY_PASSWORD= "$tool" sign "$D/secret.key" "$D/feed/releases/download/feed/channel-stable.json"
+
+# Arch, twice: with a kernel that will not start (its start-up image
+# never finishes) and with a good one.
+for kind in broken good; do
+    a="$R/var/log/vmtest/arch-$kind"
+    mkdir -p "$a"
+    if [[ $kind == broken ]]; then
+        as_linux "$(locate linux)" 7.0-1 "$a" 'HOOKS=(base hang)'
+    else
+        as_linux "$(locate linux)" 7.0-2 "$a" '# as good as ever'
+    fi
+    repo-add --quiet "$a/core.db.tar.gz" "$a"/*.pkg.tar.zst >/dev/null
+done
+
+# Rekindle, as its PKGBUILD lays it out.
+(
+    pkgdir="$R" startdir="$APP"
+    FORGE_VERSION=2.0
+    set +u
+    # shellcheck source=/dev/null
+    source "$APP/PKGBUILD"
+    package
+)
+install -m755 "$APP/build/vm-client/release/rekindle" "$R/usr/bin/rekindle"
+install -m644 "$D/public.pub" "$R/usr/share/rekindle/keys/forge.pub"
+echo "http://10.0.2.2:$PORT/releases/download" >"$R/usr/share/rekindle/feed"
+install -Dm755 "$APP/vm/guest.sh" "$R/usr/local/bin/vmtest"
+mkdir -p "$R"/etc/systemd/system/{graphical,multi-user}.target.wants "$R/etc/systemd/network"
+cat >"$R/etc/systemd/system/vmtest.service" <<'UNIT'
+[Unit]
+After=multi-user.target rekindle-watch.service network-online.target systemd-user-sessions.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/vmtest
+
+[Install]
+WantedBy=graphical.target
+UNIT
+cat >"$R/etc/systemd/system/vmtest-early.service" <<'UNIT'
+[Unit]
+After=local-fs.target systemd-modules-load.service
+Before=rekindle-watch.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/vmtest early
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+ln -s ../vmtest-early.service "$R/etc/systemd/system/multi-user.target.wants/"
+ln -s ../vmtest.service "$R/etc/systemd/system/graphical.target.wants/"
+ln -sf /usr/lib/systemd/system/graphical.target "$R/etc/systemd/system/default.target"
+ln -sf /usr/lib/systemd/system/systemd-networkd.service "$R/etc/systemd/system/multi-user.target.wants/"
+printf '[Match]\nName=en*\n[Network]\nDHCP=yes\n' >"$R/etc/systemd/network/20-wired.network"
+echo vmtest >"$R/etc/hostname"
+: >"$R/etc/machine-id"
+
+# The disks.
+ROOT_UUID=11111111-2222-3333-4444-555555555555
+ESP_UUID=B007-0001
+cat >"$R/etc/fstab" <<FSTAB
+UUID=$ROOT_UUID / btrfs rw,subvol=@ 0 0
+UUID=$ROOT_UUID /home btrfs rw,subvol=@home 0 0
+UUID=$ROOT_UUID /var/log btrfs rw,subvol=@log 0 0
+UUID=$ROOT_UUID /var/cache btrfs rw,subvol=@cache 0 0
+UUID=$ESP_UUID /boot vfat rw 0 2
+FSTAB
+pool="$D/pool"
+mkdir -p "$pool"/{@home,@snapshots}
+# /boot goes to its own partition.
+mv "$R/boot" "$D/boot"
+mkdir "$R/boot"
+mv "$R/var/log" "$pool/@log"
+mv "$R/var/cache" "$pool/@cache"
+mkdir "$R/var/log" "$R/var/cache"
+mv "$R" "$pool/@"
+truncate -s 8G "$D/disk.img"
+mkfs.btrfs -q -U $ROOT_UUID -r "$pool" --subvol @ --subvol @home --subvol @log --subvol @cache --subvol @snapshots "$D/disk.img"
+
+mkdir -p "$D/esp/EFI/BOOT" "$D/esp/grub"
+# As grub-install leaves them.
+cp -r /usr/lib/grub/x86_64-efi "$D/esp/grub/"
+cp "$D"/boot/vmlinuz-linux "$D"/boot/initramfs-linux.img "$D/esp/"
+cat >"$D/esp/grub/grub.cfg" <<CFG
+set default=0
+set timeout=1
+serial --unit=0 --speed=115200
+terminal_input serial
+terminal_output serial
+menuentry "Forge" {
+    search --no-floppy --fs-uuid --set=root $ESP_UUID
+    linux /vmlinuz-linux root=UUID=$ROOT_UUID rw rootflags=subvol=@ console=ttyS0 loglevel=4 systemd.mask=serial-getty@ttyS0.service
+    initrd /initramfs-linux.img
+}
+if [ -f \$prefix/custom.cfg ]; then source \$prefix/custom.cfg; fi
+CFG
+printf 'search --no-floppy --fs-uuid --set=root %s\nset prefix=($root)/grub\nconfigfile $prefix/grub.cfg\n' $ESP_UUID >"$D/embedded.cfg"
+grub-mkstandalone -O x86_64-efi -o "$D/esp/EFI/BOOT/BOOTX64.EFI" "boot/grub/grub.cfg=$D/embedded.cfg"
+truncate -s 600M "$D/esp.img"
+mkfs.fat -F32 -i B0070001 "$D/esp.img" >/dev/null
+MTOOLS_SKIP_CHECK=1 mcopy -s -i "$D/esp.img" "$D"/esp/* ::
+echo "built: $D"

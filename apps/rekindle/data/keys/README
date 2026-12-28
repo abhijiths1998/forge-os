@@ -1,0 +1,6 @@
+The public half of the release key goes here as `forge.pub` (and, to change
+keys, a second `.pub` beside it for a while). Without one, no update is
+believed. Never put a secret key here or anywhere in the repository.
+
+    cargo run --release --features release --bin rekindle-release -- \
+        keygen ~/.config/forge-release/forge.key apps/rekindle/data/keys/forge.pub

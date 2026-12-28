@@ -1,0 +1,10 @@
+# Started by "Tonight at shutdown"; its stop is the shutdown it waits for.
+[Unit]
+Description=Install the Forge update at shutdown
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+ExecStop=/usr/lib/rekindle/rekindle-root at-shutdown

@@ -1,0 +1,7 @@
+[Unit]
+Description=Say how the Forge update went
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rekindle welcome

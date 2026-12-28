@@ -1,0 +1,22 @@
+# Temper's Updates page on its own, so that it can be tested and looked at.
+# de-settings.patch puts lib/updates.dart into Temper.
+name: rekindle_page
+publish_to: 'none'
+version: 2.0.0
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  forge_ui:
+    path: ../../forge_ui
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

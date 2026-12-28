@@ -1,0 +1,13 @@
+# Every few hours at a minute of this computer's own, so that an urgent fix is
+# heard of soon; the full look is once a day (rekindle decides).
+[Unit]
+Description=Look for Forge updates
+
+[Timer]
+OnCalendar=*-*-* 00/4:00
+RandomizedDelaySec=4h
+FixedRandomDelay=true
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,833 @@
+//! The user's side: looks, downloads, and hands the download to the root part.
+//! Nothing here is trusted by root.
+
+use crate::bundle;
+use crate::feed::{self, Channel, REPO, Refusal, Release};
+use crate::plan::{self, Ask, Why, Worked};
+use crate::root::{self, Phase, State};
+use crate::sys::{Sys, free_space, lock, output, write_atomic};
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const HELPER: &str = "/usr/lib/rekindle/rekindle-root";
+const SYSTEM_CACHE: &str = "var/cache/pacman/pkg";
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Settings {
+    /// "daily", "weekly" or "asked" (only when the user asks).
+    pub look: String,
+    /// Download by itself; never on a metered connection.
+    pub download: bool,
+    pub early: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { look: "daily".into(), download: true, early: false }
+    }
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Available {
+    pub version: String,
+    /// A new Forge version, and not only system packages.
+    pub forge: bool,
+    pub notes: Vec<feed::Note>,
+    /// What still has to come over the network.
+    pub download_bytes: u64,
+    /// The Forge parts that change.
+    pub forge_packages: Vec<String>,
+    pub system_packages: usize,
+    /// The new version of the kernel in use.
+    pub kernel: Option<String>,
+    /// False: applications only, applied at once.
+    pub restart: bool,
+    pub urgent: String,
+    /// Names this set of changes.
+    pub set: String,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Mine {
+    pub checked: u64,
+    pub serial: std::collections::BTreeMap<String, u64>,
+    pub available: Option<Available>,
+    /// Every file of `available` is here and was checked.
+    pub ready: bool,
+    pub offline: bool,
+    pub refused: String,
+    pub failed: String,
+    /// Why the newest updates are not to be installed yet.
+    pub waiting: String,
+    pub held: Vec<String>,
+    pub step: String,
+    /// A set of changes the user would rather not be offered again.
+    pub skipped: String,
+    /// What the last notification was about; cleared by an installed update.
+    pub notified: String,
+    pub urgent_told: String,
+    pub welcomed: u64,
+}
+
+pub struct Client {
+    pub sys: Sys,
+    cache: PathBuf,
+    config: PathBuf,
+    state: PathBuf,
+}
+
+fn home_dir(var: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback))
+        .join("rekindle")
+}
+
+fn read_json<T: Default + for<'a> Deserialize<'a>>(p: &Path) -> T {
+    std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn read_json_strict<T: for<'a> Deserialize<'a>>(p: &Path) -> Result<T, String> {
+    let b = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    serde_json::from_slice(&b).map_err(|e| e.to_string())
+}
+
+fn write_json(p: &Path, v: &impl Serialize) -> Result<(), String> {
+    let data = serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?;
+    write_atomic(p, &data).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+enum Get {
+    Offline(String),
+    Failed(String),
+}
+
+type Trouble = Result<Refusal, Get>;
+
+impl Client {
+    pub fn new() -> Client {
+        Client {
+            sys: Sys::new(),
+            cache: home_dir("XDG_CACHE_HOME", ".cache"),
+            config: home_dir("XDG_CONFIG_HOME", ".config"),
+            state: home_dir("XDG_STATE_HOME", ".local/state"),
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        read_json(&self.config.join("settings.json"))
+    }
+
+    pub fn save_settings(&self, s: &Settings) -> Result<(), String> {
+        write_json(&self.config.join("settings.json"), s)
+    }
+
+    pub fn mine(&self) -> Mine {
+        read_json(&self.state.join("state.json"))
+    }
+
+    fn save(&self, m: &Mine) -> Result<(), String> {
+        write_json(&self.state.join("state.json"), m)
+    }
+
+    fn channel_name(&self) -> &'static str {
+        if self.settings().early { "early" } else { "stable" }
+    }
+
+    fn feed_base(&self) -> String {
+        std::fs::read_to_string(self.sys.path("usr/share/rekindle/feed"))
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .unwrap_or_default()
+    }
+
+    fn url(&self, channel: &Channel, f: &feed::File) -> String {
+        let tag = if f.tag.is_empty() { &channel.tag } else { &f.tag };
+        format!("{}/{tag}/{}", self.feed_base(), f.name)
+    }
+
+    /// Downloads `url` into `to`, going on where an earlier try stopped.
+    fn fetch(&self, url: &str, to: &Path, max: u64) -> Result<(), Get> {
+        let protocols = if cfg!(feature = "test-hooks") { "=https,http" } else { "=https" };
+        for resume in [true, false] {
+            if !resume {
+                let _ = std::fs::remove_file(to);
+            }
+            let out = self
+                .sys
+                .command("curl")
+                // -q first: no ~/.curlrc. A plain name, nothing about this computer.
+                .args(["-q", "--fail", "--silent", "--show-error", "--location", "--user-agent", "rekindle"])
+                .args(["--proto", protocols, "--proto-redir", protocols, "--connect-timeout", "20"])
+                .args(["--speed-limit", "100", "--speed-time", "60", "--max-filesize", &max.to_string()])
+                .args(["--continue-at", "-", "--output"])
+                .arg(to)
+                .args(["--", url])
+                .output()
+                .map_err(|e| Get::Failed(format!("curl: {e}")))?;
+            if out.status.success() {
+                return Ok(());
+            }
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            match out.status.code() {
+                Some(5 | 6 | 7 | 16 | 18 | 28 | 35 | 52 | 56 | 92) => return Err(Get::Offline(said)),
+                // The server would not go on from there: start again.
+                Some(22 | 33 | 36) if resume && to.exists() => continue,
+                Some(23) => return Err(Get::Failed("There is not enough room for the download.".into())),
+                Some(63) => return Err(Get::Failed("The server sent more than the listed size.".into())),
+                _ => return Err(Get::Failed(said)),
+            }
+        }
+        Err(Get::Failed("The download could not be started again.".into()))
+    }
+
+    /// The signed channel file and release, verified as far as the user's side
+    /// can; root does it all again.
+    fn feed(&self, mine: &mut Mine) -> Result<(Channel, Release), Trouble> {
+        let name = self.channel_name();
+        let dir = self.cache.join("feed");
+        std::fs::create_dir_all(&dir).map_err(|e| Err(Get::Failed(e.to_string())))?;
+        let base = self.feed_base();
+        let get = |url: String, name: &str| -> Result<Vec<u8>, Trouble> {
+            let at = dir.join(name);
+            let _ = std::fs::remove_file(&at);
+            self.fetch(&url, &at, feed::MAX_META).map_err(Err)?;
+            std::fs::read(&at).map_err(|e| Err(Get::Failed(e.to_string())))
+        };
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let keys = self.sys.keys();
+        let pair = || -> Result<(Vec<u8>, Vec<u8>), Trouble> {
+            Ok((
+                get(format!("{base}/feed/channel-{name}.json"), "channel.json")?,
+                get(format!("{base}/feed/channel-{name}.json.minisig"), "channel.json.minisig")?,
+            ))
+        };
+        let (mut c, mut cs) = pair()?;
+        // The two files are replaced one after the other when a release goes
+        // out; a mismatch in that moment is not a forgery.
+        if feed::signed(&keys, &c, &text(&cs)).is_err() {
+            std::thread::sleep(std::time::Duration::from_secs(if self.sys.is_real() { 20 } else { 0 }));
+            (c, cs) = pair()?;
+        }
+        let seen = |m: &std::collections::BTreeMap<String, u64>| m.get(name).copied().unwrap_or(0);
+        let seen = seen(&mine.serial).max(seen(&State::load(&self.sys).serial));
+        let channel = feed::channel(&keys, &c, &text(&cs), name, seen, feed::now()).map_err(Ok)?;
+        let r = get(format!("{base}/{}/release.json", channel.tag), "release.json")?;
+        let rs = get(format!("{base}/{}/release.json.minisig", channel.tag), "release.json.minisig")?;
+        let installed = self.sys.installed_version();
+        let release = feed::release(&keys, &r, &text(&rs), &channel, &installed).map_err(Ok)?;
+        mine.serial.insert(name.into(), channel.serial);
+        Ok((channel, release))
+    }
+
+    /// Records why looking or downloading did not work.
+    fn trouble(&self, mine: &mut Mine, why: Trouble) -> Result<(), String> {
+        mine.offline = false;
+        mine.step.clear();
+        let said = match why {
+            Ok(Refusal::Forged(s)) => {
+                mine.refused = s.clone();
+                mine.ready = false;
+                mine.available = None;
+                let _ = std::fs::remove_dir_all(self.files());
+                s
+            }
+            Ok(Refusal::Stale(s)) | Err(Get::Failed(s)) => {
+                mine.refused.clear();
+                mine.failed = s.clone();
+                s
+            }
+            Err(Get::Offline(s)) => {
+                mine.offline = true;
+                s
+            }
+        };
+        self.save(mine)?;
+        Err(said)
+    }
+
+    /// Forge's downloaded files, and the folder pacman reads them from.
+    fn files(&self) -> PathBuf {
+        self.cache.join("files")
+    }
+
+    /// pacman under fakeroot with a database of its own, as `checkupdates`
+    /// does: says what is coming without changing anything.
+    fn pacman(&self, config: &Path, args: &[&str]) -> Result<String, String> {
+        let mut c = self.sys.command("fakeroot");
+        c.args(["--", "/usr/bin/pacman", "--disable-sandbox", "--noconfirm", "--logfile", "/dev/null", "--dbpath"])
+            .arg(self.cache.join("db"))
+            .arg("--config")
+            .arg(config);
+        if !self.sys.is_real() {
+            c.arg("--root").arg(&self.sys.root).arg("--gpgdir").arg(self.sys.path("etc/pacman.d/gnupg"));
+        }
+        output(c.args(args))
+    }
+
+    /// What this release and Arch together would change here.
+    fn work_out(&self, channel: &Channel, release: &Release) -> Result<(PathBuf, Worked), Why> {
+        let e = |e: std::io::Error| Why::Other(e.to_string());
+        let db = self.cache.join("db");
+        std::fs::create_dir_all(db.join("sync")).map_err(e)?;
+        let local = db.join("local");
+        if local.symlink_metadata().is_err() {
+            std::os::unix::fs::symlink(self.sys.path("var/lib/pacman/local"), local).map_err(e)?;
+        }
+        let system = std::fs::read_to_string(self.sys.path("etc/pacman.conf")).map_err(e)?;
+        let config = self.cache.join("pacman.conf");
+        std::fs::write(&config, plan::config(&system, &self.files())).map_err(e)?;
+        // A rebuilt database can be older by its date than the one before it.
+        let _ = std::fs::remove_file(db.join(format!("sync/{REPO}.db")));
+        self.pacman(&config, &["-Sy"]).map_err(|s| Why::Other(plan::plain(&s)))?;
+        let root = State::load(&self.sys);
+        let run = |args: &[&str]| self.pacman(&config, args);
+        let ask = Ask { release, channel, previous: &root.packages, blocked: &root.blocked };
+        let worked = plan::work_out(&run, &ask)?;
+        Ok((config, worked))
+    }
+
+    /// The database of the release, which working an update out needs.
+    fn database(&self, channel: &Channel, release: &Release) -> Result<(), Trouble> {
+        let name = format!("{REPO}.db");
+        let Some(f) = release.files.iter().find(|f| f.name == name) else { return Ok(()) };
+        std::fs::create_dir_all(self.files()).map_err(|e| Err(Get::Failed(e.to_string())))?;
+        self.one_file(&self.url(channel, f), f)
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let mut mine = self.mine();
+        let (channel, release) = match self.feed(&mut mine) {
+            Ok(f) => f,
+            Err(e) => return self.trouble(&mut mine, e),
+        };
+        if let Err(e) = self.database(&channel, &release) {
+            return self.trouble(&mut mine, e);
+        }
+        mine.checked = feed::now();
+        mine.offline = false;
+        mine.refused.clear();
+        mine.failed.clear();
+        mine.waiting.clear();
+        let installed = self.sys.installed_version();
+        let worked = match self.work_out(&channel, &release) {
+            Ok((_, w)) => w,
+            Err(Why::Waiting(why)) => {
+                mine.waiting = why;
+                mine.available = None;
+                mine.ready = false;
+                return self.save(&mine);
+            }
+            Err(Why::Other(why)) => {
+                mine.failed = why.clone();
+                self.save(&mine)?;
+                return Err(why);
+            }
+        };
+        mine.held = worked.held.clone();
+        if worked.coming.is_empty() {
+            mine.available = None;
+            mine.ready = false;
+            return self.save(&mine);
+        }
+        let ours: Vec<String> =
+            worked.coming.iter().filter(|l| plan::is_ours(l)).map(|l| plan::name_of(l).to_string()).collect();
+        let forge = !ours.is_empty() && feed::compare(&release.version, &installed).is_gt();
+        let files: u64 = self
+            .wanted(&release, &worked)
+            .iter()
+            .filter(|f| !self.files().join(&f.name).exists())
+            .map(|f| f.size)
+            .sum();
+        let system: u64 = worked
+            .coming
+            .iter()
+            .filter(|l| !plan::is_ours(l))
+            .filter(|l| !self.has_package(plan::name_of(l), plan::version_of(l)))
+            .filter_map(|l| l.rsplit(' ').next()?.parse::<u64>().ok())
+            .sum();
+        let set = worked.id();
+        if mine.available.as_ref().is_none_or(|a| a.set != set) {
+            mine.ready = false;
+        }
+        mine.available = Some(Available {
+            version: release.version.clone(),
+            forge,
+            notes: if forge { release.notes.clone() } else { vec![] },
+            download_bytes: system + files,
+            forge_packages: ours,
+            system_packages: worked.system(),
+            kernel: worked.new_kernel(&running_kernel(&self.sys)),
+            restart: worked.restart,
+            urgent: channel.urgent.clone(),
+            set,
+        });
+        self.save(&mine)
+    }
+
+    /// Whether a system package is already in a cache.
+    fn has_package(&self, name: &str, version: &str) -> bool {
+        let start = format!("{name}-{version}-");
+        [self.cache.join("seed"), self.sys.path(SYSTEM_CACHE)].iter().any(|d| {
+            std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.starts_with(&start) && (n.ends_with(".pkg.tar.zst") || n.ends_with(".pkg.tar.xz"))
+            })
+        })
+    }
+
+    /// The release's files that this update needs: the database and the
+    /// packages that will be installed, nothing else.
+    fn wanted<'a>(&self, release: &'a Release, worked: &Worked) -> Vec<&'a feed::File> {
+        let coming: Vec<&str> =
+            worked.coming.iter().filter(|l| plan::is_ours(l)).map(|l| plan::name_of(l)).collect();
+        release
+            .files
+            .iter()
+            .filter(|f| {
+                f.name == format!("{REPO}.db")
+                    || release.packages.iter().any(|p| p.file == f.name && coming.contains(&p.name.as_str()))
+            })
+            .collect()
+    }
+
+    pub fn download(&self) -> Result<(), String> {
+        let Some(mut held) = lock(&self.cache.join("download.lock")) else {
+            return Err("A download is already running.".into());
+        };
+        let _ = held.set_len(0);
+        let _ = write!(held, "{}", std::process::id());
+        let mut mine = self.mine();
+        let (channel, release) = match self.feed(&mut mine) {
+            Ok(f) => f,
+            Err(e) => return self.trouble(&mut mine, e),
+        };
+        if mine.available.as_ref().is_none_or(|a| a.version != release.version) {
+            return Err("Look for updates first.".into());
+        }
+        mine.offline = false;
+        mine.refused.clear();
+        mine.failed.clear();
+        mine.ready = false;
+        self.save(&mine)?;
+        if let Err(e) = self.database(&channel, &release) {
+            return self.trouble(&mut mine, e);
+        }
+        let (config, worked) = match self.work_out(&channel, &release) {
+            Ok(w) => w,
+            Err(Why::Waiting(s) | Why::Other(s)) => return self.trouble(&mut mine, Err(Get::Failed(s))),
+        };
+        let files = self.wanted(&release, &worked);
+        // Older downloads are of no more use.
+        for e in std::fs::read_dir(self.files()).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !files.iter().any(|f| f.name == name || format!("{}.part", f.name) == name) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        let need = mine.available.as_ref().map_or(0, |a| a.download_bytes);
+        if free_space(&self.files()) < need.saturating_add(500 << 20) {
+            return self.trouble(&mut mine, Err(Get::Failed("There is not enough room for the download.".into())));
+        }
+        for f in &files {
+            if let Err(e) = self.one_file(&self.url(&channel, f), f) {
+                return self.trouble(&mut mine, e);
+            }
+        }
+        // So that "ready" means ready: the system's packages too.
+        let seed = self.cache.join("seed");
+        std::fs::create_dir_all(&seed).map_err(|e| e.to_string())?;
+        let wanted: Vec<String> = worked
+            .coming
+            .iter()
+            .map(|l| format!("{}-{}-", plan::name_of(l), plan::version_of(l)))
+            .collect();
+        for e in std::fs::read_dir(&seed).into_iter().flatten().flatten() {
+            if !wanted.iter().any(|w| e.file_name().to_string_lossy().starts_with(w)) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        let caches = [seed.to_string_lossy().into_owned(), self.sys.path(SYSTEM_CACHE).to_string_lossy().into_owned()];
+        let fetch = ["-Suw", "--cachedir", &caches[0], "--cachedir", &caches[1]];
+        if let Err(e) = self.pacman(&config, &worked.arguments(&fetch)) {
+            let why = plan::plain(&e);
+            return self.trouble(&mut mine, Err(if e.contains("failed retrieving") { Get::Offline(why) } else { Get::Failed(why) }));
+        }
+        mine.ready = true;
+        self.save(&mine)
+    }
+
+    fn one_file(&self, url: &str, f: &feed::File) -> Result<(), Trouble> {
+        let done = self.files().join(&f.name);
+        let good = |p: &Path| {
+            p.metadata().is_ok_and(|m| m.len() == f.size)
+                && std::fs::File::open(p).and_then(feed::sha256_of).is_ok_and(|h| h == f.sha256)
+        };
+        if good(&done) {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(&done);
+        let part = self.files().join(format!("{}.part", f.name));
+        // Twice: a part left from another build of the same name is not forgery.
+        for _ in 0..2 {
+            if part.metadata().map_or(0, |m| m.len()) < f.size {
+                self.fetch(url, &part, f.size).map_err(Err)?;
+            }
+            if good(&part) {
+                return std::fs::rename(&part, &done).map_err(|e| Err(Get::Failed(e.to_string())));
+            }
+            let _ = std::fs::remove_file(&part);
+        }
+        Err(Ok(Refusal::Forged(format!("{} is not the file the release lists.", f.name))))
+    }
+
+    /// Stops a running download; it goes on from there next time.
+    pub fn pause(&self) -> Result<(), String> {
+        let path = self.cache.join("download.lock");
+        if !path.exists() || lock(&path).is_some() {
+            return Ok(());
+        }
+        let pid: i32 = std::fs::read_to_string(&path).ok().and_then(|s| s.trim().parse().ok()).ok_or("cannot find the download")?;
+        // Its own process group, with curl in it.
+        if pid > 1 {
+            unsafe { libc::kill(-pid, libc::SIGTERM) };
+        }
+        Ok(())
+    }
+
+    /// Writes the download for root to check: no paths, only names and bytes.
+    fn send(&self, to: &mut impl Write) -> Result<(), String> {
+        let e = |e: std::io::Error| e.to_string();
+        let file = |to: &mut dyn Write, name: &str, at: &Path| -> Result<(), String> {
+            let mut f = std::fs::File::open(at).map_err(e)?;
+            let size = f.metadata().map_err(e)?.len();
+            bundle::entry(&mut &mut *to, name, size, &mut f).map_err(e)
+        };
+        bundle::start(to).map_err(e)?;
+        for name in ["channel.json", "channel.json.minisig", "release.json", "release.json.minisig"] {
+            file(to, name, &self.cache.join("feed").join(name))?;
+        }
+        let release: Release = read_json_strict(&self.cache.join("feed/release.json"))?;
+        for f in &release.files {
+            let at = self.files().join(&f.name);
+            if at.is_file() {
+                file(to, &f.name, &at)?;
+            }
+        }
+        for entry in std::fs::read_dir(self.cache.join("seed")).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let package = name.strip_suffix(".sig").unwrap_or(&name);
+            if (package.ends_with(".pkg.tar.zst") || package.ends_with(".pkg.tar.xz"))
+                && feed::good_file_name(&name)
+                && !release.files.iter().any(|f| f.name == package)
+                && entry.file_type().is_ok_and(|t| t.is_file())
+            {
+                file(to, &format!("seed/{name}"), &entry.path())?;
+            }
+        }
+        bundle::end(to).map_err(e)
+    }
+
+    fn helper(&self) -> Command {
+        if self.sys.is_real() {
+            let mut c = Command::new("/usr/bin/pkexec");
+            c.arg(HELPER);
+            c
+        } else {
+            self.sys.command("pkexec")
+        }
+    }
+
+    /// Asks for the password and hands the download over. Root installs apps at
+    /// once, or prepares the rest for a restart, which is left to the caller
+    /// (true: one is needed).
+    pub fn apply(&self, tonight: bool, without_undo: bool, progress: &mut dyn FnMut(&str)) -> Result<bool, String> {
+        let _held = lock(&self.cache.join("apply.lock")).ok_or("The update is already being prepared.")?;
+        let mut mine = self.mine();
+        if mine.available.is_none() || !mine.ready {
+            return Err("No update is downloaded.".into());
+        }
+        let mut c = self.helper();
+        c.args(["install", self.channel_name()]);
+        if tonight {
+            c.arg("--tonight");
+        }
+        if without_undo {
+            c.arg("--without-undo");
+        }
+        mine.failed.clear();
+        mine.refused.clear();
+        mine.step = "asking".into();
+        self.save(&mine)?;
+        let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| format!("pkexec: {e}"))?;
+        let mut stdin = child.stdin.take().ok_or("no pipe")?;
+        let out = child.stdout.take().ok_or("no pipe")?;
+        let (mut said, mut refused) = (String::new(), false);
+        let sent = std::thread::scope(|s| {
+            let sender = s.spawn(move || self.send(&mut stdin));
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
+                if let Some(step) = v["step"].as_str() {
+                    mine.step = step.into();
+                    let _ = self.save(&mine);
+                    progress(step);
+                } else if let Some(why) = v["refused"].as_str() {
+                    said = why.into();
+                    refused = true;
+                } else if let Some(why) = v["error"].as_str() {
+                    said = why.into();
+                }
+            }
+            sender.join().unwrap_or(Err("sending failed".into()))
+        });
+        let status = child.wait().map_err(|e| e.to_string())?;
+        mine.step.clear();
+        if status.success() {
+            let root = State::load(&self.sys);
+            let restart = root.phase == Phase::Prepared;
+            if !restart {
+                self.installed(&mut mine);
+                mine.welcomed = root.when;
+            }
+            self.save(&mine)?;
+            return Ok(restart);
+        }
+        let dismissed = matches!(status.code(), Some(126 | 127));
+        if said.is_empty() {
+            said = if dismissed {
+                "The password was not given.".into()
+            } else {
+                sent.err().unwrap_or_else(|| "The update could not be prepared.".into())
+            };
+        }
+        if refused {
+            mine.refused = said.clone();
+            mine.ready = false;
+            mine.available = None;
+            let _ = std::fs::remove_dir_all(self.files());
+        } else if !dismissed && !said.starts_with("NO-UNDO ") {
+            mine.failed = said.clone();
+        }
+        self.save(&mine)?;
+        Err(said)
+    }
+
+    /// The download of an installed update is of no more use.
+    fn installed(&self, mine: &mut Mine) {
+        let _ = std::fs::remove_dir_all(self.files());
+        let _ = std::fs::remove_dir_all(self.cache.join("seed"));
+        mine.available = None;
+        mine.ready = false;
+        mine.notified.clear();
+    }
+
+    fn root_step(&self, args: &[&str]) -> Result<(), String> {
+        output(self.helper().args(args)).map(|_| ()).map_err(|e| {
+            e.lines().next().unwrap_or("it was not done").trim_start_matches("rekindle-root: ").to_string()
+        })
+    }
+
+    pub fn back(&self) -> Result<(), String> {
+        self.root_step(&["back"])
+    }
+
+    pub fn cancel(&self) -> Result<(), String> {
+        self.root_step(&["cancel"])
+    }
+
+    pub fn skip(&self) -> Result<(), String> {
+        let mut mine = self.mine();
+        if let Some(a) = &mine.available {
+            mine.skipped = a.set.clone();
+        }
+        self.save(&mine)
+    }
+
+    /// Everything the page shows.
+    pub fn status(&self) -> serde_json::Value {
+        let mine = self.mine();
+        let root = State::load(&self.sys);
+        let now = feed::now();
+        let held = |name: &str| self.cache.join(name).exists() && lock(&self.cache.join(name)).is_none();
+        let available = mine.available.as_ref().filter(|a| a.set != mine.skipped);
+        let can_undo = root.undo
+            && matches!(root.phase, Phase::Good | Phase::Installed)
+            && now <= root.when + root::KEEP_DAYS * 86400;
+        let same = available.is_some_and(|a| a.set == root.set);
+        // What root last did is newer than what was last seen here.
+        let fresh = root.when >= mine.checked;
+        let (state, message) = if root.phase == Phase::Installing {
+            ("installing", String::new())
+        } else if root.phase == Phase::Prepared {
+            ("needs-restart", String::new())
+        } else if held("download.lock") {
+            ("downloading", String::new())
+        } else if held("apply.lock") {
+            ("preparing", mine.step.clone())
+        } else if !mine.refused.is_empty() {
+            ("refused", mine.refused.clone())
+        } else if !mine.failed.is_empty() {
+            ("failed", mine.failed.clone())
+        } else if root.phase == Phase::WentBack && (same || available.is_none() && fresh) {
+            ("went-back", root.message.clone())
+        } else if root.phase == Phase::Failed && (same || fresh) {
+            ("failed", root.message.clone())
+        } else if available.is_some() && mine.ready {
+            ("ready", String::new())
+        } else if mine.offline {
+            ("offline", String::new())
+        } else if available.is_some() {
+            ("available", String::new())
+        } else if !mine.waiting.is_empty() {
+            ("waiting", mine.waiting.clone())
+        } else if can_undo {
+            ("updated", String::new())
+        } else {
+            ("up-to-date", String::new())
+        };
+        let done: u64 = [self.files(), self.cache.join("seed")]
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
+            .filter_map(|e| e.metadata().ok())
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .sum();
+        serde_json::json!({
+            "state": state,
+            "message": message.trim_start_matches("NO-UNDO "),
+            // The page asks before updating a system with no way back.
+            "needs_no_undo_consent": message.starts_with("NO-UNDO "),
+            "installed": self.sys.installed_version(),
+            "available": available,
+            "downloaded_bytes": done,
+            "tonight": root.tonight,
+            "checked": mine.checked,
+            "held": mine.held,
+            "can_go_back": can_undo,
+            "back_version": root.from,
+            "back_until": root.when + root::KEEP_DAYS * 86400,
+            "updated_at": root.when,
+            "without_restart": root.live,
+            "new_config_files": root.pacnew,
+            "other_programs": root.foreign,
+            "settings": self.settings(),
+        })
+    }
+
+    fn metered(&self) -> bool {
+        let prop = self.sys.run(
+            "busctl",
+            &["get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"],
+        );
+        // 1 is yes, 3 is "probably".
+        matches!(prop.as_deref().map(str::trim), Ok("u 1" | "u 3"))
+    }
+
+    /// The timer, every few hours: the small signed list each time, so that an
+    /// urgent fix is told at once; a full look once a day or a week.
+    pub fn scheduled(&self) -> Result<(), String> {
+        self.welcome()?;
+        let settings = self.settings();
+        if settings.look == "asked" {
+            return Ok(());
+        }
+        let mut mine = self.mine();
+        let every = if settings.look == "weekly" { 7 * 86400 - 4 * 3600 } else { 20 * 3600 };
+        if feed::now().saturating_sub(mine.checked) < every {
+            // A failure is said at the next full look.
+            let Ok((c, _)) = self.feed(&mut mine) else { return Ok(()) };
+            if c.urgent.is_empty() || c.urgent == mine.urgent_told {
+                return Ok(());
+            }
+        }
+        self.check()?;
+        let Some(a) = self.mine().available else { return Ok(()) };
+        let root = State::load(&self.sys);
+        if a.set == mine.skipped || (matches!(root.phase, Phase::WentBack | Phase::Failed) && a.set == root.set) {
+            return Ok(());
+        }
+        if settings.download && !self.metered() {
+            self.download()?;
+        }
+        self.tell()
+    }
+
+    /// One notification, and no other until an update has been installed, a
+    /// new Forge version comes or a fix is urgent.
+    fn tell(&self) -> Result<(), String> {
+        let mut mine = self.mine();
+        let Some(a) = mine.available.clone() else { return Ok(()) };
+        let mark = if a.forge { format!("forge {}", a.version) } else { "system".into() };
+        let urgent = !a.urgent.is_empty() && a.urgent != mine.urgent_told;
+        if !urgent && (mine.notified == mark || (!a.forge && !mine.notified.is_empty())) {
+            return Ok(());
+        }
+        mine.notified = mark;
+        mine.urgent_told = a.urgent.clone();
+        self.save(&mine)?;
+        let what = if a.forge { format!("Forge {}", a.version) } else { "An update".into() };
+        let word = if mine.ready { "ready" } else { "here" };
+        let head = if urgent { format!("An important fix is {word}") } else { format!("{what} is {word}") };
+        let text = match (urgent, mine.ready) {
+            (true, _) => a.urgent.as_str(),
+            (_, false) => "Open Updates to download it.",
+            _ if a.restart => "It installs with a restart, whenever it suits you.",
+            _ => "Apps only: no restart needed.",
+        };
+        self.notify(&head, text)
+    }
+
+    /// At login: says once how the last update went.
+    pub fn welcome(&self) -> Result<(), String> {
+        let root = State::load(&self.sys);
+        let mut mine = self.mine();
+        if root.when <= mine.welcomed || !matches!(root.phase, Phase::Installed | Phase::Good | Phase::WentBack | Phase::Failed) {
+            return Ok(());
+        }
+        mine.welcomed = root.when;
+        if matches!(root.phase, Phase::Installed | Phase::Good) {
+            self.installed(&mut mine);
+        }
+        self.save(&mine)?;
+        match root.phase {
+            Phase::WentBack => self.notify(&format!("You are back on Forge {}", self.sys.installed_version()), &root.message),
+            Phase::Failed => self.notify("The update was not installed", &root.message),
+            // Applications applied at once were seen being applied.
+            _ if root.live => Ok(()),
+            _ => self.notify(
+                &format!("You are on Forge {}", self.sys.installed_version()),
+                if root.undo { "If something is not right, you can go back for 14 days." } else { "The update went well." },
+            ),
+        }
+    }
+
+    /// Quiet, and opening Updates if asked. It waits for that in a unit of its
+    /// own so that the caller can end.
+    fn notify(&self, head: &str, text: &str) -> Result<(), String> {
+        if !self.sys.is_real() {
+            return self.sys.run("notify-send", &[head, text]).map(|_| ());
+        }
+        let script = "a=$(notify-send -a Forge -i org.forgeos.temper -h boolean:suppress-sound:true -A open='Open Updates' -- \"$1\" \"$2\") && [ \"$a\" = open ] && exec temper --page updates";
+        let mut c = Command::new("/usr/bin/systemd-run");
+        c.args(["--user", "--collect", "--quiet", "--", "/usr/bin/sh", "-c", script, "sh", head, text]);
+        output(&mut c).map(|_| ())
+    }
+}
+
+impl Default for Client {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn running_kernel(sys: &Sys) -> String {
+    let release = sys.run("uname", &["-r"]).unwrap_or_default();
+    std::fs::read_to_string(sys.path("usr/lib/modules").join(release.trim()).join("pkgbase"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}

@@ -1,0 +1,17 @@
+# The Forge feed: its signed files and the rules for believing them. A crate of
+# its own so that the setup (Crucible) can install from the feed by the same
+# rules as the updater.
+[package]
+name = "rekindle-feed"
+version = "2.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "rekindle_feed"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+minisign-verify = "0.2"

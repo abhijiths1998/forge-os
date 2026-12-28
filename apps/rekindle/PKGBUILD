@@ -1,0 +1,57 @@
+# Rekindle: Forge OS's updates over the air (Rust). The maintainer's signing
+# tool (feature "release") is not part of the package. Built from this
+# directory by apps/build-packages.sh and utils/build-forge-2.sh.
+pkgname=rekindle
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Forge OS updates: signed releases, installed at restart, with a way back"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('pacman' 'curl' 'polkit' 'fakeroot' 'libarchive' 'systemd' 'util-linux' 'coreutils' 'btrfs-progs' 'libnotify')
+optdepends=('grub: the old system in the start menu if a new one does not start'
+            'snapper: the snapshot before an update, in its list'
+            'plymouth: the progress screen'
+            'dkms: drivers built on this computer are tried against a new kernel first')
+makedepends=('cargo')
+options=('!debug')
+
+build() {
+    cd "${startdir}"
+    cargo build --release --locked --bins --target-dir build/cargo
+}
+
+check() {
+    cd "${startdir}"
+    cargo test --release --locked --workspace --lib --target-dir build/cargo
+}
+
+package() {
+    cd "${startdir}"
+    local out=build/cargo/release
+    install -Dm755 "$out/rekindle" "${pkgdir}/usr/bin/rekindle"
+    install -Dm755 "$out/rekindle-root" "${pkgdir}/usr/lib/rekindle/rekindle-root"
+    install -Dm644 data/org.forgeos.rekindle.policy \
+        "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.rekindle.policy"
+    install -Dm644 data/feed "${pkgdir}/usr/share/rekindle/feed"
+    install -d "${pkgdir}/usr/share/rekindle/keys"
+    local key
+    for key in data/keys/*.pub; do
+        [[ -f $key ]] && install -m644 "$key" "${pkgdir}/usr/share/rekindle/keys/"
+    done
+    echo "${FORGE_VERSION:-${pkgver%.0}}" >"${pkgdir}/usr/share/rekindle/version"
+
+    local system="${pkgdir}/usr/lib/systemd/system" user="${pkgdir}/usr/lib/systemd/user" unit
+    for unit in rekindle-update rekindle-watch rekindle-tonight; do
+        install -Dm644 "data/$unit.service" "$system/$unit.service"
+    done
+    install -d "$system/system-update.target.wants" "$system/multi-user.target.wants"
+    ln -s ../rekindle-update.service "$system/system-update.target.wants/"
+    ln -s ../rekindle-watch.service "$system/multi-user.target.wants/"
+    for unit in rekindle-check.service rekindle-check.timer rekindle-welcome.service; do
+        install -Dm644 "data/$unit" "$user/$unit"
+    done
+    install -d "$user/timers.target.wants" "$user/graphical-session.target.wants"
+    ln -s ../rekindle-check.timer "$user/timers.target.wants/"
+    ln -s ../rekindle-welcome.service "$user/graphical-session.target.wants/"
+}

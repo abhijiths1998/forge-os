@@ -1,0 +1,8 @@
+[Unit]
+Description=Look for Forge updates
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rekindle check --scheduled
+Nice=10
+IOSchedulingClass=idle

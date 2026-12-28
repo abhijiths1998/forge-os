@@ -1,0 +1,247 @@
+//! Working an update out: the same steps for the user's side (to say what is
+//! coming) and for root (to install it). pacman is given by the caller.
+//!
+//! System packages come from Arch and Forge's from the release, in one
+//! transaction. Only what has a newer version is touched. Nothing is forced or
+//! left out to make it fit.
+
+use crate::feed::{self, Channel, REPO, Release};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::Path;
+
+pub type Pacman<'a> = dyn Fn(&[&str]) -> Result<String, String> + 'a;
+
+/// A new kernel that a driver built here did not build for.
+#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
+pub struct Blocked {
+    /// "name version" of the kernel.
+    pub packages: Vec<String>,
+    /// What IgnorePkg kept back then.
+    pub held: Vec<String>,
+    /// The driver packages that were coming with it: a new one is a new try.
+    pub drivers: Vec<String>,
+}
+
+pub struct Ask<'a> {
+    pub release: &'a Release,
+    pub channel: &'a Channel,
+    /// The package names of the release this computer has, to tell new ones.
+    pub previous: &'a [String],
+    pub blocked: &'a Blocked,
+}
+
+#[derive(Debug, Default)]
+pub struct Worked {
+    /// `forge-os/<name>` of packages this computer does not have yet.
+    pub targets: Vec<String>,
+    /// "repo name version size" of everything that will be installed.
+    pub coming: Vec<String>,
+    /// Packages IgnorePkg keeps back that have a newer version.
+    pub held: Vec<String>,
+    /// Something in use by the running session changes, or may.
+    pub restart: bool,
+}
+
+/// The name in a "repo name version size" line.
+pub fn name_of(line: &str) -> &str {
+    line.split(' ').nth(1).unwrap_or("")
+}
+
+pub fn version_of(line: &str) -> &str {
+    line.split(' ').nth(2).unwrap_or("")
+}
+
+pub fn is_ours(line: &str) -> bool {
+    line.split(' ').next() == Some(REPO)
+}
+
+impl Worked {
+    pub fn arguments<'a>(&'a self, first: &[&'a str]) -> Vec<&'a str> {
+        let mut args = first.to_vec();
+        args.extend(self.targets.iter().map(String::as_str));
+        args
+    }
+
+    /// Names one set of changes, to tell it from another.
+    pub fn id(&self) -> String {
+        let mut set: Vec<String> = self.coming.iter().map(|l| format!("{} {}", name_of(l), version_of(l))).collect();
+        set.sort();
+        feed::sha256(set.join("\n").as_bytes())[..16].to_string()
+    }
+
+    pub fn system(&self) -> usize {
+        self.coming.iter().filter(|l| !is_ours(l)).count()
+    }
+
+    /// The new version of the kernel `kernel`, if it changes.
+    pub fn new_kernel(&self, kernel: &str) -> Option<String> {
+        self.coming.iter().find(|l| name_of(l) == kernel).map(|l| version_of(l).to_string())
+    }
+}
+
+#[derive(Debug)]
+pub enum Why {
+    /// Not to be installed yet; nothing is wrong with this computer.
+    Waiting(String),
+    Other(String),
+}
+
+pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
+    let installed: HashSet<String> =
+        pacman(&["-Qq"]).map_err(|e| Why::Other(plain(&e)))?.lines().map(str::to_string).collect();
+    let mut w = Worked {
+        held: pacman(&["-Qu"])
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.ends_with("[ignored]"))
+            .filter_map(|l| l.split(' ').next())
+            .map(str::to_string)
+            .collect(),
+        targets: ask
+            .release
+            .packages
+            .iter()
+            .filter(|p| {
+                !p.optional
+                    && !installed.contains(&p.name)
+                    && !ask.previous.is_empty()
+                    && !ask.previous.contains(&p.name)
+            })
+            .map(|p| format!("{REPO}/{}", p.name))
+            .collect(),
+        ..Worked::default()
+    };
+    let args = w.arguments(&["-Su", "--print", "--print-format", "%r %n %v %s"]);
+    let out = pacman(&args).map_err(|e| unfit(ask.release, &e))?;
+    w.coming = out.lines().filter(|l| l.split(' ').count() == 4).map(str::to_string).collect();
+    let drivers = driver_packages(&w.coming);
+    for l in &w.coming {
+        let (name, version) = (name_of(l), version_of(l));
+        if let Some(bad) = ask.channel.bad.iter().find(|b| b.name == name && b.version == version) {
+            return Err(Why::Waiting(format!("Waiting: {name} {version} is known to be bad. {}", bad.why).trim().into()));
+        }
+        if ask.blocked.held == w.held
+            && ask.blocked.drivers == drivers
+            && ask.blocked.packages.contains(&format!("{name} {version}"))
+        {
+            return Err(Why::Waiting(format!("Waiting: a driver on this computer does not build for {name} {version}.")));
+        }
+    }
+    // Only applications, all from Forge, need no restart. Anything else, and
+    // anything unsure, does.
+    w.restart = !w.coming.iter().all(|l| {
+        is_ours(l) && ask.release.packages.iter().any(|p| p.live && p.name == name_of(l))
+    });
+    Ok(w)
+}
+
+/// "name version" of what brings a driver that is built here.
+pub fn driver_packages(coming: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = coming
+        .iter()
+        .filter(|l| name_of(l).contains("dkms") || name_of(l).contains("nvidia"))
+        .map(|l| format!("{} {}", name_of(l), version_of(l)))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Why pacman could not resolve it. If a Forge package is in the way, the
+/// cure is a new Forge release and there is nothing for the person to do.
+fn unfit(release: &Release, said: &str) -> Why {
+    let ours = said
+        .lines()
+        .filter(|l| l.contains("breaks dependency") || l.contains("unable to satisfy dependency") || l.contains("could not satisfy"))
+        .any(|l| {
+            l.split([' ', '\'', ':', ',']).any(|word| release.packages.iter().any(|p| p.name == word))
+        });
+    if ours {
+        Why::Waiting("Waiting for a Forge update: the newest system libraries don't fit this Forge yet.".into())
+    } else {
+        Why::Other(plain(said))
+    }
+}
+
+/// What pacman said, in words a person can act on.
+pub fn plain(said: &str) -> String {
+    let line = |pat: &str| {
+        said.lines()
+            .filter(|l| l.contains(pat))
+            .map(|l| l.trim_start_matches("error: ").trim_start_matches(":: ").trim_start_matches("warning: "))
+            .take(4)
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    let has = |pat: &str| said.contains(pat);
+    if has("unable to lock database") {
+        "Another program is installing or removing software. Wait for it, then try again.".into()
+    } else if has("are in conflict") || has("conflicting dependencies") {
+        format!("Two programs can't be installed together: {}. Remove one of them, then try again.", line("conflict"))
+    } else if has("could not satisfy dependencies") {
+        format!("The update does not fit the programs on this computer: {}{}", line("breaks dependency"), line("unable to satisfy"))
+    } else if has("invalid or corrupted package") || has("signature") || has("PGP") {
+        format!("A system package's signature was not accepted: {}", line("error:"))
+    } else if has("not enough free disk space") || has("No space left") {
+        "There is not enough room on the disk for the update.".into()
+    } else if has("failed retrieving file") || has("Could not resolve host") || has("failed to synchronize") {
+        "The system's package servers could not be reached. Check the internet connection and try again.".into()
+    } else {
+        let mut why = line("error:");
+        if why.is_empty() {
+            why = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it said nothing").trim().to_string();
+        }
+        format!("pacman could not work the update out: {why}")
+    }
+}
+
+/// The system's pacman.conf with the release's repository, at `repo`, in front.
+/// Whatever else it lists (chaotic-aur or not) and IgnorePkg stay as they are.
+pub fn config(system: &str, repo: &Path) -> String {
+    let ours = format!("[{REPO}]\nSigLevel = Optional TrustAll\nServer = file://{}\n\n", repo.display());
+    let (mut out, mut added, mut skip, mut in_options) = (String::new(), false, false, false);
+    for line in system.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            let name = t.trim_matches(['[', ']']);
+            in_options = name == "options";
+            // Our own, and the ISO build's local repository, which isn't there.
+            skip = name == REPO || name == "forge-os-local";
+            if !in_options && !added {
+                out.push_str(&ours);
+                added = true;
+            }
+        }
+        // Where the database and cache are is decided on the command line.
+        let key = t.split('=').next().unwrap_or("").trim();
+        if skip || (in_options && matches!(key, "DBPath" | "CacheDir" | "RootDir")) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if t == "[options]" {
+            out.push_str("CheckSpace\n");
+        }
+    }
+    if !added {
+        out.push('\n');
+        out.push_str(&ours);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_gets_our_repository_first() {
+        let got = config(
+            "[options]\nDBPath = /x\nIgnorePkg = a\n\n[forge-os-local]\nServer = file:///gone\n\n[core]\nInclude = /m\n",
+            Path::new("/s"),
+        );
+        assert!(!got.contains("forge-os-local") && !got.contains("/gone") && !got.contains("DBPath"));
+        assert!(got.find("[forge-os]").unwrap() < got.find("[core]").unwrap());
+        assert!(got.contains("CheckSpace") && got.contains("IgnorePkg = a"));
+    }
+}

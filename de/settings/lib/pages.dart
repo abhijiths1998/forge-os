@@ -12,6 +12,7 @@ import 'package:forge_ui/forge_ui.dart';
 import 'focus.dart';
 import 'main.dart';
 import 'permissions.dart';
+import 'updates.dart';
 
 class PageDef {
   const PageDef(this.id, this.title, this.icon, this.build, {this.fills = false});
@@ -39,6 +40,7 @@ final pages = <PageDef>[
   PageDef('bluetooth', 'Bluetooth', Icons.bluetooth_rounded, (m) => BluetoothPage(m: m)),
   PageDef('sound', 'Sound', Icons.volume_up_rounded, (m) => SoundPage(m: m)),
   PageDef('power', 'Power & battery', Icons.bolt_rounded, (m) => PowerPage(m: m)),
+  PageDef('updates', 'Updates', Icons.system_update_alt_rounded, (m) => UpdatesPage(palette: m.palette)),
   PageDef('about', 'About', Icons.info_rounded, (m) => AboutPage(m: m)),
 ];
 

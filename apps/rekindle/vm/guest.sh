@@ -1,0 +1,157 @@
+#!/bin/bash
+# Runs in the test machine at every start (vm/run.sh). The step it is on is kept
+# in /var/log/vmtest, which going back does not turn back.
+exec >/dev/ttyS0 2>&1
+export HOME=/root
+D=/var/log/vmtest
+say() { echo "VMTEST $*"; }
+fail() {
+    say "FAIL $*"
+    say "state: $(cat /var/lib/rekindle/state.json 2>/dev/null)"
+    cat $D/apply.log $D/back.log 2>/dev/null
+    tail -30 /var/log/rekindle.log 2>/dev/null
+    journalctl -b -n 40 --no-pager -u rekindle-watch -u rekindle-update -u polkit
+    sync
+    systemctl poweroff
+    exit 0
+}
+sub=$(findmnt -nvo FSROOT /)
+kernel=$(uname -r)
+say "up: root $sub kernel $kernel step $(cat $D/step 2>/dev/null)"
+modprobe dummy && [ -d /usr/lib/modules/"$kernel" ] || fail "the running kernel has no modules"
+# "early" runs before the watch service, which restarts the old system at once.
+if [ "$sub" = /@rekindle-before ]; then
+    if [ "${1:-}" = early ]; then
+        say "OK started from the old entry: kernel $kernel, modules loaded, $(tr ' ' '\n' </proc/cmdline | grep BOOT_IMAGE)"
+        echo "$kernel" >>$D/old-entry
+        sync
+    fi
+    exit 0
+fi
+[ "${1:-}" != early ] || exit 0
+sleep 8
+step=$(cat $D/step 2>/dev/null || echo broken)
+next() { echo "$1" >$D/step; sync; }
+arch() { rm -rf /var/log/vmtest/arch; cp -a $D/arch-"$1" $D/arch; }
+json() { rekindle --json "$@"; }
+want_state() { json status | grep -q "\"state\":\"$1\"" || fail "state is not $1: $(json status)"; }
+update() { # apply arguments
+    json check >/dev/null || fail "check: $(json status)"
+    json download >/dev/null || fail "download: $(json status)"
+    json apply "$@" >$D/apply.log || fail "apply: $(cat $D/apply.log)"
+}
+old_system() {
+    case $kernel in 6.18*) ;; *) fail "not the old kernel: $kernel" ;; esac
+    pacman -Q hearth | grep -q "1.0-1" || fail "not the old packages: $(pacman -Q hearth linux)"
+    cmp -s /boot/vmlinuz-linux /usr/lib/modules/"$kernel"/vmlinuz || fail "/boot holds another kernel"
+}
+new_system() {
+    case $kernel in 7.*) ;; *) fail "not the new kernel: $kernel" ;; esac
+    pacman -Q hearth | grep -q "1.0-2" || fail "not the new packages: $(pacman -Q hearth linux)"
+}
+fill_boot() { # leave less than a kernel and its image need
+    free=$(df --output=avail -B1M /boot | tail -1)
+    img=$(du -cm /boot/vmlinuz-linux /boot/initramfs-linux.img | tail -1 | cut -f1)
+    dd if=/dev/zero of=/boot/filler bs=1M count=$((free - img / 2)) status=none
+}
+
+case $step in
+broken) # A kernel update after which the system does not start.
+    arch broken
+    update --no-restart
+    want_state needs-restart
+    next after-broken
+    say "installing a kernel that will not start"
+    systemctl reboot
+    ;;
+after-broken)
+    old_system
+    grep -q . $D/old-entry || fail "the old entry was never booted"
+    want_state went-back
+    say "OK the computer went back by itself: $(json status | grep -o '"message":"[^"]*"')"
+    arch good
+    update --no-restart
+    next after-good
+    say "installing a good update"
+    systemctl reboot
+    ;;
+after-good)
+    new_system
+    # Somebody logs in on the screen.
+    systemd-run --unit=someone -p PAMName=login -p User=root -p TTYPath=/dev/tty2 -p StandardInput=tty \
+        -E XDG_SESSION_TYPE=wayland -E XDG_SESSION_CLASS=user -E XDG_SEAT=seat0 -E XDG_VTNR=2 sleep 600
+    chvt 2
+    for _ in $(seq 40); do
+        grep -q '"phase": *"good"' /var/lib/rekindle/state.json && break
+        sleep 3
+    done
+    grep -q '"phase": *"good"' /var/lib/rekindle/state.json || fail "not marked good: $(loginctl list-sessions)"
+    grep -q '^rekindle=' /boot/grub/grubenv && fail "GRUB still prefers the old system"
+    say "OK the good update is marked good"
+    next after-back
+    json back >$D/back.log || fail "back: $(cat $D/back.log)"
+    say "going back by choice"
+    sleep 5
+    systemctl reboot
+    ;;
+after-back)
+    old_system
+    say "OK went back by choice"
+    arch good
+    update --tonight
+    json status | grep -q '"tonight":true' || fail "not waiting for tonight"
+    next tonight
+    say "shutting down for the night"
+    systemctl poweroff
+    ;;
+tonight)
+    new_system
+    grep -q '"tonight": *false' /var/lib/rekindle/state.json || fail "still waiting for tonight"
+    say "OK installed at shutdown, then powered off"
+    json back >$D/back.log || fail "back: $(cat $D/back.log)"
+    next cut
+    sleep 5
+    systemctl reboot
+    ;;
+cut) # The harness pulls the plug while pacman writes.
+    old_system
+    arch good
+    update --no-restart
+    next after-cut
+    say "installing, and the power will go"
+    systemctl reboot
+    ;;
+after-cut)
+    old_system
+    say "OK a power cut while installing left the old system"
+    fill_boot
+    arch broken
+    : >$D/old-entry
+    update --no-restart
+    next after-full
+    say "installing a kernel that will not start, with /boot full"
+    systemctl reboot
+    ;;
+after-full)
+    old_system
+    grep -q . $D/old-entry || fail "the old entry was never booted"
+    rm -f /boot/filler
+    want_state went-back
+    say "OK went back with no room for the old kernel on /boot"
+    # A card on NVIDIA's driver, and a new kernel that would have none.
+    mkdir -p /tmp/pci/0000:01:00.0
+    echo 0x10de >/tmp/pci/0000:01:00.0/vendor
+    echo 0x030000 >/tmp/pci/0000:01:00.0/class
+    ln -s ../nvidia /tmp/pci/0000:01:00.0/driver
+    mount --bind /tmp/pci /sys/bus/pci/devices || fail "no pretend card"
+    arch good
+    json check >/dev/null || fail "check: $(json status)"
+    json download >/dev/null || fail "download: $(json status)"
+    json apply --no-restart >$D/apply.log && fail "accepted a kernel with no NVIDIA module"
+    grep -q "NVIDIA driver" $D/apply.log || fail "refused for something else: $(cat $D/apply.log)"
+    [ -e /system-update ] && fail "an update is waiting all the same"
+    say "OK refused without an NVIDIA module: $(tail -1 $D/apply.log | grep -o '"error":"[^"]*"')"
+    say "done"
+    systemctl poweroff
+    ;;
+esac

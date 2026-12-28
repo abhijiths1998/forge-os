@@ -1,0 +1,17 @@
+# systemd's offline update (systemd.offline-updates(7)): runs at start-up,
+# outside the desktop, when /system-update points at Rekindle's folder.
+[Unit]
+Description=Install the Forge update
+DefaultDependencies=no
+ConditionPathIsSymbolicLink=/system-update
+Requires=sysinit.target
+After=sysinit.target system-update-pre.target systemd-journald.socket
+Before=system-update.target shutdown.target
+Conflicts=shutdown.target
+FailureAction=reboot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/rekindle/rekindle-root boot-apply
+TimeoutStartSec=infinity
+StandardOutput=journal+console

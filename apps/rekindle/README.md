@@ -1,0 +1,34 @@
+# Rekindle: Forge OS updates over the air
+
+What it must do is in `docs/UPDATES.md`. This is how it is made and tried.
+
+| | |
+|---|---|
+| `rekindle` | as the user: check, download, apply, back, settings (`--json` for Temper's page) |
+| `rekindle-root` | the root part (polkit action `org.forgeos.rekindle`): takes the files on standard input, checks them itself, and installs |
+| `rekindle-release` | the maintainer's tool behind `utils/release.sh`; not in the package |
+| `feed/` | verifying the signed lists, for Rekindle and the setup app |
+| `page/` | Temper's Updates page and the patch that adds it |
+| `vm/` | a test machine with real GRUB, btrfs, systemd and pacman |
+
+## The first release
+
+1. Make the key once, outside the repository, and keep a copy somewhere safe:
+
+       cargo run --release --features release --bin rekindle-release -- \
+           keygen ~/.config/forge-release/forge.key apps/rekindle/data/keys/forge.pub
+
+2. Commit `apps/rekindle/data/keys/forge.pub`. A second key kept in reserve
+   (`forge-spare.pub`, its secret half stored elsewhere) is the only way out if
+   the first is lost or stolen.
+3. `utils/release.sh 2.0 --notes notes.txt --dry-run`, then without `--dry-run`.
+4. The list of updates expires after 60 days: `utils/release.sh --refresh`.
+
+## Tests
+
+    cargo test --workspace --lib
+    unshare -rm cargo test --features release,test-hooks --test update
+    (cd page && flutter test)          # PICTURES=1 writes test/pictures
+    vm/build.sh DIR PORT && vm/run.sh DIR PORT
+
+`test-hooks` moves every path under `REKINDLE_ROOT`; it is never in the package.

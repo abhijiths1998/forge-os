@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Forge OS</vendor>
+  <action id="org.forgeos.rekindle.apply">
+    <description>Update Forge OS, or go back to the version before</description>
+    <message>Forge wants to update the system, or go back to how it was before an update</message>
+    <icon_name>org.forgeos.temper</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/rekindle/rekindle-root</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,8 @@
+# Runs at every start: marks an update good once somebody is on the desktop,
+# and takes the old system back if that doesn't happen.
+[Unit]
+Description=See that the Forge update works
+ConditionPathExists=/var/lib/rekindle/state.json
+
+[Service]
+ExecStart=/usr/lib/rekindle/rekindle-root watch

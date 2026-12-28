@@ -1,0 +1,670 @@
+//! Updating, going back, and everything that may try to stop either.
+//!
+//!   unshare -rm cargo test --features release,test-hooks --test update
+
+mod common;
+use common::*;
+use std::path::PathBuf;
+
+/// Forge 2.0 as installed: two applications, the shell, a kernel, a library.
+struct Start {
+    pc: Computer,
+    pk: PathBuf,
+}
+
+fn start(name: &str) -> Start {
+    let pc = Computer::new(name);
+    let pk = pc.dir.join("pkgs");
+    let base = vec![
+        app(&pk, "etch", "1.0-1", &[]),
+        app(&pk, "cinder", "1.0-1", &[]),
+        app(&pk, "hearth", "1.0-1", &[]),
+    ];
+    let system = vec![kernel(&pk, "6.1-1", false), package(&pk, "libfoo", "1-1", &[("usr/lib/libfoo.so.1", b"1")], &[])];
+    pc.arch(&system);
+    pc.install(&[base.clone(), system].concat());
+    pc.publish("2.0", &base, &[], None);
+    Start { pc, pk }
+}
+
+impl Start {
+    /// 2.1: a new shell (needs a restart) and a new Etch.
+    fn release_21(&self) -> PathBuf {
+        let new = [app(&self.pk, "hearth", "1.0-2", &[]), app(&self.pk, "etch", "1.0-2", &[])];
+        self.pc.publish("2.1", &new, &["cinder"], Some("2.0"))
+    }
+
+    fn ready(&self) {
+        let (ok, s) = self.pc.client(&["check"]);
+        assert!(ok, "{s}");
+        assert_eq!(s["state"], "available", "{s}");
+        let (ok, s) = self.pc.client(&["download"]);
+        assert!(ok, "{s}");
+        assert_eq!(s["state"], "ready", "{s}");
+    }
+
+    fn prepared(&self) {
+        self.ready();
+        let (ok, s) = self.pc.client(&["apply", "--no-restart"]);
+        assert!(ok, "{s}");
+        assert_eq!(s["state"], "needs-restart", "{s}");
+    }
+}
+
+fn old_system(pc: &Computer) {
+    let got = pc.installed();
+    assert!(got.contains("hearth 1.0-1") && got.contains("etch 1.0-1") && got.contains("linux 6.1-1"), "{got}");
+    assert_eq!(pc.boot_file("vmlinuz-linux"), "kernel 6.1-1");
+    assert_eq!(pc.boot_file("initramfs-linux.img"), "kernel 6.1-1");
+}
+
+#[test]
+fn update_becomes_good_and_can_be_undone() {
+    let s = start("good");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["available"]["restart"], true, "{st}");
+    assert_eq!(st["available"]["kernel"], "6.2-1");
+    assert_eq!(st["available"]["system_packages"], 1);
+    assert_eq!(st["available"]["notes"][0]["title"], "Better");
+    s.prepared();
+    assert!(s.pc.root().join("system-update").is_symlink());
+    old_system(&s.pc);
+
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!s.pc.root().join("system-update").is_symlink());
+    let got = s.pc.installed();
+    assert!(got.contains("hearth 1.0-2") && got.contains("linux 6.2-1") && got.contains("cinder 1.0-1"), "{got}\n{}", text(&out));
+    assert_eq!(s.pc.root_state()["phase"], "installed");
+    // Until it has started well, GRUB tries it once and then takes the old one.
+    assert!(s.pc.grubenv().contains("rekindle=new"));
+    let entry = s.pc.boot_file("grub/custom.cfg");
+    assert!(entry.contains("subvol=@rekindle-before") && entry.contains("/rekindle-old/vmlinuz"), "{entry}");
+    assert_eq!(s.pc.boot_file("rekindle-old/vmlinuz"), "kernel 6.1-1");
+
+    write(s.pc.dir.join("session"), "");
+    let out = s.pc.helper(&["watch"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    assert!(!s.pc.grubenv().contains("rekindle="), "{}", s.pc.grubenv());
+    assert!(!s.pc.dir.join("boot/rekindle-old").exists());
+    let (_, st) = s.pc.client(&["welcome"]);
+    assert_eq!(st["state"], "updated", "{st}");
+    assert_eq!(st["installed"], "2.1");
+    assert_eq!(st["back_version"], "2.0");
+    assert!(read(s.pc.dir.join("notified")).contains("You are on Forge 2.1"));
+
+    // Go back: the old root and the old /boot.
+    write(s.pc.root().join("etc/NetworkManager/system-connections/cafe"), "new network");
+    let (ok, st) = s.pc.client(&["back"]);
+    assert!(ok, "{st}");
+    old_system(&s.pc);
+    assert_eq!(read(s.pc.root().join("etc/NetworkManager/system-connections/cafe")), "new network");
+    let (_, st) = s.pc.client(&["status"]);
+    assert_eq!(st["installed"], "2.0", "{st}");
+    assert_eq!(st["can_go_back"], false);
+    assert!(!s.pc.grubenv().contains("rekindle="));
+}
+
+#[test]
+fn a_system_that_nobody_gets_into_goes_back() {
+    let s = start("starts");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    for n in 1..3 {
+        s.pc.helper(&["watch"], b"");
+        assert_eq!(s.pc.root_state()["phase"], "installed", "start {n}");
+    }
+    s.pc.helper(&["watch"], b"");
+    old_system(&s.pc);
+    let (_, st) = s.pc.client(&["status"]);
+    assert_eq!(st["state"], "went-back", "{st}");
+    // Not offered by itself again, and no restart loop.
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["state"], "went-back", "{st}");
+}
+
+#[test]
+fn a_kernel_that_does_not_start_goes_back_from_the_old_entry() {
+    let s = start("oldentry");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    // GRUB took the old entry: the root is the snapshot.
+    write(s.pc.dir.join("rootsub"), "@rekindle-before\n");
+    let real = s.pc.dir.join("pool/@");
+    let out = s.pc.helper(&["watch"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    write(s.pc.dir.join("rootsub"), "@\n");
+    assert!(real.exists());
+    old_system(&s.pc);
+    assert_eq!(s.pc.root_state()["phase"], "went-back");
+}
+
+#[test]
+fn a_broken_image_or_a_lost_driver_goes_back_at_once() {
+    let s = start("image");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", true)]);
+    s.prepared();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    old_system(&s.pc);
+    let st = s.pc.root_state();
+    assert_eq!(st["phase"], "went-back", "{st}");
+    assert!(st["message"].as_str().unwrap().contains("initramfs-linux.img"), "{st}");
+
+    let s = start("driver");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    // Built for the old kernel, and after the update for no kernel.
+    write(s.pc.dir.join("dkms"), "nvidia/550, 6.1, x86_64: installed\n");
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    old_system(&s.pc);
+    let st = s.pc.root_state();
+    assert!(st["message"].as_str().unwrap().contains("nvidia"), "{st}");
+    // The same packages are not tried again.
+    let (_, st) = s.pc.client(&["check"]);
+    assert!(st["state"] == "waiting" || st["state"] == "went-back", "{st}");
+    assert!(st["available"].is_null(), "{st}");
+}
+
+#[test]
+fn a_driver_that_does_not_build_is_found_before_the_restart() {
+    let s = start("trial");
+    nvidia_card(&s.pc);
+    s.release_21();
+    let headers = package(&s.pk, "linux-headers", "6.1-1", &[("usr/lib/modules/6.1/build/Makefile", b"old")], &[]);
+    s.pc.install(&[headers]);
+    s.pc.arch(&[
+        kernel(&s.pk, "6.2-1", false),
+        package(&s.pk, "linux-headers", "6.2-1", &[("usr/lib/modules/6.2/build/Makefile", b"new")], &[]),
+    ]);
+    write(s.pc.dir.join("dkms"), "nvidia/550, 6.1, x86_64: installed\n");
+    write(s.pc.root().join("usr/src/nvidia-550/dkms.conf"), "x");
+    write(s.pc.dir.join("dkms-fail"), "");
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok);
+    assert!(st["error"].as_str().unwrap().contains("nvidia 550 does not build"), "{st}");
+    assert!(!s.pc.root().join("system-update").is_symlink());
+    old_system(&s.pc);
+}
+
+/// An NVIDIA card running on NVIDIA's driver.
+fn nvidia_card(pc: &Computer) {
+    let card = pc.root().join("sys/bus/pci/devices/0000:01:00.0");
+    write(card.join("vendor"), "0x10de\n");
+    write(card.join("class"), "0x030000\n");
+    std::os::unix::fs::symlink("../../../bus/pci/drivers/nvidia", card.join("driver")).unwrap();
+}
+
+#[test]
+fn a_card_on_nvidia_keeps_its_driver_or_keeps_its_kernel() {
+    let s = start("card");
+    nvidia_card(&s.pc);
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.ready();
+    // Nothing would give the new kernel a driver: nothing is installed.
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("none for the new kernel 6.2"), "{st}");
+    assert!(!s.pc.root().join("system-update").is_symlink());
+    old_system(&s.pc);
+
+    // A ready-made module for that very kernel is as good as a built one.
+    let s = start("card-ready");
+    nvidia_card(&s.pc);
+    s.release_21();
+    let module = [("usr/lib/modules/6.2/extramodules/nvidia.ko.zst", &b"m"[..])];
+    s.pc.install(&[package(&s.pk, "nvidia-open", "1-1", &[("usr/share/old-module", b"m")], &[])]);
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false), package(&s.pk, "nvidia-open", "1-2", &module, &[])]);
+    s.prepared();
+}
+
+#[test]
+fn an_application_alone_is_applied_at_once() {
+    let s = start("apps");
+    // A program that is open while it is replaced.
+    let open = std::fs::File::open(s.pc.root().join("usr/bin/forge-etch")).unwrap();
+    s.pc.publish("2.1", &[app(&s.pk, "etch", "1.0-2", &[])], &["cinder", "hearth"], Some("2.0"));
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["available"]["restart"], false, "{st}");
+    assert_eq!(st["available"]["forge_packages"], serde_json::json!(["etch"]));
+    s.pc.feed.log.lock().unwrap().clear();
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(ok, "{st}");
+    let asked = s.pc.feed.log.lock().unwrap().clone();
+    let packages: Vec<&String> = asked.iter().filter(|p| p.contains(".pkg.")).collect();
+    assert_eq!(packages, ["v2.1/etch-1.0-2-any.pkg.tar.zst"], "{asked:?}");
+
+    let (ok, st) = s.pc.client(&["apply"]);
+    assert!(ok, "{st}");
+    assert_eq!(st["state"], "updated", "{st}");
+    assert_eq!(st["installed"], "2.1");
+    assert!(s.pc.installed().contains("etch 1.0-2"));
+    assert!(!s.pc.root().join("system-update").is_symlink());
+    assert!(!read(s.pc.dir.join("systemctl")).contains("reboot"));
+    // The open one still reads what it opened.
+    let mut old = Vec::new();
+    std::io::Read::read_to_end(&mut &open, &mut old).unwrap();
+    assert_eq!(old, body("etch", "1.0-1"));
+    assert!(s.pc.dir.join("pool/@rekindle-before").exists());
+}
+
+#[test]
+fn an_application_that_needs_newer_system_parts_is_not_applied_alone() {
+    let s = start("needs");
+    let newer = app(&s.pk, "etch", "1.0-2", &["depend = libfoo>=2"]);
+    s.pc.publish("2.1", &[newer], &["cinder", "hearth"], Some("2.0"));
+    // Arch doesn't have it yet: wait, do nothing.
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["state"], "waiting", "{st}");
+    assert!(st["message"].as_str().unwrap().contains("Forge"), "{st}");
+    s.pc.arch(&[package(&s.pk, "libfoo", "2-1", &[("usr/lib/libfoo.so.2", b"2")], &[])]);
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["available"]["restart"], true, "{st}");
+}
+
+#[test]
+fn system_packages_need_no_forge_release_and_held_ones_stay() {
+    let s = start("system");
+    s.pc.install(&[package(&s.pk, "heldpkg", "1-1", &[("usr/share/held", b"1")], &[])]);
+    s.pc.arch(&[
+        package(&s.pk, "heldpkg", "2-1", &[("usr/share/held", b"2")], &[]),
+        package(&s.pk, "libfoo", "1-2", &[("usr/lib/libfoo.so.1", b"12")], &[]),
+    ]);
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["state"], "available", "{st}");
+    assert_eq!(st["available"]["forge"], false);
+    assert_eq!(st["held"], serde_json::json!(["heldpkg"]));
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    let got = s.pc.installed();
+    assert!(got.contains("libfoo 1-2") && got.contains("heldpkg 1-1"), "{got}");
+
+    // A version that is known to be bad is waited out.
+    s.pc.arch(&[package(&s.pk, "libfoo", "1-3", &[("usr/lib/libfoo.so.1", b"13")], &[])]);
+    s.pc.point("2.0", s.pc.next_serial(), 30, "libfoo 1-3 It breaks sound.\n", "");
+    write(s.pc.dir.join("session"), "");
+    s.pc.helper(&["watch"], b"");
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["state"], "waiting", "{st}");
+    assert!(st["message"].as_str().unwrap().contains("It breaks sound"));
+}
+
+#[test]
+fn nothing_that_is_not_genuine_is_taken() {
+    let s = start("forged");
+    let dir = s.release_21();
+    let channel = s.pc.dir.join("feed/feed/channel-stable.json");
+    let good = (read(&channel), read(channel.with_extension("json.minisig")));
+    let refused = |why: &str| {
+        let (ok, st) = s.pc.client(&["check"]);
+        assert!(!ok && st["state"] == "refused", "{why}: {st}");
+        assert!(!s.pc.root().join("system-update").is_symlink());
+    };
+    let failed = |why: &str| {
+        let (ok, st) = s.pc.client(&["check"]);
+        assert!(!ok && st["state"] == "failed", "{why}: {st}");
+    };
+    let restore = || {
+        write(&channel, &good.0);
+        write(channel.with_extension("json.minisig"), &good.1);
+    };
+
+    // Changed after signing.
+    write(&channel, good.0.replace("\"serial\": ", "\"serial\": 9"));
+    refused("changed list");
+    restore();
+    // Another key's signature.
+    let other = Computer::new("forged-other");
+    other.sign(&channel);
+    refused("other key");
+    restore();
+    // The description changed, or signed by someone else.
+    let release = dir.join("release.json");
+    let original = read(&release);
+    write(&release, original.replace("1.0-2", "1.0-9"));
+    refused("changed description");
+    write(&release, &original);
+    // Properly signed, but not the one the list names.
+    write(&release, original.replace("Things are better", "Things are worse"));
+    s.pc.sign(&release);
+    refused("swapped description");
+    write(&release, &original);
+    s.pc.sign(&release);
+    // Signed by the right key and hostile: a path, a command, an absurd size.
+    for (from, to) in [
+        ("\"name\": \"forge-os.db\"", "\"name\": \"../../etc/passwd\""),
+        ("\"tag\": \"v2.1\"", "\"tag\": \"..\""),
+        ("\"size\": ", "\"size\": 99999999999999"),
+        ("\"format\": 1", "\"format\": 1, \"run\": \"rm -rf /\""),
+    ] {
+        write(&release, original.replacen(from, to, 1));
+        s.pc.sign(&release);
+        s.pc.point_at_anything("2.1");
+        refused(to);
+    }
+    write(&release, &original);
+    s.pc.sign(&release);
+    // Expired.
+    s.pc.point("2.1", s.pc.next_serial(), 0, "", "");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    failed("expired");
+    // Replay: an older list after a newer one was seen.
+    s.pc.point("2.1", 900, 30, "", "");
+    assert!(s.pc.client(&["check"]).0);
+    s.pc.point("2.0", 899, 30, "", "");
+    refused("replay");
+    // Downgrade, with a new serial.
+    write(s.pc.root().join("usr/share/rekindle/version"), "2.1\n");
+    s.pc.point("2.0", 901, 30, "", "");
+    failed("downgrade");
+    write(s.pc.root().join("usr/share/rekindle/version"), "2.0\n");
+    old_system(&s.pc);
+}
+
+#[test]
+fn a_swapped_or_unlisted_file_never_reaches_pacman() {
+    let s = start("swapped");
+    let dir = s.release_21();
+    // The server gives other bytes of the same size.
+    let file = dir.join("etch-1.0-2-any.pkg.tar.zst");
+    let good = bytes(&file);
+    let mut evil = good.clone();
+    let n = evil.len();
+    evil[n / 2] ^= 1;
+    s.pc.client(&["check"]);
+    write(&file, &evil);
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(!ok && st["state"] == "refused", "{st}");
+    write(&file, &good);
+    s.ready();
+
+    // What root gets is checked by root, whatever the user's side did.
+    let cache = s.pc.dir.join("home/cache/rekindle");
+    let meta = ["channel.json", "channel.json.minisig", "release.json", "release.json.minisig"];
+    let bundle = |extra: &[(&str, &[u8])]| {
+        let mut out = Vec::new();
+        rekindle::bundle::start(&mut out).unwrap();
+        for m in meta {
+            let data = bytes(cache.join("feed").join(m));
+            rekindle::bundle::entry(&mut out, m, data.len() as u64, &mut &data[..]).unwrap();
+        }
+        for (name, data) in extra {
+            rekindle::bundle::entry(&mut out, name, data.len() as u64, &mut &data[..]).unwrap();
+        }
+        rekindle::bundle::end(&mut out).unwrap();
+        out
+    };
+    let db = bytes(cache.join("files/forge-os.db"));
+    for (why, extra) in [
+        ("swapped", vec![("forge-os.db", &db[..]), ("etch-1.0-2-any.pkg.tar.zst", &evil[..])]),
+        ("unlisted", vec![("forge-os.db", &db[..]), ("evil-1-1-any.pkg.tar.zst", &good[..])]),
+        ("path", vec![("forge-os.db", &db[..]), ("../../x", &good[..])]),
+        ("seed path", vec![("forge-os.db", &db[..]), ("seed/../../x.pkg.tar.zst", &good[..])]),
+        ("seed over ours", vec![("forge-os.db", &db[..]), ("seed/etch-1.0-2-any.pkg.tar.zst", &evil[..])]),
+        ("twice", vec![("forge-os.db", &db[..]), ("forge-os.db", &db[..])]),
+    ] {
+        let out = s.pc.helper(&["install", "stable"], &bundle(&extra));
+        assert_eq!(out.status.code(), Some(3), "{why}: {}", text(&out));
+        assert!(!s.pc.root().join("var/lib/rekindle/stage").exists(), "{why}");
+    }
+    // Cut off half way: not forged, but nothing happens.
+    let whole = bundle(&[("forge-os.db", &db[..])]);
+    let out = s.pc.helper(&["install", "stable"], &whole[..whole.len() / 2]);
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    // Without the helper's own list of channels, nothing.
+    assert!(!s.pc.helper(&["install", "nightly"], &whole).status.success());
+    assert!(!s.pc.helper(&["install", "stable", "--root=/x"], &whole).status.success());
+    old_system(&s.pc);
+}
+
+#[test]
+fn downloads_resume_and_the_network_may_go() {
+    let s = start("resume");
+    s.release_21();
+    s.pc.client(&["check"]);
+    s.pc.feed.cut.store(5000, std::sync::atomic::Ordering::SeqCst);
+    s.pc.feed.log.lock().unwrap().clear();
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(!ok && st["state"] == "offline", "{st}");
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(ok && st["state"] == "ready", "{st}");
+    let asked = s.pc.feed.log.lock().unwrap().join("\n");
+    assert!(asked.contains(" from 5000"), "{asked}");
+    // No server at all.
+    write(s.pc.root().join("usr/share/rekindle/feed"), "http://127.0.0.1:9/releases/download");
+    let (ok, st) = s.pc.client(&["check"]);
+    assert!(!ok, "{st}");
+    assert_eq!(st["state"], "ready", "what is downloaded stays ready: {st}");
+}
+
+#[test]
+fn things_in_the_way_stop_it_before_the_restart() {
+    let s = start("inway");
+    let new = [app(&s.pk, "hearth", "1.0-2", &[]), app(&s.pk, "newapp", "1.0-1", &[])];
+    s.pc.publish("2.1", &new, &["etch", "cinder"], Some("2.0"));
+    s.ready();
+    let apply = |why: &str| {
+        let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+        assert!(!ok, "{why}: {st}");
+        assert!(!s.pc.root().join("system-update").is_symlink());
+        st["error"].as_str().unwrap().to_string()
+    };
+    write(s.pc.root().join("var/lib/pacman/db.lck"), "");
+    assert!(apply("lock").contains("Another program"));
+    std::fs::remove_file(s.pc.root().join("var/lib/pacman/db.lck")).unwrap();
+
+    write(s.pc.dir.join("dismiss"), "");
+    assert!(apply("password").contains("password"));
+    std::fs::remove_file(s.pc.dir.join("dismiss")).unwrap();
+
+    write(s.pc.dir.join("fstype"), "ext4\n");
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["needs_no_undo_consent"] == true, "{st}");
+    write(s.pc.dir.join("fstype"), "btrfs\n");
+
+    let battery = s.pc.root().join("sys/class/power_supply/BAT0");
+    write(battery.join("type"), "Battery\n");
+    write(battery.join("capacity"), "12\n");
+    assert!(apply("battery").contains("battery"));
+    write(battery.join("capacity"), "80\n");
+    s.ready_again();
+}
+
+#[test]
+fn a_file_owned_by_nobody_is_found() {
+    let s = start("unowned");
+    s.pc.publish("2.1", &[package(&s.pk, "hearth", "1.0-2", &[("usr/bin/forge-hearth", b"2"), ("etc/mine", b"new")], &[])], &["etch", "cinder"], Some("2.0"));
+    write(s.pc.root().join("etc/mine"), "the user's");
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("/etc/mine"), "{st}");
+    assert_eq!(read(s.pc.root().join("etc/mine")), "the user's");
+}
+
+/// Kills the root part at every program it runs while installing, before and
+/// after, then starts the computer the way GRUB would.
+#[test]
+fn a_power_cut_at_any_step_leaves_a_system_that_starts() {
+    let mut cuts = 0;
+    for when in ["before", "after"] {
+        for n in 1.. {
+            let s = start(&format!("cut-{when}-{n}"));
+            s.release_21();
+            s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+            s.prepared();
+            write(s.pc.dir.join("die-at"), n.to_string());
+            write(s.pc.dir.join("die-when"), when);
+            write(s.pc.dir.join("count"), "0");
+            s.pc.helper(&["boot-apply"], b"");
+            let died = read(s.pc.dir.join("died"));
+            std::fs::remove_file(s.pc.dir.join("die-at")).unwrap();
+            if died.is_empty() {
+                break;
+            }
+            cuts += 1;
+            power_on(&s.pc, &format!("{when} {n}: {died}"));
+            let _ = std::fs::remove_dir_all(&s.pc.dir);
+        }
+    }
+    assert!(cuts > 20, "only {cuts} cuts");
+}
+
+/// GRUB's choice, then the services, until nothing restarts any more.
+fn power_on(pc: &Computer, cut: &str) {
+    let env = pc.grubenv();
+    if env.contains("rekindle=tried") {
+        write(pc.dir.join("rootsub"), "@rekindle-before\n");
+        pc.helper(&["watch"], b"");
+        write(pc.dir.join("rootsub"), "@\n");
+    } else {
+        // The new one, which must be able to start.
+        if env.contains("rekindle=new") {
+            write(pc.dir.join("boot/grub/grubenv"), "rekindle=tried\n");
+        }
+        pc.helper(&["boot-apply"], b"");
+        write(pc.dir.join("session"), "");
+        pc.helper(&["watch"], b"");
+    }
+    let got = pc.installed();
+    let old = got.contains("linux 6.1-1") && got.contains("hearth 1.0-1") && got.contains("etch 1.0-1");
+    let new = got.contains("linux 6.2-1") && got.contains("hearth 1.0-2") && got.contains("etch 1.0-2");
+    assert!(old || new, "{cut}: half an update: {got}");
+    let want = if old { "kernel 6.1-1" } else { "kernel 6.2-1" };
+    assert_eq!(pc.boot_file("vmlinuz-linux"), want, "{cut}");
+    assert_eq!(pc.boot_file("initramfs-linux.img"), want, "{cut}");
+    assert!(!pc.root().join("system-update").is_symlink(), "{cut}: it would loop");
+}
+
+/// A power cut while going back.
+#[test]
+fn a_power_cut_while_going_back_is_finished_later() {
+    let mut cuts = 0;
+    for when in ["before", "after"] {
+        for n in 1.. {
+            let s = start(&format!("back-{when}-{n}"));
+            s.release_21();
+            s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+            s.prepared();
+            s.pc.helper(&["boot-apply"], b"");
+            write(s.pc.dir.join("die-at"), n.to_string());
+            write(s.pc.dir.join("die-when"), when);
+            write(s.pc.dir.join("count"), "0");
+            s.pc.helper(&["back"], b"");
+            let died = read(s.pc.dir.join("died"));
+            std::fs::remove_file(s.pc.dir.join("die-at")).unwrap();
+            if died.is_empty() {
+                break;
+            }
+            cuts += 1;
+            let env = s.pc.grubenv();
+            if env.contains("rekindle=tried") {
+                write(s.pc.dir.join("rootsub"), "@rekindle-before\n");
+                s.pc.helper(&["watch"], b"");
+                write(s.pc.dir.join("rootsub"), "@\n");
+                old_system(&s.pc);
+            } else {
+                // Not yet begun, or finished: one of the two, whole.
+                let got = s.pc.installed();
+                let kernel = s.pc.boot_file("vmlinuz-linux");
+                let version = if got.contains("linux 6.1-1") { "kernel 6.1-1" } else { "kernel 6.2-1" };
+                assert_eq!(kernel, version, "{when} {n}: {died} {env}");
+            }
+            let _ = std::fs::remove_dir_all(&s.pc.dir);
+        }
+    }
+    assert!(cuts > 8, "only {cuts} cuts");
+}
+
+#[test]
+fn tonight_installs_at_shutdown_only_when_plugged_in() {
+    let s = start("tonight");
+    s.release_21();
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--tonight"]);
+    assert!(ok && st["tonight"] == true, "{st}");
+    assert!(!s.pc.root().join("system-update").is_symlink());
+    let supply = s.pc.root().join("sys/class/power_supply");
+    write(supply.join("AC/type"), "Mains\n");
+    write(supply.join("AC/online"), "0\n");
+    write(s.pc.dir.join("jobs"), "1 poweroff.target start waiting\n");
+    s.pc.helper(&["at-shutdown"], b"");
+    assert!(!s.pc.root().join("system-update").is_symlink(), "on battery");
+    write(supply.join("AC/online"), "1\n");
+    write(s.pc.dir.join("jobs"), "1 reboot.target start waiting\n");
+    s.pc.helper(&["at-shutdown"], b"");
+    assert!(!s.pc.root().join("system-update").is_symlink(), "a restart is not a shutdown");
+    write(s.pc.dir.join("jobs"), "1 poweroff.target start waiting\n");
+    s.pc.helper(&["at-shutdown"], b"");
+    assert!(s.pc.root().join("system-update").is_symlink());
+    s.pc.helper(&["boot-apply"], b"");
+    assert!(read(s.pc.dir.join("systemctl")).lines().any(|l| l == "--no-block poweroff"));
+    assert_eq!(s.pc.root_state()["phase"], "installed");
+}
+
+#[test]
+fn one_quiet_notification_and_at_once_for_an_urgent_one() {
+    let s = start("notes");
+    s.release_21();
+    s.pc.client(&["check", "--scheduled"]);
+    s.pc.client(&["check", "--scheduled"]);
+    let notes = read(s.pc.dir.join("notified"));
+    assert_eq!(notes.lines().count(), 1, "{notes}");
+    assert!(notes.contains("Forge 2.1 is ready"), "{notes}");
+    s.pc.point("2.1", s.pc.next_serial(), 30, "", "A hole in the browser is closed.");
+    s.pc.client(&["check", "--scheduled"]);
+    let notes = read(s.pc.dir.join("notified"));
+    assert!(notes.lines().count() == 2 && notes.contains("important fix"), "{notes}");
+}
+
+#[test]
+fn a_full_disk_or_boot_partition() {
+    let s = start("full");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.ready();
+    // A /boot of its own with next to nothing free.
+    let boot = s.pc.dir.join("boot");
+    let kept = s.pc.dir.join("boot-kept");
+    assert!(std::process::Command::new("cp").arg("-a").arg(&boot).arg(&kept).status().unwrap().success());
+    assert!(std::process::Command::new("mount").args(["-t", "tmpfs", "-o", "size=2m", "tmpfs"]).arg(&boot).status().unwrap().success());
+    assert!(std::process::Command::new("cp").arg("-a").arg(kept.join(".")).arg(&boot).status().unwrap().success());
+    write(boot.join("filler"), vec![0u8; 1_900_000]);
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("/boot"), "{st}");
+    assert!(std::process::Command::new("umount").arg(&boot).status().unwrap().success());
+    old_system(&s.pc);
+
+    // Root's folder on a small disk: the copy stops, nothing else happens.
+    let state = s.pc.root().join("var/lib/rekindle");
+    std::fs::create_dir_all(&state).unwrap();
+    assert!(std::process::Command::new("mount").args(["-t", "tmpfs", "-o", "size=1m", "tmpfs"]).arg(&state).status().unwrap().success());
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("room"), "{st}");
+    assert!(std::process::Command::new("umount").arg(&state).status().unwrap().success());
+    s.prepared_again();
+}
+
+impl Start {
+    fn ready_again(&self) {
+        let (ok, st) = self.pc.client(&["apply", "--no-restart"]);
+        assert!(ok && st["state"] == "needs-restart", "{st}");
+        let (ok, st) = self.pc.client(&["cancel"]);
+        assert!(ok && st["state"] == "ready", "{st}");
+        assert!(!self.pc.root().join("system-update").is_symlink());
+    }
+
+    fn prepared_again(&self) {
+        let (ok, st) = self.pc.client(&["apply", "--no-restart"]);
+        assert!(ok && st["state"] == "needs-restart", "{st}");
+    }
+}

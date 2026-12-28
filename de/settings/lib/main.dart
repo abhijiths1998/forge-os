@@ -274,7 +274,8 @@ class _SettingsHomeState extends State<SettingsHome> {
       const Positioned.fill(child: WindowDragArea()),
       Positioned.fill(child: Row(children: [
         Expanded(child: Text(pages[_page].title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text))),
-        if (!pages[_page].fills)
+        // Updates writes nothing to forge.toml.
+        if (!pages[_page].fills && pages[_page].id != 'updates')
           AnimatedOpacity(
             opacity: m.saved ? 0.6 : 1,
             duration: const Duration(milliseconds: 200),
