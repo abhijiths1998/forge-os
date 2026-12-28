@@ -3,15 +3,22 @@
 //! Prompter, with this program as the gate that asks.
 //!
 //!   ask_broker SHELL_BINARY [use:APP:PERMISSION]… [ask:APP:PERMISSION[:WORDS]]…
+//!     [share:APP:TITLE|TITLE…[:PREVIEWS]]
 //!
 //! APP is `org.example.<name>`; the name shown is <name>, capitalised.
-//! `wait:SECONDS` pauses before the next one.
+//! `wait:SECONDS` pauses before the next one. `share` raises the picker (only
+//! one a run): a screen and a window per title, with PREVIEWS/<n>.png beside
+//! them if there; the app `host` is a program that isn't boxed.
 
-use std::{path::PathBuf, thread, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
+};
 
 use touchstone::{
     clock::SystemClock,
-    engine::Engine,
+    engine::{Engine, Source},
     ipc::{Client, Request, Role, Subject},
     log::Log,
     password::PasswordCheck,
@@ -39,7 +46,7 @@ fn main() {
 
     let apps: Vec<String> = args[1..]
         .iter()
-        .filter(|a| !a.starts_with("wait:"))
+        .filter(|a| !a.starts_with("wait:") && !a.starts_with("share:host:"))
         .filter_map(|a| a.split(':').nth(1))
         .map(|id| {
             let last = id.rsplit('.').next().unwrap();
@@ -68,6 +75,10 @@ fn main() {
             thread::sleep(Duration::from_secs(secs.parse().expect("seconds")));
             continue;
         }
+        if let Some(share_args) = arg.strip_prefix("share:") {
+            gates.push(share(&socket, share_args));
+            continue;
+        }
         let mut part = arg.splitn(4, ':');
         let (what, app, permission) = (part.next().unwrap(), part.next().unwrap(), part.next().unwrap());
         // "files:pictures" comes as "files-pictures".
@@ -89,4 +100,29 @@ fn main() {
     loop {
         thread::park();
     }
+}
+
+/// The portal asking to share, and the compositor's list of what there is.
+fn share(socket: &Path, args: &str) -> Client {
+    let mut part = args.splitn(3, ':');
+    let (app, titles, previews) = (part.next().unwrap(), part.next().expect("titles"), part.next());
+    let app = if app == "host" { String::new() } else { app.to_string() };
+    let preview = |n: usize| previews.map(|dir| format!("{dir}/{n}.png")).filter(|p| Path::new(p).exists());
+    let mut sources = vec![Source { id: "screen:eDP-1".into(), window: false, title: "eDP-1".into(), app: String::new(), preview: preview(0) }];
+    sources.extend(titles.split('|').enumerate().map(|(i, title)| Source {
+        id: format!("window:{i}"),
+        window: true,
+        title: title.into(),
+        app: "org.example.slides".into(),
+        preview: preview(i + 1),
+    }));
+    let mut gate = Client::connect(socket, "gate").unwrap();
+    // Refused at once until the shell is there to ask.
+    gate.stream().set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+    while gate.request(Request::Share { subject: Subject::Portal(app.clone()), types: 3 }).is_ok() {
+        thread::sleep(Duration::from_millis(200));
+    }
+    // The first list this broker asked for.
+    gate.send(Request::Sources { request: 1, sources }).unwrap();
+    gate
 }

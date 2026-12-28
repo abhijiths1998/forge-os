@@ -47,7 +47,7 @@ impl PortalStore for Memory {
 }
 
 const STORE: &str = r#"{"version": 1, "apps": {
-  "org.example.huddle": {"name": "Huddle", "downloaded": false, "grants": {"camera": "always", "microphone": "always", "network": "always"}},
+  "org.example.huddle": {"name": "Huddle", "downloaded": false, "packaged": true, "grants": {"camera": "always", "microphone": "always", "network": "always"}},
   "org.example.darkroom": {"name": "Darkroom", "grants": {"files:pictures": "always"}},
   "org.example.pastebuddy": {"name": "PasteBuddy", "downloaded": true, "grants": {"network": "never"}},
   "file.Reel_AppImage.h0123456789abcdef": {"name": "Reel", "downloaded": true}

@@ -44,16 +44,21 @@ Future<AccessEffect> adminSetFull({
   password: password,
 );
 
-Future<AccessEffect> adminSetFlags({
+/// X11, user namespaces and the graphics card. Turning either of the first
+/// two on takes the password for an app not known to be a package's; it is
+/// wiped as [`admin_set_full`]'s is.
+Future<AccessEffect> adminSetRisks({
   required String app,
   required bool x11,
   required bool userns,
   required bool gpu,
-}) => RustLib.instance.api.crateApiAdminAdminSetFlags(
+  Uint8List? password,
+}) => RustLib.instance.api.crateApiAdminAdminSetRisks(
   app: app,
   x11: x11,
   userns: userns,
   gpu: gpu,
+  password: password,
 );
 
 /// The last 30 days, newest first.

@@ -115,6 +115,20 @@ class Access extends ChangeNotifier {
     return true;
   }
 
+  /// The one window or screen the person chose to share; refusing is
+  /// [answer] with null.
+  Future<bool> choose(AccessQuestion q, String source) async {
+    try {
+      await accessChoose(question: q.id, nonce: q.nonce, source: source);
+    } catch (e) {
+      debugPrint('touchstone: $e');
+      return false;
+    }
+    _queue.removeWhere((x) => x.id == q.id);
+    notifyListeners();
+    return true;
+  }
+
   /// Takes back everything the app is using, and says truthfully what that
   /// did.
   Future<void> stop(AppUse use) async {

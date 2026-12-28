@@ -208,8 +208,12 @@ pub fn admin_set_full(app: String, full: bool, password: Option<Vec<u8>>) -> Res
     changed(Request::SetKind { app: app_id(&app)?, kind, password })
 }
 
-pub fn admin_set_flags(app: String, x11: bool, userns: bool, gpu: bool) -> Result<AccessEffect, String> {
-    changed(Request::SetFlags { app: app_id(&app)?, x11, userns, gpu })
+/// X11, user namespaces and the graphics card. Turning either of the first
+/// two on takes the password for an app not known to be a package's; it is
+/// wiped as [`admin_set_full`]'s is.
+pub fn admin_set_risks(app: String, x11: bool, userns: bool, gpu: bool, password: Option<Vec<u8>>) -> Result<AccessEffect, String> {
+    let password = password.map(Secret);
+    changed(Request::SetRisks { app: app_id(&app)?, x11, userns, gpu, password })
 }
 
 /// The last 30 days, newest first.

@@ -128,7 +128,7 @@ pub fn rows(paths: &Paths, entries: &[App], records: &[AppState]) -> Vec<Row> {
         };
         rows.push(Row {
             network: internet(&record, downloaded),
-            needs_password: state.is_none() || record.downloaded,
+            needs_password: record.needs_password(),
             movable: target.is_some() && !forced && !flatpak,
             running: state.is_some_and(|s| s.running),
             name: entry.name.clone(),
@@ -165,7 +165,7 @@ pub fn rows(paths: &Paths, entries: &[App], records: &[AppState]) -> Vec<Row> {
             full: program || record.kind == Some(Kind::Full),
             flatpak,
             movable: file,
-            needs_password: record.downloaded,
+            needs_password: record.needs_password(),
             running: state.running,
             network: internet(&record, file),
             record,

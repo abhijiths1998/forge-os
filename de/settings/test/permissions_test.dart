@@ -244,6 +244,34 @@ void main() {
     await wait(tester, () => app(m, huddle).full);
   });
 
+  testWidgets('X11 and user namespaces take the password where full access would', (tester) async {
+    // Darkroom's record says nothing of a package: its origin isn't known.
+    const darkroom = 'org.example.darkroom';
+    final m = await open(tester, broker: ['seed']);
+    await select(tester, m, 'Darkroom');
+    expect(app(m, darkroom).needsPassword, isTrue);
+    await press(tester, find.text('Advanced'));
+    // The graphics card is no weakening that is asked for.
+    await press(tester, find.text('Graphics card'));
+    await wait(tester, () => !app(m, darkroom).gpu);
+    expect(find.text('Your password'), findsNothing);
+    await press(tester, find.text('X11 windows'));
+    await tester.enterText(find.byType(TextField).last, 'nope');
+    await tester.tap(find.text('Turn on'));
+    await wait(tester, () => find.text('That password isn\'t right.').evaluate().isNotEmpty);
+    expect(app(m, darkroom).x11, isFalse);
+    await tester.enterText(find.byType(TextField).last, 'hunter2');
+    await tester.tap(find.text('Turn on'));
+    await wait(tester, () => app(m, darkroom).x11);
+    await tester.pumpAndSettle();
+    expect(find.text('hunter2'), findsNothing);
+    expect(find.text('Turn on'), findsNothing);
+    // Turning it off again asks nothing.
+    await press(tester, find.text('X11 windows'));
+    await wait(tester, () => !app(m, darkroom).x11);
+    expect(find.text('Your password'), findsNothing);
+  });
+
   testWidgets('advanced names each risk', (tester) async {
     final m = await open(tester);
     await select(tester, m, 'Huddle');

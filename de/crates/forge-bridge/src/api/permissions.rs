@@ -44,6 +44,21 @@ pub struct AccessQuestion {
     pub app_words: Option<String>,
     pub terms: Vec<AccessTerm>,
     pub origin: AccessOrigin,
+    /// Non-empty: a picker of what to share (`terms` is once).
+    pub pick: Vec<AccessSource>,
+}
+
+/// A window or a screen that could be shared.
+#[derive(Clone, Debug)]
+pub struct AccessSource {
+    pub id: String,
+    pub window: bool,
+    /// Cleaned and cut by the broker; a screen's is its output's name.
+    pub title: String,
+    /// The window's app id; empty for a screen.
+    pub app: String,
+    /// A small PNG in the broker's private folder, gone with the question.
+    pub preview: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +132,7 @@ fn event(msg: Msg) -> AccessEvent {
                     Origin::DownloadedFile => AccessOrigin::DownloadedFile,
                     Origin::DownloadedPackage => AccessOrigin::DownloadedPackage,
                 },
+                pick: q.pick.into_iter().map(|s| AccessSource { id: s.id, window: s.window, title: s.title, app: s.app, preview: s.preview }).collect(),
             });
         }
         Msg::Withdrawn(id) => {
@@ -150,6 +166,12 @@ pub fn access_answer(question: u64, nonce: u64, allow: Option<AccessTerm>) -> Re
         AccessTerm::Always => Term::Always,
     });
     request(Request::Answer { question, nonce, allow }).map(|_| ())
+}
+
+/// "Share" on a picker: the one source the person chose. Not sharing is
+/// [`access_answer`] with `allow` absent.
+pub fn access_choose(question: u64, nonce: u64, source: String) -> Result<(), String> {
+    request(Request::Choose { question, nonce, source }).map(|_| ())
 }
 
 /// "Stop": the app has to ask again. The app stays open.

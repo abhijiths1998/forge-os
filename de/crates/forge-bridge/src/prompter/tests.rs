@@ -16,7 +16,7 @@ use std::{
 use forge_ipc::{read_frame, write_frame};
 use touchstone::{
     clock::SystemClock,
-    engine::{ARM_MS, Engine},
+    engine::{ARM_MS, Engine, Source},
     ipc::{Client, ClientMsg, Reply, Request, Role, ServerMsg, Subject},
     log::Log,
     password::PasswordCheck,
@@ -161,6 +161,29 @@ fn a_locked_screen_withdraws_the_question() {
     gate.send(Request::Locked(true)).unwrap();
     assert_eq!(next(&rx), Msg::Withdrawn(q.id));
     assert_eq!(gate.wait(id).unwrap(), Reply::Decision(false));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_share_is_a_picker_and_the_choice_reaches_the_gate() {
+    let d = dir();
+    let path = d.join("touchstone.sock");
+    let _broker = Broker::start(&d);
+    let rx = listen(path.clone());
+    assert_eq!(next(&rx), Msg::InUse(Vec::new()));
+    let mut gate = Client::connect(&path, "gate").unwrap();
+    let id = gate.send(Request::Share { subject: Subject::Portal("org.example.reel".into()), types: 3 }).unwrap();
+    let window = Source { id: "window:a1".into(), window: true, title: "Slides".into(), app: "org.example.slides".into(), preview: None };
+    // The compositor's answer; the broker numbers its lists from 1.
+    gate.send(Request::Sources { request: 1, sources: vec![window.clone()] }).unwrap();
+    let Msg::Ask(q) = next(&rx) else { panic!("no question") };
+    assert_eq!((q.permission, q.terms.clone(), q.pick.clone()), (Permission::Screen, vec![Term::Once], vec![window]));
+    let choose = Request::Choose { question: q.id, nonce: q.nonce, source: "window:a1".into() };
+    assert!(request(&path, choose.clone()).unwrap_err().contains("too soon"));
+    thread::sleep(Duration::from_millis(ARM_MS + 100));
+    assert_eq!(request(&path, choose).unwrap(), Reply::Ok);
+    assert_eq!(next(&rx), Msg::Withdrawn(q.id));
+    assert_eq!(gate.wait(id).unwrap(), Reply::Picked(Some("window:a1".into())));
     let _ = std::fs::remove_dir_all(&d);
 }
 

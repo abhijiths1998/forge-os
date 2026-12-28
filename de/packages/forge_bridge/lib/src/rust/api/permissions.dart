@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `event`, `request`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The questions and the in-use list, for as long as the shell listens.
 Stream<AccessEvent> accessEvents() =>
@@ -22,6 +22,18 @@ Future<void> accessAnswer({
   question: question,
   nonce: nonce,
   allow: allow,
+);
+
+/// "Share" on a picker: the one source the person chose. Not sharing is
+/// [`access_answer`] with `allow` absent.
+Future<void> accessChoose({
+  required BigInt question,
+  required BigInt nonce,
+  required String source,
+}) => RustLib.instance.api.crateApiPermissionsAccessChoose(
+  question: question,
+  nonce: nonce,
+  source: source,
 );
 
 /// "Stop": the app has to ask again. The app stays open.
@@ -131,6 +143,9 @@ class AccessQuestion {
   final List<AccessTerm> terms;
   final AccessOrigin origin;
 
+  /// Non-empty: a picker of what to share (`terms` is once).
+  final List<AccessSource> pick;
+
   const AccessQuestion({
     required this.id,
     required this.nonce,
@@ -140,6 +155,7 @@ class AccessQuestion {
     this.appWords,
     required this.terms,
     required this.origin,
+    required this.pick,
   });
 
   @override
@@ -151,7 +167,8 @@ class AccessQuestion {
       permission.hashCode ^
       appWords.hashCode ^
       terms.hashCode ^
-      origin.hashCode;
+      origin.hashCode ^
+      pick.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -165,7 +182,50 @@ class AccessQuestion {
           permission == other.permission &&
           appWords == other.appWords &&
           terms == other.terms &&
-          origin == other.origin;
+          origin == other.origin &&
+          pick == other.pick;
+}
+
+/// A window or a screen that could be shared.
+class AccessSource {
+  final String id;
+  final bool window;
+
+  /// Cleaned and cut by the broker; a screen's is its output's name.
+  final String title;
+
+  /// The window's app id; empty for a screen.
+  final String app;
+
+  /// A small PNG in the broker's private folder, gone with the question.
+  final String? preview;
+
+  const AccessSource({
+    required this.id,
+    required this.window,
+    required this.title,
+    required this.app,
+    this.preview,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      window.hashCode ^
+      title.hashCode ^
+      app.hashCode ^
+      preview.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AccessSource &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          window == other.window &&
+          title == other.title &&
+          app == other.app &&
+          preview == other.preview;
 }
 
 enum AccessTerm { once, whileOpen, always }

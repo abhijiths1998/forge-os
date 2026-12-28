@@ -7,8 +7,15 @@
 //  - a key counts only if it goes down and up again after that, so one held
 //    from before does nothing;
 //  - the app's own words are boxed off as the app's.
+//
+// A share is the same card with the windows and screens to pick from, none
+// picked beforehand. Their previews are pictures of the person's screen: they
+// are decoded here, never put in Flutter's image cache, and freed with the
+// card.
 
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +29,13 @@ import '../widgets/common.dart';
 
 /// How long all input is ignored (the broker refuses an early Allow too).
 const armDelay = Duration(milliseconds: 500);
+
+/// What the broker calls a program that isn't boxed and asks to share: there
+/// is no app to name.
+const hostSharer = 'local.program.hearth-portal';
+
+/// A preview is at most 320 px a side; anything much bigger isn't one.
+const _previewLimit = 1 << 20;
 
 /// The design's scrim.
 const _scrim = Color(0x9E0B0F24);
@@ -98,14 +112,26 @@ class AskCard extends StatefulWidget {
 }
 
 class _AskCardState extends State<AskCard> {
+  late final List<AccessSource> _sources = widget.question.pick;
+  bool get _picking => _sources.isNotEmpty;
+
   late final List<AccessTerm> _terms = [
     for (final t in widget.question.terms)
       if (!(t == AccessTerm.always && neverAlways(widget.question.permission))) t,
   ];
 
-  // What can be focused: the terms, then "Don't allow", then "Allow".
-  int get _deny => _terms.length;
-  int get _allow => _terms.length + 1;
+  // What can be focused: the things to share or the terms, then "Don't
+  // allow", then "Allow".
+  int get _choices => _picking ? _sources.length : _terms.length;
+  int get _deny => _choices;
+  int get _allow => _choices + 1;
+
+  /// The picked source (none to start with), the one the grid was left at,
+  /// and how many stand in a row.
+  int? _source;
+  int _at = 0, _columns = 3;
+  late final List<GlobalKey> _tiles = List.generate(_sources.length, (_) => GlobalKey());
+  final _previews = <int, ui.Image>{};
 
   late int _focus = _deny;
   late int _term = risky(widget.question.permission) || !_terms.contains(AccessTerm.whileOpen) ? 0 : _terms.indexOf(AccessTerm.whileOpen);
@@ -122,6 +148,29 @@ class _AskCardState extends State<AskCard> {
     HardwareKeyboard.instance.addHandler(_key);
     // Counted from when it is on screen, not from when it was asked for.
     WidgetsBinding.instance.addPostFrameCallback((_) => _rearm());
+    _loadPreviews();
+  }
+
+  /// One at a time. A preview that can't be read is left out, and nothing
+  /// about it is written anywhere.
+  Future<void> _loadPreviews() async {
+    for (final (i, source) in _sources.indexed) {
+      final path = source.preview;
+      if (path == null) continue;
+      if (!mounted) return;
+      try {
+        final file = File(path);
+        if (await file.length() > _previewLimit) continue;
+        final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+        final image = (await codec.getNextFrame()).image;
+        codec.dispose();
+        if (!mounted) {
+          image.dispose();
+          return;
+        }
+        setState(() => _previews[i] = image);
+      } catch (_) {}
+    }
   }
 
   void _rearm() {
@@ -136,6 +185,10 @@ class _AskCardState extends State<AskCard> {
   void dispose() {
     _arm?.cancel();
     HardwareKeyboard.instance.removeHandler(_key);
+    for (final image in _previews.values) {
+      image.dispose();
+    }
+    _previews.clear();
     super.dispose();
   }
 
@@ -146,9 +199,10 @@ class _AskCardState extends State<AskCard> {
       final back = key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowLeft;
       final forth = key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowRight;
       if (key == LogicalKeyboardKey.tab) {
-        _move(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
+        final by = HardwareKeyboard.instance.isShiftPressed ? -1 : 1;
+        _picking ? _tab(by) : _move(by);
       } else if (back || forth) {
-        _move(back ? -1 : 1);
+        _picking ? _arrow(key) : _move(back ? -1 : 1);
       } else {
         _downs[key] = _focus;
       }
@@ -167,14 +221,54 @@ class _AskCardState extends State<AskCard> {
     return true;
   }
 
-  void _move(int by) => setState(() => _focus = (_focus + by) % (_terms.length + 2));
+  void _move(int by) => _focusOn((_focus + by) % (_choices + 2));
+
+  void _focusOn(int at) {
+    setState(() {
+      _focus = at;
+      if (_picking && at < _choices) _at = at;
+    });
+    if (!_picking || at >= _choices) return;
+    // Scrolled into view with its ring, which is outside it.
+    final tile = _tiles[at].currentContext?.findRenderObject();
+    tile?.showOnScreen(rect: tile.paintBounds.inflate(5));
+  }
+
+  // With many windows the grid is one stop for Tab; the arrows move in it.
+  void _tab(int by) {
+    final stops = [_focus < _choices ? _focus : (_source ?? _at), _deny, _allow];
+    final now = _focus < _choices ? 0 : stops.indexOf(_focus);
+    _focusOn(stops[(now + by) % 3]);
+  }
+
+  void _arrow(LogicalKeyboardKey key) {
+    final up = key == LogicalKeyboardKey.arrowUp, down = key == LogicalKeyboardKey.arrowDown;
+    final back = up || key == LogicalKeyboardKey.arrowLeft;
+    if (_focus >= _choices) {
+      if (up) {
+        _focusOn(_source ?? _at);
+      } else if (!down) {
+        _focusOn(back ? _deny : _allow);
+      }
+      return;
+    }
+    final next = _focus + (back ? -1 : 1) * (up || down ? _columns : 1);
+    if (next >= 0 && next < _choices) {
+      _focusOn(next);
+    } else if (down) {
+      // The last row may be short; below it are the buttons.
+      _focusOn(_focus ~/ _columns < (_choices - 1) ~/ _columns ? _choices - 1 : _deny);
+    }
+  }
 
   void _press(int at) {
     if (!_armed || _sending) return;
     if (at == _deny) {
       _send(null);
     } else if (at == _allow) {
-      if (_terms.isNotEmpty) _send(_terms[_term]);
+      if (_picking ? _source != null : _terms.isNotEmpty) _send(_picking ? AccessTerm.once : _terms[_term]);
+    } else if (_picking) {
+      setState(() => _source = _at = _focus = at);
     } else {
       setState(() => _term = _focus = at);
     }
@@ -185,7 +279,10 @@ class _AskCardState extends State<AskCard> {
       _sending = true;
       _failed = false;
     });
-    final took = await Access.instance.answer(widget.question, allow);
+    final access = Access.instance;
+    final took = _picking && allow != null
+        ? await access.choose(widget.question, _sources[_source!].id)
+        : await access.answer(widget.question, allow);
     if (took || !mounted) return;
     // Refused (too soon, or the broker is in trouble): ask again from scratch.
     _downs.clear();
@@ -203,11 +300,20 @@ class _AskCardState extends State<AskCard> {
     final style = StillWater.of(s.palette);
     final entry = entryFor(q.app, s.apps);
     final words = q.appWords;
+    final host = _picking && q.app == hostSharer;
+    final title = !_picking
+        ? questionFor(q.permission, q.name)
+        : host
+            ? 'What do you want to share?'
+            : 'What may ${q.name} see?';
+    final why = !_picking
+        ? whyFor(q.permission)
+        : "${host ? "A program that isn't limited is asking. " : ''}It gets only what you pick, and nothing while the screen is locked.";
     return Semantics(
       scopesRoute: true,
       namesRoute: true,
       explicitChildNodes: true,
-      label: questionFor(q.permission, q.name),
+      label: title,
       child: IgnorePointer(
         ignoring: !_armed || _sending,
         child: SizedBox(
@@ -220,6 +326,7 @@ class _AskCardState extends State<AskCard> {
               child: DefaultTextStyle(
                 style: weighted(500, size: 15, color: style.ink, height: 1.45),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (!host) ...[
                   Row(children: [
                     AppTile(path: entry?.iconPath ?? '', name: q.name, size: 60),
                     const SizedBox(width: 16),
@@ -232,17 +339,23 @@ class _AskCardState extends State<AskCard> {
                     ),
                   ]),
                   const SizedBox(height: 22),
-                  Text(questionFor(q.permission, q.name),
+                  ],
+                  Text(title,
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                       style: weighted(500, size: 29, color: style.ink, height: 1.2, letterSpacing: -0.58)),
                   const SizedBox(height: 8),
-                  Text(whyFor(q.permission), style: weighted(500, size: 15, color: style.ink.withValues(alpha: 0.9), height: 1.45)),
+                  Text(why, style: weighted(500, size: 15, color: style.ink.withValues(alpha: 0.9), height: 1.45)),
                   if (words != null && words.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     _AppWords(name: q.name, words: words, style: style),
                   ],
                   const SizedBox(height: 18),
+                  if (_picking) ...[
+                    _grid(context, style),
+                    const SizedBox(height: 12),
+                    Text('Only this once. It asks again next time.', style: _dim(style)),
+                  ] else
                   for (final (i, t) in _terms.indexed) ...[
                     if (i > 0) const SizedBox(height: 9),
                     _Term(
@@ -255,19 +368,154 @@ class _AskCardState extends State<AskCard> {
                   ],
                   if (_failed) ...[
                     const SizedBox(height: 12),
-                    Text("That didn't go through. Nothing was allowed.", style: _dim(style)),
+                    Text("That didn't go through. Nothing was ${_picking ? 'shared' : 'allowed'}.", style: _dim(style)),
                   ],
                   const SizedBox(height: 20),
                   Row(children: [
-                    Expanded(child: _Button(label: "Don't allow", focused: _focus == _deny, style: style, onTap: () => _press(_deny))),
+                    Expanded(child: _Button(label: _picking ? "Don't share" : "Don't allow", focused: _focus == _deny, style: style, onTap: () => _press(_deny))),
                     const SizedBox(width: 12),
                     Expanded(
                       child: _Button(
-                          label: 'Allow', primary: true, ready: _armed, focused: _focus == _allow, style: style, onTap: () => _press(_allow)),
+                          label: _picking ? 'Share' : 'Allow',
+                          primary: true,
+                          ready: _armed && (!_picking || _source != null),
+                          focused: _focus == _allow,
+                          style: style,
+                          onTap: () => _press(_allow)),
                     ),
                   ]),
                 ]),
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The windows and screens, a few rows at a time.
+  Widget _grid(BuildContext context, StillWater style) {
+    final apps = ShellState.instance.apps;
+    final most = (MediaQuery.sizeOf(context).height - 450).clamp(150.0, 430.0);
+    return LayoutBuilder(builder: (context, box) {
+      _columns = box.maxWidth >= 440 ? 3 : (box.maxWidth >= 280 ? 2 : 1);
+      // Room for the focus ring, and for the scroll bar beside it.
+      final width = (box.maxWidth - 17 - 10 * (_columns - 1)) / _columns;
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: most),
+        child: _Scroll(
+          child: Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final (i, source) in _sources.indexed)
+              SizedBox(
+                key: _tiles[i],
+                width: width,
+                child: _Tile(
+                  source: source,
+                  app: source.window ? (entryFor(source.app, apps)?.name ?? source.app.split('.').last) : '',
+                  preview: _previews[i],
+                  chosen: i == _source,
+                  focused: i == _focus,
+                  style: style,
+                  onTap: () => _press(i),
+                ),
+              ),
+          ]),
+        ),
+      );
+    });
+  }
+}
+
+/// A scroll with its bar always there when there is more than fits.
+class _Scroll extends StatefulWidget {
+  const _Scroll({required this.child});
+  final Widget child;
+
+  @override
+  State<_Scroll> createState() => _ScrollState();
+}
+
+class _ScrollState extends State<_Scroll> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: Scrollbar(
+          controller: _controller,
+          thumbVisibility: true,
+          child: SingleChildScrollView(controller: _controller, padding: const EdgeInsets.fromLTRB(5, 5, 12, 5), child: widget.child),
+        ),
+      );
+}
+
+/// One thing that could be shared. Its title is its own program's words: one
+/// line, and what it really is said underneath.
+class _Tile extends StatelessWidget {
+  const _Tile(
+      {required this.source,
+      required this.app,
+      required this.preview,
+      required this.chosen,
+      required this.focused,
+      required this.style,
+      required this.onTap});
+  final AccessSource source;
+  final String app;
+  final ui.Image? preview;
+  final bool chosen, focused;
+  final StillWater style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = !source.window ? 'Whole screen' : (source.title.isEmpty ? 'Untitled' : source.title);
+    final kind = !source.window ? 'Screen ${source.title}' : (app.isEmpty ? 'Window' : '$app window');
+    return Semantics(
+      button: true,
+      selected: chosen,
+      focused: focused,
+      label: '$name. $kind',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        onTap: onTap,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: _Ring(
+            on: focused,
+            radius: 16,
+            color: style.accent,
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: _fill(style, chosen),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: chosen ? style.accent : Colors.transparent, width: 1.5),
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Container(
+                  height: 72,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(color: _fill(style, true), borderRadius: BorderRadius.circular(10)),
+                  child: preview != null
+                      ? RawImage(image: preview, fit: BoxFit.contain, filterQuality: FilterQuality.medium)
+                      : Icon(source.window ? Icons.web_asset_rounded : Icons.monitor_rounded, size: 28, color: style.dim),
+                ),
+                const SizedBox(height: 8),
+                Text(name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textDirection: TextDirection.ltr,
+                    style: weighted(650, size: 13.5, color: style.ink, height: 1.35)),
+                Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(500, size: 12, color: style.dim, height: 1.35)),
+              ]),
             ),
           ),
         ),

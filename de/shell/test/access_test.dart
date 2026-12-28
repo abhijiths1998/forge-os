@@ -2,6 +2,8 @@
 // real broker is tested in de/crates/forge-bridge/src/prompter/tests.rs.
 
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,7 @@ import 'package:hearth_shell/surfaces/in_use.dart';
 class _Api extends Fake implements RustLibApi {
   final answers = <(int, AccessTerm?)>[];
   final stopped = <(String, String)>[];
+  final chosen = <(int, String)>[];
   List<AccessApp> apps = [];
   var effects = <String, AccessEffect>{};
   var refuseAnswer = false, refuseStop = false;
@@ -28,6 +31,13 @@ class _Api extends Fake implements RustLibApi {
     if (refuseAnswer) throw 'too soon';
     expect(nonce, question * BigInt.from(1000));
     answers.add((question.toInt(), allow));
+  }
+
+  @override
+  Future<void> crateApiPermissionsAccessChoose({required BigInt question, required BigInt nonce, required String source}) async {
+    if (refuseAnswer) throw 'too soon';
+    expect(nonce, question * BigInt.from(1000));
+    chosen.add((question.toInt(), source));
   }
 
   @override
@@ -47,6 +57,8 @@ AccessEvent ask(int id,
         String name = 'Huddle',
         String? words,
         List<AccessTerm> terms = AccessTerm.values,
+        List<AccessSource> pick = const [],
+        String app = 'org.example.huddle',
         AccessOrigin origin = AccessOrigin.package}) =>
     AccessEvent(
       kind: AccessKind.ask,
@@ -55,12 +67,13 @@ AccessEvent ask(int id,
       question: AccessQuestion(
           id: BigInt.from(id),
           nonce: BigInt.from(id * 1000),
-          app: 'org.example.huddle',
+          app: app,
           name: name,
           permission: permission,
           appWords: words,
           terms: terms,
-          origin: origin),
+          origin: origin,
+          pick: pick),
     );
 
 AccessEvent withdrawn(int id) => AccessEvent(kind: AccessKind.withdrawn, withdrawn: BigInt.from(id), uses: const []);
@@ -83,6 +96,7 @@ void main() {
     api
       ..wait = null
       ..answers.clear()
+      ..chosen.clear()
       ..stopped.clear()
       ..apps = []
       ..effects = {}
@@ -443,5 +457,148 @@ void main() {
     await t.pump();
     expect(find.text('Huddle has full access'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+  });
+
+  group('sharing', () {
+    AccessSource window(int i, {String? title, String? preview}) => AccessSource(
+        id: 'window:$i', window: true, title: title ?? 'Window $i', app: 'org.example.slides', preview: preview);
+    const screen = AccessSource(id: 'screen:eDP-1', window: false, title: 'eDP-1', app: '');
+    AccessEvent share(int id, List<AccessSource> pick, {String app = 'org.example.huddle', String name = 'Huddle'}) =>
+        ask(id, permission: 'screen', terms: [AccessTerm.once], pick: pick, app: app, name: name);
+
+    bool picked(WidgetTester t, String name) =>
+        t.getSemantics(find.bySemanticsLabel(RegExp('^$name\\.'))).flagsCollection.isSelected == ui.Tristate.isTrue;
+
+    testWidgets('nothing is picked beforehand, and nothing is heard for 500 ms', (t) async {
+      final semantics = t.ensureSemantics();
+      access.apply(share(1, [screen, window(1)]));
+      await question(t);
+      expect(find.text('What may Huddle see?'), findsOneWidget);
+      await click(t, 'Window 1');
+      await click(t, 'Share');
+      await click(t, "Don't share");
+      await press(t, LogicalKeyboardKey.escape);
+      await armed(t);
+      expect((picked(t, 'Window 1'), picked(t, 'Whole screen')), (false, false));
+      // Nothing picked: Share does nothing.
+      await click(t, 'Share');
+      expect(api.chosen, isEmpty);
+      expect(api.answers, isEmpty);
+      await click(t, 'Window 1');
+      expect(picked(t, 'Window 1'), true);
+      await click(t, 'Share');
+      expect(api.chosen, [(1, 'window:1')]);
+      expect(api.answers, isEmpty);
+      expect(access.shown, isNull);
+      semantics.dispose();
+    });
+
+    testWidgets("Don't share is Don't allow, and focus starts there", (t) async {
+      access.apply(share(1, [screen]));
+      await question(t);
+      await armed(t);
+      await press(t, LogicalKeyboardKey.enter);
+      expect(api.answers, [(1, null)]);
+      expect(api.chosen, isEmpty);
+    });
+
+    testWidgets('by keyboard: the grid is one Tab stop, and Enter never shares', (t) async {
+      access.apply(share(1, [for (var i = 0; i < 7; i++) window(i)]));
+      await question(t);
+      await armed(t);
+      // Tab: Share, then the grid, at its first.
+      await press(t, LogicalKeyboardKey.tab);
+      await press(t, LogicalKeyboardKey.tab);
+      await press(t, LogicalKeyboardKey.arrowRight);
+      await press(t, LogicalKeyboardKey.arrowDown);
+      await press(t, LogicalKeyboardKey.enter); // picks window 4
+      expect(api.chosen, isEmpty);
+      await press(t, LogicalKeyboardKey.tab); // Don't share
+      await press(t, LogicalKeyboardKey.tab); // Share
+      await press(t, LogicalKeyboardKey.enter);
+      expect(api.chosen, isEmpty);
+      await press(t, LogicalKeyboardKey.space);
+      expect(api.chosen, [(1, 'window:4')]);
+    });
+
+    testWidgets('a program that is not boxed is not given an app name', (t) async {
+      access.apply(share(1, [screen], app: hostSharer, name: 'hearth-portal'));
+      await question(t);
+      expect(find.text('What do you want to share?'), findsOneWidget);
+      expect(find.textContaining('hearth-portal'), findsNothing);
+      expect(find.byType(AskCard), findsOneWidget);
+    });
+
+    testWidgets('64 windows with hostile titles fit a small screen and can all be reached', (t) async {
+      final long = 'Whole screen ${'W' * 300}';
+      access.apply(share(1, [for (var i = 0; i < 64; i++) window(i, title: i == 63 ? long : (i == 1 ? '' : null))]));
+      await question(t, size: const Size(420, 640));
+      await armed(t);
+      expect(t.takeException(), isNull);
+      expect(find.text('Untitled'), findsOneWidget);
+      // Up from "Don't share" into the grid, then down its 32 rows of two.
+      await press(t, LogicalKeyboardKey.arrowUp);
+      for (var i = 0; i < 31; i++) {
+        await press(t, LogicalKeyboardKey.arrowDown);
+      }
+      await press(t, LogicalKeyboardKey.arrowRight);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.space);
+      expect(t.getRect(find.text(long)).bottom, lessThan(t.getRect(find.text('Share')).top));
+      expect(t.getRect(find.text(long)).top, greaterThan(0));
+      await press(t, LogicalKeyboardKey.arrowDown); // Don't share
+      await press(t, LogicalKeyboardKey.arrowRight); // Share
+      await press(t, LogicalKeyboardKey.space);
+      expect(api.chosen, [(1, 'window:63')]);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('previews are drawn outside the image cache and freed with the card', (t) async {
+      final dir = Directory.systemTemp.createTempSync('pv');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final path = '${dir.path}/a.png';
+      await t.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawColor(const Color(0xFF336699), BlendMode.src);
+        final image = await recorder.endRecording().toImage(32, 20);
+        File(path).writeAsBytesSync((await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+        image.dispose();
+      });
+      File('${dir.path}/junk.png').writeAsStringSync('not a picture');
+      final printed = <String?>[];
+      final print = debugPrint;
+      debugPrint = (m, {wrapWidth}) => printed.add(m);
+      access.apply(share(1, [window(0, preview: path), window(1, preview: '${dir.path}/gone.png'), window(2, preview: '${dir.path}/junk.png'), window(3)]));
+      await question(t);
+      // Real file reads, finished in the test's own zone.
+      for (var i = 0; i < 40; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      debugPrint = print;
+      expect(printed, isEmpty);
+      expect(t.takeException(), isNull);
+      final raw = t.widget<RawImage>(find.byType(RawImage));
+      expect(raw.image!.width, 32);
+      expect((imageCache.currentSize, imageCache.liveImageCount), (0, 0));
+      // Withdrawn while open: the card and its pictures go.
+      final image = raw.image!;
+      access.apply(withdrawn(1));
+      await t.pumpWidget(MaterialApp(home: ListenableBuilder(listenable: s, builder: (_, _) => AskSurface())));
+      await t.pump();
+      expect(find.byType(AskCard), findsNothing);
+      expect(image.debugDisposed, true);
+    });
+
+    testWidgets('a refused choice says nothing was shared', (t) async {
+      api.refuseAnswer = true;
+      access.apply(share(1, [screen]));
+      await question(t);
+      await armed(t);
+      await click(t, 'Whole screen');
+      await click(t, 'Share');
+      expect(find.text("That didn't go through. Nothing was shared."), findsOneWidget);
+      await t.pump(armDelay);
+    });
   });
 }

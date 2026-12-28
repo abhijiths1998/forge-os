@@ -65,6 +65,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccessQuestion dco_decode_access_question(dynamic raw);
 
   @protected
+  AccessSource dco_decode_access_source(dynamic raw);
+
+  @protected
   AccessTerm dco_decode_access_term(dynamic raw);
 
   @protected
@@ -240,6 +243,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AccessApp> dco_decode_list_access_app(dynamic raw);
+
+  @protected
+  List<AccessSource> dco_decode_list_access_source(dynamic raw);
 
   @protected
   List<AccessTerm> dco_decode_list_access_term(dynamic raw);
@@ -517,6 +523,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccessQuestion sse_decode_access_question(SseDeserializer deserializer);
 
   @protected
+  AccessSource sse_decode_access_source(SseDeserializer deserializer);
+
+  @protected
   AccessTerm sse_decode_access_term(SseDeserializer deserializer);
 
   @protected
@@ -702,6 +711,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AccessApp> sse_decode_list_access_app(SseDeserializer deserializer);
+
+  @protected
+  List<AccessSource> sse_decode_list_access_source(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<AccessTerm> sse_decode_list_access_term(SseDeserializer deserializer);
@@ -1007,6 +1021,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_access_source(AccessSource self, SseSerializer serializer);
+
+  @protected
   void sse_encode_access_term(AccessTerm self, SseSerializer serializer);
 
   @protected
@@ -1216,6 +1233,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_access_app(
     List<AccessApp> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_access_source(
+    List<AccessSource> self,
     SseSerializer serializer,
   );
 

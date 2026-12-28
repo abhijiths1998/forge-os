@@ -719,8 +719,31 @@ class _PermissionsPageState extends State<PermissionsPage> {
       ];
 
   Widget _advanced(AdminApp a, bool off) {
-    void flags({bool? x11, bool? userns, bool? gpu}) =>
-        model.change(a.id, () => adminSetFlags(app: a.id, x11: x11 ?? a.x11, userns: userns ?? a.userns, gpu: gpu ?? a.gpu));
+    void flags({bool? x11, bool? userns, bool? gpu}) {
+      final wanted = (x11: x11 ?? a.x11, userns: userns ?? a.userns, gpu: gpu ?? a.gpu);
+      // Weakening the box takes the password where full access would.
+      final weakens = wanted.x11 && !a.x11 || wanted.userns && !a.userns;
+      Future<AccessEffect> send(Uint8List? password) =>
+          adminSetRisks(app: a.id, x11: wanted.x11, userns: wanted.userns, gpu: wanted.gpu, password: password);
+      if (weakens && a.needsPassword) {
+        showDialog<void>(
+          context: context,
+          builder: (_) => _PasswordDialog(
+            model: model,
+            app: a,
+            title: x11 == true ? 'Let ${a.name} use X11?' : 'Let ${a.name} make its own sandboxes?',
+            body: x11 == true
+                ? 'X11 has no isolation: it will be able to see the keys and windows of every X11 program.'
+                : 'This exposes far more of the system\'s core to the app.',
+            action: 'Turn on',
+            apply: send,
+          ),
+        );
+      } else {
+        model.change(a.id, () => send(null));
+      }
+    }
+
     Widget flag(String title, String risk, bool value, void Function(bool) set) => SwitchListTile(
           dense: true,
           title: Text(title, style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
@@ -756,7 +779,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
       var effect = await adminTakeEverything(app: a.id);
       // The named risks are things it was given too.
       if (a.x11 || a.userns) {
-        final other = await adminSetFlags(app: a.id, x11: false, userns: false, gpu: a.gpu);
+        final other = await adminSetRisks(app: a.id, x11: false, userns: false, gpu: a.gpu);
         if (other.index > effect.index) effect = other;
       }
       return effect;
@@ -766,7 +789,17 @@ class _PermissionsPageState extends State<PermissionsPage> {
   Future<void> _contain(AdminApp a) => model.change(a.id, () => adminSetFull(app: a.id, full: false));
 
   Future<void> _giveFull(AdminApp a) async {
-    await showDialog<void>(context: context, builder: (_) => _FullAccessDialog(model: model, app: a));
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _PasswordDialog(
+        model: model,
+        app: a,
+        title: 'Give ${a.name} full access?',
+        body: 'It will run with your full account: it can read and change your files, see what you copy and reach the internet. Nothing here can limit it then.',
+        action: 'Give full access',
+        apply: (password) => adminSetFull(app: a.id, full: true, password: password),
+      ),
+    );
   }
 
   // ---- activity --------------------------------------------------------------------
@@ -870,18 +903,22 @@ class _Tile extends StatelessWidget {
   }
 }
 
-/// "Give full access": says what it means and, where the broker wants it, takes
-/// the password. It is in the field only until it has been sent.
-class _FullAccessDialog extends StatefulWidget {
-  const _FullAccessDialog({required this.model, required this.app});
+/// Full access, X11 or user namespaces: says what it means and, where the
+/// broker wants it, takes the password. It is in the field only until it has
+/// been sent.
+class _PasswordDialog extends StatefulWidget {
+  const _PasswordDialog(
+      {required this.model, required this.app, required this.title, required this.body, required this.action, required this.apply});
   final PermissionsModel model;
   final AdminApp app;
+  final String title, body, action;
+  final Future<AccessEffect> Function(Uint8List? password) apply;
 
   @override
-  State<_FullAccessDialog> createState() => _FullAccessDialogState();
+  State<_PasswordDialog> createState() => _PasswordDialogState();
 }
 
-class _FullAccessDialogState extends State<_FullAccessDialog> {
+class _PasswordDialogState extends State<_PasswordDialog> {
   final _password = TextEditingController();
   final _focus = FocusNode();
   String? _error;
@@ -908,7 +945,7 @@ class _FullAccessDialogState extends State<_FullAccessDialog> {
       _busy = true;
       _error = null;
     });
-    final failed = await widget.model.change(a.id, () => adminSetFull(app: a.id, full: true, password: bytes));
+    final failed = await widget.model.change(a.id, () => widget.apply(bytes));
     bytes?.fillRange(0, bytes.length, 0);
     if (!mounted) return;
     if (failed == null) {
@@ -932,11 +969,11 @@ class _FullAccessDialogState extends State<_FullAccessDialog> {
   Widget build(BuildContext context) {
     final a = widget.app;
     return AlertDialog(
-      title: Text('Give ${a.name} full access?'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 380,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('It will run with your full account: it can read and change your files, see what you copy and reach the internet. Nothing here can limit it then.'),
+          Text(widget.body),
           if (a.needsPassword) ...[
             const SizedBox(height: 14),
             TextField(
@@ -956,7 +993,7 @@ class _FullAccessDialogState extends State<_FullAccessDialog> {
       ),
       actions: [
         TextButton(autofocus: !a.needsPassword, onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: _busy ? null : _give, child: const Text('Give full access')),
+        FilledButton(onPressed: _busy ? null : _give, child: Text(widget.action)),
       ],
     );
   }
