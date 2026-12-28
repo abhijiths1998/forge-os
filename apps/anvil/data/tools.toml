@@ -1,0 +1,374 @@
+# What each command is, which package has it, and how to ask its version.
+# version = [] means: don't run it.
+
+[[tool]]
+command = "git"
+name = "Git"
+package = "git"
+set = "web"
+
+[[tool]]
+command = "node"
+name = "Node.js"
+package = "nodejs"
+set = "web"
+
+[[tool]]
+command = "npm"
+name = "npm"
+package = "npm"
+set = "web"
+
+[[tool]]
+command = "pnpm"
+name = "pnpm"
+package = "pnpm"
+set = "web"
+
+[[tool]]
+command = "yarn"
+name = "Yarn"
+package = "yarn"
+set = "web"
+
+[[tool]]
+command = "fnm"
+name = "fnm"
+package = "fnm"
+set = "web"
+
+[[tool]]
+command = "tsc"
+name = "TypeScript"
+package = "typescript"
+set = "web"
+
+[[tool]]
+command = "typescript-language-server"
+name = "TypeScript language server"
+package = "typescript-language-server"
+set = "web"
+
+[[tool]]
+command = "eslint"
+name = "ESLint"
+package = "eslint"
+set = "web"
+
+[[tool]]
+command = "prettier"
+name = "Prettier"
+package = "prettier"
+set = "web"
+
+[[tool]]
+command = "python"
+name = "Python"
+package = "python"
+set = "python"
+
+[[tool]]
+command = "pip"
+name = "pip"
+package = "python-pip"
+set = "python"
+
+[[tool]]
+command = "uv"
+name = "uv"
+package = "uv"
+set = "python"
+
+[[tool]]
+command = "pyright"
+name = "Pyright"
+package = "pyright"
+set = "python"
+
+[[tool]]
+command = "ruff"
+name = "Ruff"
+package = "ruff"
+set = "python"
+
+[[tool]]
+command = "pytest"
+name = "pytest"
+package = "python-pytest"
+set = "python"
+
+[[tool]]
+command = "jupyter"
+name = "JupyterLab"
+package = "jupyterlab"
+set = "python"
+
+[[tool]]
+command = "rustup"
+name = "rustup"
+package = "rustup"
+set = "rust"
+
+[[tool]]
+command = "rustc"
+name = "rustc"
+package = "rustup"
+set = "rust"
+
+[[tool]]
+command = "cargo"
+name = "Cargo"
+package = "rustup"
+set = "rust"
+
+[[tool]]
+command = "rust-analyzer"
+name = "rust-analyzer"
+package = "rustup"
+set = "rust"
+
+[[tool]]
+command = "lldb"
+name = "LLDB"
+package = "lldb"
+set = "rust"
+
+[[tool]]
+command = "gcc"
+name = "GCC"
+package = "gcc"
+set = "cpp"
+
+[[tool]]
+command = "clang"
+name = "Clang"
+package = "clang"
+set = "cpp"
+
+[[tool]]
+command = "clangd"
+name = "clangd"
+package = "clang"
+set = "cpp"
+
+[[tool]]
+command = "clang-format"
+name = "clang-format"
+package = "clang"
+set = "cpp"
+
+[[tool]]
+command = "gdb"
+name = "GDB"
+package = "gdb"
+set = "cpp"
+
+[[tool]]
+command = "cmake"
+name = "CMake"
+package = "cmake"
+set = "cpp"
+
+[[tool]]
+command = "ninja"
+name = "Ninja"
+package = "ninja"
+set = "cpp"
+
+[[tool]]
+command = "meson"
+name = "Meson"
+package = "meson"
+set = "cpp"
+
+[[tool]]
+command = "make"
+name = "Make"
+package = "make"
+set = "cpp"
+
+[[tool]]
+command = "valgrind"
+name = "Valgrind"
+package = "valgrind"
+set = "cpp"
+
+[[tool]]
+command = "javac"
+name = "Java compiler"
+package = "jdk-openjdk"
+set = "java"
+version = ["-version"]
+
+[[tool]]
+command = "mvn"
+name = "Maven"
+package = "maven"
+set = "java"
+
+[[tool]]
+command = "gradle"
+name = "Gradle"
+package = "gradle"
+set = "java"
+version = []
+
+[[tool]]
+command = "kotlinc"
+name = "Kotlin"
+package = "kotlin"
+set = "java"
+version = []
+
+[[tool]]
+command = "adb"
+name = "adb"
+package = "android-tools"
+set = "android"
+
+[[tool]]
+command = "dart"
+name = "Dart"
+package = "dart"
+set = "android"
+
+[[tool]]
+command = "flutter"
+name = "Flutter"
+package = "flutter-bin"
+set = "android"
+version = []
+
+[[tool]]
+command = "go"
+name = "Go"
+package = "go"
+set = "go"
+version = ["version"]
+
+[[tool]]
+command = "gopls"
+name = "gopls"
+package = "gopls"
+set = "go"
+version = ["version"]
+
+[[tool]]
+command = "dlv"
+name = "Delve"
+package = "delve"
+set = "go"
+version = ["version"]
+
+[[tool]]
+command = "golangci-lint"
+name = "golangci-lint"
+package = "golangci-lint"
+set = "go"
+
+[[tool]]
+command = "godot"
+name = "Godot"
+package = "godot"
+set = "gamedev"
+
+[[tool]]
+command = "blender"
+name = "Blender"
+package = "blender"
+set = "gamedev"
+
+[[tool]]
+command = "docker"
+name = "Docker"
+package = "docker"
+set = "devops"
+
+[[tool]]
+command = "docker-compose"
+name = "Docker Compose"
+package = "docker-compose"
+set = "devops"
+version = ["version"]
+
+[[tool]]
+command = "podman"
+name = "Podman"
+package = "podman"
+set = "devops"
+
+[[tool]]
+command = "kubectl"
+name = "kubectl"
+package = "kubectl"
+set = "devops"
+version = ["version", "--client"]
+
+[[tool]]
+command = "helm"
+name = "Helm"
+package = "helm"
+set = "devops"
+version = ["version", "--short"]
+
+[[tool]]
+command = "tofu"
+name = "OpenTofu"
+package = "opentofu"
+set = "devops"
+
+[[tool]]
+command = "ansible"
+name = "Ansible"
+package = "ansible"
+set = "devops"
+
+[[tool]]
+command = "shellcheck"
+name = "ShellCheck"
+package = "shellcheck"
+set = "devops"
+
+[[tool]]
+command = "arm-none-eabi-gcc"
+name = "ARM GCC"
+package = "arm-none-eabi-gcc"
+set = "embedded"
+
+[[tool]]
+command = "arm-none-eabi-gdb"
+name = "ARM GDB"
+package = "arm-none-eabi-gdb"
+set = "embedded"
+
+[[tool]]
+command = "avr-gcc"
+name = "AVR GCC"
+package = "avr-gcc"
+set = "embedded"
+
+[[tool]]
+command = "avrdude"
+name = "avrdude"
+package = "avrdude"
+set = "embedded"
+version = []
+
+[[tool]]
+command = "openocd"
+name = "OpenOCD"
+package = "openocd"
+set = "embedded"
+
+[[tool]]
+command = "pio"
+name = "PlatformIO"
+package = "platformio-core"
+set = "embedded"
+
+[[tool]]
+command = "esptool"
+name = "esptool"
+package = "esptool"
+set = "embedded"
+version = ["version"]

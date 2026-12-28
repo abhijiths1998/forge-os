@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Mould
+GenericName=Environments
+Comment=Switch the desktop between setups, and back again
+Exec=mould
+Icon=org.forgeos.mould
+Terminal=false
+Categories=Settings;Utility;
+Keywords=environment;profile;workspace;setup;study;gaming;developer;mode;
+StartupNotify=true
+StartupWMClass=org.forgeos.mould

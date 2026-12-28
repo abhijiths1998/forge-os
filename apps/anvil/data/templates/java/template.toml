@@ -1,0 +1,4 @@
+name = "Java"
+set = "java"
+summary = "Plain Java with a test, built by make, debugged with jdb"
+next = "make test"

@@ -1,0 +1,7 @@
+name = "Calm screen"
+icon = "moon"
+description = "No animations or blur: less to look at, less to drain."
+
+[forge.effects]
+animations = false
+blur = false

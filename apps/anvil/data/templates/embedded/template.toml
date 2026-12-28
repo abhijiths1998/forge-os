@@ -1,0 +1,4 @@
+name = "AVR (Arduino Uno)"
+set = "embedded"
+summary = "Blink for an ATmega328P with avr-gcc and avrdude"
+next = "make"

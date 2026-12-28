@@ -1,0 +1,4 @@
+name = "Rust"
+set = "rust"
+summary = "A cargo project with a test, rustfmt and lldb"
+next = "make test"

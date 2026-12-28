@@ -1,0 +1,47 @@
+id = "cpp"
+name = "C and C++"
+order = 4
+summary = "GCC and Clang, clangd, gdb, CMake and Ninja"
+
+[[part]]
+id = "gcc"
+name = "GCC and base tools"
+role = "Compiler"
+packages = ["gcc", "base-devel"]
+
+[[part]]
+id = "clang"
+name = "Clang, clangd, clang-format"
+role = "Compiler, language server, formatter"
+packages = ["clang"]
+
+[[part]]
+id = "debug"
+name = "GDB and LLDB"
+role = "Debugger"
+packages = ["gdb", "lldb"]
+
+[[part]]
+id = "build"
+name = "CMake, Ninja, Meson, Make"
+role = "Build tools"
+packages = ["cmake", "ninja", "meson", "make"]
+
+[[part]]
+id = "extra"
+name = "Valgrind, ccache, bear"
+role = "Checking and speed"
+packages = ["valgrind", "ccache", "bear"]
+
+[[part]]
+id = "test"
+name = "GoogleTest and Catch2"
+role = "Testing"
+packages = ["gtest", "catch2"]
+default = false
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]

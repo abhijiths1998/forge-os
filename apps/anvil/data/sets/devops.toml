@@ -1,0 +1,54 @@
+id = "devops"
+name = "DevOps and containers"
+order = 9
+summary = "Docker, Podman, Kubernetes tools and infrastructure as code"
+
+[[part]]
+id = "docker"
+name = "Docker, Compose, Buildx"
+role = "Containers"
+packages = ["docker", "docker-compose", "docker-buildx"]
+note = "To use it: sudo systemctl enable --now docker.socket. Adding yourself to the docker group gives that account full control of the computer."
+
+[[part]]
+id = "podman"
+name = "Podman"
+role = "Containers without root"
+packages = ["podman"]
+
+[[part]]
+id = "kube"
+name = "kubectl, Helm, k9s"
+role = "Kubernetes"
+packages = ["kubectl", "helm", "k9s"]
+
+[[part]]
+id = "iac"
+name = "OpenTofu and Ansible"
+role = "Infrastructure as code"
+packages = ["opentofu", "ansible"]
+default = false
+
+[[part]]
+id = "lsp"
+name = "YAML, Bash, Dockerfile servers"
+role = "Language server"
+packages = ["yaml-language-server", "bash-language-server", "dockerfile-language-server"]
+
+[[part]]
+id = "check"
+name = "ShellCheck and shfmt"
+role = "Formatter and linter"
+packages = ["shellcheck", "shfmt"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]
+
+[[part]]
+id = "hadolint"
+name = "hadolint"
+role = "Dockerfile linter"
+aur = "hadolint-bin is in the AUR (built by users, not by Arch)."

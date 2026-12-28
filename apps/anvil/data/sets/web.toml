@@ -1,0 +1,49 @@
+id = "web"
+name = "Web"
+order = 1
+summary = "Node.js with TypeScript, linting and formatting"
+
+[[part]]
+id = "node"
+name = "Node.js and npm"
+role = "Runtime"
+packages = ["nodejs", "npm"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]
+
+[[part]]
+id = "typescript"
+name = "TypeScript"
+role = "Compiler"
+packages = ["typescript"]
+
+[[part]]
+id = "lsp"
+name = "Language servers"
+role = "Language server"
+packages = ["typescript-language-server", "vscode-html-languageserver", "vscode-css-languageserver", "vscode-json-languageserver"]
+
+[[part]]
+id = "lint"
+name = "ESLint and Prettier"
+role = "Formatter and linter"
+packages = ["eslint", "prettier"]
+
+[[part]]
+id = "pnpm"
+name = "pnpm"
+role = "Package manager"
+packages = ["pnpm"]
+default = false
+
+[[part]]
+id = "fnm"
+name = "fnm, for several Node versions"
+role = "Version manager"
+packages = ["fnm"]
+default = false
+note = "Only when projects need different Node versions."

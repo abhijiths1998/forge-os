@@ -1,0 +1,48 @@
+id = "gamedev"
+name = "Game development"
+order = 8
+summary = "Godot, C libraries, Vulkan and art tools"
+
+[[part]]
+id = "godot"
+name = "Godot"
+role = "Engine and editor"
+packages = ["godot"]
+
+[[part]]
+id = "libs"
+name = "SDL2, GLFW, raylib"
+role = "Libraries"
+packages = ["sdl2-compat", "glfw", "raylib"]
+
+[[part]]
+id = "build"
+name = "GCC, CMake, Ninja, GDB"
+role = "Compiler and debugger"
+packages = ["gcc", "cmake", "ninja", "gdb"]
+
+[[part]]
+id = "vulkan"
+name = "Vulkan tools, headers and checks"
+role = "Graphics"
+packages = ["vulkan-tools", "vulkan-headers", "vulkan-validation-layers"]
+
+[[part]]
+id = "debug"
+name = "RenderDoc"
+role = "Graphics debugger"
+packages = ["renderdoc"]
+default = false
+
+[[part]]
+id = "art"
+name = "Blender, LibreSprite, Tiled"
+role = "Art and maps"
+packages = ["blender", "libresprite", "tiled"]
+default = false
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]

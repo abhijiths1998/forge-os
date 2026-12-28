@@ -1,0 +1,4 @@
+name = "Go"
+set = "go"
+summary = "A Go module with a test and Delve"
+next = "make test"

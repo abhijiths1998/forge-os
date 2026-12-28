@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Anvil
+GenericName=Developer toolchains
+Comment=Set up compilers, language servers and tools, and start projects
+Exec=anvil
+Icon=org.forgeos.anvil
+Terminal=false
+Categories=Development;
+Keywords=toolchain;compiler;developer;rust;python;node;java;go;sdk;project;doctor;
+StartupNotify=true
+StartupWMClass=org.forgeos.anvil

@@ -1,0 +1,21 @@
+# Mould's core: the mould format, switching and undo, and the `mould`
+# command. A workspace of its own; it writes forge.toml through forge-ipc,
+# as Temper does.
+[package]
+name = "mould"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+forge_ipc = { path = "../../../de/crates/forge-ipc" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.9", features = ["preserve_order"] }
+toml_edit = "0.25"
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "thin"

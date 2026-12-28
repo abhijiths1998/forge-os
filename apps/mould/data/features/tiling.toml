@@ -1,0 +1,6 @@
+name = "Tiled windows"
+icon = "code"
+description = "All four workspaces tile."
+
+[forge.workspaces]
+tiled = [1, 2, 3, 4]

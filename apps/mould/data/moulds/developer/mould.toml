@@ -1,0 +1,23 @@
+name = "Developer"
+icon = "code"
+description = "Editor and terminal at hand, four named workspaces, tiling where code lives."
+packages = ["git", "smithy"]
+anvil = ["web", "python", "rust"]
+apps = ["org.forgeos.meniscus", "org.forgeos.smithy"]
+features = ["system-stats"]
+
+[theme]
+dark = true
+accent = "#5CC8FF"
+
+[forge.workspaces]
+count = 4
+names = ["Code", "Run", "Web", "Chat"]
+tiled = [1, 2]
+
+[forge.dock]
+pinned = ["org.forgeos.smithy", "org.forgeos.meniscus", "org.forgeos.prospector", "org.forgeos.ingot"]
+autohide = true
+
+[shortcuts]
+"Super+F9" = "toggle-tiling"

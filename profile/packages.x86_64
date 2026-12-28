@@ -404,6 +404,10 @@ ollama-vulkan
 forge-games
 cinder
 
+# Anvil: toolchains for developers. Mould: ready-made environments.
+anvil
+mould
+
 # Firebrand: the game library and launcher (docs/FORGE-GAMING.md).
 # firebrand-daemon is the C++ daemon (also reads the controllers), firebrand
 # the Flutter UI. sdl3, jsoncpp, sqlite and curl come in as dependencies.

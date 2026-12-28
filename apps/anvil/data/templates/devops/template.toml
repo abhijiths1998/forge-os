@@ -1,0 +1,4 @@
+name = "Container service"
+set = "devops"
+summary = "A Dockerfile and Compose file with a checked shell script"
+next = "make test"

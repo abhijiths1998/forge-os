@@ -1,0 +1,60 @@
+id = "python"
+name = "Python and data"
+order = 2
+summary = "Python with uv, ruff, a debugger and the data libraries"
+
+[[part]]
+id = "python"
+name = "Python and pip"
+role = "Runtime"
+packages = ["python", "python-pip"]
+
+[[part]]
+id = "uv"
+name = "uv"
+role = "Packages and versions"
+packages = ["uv"]
+note = "Makes a project's own environment and fetches the Python version it pins."
+
+[[part]]
+id = "lsp"
+name = "Pyright"
+role = "Language server"
+packages = ["pyright"]
+
+[[part]]
+id = "ruff"
+name = "Ruff"
+role = "Formatter and linter"
+packages = ["ruff"]
+
+[[part]]
+id = "debug"
+name = "debugpy"
+role = "Debugger"
+packages = ["python-debugpy"]
+
+[[part]]
+id = "test"
+name = "pytest"
+role = "Testing"
+packages = ["python-pytest"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]
+
+[[part]]
+id = "data"
+name = "NumPy, pandas, IPython"
+role = "Data libraries"
+packages = ["python-numpy", "python-pandas", "ipython"]
+
+[[part]]
+id = "jupyter"
+name = "JupyterLab"
+role = "Notebooks"
+packages = ["jupyterlab"]
+default = false

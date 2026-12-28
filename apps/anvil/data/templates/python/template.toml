@@ -1,0 +1,4 @@
+name = "Python"
+set = "python"
+summary = "Python with uv, ruff, pytest and pdb"
+next = "make test"

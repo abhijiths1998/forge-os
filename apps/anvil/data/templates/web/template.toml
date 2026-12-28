@@ -1,0 +1,4 @@
+name = "Web (TypeScript)"
+set = "web"
+summary = "Node.js and TypeScript with tests, Prettier and the inspector"
+next = "npm install && npm test"

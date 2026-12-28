@@ -1,0 +1,24 @@
+id = "rust"
+name = "Rust"
+order = 3
+summary = "rustup with its toolchain, and lldb to debug"
+
+[[part]]
+id = "rustup"
+name = "rustup (rustc, cargo, rustfmt, rust-analyzer)"
+role = "Compiler and tools"
+packages = ["rustup"]
+satisfied_by = ["rust"]
+note = "rustup lets each project pin its own version. After installing run: rustup default stable && rustup component add rust-analyzer clippy"
+
+[[part]]
+id = "debug"
+name = "LLDB"
+role = "Debugger"
+packages = ["lldb"]
+
+[[part]]
+id = "git"
+name = "Git and base tools"
+role = "Build tools"
+packages = ["git", "base-devel"]

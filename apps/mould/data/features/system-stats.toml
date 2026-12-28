@@ -1,0 +1,7 @@
+name = "System readings"
+icon = "star"
+description = "Processor, memory and temperature in the panel."
+
+[forge.panel]
+show_system_stats = true
+show_temperature = true

@@ -1,0 +1,4 @@
+name = "C++"
+set = "cpp"
+summary = "CMake and Ninja with a test, clang-format and gdb"
+next = "make test"

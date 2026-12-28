@@ -1,0 +1,34 @@
+id = "go"
+name = "Go"
+order = 7
+summary = "Go, gopls, the Delve debugger and linting"
+
+[[part]]
+id = "go"
+name = "Go (with gofmt)"
+role = "Compiler"
+packages = ["go"]
+
+[[part]]
+id = "lsp"
+name = "gopls"
+role = "Language server"
+packages = ["gopls"]
+
+[[part]]
+id = "debug"
+name = "Delve"
+role = "Debugger"
+packages = ["delve"]
+
+[[part]]
+id = "lint"
+name = "staticcheck and golangci-lint"
+role = "Linter"
+packages = ["go-tools", "golangci-lint"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]

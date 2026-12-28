@@ -1,0 +1,21 @@
+name = "Gaming"
+icon = "game"
+description = "The game library up front, a quiet desktop behind it."
+apps = ["org.forgeos.firebrand"]
+
+[theme]
+dark = true
+accent = "#FF7AA8"
+
+[forge.dock]
+pinned = ["org.forgeos.firebrand", "org.forgeos.cinder", "org.forgeos.meniscus"]
+autohide = true
+
+[forge.effects]
+blur = false
+animations = false
+shadows = false
+
+[forge.panel]
+show_temperature = true
+show_system_stats = true

@@ -1,0 +1,16 @@
+name = "Study"
+icon = "book"
+description = "Notes, calendar and browser. Calm colours and Focus on."
+apps = ["org.forgeos.etch"]
+focus = "Study"
+features = ["calm-screen"]
+
+[theme]
+dark = false
+accent = "#22A884"
+
+[forge.dock]
+pinned = ["org.forgeos.etch", "org.forgeos.daymark", "org.forgeos.prospector", "org.forgeos.ingot"]
+
+[forge.panel]
+clock_24h = true

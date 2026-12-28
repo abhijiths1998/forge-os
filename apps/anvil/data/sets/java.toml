@@ -1,0 +1,48 @@
+id = "java"
+name = "Java and Kotlin"
+order = 5
+summary = "A JDK, Maven, Gradle and Kotlin"
+
+[[part]]
+id = "jdk"
+name = "OpenJDK (newest)"
+role = "Compiler and debugger (jdb)"
+packages = ["jdk-openjdk"]
+
+[[part]]
+id = "jdk17"
+name = "OpenJDK 17"
+role = "Compiler for older projects"
+packages = ["jdk17-openjdk"]
+default = false
+note = "Pick the default with: archlinux-java set"
+
+[[part]]
+id = "build"
+name = "Maven and Gradle"
+role = "Build tools"
+packages = ["maven", "gradle"]
+
+[[part]]
+id = "kotlin"
+name = "Kotlin"
+role = "Compiler"
+packages = ["kotlin"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]
+
+[[part]]
+id = "jdtls"
+name = "Java language server"
+role = "Language server"
+aur = "jdtls is in the AUR (built by users, not by Arch). Anvil does not install AUR packages."
+
+[[part]]
+id = "kls"
+name = "Kotlin language server"
+role = "Language server"
+aur = "kotlin-language-server is in the AUR (built by users, not by Arch)."

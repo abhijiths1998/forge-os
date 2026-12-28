@@ -1,0 +1,6 @@
+name = "Hidden dock"
+icon = "moon"
+description = "The dock only shows when the pointer touches the bottom."
+
+[forge.dock]
+autohide = true

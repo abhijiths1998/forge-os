@@ -1,0 +1,14 @@
+name = "Minimal"
+icon = "leaf"
+description = "A slim panel, no dock, nothing moving."
+
+[forge.panel]
+style = "minimal"
+show_system_stats = false
+show_temperature = false
+
+[forge.dock]
+enabled = false
+
+[forge.effects]
+animations = false

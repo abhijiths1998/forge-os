@@ -1,0 +1,7 @@
+name = "24-hour clock"
+icon = "star"
+description = "The panel clock counts to 24, with seconds."
+
+[forge.panel]
+clock_24h = true
+clock_seconds = true

@@ -1,0 +1,18 @@
+# Anvil's core: the sets, pacman, health, projects and templates, and the
+# `anvil` command. A workspace of its own; the window (../lib) calls it.
+[package]
+name = "anvil"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "thin"

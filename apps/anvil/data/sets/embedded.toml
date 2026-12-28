@@ -1,0 +1,54 @@
+id = "embedded"
+name = "Embedded"
+order = 10
+summary = "ARM and AVR compilers, flashing and serial tools"
+
+[[part]]
+id = "arm"
+name = "ARM GCC, GDB and newlib"
+role = "Compiler and debugger"
+packages = ["arm-none-eabi-gcc", "arm-none-eabi-gdb", "arm-none-eabi-newlib"]
+
+[[part]]
+id = "avr"
+name = "AVR GCC, libc, avrdude"
+role = "Compiler and flasher"
+packages = ["avr-gcc", "avr-libc", "avrdude"]
+
+[[part]]
+id = "flash"
+name = "OpenOCD, st-link, dfu-util"
+role = "Flashing and debug probes"
+packages = ["openocd", "stlink", "dfu-util"]
+
+[[part]]
+id = "esp"
+name = "esptool"
+role = "Flashing ESP chips"
+packages = ["esptool"]
+
+[[part]]
+id = "pio"
+name = "PlatformIO Core"
+role = "Build tool and boards"
+packages = ["platformio-core"]
+note = "PlatformIO downloads board toolchains itself when a project asks."
+
+[[part]]
+id = "serial"
+name = "picocom and minicom"
+role = "Serial terminal"
+packages = ["picocom", "minicom"]
+note = "Serial ports need your user in the uucp group."
+
+[[part]]
+id = "build"
+name = "Make, CMake, clangd"
+role = "Build tools and language server"
+packages = ["make", "cmake", "clang"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]

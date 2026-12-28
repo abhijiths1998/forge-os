@@ -1,0 +1,4 @@
+name = "Godot game"
+set = "gamedev"
+summary = "An empty 2D scene with a script"
+next = "godot --editor --path ."

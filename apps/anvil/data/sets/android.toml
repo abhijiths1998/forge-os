@@ -1,0 +1,49 @@
+id = "android"
+name = "Android and Flutter"
+order = 6
+summary = "Android tools, a JDK and Dart. Flutter itself is AUR"
+
+[[part]]
+id = "adb"
+name = "adb and fastboot"
+role = "Device tools"
+packages = ["android-tools", "android-udev"]
+
+[[part]]
+id = "jdk"
+name = "OpenJDK 17"
+role = "Compiler"
+packages = ["jdk17-openjdk"]
+satisfied_by = ["jdk-openjdk"]
+
+[[part]]
+id = "gradle"
+name = "Gradle"
+role = "Build tool"
+packages = ["gradle"]
+
+[[part]]
+id = "dart"
+name = "Dart SDK (language server, formatter, debugger)"
+role = "Compiler and tools"
+packages = ["dart"]
+satisfied_by = ["flutter-bin", "flutter"]
+
+[[part]]
+id = "git"
+name = "Git"
+role = "Version control"
+packages = ["git"]
+
+[[part]]
+id = "flutter"
+name = "Flutter"
+role = "Framework"
+satisfied_by = ["flutter-bin", "flutter"]
+aur = "flutter-bin is in the AUR (built by users from Google's release). Anvil does not install it."
+
+[[part]]
+id = "sdk"
+name = "Android SDK"
+role = "SDK"
+aur = "The Android SDK packages are in the AUR; Android Studio can fetch the SDK too."

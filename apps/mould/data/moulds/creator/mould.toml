@@ -1,0 +1,15 @@
+name = "Creator"
+icon = "brush"
+description = "Art and video tools, with room around them."
+packages = ["gimp", "blender"]
+apps = []
+
+[theme]
+dark = true
+accent = "#FF8A4C"
+
+[forge.appearance]
+gaps = 12
+
+[forge.dock]
+autohide = true
