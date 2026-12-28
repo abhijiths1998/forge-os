@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Typecast
+Comment=Write documents
+Exec=foundry --text %F
+Icon=org.forgeos.typecast
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;application/msword;application/rtf;
+StartupWMClass=org.forgeos.foundry

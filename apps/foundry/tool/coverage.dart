@@ -1,0 +1,506 @@
+// The coverage table's tests (docs/COVERAGE.md): each feature is done through
+// a real boxed engine the way the app does it, saved in the Office format,
+// and looked for in the file; then that file is opened and saved again and it
+// must still be there.
+//   FOUNDRY_ENGINE=build/proto/foundry-engine dart run tool/coverage.dart [filter]
+// ignore_for_file: avoid_print
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:foundry/engine/engine.dart';
+import 'package:foundry/ui/borders.dart';
+
+late final EngineSpec spec;
+final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC');
+
+class Doc {
+  Doc._(this.engine, this.dir, this.ext);
+
+  final Engine engine;
+  final Directory dir;
+  final String ext;
+  final callbacks = <(int, String)>[];
+
+  static Future<Doc> open(String load, String ext, {Directory? dir}) async {
+    final d = dir ?? Directory.systemTemp.createTempSync('foundry-cov-');
+    File('${d.path}/pic.png').writeAsBytesSync(png);
+    final e = await Engine.start(spec, d, load);
+    final doc = Doc._(e, d, ext);
+    final loaded = Completer<void>();
+    e.events.listen((v) {
+      if (v['ev'] == 'cb') doc.callbacks.add((v['type'] as int, v['data'] as String));
+      if (v['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete();
+      if ((v['ev'] == 'failed' || v['ev'] == 'exit') && !loaded.isCompleted) loaded.completeError(StateError('$v'));
+    });
+    await loaded.future.timeout(const Duration(seconds: 60));
+    e.view(512 * 15, 0, 0, 1200, 900);
+    await doc.wait(300);
+    return doc;
+  }
+
+  static Future<Doc> blank(String ext) => open(
+      'private:factory/${switch (ext) {
+        'docx' => 'swriter',
+        'xlsx' => 'scalc',
+        _ => 'simpress',
+      }}',
+      ext);
+
+  Future<void> wait([int ms = 250]) => Future<void>.delayed(Duration(milliseconds: ms));
+
+  void uno(String command, [Map<String, (String, Object)>? args]) => engine.uno(command, args);
+
+  void type(String text) => uno('.uno:InsertText', {'Text': ('string', text)});
+
+  void key(int code, [int char = 0]) {
+    engine.key(0, char, code);
+    engine.key(1, char, code);
+  }
+
+  void cell(String at, String value) {
+    uno('.uno:GoToCell', {'ToPoint': ('string', at)});
+    uno('.uno:EnterString', {'StringName': ('string', value)});
+  }
+
+  void go(String at) => uno('.uno:GoToCell', {'ToPoint': ('string', at)});
+
+  /// Capital letters, key by key: how a shape or the notes are typed into.
+  void letters(String s) {
+    for (final c in s.codeUnits) {
+      key(512 + c - 65 + 0x1000, c);
+    }
+  }
+
+  Future<String> selected() async => (await engine.copy())['text/plain;charset=utf-8'] ?? '';
+
+  Future<File> save([String? as]) async {
+    final name = 'out.${as ?? ext}';
+    await wait();
+    final error = await engine.save(name, as ?? ext, (as ?? ext) == 'csv' ? '44,34,76' : '');
+    if (error != null) throw StateError(error);
+    return File('${dir.path}/$name');
+  }
+
+  bool get dialog => callbacks.any((c) => c.$1 == 36 && c.$2.contains('created'));
+
+  Future<void> close() async {
+    await engine.close();
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {}
+  }
+}
+
+/// Every XML part of an Office file whose name matches, joined.
+String parts(File f, String pattern) {
+  final list = Process.runSync('unzip', ['-Z1', f.path]).stdout as String;
+  final out = StringBuffer();
+  for (final name in list.split('\n')) {
+    if (RegExp(pattern).hasMatch(name)) {
+      out.write(Process.runSync('unzip', ['-p', f.path, name.replaceAll('[', r'\[')], stdoutEncoding: utf8).stdout);
+    }
+  }
+  return out.toString();
+}
+
+/// A feature: what is done, and what must then be in the saved file.
+class Feature {
+  Feature(this.app, this.name, this.how, this.check);
+  final String app, name;
+  final Future<void> Function(Doc) how;
+
+  /// (part pattern, text pattern), or null when [name] only opens a dialog.
+  final (String, String)? check;
+}
+
+const body = r'word/document\.xml';
+const sheet1 = r'xl/worksheets/sheet1\.xml';
+const slides = r'ppt/slides/slide\d+\.xml';
+
+Future<void> word(Doc d, String command, [Map<String, (String, Object)>? args]) async {
+  d.type('word');
+  d.uno('.uno:SelectAll');
+  d.uno(command, args);
+}
+
+Feature text(String name, Future<void> Function(Doc) how, String? find, [String part = body]) =>
+    Feature('Typecast', name, how, find == null ? null : (part, find));
+Feature calc(String name, Future<void> Function(Doc) how, String? find, [String part = sheet1]) =>
+    Feature('Lattice', name, how, find == null ? null : (part, find));
+Feature show(String name, Future<void> Function(Doc) how, String? find, [String part = slides]) =>
+    Feature('Showpiece', name, how, find == null ? null : (part, find));
+
+Future<void> table(Doc d) async {
+  d.cell('A1', 'name');
+  d.cell('B1', 'value');
+  d.cell('A2', 'b');
+  d.cell('B2', '2');
+  d.cell('A3', 'a');
+  d.cell('B3', '1');
+  d.cell('A4', 'c');
+  d.cell('B4', '3');
+  d.go('A1:B4');
+}
+
+final features = <Feature>[
+  text('Type text', (d) async => d.type('hello world'), 'hello world'),
+  text('Type with the keyboard', (d) async {
+    for (final (i, c) in 'abc'.codeUnits.indexed) {
+      d.key(512 + i, c);
+    }
+  }, '>[Aa]bc<'),
+  text('Undo and redo', (d) async {
+    d.type('one');
+    d.uno('.uno:Undo');
+    d.uno('.uno:Redo');
+  }, '>one<'),
+  text('Bold', (d) => word(d, '.uno:Bold'), '<w:b/>'),
+  text('Italic', (d) => word(d, '.uno:Italic'), '<w:i/>'),
+  text('Underline', (d) => word(d, '.uno:Underline'), '<w:u w:val="single"'),
+  text('Strikethrough', (d) => word(d, '.uno:Strikeout'), '<w:strike/>'),
+  text('Superscript', (d) => word(d, '.uno:SuperScript'), 'superscript'),
+  text('Font', (d) => word(d, '.uno:CharFontName', {'CharFontName.FamilyName': ('string', 'DejaVu Serif')}), 'DejaVu Serif'),
+  text('Font size', (d) => word(d, '.uno:FontHeight', {'FontHeight.Height': ('float', 24)}), '<w:sz w:val="48"'),
+  text('Text colour', (d) => word(d, '.uno:Color', {'Color': ('long', 0xC00000)}), '(?i)w:color w:val="C00000"'),
+  text('Highlight', (d) => word(d, '.uno:CharBackColor', {'CharBackColor': ('long', 0xFFFF00)}), '(?i)(w:highlight|w:fill="FFFF00")'),
+  text('Alignment', (d) => word(d, '.uno:CenterPara'), '<w:jc w:val="center"'),
+  text('Line spacing', (d) => word(d, '.uno:SpacePara2'), 'w:line="480"'),
+  text('Indent', (d) => word(d, '.uno:IncrementIndent'), '<w:ind [^>]*w:(left|start)="[1-9]'),
+  text('Bulleted list', (d) => word(d, '.uno:DefaultBullet'), '<w:numPr>'),
+  text('Numbered list', (d) => word(d, '.uno:DefaultNumbering'), 'w:numFmt w:val="decimal"', r'word/(numbering|document)\.xml'),
+  text('Heading styles', (d) async {
+    d.uno('.uno:StyleApply', {'Style': ('string', 'Heading 1'), 'FamilyName': ('string', 'ParagraphStyles')});
+    d.type('Chapter');
+  }, 'Heading1'),
+  text('Insert table', (d) async => d.uno('.uno:InsertTable', {'Columns': ('long', 3), 'Rows': ('long', 2)}), '<w:tbl>'),
+  text('Table: add a row', (d) async {
+    d.uno('.uno:InsertTable', {'Columns': ('long', 2), 'Rows': ('long', 2)});
+    d.uno('.uno:InsertRowsAfter');
+  }, '(<w:tr[ >].*?){3}'),
+  text('Picture', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<w:drawing>'),
+  text('Link', (d) async => d.uno('.uno:SetHyperlink', {'Hyperlink.Text': ('string', 'site'), 'Hyperlink.URL': ('string', 'https://example.org/')}), r'example\.org', r'word/_rels/document\.xml\.rels'),
+  text('Page break', (d) async {
+    d.type('a');
+    d.uno('.uno:InsertPagebreak');
+    d.type('b');
+  }, '(w:br w:type="page"|w:pageBreakBefore)'),
+  text('Header', (d) async {
+    d.uno('.uno:InsertPageHeader', {'PageStyle': ('string', 'Default Page Style'), 'On': ('boolean', true)});
+    await d.wait();
+    d.type('TOPLINE');
+  }, 'TOPLINE|<w:hdr', r'word/header\d\.xml'),
+  text('Footer', (d) async {
+    d.uno('.uno:InsertPageFooter', {'PageStyle': ('string', 'Default Page Style'), 'On': ('boolean', true)});
+  }, '<w:ftr', r'word/footer\d\.xml'),
+  text('Page number', (d) async => d.uno('.uno:InsertPageNumberField'), 'PAGE'),
+  text('Footnote', (d) async {
+    d.type('a');
+    d.uno('.uno:InsertFootnote');
+    await d.wait();
+    d.type('THENOTE');
+  }, 'THENOTE', r'word/footnotes\.xml'),
+  text('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'word/comments\.xml'),
+  text('Track changes', (d) async {
+    d.uno('.uno:TrackChanges', {'TrackChanges': ('boolean', true)});
+    d.type('added');
+  }, '<w:ins '),
+  text('Accept all changes', (d) async {
+    d.uno('.uno:TrackChanges', {'TrackChanges': ('boolean', true)});
+    d.type('kept');
+    d.uno('.uno:AcceptAllTrackedChanges');
+  }, r'^(?!.*<w:ins ).*>kept<'),
+  text('Reject all changes', (d) async {
+    d.type('stays');
+    d.uno('.uno:TrackChanges', {'TrackChanges': ('boolean', true)});
+    d.type('goes');
+    d.uno('.uno:RejectAllTrackedChanges');
+  }, r'^(?!.*goes).*stays'),
+  text('Find and replace all', (d) async {
+    d.type('cat cat');
+    d.uno('.uno:ExecuteSearch', {
+      'SearchItem.SearchString': ('string', 'cat'),
+      'SearchItem.ReplaceString': ('string', 'dog'),
+      'SearchItem.Command': ('long', 3),
+    });
+  }, 'dog dog'),
+  text('Copy and paste', (d) async {
+    d.type('twice ');
+    d.uno('.uno:SelectAll');
+    final clip = await d.engine.copy();
+    d.key(1029);
+    d.engine.paste(clip);
+  }, '(twice.*){2}'),
+  text('Table of contents', (d) async => d.uno('.uno:InsertMultiIndex'), null),
+  text('Columns (a section)', (d) async {
+    d.uno('.uno:InsertSection', {'Name': ('string', 'S1'), 'Columns': ('short', 2)});
+    d.type('x');
+  }, '<w:cols w:num="2"'),
+  text('Page size', (d) async {
+    d.type('a');
+    d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 14800), 'AttributePageSize.Height': ('long', 21000)});
+  }, '<w:pgSz w:w="839'),
+  text('Margins', (d) async {
+    d.type('a');
+    d.uno('.uno:PageLRMargin', {'Page.Left': ('long', 3000), 'Page.Right': ('long', 3000)});
+    d.uno('.uno:PageULMargin', {'Page.Upper': ('long', 4000), 'Page.Lower': ('long', 4000)});
+  }, '<w:pgMar w:left="1701"'),
+  text('Paragraph spacing', (d) async {
+    d.type('a');
+    d.uno('.uno:ParaspaceIncrease');
+  }, 'w:before="[1-9]'),
+  text('Hanging indent', (d) async {
+    d.type('a');
+    d.uno('.uno:IncrementIndent');
+    d.uno('.uno:HangingIndent');
+  }, 'w:hanging="[1-9]'),
+  text('Spelling check', (d) async {
+    d.type('teh wrnog ');
+    d.uno('.uno:SpellingAndGrammarDialog');
+  }, null),
+  text('Symbol', (d) async => d.type('≈'), '≈'),
+  text('Export PDF', (d) async => d.type('x'), null),
+  calc('Enter values and text', (d) async {
+    d.cell('A1', 'apple');
+    d.cell('B1', '12.5');
+  }, r'<v>12\.5</v>'),
+  calc('Formulas (SUM)', (d) async {
+    d.cell('A1', '2');
+    d.cell('A2', '3');
+    d.cell('A3', '=SUM(A1:A2)');
+  }, r'<f[^>]*>SUM\(A1:A2\)</f><v>5</v>'),
+  calc('Formulas (IF, VLOOKUP)', (d) async {
+    await table(d);
+    d.cell('C1', '=IF(B2>1;VLOOKUP("a";A2:B4;2;0);0)');
+  }, r'VLOOKUP.*?</f><v>1</v>'),
+  calc('Formulas (XLOOKUP)', (d) async {
+    await table(d);
+    d.cell('C1', '=XLOOKUP("c";A2:A4;B2:B4)');
+  }, r'XLOOKUP.*?</f><v>3</v>'),
+  calc('AutoSum', (d) async {
+    d.cell('A1', '2');
+    d.cell('A2', '3');
+    d.go('A3');
+    d.uno('.uno:AutoSum');
+    d.key(1280);
+  }, r'SUM\(A1:A2\)'),
+  calc('Currency format', (d) async {
+    d.cell('A1', '5');
+    d.go('A1');
+    d.uno('.uno:NumberFormatCurrency');
+  }, r'formatCode="[^"]*(\$|€|£|¤)', r'xl/styles\.xml'),
+  calc('Percent format', (d) async {
+    d.cell('A1', '0.5');
+    d.go('A1');
+    d.uno('.uno:NumberFormatPercent');
+  }, r'(numFmtId="(9|10)"|%)', r'xl/styles\.xml'),
+  calc('Date format', (d) async {
+    d.cell('A1', '45000');
+    d.go('A1');
+    d.uno('.uno:NumberFormatDate');
+  }, r'(?i)(numFmtId="14"|formatCode="[^"]*yy)', r'xl/styles\.xml'),
+  calc('Bold cells', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1');
+    d.uno('.uno:Bold');
+  }, '<b val="(true|1)"|<b/>', r'xl/styles\.xml'),
+  calc('Fill colour', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1');
+    d.uno('.uno:BackgroundColor', {'BackgroundColor': ('long', 0x66BB6A)});
+  }, '(?i)fgColor rgb="FF66BB6A"', r'xl/styles\.xml'),
+  calc('Merge cells', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1:C1');
+    d.uno('.uno:ToggleMergeCells');
+  }, '<mergeCell ref="A1:C1"'),
+  calc('Wrap text', (d) async {
+    d.cell('A1', 'long words here');
+    d.go('A1');
+    d.uno('.uno:WrapText');
+  }, 'wrapText="(true|1)"', r'xl/styles\.xml'),
+  calc('Sort', (d) async {
+    await table(d);
+    d.go('B2');
+    d.uno('.uno:SortAscending');
+  }, r'<c r="B2"[^>]*><v>1</v>'),
+  calc('Filter (AutoFilter)', (d) async {
+    await table(d);
+    d.uno('.uno:DataFilterAutoFilter');
+  }, '<autoFilter'),
+  calc('Freeze panes', (d) async {
+    await table(d);
+    d.go('B2');
+    d.uno('.uno:FreezePanes');
+  }, 'state="frozen"'),
+  calc('Fill down', (d) async {
+    d.cell('A1', '7');
+    d.go('A1:A3');
+    d.uno('.uno:FillDown');
+  }, r'<c r="A3"[^>]*><v>7</v>'),
+  calc('New sheet', (d) async => d.uno('.uno:Insert', {'Index': ('unsigned short', 2), 'Name': ('string', 'Second')}), 'name="Second"', r'xl/workbook\.xml'),
+  calc('Rename sheet', (d) async => d.uno('.uno:RenameTable', {'Index': ('unsigned short', 1), 'Name': ('string', 'Money')}), 'name="Money"', r'xl/workbook\.xml'),
+  calc('Insert and delete rows', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1');
+    d.uno('.uno:InsertRowsBefore');
+  }, '<c r="A2"'),
+  calc('Column width', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1');
+    d.uno('.uno:ColumnWidth', {'ColumnWidth': ('unsigned short', 6000)});
+  }, r'<col [^>]*min="1"[^>]*width="(2\d|3\d)', sheet1),
+  calc('Row height', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1');
+    d.uno('.uno:RowHeight', {'RowHeight': ('unsigned short', 2000)});
+  }, r'<row r="1"[^>]*ht="5\d', sheet1),
+  calc('Find and replace', (d) async {
+    d.cell('A1', 'cat');
+    d.uno('.uno:ExecuteSearch', {'SearchItem.SearchString': ('string', 'cat'), 'SearchItem.ReplaceString': ('string', 'dog'), 'SearchItem.Command': ('long', 3)});
+  }, '>dog<', r'xl/sharedStrings\.xml'),
+  calc('Comment', (d) async {
+    d.go('A1');
+    d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')});
+  }, 'REMARK', r'xl/comments\d*\.xml'),
+  calc('Chart', (d) async {
+    await table(d);
+    d.uno('.uno:InsertObjectChart');
+  }, '<c:chart|<c:barChart', r'xl/charts/chart\d+\.xml'),
+  calc('Pivot table', (d) async {
+    await table(d);
+    d.uno('.uno:DataDataPilotRun');
+  }, null),
+  calc('Conditional formatting', (d) async => d.uno('.uno:ConditionalFormatDialog'), null),
+  calc('Cell borders', (d) async {
+    d.cell('A1', 'x');
+    d.go('A1');
+    d.engine.send(['uno', '.uno:SetBorderStyle', borderArguments('All'), 1]);
+  }, '<left style="thin"', r'xl/styles\.xml'),
+  calc('Fill handle (series)', (d) async {
+    d.cell('A1', '1');
+    d.cell('A2', '2');
+    d.go('A1:A2');
+    d.uno('.uno:AutoFill', {'EndCell': ('string', 'A4')});
+  }, r'<c r="A4"[^>]*><v>4</v>'),
+  calc('Export CSV', (d) async => d.cell('A1', 'x'), null),
+  calc('Data validation', (d) async => d.uno('.uno:Validation'), null),
+  calc('Sort by a chosen column', (d) async {
+    await table(d);
+    d.uno('.uno:DataSort', {'ByRows': ('boolean', true), 'HasHeader': ('boolean', true), 'Col1': ('long', 2), 'Ascending1': ('boolean', false)});
+  }, r'<c r="B2"[^>]*><v>3</v>'),
+  calc('Link in a cell', (d) async => d.uno('.uno:SetHyperlink', {'Hyperlink.Text': ('string', 'site'), 'Hyperlink.URL': ('string', 'https://example.org/')}), r'example\.org', r'xl/worksheets/_rels/.*'),
+  calc('Picture', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<xdr:pic>', r'xl/drawings/drawing\d+\.xml'),
+  show('New slide', (d) async => d.uno('.uno:InsertPage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
+  show('Duplicate slide', (d) async => d.uno('.uno:DuplicatePage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
+  show('Delete slide', (d) async {
+    d.uno('.uno:InsertPage');
+    await d.wait();
+    d.uno('.uno:DeletePage');
+  }, r'^(?!.*slide2\.xml).*slide1\.xml', r'\[Content_Types\]\.xml'),
+  show('Layouts', (d) async {
+    d.uno('.uno:InsertPage');
+    await d.wait();
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 3)});
+  }, '(<p:sp>.*){3}', r'ppt/slides/slide2\.xml'),
+  show('Text box', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    d.uno('.uno:Text?CreateDirectly:bool=true');
+    await d.wait(800);
+    d.letters('BOXTEXT');
+  }, 'BOXTEXT'),
+  show('Picture', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<p:pic>'),
+  show('Shapes: rectangle', (d) async => d.uno('.uno:BasicShapes.rectangle'), 'prst="rect"'),
+  show('Shapes: ellipse', (d) async => d.uno('.uno:BasicShapes.ellipse'), 'prst="ellipse"'),
+  show('Shapes: line', (d) async => d.uno('.uno:Line'), 'prst="line"|<p:cxnSp>'),
+  show('Table', (d) async => d.uno('.uno:InsertTable', {'Columns': ('long', 3), 'Rows': ('long', 2)}), '<a:tbl>'),
+  show('Chart', (d) async => d.uno('.uno:InsertObjectChart'), '<c:chart', r'ppt/charts/chart\d+\.xml'),
+  show('Slide background', (d) async => d.uno('.uno:FillPageColor', {'FillColor': ('long', 0x1F3864)}), '(?i)1F3864'),
+  show('Speaker notes', (d) async {
+    d.uno('.uno:NotesMode');
+    await d.wait(1500);
+    d.engine.view(512 * 15, 0, 0, 1200, 1400);
+    await d.wait(800);
+    for (final clicks in [1, 2]) {
+      d.engine.mouse(0, 6000, 12000, clicks, 1, 0);
+      d.engine.mouse(1, 6000, 12000, clicks, 1, 0);
+      await d.wait(300);
+    }
+    d.letters('SAY');
+    await d.wait();
+    d.key(1281);
+    d.key(1281);
+    d.uno('.uno:NormalMultiPaneGUI');
+    await d.wait(500);
+  }, 'SAY', r'ppt/notesSlides/.*\.xml'),
+  show('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'ppt/comments/.*\.xml'),
+  show('Master slides', (d) async => d.uno('.uno:SlideMasterPage'), r'<p:sldMaster', r'ppt/slideMasters/.*\.xml'),
+  show('Slide size', (d) async => d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 25400), 'AttributePageSize.Height': ('long', 19050)}), 'sldSz cx="9144000" cy="6858000"', r'ppt/presentation\.xml'),
+  show('Transitions', (d) async => d.uno('.uno:SlideTransition', {'TransitionType': ('short', 37)}), '<p:transition'),
+  show('Animations', (d) async {
+    d.uno('.uno:BasicShapes.rectangle');
+    await d.wait(600);
+    d.uno('.uno:CustomAnimation');
+  }, '<p:anim'),
+];
+
+Future<String> test(Feature f) async {
+  final ext = f.app == 'Typecast' ? 'docx' : f.app == 'Lattice' ? 'xlsx' : 'pptx';
+  Doc? doc, again;
+  try {
+    doc = await Doc.blank(ext);
+    await f.how(doc);
+    final check = f.check;
+    if (f.name == 'Export CSV' || f.name == 'Export PDF') {
+      final made = await doc.save(f.name == 'Export CSV' ? 'csv' : 'pdf');
+      return made.lengthSync() > 0 ? 'works|a file was written' : 'missing|empty file';
+    }
+    if (check == null) {
+      await doc.wait(1500);
+      if (Platform.environment['FOUNDRY_TRACE'] != null) {
+        for (final c in doc.callbacks.where((c) => const [16, 22, 36, 46, 53].contains(c.$1))) {
+          stderr.writeln('  ${c.$1} ${c.$2.length > 300 ? c.$2.substring(0, 300) : c.$2}');
+        }
+        stderr.writeln('  types: ${{for (final c in doc.callbacks) c.$1}}');
+      }
+      return doc.dialog ? 'partly|LibreOffice\'s dialog opens inside the window; its result not tested' : 'missing|no dialog appeared';
+    }
+    await doc.wait(400);
+    final found = RegExp(check.$2.replaceFirst('(?i)', ''), dotAll: true, caseSensitive: !check.$2.startsWith('(?i)'));
+    final saved = await doc.save();
+    if (!found.hasMatch(parts(saved, check.$1))) return 'missing|not in the saved .$ext';
+    final dir = Directory.systemTemp.createTempSync('foundry-cov-');
+    saved.copySync('${dir.path}/in.$ext');
+    again = await Doc.open('in.$ext', ext, dir: dir);
+    final second = await again.save();
+    if (!found.hasMatch(parts(second, check.$1))) return 'partly|saved, but lost on opening and saving again';
+    return 'works|in .$ext, and still there after reopening';
+  } catch (e) {
+    return 'missing|test failed: ${'$e'.split('\n').first}';
+  } finally {
+    await doc?.close();
+    await again?.close();
+  }
+}
+
+Future<void> main(List<String> args) async {
+  spec = EngineSpec(binary: File(Platform.environment['FOUNDRY_ENGINE']!).absolute.path);
+  final chosen = [for (final f in features) if (args.isEmpty || '${f.app} ${f.name}'.toLowerCase().contains(args[0].toLowerCase())) f];
+  final results = List<String>.filled(chosen.length, '');
+  var next = 0;
+  await Future.wait([
+    for (var w = 0; w < 3; w++)
+      () async {
+        while (next < chosen.length) {
+          final i = next++;
+          results[i] = await test(chosen[i]);
+          stderr.writeln('${chosen[i].app} ${chosen[i].name}: ${results[i]}');
+        }
+      }(),
+  ]);
+  for (var i = 0; i < chosen.length; i++) {
+    final r = results[i].split('|');
+    print('| ${chosen[i].app} | ${chosen[i].name} | ${r[0]} | ${r[1]} |');
+  }
+  exit(0);
+}

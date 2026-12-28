@@ -1,0 +1,406 @@
+// The page itself: the engine's tiles laid out, the cursor and selections
+// drawn over them, and the pointer and keyboard passed on. Scrolling and
+// zoom are ours; the engine is told what is in view.
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import '../doc/keys.dart';
+import '../doc/session.dart';
+import '../engine/engine.dart';
+
+/// Zoom and scroll of one tab, and the view's size, kept when it is not shown.
+class ViewState extends ChangeNotifier {
+  double zoom = 1;
+  Offset scroll = Offset.zero;
+  Size size = Size.zero;
+  double dpr = 1;
+  bool fitted = false;
+
+  /// Twips across one 512 px tile.
+  int get tileTwips => max(32, (512 * 1440 / (96 * zoom * dpr)).round());
+
+  /// Logical pixels per twip.
+  double get scale => 512 / (tileTwips * dpr);
+
+  void setZoom(double z, {Offset? around}) {
+    final old = scale;
+    final at = around ?? size.center(Offset.zero);
+    zoom = z.clamp(0.25, 5.0);
+    scroll = (scroll + at) * (scale / old) - at;
+    notifyListeners();
+  }
+
+  void scrollTo(Offset o) {
+    scroll = o;
+    notifyListeners();
+  }
+}
+
+class DocView extends StatefulWidget {
+  const DocView({super.key, required this.session, required this.view, required this.palette, required this.focus, this.onContextMenu});
+
+  final DocSession session;
+  final ViewState view;
+  final ForgePalette palette;
+  final FocusNode focus;
+  final void Function(Offset global)? onContextMenu;
+
+  @override
+  State<DocView> createState() => _DocViewState();
+}
+
+class _DocViewState extends State<DocView> {
+  Timer? _blink;
+  bool _cursorOn = true;
+  int _clicks = 0;
+  DateTime _lastClick = DateTime(0);
+  Offset _lastClickAt = Offset.zero;
+  int _buttons = 0;
+  Rect? _lastCursor;
+  Rect? _lastCell;
+  List<Object>? _sent;
+
+  /// The graphic handle being dragged, as its place on a 3x3 grid.
+  Offset? _handle;
+  Offset? _handleTo;
+
+  DocSession get s => widget.session;
+  ViewState get v => widget.view;
+
+  /// A sheet has no edge of its own around it.
+  double get _margin => s.kind == DocKind.sheet ? 0 : 24;
+
+  Size get _content {
+    final k = v.scale;
+    var w = s.width * k + 2 * _margin, h = s.height * k + 2 * _margin;
+    // Room to go on past the last used cell.
+    if (s.kind == DocKind.sheet) (w, h) = (w + v.size.width, h + v.size.height);
+    return Size(w, h);
+  }
+
+  Offset get _origin {
+    final spare = v.size.width - _content.width;
+    final centred = s.kind != DocKind.sheet && spare > 0 ? spare / 2 : 0.0;
+    var vertical = 0.0;
+    if (s.kind == DocKind.slides && v.size.height > _content.height) vertical = (v.size.height - _content.height) / 2;
+    return Offset(_margin + centred, _margin + vertical) - v.scroll;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    s.addListener(_changed);
+    v.addListener(_changed);
+    _blink = Timer.periodic(const Duration(milliseconds: 530), (_) {
+      if (s.cursorVisible && widget.focus.hasFocus && widget.palette.motion) setState(() => _cursorOn = !_cursorOn);
+    });
+  }
+
+  @override
+  void didUpdateWidget(DocView old) {
+    super.didUpdateWidget(old);
+    if (old.session != s || old.view != v) {
+      old.session.removeListener(_changed);
+      old.view.removeListener(_changed);
+      s.addListener(_changed);
+      v.addListener(_changed);
+      _sent = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink?.cancel();
+    s.removeListener(_changed);
+    v.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    if (s.cursor != _lastCursor) {
+      _lastCursor = s.cursor;
+      _cursorOn = true;
+      _follow(s.cursor);
+    }
+    if (s.cell != _lastCell) {
+      _lastCell = s.cell;
+      _follow(s.cell);
+    }
+    setState(() {});
+  }
+
+  /// Keeps the cursor or cell in sight as it moves.
+  void _follow(Rect? twips) {
+    if (twips == null || v.size.isEmpty) return;
+    final k = v.scale;
+    final r = Rect.fromLTWH(twips.left * k, twips.top * k, twips.width * k, twips.height * k).shift(Offset(_margin, _margin));
+    var x = v.scroll.dx, y = v.scroll.dy;
+    if (r.top < y) y = r.top - 8;
+    if (r.bottom > y + v.size.height) y = r.bottom - v.size.height + 8;
+    if (r.left < x) x = r.left - 8;
+    if (r.right > x + v.size.width) x = min(r.right - v.size.width + 8, r.left - 8);
+    if (x != v.scroll.dx || y != v.scroll.dy) v.scroll = _clamp(Offset(x, y));
+  }
+
+  Offset _clamp(Offset o) {
+    final c = _content;
+    return Offset(o.dx.clamp(0.0, max(0.0, c.width - v.size.width)), o.dy.clamp(0.0, max(0.0, c.height - v.size.height)));
+  }
+
+  void _tell() {
+    final k = v.scale * v.dpr; // physical pixels per twip
+    final o = -_origin * v.dpr;
+    final next = <int>[v.tileTwips, max(0, o.dx.floor()), max(0, o.dy.floor()), (v.size.width * v.dpr).ceil(), (v.size.height * v.dpr).ceil(), s.part, s.engine.pid];
+    assert(k > 0);
+    if (_sent != null && List.generate(next.length, (i) => next[i] == _sent![i]).every((same) => same)) return;
+    _sent = next;
+    s.engine.view(v.tileTwips, next[1], next[2], next[3], next[4]);
+  }
+
+  Offset _twips(Offset local) => (local - _origin) / v.scale;
+
+  int get _modifiers {
+    final k = HardwareKeyboard.instance;
+    return (k.isShiftPressed ? shiftMask : 0) | (k.isControlPressed ? ctrlMask : 0) | (k.isAltPressed ? altMask : 0);
+  }
+
+  /// The eight points around a selected object, and its corners' opposites.
+  List<(Offset, Offset)> _handles() {
+    final g = s.graphic;
+    if (g == null) return [];
+    final k = v.scale;
+    final r = Rect.fromLTWH(g.left * k, g.top * k, g.width * k, g.height * k).shift(_origin);
+    return [
+      for (final dy in const [0.0, 0.5, 1.0])
+        for (final dx in const [0.0, 0.5, 1.0])
+          if (dx != 0.5 || dy != 0.5) (Offset(r.left + r.width * dx, r.top + r.height * dy), Offset(g.left + g.width * dx, g.top + g.height * dy)),
+    ];
+  }
+
+  void _down(PointerDownEvent e) {
+    widget.focus.requestFocus();
+    if (e.buttons & kSecondaryMouseButton != 0) {
+      // LibreOffice answers with what its menu would hold here (spelling
+      // suggestions, table and picture commands); we show it as ours.
+      final at = _twips(e.localPosition);
+      widget.onContextMenu?.call(e.position);
+      _mouse(0, at, 1, 4);
+      _mouse(1, at, 1, 4);
+      return;
+    }
+    _buttons = e.buttons & kMiddleMouseButton != 0 ? 2 : 1;
+    for (final (screen, twips) in _handles()) {
+      if ((screen - e.localPosition).distance < 8) {
+        _handle = twips;
+        s.engine.send(['gsel', 0, twips.dx.round(), twips.dy.round()]);
+        return;
+      }
+    }
+    final now = DateTime.now();
+    _clicks = now.difference(_lastClick) < kDoubleTapTimeout && (e.localPosition - _lastClickAt).distance < 6 ? _clicks % 3 + 1 : 1;
+    _lastClick = now;
+    _lastClickAt = e.localPosition;
+    _mouse(0, _twips(e.localPosition), _clicks, _buttons);
+  }
+
+  void _mouse(int type, Offset at, int count, int buttons) =>
+      s.engine.mouse(type, at.dx.round(), at.dy.round(), count, buttons, _modifiers);
+
+  Offset? _dragFrom;
+
+  void _move(PointerMoveEvent e) {
+    if (_buttons == 0) return;
+    if (_handle != null) {
+      setState(() => _handleTo = e.localPosition);
+      return;
+    }
+    _dragFrom ??= e.localPosition - e.delta;
+    _mouse(2, _twips(e.localPosition), 1, _buttons);
+    if (s.graphic != null) s.touched();
+    // Dragging past an edge scrolls on.
+    final p = e.localPosition;
+    final d = Offset(p.dx < 0 ? p.dx : p.dx > v.size.width ? p.dx - v.size.width : 0,
+        p.dy < 0 ? p.dy : p.dy > v.size.height ? p.dy - v.size.height : 0);
+    if (d != Offset.zero) v.scrollTo(_clamp(v.scroll + d / 2));
+  }
+
+  void _up(PointerEvent e) {
+    if (_buttons == 0) return;
+    if (_handle != null) {
+      final to = _twips(e.localPosition);
+      s.engine.send(['gsel', 1, to.dx.round(), to.dy.round()]);
+      s.touched();
+      setState(() => _handle = _handleTo = null);
+    } else {
+      _mouse(1, _twips(e.localPosition), _clicks, _buttons);
+    }
+    _buttons = 0;
+    _dragFrom = null;
+  }
+
+  void _signal(PointerSignalEvent e) {
+    if (e is PointerScrollEvent) {
+      if (HardwareKeyboard.instance.isControlPressed) {
+        v.setZoom(v.zoom * (e.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1), around: e.localPosition);
+        return;
+      }
+      var d = e.scrollDelta;
+      if (HardwareKeyboard.instance.isShiftPressed) d = Offset(d.dy, d.dx);
+      v.scrollTo(_clamp(v.scroll + d));
+    } else if (e is PointerScaleEvent) {
+      v.setZoom(v.zoom * e.scale, around: e.localPosition);
+    }
+  }
+
+  Widget _scrollbar(Axis axis) {
+    final c = _content;
+    final vertical = axis == Axis.vertical;
+    final total = vertical ? c.height : c.width, shown = vertical ? v.size.height : v.size.width;
+    if (total <= shown + 1) return const SizedBox.shrink();
+    final length = max(32.0, shown * shown / total);
+    final at = (shown - length) * ((vertical ? v.scroll.dy : v.scroll.dx) / (total - shown)).clamp(0.0, 1.0);
+    void drag(double d) {
+      final by = d * (total - shown) / (shown - length);
+      v.scrollTo(_clamp(v.scroll + (vertical ? Offset(0, by) : Offset(by, 0))));
+    }
+
+    return Positioned(
+      right: vertical ? 2 : null,
+      top: vertical ? at : null,
+      left: vertical ? null : at,
+      bottom: vertical ? null : 2,
+      width: vertical ? 10 : length,
+      height: vertical ? length : 10,
+      child: GestureDetector(
+        onVerticalDragUpdate: vertical ? (d) => drag(d.delta.dy) : null,
+        onHorizontalDragUpdate: vertical ? null : (d) => drag(d.delta.dx),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(5)),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return LayoutBuilder(builder: (context, box) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      v.size = box.biggest;
+      v.dpr = dpr;
+      if (s.width <= 0) return Center(child: CircularProgressIndicator(color: p.accent));
+      if (!v.fitted) {
+        // A page wider than the window, or a slide, is fitted to it.
+        v.fitted = true;
+        final wide = (v.size.width - 48) / (s.width * 96 / 1440);
+        if (s.kind == DocKind.slides) {
+          v.zoom = min(wide, (v.size.height - 48) / (s.height * 96 / 1440)).clamp(0.25, 3.0);
+        } else if (s.kind == DocKind.text) {
+          v.zoom = wide.clamp(0.25, 1.2);
+        }
+      }
+      _tell();
+      final origin = _origin;
+      final k = v.scale;
+      final current = v.tileTwips;
+      final placed = s.tiles.placed.values.where((t) => t.part ~/ 1 == s.part).toList()
+        // Another zoom's tiles stand in underneath until these arrive.
+        ..sort((a, b) => (a.twips == current ? 1 : 0) - (b.twips == current ? 1 : 0));
+      return Listener(
+        onPointerDown: _down,
+        onPointerMove: _move,
+        onPointerUp: _up,
+        onPointerCancel: _up,
+        onPointerSignal: _signal,
+        onPointerPanZoomUpdate: (e) => v.scrollTo(_clamp(v.scroll - e.panDelta)),
+        child: MouseRegion(
+          cursor: s.kind == DocKind.sheet ? SystemMouseCursors.cell : SystemMouseCursors.text,
+          child: ClipRect(
+            child: ColoredBox(
+              color: p.dark ? const Color(0x66000000) : const Color(0x22000000),
+              child: Stack(children: [
+                // Page white until the first picture of each place arrives.
+                if (s.kind != DocKind.text)
+                  Positioned(left: origin.dx, top: origin.dy, width: _content.width - 2 * _margin, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
+                for (final t in placed)
+                  Positioned(
+                    key: ValueKey(t.texture),
+                    left: origin.dx + t.col * t.twips * k,
+                    top: origin.dy + t.row * t.twips * k,
+                    width: t.twips * k,
+                    height: t.twips * k,
+                    child: Texture(textureId: t.texture, filterQuality: t.twips == current ? FilterQuality.none : FilterQuality.medium),
+                  ),
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _Overlay(
+                      origin: origin,
+                      scale: k,
+                      accent: p.accent,
+                      cursor: s.cursorVisible && _cursorOn && widget.focus.hasFocus ? s.cursor : null,
+                      selection: s.selection,
+                      graphic: s.graphic,
+                      cell: s.cell,
+                      handles: [for (final h in _handles()) h.$1],
+                      drag: _handleTo,
+                    ),
+                  ),
+                ),
+                _scrollbar(Axis.vertical),
+                _scrollbar(Axis.horizontal),
+              ]),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+class _Overlay extends CustomPainter {
+  _Overlay({required this.origin, required this.scale, required this.accent, this.cursor, required this.selection, this.graphic, this.cell, required this.handles, this.drag});
+
+  final Offset origin;
+  final double scale;
+  final Color accent;
+  final Rect? cursor, graphic, cell;
+  final List<Rect> selection;
+  final List<Offset> handles;
+  final Offset? drag;
+
+  Rect _at(Rect r) => Rect.fromLTWH(r.left * scale, r.top * scale, r.width * scale, r.height * scale).shift(origin);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final wash = Paint()..color = accent.withValues(alpha: 0.28);
+    for (final r in selection) {
+      canvas.drawRect(_at(r), wash);
+    }
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..color = accent;
+    if (cell != null) canvas.drawRect(_at(cell!), line);
+    if (graphic != null) {
+      canvas.drawRect(_at(graphic!), line..strokeWidth = 1);
+      for (final h in handles) {
+        canvas.drawCircle(h, 4.5, Paint()..color = Colors.white);
+        canvas.drawCircle(h, 4.5, line..strokeWidth = 1.5);
+      }
+      if (drag != null) canvas.drawCircle(drag!, 5, Paint()..color = accent);
+    }
+    if (cursor != null) {
+      final r = _at(cursor!);
+      canvas.drawRect(Rect.fromLTWH(r.left, r.top, 1.5, r.height), Paint()..color = Colors.black);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Overlay old) => true;
+}

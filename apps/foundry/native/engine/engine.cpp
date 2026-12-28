@@ -1,0 +1,605 @@
+// foundry-engine: one process per open document, holding LibreOffice (through
+// LibreOfficeKit). It speaks to the app over its stdin and stdout only, so it
+// can be boxed with no network and nothing of the user's but its work folder,
+// and a crash takes one document's view with it and nothing else.
+//
+//   foundry-engine <work-dir> <file-in-work-dir | private:factory/…> [password]
+//
+// In:  [u32 length][fields separated by NUL]; the first field is the command.
+// Out: [u32 length]['J'][JSON]  or  [u32 length]['T'][7 x i32][RGBA pixels].
+// LibreOffice's own prints go to stderr.
+
+#define LOK_USE_UNSTABLE_API
+#include <LibreOfficeKit/LibreOfficeKit.h>
+#include <LibreOfficeKit/LibreOfficeKitEnums.h>
+#include <LibreOfficeKit/LibreOfficeKitInit.h>
+
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <set>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace {
+
+constexpr int kTile = 512;       // pixels
+constexpr int kMargin = 1;       // tiles kept ready around the view
+constexpr int kKeepMargin = 3;   // tiles further than this are dropped
+
+int g_out = 1;
+// LibreOffice runs its own loop on a thread of its own and calls back from
+// there. g_state guards what both threads touch and is never held across a
+// call into LibreOffice (which takes its own lock); g_write keeps messages
+// whole.
+std::mutex g_state, g_write;
+// When LibreOffice last had something to say.
+std::atomic<long long> g_heard{0};
+int g_wake[2] = {-1, -1};
+LibreOfficeKit* g_office = nullptr;
+LibreOfficeKitDocument* g_doc = nullptr;
+std::string g_work, g_file, g_url, g_password;
+std::string g_input;
+bool g_eof = false;
+int g_type = 0;
+
+long long now() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+// Keys, clicks and commands are only queued for LibreOffice's thread. Before
+// reading the document (copy, save) it is given until it has been quiet for a
+// moment, so what was just typed is in what is read.
+void settle() {
+  long long from = now();
+  while (now() - from < 1500) {
+    usleep(5000);
+    if (now() - from >= 40 && now() - g_heard >= 40) break;
+  }
+}
+
+// ---------------------------------------------------------------- output
+
+void writeAll(const void* data, size_t n) {
+  const char* p = static_cast<const char*>(data);
+  while (n) {
+    ssize_t w = write(g_out, p, n);
+    if (w <= 0) _exit(0);  // the app is gone
+    p += w;
+    n -= w;
+  }
+}
+
+void send(char type, const void* a, size_t an, const void* b = nullptr, size_t bn = 0) {
+  uint32_t len = 1 + an + bn;
+  std::lock_guard<std::mutex> hold(g_write);
+  writeAll(&len, 4);
+  writeAll(&type, 1);
+  writeAll(a, an);
+  if (bn) writeAll(b, bn);
+}
+
+void json(const std::string& s) { send('J', s.data(), s.size()); }
+
+std::string quote(const char* s) {
+  std::string o = "\"";
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s ? s : ""); *p; ++p) {
+    switch (*p) {
+      case '"': o += "\\\""; break;
+      case '\\': o += "\\\\"; break;
+      case '\n': o += "\\n"; break;
+      case '\r': o += "\\r"; break;
+      case '\t': o += "\\t"; break;
+      default:
+        if (*p < 0x20) {
+          char b[8];
+          snprintf(b, sizeof b, "\\u%04x", *p);
+          o += b;
+        } else {
+          o += static_cast<char>(*p);
+        }
+    }
+  }
+  return o + "\"";
+}
+
+std::string take(char* p) {
+  std::string s = p ? p : "";
+  if (p) free(p);
+  return s;
+}
+
+// ---------------------------------------------------------------- tiles
+
+using Key = std::tuple<int, int, int, int>;  // part (+mode), tile twips, col, row
+struct Tile {
+  int slot;
+  bool dirty;
+};
+std::map<Key, Tile> g_tiles;
+int g_nextSlot = 1;
+
+// What the app is looking at, in pixels of the document at `g_twips` per tile.
+struct View {
+  int twips = 0, x = 0, y = 0, w = 0, h = 0;
+} g_view;
+int g_part = 0, g_mode = 0;
+
+int partKey() { return g_part * 2 + g_mode; }
+
+void docSize(long& w, long& h) {
+  w = h = 0;
+  if (g_doc) g_doc->pClass->getDocumentSize(g_doc, &w, &h);
+}
+
+/// The tiles that cover the view, plus `margin` around it. [dw, dh] is the
+/// document's size.
+void range(int margin, long dw, long dh, int& c0, int& c1, int& r0, int& r1) {
+  c0 = std::max(0, g_view.x / kTile - margin);
+  r0 = std::max(0, g_view.y / kTile - margin);
+  c1 = (g_view.x + std::max(1, g_view.w) - 1) / kTile + margin;
+  r1 = (g_view.y + std::max(1, g_view.h) - 1) / kTile + margin;
+  // Beyond a text document or a slide there is nothing to draw; a sheet goes on.
+  if (g_type != LOK_DOCTYPE_SPREADSHEET) {
+    c1 = std::min<long>(c1, std::max<long>(0, (dw - 1) / std::max(1, g_view.twips)));
+    r1 = std::min<long>(r1, std::max<long>(0, (dh - 1) / std::max(1, g_view.twips)));
+  }
+}
+
+void sendSlot(const char* ev, int slot) {
+  json("{\"ev\":\"" + std::string(ev) + "\",\"slot\":" + std::to_string(slot) + "}");
+}
+
+void wantTiles() {
+  if (!g_doc || !g_view.twips) return;
+  long dw, dh;
+  docSize(dw, dh);
+  std::lock_guard<std::mutex> hold(g_state);
+  int c0, c1, r0, r1;
+  range(kMargin, dw, dh, c0, c1, r0, r1);
+  for (int r = r0; r <= r1; ++r)
+    for (int c = c0; c <= c1; ++c) {
+      Key k{partKey(), g_view.twips, c, r};
+      if (!g_tiles.count(k)) g_tiles[k] = {g_nextSlot++, true};
+    }
+  // Drop what is far away. Another zoom's or slide's tiles go once this
+  // view's are drawn (see dropStale), so zooming never flashes empty.
+  int kc0, kc1, kr0, kr1;
+  range(kKeepMargin, dw, dh, kc0, kc1, kr0, kr1);
+  for (auto it = g_tiles.begin(); it != g_tiles.end();) {
+    auto [part, twips, c, r] = it->first;
+    if (part == partKey() && twips == g_view.twips && (c < kc0 || c > kc1 || r < kr0 || r > kr1)) {
+      sendSlot("drop", it->second.slot);
+      it = g_tiles.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+void dropStale() {
+  for (auto it = g_tiles.begin(); it != g_tiles.end();) {
+    auto [part, twips, c, r] = it->first;
+    if (part != partKey() || twips != g_view.twips) {
+      sendSlot("drop", it->second.slot);
+      it = g_tiles.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+/// Draws the most wanted dirty tile; false when none is left.
+bool renderOne() {
+  if (!g_doc || !g_view.twips) return false;
+  long dw, dh;
+  docSize(dw, dh);
+  std::unique_lock<std::mutex> hold(g_state);
+  int c0, c1, r0, r1;
+  range(0, dw, dh, c0, c1, r0, r1);
+  int m0, m1, n0, n1;
+  range(kMargin, dw, dh, m0, m1, n0, n1);
+  auto best = g_tiles.end();
+  int bestScore = 0;
+  bool visibleDirty = false, stale = false;
+  for (auto it = g_tiles.begin(); it != g_tiles.end(); ++it) {
+    auto [part, twips, c, r] = it->first;
+    if (part != partKey() || twips != g_view.twips) {
+      stale = true;
+      continue;
+    }
+    if (!it->second.dirty || c < m0 || c > m1 || r < n0 || r > n1) continue;
+    bool visible = c >= c0 && c <= c1 && r >= r0 && r <= r1;
+    visibleDirty |= visible;
+    int score = (visible ? 0 : 100000) + (r - r0) * 100 + (c - c0);
+    if (best == g_tiles.end() || score < bestScore) best = it, bestScore = score;
+  }
+  if (stale && !visibleDirty) dropStale();
+  if (best == g_tiles.end()) return false;
+
+  auto [part, twips, c, r] = best->first;
+  best->second.dirty = false;
+  int slot = best->second.slot;
+  hold.unlock();
+  static std::vector<unsigned char> pixels(kTile * kTile * 4);
+  std::fill(pixels.begin(), pixels.end(), 0);
+  g_doc->pClass->paintPartTile(g_doc, pixels.data(), g_part, g_mode, kTile, kTile, c * twips,
+                               r * twips, twips, twips);
+  if (g_doc->pClass->getTileMode(g_doc) == LOK_TILEMODE_BGRA)
+    for (size_t i = 0; i < pixels.size(); i += 4) std::swap(pixels[i], pixels[i + 2]);
+  int32_t head[7] = {slot, kTile, kTile, c, r, twips, g_part};
+  send('T', head, sizeof head, pixels.data(), pixels.size());
+  return true;
+}
+
+void invalidate(const char* payload) {
+  long x = 0, y = 0, w = 0, h = 0;
+  int part = -1, mode = 0;
+  bool all = strncmp(payload, "EMPTY", 5) == 0;
+  if (all) {
+    sscanf(payload, "EMPTY, %d, %d", &part, &mode);
+  } else {
+    int n = sscanf(payload, "%ld, %ld, %ld, %ld, %d, %d", &x, &y, &w, &h, &part, &mode);
+    if (n < 4) return;
+  }
+  std::lock_guard<std::mutex> hold(g_state);
+  for (auto it = g_tiles.begin(); it != g_tiles.end();) {
+    auto [pk, twips, c, r] = it->first;
+    bool samePart = g_type == LOK_DOCTYPE_TEXT || part < 0 || pk == part * 2 + mode;
+    bool hit = samePart && (all || (static_cast<long>(c) * twips < x + w && static_cast<long>(c + 1) * twips > x &&
+                                    static_cast<long>(r) * twips < y + h && static_cast<long>(r + 1) * twips > y));
+    if (hit) it->second.dirty = true;
+    ++it;
+  }
+  char one = 1;
+  if (write(g_wake[1], &one, 1) < 0) {
+  }
+}
+
+// ---------------------------------------------------------------- callbacks
+
+void sendSize() {
+  long w, h;
+  docSize(w, h);
+  std::string s = "{\"ev\":\"size\",\"w\":" + std::to_string(w) + ",\"h\":" + std::to_string(h) +
+                  ",\"part\":" + std::to_string(g_doc->pClass->getPart(g_doc)) + ",\"names\":[";
+  int parts = g_doc->pClass->getParts(g_doc);
+  for (int i = 0; i < parts; ++i) {
+    if (i) s += ",";
+    s += quote(take(g_doc->pClass->getPartName(g_doc, i)).c_str());
+  }
+  json(s + "]}");
+}
+
+void documentCallback(int type, const char* payload, void*) {
+  g_heard = now();
+  if (type == LOK_CALLBACK_INVALIDATE_TILES) {
+    invalidate(payload ? payload : "EMPTY");
+    return;
+  }
+  json("{\"ev\":\"cb\",\"type\":" + std::to_string(type) + ",\"data\":" + quote(payload) + "}");
+  if (type == LOK_CALLBACK_DOCUMENT_SIZE_CHANGED && g_doc) sendSize();
+}
+
+void officeCallback(int type, const char* payload, void*) {
+  if (type == LOK_CALLBACK_DOCUMENT_PASSWORD || type == LOK_CALLBACK_DOCUMENT_PASSWORD_TO_MODIFY) {
+    if (g_password.empty()) json("{\"ev\":\"password\"}");
+    g_office->pClass->setDocumentPassword(g_office, payload, g_password.empty() ? nullptr : g_password.c_str());
+    g_password.clear();  // a wrong one is not offered twice
+  }
+}
+
+// ---------------------------------------------------------------- commands
+
+long num(const std::vector<std::string>& a, size_t i) { return i < a.size() ? strtol(a[i].c_str(), nullptr, 10) : 0; }
+const char* str(const std::vector<std::string>& a, size_t i) { return i < a.size() ? a[i].c_str() : ""; }
+
+// Keys and clicks reach LibreOffice by another queue than commands do, so a
+// command sent right after one could overtake it.
+long long g_input_at = 0;
+
+void afterInput() {
+  long long since = now() - g_input_at;
+  if (since < 30) usleep((30 - since) * 1000);
+}
+
+void command(const std::vector<std::string>& a) {
+  if (a.empty()) return;
+  const std::string& c = a[0];
+  if (c == "quit") _exit(0);
+  if (!g_doc) return;
+  auto* k = g_doc->pClass;
+  if (c == "view") {
+    std::unique_lock<std::mutex> hold(g_state);
+    g_view = {static_cast<int>(num(a, 1)), static_cast<int>(num(a, 2)), static_cast<int>(num(a, 3)),
+              static_cast<int>(num(a, 4)), static_cast<int>(num(a, 5))};
+    if (g_view.twips <= 0) return;
+    hold.unlock();
+    k->setClientZoom(g_doc, kTile, kTile, g_view.twips, g_view.twips);
+    double t = static_cast<double>(g_view.twips) / kTile;
+    k->setClientVisibleArea(g_doc, g_view.x * t, g_view.y * t, g_view.w * t, g_view.h * t);
+    wantTiles();
+  } else if (c == "key") {
+    g_input_at = now();
+    k->postKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3));
+  } else if (c == "text") {
+    k->postWindowExtTextInputEvent(g_doc, 0, num(a, 1), str(a, 2));
+  } else if (c == "mouse") {
+    g_input_at = now();
+    k->postMouseEvent(g_doc, num(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5), num(a, 6));
+  } else if (c == "sel") {
+    k->setTextSelection(g_doc, num(a, 1), num(a, 2), num(a, 3));
+  } else if (c == "gsel") {
+    k->setGraphicSelection(g_doc, num(a, 1), num(a, 2), num(a, 3));
+  } else if (c == "reset") {
+    k->resetSelection(g_doc);
+  } else if (c == "uno") {
+    afterInput();
+    k->postUnoCommand(g_doc, str(a, 1), a.size() > 2 && !a[2].empty() ? a[2].c_str() : nullptr, num(a, 3) != 0);
+  } else if (c == "values") {
+    settle();
+    std::string v = take(k->getCommandValues(g_doc, str(a, 2)));
+    json("{\"ev\":\"values\",\"id\":" + std::to_string(num(a, 1)) + ",\"data\":" + quote(v.c_str()) + "}");
+  } else if (c == "part") {
+    g_part = num(a, 1);
+    g_mode = num(a, 2);
+    k->setPartMode(g_doc, g_mode);
+    k->setPart(g_doc, g_part);
+    wantTiles();
+    sendSize();
+  } else if (c == "copy") {
+    // getClipboard reads what was last copied, not what is selected.
+    k->postUnoCommand(g_doc, ".uno:Copy", nullptr, false);
+    settle();
+    const char* mimes[] = {"text/plain;charset=utf-8", "text/html", "text/rtf", nullptr};
+    size_t count = 0;
+    char** types = nullptr;
+    size_t* sizes = nullptr;
+    char** streams = nullptr;
+    std::string s = "{\"ev\":\"copy\",\"id\":" + std::to_string(num(a, 1)) + ",\"data\":{";
+    if (k->getClipboard(g_doc, mimes, &count, &types, &sizes, &streams)) {
+      bool first = true;
+      for (size_t i = 0; i < count; ++i) {
+        if (streams[i]) {
+          std::string data(streams[i], sizes[i]);
+          if (!first) s += ",";
+          first = false;
+          s += quote(types[i]) + ":" + quote(data.c_str());
+          free(streams[i]);
+        }
+        free(types[i]);
+      }
+      free(types);
+      free(sizes);
+      free(streams);
+    }
+    json(s + "}}");
+  } else if (c == "paste") {
+    afterInput();
+    settle();
+    std::vector<const char*> types, datas;
+    std::vector<size_t> sizes;
+    for (size_t i = 1; i + 1 < a.size(); i += 2) {
+      types.push_back(a[i].c_str());
+      datas.push_back(a[i + 1].c_str());
+      sizes.push_back(a[i + 1].size());
+    }
+    if (!types.empty() && k->setClipboard(g_doc, types.size(), types.data(), sizes.data(), datas.data()))
+      k->postUnoCommand(g_doc, ".uno:Paste", nullptr, false);
+  } else if (c == "save") {
+    // save <id> <name in the work folder> <format> <filter options>
+    settle();
+    std::string name = str(a, 2);
+    bool ok = false;
+    std::string error;
+    if (name.find('/') == std::string::npos && !name.empty()) {
+      std::string url = "file://" + g_work + "/" + name;
+      const char* options = a.size() > 4 && !a[4].empty() ? a[4].c_str() : nullptr;
+      ok = k->saveAs(g_doc, url.c_str(), str(a, 3), options);
+      if (!ok) error = take(g_office->pClass->getError(g_office));
+    }
+    json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
+         ",\"error\":" + quote(error.c_str()) + "}");
+  } else if (c == "state") {
+    sendSize();
+  } else if (c == "thumb") {
+    // thumb <part> <width> <height>: a whole slide, small (or full screen).
+    int part = num(a, 1), w = std::clamp<long>(num(a, 2), 1, 3840), h = std::clamp<long>(num(a, 3), 1, 2400);
+    long dw, dh;
+    docSize(dw, dh);
+    if (part < 0 || part >= k->getParts(g_doc) || dw <= 0) return;
+    std::vector<unsigned char> px(static_cast<size_t>(w) * h * 4, 0);
+    k->paintPartTile(g_doc, px.data(), part, 0, w, h, 0, 0, dw, dh);
+    if (k->getTileMode(g_doc) == LOK_TILEMODE_BGRA)
+      for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
+    int32_t head[7] = {0, w, h, 0, 0, 0, part};
+    send('T', head, sizeof head, px.data(), px.size());
+  } else if (c == "wpaint") {
+    // A LibreOffice dialog we have none of our own for, drawn for the app.
+    unsigned id = num(a, 1);
+    int w = std::clamp<long>(num(a, 2), 1, 2000), h = std::clamp<long>(num(a, 3), 1, 2000);
+    double dpr = a.size() > 4 ? atof(a[4].c_str()) : 1.0;
+    std::vector<unsigned char> px(static_cast<size_t>(w) * h * 4, 0);
+    k->paintWindowDPI(g_doc, id, px.data(), 0, 0, w, h, dpr);
+    if (k->getTileMode(g_doc) == LOK_TILEMODE_BGRA)
+      for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
+    int32_t head[7] = {-static_cast<int32_t>(id), w, h, 0, 0, 0, 0};
+    send('T', head, sizeof head, px.data(), px.size());
+  } else if (c == "wmouse") {
+    k->postWindowMouseEvent(g_doc, num(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5), num(a, 6), num(a, 7));
+  } else if (c == "wkey") {
+    k->postWindowKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3), num(a, 4));
+  } else if (c == "wclose") {
+    k->postWindow(g_doc, num(a, 1), LOK_WINDOW_CLOSE, nullptr);
+  }
+}
+
+/// Whole commands waiting in the input buffer.
+bool dispatch() {
+  bool any = false;
+  while (g_input.size() >= 4) {
+    uint32_t len;
+    memcpy(&len, g_input.data(), 4);
+    if (len > (64u << 20)) _exit(1);
+    if (g_input.size() < 4 + static_cast<size_t>(len)) break;
+    std::vector<std::string> fields;
+    size_t start = 4, end = 4 + len;
+    for (size_t i = start; i <= end; ++i)
+      if (i == end || g_input[i] == '\0') {
+        fields.emplace_back(g_input, start, i - start);
+        start = i + 1;
+      }
+    g_input.erase(0, end);
+    command(fields);
+    any = true;
+  }
+  return any;
+}
+
+bool readInput(int timeoutMs) {
+  pollfd p{0, POLLIN, 0};
+  if (::poll(&p, 1, timeoutMs) <= 0) return false;
+  char buf[1 << 16];
+  ssize_t n = read(0, buf, sizeof buf);
+  if (n <= 0) {
+    g_eof = true;
+    return false;
+  }
+  g_input.append(buf, n);
+  return true;
+}
+
+// ---------------------------------------------------------------- loading
+
+/// The settings every document opens under: no macros, no active content,
+/// and links to anything outside are never followed.
+void writeProfile(const std::string& dir) {
+  mkdir(dir.c_str(), 0700);
+  mkdir((dir + "/user").c_str(), 0700);
+  std::string path = dir + "/user/registrymodifications.xcu";
+  if (access(path.c_str(), F_OK) == 0) return;
+  FILE* f = fopen(path.c_str(), "w");
+  if (!f) return;
+  auto item = [f](const char* node, const char* prop, const char* value) {
+    fprintf(f,
+            "<item oor:path=\"%s\"><prop oor:name=\"%s\" oor:op=\"fuse\"><value>%s</value></prop></item>\n",
+            node, prop, value);
+  };
+  fputs("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<oor:items xmlns:oor=\"http://openoffice.org/2001/registry\">\n", f);
+  const char* sec = "/org.openoffice.Office.Common/Security/Scripting";
+  item(sec, "MacroSecurityLevel", "3");
+  item(sec, "DisableMacrosExecution", "true");
+  item(sec, "DisableActiveContent", "true");
+  item(sec, "BlockUntrustedRefererLinks", "true");
+  item(sec, "DisableOLEAutomation", "true");
+  item("/org.openoffice.Office.Writer/Content/Update", "Link", "0");
+  item("/org.openoffice.Office.Calc/Content/Update", "Link", "1");
+  item("/org.openoffice.Office.Common/Misc", "FirstRun", "false");
+  item("/org.openoffice.Setup/Office", "ooSetupInstCompleted", "true");
+  fputs("</oor:items>\n", f);
+  fclose(f);
+}
+
+void load() {
+  g_office->pClass->registerCallback(g_office, officeCallback, nullptr);
+  g_office->pClass->setOptionalFeatures(
+      // Without the part in them LibreOffice sends no invalidations at all to
+      // a client that paints by part.
+      g_office, LOK_FEATURE_DOCUMENT_PASSWORD | LOK_FEATURE_DOCUMENT_PASSWORD_TO_MODIFY |
+                    LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK);
+  g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "Batch=true");
+  if (!g_doc) {
+    std::string e = take(g_office->pClass->getError(g_office));
+    json("{\"ev\":\"failed\",\"error\":" + quote(e.c_str()) + "}");
+    _exit(2);
+  }
+  g_type = g_doc->pClass->getDocumentType(g_doc);
+  g_doc->pClass->initializeForRendering(
+      g_doc,
+      "{\".uno:Author\":{\"type\":\"string\",\"value\":\"You\"},"
+      "\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}");
+  g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
+  g_part = g_doc->pClass->getPart(g_doc);
+  json("{\"ev\":\"loaded\",\"type\":" + std::to_string(g_type) + "}");
+  sendSize();
+}
+
+// ---------------------------------------------------------------- the loop
+
+bool pending() {
+  std::lock_guard<std::mutex> hold(g_state);
+  for (auto& [k, t] : g_tiles)
+    if (t.dirty && std::get<0>(k) == partKey() && std::get<1>(k) == g_view.twips) return true;
+  return false;
+}
+
+void serve() {
+  while (!g_eof) {
+    pollfd p[2] = {{0, POLLIN, 0}, {g_wake[0], POLLIN, 0}};
+    bool dirty = pending();
+    ::poll(p, 2, dirty ? 0 : -1);
+    if (p[1].revents) {
+      char drain[256];
+      if (read(g_wake[0], drain, sizeof drain) < 0) {
+      }
+    }
+    if (p[0].revents) {
+      // Drain, so a burst of keys costs one redraw.
+      while (readInput(0)) {
+      }
+      dispatch();
+      continue;
+    }
+    // Draw until new input arrives.
+    for (int i = 0; i < 64 && renderOne(); ++i) {
+      pollfd in{0, POLLIN, 0};
+      if (::poll(&in, 1, 0) > 0) break;
+    }
+  }
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 3) {
+    fprintf(stderr, "usage: foundry-engine <work-dir> <file|private:factory/…> [password]\n");
+    return 64;
+  }
+  g_work = argv[1];
+  g_file = argv[2];
+  if (argc > 3) g_password = argv[3];
+  g_url = g_file.rfind("private:", 0) == 0 ? g_file : "file://" + g_work + "/" + g_file;
+
+  // Keep the channel to the app clean of anything LibreOffice prints.
+  g_out = dup(1);
+  dup2(2, 1);
+
+  if (pipe2(g_wake, O_NONBLOCK | O_CLOEXEC) != 0) return 3;
+  writeProfile(g_work + "/profile");
+  setenv("SAL_USE_VCLPLUGIN", "svp", 1);
+  const char* program = getenv("FOUNDRY_LO_PROGRAM");
+  if (!program) program = "/usr/lib/libreoffice/program";
+  g_office = lok_init_2(program, ("file://" + g_work + "/profile").c_str());
+  if (!g_office) {
+    json("{\"ev\":\"failed\",\"error\":\"LibreOffice could not be started\"}");
+    return 3;
+  }
+  load();
+  serve();
+  _exit(0);
+}

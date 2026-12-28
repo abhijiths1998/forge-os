@@ -1,0 +1,496 @@
+// An open document: its engine, and what the engine has said about it (size,
+// cursor, selection, cell, states, comments, dialog windows). The views
+// listen; nothing here draws.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'dart:ui' show Rect;
+
+import 'package:flutter/foundation.dart';
+
+import '../engine/engine.dart';
+import 'files.dart';
+import 'tiles.dart';
+
+/// A LibreOffice window we have no dialog of our own for.
+class LoWindow {
+  LoWindow(this.id, this.title);
+  final int id;
+  String title;
+  int width = 0, height = 0;
+  String type = 'dialog';
+}
+
+/// Rectangles are in twips of the current part.
+List<Rect> parseRects(String s) {
+  final out = <Rect>[];
+  for (final part in s.split(';')) {
+    final n = [for (final m in RegExp(r'-?\d+').allMatches(part)) int.parse(m[0]!)];
+    if (n.length >= 4) out.add(Rect.fromLTWH(n[0] * 1.0, n[1] * 1.0, n[2] * 1.0, n[3] * 1.0));
+  }
+  return out;
+}
+
+class DocSession extends ChangeNotifier {
+  DocSession._(this.engine, this.recovery, this.kind, this.path);
+
+  Engine engine;
+  final Recovery recovery;
+  DocKind kind;
+
+  /// Where it is saved; null for one never saved.
+  String? path;
+
+  /// The format it came in, for warnings.
+  String format = '';
+
+  String get title => path == null ? untitled : path!.split('/').last;
+  String untitled = 'Untitled';
+
+  double width = 0, height = 0; // twips
+  List<String> parts = [];
+  int part = 0;
+  bool notesMode = false;
+
+  Rect? cursor;
+  bool cursorVisible = false;
+  List<Rect> selection = [];
+  Rect? graphic;
+  Rect? cell;
+  int cellColumn = 0, cellRow = 0;
+  String cellAddress = '', cellFormula = '';
+
+  /// `.uno:Command` to its latest state.
+  final states = <String, String>{};
+  List<Map<String, Object?>> comments = [];
+  List<Map<String, Object?>> changes = [];
+  final windows = <int, LoWindow>{};
+
+  /// Pictures of LibreOffice's dialogs, and of slides (the slide list and the
+  /// presentation).
+  final windowPictures = <int, ui.Image>{};
+  final thumbnails = <int, ui.Image>{};
+  void Function(List<Object?> menu)? onContextMenu;
+  bool searchFailed = false;
+  bool needsPassword = false;
+
+  /// Set when the engine has died.
+  bool crashed = false;
+  bool closed = false;
+
+  /// Edits since the last save, and since the last recovery copy.
+  bool modified = false;
+  bool _unsavedCopy = false;
+  bool _saving = false;
+  Timer? _autosave;
+
+  late final TileStore tiles = TileStore(engine.pid);
+  final _subscriptions = <StreamSubscription<Object?>>[];
+
+  /// Opens [source] (a file of the user's), a new document of [kind], or the
+  /// copy a [recover] left behind. Throws with a sentence for the user.
+  static Future<DocSession> open(EngineSpec spec,
+      {String? source, DocKind? kind, Recovery? recover, String password = ''}) async {
+    final recovery = recover ?? await Recovery.create();
+    final String load;
+    var path = source;
+    if (recover != null) {
+      load = recover.copyName!;
+      path = recover.original;
+    } else if (source != null) {
+      load = await recovery.bringIn(source);
+    } else {
+      load = 'private:factory/${switch (kind!) {
+        DocKind.text => 'swriter',
+        DocKind.sheet => 'scalc',
+        DocKind.slides => 'simpress',
+        DocKind.drawing => 'sdraw',
+      }}';
+    }
+    final engine = await Engine.start(spec, recovery.directory, load, password: password);
+    final loaded = Completer<int>();
+    var askedPassword = false;
+    final session = DocSession._(engine, recovery, kind ?? DocKind.text, path);
+    session._subscriptions.add(engine.events.listen((e) {
+      if (e['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete(e['type'] as int);
+      if (e['ev'] == 'password') askedPassword = true;
+      if ((e['ev'] == 'failed' || e['ev'] == 'exit') && !loaded.isCompleted) {
+        loaded.completeError(askedPassword ? const PasswordNeeded() : StateError('${e['error'] ?? 'the engine stopped'}'));
+      }
+      session._event(e);
+    }));
+    session._subscriptions.add(engine.tiles.listen(session._tile));
+    try {
+      final type = await loaded.future.timeout(const Duration(minutes: 2));
+      session.kind = DocKind.values[type.clamp(0, 3)];
+    } catch (e) {
+      engine.kill();
+      if (recover == null) await recovery.remove();
+      rethrow;
+    }
+    session.format = (source ?? recover?.original ?? '').split('.').last.toLowerCase();
+    if (recover != null) {
+      session.untitled = recover.title;
+      session.modified = true;
+    } else if (source == null) {
+      session.untitled = switch (session.kind) {
+        DocKind.text => 'Untitled document',
+        DocKind.sheet => 'Untitled sheet',
+        DocKind.slides => 'Untitled presentation',
+        DocKind.drawing => 'Untitled drawing',
+      };
+    }
+    await recovery.describe(original: path, title: session.title);
+    session._autosave = Timer.periodic(const Duration(seconds: 30), (_) => session.autosave());
+    return session;
+  }
+
+  String get nativeExtension => switch (kind) {
+        DocKind.text => 'odt',
+        DocKind.sheet => 'ods',
+        DocKind.slides => 'odp',
+        DocKind.drawing => 'odg',
+      };
+
+  String get officeExtension => switch (kind) {
+        DocKind.text => 'docx',
+        DocKind.sheet => 'xlsx',
+        DocKind.slides => 'pptx',
+        DocKind.drawing => 'odg',
+      };
+
+  void _changed() {
+    if (!closed) notifyListeners();
+  }
+
+  void touched() {
+    _unsavedCopy = true;
+    thumbnail([part]);
+    if (!modified) {
+      modified = true;
+      _changed();
+    }
+  }
+
+  Future<void> _tile(Tile t) async {
+    if (closed) return;
+    if (t.slot <= 0) {
+      final image = await _image(t);
+      if (closed) return;
+      final (map, key) = t.slot == 0 ? (thumbnails, t.part) : (windowPictures, -t.slot);
+      map[key]?.dispose();
+      map[key] = image;
+      _changed();
+      return;
+    }
+    await tiles.put(t);
+    _changed();
+  }
+
+  static Future<ui.Image> _image(Tile t) {
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(t.pixels, t.width, t.height, ui.PixelFormat.rgba8888, done.complete);
+    return done.future;
+  }
+
+  Timer? _thumbs;
+
+  /// Fresh pictures of the slides, a moment after they stop changing.
+  void thumbnail([List<int>? only]) {
+    if (kind != DocKind.slides) return;
+    _thumbs?.cancel();
+    _thumbs = Timer(const Duration(milliseconds: 600), () {
+      if (width <= 0) return;
+      for (var i = 0; i < parts.length; i++) {
+        if (only == null || only.contains(i)) engine.send(['thumb', i, 280, (280 * height / width).round()]);
+      }
+    });
+  }
+
+  void _event(Map<String, Object?> e) {
+    switch (e['ev']) {
+      case 'size':
+        width = (e['w'] as num).toDouble();
+        height = (e['h'] as num).toDouble();
+        part = e['part'] as int;
+        parts = (e['names'] as List).cast<String>();
+        thumbnail();
+      case 'drop':
+        tiles.drop(e['slot'] as int);
+      case 'exit':
+        if (!closed) crashed = true;
+      case 'cb':
+        _callback(e['type'] as int, e['data'] as String? ?? '');
+      default:
+        return;
+    }
+    _changed();
+  }
+
+  void _callback(int type, String data) {
+    switch (type) {
+      case 1: // cursor
+        var s = data;
+        if (s.startsWith('{')) s = (jsonDecode(s) as Map)['rectangle'] as String? ?? '';
+        final r = parseRects(s);
+        if (r.isNotEmpty) cursor = r.first;
+      case 2:
+        selection = parseRects(data);
+      case 5:
+        cursorVisible = data == 'true';
+      case 6:
+        graphic = data == 'EMPTY' || data.isEmpty ? null : parseRects(data.split('{').first).firstOrNull;
+      case 8:
+        final i = data.indexOf('=');
+        if (i > 0) {
+          final name = data.substring(0, i), value = data.substring(i + 1);
+          states[name] = value;
+          if (name == '.uno:ModifiedStatus' && value == 'true') touched();
+        }
+      case 12:
+        searchFailed = true;
+      case 14:
+        final p = int.tryParse(data);
+        if (p != null && p != part && p >= 0 && p < parts.length) setPart(p);
+      case 15:
+        searchFailed = false;
+      case 17:
+        if (data == 'EMPTY' || data.isEmpty) {
+          cell = null;
+        } else {
+          final n = [for (final m in RegExp(r'-?\d+').allMatches(data)) int.parse(m[0]!)];
+          if (n.length >= 4) cell = Rect.fromLTWH(n[0] * 1.0, n[1] * 1.0, n[2] * 1.0, n[3] * 1.0);
+          if (n.length >= 6) {
+            cellColumn = n[4];
+            cellRow = n[5];
+          }
+        }
+      case 19:
+        cellFormula = data;
+      case 34:
+        cellAddress = data;
+      case 23: // context menu
+        try {
+          final menu = (jsonDecode(data) as Map)['menu'];
+          if (menu is List) onContextMenu?.call(menu);
+        } catch (_) {}
+      case 30 || 31:
+        refreshChanges();
+      case 32:
+        refreshComments();
+      case 36:
+        _window(data);
+    }
+  }
+
+  void _window(String data) {
+    final Map<String, dynamic> w;
+    try {
+      w = jsonDecode(data) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    final id = int.tryParse('${w['id']}') ?? 0;
+    final size = [for (final m in RegExp(r'\d+').allMatches('${w['size'] ?? ''}')) int.parse(m[0]!)];
+    switch (w['action']) {
+      case 'created':
+        final window = LoWindow(id, '${w['title'] ?? ''}')..type = '${w['type'] ?? 'dialog'}';
+        if (size.length >= 2) {
+          window.width = size[0];
+          window.height = size[1];
+        }
+        windows[id] = window;
+        _paintWindow(window);
+      case 'title_changed':
+        windows[id]?.title = '${w['title'] ?? ''}';
+      case 'size_changed' || 'invalidate':
+        final window = windows[id];
+        if (window == null) return;
+        if (size.length >= 2) {
+          window.width = size[0];
+          window.height = size[1];
+        }
+        _paintWindow(window);
+      case 'close':
+        windows.remove(id);
+        windowPictures.remove(id)?.dispose();
+    }
+  }
+
+  final _painting = <int>{};
+
+  void _paintWindow(LoWindow w) {
+    // One picture per turn, however many parts were invalidated.
+    if (w.width == 0 || !_painting.add(w.id)) return;
+    Timer(const Duration(milliseconds: 30), () {
+      _painting.remove(w.id);
+      if (windows.containsKey(w.id)) engine.send(['wpaint', w.id, w.width, w.height, 1.0]);
+    });
+  }
+
+  // ------------------------------------------------------------ commands
+
+  bool isOn(String command) => states[command] == 'true';
+  String state(String command) => states[command] ?? '';
+
+  /// A command that changes the document.
+  /// [json] instead of [args] for the few commands that take structures.
+  void run(String command, [Map<String, (String, Object)>? args, String? json]) {
+    if (json != null) {
+      engine.send(['uno', command, json, 1]);
+    } else {
+      engine.uno(command, args);
+    }
+    touched();
+  }
+
+  /// One that only looks: moving, selecting, zooming.
+  void look(String command, [Map<String, (String, Object)>? args]) => engine.uno(command, args);
+
+  void setPart(int p, {bool notes = false}) {
+    part = p;
+    notesMode = notes;
+    cursor = null;
+    selection = [];
+    graphic = null;
+    engine.send(['part', p, notes ? 1 : 0]);
+    _changed();
+  }
+
+  Future<Object?> _json(String command) async {
+    try {
+      final s = await engine.values(command);
+      return s.isEmpty ? null : jsonDecode(s);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<String>> styles(String family) async {
+    final j = await _json('.uno:StyleApply');
+    final values = j is Map ? j['commandValues'] : null;
+    final list = values is Map ? values[family] : null;
+    return list is List ? list.cast<String>() : [];
+  }
+
+  Future<List<String>> fonts() async {
+    final j = await _json('.uno:CharFontName');
+    final list = j is Map ? j['commandValues'] : null;
+    return list is Map ? (list.keys.cast<String>().toList()..sort()) : [];
+  }
+
+  Future<void> refreshComments() async {
+    final j = await _json('.uno:ViewAnnotations');
+    final list = j is Map ? j['comments'] : null;
+    comments = list is List ? [for (final c in list) (c as Map).cast<String, Object?>()] : [];
+    _changed();
+  }
+
+  Future<void> refreshChanges() async {
+    final j = await _json('.uno:AcceptTrackedChanges');
+    final list = j is Map ? j['redlines'] : null;
+    changes = list is List ? [for (final c in list) (c as Map).cast<String, Object?>()] : [];
+    _changed();
+  }
+
+  // ------------------------------------------------------------ saving
+
+  /// A recovery copy, if there is anything new; cheap to call often.
+  Future<void> autosave() async {
+    if (!_unsavedCopy || _saving || crashed || closed) return;
+    _saving = true;
+    _unsavedCopy = false;
+    final name = 'autosave.$nativeExtension';
+    try {
+      final error = await engine.save('new-$name', nativeExtension);
+      if (error == null) {
+        File('${recovery.directory.path}/new-$name').renameSync('${recovery.directory.path}/$name');
+        recovery.copyName = name;
+        await recovery.describe(original: path, title: title);
+      } else {
+        _unsavedCopy = true;
+      }
+    } catch (_) {
+      _unsavedCopy = true;
+    } finally {
+      _saving = false;
+    }
+  }
+
+  /// Writes to [target] (or where it came from). The old file stays as it
+  /// was unless the new one is complete. Null, or what went wrong.
+  Future<String?> save([String? target]) async {
+    final to = target ?? path!;
+    final ext = to.contains('.') ? to.split('.').last.toLowerCase() : '';
+    if (!saveFormats(kind).containsKey(ext)) return 'Foundry cannot save this as ".$ext"';
+    while (_saving) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    _saving = true;
+    final wasModified = modified;
+    modified = false;
+    try {
+      // A cell still being typed in is part of what is saved.
+      if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
+      final name = 'saved.$ext';
+      final error = await engine.save(name, ext, ext == 'csv' ? '44,34,76' : '');
+      if (error != null) {
+        modified = wasModified;
+        return error;
+      }
+      await replaceFile(File('${recovery.directory.path}/$name'), to);
+      path = to;
+      format = ext;
+      _unsavedCopy = modified;
+      recovery.discardCopy();
+      await recovery.describe(original: path, title: title);
+      return null;
+    } on FileSystemException catch (e) {
+      modified = wasModified;
+      return '${e.message}: ${e.osError?.message ?? e.path}';
+    } catch (e) {
+      modified = wasModified;
+      return '$e';
+    } finally {
+      _saving = false;
+      _changed();
+    }
+  }
+
+  Future<String?> exportPdf(String target) async {
+    try {
+      final error = await engine.save('export.pdf', 'pdf');
+      if (error != null) return error;
+      await replaceFile(File('${recovery.directory.path}/export.pdf'), target);
+      File('${recovery.directory.path}/export.pdf').deleteSync();
+      return null;
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  /// A file of the user's, copied where the engine can see it, as its URL.
+  Future<String> bring(String source) async => 'file:///work/${await recovery.bringIn(source)}';
+
+  /// Ends it; [keep] leaves the recovery copy for next time.
+  Future<void> close({bool keep = false}) async {
+    if (closed) return;
+    closed = true;
+    _autosave?.cancel();
+    _thumbs?.cancel();
+    for (final s in _subscriptions) {
+      await s.cancel();
+    }
+    tiles.dispose();
+    for (final i in [...thumbnails.values, ...windowPictures.values]) {
+      i.dispose();
+    }
+    await engine.close();
+    if (!keep) await recovery.remove();
+  }
+}
+
+class PasswordNeeded implements Exception {
+  const PasswordNeeded();
+}

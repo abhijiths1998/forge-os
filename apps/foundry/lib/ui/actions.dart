@@ -1,0 +1,430 @@
+// What the toolbar, the menus and the shortcuts do: one list of actions per
+// kind of document, arranged by task. Most are LibreOffice commands; the
+// common dialogs are ours, the rest are LibreOffice's own, drawn in a frame
+// of ours (lo_window.dart).
+import 'package:flutter/material.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import '../doc/files.dart';
+import '../doc/session.dart';
+import '../engine/engine.dart';
+import 'borders.dart';
+import 'dialogs.dart';
+import 'file_picker.dart';
+
+/// A toolbar entry. [toggle] is the command whose state lights it.
+class Act {
+  const Act(this.label, this.icon, this.run, {this.toggle, this.key, this.value, this.text = false});
+  final String label;
+  final IconData icon;
+  final void Function(Doer d) run;
+  final String? toggle;
+  final String? key;
+
+  /// The command whose present value the button shows: the font's name, say.
+  final String? value;
+
+  /// Shown with its name, not only its icon.
+  final bool text;
+}
+
+/// Where an action runs: the document, and a place to show dialogs.
+class Doer {
+  Doer(this.context, this.palette, this.session);
+  final BuildContext context;
+  final ForgePalette palette;
+  final DocSession session;
+
+  void run(String c, [Map<String, (String, Object)>? a]) => session.run(c, a);
+
+  Future<void> say(String title, String text) async {
+    if (context.mounted) await ask(context, palette, title, text, ['Close']);
+  }
+
+  Future<void> style() async {
+    final sheet = session.kind == DocKind.sheet;
+    final family = sheet ? 'CellStyles' : 'ParagraphStyles';
+    final styles = await session.styles(family);
+    if (!context.mounted || styles.isEmpty) return;
+    final s = await pickOne(context, palette, 'Style', styles, current: session.state('.uno:StyleApply'));
+    if (s != null) run('.uno:StyleApply', {'Style': ('string', s), 'FamilyName': ('string', family)});
+  }
+
+  Future<void> font() async {
+    final fonts = await session.fonts();
+    if (!context.mounted || fonts.isEmpty) return;
+    final f = await pickOne(context, palette, 'Font', fonts);
+    if (f != null) run('.uno:CharFontName', {'CharFontName.FamilyName': ('string', f)});
+  }
+
+  Future<void> fontSize() async {
+    final s = await pickOne(context, palette, 'Size', ['8', '9', '10', '10.5', '11', '12', '14', '16', '18', '20', '24', '28', '32', '36', '40', '48', '60', '72', '96']);
+    if (s != null) run('.uno:FontHeight', {'FontHeight.Height': ('float', s)});
+  }
+
+  Future<void> colour(String command, String arg, String title) async {
+    final c = await pickColour(context, palette, title);
+    if (c != null) run(command, {arg: ('long', c)});
+  }
+
+  Future<void> table() async {
+    final v = await prompt(context, palette, 'Insert table', ['Columns', 'Rows'], initial: ['3', '3'], ok: 'Insert');
+    if (v == null) return;
+    final c = int.tryParse(v[0]) ?? 0, r = int.tryParse(v[1]) ?? 0;
+    if (c > 0 && r > 0 && c <= 64 && r <= 1000) run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)});
+  }
+
+  Future<void> picture() async {
+    final path = await pickFile(context, palette, title: 'Insert picture', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'tif', 'tiff']);
+    if (path == null) return;
+    try {
+      run('.uno:InsertGraphic', {'FileName': ('string', await session.bring(path))});
+    } catch (e) {
+      await say('The picture could not be added', '$e');
+    }
+  }
+
+  Future<void> link() async {
+    final selected = (await session.engine.copy())['text/plain;charset=utf-8'] ?? '';
+    if (!context.mounted) return;
+    final v = await prompt(context, palette, 'Link', ['Text', 'Address'], initial: [session.kind == DocKind.sheet ? '' : selected, ''], ok: 'Insert');
+    if (v == null || v[1].isEmpty) return;
+    run('.uno:SetHyperlink', {'Hyperlink.Text': ('string', v[0].isEmpty ? v[1] : v[0]), 'Hyperlink.URL': ('string', v[1])});
+  }
+
+  Future<void> comment() async {
+    final v = await prompt(context, palette, 'New comment', ['Comment'], ok: 'Add', lines: 4);
+    if (v != null && v[0].trim().isNotEmpty) {
+      run('.uno:InsertAnnotation', {'Text': ('string', v[0])});
+      await session.refreshComments();
+    }
+  }
+
+  Future<void> renameSheet(int index) async {
+    final v = await prompt(context, palette, 'Rename sheet', ['Name'], initial: [session.parts[index]], ok: 'Rename');
+    if (v != null && v[0].trim().isNotEmpty) {
+      run('.uno:RenameTable', {'Index': ('unsigned short', index + 1), 'Name': ('string', v[0].trim())});
+      session.engine.send(['state']);
+    }
+  }
+
+  Future<void> insertSheet() async {
+    var n = session.parts.length + 1;
+    while (session.parts.contains('Sheet$n')) {
+      n++;
+    }
+    run('.uno:Insert', {'Index': ('unsigned short', session.parts.length + 1), 'Name': ('string', 'Sheet$n')});
+    session.engine.send(['state']);
+  }
+
+  Future<void> layout() async {
+    // com.sun.star.presentation layouts, as Impress numbers them.
+    const layouts = {
+      'Blank': 20,
+      'Title slide': 0,
+      'Title and content': 1,
+      'Title only': 19,
+      'Two content': 3,
+      'Content and two': 12,
+      'Two and content': 15,
+      'Content over content': 14,
+      'Four content': 18,
+      'Centred text': 32,
+    };
+    final l = await pickOne(context, palette, 'Slide layout', layouts.keys.toList());
+    if (l != null) run('.uno:AssignLayout', {'WhatLayout': ('long', layouts[l]!)});
+  }
+
+  Future<void> background() async {
+    final c = await pickColour(context, palette, 'Slide background');
+    if (c != null && c >= 0) run('.uno:FillPageColor', {'FillColor': ('long', c)});
+  }
+
+  /// Paper, direction and margins, for the page style the cursor is in.
+  Future<void> pageSetup() async {
+    // In hundredths of a millimetre.
+    const papers = {'A4': (21000, 29700), 'A5': (14800, 21000), 'A3': (29700, 42000), 'Letter': (21590, 27940), 'Legal': (21590, 35560)};
+    final paper = await pickOne(context, palette, 'Paper size', [for (final p in papers.keys) ...['$p, portrait', '$p, landscape']]);
+    if (paper == null || !context.mounted) return;
+    final margin = await prompt(context, palette, 'Margins (cm)', ['Left and right', 'Top and bottom'], initial: ['2', '2']);
+    if (margin == null) return;
+    var (w, h) = papers[paper.split(',').first]!;
+    if (paper.endsWith('landscape')) (w, h) = (h, w);
+    run('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', w), 'AttributePageSize.Height': ('long', h)});
+    final lr = centimetres(margin[0]), tb = centimetres(margin[1]);
+    if (lr != null) run('.uno:PageLRMargin', {'Page.Left': ('long', lr), 'Page.Right': ('long', lr)});
+    if (tb != null) run('.uno:PageULMargin', {'Page.Upper': ('long', tb), 'Page.Lower': ('long', tb)});
+  }
+
+  Future<void> slideSize() async {
+    const sizes = {'Widescreen 16:9': (28000, 15750), 'Standard 4:3': (25400, 19050)};
+    final s = await pickOne(context, palette, 'Slide size', sizes.keys.toList());
+    if (s != null) run('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', sizes[s]!.$1), 'AttributePageSize.Height': ('long', sizes[s]!.$2)});
+  }
+
+  /// A new part of the text in columns.
+  Future<void> columns() async {
+    final n = await pickOne(context, palette, 'Columns from here', ['2', '3']);
+    if (n == null) return;
+    run('.uno:InsertSection', {'Name': ('string', 'Columns${DateTime.now().millisecondsSinceEpoch % 100000}'), 'Columns': ('short', int.parse(n))});
+  }
+
+  /// The change into this slide, saved for PowerPoint; Foundry's own show
+  /// does not play it.
+  Future<void> transition() async {
+    // com.sun.star.animations.TransitionType.
+    const kinds = {'None': 0, 'Fade': 37, 'Wipe': 1, 'Push': 35, 'Dissolve': 40};
+    final t = await pickOne(context, palette, 'Transition into this slide', kinds.keys.toList());
+    if (t != null) run('.uno:SlideTransition', {'TransitionType': ('short', kinds[t]!)});
+  }
+
+  Future<void> spacing() async {
+    const choices = {
+      'Single lines': '.uno:SpacePara1',
+      'One and a half lines': '.uno:SpacePara15',
+      'Double lines': '.uno:SpacePara2',
+      'More space around the paragraph': '.uno:ParaspaceIncrease',
+      'Less space around the paragraph': '.uno:ParaspaceDecrease',
+      'Hanging indent': '.uno:HangingIndent',
+    };
+    final c = await pickOne(context, palette, 'Spacing', choices.keys.toList());
+    if (c != null) run(choices[c]!);
+  }
+
+  Future<void> symbol() async {
+    const symbols = [
+      '— em dash', '– en dash', '… ellipsis', '• bullet', '· middle dot', '© copyright', '® registered', '™ trademark', '° degree', '± plus or minus',
+      '× multiply', '÷ divide', '≈ about', '≠ not equal', '≤ at most', '≥ at least', '√ root', '∑ sum', 'π pi', 'µ micro', 'Ω ohm', 'α alpha',
+      'β beta', 'Δ delta', '€ euro', '£ pound', '₹ rupee', '¥ yen', '¢ cent', '§ section', '¶ paragraph', '→ right arrow', '← left arrow',
+      '↑ up arrow', '↓ down arrow', '✓ tick', '✗ cross', '½ half', '¼ quarter', '¾ three quarters', '“ ” quotes',
+    ];
+    final s = await pickOne(context, palette, 'Symbol', symbols);
+    if (s != null) run('.uno:InsertText', {'Text': ('string', s.substring(0, s.indexOf(' ')))});
+  }
+
+  Future<void> sort() async {
+    final v = await prompt(context, palette, 'Sort the selection', ['By column number (1 is the first selected)'], initial: ['1'], ok: 'Next');
+    final column = v == null ? null : int.tryParse(v[0].trim());
+    if (column == null || column < 1 || !context.mounted) return;
+    final how = await ask(context, palette, 'Order', 'The first row of the selection is kept as headings in the last two.', ['A to Z', 'Z to A', 'A to Z, headings', 'Z to A, headings']);
+    if (how == null) return;
+    run('.uno:DataSort', {
+      'ByRows': ('boolean', true),
+      'HasHeader': ('boolean', how.endsWith('headings')),
+      'Col1': ('long', column),
+      'Ascending1': ('boolean', how.startsWith('A')),
+    });
+  }
+
+  /// Every cell of the selection boxed, its outline only, or nothing.
+  Future<void> borders() async {
+    final how = await pickOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
+    if (how != null) session.run('.uno:SetBorderStyle', null, borderArguments(how));
+  }
+}
+
+/// "2", "2.5" or "2,5" centimetres as hundredths of a millimetre.
+int? centimetres(String s) {
+  final v = double.tryParse(s.trim().replaceAll(',', '.'));
+  return v == null || v < 0 || v > 20 ? null : (v * 1000).round();
+}
+
+Act _u(String label, IconData icon, String command, {String? toggle, String? key, bool text = false}) =>
+    Act(label, icon, (d) => d.run(command), toggle: toggle, key: key, text: text);
+
+/// A command that only opens something or moves about.
+Act _look(String label, IconData icon, String command, {String? toggle, String? key, bool text = false}) =>
+    Act(label, icon, (d) => d.session.look(command), toggle: toggle, key: key, text: text);
+
+const _gap = Act('', Icons.more_vert, _nothing);
+void _nothing(Doer d) {}
+bool isGap(Act a) => identical(a, _gap);
+
+List<Act> _clipboard() => [
+      _u('Undo', Icons.undo_rounded, '.uno:Undo', key: 'Ctrl+Z'),
+      _u('Redo', Icons.redo_rounded, '.uno:Redo', key: 'Ctrl+Y'),
+      _gap,
+    ];
+
+List<Act> _character() => [
+      Act('Font', Icons.font_download_outlined, (d) => d.font(), value: '.uno:CharFontName', text: true),
+      Act('Font size', Icons.format_size_rounded, (d) => d.fontSize(), value: '.uno:FontHeight', text: true),
+      _u('Bold', Icons.format_bold_rounded, '.uno:Bold', toggle: '.uno:Bold', key: 'Ctrl+B'),
+      _u('Italic', Icons.format_italic_rounded, '.uno:Italic', toggle: '.uno:Italic', key: 'Ctrl+I'),
+      _u('Underline', Icons.format_underlined_rounded, '.uno:Underline', toggle: '.uno:Underline', key: 'Ctrl+U'),
+      _u('Strikethrough', Icons.strikethrough_s_rounded, '.uno:Strikeout', toggle: '.uno:Strikeout'),
+      Act('Text colour', Icons.format_color_text_rounded, (d) => d.colour('.uno:Color', 'Color', 'Text colour')),
+    ];
+
+List<Act> _align() => [
+      _u('Align left', Icons.format_align_left_rounded, '.uno:LeftPara', toggle: '.uno:LeftPara', key: 'Ctrl+L'),
+      _u('Centre', Icons.format_align_center_rounded, '.uno:CenterPara', toggle: '.uno:CenterPara', key: 'Ctrl+E'),
+      _u('Align right', Icons.format_align_right_rounded, '.uno:RightPara', toggle: '.uno:RightPara', key: 'Ctrl+R'),
+      _u('Justify', Icons.format_align_justify_rounded, '.uno:JustifyPara', toggle: '.uno:JustifyPara', key: 'Ctrl+J'),
+    ];
+
+List<Act> _lists() => [
+      _u('Bullets', Icons.format_list_bulleted_rounded, '.uno:DefaultBullet', toggle: '.uno:DefaultBullet'),
+      _u('Numbering', Icons.format_list_numbered_rounded, '.uno:DefaultNumbering', toggle: '.uno:DefaultNumbering'),
+      _u('Indent', Icons.format_indent_increase_rounded, '.uno:IncrementIndent'),
+      _u('Outdent', Icons.format_indent_decrease_rounded, '.uno:DecrementIndent'),
+    ];
+
+List<Act> _spacing() => [Act('Spacing', Icons.format_line_spacing_rounded, (d) => d.spacing(), text: true)];
+
+Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
+      DocKind.text => {
+          'Home': [
+            ..._clipboard(),
+            Act('Style', Icons.style_outlined, (d) => d.style(), value: '.uno:StyleApply', text: true),
+            ..._character(),
+            Act('Highlight', Icons.border_color_rounded, (d) => d.colour('.uno:CharBackColor', 'CharBackColor', 'Highlight')),
+            _u('Superscript', Icons.superscript_rounded, '.uno:SuperScript', toggle: '.uno:SuperScript'),
+            _u('Subscript', Icons.subscript_rounded, '.uno:SubScript', toggle: '.uno:SubScript'),
+            _u('Clear formatting', Icons.format_clear_rounded, '.uno:ResetAttributes'),
+            _gap,
+            ..._align(),
+            ..._lists(),
+            ..._spacing(),
+          ],
+          'Insert': [
+            Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
+            Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
+            Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), key: 'Ctrl+Alt+M', text: true),
+            _gap,
+            _u('Page break', Icons.insert_page_break_outlined, '.uno:InsertPagebreak', key: 'Ctrl+Enter', text: true),
+            Act('Header', Icons.vertical_align_top_rounded, (d) => d.run('.uno:InsertPageHeader', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
+            Act('Footer', Icons.vertical_align_bottom_rounded, (d) => d.run('.uno:InsertPageFooter', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
+            _u('Page number', Icons.pin_outlined, '.uno:InsertPageNumberField', text: true),
+            _u('Footnote', Icons.notes_rounded, '.uno:InsertFootnote', text: true),
+            Act('Symbol', Icons.emoji_symbols_rounded, (d) => d.symbol()),
+          ],
+          'Layout': [
+            Act('Page setup', Icons.description_outlined, (d) => d.pageSetup(), text: true),
+            Act('Columns', Icons.view_column_outlined, (d) => d.columns(), text: true),
+            ..._spacing(),
+            _gap,
+            _u('Row above', Icons.table_rows_rounded, '.uno:InsertRowsBefore', text: true),
+            _u('Row below', Icons.table_rows_rounded, '.uno:InsertRowsAfter', text: true),
+            _u('Column left', Icons.view_column_rounded, '.uno:InsertColumnsBefore', text: true),
+            _u('Column right', Icons.view_column_rounded, '.uno:InsertColumnsAfter', text: true),
+            _u('Delete row', Icons.delete_sweep_outlined, '.uno:DeleteRows'),
+            _u('Delete column', Icons.delete_outline_rounded, '.uno:DeleteColumns'),
+            _u('Merge cells', Icons.merge_type_rounded, '.uno:MergeCells'),
+          ],
+          'Review': _review(),
+          'View': _view(),
+        },
+      DocKind.sheet => {
+          'Home': [
+            ..._clipboard(),
+            ..._character(),
+            Act('Fill colour', Icons.format_color_fill_rounded, (d) => d.colour('.uno:BackgroundColor', 'BackgroundColor', 'Fill colour')),
+            Act('Borders', Icons.border_all_rounded, (d) => d.borders()),
+            _gap,
+            _u('Align left', Icons.format_align_left_rounded, '.uno:AlignLeft', toggle: '.uno:AlignLeft'),
+            _u('Centre', Icons.format_align_center_rounded, '.uno:AlignHorizontalCenter', toggle: '.uno:AlignHorizontalCenter'),
+            _u('Align right', Icons.format_align_right_rounded, '.uno:AlignRight', toggle: '.uno:AlignRight'),
+            _u('Wrap text', Icons.wrap_text_rounded, '.uno:WrapText', toggle: '.uno:WrapText'),
+            _u('Merge', Icons.merge_type_rounded, '.uno:ToggleMergeCells', toggle: '.uno:ToggleMergeCells'),
+            _gap,
+            _u('Currency', Icons.attach_money_rounded, '.uno:NumberFormatCurrency'),
+            _u('Percent', Icons.percent_rounded, '.uno:NumberFormatPercent'),
+            _u('Date', Icons.calendar_today_rounded, '.uno:NumberFormatDate'),
+            _u('Plain number', Icons.numbers_rounded, '.uno:NumberFormatStandard'),
+            _u('More decimals', Icons.exposure_plus_1_rounded, '.uno:NumberFormatIncDecimals'),
+            _u('Fewer decimals', Icons.exposure_neg_1_rounded, '.uno:NumberFormatDecDecimals'),
+            _look('Conditional formatting', Icons.gradient_rounded, '.uno:ConditionalFormatDialog'),
+            Act('Cell style', Icons.style_outlined, (d) => d.style()),
+          ],
+          'Insert': [
+            Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
+            Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
+            _gap,
+            _u('Row above', Icons.table_rows_rounded, '.uno:InsertRowsBefore', text: true),
+            _u('Column left', Icons.view_column_rounded, '.uno:InsertColumnsBefore', text: true),
+            _u('Delete row', Icons.delete_sweep_outlined, '.uno:DeleteRows', text: true),
+            _u('Delete column', Icons.delete_outline_rounded, '.uno:DeleteColumns', text: true),
+            Act('New sheet', Icons.add_box_outlined, (d) => d.insertSheet(), text: true),
+          ],
+          'Data': [
+            _u('Sort A to Z', Icons.arrow_downward_rounded, '.uno:SortAscending', text: true),
+            _u('Sort Z to A', Icons.arrow_upward_rounded, '.uno:SortDescending', text: true),
+            Act('Sort…', Icons.sort_rounded, (d) => d.sort(), text: true),
+            _u('Filter', Icons.filter_alt_outlined, '.uno:DataFilterAutoFilter', toggle: '.uno:DataFilterAutoFilter', key: 'Ctrl+Shift+L', text: true),
+            _u('Sum', Icons.functions_rounded, '.uno:AutoSum', key: 'Alt+=', text: true),
+            _u('Fill down', Icons.vertical_align_bottom_rounded, '.uno:FillDown', key: 'Ctrl+D', text: true),
+            _u('Group', Icons.unfold_less_rounded, '.uno:Group', text: true),
+          ],
+          'Review': _review(),
+          'View': [
+            _u('Freeze panes', Icons.grid_on_rounded, '.uno:FreezePanes', toggle: '.uno:FreezePanes', text: true),
+            _u('Freeze first row', Icons.horizontal_rule_rounded, '.uno:FreezePanesFirstRow', text: true),
+            _u('Freeze first column', Icons.more_vert_rounded, '.uno:FreezePanesFirstColumn', text: true),
+            ..._view(),
+          ],
+        },
+      DocKind.slides || DocKind.drawing => {
+          'Home': [
+            ..._clipboard(),
+            _u('New slide', Icons.add_to_photos_outlined, '.uno:InsertPage', key: 'Ctrl+M', text: true),
+            _u('Duplicate', Icons.copy_rounded, '.uno:DuplicatePage', text: true),
+            _u('Delete slide', Icons.delete_outline_rounded, '.uno:DeletePage'),
+            Act('Layout', Icons.dashboard_outlined, (d) => d.layout(), text: true),
+            _gap,
+            ..._character(),
+            ..._align(),
+            ..._lists(),
+          ],
+          'Insert': [
+            _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
+            Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            _u('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
+            _u('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
+            _u('Line', Icons.horizontal_rule_rounded, '.uno:Line'),
+            _u('Arrow', Icons.arrow_right_alt_rounded, '.uno:ArrowShapes.right-arrow'),
+            _u('Star', Icons.star_outline_rounded, '.uno:StarShapes.star5'),
+            Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
+            Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K'),
+            Act('Comment', Icons.add_comment_outlined, (d) => d.comment()),
+            Act('Fill colour', Icons.format_color_fill_rounded, (d) => d.colour('.uno:FillColor', 'FillColor', 'Fill colour')),
+            Act('Line colour', Icons.border_color_rounded, (d) => d.colour('.uno:XLineColor', 'XLineColor', 'Line colour')),
+            _u('Bring forward', Icons.flip_to_front_rounded, '.uno:Forward'),
+            _u('Send back', Icons.flip_to_back_rounded, '.uno:Backward'),
+          ],
+          'Design': [
+            Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
+            Act('Transition', Icons.animation_rounded, (d) => d.transition(), text: true),
+            Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
+            _look('Master slides', Icons.layers_outlined, '.uno:SlideMasterPage', text: true),
+            _look('Close master', Icons.layers_clear_outlined, '.uno:CloseMasterView', text: true),
+          ],
+          'Review': _review(),
+          'View': _view(),
+        },
+    };
+
+List<Act> _review() => [
+      _look('Spelling', Icons.spellcheck_rounded, '.uno:SpellingAndGrammarDialog', key: 'F7', text: true),
+      _look('Mark misspellings', Icons.abc_rounded, '.uno:SpellOnline', toggle: '.uno:SpellOnline', text: true),
+      Act('New comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
+      _gap,
+      _u('Track changes', Icons.edit_note_rounded, '.uno:TrackChanges', toggle: '.uno:TrackChanges', key: 'Ctrl+Shift+E', text: true),
+      _look('Show changes', Icons.visibility_outlined, '.uno:ShowTrackedChanges', toggle: '.uno:ShowTrackedChanges', text: true),
+      _u('Accept all', Icons.done_all_rounded, '.uno:AcceptAllTrackedChanges', text: true),
+      _u('Reject all', Icons.remove_done_rounded, '.uno:RejectAllTrackedChanges', text: true),
+    ];
+
+List<Act> _view() => [
+      _look('Formatting marks', Icons.format_textdirection_l_to_r_rounded, '.uno:ControlCodes', toggle: '.uno:ControlCodes', key: 'Ctrl+Shift+8', text: true),
+    ];
+
+/// The file name offered for a copy.
+String suggestedName(DocSession s, String ext) {
+  final t = s.title;
+  final dot = t.lastIndexOf('.');
+  final base = dot > 0 && saveFormats(s.kind).containsKey(t.substring(dot + 1).toLowerCase()) ? t.substring(0, dot) : t;
+  return '$base.$ext';
+}

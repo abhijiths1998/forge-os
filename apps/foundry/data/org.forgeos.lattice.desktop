@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lattice
+Comment=Work with spreadsheets
+Exec=foundry --sheet %F
+Icon=org.forgeos.lattice
+Terminal=false
+Categories=Office;Spreadsheet;
+MimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-excel;text/csv;
+StartupWMClass=org.forgeos.foundry

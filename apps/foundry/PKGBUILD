@@ -1,0 +1,35 @@
+# Foundry: Forge OS's office suite (Typecast, Lattice, Showpiece): our windows
+# (Flutter, forge_ui) on LibreOffice's engine. Built from this directory, next
+# to ../forge_ui, by apps/build-packages.sh during the ISO build.
+pkgname=foundry
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Foundry: documents, spreadsheets and presentations on LibreOffice's engine"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later' 'MPL-2.0')
+# libreoffice is the engine; bubblewrap boxes it; lp (cups) prints.
+depends=('gtk3' 'libreoffice-fresh' 'bubblewrap' 'ttf-liberation')
+optdepends=('cups: printing' 'hunspell-en_us: spelling (English)')
+makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    flutter build linux --release --no-tree-shake-icons
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    ln -s "/usr/lib/${pkgname}/foundry" "${pkgdir}/usr/bin/foundry"
+    for id in foundry typecast lattice showpiece; do
+        install -Dm644 "data/org.forgeos.${id}.desktop" \
+            "${pkgdir}/usr/share/applications/org.forgeos.${id}.desktop"
+    done
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+    install -Dm644 native/third_party/LibreOfficeKit/LICENSE \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LibreOfficeKit-headers"
+}

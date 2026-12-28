@@ -1,0 +1,233 @@
+// Lattice's column letters and row numbers, around the sheet: LibreOffice
+// says where each ends; a click selects, dragging an edge resizes, a double
+// click on an edge fits it to its contents.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import '../doc/session.dart';
+import 'doc_view.dart';
+
+const headerHeight = 22.0, headerWidth = 46.0;
+
+/// A column or row: its label and where it starts and ends, in twips.
+class Band {
+  const Band(this.label, this.start, this.end);
+  final String label;
+  final double start, end;
+}
+
+/// The bands in LibreOffice's answer. Each entry's `size` is where it ends, in
+/// pixels of the tiles' zoom; the first says only where the list begins.
+List<Band> bands(Object? list, double twipsPerPixel) {
+  if (list is! List) return const [];
+  final out = <Band>[];
+  double? from;
+  for (final e in list) {
+    if (e is! Map) continue;
+    final end = double.tryParse('${e['size']}');
+    if (end == null) continue;
+    if (from != null) out.add(Band('${e['text']}', from * twipsPerPixel, end * twipsPerPixel));
+    from = end;
+  }
+  return out;
+}
+
+class SheetFrame extends StatefulWidget {
+  const SheetFrame({super.key, required this.session, required this.view, required this.palette, required this.child});
+
+  final DocSession session;
+  final ViewState view;
+  final ForgePalette palette;
+  final Widget child;
+
+  @override
+  State<SheetFrame> createState() => _SheetFrameState();
+}
+
+class _SheetFrameState extends State<SheetFrame> {
+  List<Band> _columns = const [], _rows = const [];
+  String _asked = '';
+  Timer? _wait;
+  bool _busy = false;
+  int? _resizing;
+  double _to = 0;
+
+  DocSession get s => widget.session;
+  ViewState get v => widget.view;
+
+  @override
+  void initState() {
+    super.initState();
+    s.addListener(_stale);
+    v.addListener(_stale);
+    _stale();
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    s.removeListener(_stale);
+    v.removeListener(_stale);
+    super.dispose();
+  }
+
+  void _stale() {
+    _wait ??= Timer(const Duration(milliseconds: 40), _ask);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _ask() async {
+    _wait = null;
+    if (!mounted || v.size.isEmpty || _busy) return;
+    final k = v.scale;
+    final x = (v.scroll.dx / k).floor(), y = (v.scroll.dy / k).floor();
+    final w = (v.size.width / k).ceil(), h = (v.size.height / k).ceil();
+    // Widths and heights change with the sheet's size, which is in the key.
+    final key = '$x $y $w $h ${v.tileTwips} ${s.part} ${s.width} ${s.height}';
+    if (key == _asked) return;
+    _busy = true;
+    try {
+      final text = await s.engine.values('.uno:ViewRowColumnHeaders?x=$x&y=$y&width=$w&height=$h');
+      final j = jsonDecode(text) as Map<String, dynamic>;
+      final unit = v.tileTwips / 512;
+      _asked = key;
+      if (mounted) {
+        setState(() {
+          _columns = bands(j['columns'], unit);
+          _rows = bands(j['rows'], unit);
+        });
+      }
+    } catch (_) {
+      // Asked again at the next change.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void _select(Band b, bool column) {
+    final range = column ? '${b.label}1:${b.label}1048576' : 'A${b.label}:XFD${b.label}';
+    s.look('.uno:GoToCell', {'ToPoint': ('string', range)});
+  }
+
+  /// The band whose far edge is within reach of [at] (twips).
+  int? _edge(List<Band> list, double at) {
+    for (var i = 0; i < list.length; i++) {
+      if ((list[i].end - at).abs() * v.scale < 5) return i;
+    }
+    return null;
+  }
+
+  Widget _strip(bool column) {
+    final p = widget.palette;
+    final list = column ? _columns : _rows;
+    double twips(Offset local) => ((column ? local.dx + v.scroll.dx : local.dy + v.scroll.dy)) / v.scale;
+    final selected = s.cell;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (d) {
+        final at = twips(d.localPosition);
+        if (_edge(list, at) != null) return;
+        for (final b in list) {
+          if (at >= b.start && at < b.end) _select(b, column);
+        }
+      },
+      onDoubleTapDown: (d) {
+        final i = _edge(list, twips(d.localPosition));
+        if (i == null) return;
+        _select(list[i], column);
+        s.run(column ? '.uno:SetOptimalColumnWidthDirect' : '.uno:SetOptimalRowHeight', column ? null : {'RowHeight': ('unsigned short', 0)});
+        _asked = '';
+      },
+      onPanDown: (d) => _resizing = _edge(list, twips(d.localPosition)),
+      onPanUpdate: (d) {
+        if (_resizing != null) setState(() => _to = twips(d.localPosition));
+      },
+      onPanEnd: (_) {
+        final i = _resizing;
+        if (i != null && i < list.length && _to > 0) {
+          // Twips to hundredths of a millimetre.
+          final size = ((_to - list[i].start) * 2540 / 1440).round().clamp(100, 60000);
+          _select(list[i], column);
+          s.run(column ? '.uno:ColumnWidth' : '.uno:RowHeight',
+              {column ? 'ColumnWidth' : 'RowHeight': ('unsigned short', size)});
+          _asked = '';
+          _stale();
+        }
+        _resizing = null;
+        _to = 0;
+      },
+      child: MouseRegion(
+        cursor: column ? SystemMouseCursors.resizeColumn : SystemMouseCursors.resizeRow,
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _Headers(list, column, column ? v.scroll.dx : v.scroll.dy, v.scale, p, selected, _resizing == null || _to == 0 ? null : _to),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(
+        height: headerHeight,
+        child: Row(children: [
+          SizedBox(
+            width: headerWidth,
+            child: Semantics(
+              button: true,
+              label: 'Select all',
+              child: InkWell(onTap: () => s.look('.uno:SelectAll'), child: Icon(Icons.select_all_rounded, size: 14, color: widget.palette.dimText)),
+            ),
+          ),
+          Expanded(child: ClipRect(child: _strip(true))),
+        ]),
+      ),
+      Expanded(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(width: headerWidth, child: ClipRect(child: _strip(false))),
+          Expanded(child: widget.child),
+        ]),
+      ),
+    ]);
+  }
+}
+
+class _Headers extends CustomPainter {
+  _Headers(this.list, this.column, this.scroll, this.scale, this.palette, this.selected, this.drag);
+
+  final List<Band> list;
+  final bool column;
+  final double scroll, scale;
+  final ForgePalette palette;
+  final Rect? selected;
+  final double? drag;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()..color = palette.dimText.withValues(alpha: 0.35);
+    for (final b in list) {
+      final from = b.start * scale - scroll, to = b.end * scale - scroll;
+      final r = column ? Rect.fromLTRB(from, 0, to, size.height) : Rect.fromLTRB(0, from, size.width, to);
+      final c = selected;
+      final on = c != null && (column ? b.start < c.right - 1 && b.end > c.left + 1 : b.start < c.bottom - 1 && b.end > c.top + 1);
+      if (on) canvas.drawRect(r, Paint()..color = palette.accent.withValues(alpha: 0.3));
+      canvas.drawLine(column ? Offset(to, 3) : Offset(3, to), column ? Offset(to, size.height) : Offset(size.width, to), line);
+      final text = TextPainter(
+        text: TextSpan(text: b.label, style: TextStyle(fontSize: 11, color: on ? palette.text : palette.dimText, fontWeight: on ? FontWeight.w700 : FontWeight.w500)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      if (text.width < r.width && text.height < r.height + 4) text.paint(canvas, r.center - Offset(text.width / 2, text.height / 2));
+    }
+    if (drag != null) {
+      final at = drag! * scale - scroll;
+      canvas.drawLine(column ? Offset(at, 0) : Offset(0, at), column ? Offset(at, size.height) : Offset(size.width, at), Paint()..color = palette.accent..strokeWidth = 2);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Headers old) => true;
+}

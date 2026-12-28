@@ -1,0 +1,812 @@
+// Foundry: Forge OS's office suite. Typecast (documents), Lattice (sheets)
+// and Showpiece (slides) are one shell around LibreOffice's engine, one boxed
+// engine process per open document.
+//   foundry [--text|--sheet|--slides] [--new] [file…]
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import 'doc/files.dart';
+import 'doc/keys.dart';
+import 'doc/session.dart';
+import 'engine/engine.dart';
+import 'ui/actions.dart';
+import 'ui/dialogs.dart';
+import 'ui/doc_view.dart';
+import 'ui/file_picker.dart';
+import 'ui/panels.dart';
+import 'ui/present.dart';
+import 'ui/print.dart';
+import 'ui/sheet_headers.dart';
+import 'ui/start.dart';
+import 'ui/templates.dart';
+
+void main(List<String> args) => runApp(FoundryApp(args: args));
+
+class Tab {
+  Tab(this.session);
+  final DocSession session;
+  final view = ViewState();
+}
+
+class FoundryApp extends StatefulWidget {
+  const FoundryApp({super.key, this.args = const [], this.engine});
+
+  final List<String> args;
+  final EngineSpec? engine;
+
+  @override
+  State<FoundryApp> createState() => _FoundryAppState();
+}
+
+class _FoundryAppState extends State<FoundryApp> {
+  static const _window = MethodChannel('forge/window');
+
+  late final EngineSpec _engine = widget.engine ?? EngineSpec.find();
+  ForgePalette _p = ForgePalette.current();
+  final _navigator = GlobalKey<NavigatorState>();
+  final _pageFocus = FocusNode(debugLabel: 'page');
+  final _tabs = <Tab>[];
+  int _active = -1; // the start screen
+  DocKind? _only;
+  List<String> _recent = [];
+  List<Recovery> _recovered = [];
+  String _group = 'Home';
+  bool _find = false, _replace = false, _review = false;
+  String? _busy;
+  Timer? _themePoll;
+  Offset _menuAt = Offset.zero;
+
+  /// What was last copied here, with its formatting.
+  Map<String, String> _clip = {};
+
+  BuildContext get _ctx => _navigator.currentContext!;
+  Tab? get _tab => _active >= 0 && _active < _tabs.length ? _tabs[_active] : null;
+
+  @override
+  void initState() {
+    super.initState();
+    _window.setMethodCallHandler((call) async {
+      if (call.method == 'close') await _quit();
+    });
+    _recent = Recent.list();
+    _recovered = Recovery.left();
+    _themePoll = Timer.periodic(const Duration(seconds: 3), (_) {
+      final p = ForgePalette.current();
+      if (p.theme.toJson().toString() != _p.theme.toJson().toString()) setState(() => _p = p);
+    });
+    final files = <String>[];
+    var blank = false;
+    for (final a in widget.args) {
+      switch (a) {
+        case '--text':
+          _only = DocKind.text;
+        case '--sheet':
+          _only = DocKind.sheet;
+        case '--slides':
+          _only = DocKind.slides;
+        case '--new':
+          blank = true;
+        default:
+          if (!a.startsWith('--')) files.add(a);
+      }
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      for (final f in files) {
+        await _openPath(f.startsWith('file://') ? Uri.parse(f).toFilePath() : File(f).absolute.path);
+      }
+      if (blank && files.isEmpty) await _new(templates.firstWhere((t) => t.kind == (_only ?? DocKind.text)));
+    });
+  }
+
+  @override
+  void dispose() {
+    _themePoll?.cancel();
+    for (final t in _tabs) {
+      t.session.close();
+    }
+    super.dispose();
+  }
+
+  void _changed() {
+    final s = _tab?.session;
+    if (s != null && s.crashed) _crashed(_tab!);
+    setState(() {});
+  }
+
+  // ------------------------------------------------------------ opening
+
+  void _add(DocSession s) {
+    final tab = Tab(s);
+    s.addListener(_changed);
+    s.onContextMenu = (menu) => _contextMenu(s, menu);
+    setState(() {
+      _tabs.add(tab);
+      _switch(_tabs.length - 1);
+    });
+    s.refreshComments();
+  }
+
+  void _switch(int i) {
+    setState(() {
+      _active = i;
+      _group = 'Home';
+      _find = false;
+      if (i < 0) {
+        _recent = Recent.list();
+      } else {
+        _tabs[i].session.thumbnail();
+      }
+    });
+    if (i >= 0) WidgetsBinding.instance.addPostFrameCallback((_) => _pageFocus.requestFocus());
+  }
+
+  Future<T?> _working<T>(String what, Future<T> Function() job) async {
+    setState(() => _busy = what);
+    try {
+      return await job();
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _new(Template t) async {
+    final s = await _start('Starting ${appNames[t.kind]}…', () => DocSession.open(_engine, kind: t.kind));
+    if (s == null) return;
+    _add(s);
+    await t.fill?.call(s);
+  }
+
+  Future<DocSession?> _start(String what, Future<DocSession> Function() job) => _working<DocSession?>(what, () async {
+        try {
+          return await job();
+        } on PasswordNeeded {
+          rethrow;
+        } catch (e) {
+          await ask(_ctx, _p, 'It could not be opened', '$e'.replaceFirst('Bad state: ', ''), ['Close']);
+          return null;
+        }
+      });
+
+  Future<void> _openPath(String path) async {
+    final there = _tabs.indexWhere((t) => t.session.path == path);
+    if (there >= 0) {
+      _switch(there);
+      return;
+    }
+    if (!File(path).existsSync()) {
+      await ask(_ctx, _p, 'No such file', path, ['Close']);
+      return;
+    }
+    var password = '';
+    DocSession? s;
+    while (true) {
+      try {
+        s = await _start('Opening ${path.split('/').last}…', () => DocSession.open(_engine, source: path, password: password));
+        break;
+      } on PasswordNeeded {
+        final v = await prompt(_ctx, _p, 'Password', ['Password for ${path.split('/').last}'], ok: 'Open', obscure: true);
+        if (v == null || v[0].isEmpty) return;
+        password = v[0];
+      }
+    }
+    if (s == null) return;
+    Recent.add(path);
+    _add(s);
+  }
+
+  Future<void> _browse() async {
+    final all = [for (final e in openExtensions.entries) if (_only == null || _only == e.key) ...e.value];
+    final path = await pickFile(_ctx, _p, title: 'Open', extensions: all);
+    if (path != null) await _openPath(path);
+  }
+
+  Future<void> _recover(Recovery r) async {
+    r.adopt();
+    final s = await _start('Recovering ${r.title}…', () => DocSession.open(_engine, recover: r));
+    if (s == null) return;
+    setState(() => _recovered.remove(r));
+    _add(s);
+  }
+
+  /// The engine of [tab] died: the others are untouched; this one opens again
+  /// from its last recovery copy.
+  Future<void> _crashed(Tab tab) async {
+    final s = tab.session;
+    if (s.closed) return;
+    s.removeListener(_changed);
+    final has = s.recovery.copyName != null;
+    final i = _tabs.indexOf(tab);
+    if (i < 0) return;
+    setState(() {
+      _tabs.removeAt(i);
+      _active = -1;
+    });
+    final again = await ask(_ctx, _p, '${s.title} stopped', has
+        ? 'The engine showing this document stopped. A copy from a moment ago was kept.'
+        : 'The engine showing this document stopped.${s.path == null ? '' : ' The file on disk is as you last saved it.'}', ['Close', if (has || s.path != null) 'Open again']);
+    await s.close(keep: has);
+    if (again != 'Open again') {
+      if (has) setState(() => _recovered = Recovery.left());
+      return;
+    }
+    if (has) {
+      await _recover(s.recovery);
+    } else {
+      await _openPath(s.path!);
+    }
+  }
+
+  // ------------------------------------------------------------ saving
+
+  Future<bool> _save(DocSession s, {bool as = false}) async {
+    var target = s.path;
+    final ext = target?.split('.').last.toLowerCase();
+    // A format we can read but not write (templates, macro files) needs a name.
+    if (as || target == null || !saveFormats(s.kind).containsKey(ext)) {
+      target = await pickFile(_ctx, _p,
+          title: 'Save as',
+          formats: saveFormats(s.kind),
+          name: suggestedName(s, s.officeExtension),
+          extensions: saveFormats(s.kind).keys.toList(),
+          folder: s.path == null ? null : File(s.path!).parent.path);
+      if (target == null) return false;
+    }
+    final to = target.split('.').last.toLowerCase();
+    final warning = lossWarning(s.kind, s.format, to);
+    if (warning != null && (to != s.format || to == 'txt' || to == 'csv')) {
+      final go = await ask(_ctx, _p, 'Save as .$to?', warning, ['Cancel', 'Save']);
+      if (go != 'Save') return false;
+    }
+    final error = await _working('Saving…', () => s.save(target));
+    if (error != null) {
+      await ask(_ctx, _p, 'It was not saved', '$error\n\nThe file is as it was before.', ['Close']);
+      return false;
+    }
+    Recent.add(target);
+    setState(() {});
+    return true;
+  }
+
+  Future<void> _exportPdf(DocSession s) async {
+    final target = await pickFile(_ctx, _p,
+        title: 'Export as PDF',
+        formats: const {'pdf': 'PDF'},
+        name: suggestedName(s, 'pdf'),
+        extensions: const ['pdf'],
+        folder: s.path == null ? null : File(s.path!).parent.path);
+    if (target == null) return;
+    final error = await _working('Exporting…', () => s.exportPdf(target));
+    if (error != null) await ask(_ctx, _p, 'The PDF was not written', error, ['Close']);
+  }
+
+  Future<bool> _closeTab(Tab tab) async {
+    final s = tab.session;
+    if (s.modified) {
+      _switch(_tabs.indexOf(tab));
+      final answer = await ask(_ctx, _p, 'Save ${s.title}?', 'It has changes that are not saved.', ['Cancel', "Don't save", 'Save']);
+      if (answer == null || answer == 'Cancel') return false;
+      if (answer == 'Save' && !await _save(s)) return false;
+    }
+    s.removeListener(_changed);
+    final i = _tabs.indexOf(tab);
+    setState(() {
+      _tabs.removeAt(i);
+      _active = _tabs.isEmpty ? -1 : (i < _tabs.length ? i : _tabs.length - 1);
+    });
+    await s.close();
+    _switch(_active);
+    return true;
+  }
+
+  Future<void> _quit() async {
+    if (_busy != null) return;
+    for (final t in [..._tabs]) {
+      if (!await _closeTab(t)) return;
+    }
+    try {
+      await _window.invokeMethod<void>('quit');
+    } on MissingPluginException {
+      // Tests.
+    }
+  }
+
+  // ------------------------------------------------------------ clipboard
+
+  Future<void> _copy(DocSession s, {bool cut = false}) async {
+    final data = await s.engine.copy();
+    if (data.isEmpty) return;
+    _clip = data;
+    await Clipboard.setData(ClipboardData(text: data['text/plain;charset=utf-8'] ?? ''));
+    if (cut) s.run('.uno:Cut');
+  }
+
+  Future<void> _paste(DocSession s, {bool plain = false}) async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    // Ours, with formatting, if the clipboard still holds what we put there.
+    if (!plain && _clip.isNotEmpty && (text ?? '') == (_clip['text/plain;charset=utf-8'] ?? '')) {
+      s.engine.paste(_clip);
+    } else if (text != null && text.isNotEmpty) {
+      s.engine.paste({'text/plain;charset=utf-8': text});
+    } else {
+      return;
+    }
+    s.touched();
+  }
+
+  // ------------------------------------------------------------ menus
+
+  Future<void> _contextMenu(DocSession s, List<Object?> menu) async {
+    Future<Map<String, Object?>?> show(List<Object?> items) {
+      final entries = <PopupMenuEntry<Map<String, Object?>>>[];
+      for (final raw in items) {
+        final m = (raw as Map).cast<String, Object?>();
+        if (m['type'] == 'separator') {
+          if (entries.isNotEmpty && entries.last is! PopupMenuDivider) entries.add(const PopupMenuDivider(height: 6));
+          continue;
+        }
+        final text = '${m['text'] ?? ''}'.replaceAll('~', '');
+        if (text.isEmpty) continue;
+        entries.add(PopupMenuItem(
+          value: m,
+          height: 32,
+          enabled: m['enabled'] != 'false',
+          child: Row(children: [
+            Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: m['enabled'] == 'false' ? _p.dimText : _p.text))),
+            if (m['type'] == 'menu') Icon(Icons.chevron_right_rounded, size: 16, color: _p.dimText),
+          ]),
+        ));
+      }
+      if (entries.isEmpty) return Future.value();
+      return showMenu<Map<String, Object?>>(
+          context: _ctx, color: _p.surface, position: RelativeRect.fromLTRB(_menuAt.dx, _menuAt.dy, _menuAt.dx, _menuAt.dy), items: entries);
+    }
+
+    var choice = await show(menu);
+    while (choice != null && choice['type'] == 'menu') {
+      choice = await show(choice['menu'] as List<Object?>? ?? []);
+    }
+    final command = choice?['command'] as String?;
+    if (command != null) {
+      switch (command) {
+        case '.uno:Cut':
+          await _copy(s, cut: true);
+        case '.uno:Copy':
+          await _copy(s);
+        case '.uno:Paste':
+          await _paste(s);
+        default:
+          s.run(command);
+      }
+    }
+    _pageFocus.requestFocus();
+  }
+
+  Future<void> _fileMenu(Offset at) async {
+    final s = _tab?.session;
+    final choice = await showMenu<String>(
+      context: _ctx,
+      color: _p.surface,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, 0),
+      items: [
+        for (final (value, label, key, needs) in const [
+          ('new', 'New', 'Ctrl+N', false),
+          ('open', 'Open…', 'Ctrl+O', false),
+          ('save', 'Save', 'Ctrl+S', true),
+          ('saveas', 'Save as…', 'F12', true),
+          ('pdf', 'Export as PDF…', '', true),
+          ('print', 'Print…', 'Ctrl+P', true),
+          ('close', 'Close', 'Ctrl+W', true),
+          ('about', 'About Foundry', '', false),
+        ])
+          if (!needs || s != null)
+            PopupMenuItem(
+              value: value,
+              height: 34,
+              child: SizedBox(
+                width: 200,
+                child: Row(children: [
+                  Expanded(child: Text(label, style: TextStyle(fontSize: 13, color: _p.text))),
+                  Text(key, style: TextStyle(fontSize: 11.5, color: _p.dimText)),
+                ]),
+              ),
+            ),
+      ],
+    );
+    switch (choice) {
+      case 'new':
+        _switch(-1);
+      case 'open':
+        await _browse();
+      case 'save':
+        await _save(s!);
+      case 'saveas':
+        await _save(s!, as: true);
+      case 'pdf':
+        await _exportPdf(s!);
+      case 'print':
+        await printDocument(_ctx, _p, s!);
+      case 'close':
+        await _closeTab(_tab!);
+      case 'about':
+        await _about();
+    }
+  }
+
+  Future<void> _about() => showForge<void>(_ctx, _p,
+      title: 'About Foundry',
+      body: Text(
+          'Typecast, Lattice and Showpiece: documents, sheets and slides for Forge OS.\n\n'
+          'The engine that reads, lays out, calculates and writes your files is LibreOffice '
+          '(libreoffice.org, Mozilla Public License 2.0), used through LibreOfficeKit. The windows, '
+          'toolbars and dialogs are Foundry\'s; where Foundry has no dialog of its own yet, '
+          'LibreOffice\'s is shown inside the window.\n\n'
+          'Each document runs in its own sandbox with no network. Macros are off.',
+          style: TextStyle(fontSize: 13.5, height: 1.45, color: _p.text)),
+      actions: (c) => [PillButton(palette: _p, label: 'Close', filled: true, onTap: () => Navigator.pop(c))]);
+
+  // ------------------------------------------------------------ keys
+
+  /// Shortcuts that work wherever the keyboard is.
+  KeyEventResult _appKey(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final hw = HardwareKeyboard.instance;
+    final ctrl = hw.isControlPressed, shift = hw.isShiftPressed;
+    final k = e.logicalKey;
+    final tab = _tab, s = tab?.session;
+    if (_navigator.currentState?.canPop() ?? false) return KeyEventResult.ignored;
+    void Function()? run;
+    if (ctrl && !hw.isAltPressed) {
+      if (k == LogicalKeyboardKey.keyO) run = _browse;
+      if (k == LogicalKeyboardKey.keyN) run = () => s == null ? _new(templates.firstWhere((t) => t.kind == (_only ?? DocKind.text))) : _new(templates.firstWhere((t) => t.kind == s.kind));
+      if (s != null) {
+        if (k == LogicalKeyboardKey.keyS) run = () => _save(s, as: shift);
+        if (k == LogicalKeyboardKey.keyP) run = () => printDocument(_ctx, _p, s);
+        if (k == LogicalKeyboardKey.keyW) run = () => _closeTab(tab!);
+        if (k == LogicalKeyboardKey.keyF) run = () => setState(() {
+          _find = true;
+          _replace = false;
+        });
+        if (k == LogicalKeyboardKey.keyH) run = () => setState(() {
+          _find = _replace = true;
+        });
+        if (k == LogicalKeyboardKey.equal || k == LogicalKeyboardKey.add) run = () => tab!.view.setZoom(tab.view.zoom * 1.2);
+        if (k == LogicalKeyboardKey.minus) run = () => tab!.view.setZoom(tab.view.zoom / 1.2);
+        if (k == LogicalKeyboardKey.digit0) run = () => tab!.view.setZoom(1);
+        if (k == LogicalKeyboardKey.tab) run = () => _switch((_active + (shift ? _tabs.length - 1 : 1)) % _tabs.length);
+      }
+    } else if (s != null) {
+      if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
+      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
+    }
+    if (run == null) return KeyEventResult.ignored;
+    run();
+    return KeyEventResult.handled;
+  }
+
+  /// Keys for the page: a few are ours, the rest are LibreOffice's.
+  KeyEventResult _pageKey(FocusNode node, KeyEvent e) {
+    final s = _tab?.session;
+    if (s == null) return KeyEventResult.ignored;
+    if (_appKey(node, e) == KeyEventResult.handled) return KeyEventResult.handled;
+    final hw = HardwareKeyboard.instance;
+    final ctrl = hw.isControlPressed, shift = hw.isShiftPressed, alt = hw.isAltPressed;
+    final k = e.logicalKey;
+    if (ctrl && e is! KeyUpEvent) {
+      if (!alt) {
+        if (k == LogicalKeyboardKey.keyC) {
+          _copy(s);
+          return KeyEventResult.handled;
+        }
+        if (k == LogicalKeyboardKey.keyX) {
+          _copy(s, cut: true);
+          return KeyEventResult.handled;
+        }
+        if (k == LogicalKeyboardKey.keyV) {
+          _paste(s, plain: shift);
+          return KeyEventResult.handled;
+        }
+      }
+      final command = _shortcut(s.kind, k, shift: shift, alt: alt);
+      if (command != null) {
+        if (command == 'comment') {
+          Doer(_ctx, _p, s).comment();
+        } else if (command == 'link') {
+          Doer(_ctx, _p, s).link();
+        } else {
+          s.run(command);
+        }
+        return KeyEventResult.handled;
+      }
+    }
+    final key = loKey(e, shift: shift, ctrl: ctrl, alt: alt);
+    if (key == null) return KeyEventResult.ignored;
+    s.engine.key(e is KeyUpEvent ? 1 : 0, key.$1, key.$2);
+    final code = key.$2 & 0x0FFF;
+    if (e is! KeyUpEvent && (key.$1 != 0 || code == 1280 || code == 1283 || code == 1286 || code == 1282)) s.touched();
+    return KeyEventResult.handled;
+  }
+
+  String? _shortcut(DocKind kind, LogicalKeyboardKey k, {required bool shift, required bool alt}) {
+    if (alt) {
+      if (k == LogicalKeyboardKey.keyM) return 'comment';
+      return null;
+    }
+    if (k == LogicalKeyboardKey.keyK) return 'link';
+    if (k == LogicalKeyboardKey.keyY) return '.uno:Redo';
+    if (k == LogicalKeyboardKey.keyZ) return shift ? '.uno:Redo' : '.uno:Undo';
+    if (k == LogicalKeyboardKey.keyA) return '.uno:SelectAll';
+    if (k == LogicalKeyboardKey.keyB) return '.uno:Bold';
+    if (k == LogicalKeyboardKey.keyI) return '.uno:Italic';
+    if (k == LogicalKeyboardKey.keyU) return '.uno:Underline';
+    if (shift && k == LogicalKeyboardKey.keyE) return '.uno:TrackChanges';
+    if (kind == DocKind.sheet) {
+      if (shift && k == LogicalKeyboardKey.keyL) return '.uno:DataFilterAutoFilter';
+      return null;
+    }
+    if (kind == DocKind.slides && k == LogicalKeyboardKey.keyM) return '.uno:InsertPage';
+    if (k == LogicalKeyboardKey.keyL) return '.uno:LeftPara';
+    if (k == LogicalKeyboardKey.keyE) return '.uno:CenterPara';
+    if (k == LogicalKeyboardKey.keyR) return '.uno:RightPara';
+    if (k == LogicalKeyboardKey.keyJ) return '.uno:JustifyPara';
+    if (k == LogicalKeyboardKey.digit1) return '.uno:SpacePara1';
+    if (k == LogicalKeyboardKey.digit5) return '.uno:SpacePara15';
+    if (k == LogicalKeyboardKey.digit2) return '.uno:SpacePara2';
+    if (shift && k == LogicalKeyboardKey.period) return '.uno:Grow';
+    if (shift && k == LogicalKeyboardKey.comma) return '.uno:Shrink';
+    return null;
+  }
+
+  // ------------------------------------------------------------ building
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Foundry',
+      debugShowCheckedModeBanner: false,
+      navigatorKey: _navigator,
+      theme: _p.materialTheme(),
+      // Shortcuts sit above the navigator, so they work from any field.
+      builder: (context, child) => Focus(canRequestFocus: false, skipTraversal: true, onKeyEvent: _appKey, child: child!),
+      home: Material(
+        color: _p.window,
+        child: Column(children: [
+          _tabBar(),
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(child: _tab == null ? _start_() : _document(_tab!)),
+              if (_busy != null)
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: Colors.black26,
+                    child: Center(
+                      child: GlassCard(
+                        palette: _p,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: _p.accent)),
+                          const SizedBox(width: 12),
+                          Text(_busy!, style: TextStyle(color: _p.text)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _start_() => StartScreen(
+        palette: _p,
+        only: _only,
+        recent: _recent,
+        recovered: _recovered,
+        onNew: _new,
+        onOpen: _openPath,
+        onBrowse: _browse,
+        onForget: (f) => setState(() {
+          Recent.remove(f);
+          _recent = Recent.list();
+        }),
+        onRecover: _recover,
+        onDiscard: (r) async {
+          if (await ask(_ctx, _p, 'Discard the unsaved copy of ${r.title}?', 'It cannot be brought back.', ['Cancel', 'Discard']) != 'Discard') return;
+          await r.remove();
+          setState(() => _recovered.remove(r));
+        },
+        onAbout: _about,
+      );
+
+  Widget _tabBar() {
+    return SizedBox(
+      height: WindowBar.height,
+      child: Stack(children: [
+        const Positioned.fill(child: WindowDragArea()),
+        Positioned(
+          left: 28 - WindowDots.firstCentre.dx,
+          top: (WindowBar.height - 28) / 2,
+          child: WindowDots(palette: _p, onClose: _quit),
+        ),
+        Positioned(
+          left: 92,
+          right: 60,
+          top: 4,
+          bottom: 4,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            _tabChip(-1, 'Home', Icons.home_rounded, null),
+            for (final (i, t) in _tabs.indexed)
+              _tabChip(i, '${t.session.title}${t.session.modified ? ' •' : ''}', appIcons[t.session.kind]!, t),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _tabChip(int i, String label, IconData icon, Tab? t) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Material(
+          color: i == _active ? _p.selected : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _switch(i),
+            child: Padding(
+              padding: EdgeInsets.only(left: 10, right: t == null ? 10 : 4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 15, color: t == null ? _p.dimText : appColours[t.session.kind]),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 190),
+                  child: Text(label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _p.text)),
+                ),
+                if (t != null)
+                  IconButton(
+                      tooltip: 'Close $label',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      icon: Icon(Icons.close_rounded, size: 13, color: _p.dimText),
+                      onPressed: () => _closeTab(t)),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  Widget _toolButton(Act a, Doer d) {
+    if (isGap(a)) return Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 6), color: _p.dimText.withValues(alpha: 0.3));
+    final on = a.toggle != null && d.session.isOn(a.toggle!);
+    return Tooltip(
+      message: a.key == null ? a.label : '${a.label} (${a.key})',
+      waitDuration: const Duration(milliseconds: 400),
+      child: Semantics(
+        button: true,
+        label: a.label,
+        child: Material(
+          color: on ? _p.selected : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            key: ValueKey('act-${a.label}'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: () async {
+              a.run(d);
+              // The keyboard goes back to the page unless a dialog took it.
+              if (!(_navigator.currentState?.canPop() ?? false)) _pageFocus.requestFocus();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(a.icon, size: 18, color: on ? _p.accent : _p.text),
+                if (a.text) ...[
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 130),
+                    child: Text(_shown(a, d.session), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: _p.text)),
+                  ),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _shown(Act a, DocSession s) {
+    final v = a.value == null ? '' : s.state(a.value!);
+    return v.isEmpty || v == '0' ? a.label : v;
+  }
+
+  Widget _page(Tab tab) {
+    final s = tab.session;
+    final view = DocView(key: ValueKey(s), session: s, view: tab.view, palette: _p, focus: _pageFocus, onContextMenu: (at) => _menuAt = at);
+    return s.kind == DocKind.sheet ? SheetFrame(key: ValueKey('frame ${s.engine.pid}'), session: s, view: tab.view, palette: _p, child: view) : view;
+  }
+
+  Widget _document(Tab tab) {
+    final s = tab.session;
+    return Builder(builder: (context) {
+      final d = Doer(context, _p, s);
+      final groups = toolbarFor(s.kind);
+      final group = groups.containsKey(_group) ? _group : 'Home';
+      return Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        child: Stack(children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(children: [
+                Builder(
+                  builder: (context) => PillButton(
+                      palette: _p,
+                      label: 'File',
+                      filled: true,
+                      onTap: () {
+                        final box = context.findRenderObject()! as RenderBox;
+                        _fileMenu(box.localToGlobal(Offset(0, box.size.height)));
+                      }),
+                ),
+                const SizedBox(width: 8),
+                Segmented<String>(
+                  palette: _p,
+                  options: {for (final g in groups.keys) g: g},
+                  value: group,
+                  onChanged: (g) => setState(() => _group = g),
+                ),
+                const Spacer(),
+                if (s.kind == DocKind.slides) PillButton(palette: _p, label: 'Present', icon: Icons.play_arrow_rounded, onTap: () => present(_ctx, s)),
+                const SizedBox(width: 6),
+                IconButton(tooltip: 'Find and replace (Ctrl+H)', icon: const Icon(Icons.search_rounded, size: 18), onPressed: () => setState(() {
+                      _find = !_find;
+                      _replace = true;
+                    })),
+                IconButton(
+                    tooltip: 'Comments and changes',
+                    icon: Badge(isLabelVisible: s.comments.isNotEmpty, label: Text('${s.comments.length}'), child: const Icon(Icons.forum_outlined, size: 18)),
+                    onPressed: () {
+                      setState(() => _review = !_review);
+                      s.refreshComments();
+                      s.refreshChanges();
+                    }),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+              child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+            ),
+            if (_find) FindBar(palette: _p, session: s, replace: _replace, onClose: () {
+              setState(() => _find = false);
+              _pageFocus.requestFocus();
+            }),
+            if (s.kind == DocKind.sheet) FormulaBar(key: ValueKey(s), palette: _p, session: s, page: _pageFocus),
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (s.kind == DocKind.slides) SlideList(palette: _p, session: s),
+                Expanded(
+                  child: Focus(
+                    focusNode: _pageFocus,
+                    autofocus: true,
+                    onKeyEvent: _pageKey,
+                    child: _page(tab),
+                  ),
+                ),
+                if (_review) ReviewPanel(palette: _p, session: s, onClose: () => setState(() => _review = false)),
+              ]),
+            ),
+            if (s.kind == DocKind.sheet) SheetTabs(doer: d),
+            StatusBar(
+                palette: _p,
+                session: s,
+                view: tab.view),
+          ]),
+          Positioned.fill(child: LoWindows(palette: _p, session: s)),
+        ]),
+      );
+    });
+  }
+}

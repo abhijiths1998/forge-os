@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Foundry
+Comment=Documents, sheets and slides
+Exec=foundry  %F
+Icon=org.forgeos.foundry
+Terminal=false
+Categories=Office;
+MimeType=
+StartupWMClass=org.forgeos.foundry

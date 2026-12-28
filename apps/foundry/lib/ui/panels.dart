@@ -1,0 +1,555 @@
+// Around the page: find and replace, comments and changes, the formula bar
+// and sheet tabs, the slide list, the status bar, and the frame for
+// LibreOffice's own dialogs.
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:forge_ui/forge_ui.dart';
+
+import '../doc/functions.dart';
+import '../doc/keys.dart';
+import '../doc/session.dart';
+import '../engine/engine.dart';
+import 'actions.dart';
+import 'dialogs.dart';
+import 'doc_view.dart';
+
+class FindBar extends StatefulWidget {
+  const FindBar({super.key, required this.palette, required this.session, required this.replace, required this.onClose});
+
+  final ForgePalette palette;
+  final DocSession session;
+  final bool replace;
+  final VoidCallback onClose;
+
+  @override
+  State<FindBar> createState() => _FindBarState();
+}
+
+class _FindBarState extends State<FindBar> {
+  final _find = TextEditingController();
+  final _with = TextEditingController();
+  final _focus = FocusNode();
+  bool _case = false;
+
+  void _search(int command, {bool back = false}) {
+    if (_find.text.isEmpty) return;
+    final s = widget.session..searchFailed = false;
+    final args = <String, (String, Object)>{
+      'SearchItem.SearchString': ('string', _find.text),
+      'SearchItem.ReplaceString': ('string', _with.text),
+      'SearchItem.Command': ('long', command),
+      'SearchItem.Backward': ('boolean', back),
+      // Ignore case unless asked otherwise.
+      'SearchItem.TransliterateFlags': ('long', _case ? 0 : 256),
+    };
+    command >= 2 ? s.run('.uno:ExecuteSearch', args) : s.look('.uno:ExecuteSearch', args);
+    _focus.requestFocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    Widget field(TextEditingController c, String hint, {FocusNode? focus, bool auto = false}) => SizedBox(
+          width: 220,
+          child: TextField(
+            controller: c,
+            focusNode: focus,
+            autofocus: auto,
+            onSubmitted: (_) => _search(0, back: HardwareKeyboard.instance.isShiftPressed),
+            style: TextStyle(fontSize: 13, color: p.text),
+            decoration: InputDecoration(hintText: hint, isDense: true),
+          ),
+        );
+    return Escapes(
+      onEscape: widget.onClose,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          field(_find, 'Find', focus: _focus, auto: true),
+          PillButton(palette: p, label: 'Next', onTap: () => _search(0)),
+          PillButton(palette: p, label: 'Previous', onTap: () => _search(0, back: true)),
+          if (widget.replace) ...[
+            field(_with, 'Replace with'),
+            PillButton(palette: p, label: 'Replace', onTap: () => _search(2)),
+            PillButton(palette: p, label: 'Replace all', onTap: () => _search(3)),
+          ],
+          FilterChip(label: const Text('Match case'), selected: _case, onSelected: (v) => setState(() => _case = v)),
+          ListenableBuilder(
+            listenable: widget.session,
+            builder: (context, _) => Text(widget.session.searchFailed ? 'Not found' : '', style: TextStyle(fontSize: 12.5, color: p.dimText)),
+          ),
+          IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded, size: 16), onPressed: widget.onClose),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Comments and tracked changes beside the page.
+class ReviewPanel extends StatelessWidget {
+  const ReviewPanel({super.key, required this.palette, required this.session, required this.onClose});
+
+  final ForgePalette palette;
+  final DocSession session;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final s = session;
+    Widget card(String who, String text, List<Widget> actions) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: GlassCard(
+            palette: p,
+            padding: const EdgeInsets.all(10),
+            radius: 12,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(who, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.dimText)),
+              const SizedBox(height: 4),
+              Text(text, style: TextStyle(fontSize: 13, color: p.text)),
+              if (actions.isNotEmpty) Wrap(children: actions),
+            ]),
+          ),
+        );
+    Widget small(String label, VoidCallback onTap) =>
+        TextButton(onPressed: onTap, child: Text(label, style: TextStyle(fontSize: 12, color: p.accent)));
+
+    return SizedBox(
+      width: 280,
+      child: Column(children: [
+        Row(children: [
+          const SizedBox(width: 12),
+          Expanded(child: Text('Review', style: TextStyle(fontWeight: FontWeight.w700, color: p.text))),
+          IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded, size: 16), onPressed: onClose),
+        ]),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+            if (s.comments.isEmpty && s.changes.isEmpty)
+              Padding(padding: const EdgeInsets.all(8), child: Text('No comments or tracked changes.', style: TextStyle(fontSize: 12.5, color: p.dimText))),
+            for (final c in s.comments)
+              card('${c['author'] ?? ''}${c['resolved'] == 'true' ? '  · resolved' : ''}', _plain('${c['text'] ?? c['html'] ?? ''}'), [
+                small('Reply', () async {
+                  final v = await prompt(context, p, 'Reply', ['Reply'], ok: 'Reply', lines: 3);
+                  if (v != null && v[0].isNotEmpty) {
+                    s.run('.uno:ReplyComment', {'Id': ('string', c['id']!), 'Text': ('string', v[0])});
+                    await s.refreshComments();
+                  }
+                }),
+                small('Resolve', () async {
+                  s.run('.uno:ResolveComment', {'Id': ('string', c['id']!)});
+                  await s.refreshComments();
+                }),
+                small('Delete', () async {
+                  s.run('.uno:DeleteComment', {'Id': ('string', c['id']!)});
+                  await s.refreshComments();
+                }),
+              ]),
+            for (final c in s.changes)
+              card('${c['author'] ?? ''}', '${c['description'] ?? c['type'] ?? 'Change'}${c['comment'] == null || c['comment'] == '' ? '' : '\n${c['comment']}'}', [
+                small('Accept', () async {
+                  s.run('.uno:AcceptTrackedChange', {'AcceptTrackedChange': ('unsigned short', c['index']!)});
+                  await s.refreshChanges();
+                }),
+                small('Reject', () async {
+                  s.run('.uno:RejectTrackedChange', {'RejectTrackedChange': ('unsigned short', c['index']!)});
+                  await s.refreshChanges();
+                }),
+              ]),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  static String _plain(String s) => s.replaceAll(RegExp(r'<[^>]*>'), '').trim();
+}
+
+/// The cell's name and what is in it, with the functions offered as one types.
+class FormulaBar extends StatefulWidget {
+  const FormulaBar({super.key, required this.palette, required this.session, required this.page});
+
+  final ForgePalette palette;
+  final DocSession session;
+
+  /// Where the keyboard goes back to.
+  final FocusNode page;
+
+  @override
+  State<FormulaBar> createState() => _FormulaBarState();
+}
+
+class _FormulaBarState extends State<FormulaBar> {
+  final _text = TextEditingController();
+  final _address = TextEditingController();
+  final _focus = FocusNode();
+  final _addressFocus = FocusNode();
+  List<(String, String)> _suggestions = [];
+  int _chosen = 0;
+
+  DocSession get s => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    s.addListener(_sync);
+    _focus.addListener(_sync);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    s.removeListener(_sync);
+    _text.dispose();
+    _address.dispose();
+    _focus.dispose();
+    _addressFocus.dispose();
+    super.dispose();
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    if (!_focus.hasFocus) {
+      if (_text.text != s.cellFormula) _text.text = s.cellFormula;
+      _suggestions = [];
+    }
+    if (!_addressFocus.hasFocus && _address.text != s.cellAddress) _address.text = s.cellAddress;
+    setState(() {});
+  }
+
+  void _typed(String value) {
+    setState(() {
+      _suggestions = suggest(value, _text.selection.baseOffset);
+      _chosen = 0;
+    });
+  }
+
+  void _take(String name) {
+    final done = complete(_text.text, _text.selection.baseOffset, name);
+    _text.value = TextEditingValue(text: done.$1, selection: TextSelection.collapsed(offset: done.$2));
+    setState(() => _suggestions = []);
+    _focus.requestFocus();
+  }
+
+  void _enter({bool down = true}) {
+    s.run('.uno:EnterString', {'StringName': ('string', _text.text)});
+    widget.page.requestFocus();
+    if (down) {
+      s.engine.key(0, 0, 1024);
+      s.engine.key(1, 0, 1024);
+    }
+  }
+
+  KeyEventResult _key(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (_suggestions.isNotEmpty) {
+      if (k == LogicalKeyboardKey.arrowDown) {
+        setState(() => _chosen = (_chosen + 1) % _suggestions.length);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.arrowUp) {
+        setState(() => _chosen = (_chosen - 1) % _suggestions.length);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.tab || k == LogicalKeyboardKey.enter) {
+        _take(_suggestions[_chosen].$1);
+        return KeyEventResult.handled;
+      }
+    }
+    if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      _enter();
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.escape) {
+      _text.text = s.cellFormula;
+      widget.page.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          SizedBox(
+            width: 90,
+            child: TextField(
+              controller: _address,
+              focusNode: _addressFocus,
+              onSubmitted: (v) {
+                s.look('.uno:GoToCell', {'ToPoint': ('string', v)});
+                widget.page.requestFocus();
+              },
+              style: TextStyle(fontSize: 13, color: p.text),
+              decoration: const InputDecoration(isDense: true, hintText: 'Cell'),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('fx', style: TextStyle(fontStyle: FontStyle.italic, color: p.dimText))),
+          Expanded(
+            child: Focus(
+              onKeyEvent: _key,
+              child: TextField(
+                key: const ValueKey('formula'),
+                controller: _text,
+                focusNode: _focus,
+                onChanged: _typed,
+                style: TextStyle(fontSize: 13, color: p.text),
+                decoration: const InputDecoration(isDense: true),
+              ),
+            ),
+          ),
+        ]),
+        if (_suggestions.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              margin: const EdgeInsets.only(left: 120, top: 2),
+              constraints: const BoxConstraints(maxWidth: 460, maxHeight: 200),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(10)),
+              child: ListView(shrinkWrap: true, children: [
+                for (final (i, f) in _suggestions.indexed)
+                  InkWell(
+                    onTap: () => _take(f.$1),
+                    child: Container(
+                      color: i == _chosen ? p.selected : null,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      child: Text('${f.$1}${f.$2}', style: TextStyle(fontSize: 12.5, color: p.text)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class SheetTabs extends StatelessWidget {
+  const SheetTabs({super.key, required this.doer});
+
+  final Doer doer;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = doer.palette, s = doer.session;
+    return SizedBox(
+      height: 34,
+      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+        IconButton(tooltip: 'New sheet', icon: const Icon(Icons.add_rounded, size: 17), onPressed: doer.insertSheet),
+        for (final (i, name) in s.parts.indexed)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+            child: GestureDetector(
+              onSecondaryTapDown: (d) async {
+                final choice = await showMenu<String>(
+                  context: context,
+                  color: p.surface,
+                  position: RelativeRect.fromLTRB(d.globalPosition.dx, d.globalPosition.dy - 90, d.globalPosition.dx, 0),
+                  items: const [
+                    PopupMenuItem(value: 'rename', child: Text('Rename')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                );
+                if (!context.mounted) return;
+                if (choice == 'rename') await doer.renameSheet(i);
+                if (choice == 'delete' && context.mounted && await ask(context, p, 'Delete "$name"?', 'Its cells go with it.', ['Cancel', 'Delete']) == 'Delete') {
+                  s.run('.uno:Remove', {'Index': ('unsigned short', i + 1)});
+                  s.engine.send(['state']);
+                }
+              },
+              onDoubleTap: () => doer.renameSheet(i),
+              child: Material(
+                color: i == s.part ? p.selected : p.hover,
+                borderRadius: BorderRadius.circular(9),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: () => s.setPart(i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    child: Text(name, style: TextStyle(fontSize: 12.5, color: p.text)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class SlideList extends StatelessWidget {
+  const SlideList({super.key, required this.palette, required this.session});
+
+  final ForgePalette palette;
+  final DocSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette, s = session;
+    final aspect = s.height > 0 ? s.width / s.height : 16 / 9;
+    return SizedBox(
+      width: 170,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(8),
+        itemCount: s.parts.length,
+        itemBuilder: (context, i) {
+          final picture = s.thumbnails[i];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: InkWell(
+              onTap: () => s.setPart(i),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(width: 20, child: Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText))),
+                Expanded(
+                  child: AspectRatio(
+                    aspectRatio: aspect,
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(border: Border.all(color: i == s.part ? p.accent : Colors.transparent, width: 2)),
+                      child: picture != null ? RawImage(image: picture, fit: BoxFit.fill) : const ColoredBox(color: Colors.white),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class StatusBar extends StatelessWidget {
+  const StatusBar({super.key, required this.palette, required this.session, required this.view});
+
+  final ForgePalette palette;
+  final DocSession session;
+  final ViewState view;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette, s = session;
+    final style = TextStyle(fontSize: 12, color: p.dimText);
+    final where = switch (s.kind) {
+      DocKind.text => [s.state('.uno:StatePageNumber'), s.state('.uno:StateWordCount'), s.state('.uno:StyleApply')],
+      DocKind.sheet => [s.state('.uno:StatusDocPos'), s.state('.uno:StateTableCell'), s.state('.uno:RowColSelCount')],
+      _ => ['Slide ${s.part + 1} of ${s.parts.length}'],
+    };
+    return SizedBox(
+      height: 28,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(children: [
+          Expanded(child: Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
+          Text(s.modified ? 'Not saved' : (s.path == null ? '' : 'Saved'), style: style),
+          const SizedBox(width: 14),
+          ListenableBuilder(
+            listenable: view,
+            builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: 'Zoom out', padding: EdgeInsets.zero, icon: const Icon(Icons.remove_rounded, size: 15), onPressed: () => view.setZoom(view.zoom / 1.2)),
+              InkWell(onTap: () => view.setZoom(1), child: SizedBox(width: 44, child: Text('${(view.zoom * 100).round()}%', textAlign: TextAlign.center, style: style))),
+              IconButton(tooltip: 'Zoom in', padding: EdgeInsets.zero, icon: const Icon(Icons.add_rounded, size: 15), onPressed: () => view.setZoom(view.zoom * 1.2)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// LibreOffice's own dialogs, drawn inside the window in a frame of ours, for
+/// what Foundry has no dialog of its own for yet.
+class LoWindows extends StatelessWidget {
+  const LoWindows({super.key, required this.palette, required this.session});
+
+  final ForgePalette palette;
+  final DocSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = [for (final w in session.windows.values) if (w.width > 0) w];
+    if (open.isEmpty) return const SizedBox.shrink();
+    return Stack(children: [
+      const ModalBarrier(color: Color(0x55000000), dismissible: false),
+      for (final w in open) Center(child: _LoDialog(palette: palette, session: session, window: w)),
+    ]);
+  }
+}
+
+class _LoDialog extends StatefulWidget {
+  const _LoDialog({required this.palette, required this.session, required this.window});
+
+  final ForgePalette palette;
+  final DocSession session;
+  final LoWindow window;
+
+  @override
+  State<_LoDialog> createState() => _LoDialogState();
+}
+
+class _LoDialogState extends State<_LoDialog> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.palette, s = widget.session, w = widget.window;
+    void mouse(int type, Offset at, int buttons) =>
+        s.engine.send(['wmouse', w.id, type, at.dx.round(), at.dy.round(), 1, buttons, 0]);
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(16)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          width: max(200, w.width.toDouble()),
+          child: Row(children: [
+            Expanded(child: Text(w.title, style: TextStyle(fontWeight: FontWeight.w700, color: p.text))),
+            IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close_rounded, size: 16),
+                onPressed: () {
+                  s.engine.send(['wclose', w.id]);
+                  s.windows.remove(w.id);
+                  (context as Element).markNeedsBuild();
+                }),
+          ]),
+        ),
+        Focus(
+          focusNode: _focus,
+          autofocus: true,
+          onKeyEvent: (node, e) {
+            final k = HardwareKeyboard.instance;
+            final key = loKey(e, shift: k.isShiftPressed, ctrl: k.isControlPressed, alt: k.isAltPressed);
+            if (key == null) return KeyEventResult.ignored;
+            s.engine.send(['wkey', w.id, e is KeyUpEvent ? 1 : 0, key.$1, key.$2]);
+            return KeyEventResult.handled;
+          },
+          child: Listener(
+            onPointerDown: (e) {
+              _focus.requestFocus();
+              mouse(0, e.localPosition, 1);
+            },
+            onPointerMove: (e) => mouse(2, e.localPosition, 1),
+            onPointerUp: (e) => mouse(1, e.localPosition, 1),
+            child: SizedBox(
+              width: w.width.toDouble(),
+              height: w.height.toDouble(),
+              child: s.windowPictures[w.id] != null ? RawImage(image: s.windowPictures[w.id], fit: BoxFit.none) : const Center(child: CircularProgressIndicator()),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
