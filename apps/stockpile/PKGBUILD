@@ -1,0 +1,39 @@
+# Stockpile: backups and clean-up (Rust in core/, the app in Flutter). Built
+# from this directory, next to ../forge_ui, by apps/build-packages.sh. Needs
+# nothing else of Forge OS: it runs on any Arch Linux with a Wayland desktop.
+pkgname=stockpile
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Back up folders (restic format), push and remove git repositories safely, clear out junk"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('gtk3' 'glib2' 'git')
+optdepends=('restic: restore a backup without Stockpile'
+            'git-lfs: commit in repositories that use it'
+            'openssh: push to remotes over SSH')
+makedepends=('flutter-bin' 'cargo' 'cmake' 'ninja' 'clang' 'pkgconf')
+options=('!strip' '!debug')
+
+build() {
+    cd "${startdir}"
+    cargo build --release --locked --manifest-path core/Cargo.toml --target-dir build/cargo
+    flutter build linux --release --no-tree-shake-icons
+}
+
+check() {
+    cd "${startdir}"
+    cargo test --release --locked --manifest-path core/Cargo.toml --target-dir build/cargo
+}
+
+package() {
+    cd "${startdir}"
+    install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
+    cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
+    install -Dm755 build/cargo/release/stockpile-core "${pkgdir}/usr/lib/${pkgname}/stockpile-core"
+    ln -s "/usr/lib/${pkgname}/stockpile" "${pkgdir}/usr/bin/stockpile"
+    install -Dm644 data/org.forgeos.stockpile.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.stockpile.desktop"
+    install -d "${pkgdir}/usr/share/icons"
+    cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+}

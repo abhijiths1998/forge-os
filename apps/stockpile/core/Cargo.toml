@@ -1,0 +1,26 @@
+# Stockpile's core: scanning, git, junk, Steam, the trash and the backups.
+# The UI talks to it in JSON lines (src/serve.rs). A workspace of its own, so
+# the app builds without the desktop.
+[package]
+name = "stockpile-core"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+blake3 = "1"
+bytes = "1"
+libc = "0.2"
+log = "0.4"
+# The backups are restic repositories (restic restores them without this app).
+rustic_core = "0.15"
+sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zstd = "0.14"
+
+[workspace]
+
+[profile.release]
+strip = true
+lto = "thin"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Stockpile
+GenericName=Backup and clean-up
+Comment=Back up your folders, and clear out what can be made again
+Exec=stockpile
+Icon=org.forgeos.stockpile
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=backup;restore;clean;junk;git;repository;steam;disk;space;
+StartupNotify=true
+StartupWMClass=org.forgeos.stockpile
