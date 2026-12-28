@@ -143,6 +143,66 @@ fn a_branch_that_moved_since_the_preview_sends_only_the_named_ref_and_never_forc
 }
 
 #[test]
+fn a_branch_started_from_the_remotes_main_never_lands_on_main() {
+    let s = sandbox();
+    let repo = s.repo("app");
+    s.git("app", &["switch", "-qc", "feature", "origin/main"]);
+    s.commit("app", "f", "1");
+    // Git's own settings do not move where Stockpile sends it.
+    s.git("app", &["config", "push.default", "upstream"]);
+    let main = s.git("remotes/app.git", &["rev-parse", "main"]);
+    let p = git::push_preview(&s.env, &repo).unwrap();
+    assert!(defaults(&p).is_empty(), "nothing is ticked: {:?}", defaults(&p));
+    let r = git::push(&s.env, &repo, false, &["feature".into()], &[]).unwrap();
+    assert_eq!(r.failed, Vec::<String>::new());
+    assert_eq!(s.git("remotes/app.git", &["rev-parse", "main"]), main, "main is untouched");
+    assert_eq!(s.git("remotes/app.git", &["rev-parse", "feature"]), s.git("app", &["rev-parse", "feature"]));
+}
+
+#[test]
+fn a_branch_set_to_go_elsewhere_is_not_ticked() {
+    let s = sandbox();
+    let repo = s.repo("app");
+    s.commit("app", "b", "2");
+    for (key, value) in [("branch.main.pushRemote", "fork"), ("remote.pushDefault", "fork"), ("remote.origin.push", "main:review")] {
+        s.git("app", &["config", key, value]);
+        let p = git::push_preview(&s.env, &repo).unwrap();
+        assert!(defaults(&p).is_empty(), "{key}: {:?}", defaults(&p));
+        s.git("app", &["config", "--unset", key]);
+    }
+    assert_eq!(defaults(&git::push_preview(&s.env, &repo).unwrap()), ["main"]);
+}
+
+#[test]
+fn the_preview_says_where_each_branch_goes() {
+    let s = sandbox();
+    let repo = s.repo("app");
+    s.git("app", &["switch", "-qc", "feature", "origin/main"]);
+    let p = git::push_preview(&s.env, &repo).unwrap();
+    let f = &p.unshared[0];
+    assert_eq!((p.remote.as_str(), f.to.as_str(), f.new), ("origin", "feature", true));
+    assert_eq!(f.note.as_deref(), Some("feature is set to follow main"));
+    let info = git::inspect(&s.env, git::detect(&repo).unwrap(), 0);
+    assert_eq!(info.untracked_branches, ["feature"]);
+}
+
+#[test]
+fn the_address_shown_is_the_one_pushed_to() {
+    let s = sandbox();
+    let repo = s.repo("app");
+    s.commit("app", "b", "2");
+    s.git(".", &["clone", "-q", "--bare", "remotes/app.git", "remotes/real.git"]);
+    let (old, real) = (s.path("remotes/app.git"), s.path("remotes/real.git"));
+    let key = format!("url.{}.pushInsteadOf", real.display());
+    s.git("app", &["config", &key, old.to_str().unwrap()]);
+    let p = git::push_preview(&s.env, &repo).unwrap();
+    assert_eq!(p.url, real.to_str().unwrap());
+    git::push(&s.env, &repo, false, &defaults(&p), &[]).unwrap();
+    assert_eq!(s.git("remotes/real.git", &["rev-parse", "main"]), s.git("app", &["rev-parse", "main"]));
+    assert_ne!(s.git("remotes/app.git", &["rev-parse", "main"]), s.git("app", &["rev-parse", "main"]));
+}
+
+#[test]
 fn a_remote_that_cannot_be_asked_gets_nothing() {
     let s = sandbox();
     let repo = s.repo("app");
@@ -215,6 +275,14 @@ fn junk_in_use_by_a_running_program_or_tracked_by_git_is_left() {
     s.write("w/b/package.json", "{}");
     s.commit("w/b", "node_modules/vendored.js", "committed on purpose");
     let mut child = std::process::Command::new("sleep").arg("30").current_dir(s.path("w/a/node_modules/m")).spawn().unwrap();
+    // It carries our name for a moment after it starts.
+    let comm = format!("/proc/{}/comm", child.id());
+    for _ in 0..500 {
+        if fs::read_to_string(&comm).is_ok_and(|c| c.trim() == "sleep") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let found = run_scan(&s, "w");
     let _ = child.kill();
     let _ = child.wait();

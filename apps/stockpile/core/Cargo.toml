@@ -3,7 +3,7 @@
 # the app builds without the desktop.
 [package]
 name = "stockpile-core"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 

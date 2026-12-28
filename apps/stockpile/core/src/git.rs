@@ -434,9 +434,10 @@ fn fill(env: &Env, repo: Repo, info: &mut Info) -> Result<(), String> {
     let remote = git.main_remote().map(|r| r.name.clone());
     let mut shared = Vec::new();
     for l in locals(&git, remote.as_deref().unwrap_or(""))? {
-        match l.follows {
-            Some(_) => shared.push(format!("refs/heads/{}", l.name)),
-            None => info.untracked_branches.push(l.name),
+        if l.own {
+            shared.push(format!("refs/heads/{}", l.name));
+        } else {
+            info.untracked_branches.push(l.name);
         }
     }
     // A bare repository has no remote-tracking refs to compare with.
@@ -632,10 +633,18 @@ pub struct PushBranch {
     pub name: String,
     /// Commits this remote does not have yet.
     pub ahead: usize,
+    /// The branch on the remote it would go to: always its own name.
+    pub to: String,
+    /// The remote has no branch of that name.
+    pub new: bool,
+    /// Where git here is set to take it instead, in words.
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct PushPreview {
+    /// The remote's name.
+    pub remote: String,
     /// Where it would go, without passwords (more than one is possible).
     pub url: String,
     /// Branches that follow this remote and have something new.
@@ -646,29 +655,44 @@ pub struct PushPreview {
     pub tags: Vec<String>,
 }
 
-/// A local branch and the branch of `remote` it follows, if it follows one.
+/// A local branch, and how git here is set up to send it.
 struct Local {
     name: String,
-    follows: Option<String>,
+    /// It follows the branch of the same name on the remote we push to, and
+    /// nothing sends it anywhere else.
+    own: bool,
+    /// What git is set to do with it instead.
+    note: Option<String>,
     has_upstream: bool,
 }
 
 fn locals(git: &Git, remote: &str) -> Result<Vec<Local>, String> {
     // The trailing "." keeps trimming from eating empty last fields.
-    let format = "--format=%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09.";
+    let format = "--format=%(refname)%09%(upstream:remotename)%09%(upstream:remoteref)%09%(push:remotename)%09.";
     let refs = git.must(&["for-each-ref", format, "refs/heads"])?;
+    // `remote.X.push` renames on the way; we do not follow it, we say so.
+    let mapped = !remote.is_empty() && git.run(&["config", "--get-all", &format!("remote.{remote}.push")])?.ok;
     Ok(refs
         .text()
         .lines()
         .filter_map(|line| {
             let f: Vec<&str> = line.split('\t').collect();
-            let name = f.first()?.strip_prefix("refs/heads/")?.to_owned();
-            let (up_remote, up_ref) = (*f.get(1)?, *f.get(2)?);
-            Some(Local {
-                name,
-                follows: (up_remote == remote && !up_ref.is_empty()).then(|| up_ref.to_owned()),
-                has_upstream: !up_remote.is_empty(),
-            })
+            let full = *f.first()?;
+            let name = full.strip_prefix("refs/heads/")?.to_owned();
+            let (up_remote, up_ref, push_remote) = (*f.get(1)?, *f.get(2)?, *f.get(3)?);
+            let up_name = up_ref.strip_prefix("refs/heads/").unwrap_or(up_ref);
+            let note = if !up_remote.is_empty() && up_remote != remote {
+                Some(format!("{name} is set to follow {up_name} on {up_remote}"))
+            } else if !up_remote.is_empty() && up_ref != full {
+                Some(format!("{name} is set to follow {up_name}"))
+            } else if !up_remote.is_empty() && !push_remote.is_empty() && push_remote != remote {
+                Some(format!("{name} is set to be pushed to {push_remote}"))
+            } else if mapped {
+                Some(format!("git here has its own rule for pushing to {remote} (remote.{remote}.push)"))
+            } else {
+                None
+            };
+            Some(Local { own: up_remote == remote && note.is_none(), name, note, has_upstream: !up_remote.is_empty() })
         })
         .collect())
 }
@@ -694,6 +718,7 @@ pub fn push_preview(env: &Env, path: &Path) -> Result<PushPreview, String> {
     let text = ls.text();
     let there: HashMap<&str, &str> = text.lines().filter_map(|l| l.split_once('\t')).map(|(oid, name)| (name, oid)).collect();
     let mut out = PushPreview {
+        remote: remote.name.clone(),
         url: urls.iter().map(|u| crate::record::without_secrets(u)).collect::<Vec<_>>().join(" and "),
         shared: vec![],
         unshared: vec![],
@@ -707,8 +732,9 @@ pub fn push_preview(env: &Env, path: &Path) -> Result<PushPreview, String> {
     let not_there = format!("--remotes={}", remote.name);
     for l in locals(&git, &remote.name)? {
         let full = format!("refs/heads/{}", l.name);
-        let dest = l.follows.clone().unwrap_or_else(|| full.clone());
-        let theirs = there.get(dest.as_str());
+        // Only ever to its own name: an upstream of another name (a branch
+        // started from origin/main) must not receive it.
+        let theirs = there.get(full.as_str());
         // Against what the remote has now; against what was last seen there if
         // we do not hold that commit.
         let ahead = theirs
@@ -717,9 +743,9 @@ pub fn push_preview(env: &Env, path: &Path) -> Result<PushPreview, String> {
         if theirs.is_some() && ahead == 0 {
             continue;
         }
-        let branch = PushBranch { name: l.name, ahead };
+        let branch = PushBranch { to: l.name.clone(), name: l.name, ahead, new: theirs.is_none(), note: l.note };
         // One that was deleted on the remote counts as never shared.
-        if l.follows.is_some() && theirs.is_some() { out.shared.push(branch) } else { out.unshared.push(branch) }
+        if l.own && !branch.new { out.shared.push(branch) } else { out.unshared.push(branch) }
     }
     for tag in git.must(&["for-each-ref", "--format=%(refname)", "refs/tags"])?.text().lines() {
         if !there.contains_key(tag) {
@@ -771,9 +797,8 @@ pub fn push(env: &Env, path: &Path, trusted: bool, branches: &[String], tags: &[
             continue;
         };
         let full = format!("refs/heads/{name}");
-        let dest = l.follows.clone().unwrap_or_else(|| full.clone());
         let extra: &[&str] = if l.has_upstream { &[] } else { &["--set-upstream"] };
-        tell(name.clone(), send(&format!("{full}:{dest}"), extra)?);
+        tell(name.clone(), send(&format!("{full}:{full}"), extra)?);
     }
     for name in tags {
         let full = format!("refs/tags/{name}");

@@ -381,7 +381,47 @@ pub fn mirror(set: &Path) -> io::Result<()> {
             fs::remove_file(to.join(name))?;
         }
     }
-    fsx::write_atomic(&mirror.join("config"), &fs::read(set.join("config"))?)
+    // A settings file the backup no longer opens with never replaces the copy.
+    let (config, copy) = (fs::read(set.join("config"))?, mirror.join("config"));
+    if fs::read(&copy).is_ok_and(|c| c == config) || !opens(set) {
+        return Ok(());
+    }
+    fsx::write_atomic(&copy, &config)
+}
+
+fn opens(set: &Path) -> bool {
+    Store::existing(set, Arc::default()).is_ok_and(|s| open(s).is_ok())
+}
+
+/// Puts the second copy of the settings file in place of one the backup does not
+/// open with. The one that was there is kept, and comes back if the copy is no
+/// better: then the fault is somewhere else, or both are damaged.
+fn heal_config(set: &Path) -> Option<String> {
+    let (config, copy) = (set.join("config"), set.join(".stockpile/mirror/config"));
+    let spare = fs::read(&copy).ok()?;
+    match fs::symlink_metadata(&config) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            fsx::write_atomic(&config, &spare).ok()?;
+            return Some("The backup's settings file was missing and was put back from its second copy.".into());
+        }
+        Err(_) => return None,
+        Ok(_) => {}
+    }
+    if fs::read(&config).is_ok_and(|c| c == spare) || opens(set) {
+        return None;
+    }
+    let dir = set.join(".stockpile/damaged");
+    fs::create_dir_all(&dir).ok()?;
+    let aside = (1..).map(|n| dir.join(format!("config-{n}"))).find(|p| p.symlink_metadata().is_err())?;
+    fs::rename(&config, &aside).ok()?;
+    if fsx::write_atomic(&config, &spare).is_ok() && opens(set) {
+        return Some(format!(
+            "The backup's settings file was damaged. The second copy was put in its place; the damaged one is kept as {}.",
+            aside.display()
+        ));
+    }
+    let _ = fs::rename(&aside, &config);
+    None
 }
 
 /// Puts back, from the second copy, records that are damaged or missing.
@@ -404,10 +444,7 @@ pub fn heal(set: &Path) -> Vec<String> {
             }
         }
     }
-    let config = set.join("config");
-    if fs::metadata(&config).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) && fs::copy(mirror.join("config"), &config).is_ok() {
-        notes.push("The settings file was put back from its second copy.".into());
-    }
+    notes.extend(heal_config(set));
     notes
 }
 

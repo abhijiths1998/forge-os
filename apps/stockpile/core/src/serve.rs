@@ -71,6 +71,32 @@ fn settings_path(env: &Env) -> PathBuf {
     env.state_dir().join("settings.json")
 }
 
+/// The saved settings, which hold where the backups are. A file that cannot be
+/// read or understood is moved aside, never written over; the text says so.
+fn load_settings(env: &Env) -> (Option<Value>, Option<String>) {
+    let path = settings_path(env);
+    if settings_readable(&path) {
+        return (std::fs::read(&path).ok().and_then(|d| serde_json::from_slice(&d).ok()), None);
+    }
+    let aside = (1..).map(|n| path.with_extension(format!("damaged-{n}"))).find(|p| p.symlink_metadata().is_err());
+    let note = match aside.filter(|a| std::fs::rename(&path, a).is_ok()) {
+        Some(a) => format!(
+            "Your settings could not be read, so Stockpile starts afresh. They are kept in {}: it says where your backups are.",
+            a.display()
+        ),
+        None => format!("Your settings in {} could not be read and are left as they are.", path.display()),
+    };
+    (None, Some(note))
+}
+
+/// Missing, or a file we understand.
+fn settings_readable(path: &Path) -> bool {
+    match std::fs::read(path) {
+        Ok(d) => serde_json::from_slice::<Value>(&d).is_ok_and(|v| v.is_object()),
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// "~/x" and relative paths are the user's home.
 fn expand(env: &Env, p: &str) -> PathBuf {
     match p.strip_prefix('~') {
@@ -245,13 +271,20 @@ fn removing(state: &State, v: &Value) -> Vec<Removed> {
 /// Everything but the long jobs.
 fn quick(env: &Env, state: &mut State, cmd: &str, v: &Value) -> Result<Value, String> {
     match cmd {
-        "hello" => Ok(json!({
+        "hello" => {
+            let (settings, note) = load_settings(env);
+            Ok(json!({
             "home": fsx::key(&env.home),
             "folders": folders(env),
-            "settings": std::fs::read(settings_path(env)).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()),
-        })),
+            "settings": settings,
+            "settings_note": note,
+        }))
+        }
         "save_settings" => {
             std::fs::create_dir_all(env.state_dir()).map_err(|e| e.to_string())?;
+            if !settings_readable(&settings_path(env)) {
+                return Err("the settings on disk cannot be read, so they are not written over".into());
+            }
             fsx::write_atomic(&settings_path(env), v["settings"].to_string().as_bytes()).map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }

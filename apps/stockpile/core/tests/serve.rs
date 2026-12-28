@@ -113,3 +113,17 @@ fn scan_remove_undo_delete_back_up_and_restore() {
     core.ask(json!({"cmd": "undo", "undo": d["undo"]})).unwrap();
     assert!(s.path("src/app/a.txt").exists());
 }
+
+#[test]
+fn damaged_app_settings_are_kept_aside_and_never_written_over() {
+    let s = sandbox();
+    let state = s.env.state_dir();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("settings.json"), "{\"dest\": \"/drive\"").unwrap();
+    let mut core = Core::start(&s);
+    let h = core.ask(json!({"cmd": "hello"})).unwrap();
+    assert!(h["settings"].is_null());
+    core.ask(json!({"cmd": "save_settings", "settings": {"dest": ""}})).unwrap();
+    let kept = std::fs::read_to_string(state.join("settings.damaged-1")).expect("kept aside");
+    assert!(kept.contains("/drive"));
+}

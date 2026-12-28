@@ -2,7 +2,7 @@
 # from this directory, next to ../forge_ui, by apps/build-packages.sh. Needs
 # nothing else of Forge OS: it runs on any Arch Linux with a Wayland desktop.
 pkgname=stockpile
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc="Back up folders (restic format), push and remove git repositories safely, clear out junk"
 arch=('x86_64')
@@ -13,7 +13,8 @@ optdepends=('restic: restore a backup without Stockpile'
             'git-lfs: commit in repositories that use it'
             'openssh: push to remotes over SSH')
 makedepends=('flutter-bin' 'cargo' 'cmake' 'ninja' 'clang' 'pkgconf')
-options=('!strip' '!debug')
+# zstd's C code: with makepkg's -flto, Rust's linker can't read it.
+options=('!lto' '!strip' '!debug')
 
 build() {
     cd "${startdir}"

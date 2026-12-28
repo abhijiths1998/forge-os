@@ -193,6 +193,9 @@ void main() {
     }
     final items = m.ask!.groups.single.items;
     expect([for (final i in items) i.on], [true, false, false]);
+    expect(m.ask!.groups.single.title, 'app to origin, https://example.invalid/sam/app.git');
+    expect(items[1].label, contains('scratch → origin/scratch, a new branch there'));
+    expect(items[1].label, contains('scratch is set to follow main'));
     await answer(m, 'push');
     await done;
     expect(f.last('push')['branches'], ['main']);

@@ -125,12 +125,13 @@ Fake world({List<Json>? repos, List<Json>? junkFound, List<Json>? steam}) {
     },
     'delete': (_) => <String, dynamic>{'undo': 0},
     'push_preview': (a) => <String, dynamic>{
+      'remote': 'origin',
       'url': 'https://example.invalid/sam/app.git',
       'shared': <dynamic>[
-        <String, dynamic>{'name': 'main', 'ahead': 2},
+        <String, dynamic>{'name': 'main', 'ahead': 2, 'to': 'main', 'new': false, 'note': null},
       ],
       'unshared': <dynamic>[
-        <String, dynamic>{'name': 'scratch', 'ahead': 1},
+        <String, dynamic>{'name': 'scratch', 'ahead': 1, 'to': 'scratch', 'new': true, 'note': 'scratch is set to follow main'},
       ],
       'tags': <dynamic>['v1'],
     },

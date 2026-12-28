@@ -458,3 +458,28 @@ fn an_unlistable_folder_keeps_the_second_copy_whole() {
     fs::rename(set.join("index.away"), set.join("index")).unwrap();
     store::mirror(&set).unwrap();
 }
+
+#[test]
+fn a_damaged_settings_file_is_kept_aside_and_the_backup_goes_on() {
+    let s = sandbox();
+    let o = options(&s);
+    s.write("src/a", "a");
+    let set = std::path::PathBuf::from(run(&s, &o).set);
+    let (config, copy) = (set.join("config"), set.join(".stockpile/mirror/config"));
+    let good = fs::read(&config).unwrap();
+    let kept = || fs::read_dir(set.join(".stockpile/damaged")).map(|d| d.count()).unwrap_or(0);
+    fs::write(&config, b"rubbish").unwrap();
+    // The bad file never becomes the second copy.
+    let _ = store::mirror(&set);
+    assert_eq!(fs::read(&copy).unwrap(), good);
+    let r = run(&s, &o);
+    assert_eq!(r.stopped, None);
+    assert!(r.notes.iter().any(|n| n.contains("settings file was damaged")), "{:?}", r.notes);
+    assert_eq!(kept(), 1);
+    // With both damaged, nothing is overwritten.
+    fs::write(&config, b"rubbish").unwrap();
+    fs::write(&copy, b"other rubbish").unwrap();
+    store::heal(&set);
+    assert_eq!((fs::read(&config).unwrap(), fs::read(&copy).unwrap()), (b"rubbish".to_vec(), b"other rubbish".to_vec()));
+    assert_eq!(kept(), 1);
+}

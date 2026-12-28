@@ -197,6 +197,7 @@ class Model extends ChangeNotifier {
       if (h['settings'] is Map) settings.read((h['settings'] as Map).cast<String, dynamic>());
       chosen = settings.sources.toSet();
       await refreshDrives();
+      problem = h['settings_note'] as String? ?? '';
     });
     await detect();
   }
@@ -436,15 +437,24 @@ class Model extends ChangeNotifier {
         try {
           final p = await backend.ask('push_preview', {'repo': path}) as Json;
           List<Json> list(String k) => (p[k] as List).cast<Json>();
+          final remote = p['remote'] as String;
+          String line(Json b) {
+            final n = b['ahead'] as int;
+            return [
+              '${b['name']} → $remote/${b['to']}',
+              if (b['new'] == true) 'a new branch there',
+              if (n > 0) many(n, 'new commit'),
+            ].join(', ');
+          }
+
           groups.add(
-            Group('${leaf(path)} to ${p['url']}', '', [
-              for (final b in list('shared'))
-                Item(path, b['name'] as String, '${b['name']}, ${many(b['ahead'] as int, 'new commit')}', on: true),
+            Group('${leaf(path)} to $remote, ${p['url']}', '', [
+              for (final b in list('shared')) Item(path, b['name'] as String, line(b), on: true),
               for (final b in list('unshared'))
                 Item(
                   path,
                   b['name'] as String,
-                  '${b['name']}, only here${b['ahead'] == 0 ? '' : ' (${many(b['ahead'] as int, 'commit')})'}. Ticking publishes it to this address.',
+                  '${line(b)}. ${b['note'] == null ? '' : '${b['note']}. '}Ticking publishes it to this address.',
                   on: false,
                 ),
               for (final t in (p['tags'] as List).cast<String>())
