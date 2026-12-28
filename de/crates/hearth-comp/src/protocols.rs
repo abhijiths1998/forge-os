@@ -27,7 +27,7 @@ use smithay::{
         calloop::LoopHandle,
         wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Point},
+    utils::{Logical, Point, Rectangle, Size},
     wayland::{
         compositor::{get_parent, with_states},
         cursor_shape::CursorShapeManagerState,
@@ -298,13 +298,22 @@ enum Picture {
 /// Left on a box's surface at each commit.
 struct Committed(AtomicU8);
 
-/// Of 256 points, how many must be a quarter opaque for a picture to count.
-const OPAQUE_POINTS: usize = 32;
+/// Of 256 points, how many must be at least half opaque for a picture to count.
+const OPAQUE_POINTS: usize = 128;
+const OPAQUE: u8 = 128;
+
+/// Whether these cover a quarter of a surface of this size, each part once.
+fn covers_quarter(size: Size<i32, Logical>, regions: &[Rectangle<i32, Logical>]) -> bool {
+    let area = |r: &Rectangle<i32, Logical>| i64::from(r.size.w) * i64::from(r.size.h);
+    let whole = Rectangle::from_size(size);
+    let left: i64 = whole.subtract_rects(regions.iter().copied()).iter().map(area).sum();
+    area(&whole) > 0 && 4 * (area(&whole) - left) >= area(&whole)
+}
 
 fn look(state: &RendererSurfaceState) -> Picture {
     let Some(buffer) = state.buffer() else { return Picture::Clear };
     if let Ok(pixel) = get_single_pixel_buffer(buffer) {
-        return if pixel.rgba8888()[3] >= 64 { Picture::Shown } else { Picture::Clear };
+        return if pixel.rgba8888()[3] >= OPAQUE { Picture::Shown } else { Picture::Clear };
     }
     // SAFETY: read within the length given, while smithay holds the pool.
     let shm = with_buffer_contents(buffer, |ptr, len, data| {
@@ -318,7 +327,7 @@ fn look(state: &RendererSurfaceState) -> Picture {
             .filter(|i| {
                 let (x, y) = ((2 * (i % 16) + 1) * w / 32, (2 * (i / 16) + 1) * h / 32);
                 let at = start + y * stride + x * 4 + 3;
-                at < len && unsafe { ptr.add(at).read_volatile() } >= 64
+                at < len && unsafe { ptr.add(at).read_volatile() } >= OPAQUE
             })
             .count();
         if opaque >= OPAQUE_POINTS { Picture::Shown } else { Picture::Clear }
@@ -328,7 +337,7 @@ fn look(state: &RendererSurfaceState) -> Picture {
     }
     let see_through = get_dmabuf(buffer).map_or(true, |d| has_alpha(d.format().code));
     // What the program calls opaque is drawn so.
-    let said = state.opaque_regions().is_some_and(|r| r.iter().any(|r| r.size.w >= SEEN && r.size.h >= SEEN));
+    let said = state.view().zip(state.opaque_regions()).is_some_and(|(v, r)| covers_quarter(v.dst, r));
     if !see_through || said { Picture::Shown } else { Picture::Unknown }
 }
 
@@ -565,5 +574,22 @@ impl Forge {
         let seat: Seat<Forge> = self.seat.clone();
         self.protocols.idle_notifier.notify_activity(&seat);
         self.idle.activity();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_opaque_region_counts_by_how_much_it_covers() {
+        let size = Size::from((400, 400));
+        let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
+        assert!(!covers_quarter(size, &[rect(0, 0, 64, 64)]));
+        // The same part twice is one part.
+        assert!(!covers_quarter(size, &[rect(0, 0, 100, 300), rect(0, 0, 100, 300)]));
+        assert!(covers_quarter(size, &[rect(0, 0, 200, 200)]));
+        assert!(covers_quarter(size, &[rect(-100, -100, i32::MAX, i32::MAX)]));
+        assert!(!covers_quarter(size, &[rect(500, 0, 400, 400)]));
     }
 }

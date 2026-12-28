@@ -408,9 +408,14 @@ impl Forge {
             }
             FilterResult::Forward
         });
-        // The window got this key.
-        if action.is_none() && !locked {
-            self.note_window_input(serial, state == KeyState::Pressed);
+        // Whoever got this key, or if it was one of ours (switching windows,
+        // a workspace), the user has moved on.
+        if !locked {
+            if action.is_none() {
+                self.note_window_input(serial, state == KeyState::Pressed);
+            } else if state == KeyState::Pressed {
+                self.note_input();
+            }
         }
         if state == KeyState::Pressed && action.is_none() {
             self.grant_clipboard();
@@ -742,11 +747,17 @@ impl Forge {
         if pressed && matches!(self.under(pointer.current_location()), Hit::Surface(..)) {
             self.grant_clipboard();
         }
-        if let Hit::Surface(surface, _) = self.under(pointer.current_location()) {
-            // In the window that has the keyboard, not on the shell beside it.
-            if self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()).is_some_and(|f| surface_root(&f) == surface_root(&surface)) {
-                self.note_window_input(serial, pressed);
-            }
+        // In the window that has the keyboard, a click its program may answer
+        // for; on the shell, a title bar or the desktop, only that the user
+        // did something.
+        let in_focused = match self.under(pointer.current_location()) {
+            Hit::Surface(surface, _) => self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()).is_some_and(|f| surface_root(&f) == surface_root(&surface)),
+            _ => false,
+        };
+        if in_focused {
+            self.note_window_input(serial, pressed);
+        } else if pressed {
+            self.note_input();
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);

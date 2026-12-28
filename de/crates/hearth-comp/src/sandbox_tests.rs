@@ -313,12 +313,19 @@ impl Client {
 
     /// An shm buffer of zeros in this `wl_shm` format.
     fn buffer_in(&mut self, format: u32, width: u32, height: u32) -> u32 {
+        self.buffer_with(format, width, height, |_| 0)
+    }
+
+    /// An shm buffer with this alpha in each column, else zero.
+    fn buffer_with(&mut self, format: u32, width: u32, height: u32, alpha: impl Fn(u32) -> u8) -> u32 {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
         let shm = self.bind("wl_shm");
         let size = width * height * 4;
         // SAFETY: a fresh memfd, owned from here.
         let file = unsafe { OwnedFd::from_raw_fd(libc::memfd_create(c"buffer".as_ptr(), 0)) };
         assert_eq!(unsafe { libc::ftruncate(file.as_raw_fd(), size.into()) }, 0);
+        let row: Vec<u8> = (0..width).flat_map(|x| [0, 0, 0, alpha(x)]).collect();
+        std::fs::File::from(file.try_clone().expect("memfd")).write_all(&row.repeat(height as usize)).expect("pixels");
         let pool = self.id();
         self.send_file(shm, 0, &[pool.to_ne_bytes(), size.to_ne_bytes()].concat(), file.as_raw_fd());
         let buffer = self.id();
@@ -628,7 +635,7 @@ fn typing_by_another_program_does_not_reach_the_question() {
 }
 
 /// A buffer left from before a resize fails for its size, which the client
-/// can mend, not for an unknown reason, which ends xdpw's share.
+/// can mend, not for an unknown reason, which ends a share.
 #[test]
 fn a_buffer_of_the_old_size_is_refused_for_its_size() {
     let mut server = Server::new();
@@ -1153,4 +1160,73 @@ fn the_limits_count_a_box_not_its_connections() {
     let toplevel = two.client.id();
     two.send(xdg, 1, &[toplevel]);
     assert!(two.client.roundtrip(&mut server).is_err(), "a second connection had windows of its own");
+}
+
+/// What the user types into the shell, or clicks there, is theirs as much as
+/// what goes to a window: a box's token from before it is void.
+#[test]
+fn input_to_the_shell_voids_a_box_token_too() {
+    for how in ["types", "clicks"] {
+        let mut server = Server::new();
+        let mut boxed = App::boxed(&mut server);
+        let mut editor = App::new(&mut server, ClientState::default());
+        let window = boxed.window(&mut server);
+        server.forge.test_key(A | forge_ipc::TEST_KEY_PRESS);
+        boxed.client.roundtrip(&mut server).expect("key");
+        let serial = boxed.last(boxed.keyboard, 3).expect("a key event");
+        let token = boxed.token(&mut server, Some(serial));
+        server.forge.test_key(A | forge_ipc::TEST_KEY_RELEASE);
+        editor.window(&mut server);
+        let typing = server.forge.focused_window();
+        let mut shell = server.client(false);
+        let (_, layer) = map_layer(&mut shell, &mut server, "launcher");
+        std::thread::sleep(Duration::from_millis(2));
+        if how == "types" {
+            server.forge.test_key(A);
+        } else {
+            server.forge.test_button(true, false);
+            server.forge.test_button(false, false);
+        }
+        shell.send(layer, 7, &[]);
+        shell.roundtrip(&mut server).expect("closed");
+        assert_eq!(server.forge.focused_window(), typing, "back at the editor");
+        boxed.activate_with(&mut server, window, token);
+        assert_eq!(server.forge.focused_window(), typing, "after the user {how} in the shell");
+    }
+}
+
+/// A program the user starts from the launcher or dock is made after that key
+/// or click, and comes forward.
+#[test]
+fn what_is_started_from_the_shell_comes_forward() {
+    let mut server = Server::new();
+    let mut editor = App::new(&mut server, ClientState::default());
+    editor.window(&mut server);
+    let mut shell = server.client(false);
+    let (_, layer) = map_layer(&mut shell, &mut server, "launcher");
+    server.forge.test_key(A);
+    std::thread::sleep(Duration::from_millis(2));
+    let mut boxed = App::boxed(&mut server);
+    // The launcher goes: the keyboard is back with a window.
+    shell.send(layer, 7, &[]);
+    shell.roundtrip(&mut server).expect("closed");
+    let before = server.forge.focused_window();
+    boxed.window(&mut server);
+    assert_ne!(server.forge.focused_window(), before, "the app just started");
+}
+
+#[test]
+fn a_nearly_clear_window_of_a_box_does_not_keep_the_screen_awake() {
+    // Alpha per column of 16: faint all over, three eighths solid, five.
+    for (solid, alpha, counts) in [(16, 100, false), (6, 255, false), (10, 128, true)] {
+        let mut server = Server::new();
+        let mut app = App::boxed(&mut server);
+        let window = app.unshown(&mut server);
+        let buffer = app.client.buffer_with(0, 320, 240, |x| if x / 20 < solid { alpha } else { 0 });
+        app.send(window.surface, 1, &[buffer, 0, 0]);
+        app.send(window.surface, 6, &[]);
+        app.client.roundtrip(&mut server).expect("shown");
+        app.keep_awake(&mut server, window.surface);
+        assert_eq!(server.forge.idle.inhibited, counts, "{solid}/16 at {alpha}");
+    }
 }

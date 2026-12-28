@@ -70,17 +70,18 @@ impl Forge {
         self.client_of(surface).map(|c| self.owner(&c.id()))
     }
 
-    /// The user's own key or click, with `serial`, went to the focused window.
-    /// A release is not something new the user did.
+    /// The user's own key or click, with `serial`, went to whoever has the
+    /// keyboard: the shell or a window. A release is not something new the
+    /// user did.
     pub fn note_window_input(&mut self, serial: Serial, pressed: bool) {
-        let Some(surface) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return };
-        if self.window_for(&surface).is_none() {
-            return;
-        }
         // One time for both: what stands on this press is not older than it.
         let now = Instant::now();
         if pressed {
             self.guard.typed_at = Some(now);
+        }
+        let Some(surface) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return };
+        if self.window_for(&surface).is_none() {
+            return;
         }
         if let Some(client) = self.client_of(&surface).filter(|c| boxed_since(c).is_some()) {
             self.guard.serials.truncate(KEPT - 1);
