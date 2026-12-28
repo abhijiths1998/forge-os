@@ -1,0 +1,57 @@
+{
+  "groups": [
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "description": "Steam, Lutris, Heroic, Wine, performance overlay, Discord, controller support and Forge's own games.",
+      "packages": {
+        "arch": ["lutris", "wine-staging", "winetricks", "gamemode", "mangohud", "goverlay", "gamescope", "discord", "linux-headers", "vulkan-icd-loader", "vulkan-radeon", "vulkan-intel"],
+        "multilib": ["steam", "lib32-gamemode", "lib32-mangohud", "lib32-vulkan-icd-loader", "lib32-vulkan-radeon", "lib32-vulkan-intel"],
+        "chaotic-aur": ["heroic-games-launcher-bin", "vkbasalt", "lib32-vkbasalt", "game-devices-udev", "xpadneo-dkms", "protonup-qt", "gamescope-session-git", "gamescope-session-steam-git"],
+        "forge": ["forge-games", "cinder", "firebrand-daemon", "firebrand"]
+      }
+    },
+    {
+      "id": "developer",
+      "name": "Developer",
+      "description": "Neovim and Emacs, set up for code, with language servers and linters.",
+      "packages": {
+        "arch": ["neovim", "emacs-wayland", "ruff", "shellcheck", "shfmt", "stylua", "ripgrep", "fd", "lua-language-server", "pyright", "clang", "rust-analyzer", "bash-language-server", "prettier", "taplo-cli", "yaml-language-server", "vscode-json-languageserver", "marksman"],
+        "forge": ["smithy", "drophammer"]
+      }
+    },
+    {
+      "id": "office",
+      "name": "Office",
+      "description": "Documents, spreadsheets and presentations: Foundry, on LibreOffice.",
+      "packages": {
+        "arch": ["libreoffice-fresh", "hunspell-en_us"],
+        "forge": ["foundry"]
+      }
+    },
+    {
+      "id": "ai",
+      "name": "AI",
+      "description": "Ollama, to run language models on this computer.",
+      "packages": {
+        "arch": ["ollama", "ollama-vulkan"]
+      }
+    },
+    {
+      "id": "brave",
+      "name": "Brave",
+      "description": "The Brave web browser, beside Prospector.",
+      "packages": {
+        "chaotic-aur": ["brave-bin"]
+      }
+    },
+    {
+      "id": "asian-fonts",
+      "name": "Asian fonts",
+      "description": "Chinese, Japanese and Korean text.",
+      "packages": {
+        "arch": ["noto-fonts-cjk"]
+      }
+    }
+  ]
+}

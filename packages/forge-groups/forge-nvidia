@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# forge-nvidia: find an NVIDIA card and give it the driver Forge has tested.
+#
+#   forge-nvidia detect                the card, as JSON
+#   forge-nvidia status [--root DIR]   what is installed and built, as JSON
+#   forge-nvidia install [--root DIR]  install, hold and check the driver
+#
+# --root DIR works on a system mounted at DIR (Crucible); the card is always
+# the one in this computer. Both need administrator rights to install.
+# Exit: 0 done (or nothing to do), 1 failed, 2 wrong usage, 3 card too old.
+set -euo pipefail
+
+# The tested set. build/Containerfile has the same version; utils/nvidia-pin.sh
+# holds the same names. 615.78.08 froze an RTX 3050 laptop in games.
+VERSION="610.57.04-1"
+ARCHIVE="https://archive.archlinux.org/packages"
+HELD=(nvidia-open-dkms nvidia-dkms nvidia-open nvidia nvidia-utils lib32-nvidia-utils opencl-nvidia nvidia-settings)
+PARAM="nvidia-drm.modeset=1"
+SYSFS="${FORGE_SYSFS:-/sys}"
+PCI_IDS="${FORGE_PCI_IDS:-/usr/share/hwdata/pci.ids}"
+ROOT=/
+
+say() { printf '%s\n' "$*"; }
+die() { printf '%s\n' "$*" >&2; exit 1; }
+usage() { echo "usage: forge-nvidia detect | status [--root DIR] | install [--root DIR]" >&2; exit 2; }
+
+# --- the card ---------------------------------------------------------------
+
+generation() { # PCI device id, 0x....
+    local id=$(($1))
+    if ((id < 0x1340)); then echo "Kepler or older"
+    elif ((id >= 0x15f0 && id <= 0x15ff)); then echo Pascal
+    elif ((id < 0x1800)); then echo Maxwell
+    elif ((id < 0x1d81)); then echo Pascal
+    elif ((id < 0x1e00)); then echo Volta
+    elif ((id >= 0x2000 && id < 0x2100)); then echo Ampere
+    elif ((id < 0x2200)); then echo Turing
+    elif ((id >= 0x2300 && id < 0x2400)); then echo Hopper
+    elif ((id < 0x2600)); then echo Ampere
+    elif ((id < 0x2900)); then echo Ada
+    else echo "Blackwell or newer"; fi
+}
+
+card_name() { # device id without 0x
+    local name=""
+    if [[ -r ${PCI_IDS} ]]; then
+        name="$(awk -v id="$1" '
+            /^[0-9a-f]/ { nv = /^10de / }
+            nv && $0 ~ "^\t" id " " {
+                sub("^\t" id " +", "")
+                if (match($0, /\[.*\]/)) $0 = substr($0, RSTART + 1, RLENGTH - 2)
+                print; exit
+            }' "${PCI_IDS}")"
+    fi
+    name="${name//[\"\\]/}"
+    echo "${name:+NVIDIA ${name}}"
+}
+
+# Sets FOUND ID NAME GEN SUPPORTED LAPTOP SECOND.
+find_card() {
+    local d class vendor device best=0 chassis
+    FOUND=false ID="" NAME="" GEN="" SUPPORTED=false LAPTOP=false SECOND=""
+    for d in "${SYSFS}"/bus/pci/devices/*; do
+        [[ -r ${d}/class && -r ${d}/vendor && -r ${d}/device ]] || continue
+        read -r class <"${d}/class"
+        [[ ${class} == 0x03* ]] || continue # display controllers only
+        read -r vendor <"${d}/vendor"
+        read -r device <"${d}/device"
+        case ${vendor} in
+        0x10de) ((device > best)) && best=$((device)) ;; # the newest, if several
+        0x8086) SECOND="Intel" ;;
+        0x1002) SECOND="AMD" ;;
+        esac
+    done
+    if [[ -r ${SYSFS}/class/dmi/id/chassis_type ]]; then
+        read -r chassis <"${SYSFS}/class/dmi/id/chassis_type"
+        case ${chassis} in 8 | 9 | 10 | 11 | 14 | 30 | 31 | 32) LAPTOP=true ;; esac
+    fi
+    ((best > 0)) || return 0
+    FOUND=true
+    ID="$(printf '%04x' "${best}")"
+    GEN="$(generation "0x${ID}")"
+    NAME="$(card_name "${ID}")"
+    NAME="${NAME:-NVIDIA card (10de:${ID})}"
+    ((best >= 0x1e00)) && SUPPORTED=true
+    return 0
+}
+
+detect_fields() {
+    local second=null
+    [[ -z ${SECOND} ]] || second="\"${SECOND}\""
+    if ${FOUND}; then
+        printf '"found":true,"name":"%s","id":"10de:%s","generation":"%s","supported":%s' \
+            "${NAME}" "${ID}" "${GEN}" "${SUPPORTED}"
+    else
+        printf '"found":false,"name":null,"id":null,"generation":null,"supported":false'
+    fi
+    printf ',"laptop":%s,"second_gpu":%s' "${LAPTOP}" "${second}"
+}
+
+# --- the system -------------------------------------------------------------
+
+in_root() { if [[ ${ROOT} == / ]]; then "$@"; else arch-chroot "${ROOT}" "$@"; fi; }
+at() { printf '%s' "${ROOT%/}$1"; } # a path of the target, seen from here
+
+installed_version() { # package name; empty when it isn't there
+    in_root pacman -Q "$1" 2>/dev/null | awk -v p="$1" '$1 == p { print $2 }' || true
+}
+
+# "version pkgbase" of every installed kernel.
+kernels() {
+    local d
+    for d in "$(at /usr/lib/modules)"/*/; do
+        [[ -r ${d}pkgbase ]] && echo "$(basename "${d}") $(<"${d}pkgbase")"
+    done
+    return 0
+}
+
+module_built() { [[ -n $(find "$(at "/usr/lib/modules/$1")" -name 'nvidia.ko*' -print -quit 2>/dev/null) ]]; }
+
+status() {
+    local version modules="" ready ver _
+    find_card
+    version="$(installed_version nvidia-utils)"
+    ready=false
+    [[ -z ${version} ]] || ready=true
+    while read -r ver _; do
+        [[ -n ${ver} ]] || continue
+        local built=false
+        module_built "${ver}" && built=true
+        ${built} || ready=false
+        modules+="${modules:+,}\"${ver}\":${built}"
+    done < <(kernels)
+    [[ -n ${modules} ]] || ready=false
+    [[ -z ${version} ]] && version=null || version="\"${version}\""
+    printf '{%s,"tested":"%s","installed":%s,"modules":{%s},"ready":%s}\n' \
+        "$(detect_fields)" "${VERSION}" "${version}" "${modules}" "${ready}"
+}
+
+# --- installing -------------------------------------------------------------
+
+CACHE=/var/cache/pacman/pkg
+
+signed() { in_root pacman-key --verify "${CACHE}/$1.sig" "${CACHE}/$1" >/dev/null 2>&1; }
+
+# The package and its signature into pacman's cache, verified.
+fetch() {
+    local name=$1 file url here pkg try
+    file="${name}-${VERSION}-x86_64.pkg.tar.zst"
+    url="${ARCHIVE}/${name:0:1}/${name}/${file}"
+    here="$(at "${CACHE}")"
+    pkg="${here:?}/${file:?}"
+    if [[ -f ${pkg} && -f ${pkg}.sig ]] && signed "${file}"; then return 0; fi
+    rm -f "${here:?}/${file:?}" "${here:?}/${file:?}.sig"
+    # A broken download is taken up where it stopped, also by the next run;
+    # the last try starts over, in case the part itself is bad.
+    for try in 1 2 3; do
+        ((try < 3)) || rm -f "${here:?}/${file:?}.part"
+        say "Downloading ${name} ${VERSION} (attempt ${try})"
+        if curl -fL --retry 3 -sS -C - -o "${pkg}.part" "${url}" &&
+            curl -fL --retry 3 -sS -o "${pkg}.sig" "${url}.sig"; then
+            mv "${pkg}.part" "${pkg}"
+            if signed "${file}"; then return 0; fi
+            say "${name}: the signature does not match."
+            rm -f "${here:?}/${file:?}" "${here:?}/${file:?}.sig"
+        fi
+    done
+    die "The download failed: ${name} could not be fetched with a valid signature. Check the internet connection and try again. The driver was not changed."
+}
+
+ignored() { sed -n 's/^[[:space:]]*IgnorePkg[[:space:]]*=//p' "$1" | tr -s ' \t' '\n' | sed '/^$/d'; }
+one_line() { sort -u | tr '\n' ' ' | sed 's/ $//'; }
+
+# As utils/nvidia-pin.sh: one IgnorePkg line under [options], keeping what
+# was there.
+hold() {
+    local conf list p
+    conf="$(at /etc/pacman.conf)"
+    list="$({
+        ignored "${conf}"
+        for p in "${HELD[@]}"; do [[ -z $(installed_version "${p}") ]] || echo "${p}"; done
+    } | one_line)"
+    [[ ${list} != "$(ignored "${conf}" | one_line)" ]] || return 0
+    cp -n "${conf}" "${conf}.before-nvidia-pin" || true
+    sed -i '/^[[:space:]]*IgnorePkg[[:space:]]*=/d' "${conf}"
+    sed -i "/^\[options\]/a IgnorePkg = ${list}" "${conf}"
+    say "Held at this version: ${list}"
+}
+
+kernel_parameter() {
+    local grub
+    grub="$(at /etc/default/grub)"
+    [[ -f ${grub} ]] || return 0
+    grep -q "^GRUB_CMDLINE_LINUX_DEFAULT=.*${PARAM}" "${grub}" && return 0
+    if grep -q "^GRUB_CMDLINE_LINUX_DEFAULT=[\"']" "${grub}"; then
+        sed -i "s/^\(GRUB_CMDLINE_LINUX_DEFAULT=.*\)\([\"']\)[[:space:]]*\$/\1 ${PARAM}\2/" "${grub}"
+    else
+        printf 'GRUB_CMDLINE_LINUX_DEFAULT="%s"\n' "${PARAM}" >>"${grub}"
+    fi
+    if [[ -f $(at /boot/grub/grub.cfg) ]]; then
+        in_root grub-mkconfig -o /boot/grub/grub.cfg >/dev/null 2>&1 ||
+            say "The start menu could not be rebuilt. Run: sudo grub-mkconfig -o /boot/grub/grub.cfg"
+    fi
+}
+
+install_driver() {
+    local ver base p have wanted conf failed pkgs headers=() files=() missing=() bad=() any=0
+    find_card
+    if ! ${FOUND}; then
+        say "No NVIDIA card found. Nothing to install."
+        return 0
+    fi
+    if ! ${SUPPORTED}; then
+        say "${NAME} (${GEN}) is too old for NVIDIA's open driver. Nothing was installed; the open-source driver stays in use."
+        return 3
+    fi
+    [[ ${ROOT} != / || ${EUID} -eq 0 ]] || die "Installing the driver needs administrator rights."
+    say "Found ${NAME} (${GEN})."
+
+    pkgs=(nvidia-open-dkms nvidia-utils nvidia-settings)
+    if in_root pacman-conf --repo-list | grep -qx multilib; then pkgs+=(lib32-nvidia-utils); fi
+
+    # Headers for each installed kernel, of the very same version.
+    while read -r ver base; do
+        [[ -n ${ver} ]] || continue
+        [[ ! -e $(at "/usr/lib/modules/${ver}/build") ]] || continue
+        have="$(installed_version "${base}")"
+        wanted="$(in_root pacman -Si "${base}-headers" 2>/dev/null | sed -n 's/^Version *: *//p' | head -n 1 || true)"
+        [[ -n ${wanted} ]] || continue # not from the repositories: the check below says so
+        [[ ${wanted} == "${have}" ]] ||
+            die "The kernel ${base} ${have} and its headers (${wanted}) don't match. Update the system, restart, then try again. Nothing was installed."
+        headers+=("${base}-headers")
+    done < <(kernels)
+
+    for p in "${pkgs[@]}"; do
+        [[ $(installed_version "${p}") == "${VERSION}" ]] || missing+=("${p}")
+    done
+    mkdir -p "$(at "${CACHE}")"
+    for p in "${missing[@]}"; do
+        fetch "${p}"
+        files+=("${CACHE}/${p}-${VERSION}-x86_64.pkg.tar.zst")
+    done
+
+    if ((${#headers[@]})); then
+        say "Installing the kernel headers"
+        in_root pacman -S --needed --noconfirm "${headers[@]}" || die "The kernel headers could not be installed."
+    fi
+    if ((${#files[@]})); then
+        say "Installing the NVIDIA driver ${VERSION}"
+        # A copy of pacman.conf that refuses a package without a good signature.
+        conf="${CACHE}/forge-nvidia-pacman.conf"
+        sed -e '/^[[:space:]]*LocalFileSigLevel/d' -e '/^\[options\]/a LocalFileSigLevel = Required TrustedOnly' \
+            "$(at /etc/pacman.conf)" >"$(at "${conf}")"
+        # --ask 4: another packaging of the driver (nvidia, nvidia-open) makes way.
+        failed=0
+        in_root pacman --config "${conf}" -U --noconfirm --ask 4 "${files[@]}" || failed=1
+        rm -f "${ROOT%/}/var/cache/pacman/pkg/forge-nvidia-pacman.conf"
+        ((failed == 0)) || die "pacman could not install the driver (see above)."
+    fi
+    # Held as soon as it is there, whatever fails after.
+    hold
+    in_root pacman -S --needed --noconfirm egl-wayland libva-nvidia-driver ||
+        die "egl-wayland and libva-nvidia-driver could not be installed. Check the internet connection and try again."
+    kernel_parameter
+
+    while read -r ver base; do
+        [[ -n ${ver} ]] || continue
+        any=1
+        module_built "${ver}" || in_root dkms autoinstall -k "${ver}" >/dev/null 2>&1 || true
+        if module_built "${ver}"; then
+            say "The driver is built for kernel ${ver}."
+        else
+            bad+=("${ver} (${base})")
+        fi
+    done < <(kernels)
+    ((any)) || die "No installed kernel was found, so the driver could not be checked."
+    ((${#bad[@]} == 0)) ||
+        die "The driver was NOT built for kernel ${bad[*]}. With that kernel the NVIDIA card won't work. The log is under /var/lib/dkms/nvidia."
+    say "The NVIDIA driver is ready. Restart to use it."
+}
+
+cmd="${1:-}"
+[[ -n ${cmd} ]] || usage
+shift
+while (($#)); do
+    case $1 in
+    --root)
+        [[ $# -gt 1 && -d $2 && ${cmd} != detect ]] || usage
+        ROOT="$(realpath "$2")"
+        shift 2
+        ;;
+    *) usage ;;
+    esac
+done
+case ${cmd} in
+detect) find_card; printf '{%s}\n' "$(detect_fields)" ;;
+status) status ;;
+install) install_driver ;;
+*) usage ;;
+esac

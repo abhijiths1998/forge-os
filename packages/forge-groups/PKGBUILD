@@ -1,0 +1,22 @@
+# forge-groups: the list of program groups chosen at setup or later in
+# Welcome, and forge-nvidia. Built from this directory by
+# apps/build-packages.sh during the ISO build.
+pkgname=forge-groups
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS program groups and the tested NVIDIA driver installer"
+arch=('any')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('bash' 'curl' 'pacman' 'polkit')
+optdepends=('arch-install-scripts: forge-nvidia --root'
+            'hwdata: card names')
+
+package() {
+    cd "${startdir}"
+    install -Dm644 groups.json "${pkgdir}/usr/share/forge/groups.json"
+    install -Dm755 forge-nvidia "${pkgdir}/usr/bin/forge-nvidia"
+    install -Dm644 org.forgeos.nvidia.policy \
+        "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.nvidia.policy"
+    install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}

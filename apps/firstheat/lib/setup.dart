@@ -33,14 +33,73 @@ enum SetupStep { flathub, codecs, extras }
 
 enum SetupState { checking, missing, done, working, skipped, failed }
 
-class Setup extends ChangeNotifier {
-  Setup([this.run = runProgram]);
-  final Runner run;
+/// The key of the NVIDIA driver in [Setup.state]; the groups use their ids.
+const nvidiaKey = 'nvidia';
 
-  final state = {for (final s in SetupStep.values) s: SetupState.checking};
+const gamingId = 'gaming';
+
+/// A group of programs from forge-groups' list.
+class Group {
+  const Group(this.id, this.name, this.description, this.packages);
+  final String id, name, description;
+  /// From every source together.
+  final List<String> packages;
+}
+
+const groupsFile = '/usr/share/forge/groups.json';
+
+/// The groups that can be added; none when the list isn't there or is broken.
+List<Group> loadGroups([String? path]) {
+  try {
+    final file = File(path ?? Platform.environment['FORGE_GROUPS'] ?? groupsFile);
+    final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    return [
+      for (final g in (json['groups'] as List).cast<Map<String, dynamic>>())
+        Group(g['id'] as String, g['name'] as String, g['description'] as String,
+            [for (final list in (g['packages'] as Map).values) ...(list as List).cast<String>()]),
+    ];
+  } catch (_) {
+    return const [];
+  }
+}
+
+/// What `forge-nvidia status` said about the card.
+class Nvidia {
+  const Nvidia({required this.name, required this.supported, required this.ready, this.tested = ''});
+  final String name, tested;
+  final bool supported, ready;
+}
+
+/// How much is downloaded; [partly] when some of it could not be asked about.
+typedef DownloadSize = ({int bytes, bool partly});
+
+/// Bytes as pacman counts them.
+String sizeText(int bytes) => bytes >= 1 << 30
+    ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
+    : '${(bytes / (1 << 20)).ceil()} MB';
+
+class Setup extends ChangeNotifier {
+  Setup([this.run = runProgram, this.groups = const []]);
+  final Runner run;
+  final List<Group> groups;
+
+  /// Keyed by [SetupStep], a group's id, or [nvidiaKey] (only there when a
+  /// card was found without a working driver).
+  late final state = <Object, SetupState>{
+    for (final s in SetupStep.values) s: SetupState.checking,
+    for (final g in groups) g.id: SetupState.checking,
+  };
   /// Why a step was skipped or failed.
-  final note = <SetupStep, String>{};
-  final chosen = {SetupStep.flathub: true, SetupStep.codecs: true, SetupStep.extras: false};
+  final note = <Object, String>{};
+  late final chosen = <Object, bool>{
+    SetupStep.flathub: true,
+    SetupStep.codecs: true,
+    SetupStep.extras: false,
+    for (final g in groups) g.id: false,
+  };
+  /// The download of each group that isn't installed; null: not known.
+  final sizes = <String, DownloadSize?>{};
+  Nvidia? nvidia;
   bool busy = false;
   /// The installer's last line, while it works.
   String progress = '';
@@ -58,7 +117,7 @@ class Setup extends ChangeNotifier {
     super.dispose();
   }
 
-  void choose(SetupStep step, bool on) {
+  void choose(Object step, bool on) {
     chosen[step] = on;
     _changed();
   }
@@ -88,7 +147,67 @@ class Setup extends ChangeNotifier {
     state[SetupStep.flathub] = await _hasFlathub() ? SetupState.done : SetupState.missing;
     state[SetupStep.codecs] = (await _missing(codecPackages)).isEmpty ? SetupState.done : SetupState.missing;
     state[SetupStep.extras] = (await _missing(extraPackages)).isEmpty ? SetupState.done : SetupState.missing;
+    for (final g in groups) {
+      state[g.id] = (await _missing(g.packages)).isEmpty ? SetupState.done : SetupState.missing;
+    }
+    await _checkNvidia();
     _changed();
+  }
+
+  Future<void> _checkNvidia() async {
+    final (code, lines) = await _output('forge-nvidia', ['status']);
+    if (code != 0) return;
+    try {
+      final j = jsonDecode(lines.lastWhere((l) => l.startsWith('{'))) as Map<String, dynamic>;
+      if (j['found'] != true) return;
+      nvidia = Nvidia(
+        name: j['name'] as String,
+        supported: j['supported'] == true,
+        ready: j['ready'] == true,
+        tested: (j['tested'] as String? ?? '').split('-').first,
+      );
+    } catch (_) {
+      return; // Not an answer: nothing is offered.
+    }
+    final n = nvidia!;
+    if (!n.supported) return;
+    if (!n.ready) {
+      state[nvidiaKey] = SetupState.missing;
+      chosen.putIfAbsent(nvidiaKey, () => false);
+    } else if (state.containsKey(nvidiaKey)) {
+      state[nvidiaKey] = SetupState.done;
+    }
+  }
+
+  /// What [check] found, then the download sizes, which take longer.
+  Future<void> start() async {
+    await check();
+    for (final g in groups) {
+      if (_closed) return;
+      if (state[g.id] == SetupState.done) continue;
+      sizes[g.id] = await _size(g.packages);
+      _changed();
+    }
+  }
+
+  /// Asks pacman what installing [wanted] would download, with what they need.
+  Future<DownloadSize?> _size(List<String> wanted) async {
+    var targets = await _missing(wanted);
+    var partly = false;
+    for (var attempt = 0; attempt < 2 && targets.isNotEmpty; attempt++) {
+      final (code, lines) = await _output('pacman', ['-Sp', '--needed', '--print-format', '%s', ...targets]);
+      if (code == 0) {
+        final bytes = lines.fold(0, (sum, l) => sum + (int.tryParse(l.trim()) ?? 0));
+        return (bytes: bytes, partly: partly);
+      }
+      // One unknown name fails the whole question: ask again without it.
+      const unknown = 'error: target not found: ';
+      final gone = {for (final l in lines) if (l.startsWith(unknown)) l.substring(unknown.length).trim()};
+      if (gone.isEmpty) break;
+      targets = targets.where((t) => !gone.contains(t)).toList();
+      partly = true;
+    }
+    return null;
   }
 
   Future<bool> _offline() async {
@@ -97,7 +216,7 @@ class Setup extends ChangeNotifier {
     return code == 0 && lines.any((l) => const {'none', 'limited', 'portal'}.contains(l.trim()));
   }
 
-  void _set(SetupStep step, SetupState to, [String? why]) {
+  void _set(Object step, SetupState to, [String? why]) {
     state[step] = to;
     why == null ? note.remove(step) : note[step] = why;
     _changed();
@@ -111,14 +230,18 @@ class Setup extends ChangeNotifier {
     _changed();
     try {
       await check();
-      final todo = SetupStep.values.where((s) => chosen[s]! && state[s] != SetupState.done).toList();
+      final todo = <Object>[...SetupStep.values, nvidiaKey, for (final g in groups) g.id]
+          .where((s) => state.containsKey(s) && chosen[s]! && state[s] != SetupState.done)
+          .toList();
       if (todo.isNotEmpty && await _offline()) {
         for (final s in todo) {
           _set(s, SetupState.skipped, 'Skipped: there is no internet connection. Connect, then press Finish setup again.');
         }
       } else {
         if (todo.contains(SetupStep.flathub)) await _addFlathub();
-        await _install(todo.where((s) => s != SetupStep.flathub).toList());
+        // The driver first, so that the games find it.
+        if (todo.contains(nvidiaKey)) await _installNvidia();
+        await _install(todo.where((s) => s != SetupStep.flathub && s != nvidiaKey).toList());
       }
       final left = todo.where((s) => state[s] != SetupState.done).length;
       result = todo.isEmpty
@@ -149,10 +272,36 @@ class Setup extends ChangeNotifier {
     code == 0 ? _set(SetupStep.flathub, SetupState.done) : _set(SetupStep.flathub, SetupState.failed, explain(lines));
   }
 
+  /// forge-nvidia does the driver: it isn't a plain install.
+  Future<void> _installNvidia() async {
+    _set(nvidiaKey, SetupState.working);
+    final lines = <String>[];
+    final code = await run('pkexec', ['forge-nvidia', 'install'], (l) {
+      lines.add(l);
+      _line(l);
+    });
+    await _checkNvidia();
+    if (code == 0 && state[nvidiaKey] == SetupState.done) return _set(nvidiaKey, SetupState.done);
+    // forge-nvidia's last line says what happened; 126 is pkexec's refusal.
+    final last = lines.lastWhere((l) => l.trim().isNotEmpty, orElse: () => '').trim();
+    _set(
+        nvidiaKey,
+        SetupState.failed,
+        code == 126 || last.toLowerCase().contains('not authorized')
+            ? 'Nothing was installed: the password was not given.'
+            : last.isEmpty
+                ? 'It did not finish. Try again.'
+                : last);
+  }
+
   /// One pamac run for everything, so the password is asked for once.
-  Future<void> _install(List<SetupStep> steps) async {
+  Future<void> _install(List<Object> steps) async {
     if (steps.isEmpty) return;
-    List<String> packages(SetupStep s) => s == SetupStep.codecs ? codecPackages : extraPackages;
+    List<String> packages(Object s) => switch (s) {
+          SetupStep.codecs => codecPackages,
+          SetupStep.extras => extraPackages,
+          _ => groups.firstWhere((g) => g.id == s).packages,
+        };
     final wanted = <String>[];
     for (final s in steps) {
       wanted.addAll(await _missing(packages(s)));

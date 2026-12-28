@@ -11,11 +11,12 @@ import 'package:forge_ui/forge_ui.dart';
 
 import 'setup.dart';
 
-void main() => runApp(const WelcomeApp());
+void main() => runApp(WelcomeApp(groups: loadGroups()));
 
 class WelcomeApp extends StatelessWidget {
-  const WelcomeApp({super.key, this.runner = runProgram});
+  const WelcomeApp({super.key, this.runner = runProgram, this.groups = const []});
   final Runner runner;
+  final List<Group> groups;
 
   @override
   Widget build(BuildContext context) {
@@ -25,14 +26,15 @@ class WelcomeApp extends StatelessWidget {
       title: 'Firstheat',
       color: Colors.transparent,
       theme: p.materialTheme(),
-      home: WelcomeHome(runner: runner),
+      home: WelcomeHome(runner: runner, groups: groups),
     );
   }
 }
 
 class WelcomeHome extends StatefulWidget {
-  const WelcomeHome({super.key, required this.runner});
+  const WelcomeHome({super.key, required this.runner, this.groups = const []});
   final Runner runner;
+  final List<Group> groups;
 
   @override
   State<WelcomeHome> createState() => _WelcomeHomeState();
@@ -41,7 +43,7 @@ class WelcomeHome extends StatefulWidget {
 class _WelcomeHomeState extends State<WelcomeHome> {
   int _page = 0;
   // Kept here so that a setup goes on while the other tab is open.
-  late final _setup = Setup(widget.runner)..check();
+  late final _setup = Setup(widget.runner, widget.groups)..start();
 
   @override
   void dispose() {
@@ -51,7 +53,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
 
   late final _pages = <(String, WidgetBuilder)>[
     ('Welcome', (_) => WelcomePage(setup: _setup)),
-    ('Keyboard Dojo', (_) => const DojoPage()),
+    ('Keyboard Dojo', (_) => const SingleChildScrollView(child: DojoPage())),
   ];
 
   @override
@@ -117,7 +119,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: SingleChildScrollView(child: _pages[_page].$2(context)),
+              child: _pages[_page].$2(context),
             ),
           ),
         ],
@@ -126,7 +128,8 @@ class _WelcomeHomeState extends State<WelcomeHome> {
   }
 }
 
-/// First-boot choices: Flathub, codecs, extra apps.
+/// First-boot choices: Flathub, codecs, extra apps, the program groups and
+/// the NVIDIA driver. What would happen, and how it went, stays in view.
 class WelcomePage extends StatelessWidget {
   const WelcomePage({super.key, required this.setup});
   final Setup setup;
@@ -145,56 +148,102 @@ class WelcomePage extends StatelessWidget {
     final p = ForgePalette.current();
     return ListenableBuilder(
       listenable: setup,
-      builder: (context, _) => SettingsPage(
-        palette: p,
-        title: 'First-boot choices',
-        sub: 'Nothing changes until you press Finish setup.',
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (context, _) {
+        final games = setup.groups.where((g) => g.id == gamingId).firstOrNull;
+        final others = setup.groups.where((g) => g.id != gamingId).toList();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final MapEntry(key: step, value: (label, desc)) in _steps.entries) ...[
-              _row(p, step, label, desc),
-              const SizedBox(height: 16),
-            ],
-            const SizedBox(height: 8),
-            if (setup.busy) ...[
-              // A bar that never stops moving, unless motion is turned down.
-              if (!MediaQuery.disableAnimationsOf(context)) ...[
-                LinearProgressIndicator(color: p.accent, backgroundColor: p.hover),
-                const SizedBox(height: 8),
-              ],
-              Text(
-                setup.progress.isEmpty ? 'Working...' : setup.progress,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: p.dimText),
+            Expanded(
+              child: _Scrolled(
+                child: SettingsPage(
+                  palette: p,
+                  title: 'First-boot choices',
+                  sub: 'Nothing changes until you press Finish setup.',
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (games != null) ...[
+                        GlassCard(palette: p, child: _group(p, games, label: 'Everything for games')),
+                        const SizedBox(height: 16),
+                      ],
+                      if (setup.nvidia != null) ..._nvidia(p, setup.nvidia!),
+                      for (final MapEntry(key: step, value: (label, desc)) in _steps.entries)
+                        _padded(_row(p, step, label, desc)),
+                      if (others.isNotEmpty) ...[
+                        SectionLabel('More to add', palette: p),
+                        for (final g in others) _padded(_group(p, g)),
+                      ],
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 12),
-            ],
-            if (setup.result != null) ...[
-              Text(setup.result!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
-              const SizedBox(height: 12),
-            ],
+            ),
+            const SizedBox(height: 12),
+            _footer(context, p),
+          ],
+        );
+      },
+    );
+  }
+
+  // In line with what is inside the card above.
+  Widget _padded(Widget child) => Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: child);
+
+  Widget _footer(BuildContext context, ForgePalette p) {
+    var bytes = 0;
+    for (final g in setup.groups) {
+      if (setup.chosen[g.id]! && setup.state[g.id] != SetupState.done) bytes += setup.sizes[g.id]?.bytes ?? 0;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (setup.busy) ...[
+          // A bar that never stops moving, unless motion is turned down.
+          if (!MediaQuery.disableAnimationsOf(context)) ...[
+            LinearProgressIndicator(color: p.accent, backgroundColor: p.hover),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            setup.progress.isEmpty ? 'Working...' : setup.progress,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: p.dimText),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (setup.result != null) ...[
+          Text(setup.result!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
+          const SizedBox(height: 12),
+        ],
+        Row(
+          children: [
             PillButton(
               palette: p,
               label: 'Finish setup',
               filled: true,
               onTap: setup.busy || setup.state.values.contains(SetupState.checking) ? null : setup.finish,
             ),
+            if (bytes > 0 && !setup.busy) ...[
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text('About ${sizeText(bytes)} to download', style: TextStyle(fontSize: 12, color: p.dimText)),
+              ),
+            ],
           ],
         ),
-      ),
+      ],
     );
   }
 
-  Widget _row(ForgePalette p, SetupStep step, String label, String desc) {
+  Widget _row(ForgePalette p, Object step, String label, String desc, {String done = 'Already set up', String? idle}) {
     final state = setup.state[step]!;
     final status = switch (state) {
       SetupState.checking => 'Checking...',
-      SetupState.done => 'Already set up',
+      SetupState.done => done,
       SetupState.working => 'Setting up...',
       SetupState.skipped || SetupState.failed => setup.note[step],
-      SetupState.missing => null,
+      SetupState.missing => idle,
     };
     return SettingToggle(
       palette: p,
@@ -204,6 +253,74 @@ class WelcomePage extends StatelessWidget {
       status: status,
       failed: state == SetupState.failed,
       onChanged: setup.busy || state == SetupState.done || state == SetupState.checking ? null : (v) => setup.choose(step, v),
+    );
+  }
+
+  Widget _group(ForgePalette p, Group g, {String? label}) {
+    final size = setup.sizes[g.id];
+    final idle = !setup.sizes.containsKey(g.id)
+        ? 'Asking for the download size...'
+        : size == null
+            ? 'Download size not known'
+            : '${size.partly ? 'At least ' : ''}${sizeText(size.bytes)} to download';
+    return _row(p, g.id, label ?? g.name, g.description, done: 'Installed', idle: idle);
+  }
+
+  List<Widget> _nvidia(ForgePalette p, Nvidia card) {
+    if (!card.supported) {
+      return [
+        _padded(Text(
+          '${card.name} is too old for NVIDIA\'s open driver. The open-source driver stays in use.',
+          style: TextStyle(fontSize: 12, color: p.dimText),
+        )),
+      ];
+    }
+    if (!setup.state.containsKey(nvidiaKey)) return const [];
+    return [
+      _padded(_row(
+        p,
+        nvidiaKey,
+        'NVIDIA driver',
+        'For your ${card.name.replaceFirst('NVIDIA ', '')}: the version Forge has tested'
+            '${card.tested.isEmpty ? '' : ', ${card.tested}'}. Asks for your password separately.',
+        done: 'Installed. Restart to use it.',
+      )),
+    ];
+  }
+}
+
+/// Scrolls, with the bar always there when there is more than fits.
+class _Scrolled extends StatefulWidget {
+  const _Scrolled({required this.child});
+  final Widget child;
+
+  @override
+  State<_Scrolled> createState() => _ScrolledState();
+}
+
+class _ScrolledState extends State<_Scrolled> {
+  final _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScrollConfiguration(
+      // Only the one bar below, not the desktop's own as well.
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: Scrollbar(
+        controller: _controller,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _controller,
+          padding: const EdgeInsets.only(right: 12),
+          child: widget.child,
+        ),
+      ),
     );
   }
 }

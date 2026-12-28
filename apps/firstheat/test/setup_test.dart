@@ -2,6 +2,7 @@
 import 'package:firstheat/main.dart';
 import 'package:firstheat/setup.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'theme.dart';
@@ -15,13 +16,42 @@ class Fake {
   /// When set, pamac and flatpak remote-add fail, saying this.
   String? error;
 
-  Iterable<List<String>> get changes => calls.where((c) => c.first == 'pamac' || c.contains('remote-add'));
+  /// What forge-nvidia would find; null: no card (or no forge-nvidia).
+  ({bool supported, bool ready})? card;
+  /// Names no repository has.
+  Set<String> unknown = {};
+  /// What forge-nvidia install ends with, when it isn't fine.
+  (int, String)? nvidiaFails;
+
+  Iterable<List<String>> get changes =>
+      calls.where((c) => c.first == 'pamac' || c.first == 'pkexec' || c.contains('remote-add'));
 
   Future<int> run(String command, List<String> args, void Function(String) onLine) async {
     calls.add([command, ...args]);
     switch (command) {
       case 'flatpak' when args.first == 'remotes':
         if (flathub) onLine('flathub');
+      case 'forge-nvidia':
+        if (card == null) return 127;
+        onLine('{"found":true,"name":"NVIDIA GeForce Test","supported":${card!.supported},'
+            '"ready":${card!.ready},"tested":"610.57.04-1"}');
+      case 'pkexec':
+        if (nvidiaFails case (final code, final line)) {
+          onLine(line);
+          return code;
+        }
+        card = (supported: true, ready: true);
+        onLine('The NVIDIA driver is ready. Restart to use it.');
+      case 'pacman' when args.first == '-Sp':
+        final targets = args.skip(4).toList();
+        final gone = targets.where(unknown.contains).toList();
+        for (final g in gone) {
+          onLine('error: target not found: $g');
+        }
+        if (gone.isNotEmpty) return 1;
+        for (var i = 0; i < targets.length; i++) {
+          onLine('${100 << 20}');
+        }
       case 'pacman':
         final missing = args.skip(1).where((p) => !installed.contains(p)).toList();
         missing.forEach(onLine);
@@ -94,6 +124,115 @@ void main() {
     expect(explain(['==> Authorization failed: not authorized']), contains('password'));
     expect(explain(['error: unable to lock database']), contains('Another install'));
     expect(explain([]), 'It did not finish. Try again.');
+  });
+
+  const groups = [
+    Group('gaming', 'Gaming', 'Games and their tools.', ['steam', 'lutris', 'cinder']),
+    Group('office', 'Office', 'Documents.', ['libreoffice-fresh']),
+  ];
+
+  test('the list of groups is read, and a broken one offers nothing', () {
+    final real = loadGroups('../../packages/forge-groups/groups.json');
+    expect(real.map((g) => g.id), ['gaming', 'developer', 'office', 'ai', 'brave', 'asian-fonts']);
+    expect(real.first.packages, containsAll(['steam', 'lutris', 'heroic-games-launcher-bin', 'cinder']));
+    expect(loadGroups('/nonexistent'), isEmpty);
+    expect(loadGroups('pubspec.yaml'), isEmpty);
+  });
+
+  test('groups: unchecked, sized by pacman, one pamac run with the rest', () async {
+    final fake = Fake(flathub: true, installed: {'lutris', 'libreoffice-fresh'});
+    final s = Setup(fake.run, groups);
+    await s.start();
+    expect(s.chosen['gaming'], isFalse);
+    expect(s.state['gaming'], SetupState.missing);
+    expect(s.state['office'], SetupState.done);
+    expect(s.sizes['gaming'], (bytes: 200 << 20, partly: false));
+    expect(s.sizes.containsKey('office'), isFalse);
+    expect(fake.changes, isEmpty);
+    s.choose('gaming', true);
+    await s.finish();
+    expect(fake.changes.map((c) => c.join(' ')),
+        ['pamac install gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav steam cinder --no-confirm']);
+    expect(s.state['gaming'], SetupState.done);
+    expect(s.result, 'Setup is done.');
+  });
+
+  test('a name pacman does not know leaves the size of the rest', () async {
+    final s = Setup((Fake()..unknown = {'cinder'}).run, groups);
+    await s.start();
+    expect(s.sizes['gaming'], (bytes: 200 << 20, partly: true));
+    expect(sizeText(3 << 29), '1.5 GB');
+    expect(sizeText(1), '1 MB');
+  });
+
+  test('NVIDIA: offered only for a card without its driver, installed before the groups', () async {
+    for (final card in [null, (supported: true, ready: true), (supported: false, ready: false)]) {
+      final s = Setup((Fake()..card = card).run);
+      await s.check();
+      expect(s.state.containsKey(nvidiaKey), isFalse, reason: '$card');
+    }
+    final fake = Fake(flathub: true, installed: codecPackages.toSet())..card = (supported: true, ready: false);
+    final s = Setup(fake.run, groups);
+    await s.check();
+    expect(s.chosen[nvidiaKey], isFalse);
+    s.choose(nvidiaKey, true);
+    s.choose('office', true);
+    await s.finish();
+    expect(fake.changes.map((c) => c.join(' ')),
+        ['pkexec forge-nvidia install', 'pamac install libreoffice-fresh --no-confirm']);
+    expect(s.state[nvidiaKey], SetupState.done);
+  });
+
+  test('NVIDIA: what went wrong is what forge-nvidia said', () async {
+    Future<String?> fail(int code, String line) async {
+      final s = Setup((Fake()..card = (supported: true, ready: false)..nvidiaFails = (code, line)).run);
+      await s.check();
+      s.choose(nvidiaKey, true);
+      await s.finish();
+      expect(s.state[nvidiaKey], SetupState.failed);
+      return s.note[nvidiaKey];
+    }
+
+    expect(await fail(1, 'The driver was NOT built for kernel 6.20.'), 'The driver was NOT built for kernel 6.20.');
+    expect(await fail(126, 'Error executing command as another user: Request dismissed'), contains('password'));
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets('games, the other groups and NVIDIA on the page, ${dark ? 'dark' : 'light'}', (tester) async {
+      for (final size in const [Size(640, 480), Size(980, 760)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        useTheme(dark: dark);
+        final fake = Fake(installed: {'libreoffice-fresh'})..card = (supported: true, ready: false);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(WelcomeApp(runner: fake.run, groups: groups));
+        await tester.pumpAndSettle();
+        expect(find.text('Everything for games'), findsOneWidget);
+        expect(find.text('300 MB to download'), findsOneWidget);
+        expect(find.text('Installed'), findsOneWidget);
+        expect(find.text('NVIDIA driver'), findsOneWidget);
+        expect(find.text('Finish setup').hitTestable(), findsOneWidget, reason: 'always in view');
+        // By keyboard: Tab to the first switch (the games'), then Space.
+        for (var i = 0; i < 12 && FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<Switch>() == null; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pumpAndSettle();
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(find.byType(Switch).first).value, isTrue);
+        expect(find.text('About 300 MB to download'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+
+  testWidgets('a card that is too old is said, not offered', (tester) async {
+    final fake = Fake()..card = (supported: false, ready: false);
+    await tester.pumpWidget(WelcomeApp(runner: fake.run));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('too old'), findsOneWidget);
+    expect(find.text('NVIDIA driver'), findsNothing);
   });
 
   for (final dark in [false, true]) {
