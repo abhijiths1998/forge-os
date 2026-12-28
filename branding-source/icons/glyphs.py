@@ -51,6 +51,7 @@ GLYPHS = {
     "sunstone": '<path d="M8.5 9h7l2.5 3.5-6 8.5-6-8.5z"/><path d="M6 12.5h12"/><path d="M12 2v3.5M5 4.500l2.200 2.500M19 4.500l-2.200 2.500"/>',
     # Tongs: two long reins on one rivet, the jaws closing on a clipping.
     "tongs": '<path d="M4.500 22.500 14 11.500c3-1 4-3.500 4-6.500l-3.500-.500"/><path d="M19.500 22.500 10 11.500c-3-1-4-3.500-4-6.500l3.500-.500"/><rect x="9.500" y="2" width="5" height="5" rx="0.500"/><circle cx="12" cy="13.800" r="1.400" fill="#ffffff"/>',
+    "mettle": '<path d="M12 2.5 20.3 7.25v9.500L12 21.500 3.700 16.750v-9.500z"/><path d="M12 7.5l1.3 3.200 3.200 1.300-3.200 1.300-1.3 3.200-1.3-3.200-3.200-1.300 3.200-1.3z" fill="#ffffff"/>',
     "tongs-small": '<path d="M4.500 22.500 14 11.500c3-1 4-3.500 4-8l-3.500-1.500"/><path d="M19.500 22.500 10 11.500c-3-1-4-3.500-4-8L9.500 2"/>',
     # Bellows: a forge bellows from the side, blowing (for the voice).
     "bellows": '<path d="M18 10.300 10 5.200C5.500 3 2.500 7 2.500 12s3 9 7.500 6.800l8-5.100z"/><path d="M4 7 1 3.500M4 17l-3 3.500" stroke-width="2.600"/><path d="M8.500 8v8M12.500 9.500v5"/><path d="M18 12h2.500" stroke-width="2.800"/><path d="M22.500 8.500q1.500 3.500 0 7"/>',

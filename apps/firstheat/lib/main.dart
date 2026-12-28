@@ -6,6 +6,8 @@
 //
 // Flutter on forge_ui. The .desktop, PKGBUILD and README live next to this.
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
@@ -13,8 +15,19 @@ import 'setup.dart';
 
 void main() => runApp(WelcomeApp(groups: loadGroups()));
 
+/// Mettle, on its own: it stays open after Welcome. False when it isn't there.
+Future<bool> openMettle() async {
+  try {
+    await Process.start('mettle', const [], mode: ProcessStartMode.detached);
+    return true;
+  } on ProcessException {
+    return false;
+  }
+}
+
 class WelcomeApp extends StatelessWidget {
-  const WelcomeApp({super.key, this.runner = runProgram, this.groups = const []});
+  const WelcomeApp({super.key, this.runner = runProgram, this.groups = const [], this.mettle = openMettle});
+  final Future<bool> Function() mettle;
   final Runner runner;
   final List<Group> groups;
 
@@ -26,13 +39,14 @@ class WelcomeApp extends StatelessWidget {
       title: 'Firstheat',
       color: Colors.transparent,
       theme: p.materialTheme(),
-      home: WelcomeHome(runner: runner, groups: groups),
+      home: WelcomeHome(runner: runner, groups: groups, mettle: mettle),
     );
   }
 }
 
 class WelcomeHome extends StatefulWidget {
-  const WelcomeHome({super.key, required this.runner, this.groups = const []});
+  const WelcomeHome({super.key, required this.runner, this.groups = const [], this.mettle = openMettle});
+  final Future<bool> Function() mettle;
   final Runner runner;
   final List<Group> groups;
 
@@ -52,7 +66,7 @@ class _WelcomeHomeState extends State<WelcomeHome> {
   }
 
   late final _pages = <(String, WidgetBuilder)>[
-    ('Welcome', (_) => WelcomePage(setup: _setup)),
+    ('Welcome', (_) => WelcomePage(setup: _setup, mettle: widget.mettle)),
     ('Keyboard Dojo', (_) => const SingleChildScrollView(child: DojoPage())),
   ];
 
@@ -131,8 +145,9 @@ class _WelcomeHomeState extends State<WelcomeHome> {
 /// First-boot choices: Flathub, codecs, extra apps, the program groups and
 /// the NVIDIA driver. What would happen, and how it went, stays in view.
 class WelcomePage extends StatelessWidget {
-  const WelcomePage({super.key, required this.setup});
+  const WelcomePage({super.key, required this.setup, this.mettle = openMettle});
   final Setup setup;
+  final Future<bool> Function() mettle;
 
   static const _steps = {
     SetupStep.flathub: ('Enable Flathub', 'Adds Flathub for your account, so Bloomery also shows Flatpak apps.'),
@@ -167,6 +182,8 @@ class WelcomePage extends StatelessWidget {
                         GlassCard(palette: p, child: _group(p, games, label: 'Everything for games')),
                         const SizedBox(height: 16),
                       ],
+                      GlassCard(palette: p, child: _AssistantCard(open: mettle)),
+                      const SizedBox(height: 16),
                       if (setup.nvidia != null) ..._nvidia(p, setup.nvidia!),
                       for (final MapEntry(key: step, value: (label, desc)) in _steps.entries)
                         _padded(_row(p, step, label, desc)),
@@ -286,6 +303,53 @@ class WelcomePage extends StatelessWidget {
         done: 'Installed. Restart to use it.',
       )),
     ];
+  }
+}
+
+/// The assistant is set up in an app of its own; nothing here waits for it.
+class _AssistantCard extends StatefulWidget {
+  const _AssistantCard({required this.open});
+  final Future<bool> Function() open;
+
+  @override
+  State<_AssistantCard> createState() => _AssistantCardState();
+}
+
+class _AssistantCardState extends State<_AssistantCard> {
+  bool _missing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ForgePalette.current();
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('AI assistant', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.text)),
+              const SizedBox(height: 2),
+              Text(
+                _missing
+                    ? 'Mettle isn\'t installed.'
+                    : 'Optional, and it runs only on this computer. Choose a model in Mettle.',
+                style: TextStyle(fontSize: 12, color: p.dimText),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        PillButton(
+          palette: p,
+          label: 'Open Mettle',
+          filled: false,
+          onTap: () async {
+            final ok = await widget.open();
+            if (mounted) setState(() => _missing = !ok);
+          },
+        ),
+      ],
+    );
   }
 }
 

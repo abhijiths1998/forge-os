@@ -1,0 +1,49 @@
+{
+  "colibri": {
+    "version": "2.5.0",
+    "base": "https://github.com/JustVugg/colibri/releases/download/v2.5.0",
+    "download": 99190665,
+    "engine_download": 130000000,
+    "files": [
+      {"name": "install.sh", "size": 5314, "sha256": "ce4555227620d9bb26a46f94c1f71c5d3906bc8a2449a5483926f610f22683c1"},
+      {"name": "colibri-components.json", "size": 42108, "sha256": "8d22a3e4d293c5a5a6c89d02f15217e8d5b878ee7ba3e06ccd11ce71dd2887f6"},
+      {"name": "colibri-components.json.sig", "size": 162, "sha256": "4174ce2b264498f78b24ce41ac03287f81e9a0a60a573c3b9a9fb613f029e848"},
+      {"name": "colibri-terminals.txt", "size": 485, "sha256": "2d5f6b92ef98bef41d644e7566baa2c0456515a755e50a29d81b63b9922a286e"},
+      {"name": "colibri-terminal-2.5.0-linux-x86_64.tar.gz", "size": 99142724, "sha256": "4ebae91e8cb6a8b855fcb6b6c2f45ef6fbff78a6be92d5962c96c731c27afc8d"}
+    ]
+  },
+  "models": {
+    "medium": {
+      "id": "ternary-bonsai-2-9b-q2",
+      "name": "Ternary-Bonsai-2-9B",
+      "does": "Simple questions and answers.",
+      "license": "Apache-2.0",
+      "credit": "Created using Bonsai by Prism ML",
+      "base": "https://huggingface.co",
+      "repo": "prism-ml/Ternary-Bonsai-2-9B-gguf",
+      "revision": "82265ccc78ddaac4700286a35e9badcc32376dd9",
+      "ram_min_gb": 4,
+      "ram_good_gb": 6,
+      "files": [
+        {"path": "Ternary-Bonsai-2-9B-Q2_0.gguf", "size": 2556640128, "sha256": "1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d"}
+      ]
+    },
+    "large": {
+      "id": "qwen4-35b-a3b-iq4xs",
+      "name": "Qwen4-35B-A3B",
+      "base": "https://huggingface.co",
+      "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+      "revision": "b068eeccbecff93347583944ec4d42bca763b8ce",
+      "ram_min_gb": 10,
+      "ram_good_gb": 28,
+      "files": [
+        {"path": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf", "size": 20516282464, "sha256": "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"},
+        {"path": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf", "size": 11520258240, "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"},
+        {"path": "MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf", "size": 1578429920, "sha256": "7f8c0bb48b83d2cb25bc97d1106c6d751a8be588ef8dd4a109b18b15e86e33aa", "optional": true}
+      ],
+      "does": "Complicated tasks.",
+      "license": "Apache-2.0",
+      "mtp": true
+    }
+  }
+}

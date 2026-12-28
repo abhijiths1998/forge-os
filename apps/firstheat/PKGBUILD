@@ -16,6 +16,7 @@ optdepends=('pamac: install the codecs and extra apps'
             'flatpak: add Flathub'
             'networkmanager: notice that there is no internet connection'
             'forge-groups: games, the other program groups and the NVIDIA driver'
+            'mettle: set up the AI assistant'
             'polkit: ask for the password for the NVIDIA driver')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')

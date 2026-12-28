@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mettle
+GenericName=Assistant Models
+Comment=Get, check and remove the models of the AI assistant
+Exec=mettle
+Icon=org.forgeos.mettle
+Terminal=false
+Categories=Settings;
+Keywords=assistant;ai;model;striker;download;offline;

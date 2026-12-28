@@ -62,6 +62,41 @@ module was built for every kernel.
 The tested version is set at the top of the script; `build/Containerfile`
 has the same one.
 
+## forge-assistant
+
+The models of the AI assistant, for the person logged in (never root). Mettle
+is its window. `forge-assistant` alone lists the commands.
+
+There are three choices: No model (basic commands, nothing downloaded),
+Medium and Large. What Medium and Large are is in
+`/usr/share/forge/assistant.json` (`models.medium`, `models.large`): `id`,
+`name`, `does`, `license`, `credit` (shown where the model is offered),
+`base`, `repo`, `revision`, `ram_min_gb`, `ram_good_gb`, `mtp` (has a draft
+head), and `files` with `path`, `size`, `sha256`, `optional`. An update that
+changes this file changes what is offered.
+
+- `check --json`: `ram`, `vram`, `active`, `suited`, `choices` (`offered`,
+  `slow`, `reason`, `download`, `space`, `installed`, `default_place`),
+  `places` (`dir`, `label`, `free`, `external`, `warning`, `fits`, `why`).
+- `status --json`: the job (`phase` none, queued, downloading, copying,
+  verifying, engine, paused, failed, done, removed; `kind` install, use, move,
+  verify; `choice`, `done`, `total`, `rate` bytes a second, `file`, `error`,
+  `note`), `assistant`, and `installed` by choice (`name`, `root`, `own`,
+  `bytes`, `external`, `connected`) and `idle_minutes`.
+- One job at a time, in `forge-assistant.service` (a user unit), so it goes on
+  when the window closes and after the next login.
+- It writes `assistant=`, `medium_model=` and `large_model=` in
+  `~/.config/forge/mind.conf` and keeps every other line. Starting and
+  stopping a model is Striker's (`striker engine`,
+  `apps/striker/docs/COLIBRI.md`).
+- Files go to `~/.local/share/forge-assistant/models`, or
+  `DRIVE/forge-assistant`. A move copies, checks, and only then removes the
+  old files; files the user brought (`use`) are never removed.
+- colibri is installed by its own installer into `~/.local/share/colibri`
+  from a pinned release, unless it is there already; then it is left alone,
+  also on remove.
+
 ## Tests
 
-`test/run.sh`: pretend hardware, pacman and downloads; nothing is changed.
+`test/run.sh` (forge-nvidia) and `test/assistant.sh` (forge-assistant): pretend
+hardware, pacman, systemd and downloads; nothing is changed.

@@ -1,0 +1,12 @@
+[Unit]
+Description=Forge OS: get, check and move the AI assistant's models
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/forge-assistant run
+Nice=10
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

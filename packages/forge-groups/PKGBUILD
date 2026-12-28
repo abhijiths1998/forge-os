@@ -1,14 +1,14 @@
 # forge-groups: the list of program groups chosen at setup or later in
-# Welcome, and forge-nvidia. Built from this directory by
+# Welcome, forge-nvidia, and forge-assistant (Mettle's helper). Built from this directory by
 # apps/build-packages.sh during the ISO build.
 pkgname=forge-groups
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="Forge OS program groups and the tested NVIDIA driver installer"
+pkgdesc="Forge OS program groups, the tested NVIDIA driver installer and the AI assistant's models"
 arch=('any')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('bash' 'curl' 'pacman' 'patch' 'polkit')
+depends=('bash' 'curl' 'pacman' 'patch' 'polkit' 'jq' 'coreutils' 'findutils' 'util-linux' 'libnotify')
 optdepends=('arch-install-scripts: forge-nvidia --root'
             'hwdata: card names')
 
@@ -19,5 +19,8 @@ package() {
     install -Dm644 -t "${pkgdir}/usr/share/forge/nvidia" nvidia/*
     install -Dm644 org.forgeos.nvidia.policy \
         "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.nvidia.policy"
+    install -Dm755 forge-assistant "${pkgdir}/usr/bin/forge-assistant"
+    install -Dm644 assistant.json "${pkgdir}/usr/share/forge/assistant.json"
+    install -Dm644 forge-assistant.service "${pkgdir}/usr/lib/systemd/user/forge-assistant.service"
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 }

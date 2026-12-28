@@ -54,6 +54,7 @@ APPS = [
     ("org.forgeos.cinder", "joystick", "#b9cf90", "#6e9155", "apps/cinder/data/icons"),
     ("org.forgeos.drophammer", "command", "#9b8ec3", "#584d85", "packages/drophammer/icons"),
     ("org.forgeos.tongs", "tongs", "#c3a1b8", "#7d5578", "apps/tongs/data/icons"),
+    ("org.forgeos.mettle", "mettle", "#8fd0d8", "#3f6f9c", "apps/mettle/data/icons"),
     ("org.forgeos.bellows", "bellows", "#8fcfb4", "#3d8a72", "apps/bellows/data/icons"),
     ("org.forgeos.striker", "striker", "#f0bd66", "#c5683c", "apps/striker/data/icons"),
     ("org.forgeos.diecast", "diecast", "#8f93e6", "#4c4aa8", "apps/diecast/data/icons"),

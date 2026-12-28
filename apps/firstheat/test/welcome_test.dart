@@ -56,4 +56,22 @@ void main() {
       });
     }
   }
+
+  testWidgets('the assistant card only opens Mettle, and says when it is missing', (tester) async {
+    useTheme(dark: true);
+    var opened = 0;
+    await tester.pumpWidget(WelcomeApp(
+        runner: (c, a, onLine) async => 0,
+        mettle: () async {
+          opened++;
+          return opened == 1;
+        }));
+    await tester.tap(find.text('Open Mettle'));
+    await tester.pump();
+    expect(find.textContaining('runs only on this computer'), findsOneWidget);
+    await tester.tap(find.text('Open Mettle'));
+    await tester.pump();
+    expect(find.text("Mettle isn't installed."), findsOneWidget);
+    expect(opened, 2);
+  });
 }
