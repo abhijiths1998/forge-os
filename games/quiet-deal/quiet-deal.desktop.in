@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quiet Deal
+Comment=Patience
+Exec=@BIN@
+Icon=quiet-deal
+Terminal=false
+Categories=Game;ArcadeGame;

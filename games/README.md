@@ -42,5 +42,10 @@ Each game folder has its own README with controls. `make install` inside a game 
 | [Lantern Watch](lantern-watch/) | Tower defence on two roads. |
 | [Pulse Lanes](pulse-lanes/) | Four-lane rhythm game with three songs made in code. |
 | [Rimfall](rimfall/) | Versus: shove each other off a shrinking floor. |
+| [Oak Gambit](oak-gambit/) | Chess: a ladder against the machine, or two players. |
+| [Quiet Deal](quiet-deal/) | Klondike patience. |
+| [Brass Tilt](brass-tilt/) | Pinball, one or two players. |
+| [Night Parcel](night-parcel/) | Stealth: collect the parcels unseen. |
+| [Twin Wicks](twin-wicks/) | Co-op puzzle for two flames. |
 
 All take a controller: see `common/pad.h`, and `tests/pad.sh`.

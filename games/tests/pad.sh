@@ -14,7 +14,8 @@ dir_of() {
 }
 games=("$@")
 ((${#games[@]})) || games=(port-calder hardlight bramble-bound orbit-golf prism-smash lumen-drift
-    relic-runner ember-isle nova-lancer deep-delve rift-ring apex-loop quarter-turn lantern-watch pulse-lanes rimfall)
+    relic-runner ember-isle nova-lancer deep-delve rift-ring apex-loop quarter-turn lantern-watch pulse-lanes rimfall
+    oak-gambit quiet-deal brass-tilt night-parcel twin-wicks)
 fail=0
 for g in "${games[@]}"; do
     d=$OUT/$g

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Night Parcel
+Comment=A courier who must not be seen
+Exec=@BIN@
+Icon=night-parcel
+Terminal=false
+Categories=Game;ArcadeGame;

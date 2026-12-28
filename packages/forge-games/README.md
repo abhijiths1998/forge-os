@@ -1,10 +1,11 @@
 # forge-games
 
-The sixteen games in this repo's `games/`, built from source for Cinder (`apps/cinder`): the ten first ones
+The twenty-one games in this repo's `games/`, built from source for Cinder (`apps/cinder`): the ten first ones
 (merged in, with their history, from github.com/abhijiths1998/games at `2a19cdc`: Port Calder, Hardlight, Bramble
-Bound, Orbit Golf, Prism Smash, Lumen Drift, Relic Runner, Ember Isle, Nova Lancer, Deep Delve) and six made here
-(Rift Ring, Apex Loop, Quarter Turn, Lantern Watch, Pulse Lanes, Rimfall). games.json also lists SuperTuxKart,
-which is not built or depended on: Cinder installs Arch's package when asked. Licences: `CREDITS`. Depends on `sdl2`, and `mesa` for the two
+Bound, Orbit Golf, Prism Smash, Lumen Drift, Relic Runner, Ember Isle, Nova Lancer, Deep Delve) and eleven made here
+(Rift Ring, Apex Loop, Quarter Turn, Lantern Watch, Pulse Lanes, Rimfall, Oak Gambit, Quiet Deal, Brass Tilt,
+Night Parcel, Twin Wicks). games.json also lists SuperTuxKart, SuperTux and Rocks'n'Diamonds, which are not built
+or depended on: Cinder installs Arch's package when asked. Licences: `CREDITS`. Depends on `sdl2`, and `mesa` for the two
 OpenGL games.
 
 ## What it installs
@@ -70,7 +71,7 @@ action]], needsGpu, exec, cover, highScoreFile` (null when none), plus
 | Bramble Bound, Orbit Golf, Prism Smash | `doomedl/<name>/best` |
 | Lumen Drift | `lumen-drift/best` (no organisation in the path) |
 | Relic Runner, Ember Isle, Nova Lancer, Deep Delve | `doomedl/<name>/scores.txt` (`NAME score level`, 8 lines) |
-| Rift Ring, Apex Loop, Quarter Turn, Lantern Watch, Pulse Lanes, Rimfall | `doomedl/<name>/scores.txt` (`NAME score level`, 5 lines) |
+| Rift Ring, Apex Loop, Quarter Turn, Lantern Watch, Pulse Lanes, Rimfall, Oak Gambit, Quiet Deal, Brass Tilt, Night Parcel, Twin Wicks | `doomedl/<name>/scores.txt` (`NAME score level`, 5 lines) |
 | Port Calder | none: `doomedl/port-calder/save.txt` is a save game |
 
 Orbit Golf's best round is strokes, so the lowest wins.
@@ -81,7 +82,7 @@ Orbit Golf's best round is strokes, so the lowest wins.
 pictures per pad, the Forge menu (Start while playing, View/Share/Minus on a title screen) with volume, full screen,
 rumble and quit. `games/tests/pad.sh` plays each built game from title to "Quit game" on SDL's virtual pad, and
 `games/tests/pad2.sh` checks the second pad. Hide the real devices while they run:
-`bwrap --dev-bind / / --tmpfs /dev/input games/tests/pad.sh`. The six newer games share `games/common/arcade.h`;
+`bwrap --dev-bind / / --tmpfs /dev/input games/tests/pad.sh`. The newer games share `games/common/arcade.h`;
 each has `--selftest DIR` (logic checks and a bot).
 
 ## Build
@@ -95,5 +96,11 @@ the copy `apps/build-packages.sh` makes), so the build needs no network.
 
 ## Tests
 
-`games/tests/pad.sh`, `games/tests/pad2.sh`, `games/tests/selftest.sh`, and
+`games/tests/pad.sh`, `games/tests/pad2.sh`, `games/tests/padplay.sh`, `games/tests/selftest.sh`, and
 `games/tests/desktop.sh <game>...` (a minute of play in the headless desktop).
+
+For an Arch game, `games/tests/padshim.c` is preloaded into it: it plugs SDL's
+virtual pad in, follows a script and saves pictures. A game is listed only if a
+script took it from start to quit that way. Tried and left out: Blobby Volley
+(menu does not move by pad), Zaz, Armagetron and SlimeVolley (SDL 1.2, no pad
+support in the program).

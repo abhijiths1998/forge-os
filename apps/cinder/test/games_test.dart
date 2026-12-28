@@ -48,17 +48,18 @@ void main() {
 
   test('the shipped games.json lists every game, each with what Cinder needs', () async {
     final games = await loadGames('../../packages/forge-games/games.json');
-    expect(games.length, 17);
+    expect(games.length, 24);
     expect(games.map((g) => g.id).toSet().length, games.length);
     expect(games.where((g) => g.needsGpu).map((g) => g.id), ['port-calder', 'hardlight', 'supertuxkart']);
     expect(games.firstWhere((g) => g.id == 'port-calder').highScoreFile, isNull);
     final arch = games.where((g) => g.package != null).toList();
-    expect(arch.map((g) => g.id), ['supertuxkart']);
-    // Not installed here, so it was not played through: no pad mark.
-    expect(arch.single.padTested, isFalse);
+    expect(arch.map((g) => g.id), ['supertux', 'rocksndiamonds', 'supertuxkart']);
+    // SuperTuxKart is not installed here and was never played: no pad mark.
+    expect(arch.where((g) => g.padTested).map((g) => g.id), ['supertux', 'rocksndiamonds']);
     expect(games.where((g) => g.package == null).every((g) => g.padTested), isTrue);
-    // The budget for the added games: 1 GB installed.
-    expect(arch.fold(0, (n, g) => n + g.sizeMb!), lessThan(1000));
+    // The budgets: SuperTuxKart came out of the first 1 GB, the others share
+    // 350 MB with the games built here.
+    expect(arch.where((g) => g.id != 'supertuxkart').fold(0, (n, g) => n + g.sizeMb!), lessThan(350));
   });
 
   test('a package name is only a package name', () {

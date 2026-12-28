@@ -375,6 +375,7 @@ AGI void a_player(int p, int players, const Uint8 *k, In *in) {
         in->b |= k[SDL_SCANCODE_LSHIFT];
         in->x |= k[SDL_SCANCODE_Q] || (players == 1 && k[SDL_SCANCODE_J]);
         in->y |= k[SDL_SCANCODE_E];
+        in->lb |= k[SDL_SCANCODE_R];
         if (players == 1) { in->ax += k[SDL_SCANCODE_L] - k[SDL_SCANCODE_J]; in->ay += k[SDL_SCANCODE_K] - k[SDL_SCANCODE_I]; }
     } else {
         in->a |= k[SDL_SCANCODE_RCTRL] || k[SDL_SCANCODE_RETURN];

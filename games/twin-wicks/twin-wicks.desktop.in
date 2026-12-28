@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Twin Wicks
+Comment=Two flames, one way out
+Exec=@BIN@
+Icon=twin-wicks
+Terminal=false
+Categories=Game;ArcadeGame;

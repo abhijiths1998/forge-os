@@ -716,6 +716,259 @@
     "padTested": true
   },
   {
+    "id": "oak-gambit",
+    "name": "Oak Gambit",
+    "description": "Chess with all the rules: a ladder of five stronger and stronger opponents, a master, or a friend.",
+    "controls": [
+      [
+        "Arrows / mouse",
+        "Choose a square"
+      ],
+      [
+        "Space",
+        "Pick a piece and put it down"
+      ],
+      [
+        "Shift",
+        "Let go"
+      ],
+      [
+        "E",
+        "Take back"
+      ],
+      [
+        "Esc / P",
+        "Pause"
+      ],
+      [
+        "F11",
+        "Fullscreen"
+      ],
+      [
+        "Controller",
+        "Stick chooses, A picks, B lets go, Y takes back, Start pause; a second pad for the second player"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/oak-gambit",
+    "cover": "/usr/share/forge-games/covers/oak-gambit.png",
+    "highScoreFile": "~/.local/share/doomedl/oak-gambit/scores.txt",
+    "highScoreFormat": "table",
+    "padTested": true
+  },
+  {
+    "id": "quiet-deal",
+    "name": "Quiet Deal",
+    "description": "Patience (Klondike). Clear a deal and the next one allows fewer passes through the stock.",
+    "controls": [
+      [
+        "Arrows / mouse",
+        "Choose a card"
+      ],
+      [
+        "Space",
+        "Pick and put"
+      ],
+      [
+        "Q",
+        "Send to the suits"
+      ],
+      [
+        "E",
+        "Draw"
+      ],
+      [
+        "R",
+        "Undo"
+      ],
+      [
+        "Esc / P",
+        "Pause"
+      ],
+      [
+        "Controller",
+        "Stick chooses, A picks, X to suits, Y draws, LB undo, Start pause"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/quiet-deal",
+    "cover": "/usr/share/forge-games/covers/quiet-deal.png",
+    "highScoreFile": "~/.local/share/doomedl/quiet-deal/scores.txt",
+    "highScoreFormat": "table",
+    "padTested": true
+  },
+  {
+    "id": "brass-tilt",
+    "name": "Brass Tilt",
+    "description": "Pinball: light the gears for the multiplier, drop the target bank for a ball save. One or two players in turn.",
+    "controls": [
+      [
+        "Left / A",
+        "Left flipper"
+      ],
+      [
+        "Right / D",
+        "Right flipper"
+      ],
+      [
+        "Hold Space",
+        "Pull the plunger"
+      ],
+      [
+        "Esc / P",
+        "Pause"
+      ],
+      [
+        "F11",
+        "Fullscreen"
+      ],
+      [
+        "Controller",
+        "LB or LT and RB or RT flippers, hold A for the plunger, Start pause; a pad each, or hand one over"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/brass-tilt",
+    "cover": "/usr/share/forge-games/covers/brass-tilt.png",
+    "highScoreFile": "~/.local/share/doomedl/brass-tilt/scores.txt",
+    "highScoreFormat": "table",
+    "padTested": true
+  },
+  {
+    "id": "night-parcel",
+    "name": "Night Parcel",
+    "description": "Stealth in six guarded towns: collect every parcel and leave unseen. Sneak, and throw pebbles to draw the watch away.",
+    "controls": [
+      [
+        "WASD / arrows",
+        "Move"
+      ],
+      [
+        "Shift",
+        "Sneak"
+      ],
+      [
+        "Space",
+        "Throw a pebble"
+      ],
+      [
+        "Esc / P",
+        "Pause"
+      ],
+      [
+        "F11",
+        "Fullscreen"
+      ],
+      [
+        "Controller",
+        "Stick moves, B sneaks, A throws, Start pause"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/night-parcel",
+    "cover": "/usr/share/forge-games/covers/night-parcel.png",
+    "highScoreFile": "~/.local/share/doomedl/night-parcel/scores.txt",
+    "highScoreFormat": "table",
+    "padTested": true
+  },
+  {
+    "id": "twin-wicks",
+    "name": "Twin Wicks",
+    "description": "A co-op puzzle for two flames: coloured walls, pressure plates and eight caves that need both.",
+    "controls": [
+      [
+        "WASD / arrows",
+        "Move (two players: WASD and arrows)"
+      ],
+      [
+        "E",
+        "Switch flame"
+      ],
+      [
+        "Q",
+        "Start the cave again"
+      ],
+      [
+        "Esc / P",
+        "Pause"
+      ],
+      [
+        "Controller",
+        "Stick moves, Y switches, X starts again, Start pause; a second pad for the second flame"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/twin-wicks",
+    "cover": "/usr/share/forge-games/covers/twin-wicks.png",
+    "highScoreFile": "~/.local/share/doomedl/twin-wicks/scores.txt",
+    "highScoreFormat": "table",
+    "padTested": true
+  },
+  {
+    "id": "supertux",
+    "name": "SuperTux",
+    "description": "The classic platformer with Tux: worlds of levels on a map. From Arch Linux; installed only if you ask for it.",
+    "controls": [
+      [
+        "Arrows",
+        "Move"
+      ],
+      [
+        "Space",
+        "Jump"
+      ],
+      [
+        "Left Ctrl",
+        "Run, shoot"
+      ],
+      [
+        "Esc",
+        "Pause"
+      ],
+      [
+        "Controller",
+        "Stick moves, A jumps and confirms, Start pause and menus"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/supertux2",
+    "cover": "/usr/share/forge-games/covers/supertux.png",
+    "highScoreFile": null,
+    "package": "supertux",
+    "sizeMb": 337,
+    "padTested": true
+  },
+  {
+    "id": "rocksndiamonds",
+    "name": "Rocks'n'Diamonds",
+    "description": "Dig for diamonds under falling rocks, in the style of the old cave games, with many level sets. From Arch Linux; installed only if you ask for it.",
+    "controls": [
+      [
+        "Arrows",
+        "Move and dig"
+      ],
+      [
+        "Shift",
+        "Grab or drop"
+      ],
+      [
+        "Esc",
+        "Leave the level"
+      ],
+      [
+        "Controller",
+        "Stick moves, A confirms, Start pauses, Back leaves the level"
+      ]
+    ],
+    "needsGpu": false,
+    "exec": "/usr/bin/rocksndiamonds",
+    "cover": "/usr/share/forge-games/covers/rocksndiamonds.png",
+    "highScoreFile": null,
+    "package": "rocksndiamonds",
+    "sizeMb": 10,
+    "padTested": true
+  },
+  {
     "id": "supertuxkart",
     "name": "SuperTuxKart",
     "description": "A 3D kart racer with story mode, many tracks and split-screen for up to four. From Arch Linux; installed only if you ask for it.",

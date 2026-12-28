@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Brass Tilt
+Comment=A pinball table
+Exec=@BIN@
+Icon=brass-tilt
+Terminal=false
+Categories=Game;ArcadeGame;

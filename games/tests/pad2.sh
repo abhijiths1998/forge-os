@@ -5,7 +5,7 @@ set -u
 G=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${OUT:-$G/build/pad2}
 fail=0
-for g in apex-loop rimfall; do
+for g in apex-loop rimfall twin-wicks; do
     d=$OUT/$g
     rm -rf "$d"
     mkdir -p "$d/data"

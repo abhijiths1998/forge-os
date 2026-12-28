@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Oak Gambit
+Comment=Chess against the machine or a friend
+Exec=@BIN@
+Icon=oak-gambit
+Terminal=false
+Categories=Game;ArcadeGame;

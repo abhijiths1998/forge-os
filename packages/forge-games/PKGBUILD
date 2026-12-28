@@ -2,9 +2,9 @@
 # source lives in this repo at games/ (merged in with its history from
 # github.com/abhijiths1998/games). Cinder (apps/cinder) lists them.
 pkgname=forge-games
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
-pkgdesc="Sixteen small SDL2 games (Port Calder, Rift Ring, Rimfall and more) for Cinder"
+pkgdesc="Twenty-one small SDL2 games (Port Calder, Rift Ring, Rimfall and more) for Cinder"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os/tree/master/games"
 license=('custom')
@@ -58,6 +58,18 @@ _games=(
     'lantern-watch:lantern-watch:play:0'
     'pulse-lanes:pulse-lanes:play:0'
     'rimfall:rimfall:play:0'
+    'oak-gambit:oak-gambit:play:0'
+    'quiet-deal:quiet-deal:play:0'
+    'brass-tilt:brass-tilt:play:0'
+    'night-parcel:night-parcel:play:0'
+    'twin-wicks:twin-wicks:play:0'
+)
+
+# from Arch on request: package:cover colours:name
+_cards=(
+    'supertuxkart:#2a7bd1-#14284a:SuperTuxKart'
+    'supertux:#4aa8d8-#1b2f5a:SuperTux'
+    "rocksndiamonds:#b5651d-#2a140a:Rocks'n'Diamonds"
 )
 
 build() {
@@ -89,20 +101,23 @@ build() {
             magick -size 640x400 gradient:'#1b2a4a-#0b0f1a' "${srcdir}/${name}.png"
         fi
     done
-    # SuperTuxKart comes from Arch when asked for: its cover is drawn here, not
-    # taken from the game.
-    magick -size 640x400 gradient:'#2a7bd1-#14284a' \
-        -fill none -stroke '#ffffff30' -strokewidth 46 -draw 'ellipse 320,330 290,150 180,360' \
-        -stroke '#ffd23c' -strokewidth 6 -draw 'ellipse 320,330 290,150 180,360' \
-        "${srcdir}/supertuxkart.png"
-    # the name on it, when the build machine has a font
-    local font
+    # The games that come from Arch when asked for: their covers are plain cards
+    # drawn here, with nothing taken from the games.
+    local card colours font
     font="$(fc-match -f '%{file}' sans:bold 2>/dev/null || true)"
-    if [[ -f ${font} ]]; then
-        magick "${srcdir}/supertuxkart.png" -font "${font}" -fill white -gravity center \
-            -pointsize 62 -annotate +0-40 'SuperTuxKart' "${srcdir}/supertuxkart.png"
-    fi
-    jq -e 'length == 17' "${srcdir}/games.json" >/dev/null
+    for card in "${_cards[@]}"; do
+        IFS=: read -r name colours shot <<<"${card}"
+        magick -size 640x400 gradient:"${colours}" \
+            -fill none -stroke '#ffffff30' -strokewidth 46 -draw 'ellipse 320,330 290,150 180,360' \
+            -stroke '#ffd23c' -strokewidth 6 -draw 'ellipse 320,330 290,150 180,360' \
+            "${srcdir}/${name}.png"
+        # the name on it, when the build machine has a font
+        if [[ -f ${font} ]]; then
+            magick "${srcdir}/${name}.png" -font "${font}" -fill white -gravity center \
+                -pointsize 58 -annotate +0-40 "${shot}" "${srcdir}/${name}.png"
+        fi
+    done
+    jq -e 'length == 24' "${srcdir}/games.json" >/dev/null
 }
 
 package() {
@@ -110,7 +125,11 @@ package() {
     install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
     install -Dm644 "${srcdir}/games.json" "${pkgdir}/usr/share/${pkgname}/games.json"
     install -Dm644 "${srcdir}/CREDITS" "${pkgdir}/usr/share/${pkgname}/CREDITS"
-    install -Dm644 "${srcdir}/supertuxkart.png" "${pkgdir}/usr/share/${pkgname}/covers/supertuxkart.png"
+    local card colours
+    for card in "${_cards[@]}"; do
+        IFS=: read -r name colours shot <<<"${card}"
+        install -Dm644 "${srcdir}/${name}.png" "${pkgdir}/usr/share/${pkgname}/covers/${name}.png"
+    done
     for g in "${_games[@]}"; do
         IFS=: read -r name dir shot gpu <<<"${g}"
         install -Dm755 "${srcdir}/games/${dir}/${name}" "${pkgdir}/usr/lib/${pkgname}/${name}"
