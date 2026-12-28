@@ -6,8 +6,8 @@
 //! - Access: the portal's "allow this?" for the camera and location. Other
 //!   dialogs, and the host's, go to the GTK backend as before.
 //! - Screenshot and PickColor: the broker first, then hearth-comp takes a PNG.
-//! - ScreenCast (`screencast.rs`): the broker first, then
-//!   xdg-desktop-portal-wlr streams the screen (whole screens only).
+//! - ScreenCast (`screencast.rs`): the user picks a screen or window in the
+//!   broker's question, then xdg-desktop-portal-wlr streams it.
 //!
 //! D-Bus name org.freedesktop.impl.portal.desktop.forge, object
 //! /org/freedesktop/portal/desktop (D-Bus activated, see forge.portal).
@@ -217,12 +217,17 @@ fn centre_pixel(path: &str) -> Option<(u8, u8, u8)> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> zbus::Result<()> {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("choose") {
+        return screencast::choose().await;
+    }
+    let cast = screencast::ScreenCast::default();
     let _conn = zbus::connection::Builder::session()?
         .name("org.freedesktop.impl.portal.desktop.forge")?
         .serve_at("/org/freedesktop/portal/desktop", Screenshot)?
         .serve_at("/org/freedesktop/portal/desktop", Access)?
-        .serve_at("/org/freedesktop/portal/desktop", screencast::ScreenCast::default())?
+        .serve_at("/org/freedesktop/portal/desktop", cast.chooser())?
+        .serve_at("/org/freedesktop/portal/desktop", cast)?
         .build()
         .await?;
     eprintln!("hearth-portal: serving Access, Screenshot and ScreenCast");

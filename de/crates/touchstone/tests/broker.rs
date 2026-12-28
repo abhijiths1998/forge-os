@@ -8,8 +8,8 @@ use touchstone::{
     Paths,
     clock::ManualClock,
     engine::{ARM_MS, Launch, TIMEOUT_MS},
-    ipc::{Client, ClientMsg, Event, PROTOCOL_VERSION, Reply, Request, Role, ServerMsg, Subject},
-    types::{Effect, Origin, Permission as P, Setting, Term},
+    ipc::{Client, ClientMsg, Event, PROTOCOL_VERSION, Reply, Request, Role, Secret, ServerMsg, Subject},
+    types::{Effect, Kind, Origin, Permission as P, Setting, Term},
 };
 
 fn start(paths: &Paths, clock: &ManualClock, roles: Vec<(std::path::PathBuf, Role)>) -> Broker {
@@ -280,4 +280,36 @@ fn rule_05_stop_says_now_only_once_the_stream_is_over() {
     child.wait().unwrap();
     gate.request(end).unwrap();
     assert_eq!(listed(&mut shell), 0);
+}
+
+#[test]
+fn rule_08_over_the_socket_a_record_without_a_launch_takes_the_password() {
+    let s = Sandbox::new();
+    let clock = ManualClock::at(NOON);
+    let broker = start(&s.paths, &clock, my_roles());
+    let mut shell = broker.client("shell");
+    shell.subscribe().unwrap();
+    shell.request(Request::Apps).unwrap();
+    let mut admin = broker.client("admin");
+    let full = |id: &str| Request::SetKind { app: app(id), kind: Kind::Full, password: None };
+    let asks = [
+        ("org.b.set", Request::Set { app: app("org.b.set"), permission: P::Network, setting: Setting::Always }),
+        ("org.b.flags", Request::SetFlags { app: app("org.b.flags"), x11: false, userns: false, gpu: true }),
+        ("org.b.all", Request::TakeEverything { app: app("org.b.all") }),
+        ("org.b.boxed", Request::SetKind { app: app("org.b.boxed"), kind: Kind::Contained, password: None }),
+    ];
+    for (id, request) in asks {
+        admin.request(request).unwrap();
+        assert!(admin.request(full(id)).is_err(), "{id}");
+    }
+    let mut gate = broker.client("gate");
+    let asked = check(&mut gate, "org.b.asked");
+    let q = ask(&mut shell);
+    shell.request(Request::Answer { question: q.id, nonce: q.nonce, allow: None }).unwrap();
+    assert_eq!(gate.wait(asked).unwrap(), Reply::Decision(false));
+    assert!(admin.request(full("org.b.asked")).is_err());
+    let risks = Request::SetFlags { app: app("org.b.set"), x11: true, userns: false, gpu: true };
+    assert!(admin.request(risks).is_err());
+    let with = Request::SetRisks { app: app("org.b.set"), x11: true, userns: false, gpu: true, password: Some(Secret(b"sesame".to_vec())) };
+    assert!(admin.request(with).is_ok());
 }

@@ -116,8 +116,16 @@ pub struct Broker {
 
 impl Broker {
     pub fn start(paths: &Paths, engine: Engine, roles: Vec<(PathBuf, Role)>) -> Broker {
+        Broker::start_watching(paths, engine, roles, None)
+    }
+
+    /// Also watching a PipeWire graph, as the installed broker does.
+    pub fn start_watching(paths: &Paths, engine: Engine, roles: Vec<(PathBuf, Role)>, pw_dump: Option<PathBuf>) -> Broker {
         let socket = paths.socket();
         let mut server = Server::bind(&socket, Roles(roles), engine).unwrap();
+        if let Some(command) = pw_dump {
+            server.watch_media(command);
+        }
         let (read, write) = io::pipe().unwrap();
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let thread_name = format!("broker-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));

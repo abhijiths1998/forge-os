@@ -1,9 +1,10 @@
-//! Screen sharing: the broker is asked at every start, then
-//! xdg-desktop-portal-wlr does the streaming, so the calls are passed on to
-//! it. The session object the portal closes is ours; closing it, or the user
-//! taking the permission back, closes theirs.
-//!
-//! Whole screens only: the compositor can't capture a single window yet.
+//! Screen and window sharing: at every start the user picks what to share
+//! in the broker's question, then xdg-desktop-portal-wlr does the streaming,
+//! so the calls are passed on to it. It learns what was picked from the
+//! "chooser" it is configured to run (`hearth-portal choose`, see
+//! session/portals/xdg-desktop-portal-wlr.conf). The session object the
+//! portal closes is ours; closing it, the user taking the permission back, or
+//! the shared window closing, closes theirs.
 
 use std::{
     collections::HashMap,
@@ -16,10 +17,10 @@ use touchstone::{ipc, types::{AppId, Permission}};
 use zbus::{
     Connection, interface,
     object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedObjectPath, Value},
+    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
-use crate::{CANCELLED, FAILED, Results, broker_socket, may};
+use crate::{CANCELLED, FAILED, Results, broker_socket};
 
 const WLR: &str = "org.freedesktop.impl.portal.desktop.wlr";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -28,10 +29,76 @@ const SESSION: &str = "org.freedesktop.impl.portal.Session";
 
 /// Sessions that are streaming, and their line to the broker.
 type Live = Arc<Mutex<HashMap<OwnedObjectPath, (String, UnixStream)>>>;
+/// What was picked for the start that is in progress.
+type Chosen = Arc<Mutex<Option<String>>>;
+
+/// The portal's source types.
+const MONITOR: u32 = 1;
+const WINDOW: u32 = 2;
 
 #[derive(Default)]
 pub struct ScreenCast {
     live: Live,
+    /// What each session selected, kept back from the streamer until the
+    /// user has picked: it runs its chooser while being told.
+    selected: Mutex<HashMap<OwnedObjectPath, Selected>>,
+    /// One start at a time, so the chooser answers for the right one.
+    starting: tokio::sync::Mutex<()>,
+    chosen: Chosen,
+}
+
+impl ScreenCast {
+    pub fn chooser(&self) -> Chooser {
+        Chooser(self.chosen.clone())
+    }
+}
+
+struct Selected {
+    handle: OwnedObjectPath,
+    options: HashMap<String, OwnedValue>,
+}
+
+/// What the chooser run by the streamer asks us.
+pub struct Chooser(Chosen);
+
+#[interface(name = "org.forgeos.Chooser")]
+impl Chooser {
+    /// "screen:<name>", "window:<identifier>", or empty.
+    fn chosen(&self) -> String {
+        self.0.lock().unwrap().clone().unwrap_or_default()
+    }
+}
+
+/// The line the streamer reads for what was picked.
+fn label(source: &str) -> Option<String> {
+    match source.split_once(':')? {
+        ("screen", name) => Some(format!("Monitor: {name}")),
+        ("window", identifier) => Some(format!("Window: {identifier}")),
+        _ => None,
+    }
+}
+
+/// `hearth-portal choose`: says on stdout what was picked. Without a broker
+/// there was no question, and the pointer chooses a screen.
+pub async fn choose() -> Result<(), Box<dyn std::error::Error>> {
+    if broker_socket().is_none_or(|s| UnixStream::connect(s).is_err()) {
+        let error = std::os::unix::process::CommandExt::exec(std::process::Command::new("slurp").args(["-f", "Monitor: %o", "-or"]));
+        return Err(error.into());
+    }
+    let connection = Connection::session().await?;
+    let reply = connection.call_method(Some("org.freedesktop.impl.portal.desktop.forge"), PATH, Some("org.forgeos.Chooser"), "Chosen", &()).await?;
+    let source: String = reply.body().deserialize()?;
+    println!("{}", label(&source).ok_or("nothing was picked")?);
+    Ok(())
+}
+
+/// Asks the user what to share. `Ok(None)`: nothing may be.
+fn pick(app: &str, types: u32) -> Result<Option<String>, ()> {
+    let mut client = broker_socket().and_then(|s| ipc::Client::connect(&s, "hearth-portal").ok()).ok_or(())?;
+    match client.request(ipc::Request::Share { subject: subject(app), types }) {
+        Ok(ipc::Reply::Picked(source)) => Ok(source),
+        _ => Ok(None),
+    }
 }
 
 struct Session {
@@ -65,7 +132,7 @@ async fn close(connection: &Connection, live: &Live, path: &OwnedObjectPath) {
 }
 
 /// Says the screen is in use and hears if that is taken back.
-fn watch(app: String) -> Option<(UnixStream, tokio::sync::oneshot::Receiver<()>)> {
+fn watch(app: String, source: Option<String>) -> Option<(UnixStream, tokio::sync::oneshot::Receiver<()>)> {
     let mut client = ipc::Client::connect(&broker_socket()?, "hearth-portal").ok()?;
     client.subscribe().ok()?;
     report(&mut client, &app, true);
@@ -74,8 +141,12 @@ fn watch(app: String) -> Option<(UnixStream, tokio::sync::oneshot::Receiver<()>)
     let name = if app.is_empty() { "local.program.hearth-portal".to_string() } else { app.clone() };
     std::thread::spawn(move || {
         while let Ok(event) = client.next_event() {
-            let ipc::Event::Revoked { app: gone, permission: Permission::Screen, .. } = event else { continue };
-            if AppId::new(&name).is_some_and(|n| n == gone) {
+            let over = match event {
+                ipc::Event::Revoked { app: gone, permission: Permission::Screen, .. } => AppId::new(&name).is_some_and(|n| n == gone),
+                ipc::Event::SourceGone { source: gone } => source.as_ref() == Some(&gone),
+                _ => false,
+            };
+            if over {
                 let _ = revoked.send(());
                 return;
             }
@@ -110,11 +181,20 @@ impl ScreenCast {
         &self,
         handle: ObjectPath<'_>,
         session_handle: OwnedObjectPath,
-        app_id: &str,
+        _app_id: &str,
         options: HashMap<String, Value<'_>>,
-        #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
-        forward(connection, "SelectSources", &(handle, &session_handle, app_id, options)).await
+        let Ok(options) = options
+            .into_iter()
+            // The streamer must not bring back an earlier choice by itself.
+            .filter(|(k, _)| k != "restore_data" && k != "persist_mode")
+            .map(|(k, v)| v.try_to_owned().map(|v| (k, v)))
+            .collect::<Result<_, _>>()
+        else {
+            return (FAILED, Results::new());
+        };
+        self.selected.lock().unwrap().insert(session_handle, Selected { handle: handle.into(), options });
+        (0, Results::new())
     }
 
     async fn start(
@@ -126,8 +206,23 @@ impl ScreenCast {
         options: HashMap<String, Value<'_>>,
         #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
-        if !may(app_id, Permission::Screen).await {
-            return (CANCELLED, Results::new());
+        let _one = self.starting.lock().await;
+        let Some(selected) = self.selected.lock().unwrap().remove(&session_handle) else {
+            return (FAILED, Results::new());
+        };
+        let types = selected.options.get("types").and_then(|v| v.downcast_ref::<u32>().ok()).unwrap_or(MONITOR) & (MONITOR | WINDOW);
+        let app = app_id.to_string();
+        let source = match tokio::task::spawn_blocking(move || pick(&app, types)).await {
+            Ok(Ok(Some(source))) => Some(source),
+            // No broker: the host shares as it would without us.
+            Ok(Err(())) if app_id.is_empty() => None,
+            _ => return (CANCELLED, Results::new()),
+        };
+        *self.chosen.lock().unwrap() = source.clone();
+        let told = forward(connection, "SelectSources", &(&selected.handle, &session_handle, app_id, &selected.options)).await;
+        *self.chosen.lock().unwrap() = None;
+        if told.0 != 0 {
+            return told;
         }
         let args = (handle, &session_handle, app_id, parent_window, options);
         let reply = forward(connection, "Start", &args).await;
@@ -135,7 +230,7 @@ impl ScreenCast {
             return reply;
         }
         let app = app_id.to_string();
-        if let Ok(Some((line, revoked))) = tokio::task::spawn_blocking(move || watch(app)).await {
+        if let Ok(Some((line, revoked))) = tokio::task::spawn_blocking(move || watch(app, source)).await {
             self.live.lock().unwrap().insert(session_handle.clone(), (app_id.to_string(), line));
             let (connection, live, path) = (connection.clone(), self.live.clone(), session_handle);
             tokio::spawn(async move {
@@ -157,7 +252,7 @@ impl ScreenCast {
 
     #[zbus(property, name = "AvailableSourceTypes")]
     fn available_source_types(&self) -> u32 {
-        1 // monitors
+        MONITOR | WINDOW
     }
 
     #[zbus(property, name = "AvailableCursorModes")]

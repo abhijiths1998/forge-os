@@ -279,3 +279,53 @@ fn with_the_microphone_only_a_microphone_can_be_recorded() {
     wait_for("the report", || mic.recording.load(Ordering::SeqCst) == 0);
     assert_eq!(record(&boxed, &[]), (false, 0));
 }
+
+#[test]
+fn a_program_of_the_users_that_records_is_seen_on_the_graph() {
+    let sound = Sound::new();
+    let other = Sandbox::new();
+    // pw-dump, pointed at this test's server.
+    let dump = sound.sandbox.root.join("pw-dump");
+    put(&dump, &format!("#!/bin/sh\nXDG_RUNTIME_DIR={} exec /usr/bin/pw-dump \"$@\"\n", sound.sandbox.paths.runtime.display()));
+    std::fs::set_permissions(&dump, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let clock = touchstone::clock::ManualClock::at(NOON);
+    let engine = engine(&other.paths, &clock, Box::new(FakePortal::default()));
+    let broker = Broker::start_watching(&other.paths, engine, my_roles(), Some(dump));
+    let mut shell = broker.client("shell");
+    shell.subscribe().unwrap();
+    shell.stream().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut using = || loop {
+        if let touchstone::ipc::Event::InUse(uses) = shell.next_event().expect("the dot") {
+            break uses.iter().map(|u| (u.app.to_string(), u.permission)).collect::<Vec<_>>();
+        }
+    };
+    assert!(using().is_empty());
+
+    // Playing is not listening, nor is recording what plays.
+    let _player = play(&sound.server, &sound.tone());
+    record(&sound.server, &["--device=speaker.monitor"]);
+    let mut recorder = Kill(client(&sound.server, "parecord").args(RAW).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    // pactl's recorder is one program under two names.
+    let name = std::fs::read_link(format!("/proc/{}/exe", recorder.0.id())).unwrap();
+    let want = format!("local.program.{}", name.file_name().unwrap().to_string_lossy());
+    assert_eq!(using(), [(want, touchstone::types::Permission::Microphone)]);
+    recorder.0.kill().unwrap();
+    recorder.0.wait().unwrap();
+    assert!(using().is_empty());
+}
+
+/// The launcher's filter takes the program's number off a box's stream, so
+/// the graph doesn't name the box's program as one of the user's.
+#[test]
+fn a_boxed_recording_is_left_to_the_launcher() {
+    let sound = Sound::new();
+    let mic = Arc::new(Switch::default());
+    mic.on.store(true, Ordering::SeqCst);
+    let (boxed, _proxy) = sound.proxy("box", mic);
+    let _recorder = Kill(client(&boxed, "parecord").args(RAW).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+    std::thread::sleep(Duration::from_millis(800));
+    let out = Command::new("/usr/bin/pw-dump").env("XDG_RUNTIME_DIR", &sound.sandbox.paths.runtime).output().unwrap();
+    let mut graph = touchstone::media::Graph::default();
+    let using = graph.feed(&out.stdout).unwrap();
+    assert!(using.is_empty(), "{using:?}");
+}

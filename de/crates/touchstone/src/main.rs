@@ -53,7 +53,9 @@ fn broker() -> Outcome {
         Err(_) => Box::new(NoPortalStore),
     };
     let engine = Engine::new(store, log, Box::new(clock), portal, Box::new(UnixChkpwd));
-    Server::bind(&paths.socket(), Roles::installed(&std::env::current_exe()?), engine)?.run(None)?;
+    let mut server = Server::bind(&paths.socket(), Roles::installed(&std::env::current_exe()?), engine)?;
+    server.watch_media("/usr/bin/pw-dump".into());
+    server.run(None)?;
     Ok(0)
 }
 

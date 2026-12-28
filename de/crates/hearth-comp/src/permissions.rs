@@ -96,6 +96,13 @@ impl Permissions {
     }
 }
 
+impl Permissions {
+    /// Beside the broker's socket, where it looks for them.
+    pub fn preview_dir(&self) -> Option<PathBuf> {
+        self.socket.as_ref().map(|s| s.with_file_name("previews"))
+    }
+}
+
 struct Watch(Inotify);
 
 impl AsFd for Watch {
@@ -230,6 +237,7 @@ impl Forge {
                     }
                 }
                 Some(Ok(ServerMsg::Event(Event::Revoked { app, permission: Permission::Screen, .. }))) => self.stop_captures(&app),
+                Some(Ok(ServerMsg::Event(Event::ListSources { request, types }))) => self.list_sources(request, types),
                 Some(Ok(ServerMsg::Welcome { .. })) | Some(Err(_)) => {
                     self.lose_broker(false);
                     return false;
@@ -269,7 +277,7 @@ impl Forge {
         let Some(exe) = program(pid) else { return true };
         // The shell's own previews aren't news, and a portal cast is
         // reported by hearth-portal under the app it is for.
-        if self.permissions.shells.contains(&exe) || exe.file_name().is_some_and(|n| n == "xdg-desktop-portal-wlr") {
+        if self.permissions.shells.contains(&exe) || exe == Path::new(crate::window_capture::CAPTURE_PORTAL) {
             return true;
         }
         let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

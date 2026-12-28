@@ -15,7 +15,7 @@ use forge_ipc::{read_frame, write_frame};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    engine::{Grants, Launch, Question, Use},
+    engine::{Grants, Launch, Question, Source, Use},
     log::Entry,
     store::Record,
     types::{AppId, Effect, Folder, Kind, Permission, Setting, Term},
@@ -63,8 +63,20 @@ pub enum Request {
     TakeEverything { app: AppId },
     SetKind { app: AppId, kind: Kind, password: Option<Secret> },
     SetFlags { app: AppId, x11: bool, userns: bool, gpu: bool },
+    /// SetFlags with the user's password, for turning on x11 or userns for
+    /// an app that isn't from a package.
+    SetRisks { app: AppId, x11: bool, userns: bool, gpu: bool, password: Option<Secret> },
     Activity,
     ResetStore,
+    /// A gate: ask the user what to share. `types` is the portal's mask
+    /// (1 screens, 2 windows).
+    Share { subject: Subject, types: u32 },
+    /// The compositor's answer to [`Event::ListSources`].
+    Sources { request: u64, sources: Vec<Source> },
+    /// The prompter: allow a question that has `pick`, with this source.
+    Choose { question: u64, nonce: u64, source: String },
+    /// The compositor: that window or screen is gone.
+    SourceGone { source: String },
 }
 
 /// A password on its way to the check; never printed, wiped when dropped.
@@ -101,6 +113,8 @@ pub enum Reply {
     Apps { apps: Vec<AppState>, store_broken: Option<String> },
     Changed(Effect),
     Activity(Vec<Entry>),
+    /// What was picked for [`Request::Share`]; `None`: nothing is shared.
+    Picked(Option<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +133,11 @@ pub enum Event {
     Close,
     /// To admin: settings changed.
     Changed,
+    /// To gates: the user is about to be asked; the compositor says what
+    /// there is, with [`Request::Sources`].
+    ListSources { request: u64, types: u32 },
+    /// To gates: stop sharing that.
+    SourceGone { source: String },
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

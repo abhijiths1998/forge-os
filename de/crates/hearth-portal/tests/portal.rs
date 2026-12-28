@@ -49,7 +49,9 @@ impl Drop for Kill {
     }
 }
 
-struct Wlr(Heard);
+/// The second field (bus and directory): run the chooser, when there is a
+/// broker that could have asked.
+struct Wlr(Heard, Option<(String, PathBuf)>);
 
 #[interface(name = "org.freedesktop.impl.portal.ScreenCast")]
 impl Wlr {
@@ -62,6 +64,30 @@ impl Wlr {
         #[zbus(object_server)] server: &zbus::ObjectServer,
     ) -> (u32, Results) {
         server.at(&session, WlrSession(self.0.clone())).await.unwrap();
+        (0, Results::new())
+    }
+
+    /// As xdg-desktop-portal-wlr does: runs the chooser and reads a line,
+    /// while being told what was selected.
+    async fn select_sources(&self, _handle: ObjectPath<'_>, _session: OwnedObjectPath, _app: &str, options: HashMap<String, Value<'_>>) -> (u32, Results) {
+        let mut keys: Vec<&str> = options.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        self.0.lock().unwrap().push(format!("select {}", keys.join(",")));
+        if let Some((address, dir)) = self.1.clone() {
+            let said = tokio::task::spawn_blocking(move || {
+                Command::new(env!("CARGO_BIN_EXE_hearth-portal"))
+                    .arg("choose")
+                    .env_clear()
+                    .env("HOME", &dir)
+                    .env("XDG_RUNTIME_DIR", dir.join("run"))
+                    .env("DBUS_SESSION_BUS_ADDRESS", address)
+                    .output()
+                    .unwrap()
+            })
+            .await
+            .unwrap();
+            self.0.lock().unwrap().push(format!("chose {}", String::from_utf8_lossy(&said.stdout).trim()));
+        }
         (0, Results::new())
     }
 
@@ -104,6 +130,9 @@ impl Permissions {
 struct User {
     answer: Mutex<Option<Term>>,
     asked: Mutex<Vec<(String, Permission)>>,
+    /// The sources offered in the last picker, and which one to take.
+    offered: Mutex<Vec<String>>,
+    take: Mutex<usize>,
     screen_in_use: Mutex<bool>,
 }
 
@@ -136,7 +165,7 @@ async fn until(what: &str, mut ready: impl FnMut() -> bool) {
 fn broker(dir: &std::path::Path, user: Arc<User>) {
     let portal = std::fs::canonicalize(env!("CARGO_BIN_EXE_hearth-portal")).unwrap();
     let me = std::env::current_exe().unwrap();
-    let roles = server::Roles(vec![(portal, Role::Gate), (me.clone(), Role::Prompter), (me, Role::Admin)]);
+    let roles = server::Roles(vec![(portal, Role::Gate), (me.clone(), Role::Gate), (me.clone(), Role::Prompter), (me, Role::Admin)]);
     let socket = dir.join("run/touchstone.sock");
     let (dir, at) = (dir.to_path_buf(), socket.clone());
     std::thread::spawn(move || {
@@ -144,6 +173,18 @@ fn broker(dir: &std::path::Path, user: Arc<User>) {
         server::Server::bind(&at, roles, engine).expect("broker").run(None).expect("broker");
     });
     wait_for("the broker", || std::os::unix::net::UnixStream::connect(&socket).is_ok());
+    // The compositor: one screen and one window.
+    let mut comp = ipc::Client::connect(&socket, "comp").unwrap();
+    comp.subscribe().unwrap();
+    std::thread::spawn(move || {
+        while let Ok(event) = comp.next_event() {
+            if let Event::ListSources { request, .. } = event {
+                let source = |id: &str, window| touchstone::engine::Source { id: id.into(), window, title: id.into(), ..Default::default() };
+                let sources = vec![source("screen:TEST-1", false), source("window:abc", true)];
+                comp.send(ipc::Request::Sources { request, sources }).unwrap();
+            }
+        }
+    });
     let mut shell = ipc::Client::connect(&socket, "shell").unwrap();
     shell.subscribe().unwrap();
     std::thread::spawn(move || {
@@ -153,7 +194,12 @@ fn broker(dir: &std::path::Path, user: Arc<User>) {
                     user.asked.lock().unwrap().push((q.app.to_string(), q.permission));
                     std::thread::sleep(Duration::from_millis(ARM_MS + 100));
                     let allow = *user.answer.lock().unwrap();
-                    shell.send(ipc::Request::Answer { question: q.id, nonce: q.nonce, allow }).unwrap();
+                    *user.offered.lock().unwrap() = q.pick.iter().map(|s| s.id.clone()).collect();
+                    let request = match (allow, q.pick.get(*user.take.lock().unwrap())) {
+                        (Some(_), Some(s)) => ipc::Request::Choose { question: q.id, nonce: q.nonce, source: s.id.clone() },
+                        _ => ipc::Request::Answer { question: q.id, nonce: q.nonce, allow },
+                    };
+                    shell.send(request).unwrap();
                 }
                 Event::InUse(uses) => *user.screen_in_use.lock().unwrap() = uses.iter().any(|u| u.permission == Permission::Screen),
                 _ => {}
@@ -181,7 +227,7 @@ impl Rig {
         }
         let connect = || zbus::connection::Builder::address(address.as_str()).unwrap();
         let fakes = connect()
-            .serve_at(PATH, Wlr(heard.clone()))
+            .serve_at(PATH, Wlr(heard.clone(), with_broker.then(|| (address.clone(), dir.clone()))))
             .unwrap()
             .serve_at(PATH, Gtk(heard.clone()))
             .unwrap()
@@ -239,6 +285,17 @@ impl Rig {
         session
     }
 
+    async fn select(&self, app: &str, session: &OwnedObjectPath, types: u32) {
+        let handle = ObjectPath::from_static_str_unchecked("/request/5");
+        let options = HashMap::from([("types", Value::from(types)), ("persist_mode", Value::from(2u32))]);
+        assert_eq!(self.call("org.freedesktop.impl.portal.ScreenCast", "SelectSources", &(handle, session, app, options)).await, 0);
+    }
+
+    async fn start_screen(&self, app: &str, session: &OwnedObjectPath) -> u32 {
+        self.select(app, session, 1).await;
+        self.start(app, session).await
+    }
+
     async fn start(&self, app: &str, session: &OwnedObjectPath) -> u32 {
         let handle = ObjectPath::from_static_str_unchecked("/request/4");
         self.call("org.freedesktop.impl.portal.ScreenCast", "Start", &(handle, session, app, "", HashMap::<&str, Value>::new())).await
@@ -284,15 +341,16 @@ async fn sharing_the_screen_asks_shows_and_can_be_taken_back() {
     let rig = Rig::new("cast", true).await;
     let session = rig.create(APP, "/session/1").await;
     rig.answer(None);
-    assert_eq!(rig.start(APP, &session).await, 1);
+    assert_eq!(rig.start_screen(APP, &session).await, 1);
     assert_eq!(rig.heard("start"), 0, "a refused share reached the streamer");
 
     // "Screen" has no "always", and a refusal isn't kept for the next try.
     let rig2 = Rig::new("cast2", true).await;
     let session = rig2.create(APP, "/session/1").await;
     rig2.answer(Some(Term::Once));
-    assert_eq!(rig2.start(APP, &session).await, 0);
+    assert_eq!(rig2.start_screen(APP, &session).await, 0);
     assert_eq!(rig2.heard("start"), 1);
+    assert_eq!(rig2.heard("chose Monitor: TEST-1"), 1, "{:?}", rig2.heard.lock().unwrap());
     until("the dot", || *rig2.user.screen_in_use.lock().unwrap()).await;
 
     // The user stops it: theirs is closed and the portal hears ours ended.
@@ -312,7 +370,7 @@ async fn sharing_the_screen_asks_shows_and_can_be_taken_back() {
 
     // The portal closing it does the same.
     let session = rig2.create(APP, "/session/2").await;
-    assert_eq!(rig2.start(APP, &session).await, 0);
+    assert_eq!(rig2.start_screen(APP, &session).await, 0);
     until("the dot", || *rig2.user.screen_in_use.lock().unwrap()).await;
     rig2.calls
         .call_method(Some("org.freedesktop.impl.portal.desktop.forge"), session.as_str(), Some("org.freedesktop.impl.portal.Session"), "Close", &())
@@ -323,14 +381,49 @@ async fn sharing_the_screen_asks_shows_and_can_be_taken_back() {
 }
 
 #[tokio::test]
+async fn only_what_was_picked_is_shared_and_a_closed_window_ends_it() {
+    let rig = Rig::new("window", true).await;
+    rig.answer(Some(Term::Once));
+    // Only screens asked for: the window isn't offered.
+    let session = rig.create(APP, "/session/1").await;
+    rig.select(APP, &session, 1).await;
+    assert_eq!(rig.start(APP, &session).await, 0);
+    assert_eq!(*rig.user.offered.lock().unwrap(), ["screen:TEST-1"]);
+    // Never an earlier choice brought back by the streamer.
+    assert_eq!(rig.heard("select types"), 1, "{:?}", rig.heard.lock().unwrap());
+
+    let session = rig.create(APP, "/session/2").await;
+    rig.select(APP, &session, 3).await;
+    *rig.user.take.lock().unwrap() = 1;
+    // Asked again, though the app was just allowed.
+    assert_eq!(rig.start(APP, &session).await, 0);
+    assert_eq!(rig.user.asked.lock().unwrap().len(), 2);
+    assert_eq!(rig.heard("chose Window: abc"), 1, "{:?}", rig.heard.lock().unwrap());
+
+    let socket = rig.dir.join("run/touchstone.sock");
+    tokio::task::spawn_blocking(move || {
+        let mut comp = ipc::Client::connect(&socket, "comp").unwrap();
+        comp.request(ipc::Request::SourceGone { source: "window:abc".into() }).unwrap();
+    })
+    .await
+    .unwrap();
+    until("the window's session to close", || rig.heard("close") == 1).await;
+    // A program that isn't boxed picks too.
+    let session = rig.create("", "/session/3").await;
+    rig.select("", &session, 3).await;
+    assert_eq!(rig.start("", &session).await, 0);
+    assert_eq!(rig.user.asked.lock().unwrap().last().unwrap().0, "local.program.hearth-portal");
+}
+
+#[tokio::test]
 async fn without_a_broker_an_app_gets_nothing() {
     let rig = Rig::new("none", false).await;
     assert_eq!(rig.screenshot(APP).await, 1);
     assert_eq!(rig.access(APP, "camera-web-symbolic", "Camera?").await, 1);
     let session = rig.create(APP, "/session/1").await;
-    assert_eq!(rig.start(APP, &session).await, 1);
+    assert_eq!(rig.start_screen(APP, &session).await, 1);
     assert_eq!(rig.heard("start"), 0);
     // The host works as before.
     let session = rig.create("", "/session/2").await;
-    assert_eq!(rig.start("", &session).await, 0);
+    assert_eq!(rig.start_screen("", &session).await, 0);
 }

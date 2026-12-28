@@ -117,6 +117,49 @@ long time, so it must not block an event loop.
   `/usr/lib/hearth/shell/hearth-shell`. A compositor that is not under `/usr` and
   has `FORGE_TEST_INPUT=1` also takes `$HEARTH_SHELL_BIN`.
 
+### Sharing one window or screen (built; the shell's picker is not)
+
+- ScreenCast `Start` sends the gate request `Share{subject, types}` (1 screens,
+  2 windows). The broker sends the compositor `ListSources{request, types}`; it
+  answers `Sources{request, sources}` within 3 s with `Source{id, window, title,
+  app, preview}`. Previews are PNGs (at most 320 px) in a 0700 folder beside the
+  socket, taken only now, deleted when the question ends, never given to apps.
+- **For the shell and forge-bridge:** a `Question` with `pick` non-empty is a
+  picker. Draw each source (title, app, preview), loading previews while the
+  question is up. `terms` is `[Once]` only. Sharing sends
+  `Choose{question, nonce, source: <id>}` (refused before the 500 ms, as Allow
+  is); Don't share sends `Answer{allow: None}`. For the app
+  `local.program.hearth-portal` there is no app to name: "What do you want to
+  share?". forge-bridge must pass `pick` through and offer `choose`.
+- hearth-portal then forwards to xdg-desktop-portal-wlr, whose chooser is
+  `hearth-portal choose` (`session/portals/xdg-desktop-portal-wlr.conf`, used
+  only under Hearth). The stream stays xdpw's own.
+- hearth-comp: `ext-image-copy-capture` with window and output sources, shown only
+  to the shell and `/usr/lib/xdg-desktop-portal-wlr`. A window is drawn from its
+  own surfaces and popups, wherever it is. Frames only when it changes (or into a
+  buffer never filled); none while locked. Closing it ends the session
+  (`SourceGone`). The pointer is not drawn into a share.
+- Every share asks, programs of the user's included; without a shell an app gets
+  nothing.
+
+### Who may have full access (changed in review)
+
+`Record` keeps `downloaded`, and now `packaged`, `full_approved`,
+`risks_approved`. The password is needed when `Record::needs_password()`
+(`downloaded || !packaged`), or when there is no record. Only a launch the
+launcher resolved as a root-installed package sets `packaged`; records stored
+before this count as unknown. Turning X11 or user namespaces on for such an app
+takes `SetRisks{app, x11, userns, gpu, password}` (`SetFlags` is refused).
+Temper and forge-bridge must use `needs_password()` for their password field.
+
+### Camera and microphone on the dot (built: `media.rs`)
+
+The broker runs `pw-dump --monitor` and counts capture streams that are running
+and linked to a microphone or camera, programs with full access included. It
+retries (1 to 60 s apart) only while there is no PipeWire. A box's recording is
+left to its sound filter. Not seen: a program opening `/dev/video*` or ALSA
+itself. A program on PulseAudio's side is named by what it says its pid is.
+
 ### Unit 3: hearth-shell (the Prompter) and the lock
 
 - Subscribe; draw `Prompts.dc.html` for `Ask`, take it down on `Withdrawn`.
@@ -136,13 +179,15 @@ long time, so it must not block an event loop.
   has no microphone dialog: the microphone is asked by the box's sound filter.
 - Screenshot, PickColor: `Check(screen)`; no broker means no, for an app.
 - ScreenCast: `Check(screen)` at every `Start`, then xdg-desktop-portal-wlr
-  streams. `InUse` while the session lives, closed on `Revoked`. **Whole screens
-  only.** Sharing one window (Reel in `Prompts.dc.html`) is not built: it needs
-  per-window capture in hearth-comp (ext-image-copy-capture) and a PipeWire
-  stream of our own in place of xdg-desktop-portal-wlr.
-- Still open: FileChooser filling the document portal; whether the portal keeps
-  "ask" for a Flatpak that was never asked (needs a real Flatpak); real camera
-  and microphone use for the dot from the PipeWire graph.
+  streams what was picked (above). `InUse` while the session lives, closed on
+  `Revoked`.
+- FileChooser is GTK's (`default=gtk`). xdg-desktop-portal registers the file
+  with the document portal under the box's id itself:
+  `hearth-portal/tests/filechooser.rs` proves it with the installed frontend and
+  stand-ins for the dialog and the document portal. The FUSE mount and its view
+  inside a box are not tried (no mounting in the build sandbox).
+- Still open: whether the portal keeps "ask" for a Flatpak that was never asked
+  (needs a real Flatpak).
 
 ### Unit 5: Temper (Admin)
 
@@ -190,7 +235,9 @@ its own box's instance; it receives `Revoked` for the microphone; a gate's
 ### Later
 
 `passt` networking, the per-app clipboard and input gate, a write-only "save
-into" folder (a fresh `~/Videos/<App>`), per-window sharing.
+into" folder (a fresh `~/Videos/<App>`). For Smelter: a box for an unpacked
+.deb/.rpm folder, a display name for a file app, and a message when
+`touchstone run` refuses a menu entry.
 
 ## What this can't stop
 

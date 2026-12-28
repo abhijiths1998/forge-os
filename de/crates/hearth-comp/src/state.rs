@@ -118,6 +118,7 @@ pub struct Forge {
     pub screencopy_state: crate::capture::ScreencopyState,
     /// Screen copies waiting for their output's next frame.
     pub screencopies: Vec<crate::capture::PendingCopy>,
+    pub window_captures: crate::window_capture::WindowCaptures,
     /// Windows and shell layers on their way out (closing, minimising).
     pub ghosts: Vec<crate::anim::Ghost>,
     /// Windows moving with a theme.json effect (motion_draw.rs).
@@ -315,6 +316,7 @@ impl Forge {
             xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh),
             screencopy_state: crate::capture::ScreencopyState::new(&dh),
             screencopies: Vec::new(),
+            window_captures: Default::default(),
             ghosts: Vec::new(),
             stage: crate::motion_draw::Stage::new(),
             dock_targets: Default::default(),
@@ -346,6 +348,7 @@ impl Forge {
         };
         forge.rebuild_keybinds();
         crate::vkeyboard::init(&dh);
+        crate::window_capture::init(&dh, &forge.permissions.shells);
         forge.apply_theme_overrides();
         forge
     }
@@ -357,7 +360,8 @@ impl Forge {
         let handle = event_loop.handle();
         handle
             .insert_source(socket, |stream, _, state| {
-                if let Err(e) = state.display_handle.insert_client(stream, Arc::new(ClientState::default())) {
+                let data = ClientState { exe: peer_program(&stream), ..Default::default() };
+                if let Err(e) = state.display_handle.insert_client(stream, Arc::new(data)) {
                     tracing::warn!("client refused: {e}");
                 }
             })
@@ -493,6 +497,17 @@ impl Forge {
     }
 }
 
+fn peer_program(stream: &std::os::unix::net::UnixStream) -> Option<std::path::PathBuf> {
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let fd = std::os::fd::AsRawFd::as_raw_fd(stream);
+    // SAFETY: a ucred and its size, as SO_PEERCRED writes it.
+    if unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) } != 0 {
+        return None;
+    }
+    std::fs::read_link(format!("/proc/{}/exe", cred.pid)).ok()
+}
+
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
@@ -501,6 +516,8 @@ pub struct ClientState {
     /// The app and instance a box's context named, when touchstone or
     /// Flatpak made it.
     pub app: Option<(String, Option<String>)>,
+    /// The program that connected to the session's socket.
+    pub exe: Option<std::path::PathBuf>,
 }
 
 impl ClientData for ClientState {

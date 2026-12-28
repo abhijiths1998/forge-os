@@ -553,6 +553,9 @@ impl Forge {
             if !self.screencopies.is_empty() {
                 self.fulfil_screencopies(&mut udev.renderer, &output, screen.glass.as_ref());
             }
+            if self.window_captures_wanted() {
+                self.fulfil_window_captures(&mut udev.renderer, &output, screen.glass.as_ref());
+            }
         }
         let output = udev.screens.get(&crtc).map(|s| s.output.clone());
         self.udev = Some(udev);

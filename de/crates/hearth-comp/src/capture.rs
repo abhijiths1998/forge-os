@@ -9,7 +9,7 @@
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::{Bind, ExportMem, Offscreen, TextureMapping, damage::OutputDamageTracker, gles::{GlesRenderer, GlesTexture}},
+        renderer::{Bind, ExportMem, Offscreen, TextureMapping, damage::OutputDamageTracker, element::RenderElement, gles::{GlesRenderer, GlesTexture}},
     },
     output::Output,
     reexports::{
@@ -23,7 +23,7 @@ use smithay::{
             protocol::{wl_buffer::WlBuffer, wl_shm},
         },
     },
-    utils::{Physical, Rectangle, Transform},
+    utils::{Physical, Rectangle, Size, Transform},
     wayland::shm::with_buffer_contents_mut,
 };
 
@@ -33,25 +33,36 @@ use crate::{glass::Glass, render, state::Forge};
 /// row first.
 pub fn capture(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>, region: Rectangle<i32, Physical>) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let size = output.current_mode().map(|m| m.size).ok_or("no mode")?;
-    let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
     let elements = render::elements(state, renderer, output, glass);
     let scale = output.current_scale().fractional_scale();
+    let clear = if state.theme.theme.dark { [0.10, 0.11, 0.20, 1.0] } else { [0.90, 0.91, 0.96, 1.0] };
+    let all = offscreen(renderer, size, scale, &elements, clear)?;
+    let r = region.intersection(Rectangle::from_size(size)).ok_or("region off screen")?;
+    let mut out = Vec::with_capacity(r.size.w as usize * r.size.h as usize * 4);
+    for y in r.loc.y as usize..(r.loc.y + r.size.h) as usize {
+        let start = (y * size.w as usize + r.loc.x as usize) * 4;
+        out.extend_from_slice(&all[start..start + r.size.w as usize * 4]);
+    }
+    Ok(out)
+}
+
+/// Draws `elements` into a texture of `size` and reads it back as opaque
+/// RGBA rows, top row first.
+pub fn offscreen<E: RenderElement<GlesRenderer>>(renderer: &mut GlesRenderer, size: Size<i32, Physical>, scale: f64, elements: &[E], clear: [f32; 4]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
     let mut tracker = OutputDamageTracker::new(size, scale, Transform::Normal);
     let mut target = renderer.bind(&mut texture)?;
-    let clear = if state.theme.theme.dark { [0.10, 0.11, 0.20, 1.0] } else { [0.90, 0.91, 0.96, 1.0] };
-    tracker.render_output(renderer, &mut target, 0, &elements, clear).map_err(|e| format!("{e:?}"))?;
+    tracker.render_output(renderer, &mut target, 0, elements, clear).map_err(|e| format!("{e:?}"))?;
     let (w, h) = (size.w as usize, size.h as usize);
     let mapping = renderer.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888)?;
     let flipped = mapping.flipped();
     let bytes = renderer.map_texture(&mapping)?;
-    let r = region.intersection(Rectangle::from_size(size)).ok_or("region off screen")?;
-    let mut out = Vec::with_capacity(r.size.w as usize * r.size.h as usize * 4);
-    for y in r.loc.y as usize..(r.loc.y + r.size.h) as usize {
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
         // A texture we drew into reads back the other way up from a window
         // surface's convention.
         let row = if flipped { y } else { h - 1 - y };
-        let start = (row * w + r.loc.x as usize) * 4;
-        out.extend_from_slice(&bytes[start..start + r.size.w as usize * 4]);
+        out.extend_from_slice(&bytes[row * w * 4..(row + 1) * w * 4]);
     }
     for px in out.chunks_mut(4) {
         px[3] = 255;
@@ -175,6 +186,7 @@ impl Forge {
 
     /// `output` is gone: its waiting copies will never be drawn.
     pub fn fail_screencopies(&mut self, output: &Output) {
+        self.screen_capture_gone(output);
         self.screencopies.retain(|c| {
             let gone = &c.output == output;
             if gone && c.frame.is_alive() {
@@ -210,26 +222,7 @@ impl Forge {
                 copy.frame.failed();
                 continue;
             }
-            let written = with_buffer_contents_mut(&copy.buffer, |ptr, len, d| {
-                if d.width as usize != w || d.height as usize != h || !matches!(d.format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888) || !fits(len, d.offset, d.stride, w, h) {
-                    return false;
-                }
-                let dst = unsafe { std::slice::from_raw_parts_mut(ptr.add(d.offset as usize), len - d.offset as usize) };
-                for y in 0..h {
-                    let sy = if flip { h - 1 - y } else { y };
-                    for x in 0..w {
-                        let s = (sy * w + x) * 4;
-                        let o = y * d.stride as usize + x * 4;
-                        // RGBA → XRGB8888 (B, G, R, X in memory).
-                        dst[o] = pixels[s + 2];
-                        dst[o + 1] = pixels[s + 1];
-                        dst[o + 2] = pixels[s];
-                        dst[o + 3] = 255;
-                    }
-                }
-                true
-            });
-            if !matches!(written, Ok(true)) {
+            if !write_shm(&copy.buffer, &pixels, w, h, flip) {
                 copy.frame.failed();
                 continue;
             }
@@ -237,10 +230,60 @@ impl Forge {
             if copy.with_damage {
                 copy.frame.damage(0, 0, w as u32, h as u32);
             }
-            let now = rustix_now();
+            let now = now();
             copy.frame.ready((now.0 >> 32) as u32, now.0 as u32, now.1);
         }
     }
+}
+
+/// Writes top-row-first RGBA into a client's shm buffer as XRGB8888,
+/// upside down with `flip`. False if the buffer isn't what was agreed.
+pub fn write_shm(buffer: &WlBuffer, pixels: &[u8], w: usize, h: usize, flip: bool) -> bool {
+    let written = with_buffer_contents_mut(buffer, |ptr, len, d| {
+        if d.width as usize != w || d.height as usize != h || !matches!(d.format, wl_shm::Format::Xrgb8888 | wl_shm::Format::Argb8888) || !fits(len, d.offset, d.stride, w, h) {
+            return false;
+        }
+        let dst = unsafe { std::slice::from_raw_parts_mut(ptr.add(d.offset as usize), len - d.offset as usize) };
+        for y in 0..h {
+            let sy = if flip { h - 1 - y } else { y };
+            for x in 0..w {
+                let s = (sy * w + x) * 4;
+                let o = y * d.stride as usize + x * 4;
+                // RGBA to XRGB8888 (B, G, R, X in memory).
+                dst[o] = pixels[s + 2];
+                dst[o + 1] = pixels[s + 1];
+                dst[o + 2] = pixels[s];
+                dst[o + 3] = 255;
+            }
+        }
+        true
+    });
+    matches!(written, Ok(true))
+}
+
+/// A picture no wider or taller than `most`, each pixel the mean of those it
+/// stands for.
+pub fn shrink(rgba: &[u8], size: Size<i32, Physical>, most: i32) -> (Vec<u8>, Size<i32, Physical>) {
+    let (w, h) = (size.w.max(1) as usize, size.h.max(1) as usize);
+    let step = w.max(h).div_ceil(most.max(1) as usize).max(1);
+    let (tw, th) = ((w / step).max(1), (h / step).max(1));
+    let mut out = Vec::with_capacity(tw * th * 4);
+    for ty in 0..th {
+        for tx in 0..tw {
+            let mut sum = [0u32; 4];
+            let mut n = 0;
+            for y in (ty * step..).take(step).take_while(|y| *y < h) {
+                for x in (tx * step..).take(step).take_while(|x| *x < w) {
+                    for (s, v) in sum.iter_mut().zip(&rgba[(y * w + x) * 4..]) {
+                        *s += *v as u32;
+                    }
+                    n += 1;
+                }
+            }
+            out.extend(sum.map(|s| (s / n) as u8));
+        }
+    }
+    (out, (tw as i32, th as i32).into())
 }
 
 /// The part of `asked` that is on a screen of `size`; None if none is. A
@@ -260,7 +303,7 @@ fn fits(len: usize, offset: i32, stride: i32, w: usize, h: usize) -> bool {
     stride >= w * 4 && h.checked_mul(stride).and_then(|n| n.checked_add(offset)).is_some_and(|end| end <= len)
 }
 
-fn rustix_now() -> (u64, u32) {
+pub fn now() -> (u64, u32) {
     let t = smithay::reexports::rustix::time::clock_gettime(smithay::reexports::rustix::time::ClockId::Monotonic);
     (t.tv_sec as u64, t.tv_nsec as u32)
 }

@@ -19,6 +19,7 @@ pub mod ipc;
 pub mod landlock;
 pub mod launcher;
 pub mod log;
+pub mod media;
 pub mod password;
 pub mod portal_store;
 pub mod seccomp;

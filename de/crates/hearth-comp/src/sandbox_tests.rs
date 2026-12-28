@@ -52,6 +52,14 @@ const PRIVILEGED: &[&str] = &[
     "zwp_virtual_keyboard_manager_v1",
 ];
 
+/// Sharing windows and screens: for the shell and the screen-cast portal, by
+/// the program they are, and for no other client, boxed or not.
+const CAPTURE: &[&str] = &[
+    "ext_foreign_toplevel_image_capture_source_manager_v1",
+    "ext_image_copy_capture_manager_v1",
+    "ext_output_image_capture_source_manager_v1",
+];
+
 struct Server {
     event_loop: EventLoop<'static, Forge>,
     forge: Forge,
@@ -79,8 +87,11 @@ impl Server {
     }
 
     fn client(&mut self, sandboxed: bool) -> Client {
+        self.connect(ClientState { sandboxed, ..Default::default() })
+    }
+
+    fn connect(&mut self, data: ClientState) -> Client {
         let (ours, theirs) = UnixStream::pair().expect("socket pair");
-        let data = ClientState { sandboxed, ..Default::default() };
         self.forge.display_handle.insert_client(theirs, Arc::new(data)).expect("client");
         ours.set_nonblocking(true).expect("nonblocking");
         let mut client = Client { stream: ours, next: 2, registry: 0, globals: Vec::new(), buffer: Vec::new(), events: Vec::new() };
@@ -211,6 +222,33 @@ fn a_sandboxed_app_cannot_bind_a_hidden_global_by_its_number() {
         let mut sandboxed = server.client(true);
         sandboxed.bind_name(name, hidden, 1);
         assert!(sandboxed.roundtrip(&mut server).is_err(), "{hidden} was bound");
+    }
+}
+
+#[test]
+fn capture_is_for_the_portal_and_the_shell_alone() {
+    let mut server = Server::new();
+    let program = |sandboxed, exe: &str| ClientState { sandboxed, exe: Some(exe.into()), ..Default::default() };
+    let portal = server.connect(program(false, crate::window_capture::CAPTURE_PORTAL));
+    for name in CAPTURE {
+        assert!(portal.names().contains(name), "the portal doesn't see {name}");
+    }
+    // Some other program, one with the portal's file name, and a box.
+    let others = [
+        program(false, "/usr/bin/grim"),
+        program(false, "/tmp/xdg-desktop-portal-wlr"),
+        program(true, crate::window_capture::CAPTURE_PORTAL),
+        ClientState::default(),
+    ];
+    for other in others {
+        let client = server.connect(other);
+        for name in CAPTURE {
+            assert!(!client.names().contains(name), "{name} is shown");
+            let number = portal.globals.iter().find(|g| g.1 == *name).unwrap().0;
+            let mut knocking = server.client(false);
+            knocking.bind_name(number, name, 1);
+            assert!(knocking.roundtrip(&mut server).is_err(), "{name} was bound");
+        }
     }
 }
 

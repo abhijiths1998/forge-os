@@ -125,6 +125,7 @@ impl CompositorHandler for Forge {
                 window.on_commit();
             }
             self.overlay_committed(&root);
+            self.captured_window_committed(&root);
         }
 
         // A window's first commits: the initial configure, then placing it

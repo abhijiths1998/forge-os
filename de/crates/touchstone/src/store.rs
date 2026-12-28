@@ -22,9 +22,18 @@ pub struct Record {
     pub name: String,
     #[serde(default)]
     pub kind: Option<Kind>,
-    /// Came from outside: full access then needs the password.
+    /// Came from outside, at some launch: never unsaid.
     #[serde(default)]
     pub downloaded: bool,
+    /// The last launch was of a program a package installed. Unsaid (a
+    /// record no launch made, or an older one) is not.
+    #[serde(default)]
+    pub packaged: bool,
+    /// The password was given for full access, and for x11 or userns.
+    #[serde(default)]
+    pub full_approved: bool,
+    #[serde(default)]
+    pub risks_approved: bool,
     /// X11 has no isolation at all; a named risk the user turns on.
     #[serde(default)]
     pub x11: bool,
@@ -51,12 +60,23 @@ impl Default for Record {
             name: String::new(),
             kind: None,
             downloaded: false,
+            packaged: false,
+            full_approved: false,
+            risks_approved: false,
             x11: false,
             userns: false,
             gpu: true,
             grants: BTreeMap::new(),
             refused: BTreeMap::new(),
         }
+    }
+}
+
+impl Record {
+    /// Whether taking it out of its box, or weakening the box, needs the
+    /// user's password: for anything not known to be a package's.
+    pub fn needs_password(&self) -> bool {
+        self.downloaded || !self.packaged
     }
 }
 

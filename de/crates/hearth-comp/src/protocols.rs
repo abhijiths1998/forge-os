@@ -277,12 +277,14 @@ impl Forge {
             .filter(|w| !crate::win::is_override_redirect(w))
             .map(|w| (win_data(w, |d| d.id), crate::win::title(w), crate::win::app_id(w)))
             .collect();
+        let mut closed = Vec::new();
         let p = &mut self.protocols;
         let alive: std::collections::HashSet<u32> = windows.iter().map(|w| w.0).collect();
         let gone: Vec<u32> = p.foreign_handles.keys().filter(|id| !alive.contains(id)).copied().collect();
         for id in gone {
             if let Some(h) = p.foreign_handles.remove(&id) {
                 p.foreign_toplevels.remove_toplevel(&h);
+                closed.push(h);
             }
         }
         for (id, title, app_id) in windows {
@@ -306,6 +308,9 @@ impl Forge {
                     p.foreign_handles.insert(id, h);
                 }
             }
+        }
+        for h in closed {
+            self.window_capture_gone(&h);
         }
     }
 }

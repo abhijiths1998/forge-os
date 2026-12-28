@@ -46,6 +46,31 @@ pub struct Question {
     pub terms: Vec<Term>,
     #[serde(default)]
     pub origin: Origin,
+    /// Not empty: a screen-sharing question, answered by picking one of
+    /// these (see `Request::Choose`).
+    #[serde(default)]
+    pub pick: Vec<Source>,
+}
+
+/// Something that can be shared: a screen or one window. Only the prompter
+/// sees these.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    /// "screen:<output name>" or "window:<ext-foreign-toplevel identifier>".
+    pub id: String,
+    pub window: bool,
+    pub title: String,
+    /// The window's app id; empty for a screen.
+    #[serde(default)]
+    pub app: String,
+    /// A small PNG in the broker's private directory, gone with the question.
+    #[serde(default)]
+    pub preview: Option<String>,
+}
+
+/// The record of the portal sharing for a program that isn't boxed.
+fn host_sharer(app: &AppId) -> bool {
+    app.as_str() == "local.program.hearth-portal"
 }
 
 struct Pending {
@@ -292,9 +317,58 @@ impl Engine {
         if !self.prompter {
             return self.deny(&app, permission);
         }
-        if let Some(p) = self.pending.iter().find(|p| p.q.app == app && p.q.permission == permission) {
+        if let Some(p) = self.pending.iter().find(|p| p.q.app == app && p.q.permission == permission && p.q.pick.is_empty()) {
             return Verdict::Wait(p.q.id);
         }
+        Verdict::Wait(self.question(app, flatpak, permission, app_words, Vec::new()))
+    }
+
+    /// Who would be asked to pick what to share; `None`: refused without
+    /// asking. Picking is asked every time, whoever it is: it is how the
+    /// user says what they share.
+    pub fn sharer(&mut self, who: &Who) -> Option<AppId> {
+        let permission = Permission::Screen;
+        let app = match who {
+            _ if !self.prompter => None,
+            Who::App { app, .. } => Some(app.clone()),
+            Who::Host if !self.locked => return self.program("hearth-portal"),
+            _ => None,
+        };
+        let Some(app) = app else {
+            if let Who::App { app, .. } = who {
+                self.deny(&app.clone(), permission);
+            }
+            return None;
+        };
+        let record = self.record(&app);
+        if self.locked
+            || self.store.broken().is_some()
+            || !matches!(self.portal.get(permission, &app), Ok(v) if v.as_deref() != Some("no"))
+            || record.grants.get(&permission) == Some(&Setting::Never)
+            || record.refused.get(&permission).is_some_and(|until| *until > self.clock.unix())
+        {
+            self.deny(&app, permission);
+            return None;
+        }
+        Some(app)
+    }
+
+    /// Asks what to share. Only [`Verdict::Wait`] or [`Verdict::Deny`].
+    pub fn share(&mut self, who: &Who, mut sources: Vec<Source>) -> Verdict {
+        let Some(app) = self.sharer(who) else { return Verdict::Deny };
+        if sources.is_empty() {
+            return self.deny(&app, Permission::Screen);
+        }
+        for s in &mut sources {
+            s.title = clean::clean(&s.title, clean::WORDS);
+            s.app = clean::clean(&s.app, clean::NAME);
+        }
+        let flatpak = matches!(who, Who::App { flatpak: true, .. });
+        Verdict::Wait(self.question(app, flatpak, Permission::Screen, None, sources))
+    }
+
+    /// Queues a new question and shows it if the app has none up.
+    fn question(&mut self, app: AppId, flatpak: bool, permission: Permission, app_words: Option<&str>, pick: Vec<Source>) -> u64 {
         let id = self.next_question;
         self.next_question += 1;
         let instance = self.instances.values().find(|i| i.app == app);
@@ -314,14 +388,15 @@ impl Engine {
             app_words: app_words.map(|w| clean::clean(w, clean::WORDS)).filter(|w| !w.is_empty()),
             terms: [Term::Once, Term::WhileOpen, Term::Always]
                 .into_iter()
-                .filter(|t| permission.allows(*t) && (*t != Term::WhileOpen || tied))
+                .filter(|t| permission.allows(*t) && (*t != Term::WhileOpen || tied) && (pick.is_empty() || *t == Term::Once))
                 .collect(),
             app,
             permission,
+            pick,
         };
         self.pending.push(Pending { q, shown: None });
         self.show_next();
-        Verdict::Wait(id)
+        id
     }
 
     /// Shows the oldest waiting question of each app that has none up.
@@ -357,6 +432,9 @@ impl Engine {
         let shown = self.pending[index].shown.unwrap_or(u64::MAX);
         let mut allowed = false;
         match allow {
+            // Closing the picker of a program that isn't limited says
+            // nothing about the next time.
+            None if host_sharer(&app) => {}
             None => {
                 let until = next_midnight(self.clock.unix());
                 // If it can't be written it is still "no" this time.
@@ -410,9 +488,11 @@ impl Engine {
         while let Some(index) = self.pending.iter().position(|p| p.shown.is_some_and(|s| s + TIMEOUT_MS <= now)) {
             let (app, permission) = (self.pending[index].q.app.clone(), self.pending[index].q.permission);
             let until = self.clock.unix() + QUIET_SECS;
-            let _ = self.store.update(&app, |r| {
-                r.refused.insert(permission, until);
-            });
+            if !host_sharer(&app) {
+                let _ = self.store.update(&app, |r| {
+                    r.refused.insert(permission, until);
+                });
+            }
             self.finish(index, false);
             self.show_next();
         }
@@ -463,9 +543,21 @@ impl Engine {
             name = app.as_str().into();
         }
         let downloaded = launch.downloaded;
+        let packaged = origin_of(launch) == Origin::Package;
         let _ = self.store.update(&app, |r| {
             r.name = name;
             r.downloaded |= downloaded;
+            r.packaged = packaged;
+            // What was given without a password was given to a package's
+            // program, not to whatever else now goes by its name.
+            if !packaged {
+                if !r.full_approved && r.kind == Some(Kind::Full) {
+                    r.kind = None;
+                }
+                if !r.risks_approved {
+                    (r.x11, r.userns) = (false, false);
+                }
+            }
         });
         let record = self.record(&app);
         let kind = match record.kind {
@@ -693,32 +785,58 @@ impl Engine {
         all.into_iter().try_fold(Effect::Now, |worst, p| Ok(worst.worse(self.set(app, p, Setting::Never)?)))
     }
 
-    /// Moves an app into a box, or out of it. Out, for anything downloaded
-    /// (or never seen), takes the user's password.
-    pub fn set_kind(&mut self, app: &AppId, kind: Kind, password: Option<&[u8]>) -> Result<Effect, Refused> {
-        if kind == Kind::Full && self.store.app(app).is_none_or(|r| r.downloaded) {
-            let now = self.clock.mono();
-            let (count, until) = self.wrong.get(&()).copied().unwrap_or_default();
-            if count >= 5 && now < until {
-                return Err(Refused::Wait);
-            }
-            if !password.is_some_and(|p| self.password.check(p)) {
-                if password.is_some() {
-                    self.wrong.insert((), (count + 1, now + 60_000));
-                }
-                return Err(Refused::Password);
-            }
-            self.wrong.clear();
+    /// The user's password, five tries a minute.
+    fn verify(&mut self, password: Option<&[u8]>) -> Result<(), Refused> {
+        let now = self.clock.mono();
+        let (count, until) = self.wrong.get(&()).copied().unwrap_or_default();
+        if count >= 5 && now < until {
+            return Err(Refused::Wait);
         }
-        self.store.update(app, |r| r.kind = Some(kind)).map_err(|e| Refused::Store(e.to_string()))?;
+        if !password.is_some_and(|p| self.password.check(p)) {
+            if password.is_some() {
+                self.wrong.insert((), (count + 1, now + 60_000));
+            }
+            return Err(Refused::Password);
+        }
+        self.wrong.clear();
+        Ok(())
+    }
+
+    /// Moves an app into a box, or out of it. Out, for anything not known to
+    /// be a package's, takes the user's password.
+    pub fn set_kind(&mut self, app: &AppId, kind: Kind, password: Option<&[u8]>) -> Result<Effect, Refused> {
+        let ask = kind == Kind::Full && self.store.app(app).is_none_or(Record::needs_password);
+        if ask {
+            self.verify(password)?;
+        }
+        self.store
+            .update(app, |r| {
+                r.kind = Some(kind);
+                r.full_approved |= ask;
+            })
+            .map_err(|e| Refused::Store(e.to_string()))?;
         self.out.push(Out::Changed);
         Ok(if self.instances.values().any(|i| i.app == *app && i.got.kind != kind) { Effect::NeedsRestart } else { Effect::Now })
     }
 
-    /// The named risks and needs of one app.
+    /// The named risks and needs of one app, with no password given.
     pub fn set_flags(&mut self, app: &AppId, x11: bool, userns: bool, gpu: bool) -> Result<Effect, Refused> {
+        self.set_risks(app, x11, userns, gpu, None)
+    }
+
+    /// Turning x11 or user namespaces on weakens the box: for anything not
+    /// known to be a package's, that takes the password too.
+    pub fn set_risks(&mut self, app: &AppId, x11: bool, userns: bool, gpu: bool, password: Option<&[u8]>) -> Result<Effect, Refused> {
+        let record = self.record(app);
+        let ask = (x11 && !record.x11 || userns && !record.userns) && record.needs_password();
+        if ask {
+            self.verify(password)?;
+        }
         self.store
-            .update(app, |r| (r.x11, r.userns, r.gpu) = (x11, userns, gpu))
+            .update(app, |r| {
+                (r.x11, r.userns, r.gpu) = (x11, userns, gpu);
+                r.risks_approved |= ask;
+            })
             .map_err(|e| Refused::Store(e.to_string()))?;
         self.out.push(Out::Changed);
         Ok(if self.instances.values().any(|i| i.app == *app) { Effect::NeedsRestart } else { Effect::Now })

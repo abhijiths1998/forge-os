@@ -210,6 +210,9 @@ impl Forge {
         if !self.screencopies.is_empty() {
             self.fulfil_screencopies(w.backend.renderer(), &output, w.glass.as_ref());
         }
+        if self.window_captures_wanted() {
+            self.fulfil_window_captures(w.backend.renderer(), &output, w.glass.as_ref());
+        }
         let second = w.second.clone();
         self.winit = Some(w);
         self.after_frame(&output);

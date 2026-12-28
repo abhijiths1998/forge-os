@@ -479,7 +479,8 @@ fn rule_02_identity_is_the_box() {
     world.start_broker();
     let id = world.app().id;
     // An app that needs user namespaces (a browser) gets them...
-    world.admin().request(Request::SetFlags { app: id.clone(), x11: false, userns: true, gpu: false }).unwrap();
+    let password = Some(touchstone::ipc::Secret(b"sesame".to_vec()));
+    world.admin().request(Request::SetRisks { app: id.clone(), x11: false, userns: true, gpu: false, password }).unwrap();
     let (mut child, out) = world.run(&["stay"]);
     let mut lines = out.lines().map(Result::unwrap);
     assert_eq!(lines.next().unwrap(), "nested=ok");

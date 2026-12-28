@@ -132,6 +132,19 @@ cat >"$r/lib/systemd/user/xdg-desktop-portal.service.d/50-hearth.conf" <<CONF
 ExecStartPre=-$prefix/bin/hearth-session portal-env %t/hearth-portal.env
 EnvironmentFile=-%t/hearth-portal.env
 CONF
+# Screen and window shares are streamed by xdg-desktop-portal-wlr, told (in a
+# Hearth session only) to share what was picked in the permission question.
+install -d "$r/lib/hearth/xdg/xdg-desktop-portal-wlr"
+sed "s#/usr/bin/#$prefix/bin/#" "$D/session/portals/xdg-desktop-portal-wlr.conf" >"$r/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
+chmod 644 "$r/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
+install -d "$r/lib/systemd/user/xdg-desktop-portal-wlr.service.d"
+cat >"$r/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf" <<CONF
+# Under Hearth's compositor this names Hearth's configuration; otherwise the
+# same program starts as it always does.
+[Service]
+ExecStart=
+ExecStart=$prefix/bin/hearth-session portal-wlr
+CONF
 # The backend's D-Bus name is shared with that ForgeDE too.
 s=org.freedesktop.impl.portal.desktop.forge.service
 install -d "$r/share/dbus-1/services"

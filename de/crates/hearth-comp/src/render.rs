@@ -826,6 +826,17 @@ pub fn subject_elements(
     v
 }
 
+/// One window by itself, at the origin: its surfaces and its menus, nothing
+/// above or below it. For sharing it.
+pub fn window_only(renderer: &mut GlesRenderer, window: &Window, scale: f64) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
+    let origin: Point<i32, Physical> = (Point::from((0, 0)) - window.geometry().loc).to_physical_precise_round(scale);
+    let mut v = popups(renderer, window, origin, scale, 1.0);
+    if let Some(surface) = crate::win::surface(window).filter(|s| s.is_alive()) {
+        v.extend(render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(renderer, &surface, origin, scale, 1.0, Kind::Unspecified));
+    }
+    v
+}
+
 /// A window's menus and tooltips, never clipped by its corners.
 fn popups(renderer: &mut GlesRenderer, window: &Window, origin: Point<i32, Physical>, scale: f64, alpha: f32) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
     let Some(toplevel) = window.toplevel() else { return Vec::new() };

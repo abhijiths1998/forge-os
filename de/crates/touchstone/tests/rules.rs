@@ -353,3 +353,122 @@ fn rule_10_no_timer_without_a_question() {
     r.engine.answer(q.id, q.nonce, None).unwrap();
     assert_eq!(r.engine.next_deadline(), None);
 }
+
+// Sharing: what is shared is picked by the user, every time.
+#[test]
+fn a_share_is_picked_every_time_and_only_once() {
+    use touchstone::engine::Source;
+    let screen = vec![Source { id: "screen:A".into(), title: "A\u{202e}".into(), ..Default::default() }];
+    let mut r = rig();
+    r.engine.set(&app("org.x.a"), P::Screen, Setting::Never).unwrap();
+    assert_eq!(r.engine.share(&who("org.x.a"), screen.clone()), Verdict::Deny);
+    let Verdict::Wait(id) = r.engine.share(&Who::Host, screen.clone()) else { panic!() };
+    let q = asked(&mut r.engine);
+    assert_eq!((q.id, q.app.as_str(), q.terms.as_slice()), (id, "local.program.hearth-portal", &[Term::Once][..]));
+    assert_eq!(q.pick[0].title, "A");
+    // Closing the picker of a program that isn't limited is not held against it.
+    r.engine.answer(q.id, q.nonce, None).unwrap();
+    assert!(matches!(r.engine.share(&Who::Host, screen.clone()), Verdict::Wait(_)));
+    // A boxed app's "no" is, until tomorrow.
+    let Verdict::Wait(_) = r.engine.share(&who("org.x.b"), screen.clone()) else { panic!() };
+    let q = asked_of(&mut r.engine, "org.x.b");
+    r.engine.answer(q.id, q.nonce, None).unwrap();
+    assert_eq!(r.engine.share(&who("org.x.b"), screen.clone()), Verdict::Deny);
+    // Nothing to offer is no.
+    assert_eq!(r.engine.share(&who("org.x.c"), Vec::new()), Verdict::Deny);
+    r.engine.set_locked(true);
+    assert_eq!(r.engine.share(&Who::Host, screen), Verdict::Deny);
+}
+
+fn asked_of(e: &mut Engine, id: &str) -> Question {
+    e.take_events()
+        .into_iter()
+        .find_map(|o| match o {
+            Out::Ask(q) if q.app.as_str() == id => Some(q),
+            _ => None,
+        })
+        .expect("a question")
+}
+
+// Where an app came from is known only from its launch: a record made any
+// other way is unknown, and unknown takes the password.
+#[test]
+fn rule_08_a_record_made_without_a_launch_takes_the_password() {
+    type Make = fn(&mut Engine, &AppId);
+    let ways: [(&str, Make); 5] = [
+        ("set", |e, a| { e.set(a, CAM, Setting::Ask).unwrap(); }),
+        ("flags", |e, a| { e.set_flags(a, false, false, true).unwrap(); }),
+        ("take-everything", |e, a| { e.take_everything(a).unwrap(); }),
+        ("contained", |e, a| { e.set_kind(a, Kind::Contained, None).unwrap(); }),
+        ("answer", |e, a| {
+            let who = Who::App { app: a.clone(), flatpak: false };
+            assert!(matches!(e.check(&who, CAM, None), Verdict::Wait(_)));
+            let q = asked(e);
+            e.answer(q.id, q.nonce, None).unwrap();
+        }),
+    ];
+    for (way, make) in ways {
+        let mut r = rig();
+        let a = app(&format!("org.x.{way}"));
+        make(&mut r.engine, &a);
+        assert!(r.engine.store().app(&a).is_some(), "{way} made no record");
+        assert_eq!(r.engine.set_kind(&a, Kind::Full, None), Err(Refused::Password), "{way}");
+        reopen(&mut r);
+        assert_eq!(r.engine.set_kind(&a, Kind::Full, None), Err(Refused::Password), "{way}, after a restart");
+    }
+}
+
+fn from(e: &mut Engine, instance: &str, id: &str, downloaded: bool, contained_by_default: bool) -> Kind {
+    let l = Launch { app: app(id), name: "A".into(), downloaded, contained_by_default, force_contained: false };
+    let kind = e.launch(instance, &l).kind;
+    e.closed(instance);
+    kind
+}
+
+#[test]
+fn rule_08_only_a_package_launch_clears_the_password() {
+    let mut r = rig();
+    // A website is not a package.
+    from(&mut r.engine, "1", "org.x.web", false, true);
+    assert_eq!(r.engine.set_kind(&app("org.x.web"), Kind::Full, None), Err(Refused::Password));
+    from(&mut r.engine, "2", "org.x.pkg", false, false);
+    assert_eq!(r.engine.set_kind(&app("org.x.pkg"), Kind::Full, None), Ok(Effect::Now));
+    r.engine.set_flags(&app("org.x.pkg"), true, true, true).unwrap();
+    // Something else under the same id: full access and the risks, given
+    // without a password, don't pass to it, and it stays downloaded.
+    assert_eq!(from(&mut r.engine, "3", "org.x.pkg", true, true), Kind::Contained);
+    let record = r.engine.store().app(&app("org.x.pkg")).unwrap().clone();
+    assert!(record.downloaded && !record.x11 && !record.userns);
+    from(&mut r.engine, "4", "org.x.pkg", false, false);
+    assert!(r.engine.store().app(&app("org.x.pkg")).unwrap().downloaded, "never lowered");
+    assert_eq!(r.engine.set_kind(&app("org.x.pkg"), Kind::Full, None), Err(Refused::Password));
+}
+
+#[test]
+fn rule_08_a_stored_record_of_unknown_origin_takes_the_password() {
+    let mut r = rig();
+    let old = br#"{"version":1,"apps":{"org.x.old":{"name":"Old","kind":"full","x11":true}}}"#;
+    std::fs::create_dir_all(r.sandbox.paths.store().parent().unwrap()).unwrap();
+    std::fs::write(r.sandbox.paths.store(), old).unwrap();
+    reopen(&mut r);
+    assert!(r.engine.store().broken().is_none());
+    assert_eq!(r.engine.set_kind(&app("org.x.old"), Kind::Full, None), Err(Refused::Password));
+    assert_eq!(from(&mut r.engine, "1", "org.x.old", true, true), Kind::Contained);
+}
+
+#[test]
+fn rule_08_x11_and_namespaces_take_the_password_for_what_is_not_a_package() {
+    let mut r = rig();
+    from(&mut r.engine, "1", "org.x.dl", true, false);
+    let dl = app("org.x.dl");
+    assert_eq!(r.engine.set_flags(&dl, true, false, true), Err(Refused::Password));
+    assert_eq!(r.engine.set_flags(&dl, false, true, true), Err(Refused::Password));
+    assert_eq!(r.engine.set_risks(&dl, true, true, true, Some(b"guess")), Err(Refused::Password));
+    assert!(r.engine.set_risks(&dl, true, true, true, Some(b"sesame")).is_ok());
+    // Kept at the next launch: the password was given.
+    from(&mut r.engine, "2", "org.x.dl", true, false);
+    let record = r.engine.store().app(&dl).unwrap().clone();
+    assert!(record.x11 && record.userns);
+    // Turning them off, and the graphics card, ask for nothing.
+    assert!(r.engine.set_flags(&dl, false, false, false).is_ok());
+}

@@ -281,6 +281,11 @@ check "Hearth's own portals.conf" grep -q "ScreenCast=forge" "$R/usr/lib/hearth/
 check "the portal's name starts the session helper" grep -qx "Exec=/usr/bin/hearth-session portal-backend" \
     "$R/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
 check "portal drop-in" has "$R/usr/lib/systemd/user/xdg-desktop-portal.service.d/50-hearth.conf"
+check "streamer drop-in" grep -qx "ExecStart=/usr/bin/hearth-session portal-wlr" \
+    "$R/usr/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf"
+check "streamer's chooser" grep -qx "chooser_cmd=/usr/bin/hearth-portal choose" \
+    "$R/usr/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
+check "no system-wide streamer config" test ! -e "$R/etc/xdg/xdg-desktop-portal-wlr"
 check "broker unit" has "$R/usr/lib/systemd/user/touchstone.service"
 check "the session wants the broker" grep -q "Wants=.*touchstone.service" "$R/usr/lib/systemd/user/hearth-session.target"
 check "nothing enables the broker" bash -c '! find "$1/usr/lib/systemd/user" -path "*.wants/touchstone.service" | grep -q .' _ "$R"

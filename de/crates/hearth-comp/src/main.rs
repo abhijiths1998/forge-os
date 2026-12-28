@@ -46,6 +46,7 @@ mod vkeyboard;
 mod wallpaper;
 mod watchdog;
 mod win;
+mod window_capture;
 mod winit;
 mod wm;
 mod xwayland;

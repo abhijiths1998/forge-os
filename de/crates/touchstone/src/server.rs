@@ -2,8 +2,8 @@
 //! question times out; with no question up there is no timer at all.
 
 use std::{
-    collections::{HashMap, HashSet},
-    io::{self, Write},
+    collections::{BTreeSet, HashMap, HashSet},
+    io::{self, Read, Write},
     os::{
         fd::{AsRawFd, RawFd},
         unix::{
@@ -12,16 +12,18 @@ use std::{
         },
     },
     path::{Path, PathBuf},
+    process::{Child, ChildStdout, Command, Stdio},
     time::{Duration, Instant},
 };
 
 use forge_ipc::{decode, encode};
 
 use crate::{
-    engine::{Engine, Out, Verdict, Who, random_u64},
+    engine::{Engine, Out, Source, Verdict, Who, random_u64},
     identity,
+    media::{Graph, User},
     ipc::{AppState, ClientMsg, Event, MAX_FRAME, PROTOCOL_VERSION, Reply, Request, Role, ServerMsg, Subject},
-    types::{AppId, Effect, Permission},
+    types::{AppId, Effect, Permission, Term},
 };
 
 /// Which programs may take which role, by executable path. A program with the
@@ -80,7 +82,56 @@ pub struct Server {
     /// "off" still finds the app when the program has exited, and a gate that
     /// disappears takes its reports with it.
     held: Vec<Held>,
+    /// Shares waiting for the compositor to say what there is.
+    listing: Vec<Listing>,
+    next_listing: u64,
+    /// Questions with a picker, by question id.
+    picks: HashMap<u64, Picking>,
+    /// Where the compositor may put previews.
+    previews: PathBuf,
+    media: Option<Media>,
 }
+
+/// The watcher of the PipeWire graph.
+struct Media {
+    command: PathBuf,
+    /// `None` while there is no server to watch.
+    running: Option<(Child, ChildStdout, Graph)>,
+    /// When to try again, and how long the wait after that is.
+    again: Instant,
+    wait: Duration,
+    seen: BTreeSet<(User, Permission)>,
+}
+
+impl Drop for Media {
+    fn drop(&mut self) {
+        if let Some((mut child, ..)) = self.running.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// The connection number under which the graph's streams are filed.
+const GRAPH: u64 = 0;
+
+struct Listing {
+    request: u64,
+    conn: u64,
+    id: u32,
+    who: Who,
+    types: u32,
+    by: Instant,
+}
+
+struct Picking {
+    offered: Vec<String>,
+    previews: Vec<String>,
+    chosen: Option<String>,
+}
+
+/// How long the compositor has to say what there is.
+const SOURCES_MS: u64 = 3000;
 
 struct Held {
     conn: u64,
@@ -113,7 +164,78 @@ impl Server {
         listener.set_nonblocking(true)?;
         // Before anyone connects, so every byte comes with its writer.
         pass_credentials(&listener)?;
-        Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new(), stopping: Vec::new(), held: Vec::new() })
+        Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new(), stopping: Vec::new(), held: Vec::new(), listing: Vec::new(), next_listing: 1, picks: HashMap::new(), previews: socket.with_file_name("previews"), media: None })
+    }
+
+    /// Watches the PipeWire graph with `pw-dump` for who records.
+    pub fn watch_media(&mut self, command: PathBuf) {
+        self.media = Some(Media { command, running: None, again: Instant::now(), wait: Duration::from_secs(1), seen: BTreeSet::new() });
+        self.start_media();
+    }
+
+    fn start_media(&mut self) {
+        let Some(media) = self.media.as_mut().filter(|m| m.running.is_none() && Instant::now() >= m.again) else { return };
+        let child = Command::new(&media.command).args(["--monitor", "--no-colors"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        media.running = child.ok().and_then(|mut child| {
+            let out = child.stdout.take()?;
+            // SAFETY: a descriptor we own.
+            let flags = unsafe { libc::fcntl(out.as_raw_fd(), libc::F_GETFL) };
+            unsafe { libc::fcntl(out.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) };
+            Some((child, out, Graph::default()))
+        });
+        if media.running.is_none() {
+            media.again = Instant::now() + media.wait;
+        }
+    }
+
+    fn read_media(&mut self) {
+        let Some(media) = self.media.as_mut() else { return };
+        let Some((child, out, graph)) = media.running.as_mut() else { return };
+        let mut now = None;
+        let mut buf = [0u8; 1 << 16];
+        let ended = loop {
+            match out.read(&mut buf) {
+                Ok(0) => break true,
+                Ok(n) => {
+                    media.wait = Duration::from_secs(1);
+                    now = graph.feed(&buf[..n]).or(now);
+                }
+                Err(e) => break e.kind() != io::ErrorKind::WouldBlock,
+            }
+        };
+        if ended {
+            let _ = child.kill();
+            let _ = child.wait();
+            media.running = None;
+            media.again = Instant::now() + media.wait;
+            // Seldom while there is nothing there.
+            media.wait = (media.wait * 2).min(Duration::from_secs(60));
+            now = Some(BTreeSet::new());
+        }
+        let Some(now) = now else { return };
+        let before = std::mem::replace(&mut media.seen, now.clone());
+        for (user, permission) in before.difference(&now) {
+            self.graph_use(user, *permission, false);
+        }
+        for (user, permission) in now.difference(&before) {
+            self.graph_use(user, *permission, true);
+        }
+    }
+
+    fn graph_use(&mut self, user: &User, permission: Permission, on: bool) {
+        let subject = match user {
+            User::App(id) => Subject::Portal(id.clone()),
+            User::Pid(pid) => {
+                // The launcher's sound proxy records for a box and says so
+                // itself, under the box's name.
+                let exe = std::fs::read_link(format!("/proc/{pid}/exe")).unwrap_or_default();
+                if on && self.roles.of(&exe).contains(&Role::Launcher) {
+                    return;
+                }
+                Subject::Pid(*pid)
+            }
+        };
+        self.in_use(GRAPH, subject, permission, on);
     }
 
     /// Serves until `stop` has something to read or is closed (`None`: forever).
@@ -127,7 +249,12 @@ impl Server {
                 fds.push(pollfd(c.stream.as_raw_fd(), want));
             }
             let confirm = self.stopping.iter().map(|s| s.by.saturating_duration_since(Instant::now()).as_millis() as u64 + 1).min();
-            let next = self.engine.next_deadline().into_iter().chain(confirm).min();
+            let media = self.media.as_ref();
+            let watched = media.and_then(|m| m.running.as_ref()).map_or(-1, |(_, out, _)| out.as_raw_fd());
+            let retry = media.filter(|m| m.running.is_none()).map(|m| m.again.saturating_duration_since(Instant::now()).as_millis() as u64 + 1);
+            fds.push(pollfd(watched, libc::POLLIN));
+            let listing = self.listing.iter().map(|l| l.by.saturating_duration_since(Instant::now()).as_millis() as u64 + 1).min();
+            let next = self.engine.next_deadline().into_iter().chain(confirm).chain(listing).chain(retry).min();
             let wait = next.map_or(-1, |ms| ms.min(i32::MAX as u64) as i32);
             // SAFETY: a valid array of pollfd of this length.
             if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, wait) } < 0 {
@@ -141,6 +268,10 @@ impl Server {
                 return Ok(());
             }
             self.engine.tick();
+            self.start_media();
+            if fds.last().is_some_and(|f| f.revents != 0) {
+                self.read_media();
+            }
             if fds[0].revents != 0 {
                 self.accept();
             }
@@ -287,11 +418,11 @@ impl Server {
         let (pid, has) = (c.pid, c.roles.clone());
         let allowed: &[Role] = match &req {
             Register(_) | Ready { .. } => &[Role::Launcher],
-            Check { .. } | InUse { .. } => &[Role::Gate],
+            Check { .. } | InUse { .. } | Share { .. } | Sources { .. } | SourceGone { .. } => &[Role::Gate],
             Locked(_) => &[Role::Gate, Role::Prompter],
-            Answer { .. } => &[Role::Prompter],
+            Answer { .. } | Choose { .. } => &[Role::Prompter],
             Stop { .. } | Apps => &[Role::Admin, Role::Prompter],
-            Set { .. } | TakeEverything { .. } | SetKind { .. } | SetFlags { .. } | Activity | ResetStore => &[Role::Admin],
+            Set { .. } | TakeEverything { .. } | SetKind { .. } | SetFlags { .. } | SetRisks { .. } | Activity | ResetStore => &[Role::Admin],
         };
         // A launcher may also ask and report for the box it started: that is
         // how sound gets the microphone question.
@@ -390,9 +521,79 @@ impl Server {
                 self.engine.set_kind(&app, kind, password.as_ref().map(|s| s.0.as_slice())).map(Reply::Changed).map_err(text)
             }
             SetFlags { app, x11, userns, gpu } => self.engine.set_flags(&app, x11, userns, gpu).map(Reply::Changed).map_err(text),
+            SetRisks { app, x11, userns, gpu, password } => {
+                self.engine.set_risks(&app, x11, userns, gpu, password.as_ref().map(|s| s.0.as_slice())).map(Reply::Changed).map_err(text)
+            }
             Activity => Ok(Reply::Activity(self.engine.activity())),
             ResetStore => self.engine.reset_store().map(|()| Reply::Ok).map_err(text),
+            Share { subject, types } => {
+                let who = self.subject(&subject);
+                if self.engine.sharer(&who).is_none() || self.listing.iter().filter(|l| l.conn == conn).count() >= 4 {
+                    return Some(Ok(Reply::Picked(None)));
+                }
+                let request = self.next_listing;
+                self.next_listing += 1;
+                let by = Instant::now() + Duration::from_millis(SOURCES_MS);
+                self.listing.push(Listing { request, conn, id: req_id, who, types, by });
+                self.broadcast(&[Role::Gate], Event::ListSources { request, types });
+                return None;
+            }
+            Sources { request, sources } => {
+                self.sources(request, sources);
+                Ok(Reply::Ok)
+            }
+            Choose { question, nonce, source } => {
+                if !self.picks.get(&question).is_some_and(|p| p.offered.contains(&source)) {
+                    return Some(Err("that wasn't offered".into()));
+                }
+                let result = self.engine.answer(question, nonce, Some(Term::Once));
+                if let (Ok(()), Some(p)) = (&result, self.picks.get_mut(&question)) {
+                    p.chosen = Some(source);
+                }
+                result.map(|()| Reply::Ok).map_err(text)
+            }
+            SourceGone { source } => {
+                self.broadcast(&[Role::Gate], Event::SourceGone { source });
+                Ok(Reply::Ok)
+            }
         })
+    }
+
+    /// The compositor said what there is: now the user can be asked.
+    fn sources(&mut self, request: u64, mut sources: Vec<Source>) {
+        sources.truncate(64);
+        let previews: Vec<String> = sources.iter().filter_map(|s| s.preview.clone()).collect();
+        let Some(at) = self.listing.iter().position(|l| l.request == request) else {
+            self.forget_previews(&previews);
+            return;
+        };
+        let l = self.listing.remove(at);
+        sources.retain(|s| l.types & if s.window { 2 } else { 1 } != 0);
+        let offered = sources.iter().map(|s| s.id.clone()).collect();
+        match self.engine.share(&l.who, sources) {
+            Verdict::Wait(q) => {
+                self.waiting.entry(q).or_default().push((l.conn, l.id));
+                self.picks.insert(q, Picking { offered, previews, chosen: None });
+            }
+            _ => {
+                self.forget_previews(&previews);
+                self.reply(l.conn, l.id, Ok(Reply::Picked(None)));
+            }
+        }
+    }
+
+    fn forget_previews(&self, paths: &[String]) {
+        for path in paths.iter().map(Path::new).filter(|p| p.parent() == Some(&self.previews)) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    fn end_listing(&mut self) {
+        let now = Instant::now();
+        while let Some(at) = self.listing.iter().position(|l| l.by <= now) {
+            let l = self.listing.remove(at);
+            self.reply(l.conn, l.id, Ok(Reply::Picked(None)));
+        }
     }
 
     /// "It is taken back" waits for the gate to say the stream is over.
@@ -486,14 +687,23 @@ impl Server {
     fn settle(&mut self) {
         loop {
             self.confirm_stops();
+            self.end_listing();
             let events = self.engine.take_events();
             for out in &events {
                 match out {
                     Out::Ask(q) => self.broadcast(&[Role::Prompter], Event::Ask(q.clone())),
                     Out::Withdrawn(q) => self.broadcast(&[Role::Prompter], Event::Withdrawn(*q)),
                     Out::Answered { question, allow } => {
+                        let pick = self.picks.remove(question);
+                        if let Some(p) = &pick {
+                            self.forget_previews(&p.previews);
+                        }
+                        let reply = match pick {
+                            Some(p) => Reply::Picked(p.chosen.filter(|_| *allow)),
+                            None => Reply::Decision(*allow),
+                        };
                         for (conn, id) in self.waiting.remove(question).unwrap_or_default() {
-                            self.reply(conn, id, Ok(Reply::Decision(*allow)));
+                            self.reply(conn, id, Ok(reply.clone()));
                         }
                     }
                     Out::Revoked { app, permission } => self.revoked(app, *permission),
@@ -514,6 +724,7 @@ impl Server {
                     list.retain(|(conn, _)| conn != id);
                 }
                 self.stopping.retain(|s| s.conn != *id);
+                self.listing.retain(|l| l.conn != *id);
                 let mut i = 0;
                 while i < self.held.len() {
                     if self.held[i].conn == *id {

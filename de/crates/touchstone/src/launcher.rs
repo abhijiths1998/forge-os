@@ -11,7 +11,7 @@ use std::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{
             ffi::OsStrExt,
-            fs::{DirBuilderExt, PermissionsExt},
+            fs::{DirBuilderExt, MetadataExt, PermissionsExt},
             process::CommandExt,
         },
     },
@@ -153,8 +153,11 @@ fn from_desktop(paths: &Paths, id: &str) -> io::Result<App> {
     let website = get("X-Diecast").is_some() || argv[0] == "diecast";
     let outside = get("X-Smelter").is_some() || website;
     // Installed by a package manager, or a website the user added: everything
-    // else counts as downloaded (no network until given).
-    let downloaded = get("X-Smelter").is_some() || (*dir == paths.data && !website);
+    // else counts as downloaded (no network until given). "A package
+    // manager" is checked on the file, not on where the environment says to
+    // look: root's, under the name asked for.
+    let packaged = *dir != paths.data && installed_by_root(&dir.join("applications").join(&name));
+    let downloaded = get("X-Smelter").is_some() || (!packaged && !website);
     Ok(App {
         id,
         name: get("Name").unwrap_or(stem).to_string(),
@@ -164,6 +167,10 @@ fn from_desktop(paths: &Paths, id: &str) -> io::Result<App> {
         contained_by_default: outside,
         flatpak,
     })
+}
+
+fn installed_by_root(entry: &Path) -> bool {
+    fs::canonicalize(entry).ok().filter(|real| real.file_name() == entry.file_name()).and_then(|real| fs::metadata(real).ok()).is_some_and(|m| m.uid() == 0)
 }
 
 /// A desktop entry's Exec line without its field codes.
