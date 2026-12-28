@@ -357,7 +357,12 @@ class _Taskbar extends StatelessWidget {
             child: Opacity(
               opacity: compact && t.minimized ? 0.5 : 1,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                AppIcon(path: s.appFor(t)?.iconPath ?? '', name: s.appFor(t)?.name ?? t.appId, size: 18),
+                Waiting(
+                  waiting: t.attention,
+                  name: s.appFor(t)?.name ?? t.appId,
+                  dot: 8,
+                  child: AppIcon(path: s.appFor(t)?.iconPath ?? '', name: s.appFor(t)?.name ?? t.appId, size: 18),
+                ),
                 if (!compact) ...[
                   const SizedBox(width: 6),
                   ConstrainedBox(

@@ -32,6 +32,15 @@ void main() {
     });
   });
 
+  test('a waiting window is the one a click brings, even from another workspace', () {
+    final windows = [window(1, focused: true), window(2), window(3, workspace: 2, attention: true)];
+    expect((dockClick(windows, lastUsed: 2) as FocusWindow).window, 3);
+    // Nothing waiting any more: the usual cycle.
+    expect((dockClick([window(1, focused: true), window(2)]) as FocusWindow).window, 2);
+    final entries = dockEntries([], [desktop('a')], windows, (t) => desktop('a'));
+    expect(entries.single.waiting, isTrue);
+  });
+
   test('pinned apps that are installed come first, then what else runs', () {
     final apps = [desktop('files'), desktop('notes'), desktop('game')];
     final entries = dockEntries(

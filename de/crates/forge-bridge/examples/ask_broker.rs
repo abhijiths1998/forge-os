@@ -6,6 +6,9 @@
 //!     [share:APP:TITLE|TITLE…[:PREVIEWS]]
 //!
 //! APP is `org.example.<name>`; the name shown is <name>, capitalised.
+//! `churn:N` puts a question up and takes it down N times, at uneven intervals,
+//! so the shell makes and destroys its surface over and over.
+//! `held:APP:PERMISSION` asks, waits for the answer however long, and prints it.
 //! `wait:SECONDS` pauses before the next one. `share` raises the picker (only
 //! one a run): a screen and a window per title, with PREVIEWS/<n>.png beside
 //! them if there; the app `host` is a program that isn't boxed.
@@ -46,7 +49,7 @@ fn main() {
 
     let apps: Vec<String> = args[1..]
         .iter()
-        .filter(|a| !a.starts_with("wait:") && !a.starts_with("share:host:"))
+        .filter(|a| !a.starts_with("wait:") && !a.starts_with("churn:") && !a.starts_with("share:host:"))
         .filter_map(|a| a.split(':').nth(1))
         .map(|id| {
             let last = id.rsplit('.').next().unwrap();
@@ -75,6 +78,30 @@ fn main() {
             thread::sleep(Duration::from_secs(secs.parse().expect("seconds")));
             continue;
         }
+        if let Some(cycles) = arg.strip_prefix("churn:") {
+            churn(&socket, cycles.parse().expect("cycles"));
+            continue;
+        }
+        // "held:APP:PERMISSION": asks and waits for the answer, to be printed.
+        if let Some(what) = arg.strip_prefix("held:") {
+            let (app, permission) = what.split_once(':').expect("held:APP:PERMISSION");
+            let subject = Subject::Portal(app.to_string());
+            let permission = permission.parse().expect("a permission");
+            let mut gate = Client::connect(&socket, "gate").unwrap();
+            thread::spawn(move || {
+                loop {
+                    let asked = std::time::Instant::now();
+                    let reply = gate.request(Request::Check { subject: subject.clone(), permission, app_words: None });
+                    // Refused at once until the shell is there to ask.
+                    if asked.elapsed() > Duration::from_secs(1) {
+                        println!("answered {reply:?}");
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(200));
+                }
+            });
+            continue;
+        }
         if let Some(share_args) = arg.strip_prefix("share:") {
             gates.push(share(&socket, share_args));
             continue;
@@ -100,6 +127,34 @@ fn main() {
     loop {
         thread::park();
     }
+}
+
+fn churn(socket: &Path, cycles: u32) {
+    let mut gate = Client::connect(socket, "gate").unwrap();
+    // Uneven, so the surface comes and goes at every point of a frame.
+    let mut n: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut pause = |most: u64| {
+        n ^= n << 13;
+        n ^= n >> 7;
+        n ^= n << 17;
+        thread::sleep(Duration::from_millis(n % most));
+    };
+    for i in 0..cycles {
+        let subject = Subject::Portal(format!("org.example.churn{i}"));
+        let check = Request::Check { subject, permission: "camera".parse().unwrap(), app_words: None };
+        gate.send(check).unwrap();
+        pause(250);
+        gate.send(Request::Locked(true)).unwrap();
+        pause(60);
+        gate.send(Request::Locked(false)).unwrap();
+        pause(120);
+        if i % 50 == 49 {
+            println!("churned {}", i + 1);
+        }
+    }
+    // Wait until the broker has read all of it: what is asked next comes on
+    // another connection, and a lock still on its way here would deny it.
+    gate.request(Request::Locked(false)).unwrap();
 }
 
 /// The portal asking to share, and the compositor's list of what there is.

@@ -1,6 +1,7 @@
 // Small pieces every surface uses: app icons, hover buttons, glass panels.
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -195,6 +196,56 @@ class AppIcon extends StatelessWidget {
         name.isEmpty ? '?' : name.characters.first.toUpperCase(),
         style: TextStyle(decoration: TextDecoration.none, color: p.onPrimary, fontSize: size * 0.55, fontWeight: FontWeight.w600),
       ),
+    );
+  }
+}
+
+/// An app with a window that wants to be looked at (it opened or was raised
+/// while the person was busy elsewhere): a dot on its icon, and words for a
+/// screen reader. The dot swells once as it appears and is then still, so an
+/// idle desktop draws nothing.
+class Waiting extends StatelessWidget {
+  const Waiting({super.key, required this.waiting, required this.name, required this.child, this.dot = 10});
+  final bool waiting;
+  final String name;
+  final Widget child;
+  final double dot;
+
+  static const pulse = Duration(milliseconds: 600);
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      container: waiting,
+      liveRegion: waiting,
+      label: waiting ? '$name is waiting' : null,
+      child: Stack(clipBehavior: Clip.none, children: [
+        child,
+        if (waiting)
+          Positioned(
+            key: const ValueKey('waiting'),
+            right: -dot / 4,
+            top: -dot / 4,
+            width: dot,
+            height: dot,
+            child: IgnorePointer(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : pulse,
+                builder: (context, t, child) => Transform.scale(scale: 1 + 0.7 * math.sin(math.pi * t), child: child),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: accent,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: dot / 6),
+                    boxShadow: const [BoxShadow(color: Color(0x660B1024), blurRadius: 3)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

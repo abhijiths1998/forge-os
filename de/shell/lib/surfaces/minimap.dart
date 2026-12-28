@@ -20,9 +20,10 @@ class MapWorkspace {
 }
 
 class MapWindow {
-  const MapWindow({required this.id, required this.icon, required this.name});
+  const MapWindow({required this.id, required this.icon, required this.name, this.waiting = false});
   final int id;
   final String icon, name;
+  final bool waiting;
 }
 
 /// The workspaces worth showing: those with windows, and the current one.
@@ -30,7 +31,7 @@ List<MapWorkspace> mapWorkspaces(List<Toplevel> windows, int active, ({String ic
   final by = <int, List<MapWindow>>{active: []};
   for (final t in [...windows]..sort((a, b) => a.id.compareTo(b.id))) {
     final l = look(t);
-    (by[t.workspace] ??= []).add(MapWindow(id: t.id, icon: l.icon, name: l.name));
+    (by[t.workspace] ??= []).add(MapWindow(id: t.id, icon: l.icon, name: l.name, waiting: t.attention));
   }
   return [for (final id in by.keys.toList()..sort()) MapWorkspace(id: id, active: id == active, windows: by[id]!)];
 }
@@ -100,7 +101,18 @@ class Minimap extends StatelessWidget {
   Widget _icons(MapWorkspace w, int cap) {
     if (w.windows.isEmpty) return const SizedBox(width: minimapEmpty - minimapPad * 2);
     final number = weighted(650, size: 11, color: style.dim).copyWith(fontFeatures: tabularFigures);
-    if (cap == 0) return SizedBox(width: minimapMore, child: Text('${w.windows.length}', textAlign: TextAlign.center, style: number));
+    // Windows that are only counted still say that one of them is waiting.
+    Widget count(String text, Iterable<MapWindow> hidden) {
+      final waiting = hidden.where((x) => x.waiting).firstOrNull;
+      return Waiting(
+        waiting: waiting != null,
+        name: waiting?.name ?? '',
+        dot: 7,
+        child: SizedBox(width: minimapMore, child: Text(text, textAlign: TextAlign.center, style: number)),
+      );
+    }
+
+    if (cap == 0) return count('${w.windows.length}', w.windows);
     final shown = w.windows.take(cap).toList();
     return Row(mainAxisSize: MainAxisSize.min, children: [
       for (final (i, x) in shown.indexed) ...[
@@ -110,7 +122,7 @@ class Minimap extends StatelessWidget {
       if (w.windows.length > shown.length)
         Padding(
           padding: const EdgeInsets.only(left: minimapIconGap),
-          child: SizedBox(width: minimapMore, child: Text('+${w.windows.length - shown.length}', textAlign: TextAlign.center, style: number)),
+          child: count('+${w.windows.length - shown.length}', w.windows.skip(shown.length)),
         ),
     ]);
   }
@@ -133,7 +145,7 @@ class Minimap extends StatelessWidget {
       child: GestureDetector(
         onTap: () => onFocus(x.id),
         onTertiaryTapUp: (_) => onClose(x.id),
-        child: MouseRegion(cursor: SystemMouseCursors.click, child: tile),
+        child: MouseRegion(cursor: SystemMouseCursors.click, child: Waiting(waiting: x.waiting, name: x.name, dot: 8, child: tile)),
       ),
     );
   }

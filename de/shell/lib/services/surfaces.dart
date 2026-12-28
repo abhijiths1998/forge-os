@@ -36,7 +36,7 @@ Object _signature(String role) {
         s.locked,
         s.popup == Popup.dockMenu,
         s.dockPinned.join(','),
-        for (final t in s.toplevels) '${t.id}:${t.appId}:${s.appFor(t) == null ? t.title : ''}',
+        for (final t in s.toplevels) '${t.id}:${t.appId}:${t.attention}:${s.appFor(t) == null ? t.title : ''}',
       ].toString();
     case 'playing':
       return [look, s.locked, sys?.media, identityHashCode(s.mediaAt)].toString();
@@ -56,7 +56,7 @@ Object _signature(String role) {
         // The still-water pill shows live figures; ShellState decides which
         // ticks move them enough to draw.
         if (still) s.statsSerial,
-        for (final t in s.toplevels) '${t.id}:${t.appId}:${t.workspace}${still ? '' : ':${t.minimized}:${t.focused}:${t.title}'}',
+        for (final t in s.toplevels) '${t.id}:${t.appId}:${t.workspace}:${t.attention}${still ? '' : ':${t.minimized}:${t.focused}:${t.title}'}',
         // The other styles show the open popup, dots per workspace and stats.
         if (!still) ...[s.popup, for (final w in s.workspaces) '${w.id}:${w.windows}:${w.tiling}', _stats(sys)],
       ].toString();

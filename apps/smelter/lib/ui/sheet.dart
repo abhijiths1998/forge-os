@@ -242,7 +242,7 @@ class _SheetState extends State<_Sheet> {
             const SizedBox(height: 4),
             Text(
                 'Read and delete your files, use your camera, microphone and screen, see passwords you copy, and '
-                'use the internet. Touchstone can\'t stop it later, except by removing it.',
+                'use the internet. You can put it back in its box later, but that can\'t undo what it did.',
                 style: weighted(500, size: 14, color: p.onAccent, height: 1.45)),
           ]),
         ),

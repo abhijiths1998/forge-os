@@ -557,20 +557,32 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
 // may show one frame at the old size. The engine has no setting for it, so the
 // subsurface is read out of its private structs, every step checked, and again
 // whenever the engine may have made a new one.
+// The layout this relies on is that of one engine: the build stops on another
+// (CMakeLists.txt says what to recheck), and the sizes of both types are
+// compared before a field is read, as a wrong offset could crash in G_IS_OBJECT.
 static void desync_subsurface(GtkWidget* renderer, gpointer) {
-  // FlViewRendererSubsurface: its parent, engine, sized_to_content, subsurface.
-  GTypeQuery parent;
+  if (!gtk_widget_get_realized(renderer)) return;  // no subsurface yet
+  // FlViewRendererSubsurface: its parent, then ten pointer-sized fields, of
+  // which the third is the subsurface. FlSubsurface: GObject, wl_surface,
+  // wl_subsurface.
+  GTypeQuery parent, self, sub;
   g_type_query(g_type_parent(G_OBJECT_TYPE(renderer)), &parent);
-  G_STATIC_ASSERT(sizeof(gpointer) == 8);
-  GObject* subsurface = *reinterpret_cast<GObject**>(reinterpret_cast<char*>(renderer) + parent.instance_size + 2 * sizeof(gpointer));
-  if (subsurface == nullptr) return;  // not realized yet
-  // FlSubsurface: GObject, wl_surface, wl_subsurface.
+  g_type_query(G_OBJECT_TYPE(renderer), &self);
+  const GType sub_type = g_type_from_name("FlSubsurface");
+  if (sub_type != 0) g_type_query(sub_type, &sub);
   wl_proxy* proxy = nullptr;
-  if (G_IS_OBJECT(subsurface) && g_strcmp0(G_OBJECT_TYPE_NAME(subsurface), "FlSubsurface") == 0) {
-    proxy = *reinterpret_cast<wl_proxy**>(reinterpret_cast<char*>(subsurface) + sizeof(GObject) + sizeof(gpointer));
+  if (sub_type != 0 && sub.instance_size == sizeof(GObject) + 2 * sizeof(gpointer) &&
+      self.instance_size == parent.instance_size + 10 * sizeof(gpointer)) {
+    GObject* subsurface = *reinterpret_cast<GObject**>(reinterpret_cast<char*>(renderer) + parent.instance_size + 2 * sizeof(gpointer));
+    if (subsurface == nullptr) return;  // the window has no surface just now
+    if (G_IS_OBJECT(subsurface) && G_OBJECT_TYPE(subsurface) == sub_type) {
+      proxy = *reinterpret_cast<wl_proxy**>(reinterpret_cast<char*>(subsurface) + sizeof(GObject) + sizeof(gpointer));
+    }
   }
   if (proxy == nullptr || g_strcmp0(wl_proxy_get_class(proxy), "wl_subsurface") != 0) {
-    g_warning("Flutter's view is not laid out as expected: the shell may freeze");
+    static gboolean said = FALSE;
+    if (!said) g_warning("Flutter's view is not laid out as expected: the shell may freeze");
+    said = TRUE;
     return;
   }
   wl_subsurface_set_desync(reinterpret_cast<wl_subsurface*>(proxy));

@@ -311,7 +311,8 @@ pkexec inside). Words for the sheet and Temper:
 - choice: "Full access" / "Runs outside the box, as you. Needs your password."
 - warning: "{name} could do anything you can" / "Read and delete your files,
   use your camera, microphone and screen, see passwords you copy, and use the
-  internet. Touchstone can't stop it later, except by removing it."
+  internet. You can put it back in its box later, but
+  that can't undo what it did."
 - added for an unpacked package: "Anything in it that asks for the
   administrator password will not work."
 

@@ -17,6 +17,7 @@ import 'settings_test.dart' show setEnv;
 final release = '${Directory.current.parent.path}/target/release';
 const reel = 'file.Reel_AppImage.h0123456789abcdef';
 const huddle = 'org.example.huddle';
+const ledger = 'unpacked.ledger.h0123456789abcdef';
 
 void entry(Directory dir, String stem, String name, String exec, [String extra = '']) {
   File('${dir.path}/share/applications/$stem.desktop')
@@ -52,6 +53,7 @@ void main() {
     entry(dir, 'org.example.pastebuddy', 'PasteBuddy', 'touchstone run org.example.pastebuddy', 'X-Smelter=1\n');
     entry(dir, 'org.example.draw', 'Draw', 'flatpak run org.example.draw', 'X-Flatpak=org.example.draw\n');
     entry(dir, 'org.example.terminal', 'Terminal', 'meniscus');
+    entry(dir, ledger, 'Ledger', 'touchstone run $ledger', 'X-Smelter=1\n');
   });
   tearDown(() {
     running?.kill();
@@ -219,7 +221,11 @@ void main() {
     final m = await open(tester);
     await select(tester, m, 'PasteBuddy');
     expect(app(m, 'org.example.pastebuddy').needsPassword, isTrue);
+    expect(find.text('Runs outside the box, as you. Needs your password.'), findsOneWidget);
     await press(tester, find.text('Give full access…'));
+    expect(find.text('PasteBuddy could do anything you can'), findsOneWidget);
+    expect(find.textContaining('see passwords you copy'), findsOneWidget);
+    expect(find.textContaining('administrator password'), findsNothing, reason: 'not unpacked');
     final field = find.byType(TextField);
     expect(tester.widget<TextField>(field.last).obscureText, isTrue);
     await tester.enterText(field.last, 'wrong');
@@ -238,10 +244,45 @@ void main() {
 
     // An installed package: asked to confirm, not for a password.
     await select(tester, m, 'Huddle');
+    expect(find.text('Runs outside the box, as you.'), findsOneWidget);
     await press(tester, find.text('Give full access…'));
     expect(find.text('Your password'), findsNothing);
     await tester.tap(find.text('Give full access'));
     await wait(tester, () => app(m, huddle).full);
+  });
+
+  testWidgets('an unpacked package is said to have no administrator rights', (tester) async {
+    final m = await open(tester);
+    await select(tester, m, 'Ledger');
+    await press(tester, find.text('Give full access…'));
+    expect(find.textContaining('Anything in it that asks for the administrator password will not work.'), findsOneWidget);
+  });
+
+  testWidgets('forgetting an app takes its record and nothing else', (tester) async {
+    const darkroom = 'org.example.darkroom';
+    final m = await open(tester);
+    await select(tester, m, 'Darkroom');
+    final log = m.permissions.activity.where((e) => e.app == darkroom).length;
+    expect(app(m, darkroom).folders, ['pictures']);
+    expect(find.text('It will ask again next time, and its files stay.'), findsOneWidget);
+    await press(tester, find.text('Forget'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(app(m, darkroom).folders, ['pictures']);
+    await press(tester, find.text('Forget'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Forget').last);
+    await wait(tester, () => app(m, darkroom).folders.isEmpty);
+    // Nothing is given for having been forgotten, and the log is kept.
+    expect(app(m, darkroom).needsPassword, isTrue);
+    expect(m.permissions.activity.where((e) => e.app == darkroom).length, log);
+    expect(m.permissions.error, isNull);
+  });
+
+  testWidgets('an app that runs can\'t be forgotten', (tester) async {
+    final m = await open(tester, broker: ['seed', 'running:$huddle']);
+    await select(tester, m, 'Huddle');
+    expect(find.text('Close Huddle first'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Forget')).onPressed, isNull);
   });
 
   testWidgets('X11 and user namespaces take the password where full access would', (tester) async {
@@ -276,7 +317,7 @@ void main() {
     final m = await open(tester);
     await select(tester, m, 'Huddle');
     await press(tester, find.text('Advanced'));
-    expect(find.textContaining('X11 has no isolation'), findsOneWidget);
+    expect(find.text('With X11 this app can see what you type into other X11 apps, and can put its own window in front to catch your typing.'), findsOneWidget);
     await press(tester, find.text('X11 windows'));
     await wait(tester, () => app(m, huddle).x11);
     expect(app(m, huddle).userns, isFalse);

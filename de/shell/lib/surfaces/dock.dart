@@ -282,6 +282,7 @@ class _DockIconState extends State<_DockIcon> with SingleTickerProviderStateMixi
       ),
       child: AppTile(path: e.icon, name: e.name, size: size),
     );
+    final marked = Waiting(waiting: e.waiting, name: e.name, dot: 12, child: tile);
     return DragTarget<String>(
       onWillAcceptWithDetails: (d) => d.data != e.id,
       onAcceptWithDetails: (d) => widget.onDropped(d.data),
@@ -329,7 +330,7 @@ class _DockIconState extends State<_DockIcon> with SingleTickerProviderStateMixi
                     axis: Axis.horizontal,
                     feedback: AppTile(path: e.icon, name: e.name, size: size),
                     childWhenDragging: Opacity(opacity: 0.3, child: tile),
-                    child: tile,
+                    child: marked,
                   ),
                 ),
               ),

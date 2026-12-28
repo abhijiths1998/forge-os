@@ -42,6 +42,29 @@ void main() {
     );
   }
 
+  testWidgets('a waiting window is marked, said, pulses once and is then still', (tester) async {
+    final semantics = tester.ensureSemantics();
+    List<MapWorkspace> one(bool waiting) => mapWorkspaces([window(1), window(2, app: 'Notes', workspace: 2, attention: waiting)], 1, (t) => (icon: '', name: t.appId));
+    await pump(tester, one(true));
+    expect(find.byKey(const ValueKey('waiting')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Notes is waiting')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    await tester.tap(find.byKey(const ValueKey('waiting')), warnIfMissed: false);
+    expect(did, ['focus 2']);
+    await pump(tester, one(false));
+    expect(find.byKey(const ValueKey('waiting')), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('is waiting')), findsNothing);
+    semantics.dispose();
+  });
+
+  testWidgets('a waiting window that is only counted is still marked', (tester) async {
+    final windows = [for (var i = 1; i <= 30; i++) window(i, app: 'Notes', attention: i == 30)];
+    await pump(tester, mapWorkspaces(windows, 1, (t) => (icon: '', name: t.appId)), room: 220);
+    expect(find.byKey(const ValueKey('waiting')), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('a click goes to a workspace, a window or a new one', (tester) async {
     await pump(tester, map({1: 1, 3: 1}));
     await tester.tapAt(tester.getTopLeft(find.byKey(const ValueKey('ws-3'))) + const Offset(2, 13));

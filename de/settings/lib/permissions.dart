@@ -63,6 +63,9 @@ String dayWords(DateTime day, DateTime now) {
 
 DateTime _date(AdminEntry e) => DateTime.fromMillisecondsSinceEpoch(e.at.toInt() * 1000);
 
+/// What turning X11 on gives an app.
+const _x11Risk = 'With X11 this app can see what you type into other X11 apps, and can put its own window in front to catch your typing.';
+
 String _plain(Object e) => '$e'.replaceFirst(RegExp(r'^\w*Exception\((.*)\)$'), r'$1');
 
 enum PermissionsTab { apps, activity }
@@ -513,14 +516,24 @@ class _PermissionsPageState extends State<PermissionsPage> {
         if (boxedByUs) _advanced(a, off),
         if (a.movable) ...[
           const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.tonal(
-              onPressed: off ? null : () => a.full ? _contain(a) : _giveFull(a),
-              child: Text(a.full ? 'Contain this app' : 'Give full access…'),
+          if (a.full)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonal(onPressed: off ? null : () => _contain(a), child: const Text('Contain this app')),
+            )
+          else
+            _row(
+              'Full access',
+              'Runs outside the box, as you.${a.needsPassword ? ' Needs your password.' : ''}',
+              FilledButton.tonal(onPressed: off ? null : () => _giveFull(a), child: const Text('Give full access…')),
             ),
-          ),
         ],
+        const SizedBox(height: 14),
+        _row(
+          'Forget this app\'s permissions',
+          a.running ? 'Close ${a.name} first' : 'It will ask again next time, and its files stay.',
+          FilledButton.tonal(onPressed: off || a.running ? null : () => _forget(a), child: const Text('Forget')),
+        ),
       ]),
     );
     // What became of the last change stays on screen, wherever one is in the
@@ -733,7 +746,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
             app: a,
             title: x11 == true ? 'Let ${a.name} use X11?' : 'Let ${a.name} make its own sandboxes?',
             body: x11 == true
-                ? 'X11 has no isolation: it will be able to see the keys and windows of every X11 program.'
+                ? _x11Risk
                 : 'This exposes far more of the system\'s core to the app.',
             action: 'Turn on',
             apply: send,
@@ -764,7 +777,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
           title: Text('Advanced', style: TextStyle(color: p.text, fontSize: 13.5, fontWeight: FontWeight.w600)),
           children: [
             flag('Graphics card', 'Lets it reach the graphics driver, a large piece of the system that can have holes.', a.gpu, (v) => flags(gpu: v)),
-            flag('X11 windows', 'X11 has no isolation: it can see the keys and windows of every X11 program.', a.x11, (v) => flags(x11: v)),
+            flag('X11 windows', _x11Risk, a.x11, (v) => flags(x11: v)),
             flag('Its own sandboxes (user namespaces)', 'Browsers need this; it exposes far more of the system\'s core to the app.', a.userns, (v) => flags(userns: v)),
           ],
         ),
@@ -794,12 +807,26 @@ class _PermissionsPageState extends State<PermissionsPage> {
       builder: (_) => _PasswordDialog(
         model: model,
         app: a,
-        title: 'Give ${a.name} full access?',
-        body: 'It will run with your full account: it can read and change your files, see what you copy and reach the internet. Nothing here can limit it then.',
+        title: '${a.name} could do anything you can',
+        body: 'Read and delete your files, use your camera, microphone and screen, see passwords you copy, and use the internet. '
+            'You can put it back in its box later, but that can\'t undo what it did.'
+            // Unpacked from a .deb or .rpm: it runs where nothing can gain rights.
+            '${a.id.startsWith('unpacked.') ? ' Anything in it that asks for the administrator password will not work.' : ''}',
         action: 'Give full access',
         apply: (password) => adminSetFull(app: a.id, full: true, password: password),
       ),
     );
+  }
+
+  Future<void> _forget(AdminApp a) async {
+    final sure = await _confirm('Forget ${a.name}\'s permissions?', 'It will ask again next time, and its files stay.', 'Forget');
+    if (!sure) return;
+    final failed = await model.change(a.id, () async {
+      await adminForget(app: a.id);
+      return AccessEffect.now;
+    });
+    // It was started since the page was drawn.
+    if (failed != null && failed.contains('close the app first')) model.set(() => model.error = 'Close ${a.name} first');
   }
 
   // ---- activity --------------------------------------------------------------------

@@ -216,6 +216,15 @@ pub fn admin_set_risks(app: String, x11: bool, userns: bool, gpu: bool, password
     changed(Request::SetRisks { app: app_id(&app)?, x11, userns, gpu, password })
 }
 
+/// Drops the app's record: its next start is a first start. Refused while it
+/// runs. Its files are left where they are (deleting them is Smelter's).
+pub fn admin_forget(app: String) -> Result<(), String> {
+    match request(Request::Forget { app: app_id(&app)? })? {
+        Reply::Forgotten { .. } => Ok(()),
+        _ => Err(odd()),
+    }
+}
+
 /// The last 30 days, newest first.
 pub fn admin_activity() -> Result<Vec<AdminEntry>, String> {
     let Reply::Activity(entries) = request(Request::Activity)? else { return Err(odd()) };

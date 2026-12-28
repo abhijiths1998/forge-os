@@ -61,6 +61,11 @@ Future<AccessEffect> adminSetRisks({
   password: password,
 );
 
+/// Drops the app's record: its next start is a first start. Refused while it
+/// runs. Its files are left where they are (deleting them is Smelter's).
+Future<void> adminForget({required String app}) =>
+    RustLib.instance.api.crateApiAdminAdminForget(app: app);
+
 /// The last 30 days, newest first.
 Future<List<AdminEntry>> adminActivity() =>
     RustLib.instance.api.crateApiAdminAdminActivity();

@@ -16,6 +16,34 @@ add_executable(${BINARY_NAME}
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# my_application.cc (desync_subsurface) reads private structs of Flutter's GTK
+# embedder. They were checked against one engine; on any other, stop here.
+# engine_stamp.json's content_hash changes exactly when the engine's sources do
+# (this one is Flutter 3.50.1).
+set(CHECKED_ENGINE "51379e6df48ea8ee7205623b90fe66491cad8df3")
+include("${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake")
+set(ENGINE_STAMP "${FLUTTER_ROOT}/bin/cache/engine_stamp.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ENGINE_STAMP}")
+set(ENGINE "unknown")
+if(EXISTS "${ENGINE_STAMP}")
+  file(READ "${ENGINE_STAMP}" ENGINE_STAMP_TEXT)
+  if(ENGINE_STAMP_TEXT MATCHES "\"content_hash\" *: *\"([0-9a-f]+)\"")
+    set(ENGINE "${CMAKE_MATCH_1}")
+  endif()
+endif()
+if(NOT ENGINE STREQUAL CHECKED_ENGINE)
+  message(FATAL_ERROR
+    "Flutter's engine changed (${ENGINE}, checked with ${CHECKED_ENGINE}).\n"
+    "hearth-shell reads two private structs of it to keep from freezing. Recheck, in\n"
+    "${FLUTTER_ROOT}/engine/src/flutter/shell/platform/linux:\n"
+    "  1. fl_view_renderer_subsurface.cc, struct _FlViewRendererSubsurface: ten\n"
+    "     pointer-sized fields, subsurface third;\n"
+    "  2. fl_subsurface.cc, struct _FlSubsurface: wl_surface, then wl_subsurface,\n"
+    "     which is still set_sync (if not, desync_subsurface may go).\n"
+    "Fix desync_subsurface in shell/linux/runner/my_application.cc, put the new hash\n"
+    "in shell/linux/runner/CMakeLists.txt, build, then run: tools/churn.sh")
+endif()
+
 # Add preprocessor definitions for the application ID.
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 

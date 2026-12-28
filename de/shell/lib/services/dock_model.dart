@@ -13,6 +13,9 @@ class DockEntry {
 
   String get name => app?.name ?? (windows.isEmpty || windows.first.title.isEmpty ? id : windows.first.title);
   String get icon => app?.iconPath ?? '';
+
+  /// One of its windows is waiting to be looked at.
+  bool get waiting => windows.any((t) => t.attention);
 }
 
 /// The pinned apps that are installed, in order, then running ones that
@@ -52,10 +55,12 @@ class MinimiseWindow extends DockAction {
   final int window;
 }
 
-/// Nothing running: launch. Not focused: focus (the one last used). Focused
+/// A window that is waiting comes first. Nothing running: launch. Not focused: focus (the one last used). Focused
 /// with others: the next one. Focused and alone: minimise.
 DockAction dockClick(List<Toplevel> windows, {int? lastUsed}) {
   if (windows.isEmpty) return const LaunchApp();
+  final waiting = windows.where((t) => t.attention && !t.focused).firstOrNull;
+  if (waiting != null) return FocusWindow(waiting.id);
   final at = windows.indexWhere((t) => t.focused);
   if (at >= 0) {
     return windows.length == 1 ? MinimiseWindow(windows[at].id) : FocusWindow(windows[(at + 1) % windows.length].id);
