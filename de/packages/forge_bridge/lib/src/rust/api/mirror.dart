@@ -45,6 +45,7 @@ sealed class Event with _$Event {
   const factory Event.configReloaded() = Event_ConfigReloaded;
   const factory Event.dockLanded({required int window, required int ms}) =
       Event_DockLanded;
+  const factory Event.focusAsk({required int window}) = Event_FocusAsk;
   const factory Event.backdrop({required List<ScreenBackdrop> screens}) =
       Event_Backdrop;
   const factory Event.iconsChanged() = Event_IconsChanged;
@@ -244,6 +245,10 @@ sealed class Request with _$Request {
     PlatformInt64? untilMs,
   }) = Request_SetFocus;
   const factory Request.focusRecord() = Request_FocusRecord;
+  const factory Request.focusGate({required List<String> apps}) =
+      Request_FocusGate;
+  const factory Request.focusAnswer({required int window, bool? open}) =
+      Request_FocusAnswer;
   const factory Request.focusClearRecord() = Request_FocusClearRecord;
   const factory Request.setDark({required bool enabled}) = Request_SetDark;
   const factory Request.media({required MediaAction action}) = Request_Media;

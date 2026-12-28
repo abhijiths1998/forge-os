@@ -245,6 +245,32 @@ impl Forge {
         self.ipc_changed();
     }
 
+    /// Whether a program outside a box may have this X11 window of its given
+    /// the keyboard, or put it over the others. X doesn't say who asks: a
+    /// boxed client can map or unminimise anybody's window. So while one is
+    /// connected, only the program the user is already in may.
+    pub fn x11_may(&self, x: &X11Surface) -> bool {
+        let Some(display) = self.xdisplay else { return true };
+        let program = x.get_client_pid().ok();
+        let in_it = self.focused_window().and_then(|w| w.x11_surface().cloned()).is_some_and(|f| {
+            program.is_some() && f.get_client_pid().ok() == program && self.boxed_x11(&f).is_none()
+        });
+        in_it || !xbox::any_boxed(display)
+    }
+
+    /// Whether an X11 request about this window (maximise, move…) is done.
+    pub fn x11_may_come_forward(&mut self, window: &Window) -> bool {
+        let Some(x) = window.x11_surface().cloned() else { return false };
+        if self.boxed_x11(&x).is_some() {
+            return self.may_come_forward(window);
+        }
+        let may = self.x11_may(&x);
+        if !may {
+            self.wants_attention(window);
+        }
+        may
+    }
+
     /// Puts a window that may not come forward under all the others.
     pub fn keep_behind(&mut self, window: &Window) {
         self.lower(window);

@@ -1,0 +1,14 @@
+[Unit]
+Description=Hearth's login programs (XDG autostart)
+Documentation=man:systemd.special(7)
+# The way systemd documents it: the session holds graphical-session.target,
+# which stops what was started when the session ends, and wants
+# xdg-desktop-autostart.target (systemd's units made from the autostart
+# entries; OnlyShowIn and NotShowIn are read against XDG_CURRENT_DESKTOP).
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target xdg-desktop-autostart.target
+After=graphical-session-pre.target
+Before=xdg-desktop-autostart.target
+# Once the panel is there for their tray icons.
+After=hearth-shell.service
+PartOf=hearth-session.target

@@ -91,18 +91,27 @@ pub struct FileHit {
 }
 
 /// Files and folders under home whose name contains `query`, nearest first
-/// (no hidden folders, at most `limit`, 6 levels deep).
-pub fn search_files(query: String, limit: u32) -> Vec<FileHit> {
+/// (no hidden folders, at most `limit`, 6 levels deep). Empty if a newer
+/// search has begun (`cancel_text_search`).
+pub fn search_files(seq: u64, query: String, limit: u32) -> Vec<FileHit> {
     let q = query.trim().to_lowercase();
     if q.len() < 2 {
         return Vec::new();
     }
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    walk(home, &q, limit, &|| crate::api::ask::TYPING.stale(seq))
+}
+
+/// The walk behind `search_files`, given up (with nothing) once `stale`.
+fn walk(home: PathBuf, q: &str, limit: u32, stale: &dyn Fn() -> bool) -> Vec<FileHit> {
     let mut out = Vec::new();
     let mut level = vec![home];
     for _depth in 0..6 {
         let mut next = Vec::new();
         for dir in level {
+            if stale() {
+                return Vec::new();
+            }
             let Ok(rd) = std::fs::read_dir(&dir) else { continue };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
@@ -110,7 +119,7 @@ pub fn search_files(query: String, limit: u32) -> Vec<FileHit> {
                     continue;
                 }
                 let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                if name.to_lowercase().contains(&q) {
+                if name.to_lowercase().contains(q) {
                     out.push(FileHit { path: e.path().to_string_lossy().into_owned(), name, is_dir });
                     if out.len() as u32 >= limit {
                         return out;
@@ -143,6 +152,19 @@ mod tests {
     fn finds_apps() {
         let apps = desktop_apps("Papirus-Dark".into());
         assert!(!apps.is_empty());
+    }
+
+    #[test]
+    fn a_walk_that_is_out_of_date_stops() {
+        let home = std::env::temp_dir().join(format!("walk-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("a/b")).unwrap();
+        std::fs::write(home.join("a/b/needle"), "").unwrap();
+        assert_eq!(walk(home.clone(), "needle", 8, &|| false).len(), 1);
+        let asked = std::cell::Cell::new(0);
+        let newer_after_one = || asked.replace(asked.get() + 1) > 0;
+        assert!(walk(home.clone(), "needle", 8, &newer_after_one).is_empty());
+        assert_eq!(asked.get(), 2, "it looked in no further folder");
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

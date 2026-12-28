@@ -11,6 +11,8 @@ profile = ["dep:tracy-client"]
 fake-auth = []
 
 [dependencies]
+# Asks XWayland who is connected (guard.rs), and is the X11 tests' client.
+x11rb = { version = "0.13", features = ["res"] }
 forge-ipc.workspace = true
 touchstone = { path = "../touchstone" }
 tracing.workspace = true
@@ -28,7 +30,3 @@ inotify = "0.11"
 pam-client = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tracy-client = { version = "0.18", optional = true }
-
-[dev-dependencies]
-# The X11 tests' client side (tests/rig_x11.sh).
-x11rb = "0.13"

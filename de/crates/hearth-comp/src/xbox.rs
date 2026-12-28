@@ -14,8 +14,11 @@ use std::{
     fs, io,
     os::unix::fs::MetadataExt,
     path::Path,
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
+
+use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
 
 /// What was found for a process.
 #[derive(Debug, PartialEq)]
@@ -109,8 +112,69 @@ fn info(first: u32) -> Found {
     }
 }
 
+/// How long XWayland has to say who is connected. The desktop stands still
+/// meanwhile; an answer normally takes well under a millisecond.
+const ASKING: Duration = Duration::from_millis(100);
+/// Not asked again for this long after no answer: a client that keeps the
+/// server to itself must not be able to stop the desktop over and over.
+const QUIET: Duration = Duration::from_secs(5);
+
+/// Whether any client of this X display is in a box, windows or none: XRes
+/// lists the processes that connected. Asked over a connection of its own, on
+/// its own thread: a client can grab the server and leave the question
+/// waiting. No answer, or a process that can't be looked at: yes.
+pub fn any_boxed(display: u32) -> bool {
+    static SILENT: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut silent = SILENT.lock().unwrap_or_else(PoisonError::into_inner);
+    answered(&mut silent, ASKING, move || boxed_clients(display))
+}
+
+/// `ask`'s answer, or yes if there is none in time or was none just now.
+fn answered(silent: &mut Option<Instant>, wait: Duration, ask: impl FnOnce() -> Option<bool> + Send + 'static) -> bool {
+    if silent.is_some_and(|t| t.elapsed() < QUIET) {
+        return true;
+    }
+    let (answer, heard) = std::sync::mpsc::channel();
+    let asked = std::thread::Builder::new().name("xres".into()).spawn(move || {
+        let _ = answer.send(ask());
+    });
+    let said = asked.ok().and_then(|_| heard.recv_timeout(wait).ok());
+    *silent = said.is_none().then(Instant::now);
+    said.flatten().unwrap_or(true)
+}
+
+fn boxed_clients(display: u32) -> Option<bool> {
+    let (conn, _) = x11rb::connect(Some(&format!(":{display}"))).ok()?;
+    let every = ClientIdSpec { client: 0, mask: ClientIdMask::LOCAL_CLIENT_PID };
+    let reply = conn.res_query_client_ids(&[every]).ok()?.reply().ok()?;
+    Some(reply.ids.iter().any(|c| find(c.value.first().copied().unwrap_or(0)) != Found::Host))
+}
+
 /// When something of this age began.
 pub fn began(age: Duration) -> Instant {
     let now = Instant::now();
     now.checked_sub(age).unwrap_or(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_silent_server_stops_the_desktop_once() {
+        let mut silent = None;
+        let wait = Duration::from_millis(20);
+        assert!(!answered(&mut silent, wait, || Some(false)));
+        assert!(answered(&mut silent, wait, || Some(true)));
+        assert!(silent.is_none());
+        let hang = || {
+            std::thread::sleep(Duration::from_millis(300));
+            Some(false)
+        };
+        assert!(answered(&mut silent, wait, hang), "no answer means yes");
+        // Not asked again, so not waited for either.
+        assert!(answered(&mut silent, wait, || unreachable!("asked again at once")));
+        silent = Instant::now().checked_sub(QUIET);
+        assert!(!answered(&mut silent, wait, || Some(false)), "asked again later");
+    }
 }

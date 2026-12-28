@@ -10,7 +10,7 @@ use crate::{
     frb_generated::StreamSink,
 };
 
-static TYPING: text::Slot = text::Slot::new();
+pub(crate) static TYPING: text::Slot = text::Slot::new();
 
 /// One row of text found inside a file.
 #[derive(Clone, Debug)]

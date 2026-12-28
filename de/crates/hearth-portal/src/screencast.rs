@@ -208,7 +208,9 @@ impl ScreenCast {
             // and says nothing on it before.
             let mut rest = Vec::new();
             tokio::select! {
-                Ok(()) = revoked => {}
+                // Or the broker is gone: nothing would show the share or
+                // take it back.
+                _ = revoked => {}
                 _ = said.read_to_end(&mut rest) => {}
             }
             // Closed by the app already: nothing left to say.

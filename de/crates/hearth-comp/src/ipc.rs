@@ -37,6 +37,8 @@ pub struct Ipc {
     dirty: bool,
     /// Events to send next flush (shell actions, lock, config).
     queued: Vec<Event>,
+    /// Windows Focus asks about, told after the list that has them.
+    pub asks: Vec<u32>,
     last_sent: Option<(Vec<Toplevel>, Vec<Workspace>, Vec<OutputInfo>)>,
 }
 
@@ -67,7 +69,7 @@ impl Ipc {
             }
             Err(e) => tracing::warn!("no IPC socket at {}: {e}", path.display()),
         }
-        Ipc { path, subscribers: Vec::new(), dirty: false, queued: Vec::new(), last_sent: None }
+        Ipc { path, subscribers: Vec::new(), dirty: false, queued: Vec::new(), asks: Vec::new(), last_sent: None }
     }
 
     pub fn path(&self) -> &Path {
@@ -100,9 +102,26 @@ fn send(stream: &mut UnixStream, backlog: &mut Vec<u8>, bytes: &[u8]) -> bool {
     true
 }
 
+/// The process that connected (SO_PEERCRED).
+fn peer_pid(stream: &UnixStream) -> Option<u32> {
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let fd = std::os::fd::AsRawFd::as_raw_fd(stream);
+    // SAFETY: a ucred and its size, as SO_PEERCRED writes it.
+    let ok = unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut cred).cast(), &mut len) } == 0;
+    ok.then_some(cred.pid).filter(|p| *p > 0).map(|p| p as u32)
+}
+
 impl Forge {
+    /// The caller, if it is the shell.
+    fn shell_at(&self, pid: Option<u32>) -> Result<u32, String> {
+        pid.filter(|p| crate::permissions::program(*p as i32).is_some_and(|exe| self.permissions.shells.contains(&exe)))
+            .ok_or_else(|| "only the shell may say this".into())
+    }
+
     fn ipc_client(&mut self, stream: UnixStream) {
         stream.set_nonblocking(true).ok();
+        let pid = peer_pid(&stream);
         let Ok(writer) = stream.try_clone() else { return };
         let mut writer = Some(writer);
         let mut backlog = Vec::new();
@@ -144,7 +163,7 @@ impl Forge {
                         }
                         continue;
                     }
-                    Ok(ClientMsg::Request { id, req }) => ServerMsg::Reply { id, result: state.ipc_request(req) },
+                    Ok(ClientMsg::Request { id, req }) => ServerMsg::Reply { id, result: state.ipc_request(req, pid) },
                     Err(e) => {
                         tracing::debug!("bad IPC frame: {e}");
                         return Ok(PostAction::Remove);
@@ -179,6 +198,11 @@ impl Forge {
         self.ipc_flush();
     }
 
+    pub fn ipc_focus_ask(&mut self, window: u32) {
+        self.ipc.asks.push(window);
+        self.ipc_changed();
+    }
+
     fn initial_events(&self) -> Vec<Event> {
         let s = self.comp_state();
         vec![
@@ -209,6 +233,7 @@ impl Forge {
             self.ipc.last_sent = Some((s.toplevels, s.workspaces, s.outputs));
             self.foreign_toplevels_update();
         }
+        events.extend(std::mem::take(&mut self.ipc.asks).into_iter().map(|window| Event::FocusAsk { window }));
         if events.is_empty() || self.ipc.subscribers.is_empty() {
             return;
         }
@@ -218,7 +243,7 @@ impl Forge {
 
     /// The box a window comes from: the app id its security context names, ""
     /// if it names none. None for a window from outside any box.
-    fn boxed_app(&self, w: &Window) -> Option<String> {
+    pub fn boxed_app(&self, w: &Window) -> Option<String> {
         if let Some(x) = w.x11_surface() {
             return self.boxed_x11(x).map(|p| p.app);
         }
@@ -304,7 +329,8 @@ impl Forge {
         }
     }
 
-    fn ipc_request(&mut self, req: Request) -> Result<Reply, String> {
+    /// `pid`: the process at the other end.
+    pub fn ipc_request(&mut self, req: Request, pid: Option<u32>) -> Result<Reply, String> {
         use Request as R;
         let test_input = std::env::var_os("FORGE_TEST_INPUT").is_some();
         match req {
@@ -373,6 +399,14 @@ impl Forge {
                 }
             }
             R::Lock => self.lock_screen(),
+            R::FocusGate { apps } => {
+                let pid = self.shell_at(pid)?;
+                self.set_focus_gate(pid, apps)?;
+            }
+            R::FocusAnswer { window, open } => {
+                self.shell_at(pid)?;
+                self.answer_focus(window, open);
+            }
             R::DockTargets { targets } => self.dock_targets = targets.into_iter().map(|t| (t.window, t.rect)).collect(),
             R::Panes { seq, panes } => {
                 let Some(surface) = self.output.as_ref().and_then(|o| crate::render::find_layer(o, "forge-overlay")).map(|(l, _)| l.wl_surface().id()) else {

@@ -66,6 +66,13 @@ String formatRate(double bytesPerSec) {
   return '${gb.toStringAsFixed(1)}G/s';
 }
 
+/// Under this many bytes a second the panel reads 0K/s: a connected machine
+/// is never quite silent, and each new figure is a frame.
+const panelRateFloor = 16 * 1024;
+
+/// [formatRate] as the panel shows it.
+String panelRate(double bytesPerSec) => formatRate(bytesPerSec < panelRateFloor ? 0 : bytesPerSec);
+
 /// Live sampler fed on daemon ticks so the panel draws 0 extra frames when idle.
 class NetSpeed {
   NetSpeed._();
@@ -84,7 +91,7 @@ class NetSpeed {
   set rate(NetRate? r) => _rate = r;
 
   /// Compact key for repaint gating.
-  String get displayKey => _rate == null ? '' : '${formatRate(_rate!.down)}|${formatRate(_rate!.up)}';
+  String get displayKey => _rate == null ? '' : '${panelRate(_rate!.down)}|${panelRate(_rate!.up)}';
 
   /// True if the displayed speed text differs from the last painted one.
   bool get changedSincePaint => displayKey != _shownKey;

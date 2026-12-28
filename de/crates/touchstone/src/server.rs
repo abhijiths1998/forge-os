@@ -733,6 +733,12 @@ impl Server {
                             None => Reply::Decision(*allow),
                         };
                         for (conn, id) in self.waiting.remove(question).unwrap_or_default() {
+                            // The compositor captures for this share only.
+                            if matches!(reply, Reply::Picked(Some(_)))
+                                && let Some(pid) = self.conns.get(&conn).map(|c| c.pid)
+                            {
+                                self.broadcast(&[Role::Gate], Event::Shared { pid });
+                            }
                             self.reply(conn, id, Ok(reply.clone()));
                         }
                     }

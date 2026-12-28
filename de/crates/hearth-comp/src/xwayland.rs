@@ -147,8 +147,9 @@ impl XWaylandShellHandler for Forge {
             return;
         }
         if let Some(window) = self.x11_window(&surface) {
-            // A box's window that was not given the keyboard stays without it.
-            let held_back = self.boxed_x11(&surface).is_some() && self.focused_window().as_ref() != Some(&window);
+            // A window that was not given the keyboard stays without it.
+            let held_back = (self.boxed_x11(&surface).is_some() || win_data(&window, |d| d.attention))
+                && self.focused_window().as_ref() != Some(&window);
             if !held_back && self.top_window().as_ref() == Some(&window) {
                 // It may already hold the keyboard from when it was mapped,
                 // with no surface to enter then: hand it over afresh so
@@ -178,7 +179,10 @@ impl XwmHandler for Forge {
         if program.as_ref().is_some_and(|p| self.of_the_box(self.all_windows(), p) >= BOX_WINDOWS) {
             return;
         }
-        let may = program.is_none_or(|p| self.may_take(&p));
+        let may = match &program {
+            Some(p) => self.may_take(p),
+            None => self.x11_may(&surface),
+        };
         let _ = surface.set_mapped(true);
         let window = Window::new_x11_window(surface.clone());
         // Forge's title bar unless the app draws its own (Steam, most games).
@@ -204,9 +208,13 @@ impl XwmHandler for Forge {
         if program.as_ref().is_some_and(|p| self.of_the_box(self.space.elements(), p) >= 2 * BOX_WINDOWS) {
             return;
         }
+        let may = match &program {
+            Some(p) => self.may_lay_over(p),
+            None => self.x11_may(&surface),
+        };
         let window = Window::new_x11_window(surface);
         self.space.map_element(window.clone(), loc, false);
-        if program.is_some_and(|p| !self.may_lay_over(&p)) {
+        if !may {
             self.lower(&window);
         }
     }
@@ -270,7 +278,11 @@ impl XwmHandler for Forge {
             let window = self.space.elements().find(|w| w.x11_surface() == Some(&surface)).cloned();
             if let Some(window) = window {
                 self.space.map_element(window.clone(), geometry.loc, false);
-                if self.boxed_x11(&surface).is_some_and(|p| !self.may_lay_over(&p)) {
+                let may = match self.boxed_x11(&surface) {
+                    Some(p) => self.may_lay_over(&p),
+                    None => self.x11_may(&surface),
+                };
+                if !may {
                     self.lower(&window);
                 }
             }
@@ -278,7 +290,7 @@ impl XwmHandler for Forge {
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             if win_data(&window, |d| d.restore.is_none()) {
                 self.toggle_maximize(&window);
             }
@@ -286,7 +298,7 @@ impl XwmHandler for Forge {
     }
 
     fn unmaximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             if win_data(&window, |d| d.restore.is_some()) {
                 self.toggle_maximize(&window);
             }
@@ -294,38 +306,40 @@ impl XwmHandler for Forge {
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             self.set_fullscreen(&window, true);
         }
     }
 
     fn unfullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             self.set_fullscreen(&window, false);
         }
     }
 
     fn minimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface) {
+        // A box's own window may always go; another's is like the rest, for
+        // the box's window may be what comes forward in its place.
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.window_boxed(w) || self.x11_may_come_forward(w)) {
             self.minimize(&window);
         }
     }
 
     fn unminimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             self.activate(&window);
         }
     }
 
     fn resize_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32, edges: X11ResizeEdge) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             let edges = ResizeEdge::from_bits_truncate(edges as u32);
             grabs::start_resize(self, &window, edges, smithay::utils::SERIAL_COUNTER.next_serial());
         }
     }
 
     fn move_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32) {
-        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             grabs::start_move(self, &window, smithay::utils::SERIAL_COUNTER.next_serial());
         }
     }

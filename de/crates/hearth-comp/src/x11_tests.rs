@@ -63,6 +63,15 @@ fn x11_client_child() {
         let mut answer = 0;
         match what {
             "map" => answer = create(false, 320, 240),
+            // A window made and not shown, and showing one by its id.
+            "hidden" => {
+                let id = conn.generate_id().unwrap();
+                conn.create_window(COPY_DEPTH_FROM_PARENT, id, screen.root, 0, 0, 320, 240, 0, WindowClass::INPUT_OUTPUT, COPY_FROM_PARENT, &CreateWindowAux::new().background_pixel(screen.white_pixel)).unwrap();
+                answer = id;
+            }
+            "mapx" => {
+                conn.map_window(n[0]).unwrap();
+            }
             "many" => (0..n[0]).for_each(|_| answer = create(false, 64, 64)),
             "or" => answer = create(true, 300, 200),
             "raise" => {
@@ -70,7 +79,8 @@ fn x11_client_child() {
             }
             "activate" => to_root(n[0], "_NET_ACTIVE_WINDOW", [1, 0, 0, 0, 0]),
             "fullscreen" => state(n[0], "_NET_WM_STATE_FULLSCREEN"),
-            "maximize" => state(n[0], "_NET_WM_STATE_MAXIMIZED_VERT"),
+            // Both ways, or it is no maximising.
+            "maximize" => to_root(n[0], "_NET_WM_STATE", [1, atom("_NET_WM_STATE_MAXIMIZED_VERT"), atom("_NET_WM_STATE_MAXIMIZED_HORZ"), 1, 0]),
             "iconify" => to_root(n[0], "WM_CHANGE_STATE", [3, 0, 0, 0, 0]),
             "deiconify" => to_root(n[0], "WM_CHANGE_STATE", [1, 0, 0, 0, 0]),
             "move" => to_root(n[0], "_NET_WM_MOVERESIZE", [0, 0, 8, 1, 1]),
@@ -306,7 +316,9 @@ fn a_box_s_x11_window_cannot_come_before_what_the_user_types_into() {
     assert_eq!(server.forge.focused_window(), Some(typing.clone()), "back from minimised");
     assert!(server.forge.minimized.contains(&window));
 
-    // Outside a box it is as it was.
+    // Outside a box it is as it was, once no box is on X11.
+    drop(boxed);
+    settle(&mut server, 300);
     let mut ordinary = X::start(&mut server, Where::Outside);
     let (_, window) = ordinary.window(&mut server);
     assert_eq!(server.forge.focused_window(), Some(window));
@@ -375,6 +387,8 @@ fn a_box_s_x11_window_opens_the_clipboard_only_once_the_user_touches_it() {
     assert!(open(&mut server, &own), "typed into");
     let mut ordinary = X::start(&mut server, Where::Outside);
     let (_, other) = ordinary.window(&mut server);
+    // With a box on X11 the user goes to it: it isn't handed the keyboard.
+    server.forge.focus_window(&other);
     assert!(open(&mut server, &other), "outside a box, as before");
     server.forge.focus_window(&own);
     assert!(!open(&mut server, &own), "the key was another time");
@@ -407,4 +421,76 @@ fn a_box_has_only_so_many_x11_windows() {
     ordinary.ask(&mut server, "many 110");
     settle(&mut server, 2000);
     assert_eq!(server.forge.all_windows().count(), crate::handlers::BOX_WINDOWS + 110);
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn focus_holds_an_x11_window_until_the_answer() {
+    let mut server = server();
+    let typing = editor(&mut server);
+    let mut mail = X::start(&mut server, Where::Box("org.example.Mail"));
+    server.forge.set_focus_gate(std::process::id(), vec!["org.example.Mail".into()]).expect("gate");
+    let (_, window) = mail.window(&mut server);
+    let id = win_data(&window, |d| d.id);
+    assert_eq!(server.forge.ipc.asks.last(), Some(&id), "not asked about");
+    assert!(server.forge.is_hidden(&window), "it is shown");
+    assert_eq!(server.forge.focused_window(), Some(typing));
+    server.forge.answer_focus(id, Some(true));
+    settle(&mut server, 200);
+    assert_eq!(server.forge.focused_window(), Some(window), "open anyway");
+}
+
+/// X doesn't say which client asked: with a box connected, even without a
+/// window, nobody's window is brought under the user's typing.
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn a_box_cannot_bring_a_host_window_under_the_typing() {
+    for way in ["deiconify", "mapx", "fullscreen", "maximize", "move"] {
+        let mut server = server();
+        let mut host = X::start(&mut server, Where::Outside);
+        let id = match way {
+            "mapx" => host.ask(&mut server, "hidden"),
+            _ => host.window(&mut server).0,
+        };
+        if way == "deiconify" {
+            host.ask(&mut server, &format!("iconify {id}"));
+        }
+        let mut boxed = X::start(&mut server, Where::Box("org.example.Boxed"));
+        boxed.ask(&mut server, "hidden");
+        let typing = editor(&mut server);
+        let top = server.forge.top_window();
+        boxed.ask(&mut server, &format!("{way} {id}"));
+        settle(&mut server, 500);
+        assert_eq!(server.forge.focused_window(), Some(typing.clone()), "{way} moved the keyboard");
+        assert_eq!(server.forge.top_window(), top, "{way} raised a window");
+        let window = find(&server, id).expect("the host's window");
+        assert!(win_data(&window, |d| d.attention && !d.fullscreen && d.restore.is_none()), "{way}");
+    }
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn a_new_host_window_has_the_keyboard_unless_a_box_is_on_x11() {
+    let mut server = server();
+    let typing = editor(&mut server);
+    let mut host = X::start(&mut server, Where::Outside);
+    let (_, first) = host.window(&mut server);
+    assert_eq!(server.forge.focused_window(), Some(first.clone()));
+
+    let mut boxed = X::start(&mut server, Where::Box("org.example.Boxed"));
+    boxed.ask(&mut server, "hidden");
+    // The program the user is in still opens its own.
+    let (_, dialog) = host.window(&mut server);
+    assert_eq!(server.forge.focused_window(), Some(dialog));
+    // Another one, with the user back in a Wayland window, waits.
+    server.forge.focus_window(&typing);
+    let mut other = X::start(&mut server, Where::Outside);
+    let (_, late) = other.window(&mut server);
+    assert_eq!(server.forge.focused_window(), Some(typing));
+    assert!(win_data(&late, |d| d.attention));
+
+    drop(boxed);
+    settle(&mut server, 300);
+    let (_, after) = other.window(&mut server);
+    assert_eq!(server.forge.focused_window(), Some(after), "the box is gone");
 }

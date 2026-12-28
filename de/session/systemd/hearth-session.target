@@ -3,4 +3,6 @@ Description=Hearth session (daemon + shell, started by hearth-comp)
 # Not bound to graphical-session.target (other packages hang their own
 # helpers off that); Hearth's services are listed here instead.
 Wants=touchstone.service hearth-daemon.service hearth-shell.service firebrand-daemon.service hearth-wallpaper-login.service forge-livewall.service hearth-polkit.service forge-clipboard-text.service forge-clipboard-image.service forge-clipboard-keep.service forge-tongs.service forge-automount.service
+# Programs that start at login.
+Wants=hearth-autostart.target
 StopWhenUnneeded=no

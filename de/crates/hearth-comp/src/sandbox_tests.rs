@@ -14,6 +14,9 @@ use smithay::{
     reexports::{calloop::EventLoop, wayland_server::Display},
 };
 
+use forge_ipc::Request;
+use smithay::desktop::Window;
+
 use crate::state::{ClientState, Forge, win_data};
 
 /// What a sandboxed app may use. A new global goes here or in `PRIVILEGED`.
@@ -729,22 +732,40 @@ impl App {
 
     fn sized(&mut self, server: &mut Server, w: u32, h: u32) -> Win {
         let window = self.unshown(server);
+        self.show(server, window, w, h);
+        window
+    }
+
+    fn named(&mut self, server: &mut Server, app_id: &str) -> Win {
+        let window = self.unshown_as(server, app_id);
+        self.show(server, window, 200, 150);
+        window
+    }
+
+    fn show(&mut self, server: &mut Server, window: Win, w: u32, h: u32) {
         // The one pixel, stretched.
         let viewport = self.client.id();
         self.send(self.viewporter, 1, &[viewport, window.surface]);
         self.send(viewport, 2, &[w, h]);
         self.paint(window.surface);
         self.client.roundtrip(server).expect("shown");
-        window
     }
 
     /// A window configured, its first picture still to come.
     fn unshown(&mut self, server: &mut Server) -> Win {
+        self.unshown_as(server, "")
+    }
+
+    /// The same, saying its app id.
+    fn unshown_as(&mut self, server: &mut Server, app_id: &str) -> Win {
         let surface = self.surface();
         let xdg = self.client.id();
         self.send(self.wm, 2, &[xdg, surface]);
         let toplevel = self.client.id();
         self.send(xdg, 1, &[toplevel]);
+        if !app_id.is_empty() {
+            self.client.send(toplevel, 3, &string(app_id));
+        }
         self.send(surface, 6, &[]);
         self.client.roundtrip(server).expect("window");
         let serial = self.last(xdg, 0).expect("configure");
@@ -1229,6 +1250,152 @@ fn a_nearly_clear_window_of_a_box_does_not_keep_the_screen_awake() {
         app.keep_awake(&mut server, window.surface);
         assert_eq!(server.forge.idle.inhibited, counts, "{solid}/16 at {alpha}");
     }
+}
+
+/// A desktop with an editor in use and Focus asking about "Mail".
+fn in_focus(shell: u32) -> (Server, App, Window) {
+    let mut server = Server::new();
+    let mut editor = App::new(&mut server, ClientState::default());
+    editor.window(&mut server);
+    let typing = server.forge.focused_window().expect("the editor");
+    server.forge.set_focus_gate(shell, vec!["org.example.Mail".into()]).expect("gate");
+    (server, editor, typing)
+}
+
+/// The window Focus last asked about.
+fn asked(server: &Server) -> Window {
+    server.forge.window_by_id(*server.forge.ipc.asks.last().expect("nothing was asked")).expect("its window")
+}
+
+fn id(window: &Window) -> u32 {
+    win_data(window, |d| d.id)
+}
+
+fn run_for(server: &mut Server, time: Duration) {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        server.turn();
+    }
+}
+
+#[test]
+fn focus_holds_a_listed_app_s_new_window_until_the_answer() {
+    let (mut server, _editor, typing) = in_focus(std::process::id());
+    let mut mail = App::new(&mut server, ClientState::default());
+    // Spelled as the dock might: the last part of the id.
+    mail.named(&mut server, "mail");
+    let first = asked(&server);
+    assert!(server.forge.is_hidden(&first) && server.forge.space.element_location(&first).is_none(), "it is shown");
+    assert_eq!(server.forge.focused_window(), Some(typing.clone()), "it has the keyboard");
+    // Back: it stays where it is.
+    server.forge.answer_focus(id(&first), None);
+    server.forge.answer_focus(id(&first), Some(false));
+    assert!(server.forge.is_hidden(&first));
+    // And asked again when something wants it forward.
+    server.forge.ipc.asks.clear();
+    server.forge.activate(&first);
+    assert_eq!(asked(&server), first);
+    server.forge.answer_focus(id(&first), Some(true));
+    assert_eq!(server.forge.focused_window(), Some(first.clone()), "open anyway");
+    // Then it is as any window.
+    server.forge.focus_window(&typing);
+    server.forge.ipc.asks.clear();
+    server.forge.activate(&first);
+    assert!(server.forge.ipc.asks.is_empty() && server.forge.focused_window() == Some(first));
+}
+
+#[test]
+fn focus_leaves_other_apps_alone() {
+    let (mut server, _editor, typing) = in_focus(std::process::id());
+    let mut other = App::new(&mut server, ClientState::default());
+    other.named(&mut server, "org.example.Notes");
+    assert_ne!(server.forge.focused_window(), Some(typing), "a window not listed has no keyboard");
+    assert!(server.forge.ipc.asks.is_empty());
+}
+
+#[test]
+fn focus_asks_before_an_open_window_comes_forward() {
+    let mut server = Server::new();
+    let mut mail = App::new(&mut server, ClientState::default());
+    mail.named(&mut server, "org.example.Mail");
+    let listed = server.forge.focused_window().expect("mail");
+    let mut editor = App::new(&mut server, ClientState::default());
+    editor.window(&mut server);
+    let typing = server.forge.focused_window().expect("the editor");
+    server.forge.set_focus_gate(std::process::id(), vec!["org.example.Mail".into()]).expect("gate");
+    // Alt-Tab, the dock, the minimap and a program's token all come here.
+    server.forge.activate(&listed);
+    assert_eq!(server.forge.focused_window(), Some(typing.clone()), "it came forward unasked");
+    assert_eq!(asked(&server), listed);
+    // Focus ends: it may, and what asked is answered by itself.
+    server.forge.set_focus_gate(std::process::id(), Vec::new()).expect("off");
+    assert_eq!(server.forge.focused_window(), Some(listed));
+}
+
+#[test]
+fn focus_never_swallows_a_window() {
+    // A shell that says nothing.
+    let (mut server, _editor, _) = in_focus(std::process::id());
+    let mut mail = App::new(&mut server, ClientState::default());
+    mail.named(&mut server, "org.example.Mail");
+    let window = asked(&server);
+    run_for(&mut server, crate::focus_gate::ANSWER + Duration::from_millis(100));
+    assert!(!server.forge.is_hidden(&window), "still hidden without an answer");
+
+    // One that is asking is waited for, until it ends.
+    let mut shell = std::process::Command::new("sleep").arg("60").spawn().expect("a process");
+    let (mut server, _editor, _) = in_focus(shell.id());
+    let mut mail = App::new(&mut server, ClientState::default());
+    mail.named(&mut server, "org.example.Mail");
+    let window = asked(&server);
+    server.forge.answer_focus(id(&window), None);
+    run_for(&mut server, crate::focus_gate::ANSWER + Duration::from_millis(100));
+    assert!(server.forge.is_hidden(&window), "shown while the question is up");
+    shell.kill().and_then(|()| shell.wait()).expect("end it");
+    run_for(&mut server, Duration::from_millis(50));
+    assert!(!server.forge.is_hidden(&window), "hidden after the shell ended");
+    assert!(!server.forge.gate_on());
+}
+
+#[test]
+fn only_the_shell_may_speak_for_focus() {
+    let mut server = Server::new();
+    let gate = || Request::FocusGate { apps: vec!["mail".into()] };
+    let answer = Request::FocusAnswer { window: 1, open: Some(true) };
+    let me = Some(std::process::id());
+    assert!(server.forge.ipc_request(gate(), me).is_err(), "any program closed the gate");
+    assert!(server.forge.ipc_request(gate(), None).is_err());
+    assert!(server.forge.ipc_request(answer.clone(), me).is_err(), "any program answered");
+    assert!(!server.forge.gate_on());
+    server.forge.permissions.shells.push(std::env::current_exe().expect("this program"));
+    assert!(server.forge.ipc_request(gate(), me).is_ok() && server.forge.gate_on());
+    assert!(server.forge.ipc_request(answer, me).is_ok());
+}
+
+/// The producer is anybody's to run: its capture goes unmarked only under
+/// the portal the user just picked a share for.
+#[test]
+fn only_a_picked_share_s_producer_goes_unreported() {
+    let mut server = Server::new();
+    server.forge.permissions.producers.push(std::env::current_exe().expect("this program"));
+    let client = |server: &mut Server| {
+        let (ours, theirs) = UnixStream::pair().expect("socket pair");
+        let client = server.forge.display_handle.insert_client(theirs, Arc::new(ClientState::default())).expect("client");
+        (ours, client)
+    };
+    // Run by hand.
+    let (_a, by_hand) = client(&mut server);
+    assert!(server.forge.screen_captured(&by_hand));
+    assert_eq!(server.forge.permissions.capturing(), 1);
+    // For a share: these clients are this process, so its parent is the portal.
+    server.forge.permissions.share_picked(std::os::unix::process::parent_id() as i32);
+    let (_b, cast) = client(&mut server);
+    assert!(server.forge.screen_captured(&cast) && server.forge.screen_captured(&cast));
+    assert_eq!(server.forge.permissions.capturing(), 1);
+    // Once: the next one is somebody else's.
+    let (_c, next) = client(&mut server);
+    assert!(server.forge.screen_captured(&next));
+    assert_eq!(server.forge.permissions.capturing(), 2);
 }
 
 #[path = "x11_tests.rs"]

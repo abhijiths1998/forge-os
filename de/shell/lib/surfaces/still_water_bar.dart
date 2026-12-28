@@ -295,12 +295,12 @@ class _HardwareStats extends StatelessWidget {
       parts.add(Row(mainAxisSize: MainAxisSize.min, children: [
         LineIcon('arrow-down', size: 12, color: dimColor, stroke: 2),
         const SizedBox(width: 2),
-        Text(formatRate(net.down), style: numStyle),
+        Text(panelRate(net.down), style: numStyle),
         if (showUp) ...[
           const SizedBox(width: 6),
           LineIcon('arrow-up', size: 12, color: dimColor, stroke: 2),
           const SizedBox(width: 2),
-          Text(formatRate(net.up), style: numStyle),
+          Text(panelRate(net.up), style: numStyle),
         ],
       ]));
     }

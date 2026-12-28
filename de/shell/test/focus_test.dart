@@ -104,8 +104,8 @@ bridge.DaemonState state([bridge.FocusMode? focus]) => bridge.DaemonState(
       focus: focus,
     );
 
-bridge.DesktopApp app(String id, String name) => bridge.DesktopApp(
-    id: id, name: name, genericName: '', comment: '', exec: 'true', iconPath: '', keywords: const [], categories: const [], terminal: false, wmClass: '');
+bridge.DesktopApp app(String id, String name, {String wmClass = ''}) => bridge.DesktopApp(
+    id: id, name: name, genericName: '', comment: '', exec: 'true', iconPath: '', keywords: const [], categories: const [], terminal: false, wmClass: wmClass);
 
 bridge.Toplevel window(int id, String appId) => bridge.Toplevel(
     id: id, appId: appId, title: appId, workspace: 1, focused: false, minimized: false, maximized: false, fullscreen: false, xwayland: false, attention: false);
@@ -288,27 +288,68 @@ void main() {
     await finish(t);
   });
 
-  testWidgets('a window that opens by itself is asked about; Back minimises it', (t) async {
+  List<bridge.Request_FocusAnswer> answers() => api.comp.whereType<bridge.Request_FocusAnswer>().toList();
+  List<List<String>> gates() => [for (final g in api.comp.whereType<bridge.Request_FocusGate>()) g.apps];
+
+  testWidgets('the compositor is told whose windows to hold', (t) async {
+    await screen(t);
+    s.apps = [app('org.telegram.desktop', 'Telegram', wmClass: 'TelegramDesktop')];
+    s.daemonEvent(state(mode()));
+    s.daemonEvent(state(mode(left: 41)));
+    expect(gates(), [
+      ['org.telegram.desktop', 'TelegramDesktop', 'com.discordapp.Discord'],
+    ]);
+    // Not on a break, nor with Focus off.
+    s.daemonEvent(state(mode(onBreak: true, phase: 4)));
+    expect(gates().last, isEmpty);
+    s.daemonEvent(state(mode()));
+    expect(gates().last, isNotEmpty);
+    s.daemonEvent(state());
+    expect(gates().last, isEmpty);
+    await finish(t);
+  });
+
+  testWidgets('a held window is asked about, and the compositor hears every answer', (t) async {
     await screen(t);
     s.daemonEvent(state(mode()));
-    s.compEvent(bridge.Event.toplevels(toplevels: [window(1, 'files')]));
+    s.compEvent(bridge.Event.toplevels(toplevels: [window(1, 'files'), window(2, 'discord'), window(3, 'telegram')]));
     await t.pumpWidget(overlay());
     expect(s.popup, Popup.none);
-    s.compEvent(bridge.Event.toplevels(toplevels: [window(1, 'files'), window(2, 'discord')]));
+    s.compEvent(const bridge.Event.focusAsk(window: 2));
     await settle(t);
     expect(find.text('You are in Focus'), findsOneWidget);
+    // Asking, so that it is not shown meanwhile.
+    expect(answers().single, const bridge.Request.focusAnswer(window: 2));
     await t.tap(find.text('Back'));
     await settle(t);
-    expect(api.comp.whereType<bridge.Request_MinimizeWindow>().single.window, 2);
+    expect(answers().last, const bridge.Request.focusAnswer(window: 2, open: false));
     expect(api.comp.whereType<bridge.Request_CloseWindow>(), isEmpty);
 
-    // On a break, or with Focus off, nothing is asked.
-    s.daemonEvent(state(mode(onBreak: true, phase: 4)));
-    s.compEvent(bridge.Event.toplevels(toplevels: [window(3, 'discord')]));
-    expect(s.popup, Popup.none);
+    // Put away without an answer: shown.
+    for (final away in [() => s.toggle(Popup.launcher), () => s.compEvent(const bridge.Event.locked(locked: true))]) {
+      api.comp.clear();
+      s.compEvent(const bridge.Event.focusAsk(window: 2));
+      away();
+      expect(answers().last, const bridge.Request.focusAnswer(window: 2, open: true));
+      s.compEvent(const bridge.Event.locked(locked: false));
+      s.closePopup();
+    }
+
+    // Another app's question takes its place: the first is shown.
+    api.comp.clear();
+    s.compEvent(const bridge.Event.focusAsk(window: 2));
+    s.compEvent(const bridge.Event.focusAsk(window: 3));
+    expect(answers(), contains(const bridge.Request.focusAnswer(window: 2, open: true)));
+    api.comp.clear();
+    await settle(t);
+    await t.tap(find.text('Open anyway'));
+    await settle(t);
+    expect(api.comp.first, isA<bridge.Request_FocusGate>());
+    expect(answers().single, const bridge.Request.focusAnswer(window: 3, open: true));
+    // What is not on the list is let through at once.
+    s.compEvent(const bridge.Event.focusAsk(window: 1));
+    expect((s.popup, answers().last), (Popup.none, const bridge.Request.focusAnswer(window: 1, open: true)));
     s.daemonEvent(state());
-    s.compEvent(bridge.Event.toplevels(toplevels: [window(4, 'discord')]));
-    expect(s.popup, Popup.none);
     await finish(t);
   });
 

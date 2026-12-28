@@ -87,6 +87,16 @@ pub struct Permissions {
     pub shells: Vec<PathBuf>,
     /// The programs that may capture for a share the user picked.
     pub producers: Vec<PathBuf>,
+    /// The portals with a share just picked, once for each.
+    picked: Vec<i32>,
+    /// The producers' connections that are capturing for one.
+    casting: HashSet<ClientId>,
+}
+
+/// The parent of a process.
+fn parent(pid: i32) -> Option<i32> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    status.lines().find_map(|l| l.strip_prefix("PPid:"))?.trim().parse().ok()
 }
 
 impl Permissions {
@@ -104,6 +114,18 @@ impl Permissions {
 }
 
 impl Permissions {
+    /// The portal `pid` may start one producer for a share the user picked.
+    pub fn share_picked(&mut self, pid: i32) {
+        // A few at most can be waiting for their producer.
+        self.picked.truncate(15);
+        self.picked.insert(0, pid);
+    }
+
+    #[cfg(test)]
+    pub fn capturing(&self) -> usize {
+        self.captures.len()
+    }
+
     /// Beside the broker's socket, where it looks for them.
     pub fn preview_dir(&self) -> Option<PathBuf> {
         self.socket.as_ref().map(|s| s.with_file_name("previews"))
@@ -143,7 +165,7 @@ fn connect(path: &Path) -> std::io::Result<UnixStream> {
     Ok(UnixStream::from(fd))
 }
 
-fn program(pid: i32) -> Option<PathBuf> {
+pub fn program(pid: i32) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
@@ -245,6 +267,7 @@ impl Forge {
                 }
                 Some(Ok(ServerMsg::Event(Event::Revoked { app, permission: Permission::Screen, .. }))) => self.stop_captures(&app),
                 Some(Ok(ServerMsg::Event(Event::ListSources { request, types }))) => self.list_sources(request, types),
+                Some(Ok(ServerMsg::Event(Event::Shared { pid }))) => self.permissions.share_picked(pid),
                 Some(Ok(ServerMsg::Welcome { .. })) | Some(Err(_)) => {
                     self.lose_broker(false);
                     return false;
@@ -279,13 +302,30 @@ impl Forge {
             c.last = Instant::now();
             return true;
         }
+        if self.permissions.casting.contains(&id) {
+            return true;
+        }
         let Ok(credentials) = client.get_credentials(&self.display_handle) else { return true };
         let pid = credentials.pid;
         let Some(exe) = program(pid) else { return true };
-        // The shell's own previews aren't news, and a portal cast is
-        // reported by hearth-portal under the app it is for.
-        if self.permissions.shells.contains(&exe) || self.permissions.producers.contains(&exe) {
+        // The shell's own previews aren't news.
+        if self.permissions.shells.contains(&exe) {
             return true;
+        }
+        // Nor a portal cast, which hearth-portal reports under the app it is
+        // for: but only the one it started for a share the user picked.
+        // Anybody can run the producer by hand.
+        if self.permissions.producers.contains(&exe) {
+            // What the broker said before the portal could start this one.
+            if self.permissions.link.is_some() {
+                self.read_broker();
+            }
+            let by = parent(pid);
+            if let Some(i) = self.permissions.picked.iter().position(|p| Some(*p) == by) {
+                self.permissions.picked.remove(i);
+                self.permissions.casting.insert(id);
+                return true;
+            }
         }
         let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(app) = AppId::new(&format!("local.program.{}", element(&name))) else { return true };

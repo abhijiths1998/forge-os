@@ -25,7 +25,7 @@ class _Api extends Fake implements RustLibApi {
   @override
   String? crateApiCalcCalculate({required String expr}) => null;
   @override
-  Future<List<FileHit>> crateApiAppsSearchFiles({required String query, required int limit}) async => const [];
+  Future<List<FileHit>> crateApiAppsSearchFiles({required BigInt seq, required String query, required int limit}) async => const [];
   @override
   void crateApiAskCancelTextSearch({required BigInt seq}) {}
   @override
@@ -144,6 +144,43 @@ void main() {
     await t.pump();
     expect(find.textContaining('lease.md', findRichText: true), findsOneWidget);
     expect(find.textContaining('The deposit is 1200', findRichText: true), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('results that still match stay while the next search runs', (t) async {
+    api.hits = [hit];
+    await open(t);
+    await type(t, 'depo');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+    await type(t, 'depos');
+    expect(find.textContaining('lease.md', findRichText: true), findsOneWidget);
+    await type(t, 'deposx');
+    expect(find.textContaining('lease.md', findRichText: true), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('the arrows scroll to rows that were not built yet, and back', (t) async {
+    api.hits = [for (var i = 0; i < 12; i++) TextHit(name: 'note$i.md', folder: '~', path: '/note$i.md', line: 1, before: 'a ', matched: 'depo', after: '')];
+    await open(t);
+    await type(t, 'depo');
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pump();
+    Finder row(String s) => find.textContaining(s, findRichText: true);
+    expect(row('Ask: depo'), findsNothing, reason: 'below the fold, so not built');
+    for (var i = 0; i < 15; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      await t.pump();
+    }
+    expect(row('Ask: depo'), findsOneWidget);
+    expect(row('note0.md'), findsNothing);
+    for (var i = 0; i < 15; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await t.pump();
+      await t.pump();
+    }
+    expect(row('note0.md'), findsOneWidget);
     await close(t);
   });
 

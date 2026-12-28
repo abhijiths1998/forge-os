@@ -53,6 +53,11 @@ impl Slot {
         }
     }
 
+    /// A newer search than `seq` has begun.
+    pub fn stale(&self, seq: u64) -> bool {
+        seq < self.lock().0
+    }
+
     /// Starts `command` as search `seq`; its output, unless it is stale.
     pub fn start(&self, seq: u64, mut command: Command) -> Option<std::process::ChildStdout> {
         let mut s = self.lock();

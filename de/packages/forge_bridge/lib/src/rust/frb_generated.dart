@@ -226,6 +226,7 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiIpcSaveConfig({required Config config});
 
   Future<List<FileHit>> crateApiAppsSearchFiles({
+    required BigInt seq,
     required String query,
     required int limit,
   });
@@ -1648,6 +1649,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<List<FileHit>> crateApiAppsSearchFiles({
+    required BigInt seq,
     required String query,
     required int limit,
   }) {
@@ -1655,6 +1657,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(seq, serializer);
           sse_encode_String(query, serializer);
           sse_encode_u_32(limit, serializer);
           pdeCallFfi(
@@ -1669,7 +1672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiAppsSearchFilesConstMeta,
-        argValues: [query, limit],
+        argValues: [seq, query, limit],
         apiImpl: this,
       ),
     );
@@ -1677,7 +1680,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiAppsSearchFilesConstMeta => const TaskConstMeta(
     debugName: "search_files",
-    argNames: ["query", "limit"],
+    argNames: ["seq", "query", "limit"],
   );
 
   @override
@@ -2566,25 +2569,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           ms: dco_decode_u_32(raw[2]),
         );
       case 8:
-        return Event_Backdrop(screens: dco_decode_list_screen_backdrop(raw[1]));
+        return Event_FocusAsk(window: dco_decode_u_32(raw[1]));
       case 9:
-        return Event_IconsChanged();
+        return Event_Backdrop(screens: dco_decode_list_screen_backdrop(raw[1]));
       case 10:
-        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+        return Event_IconsChanged();
       case 11:
+        return Event_Daemon(state: dco_decode_box_autoadd_daemon_state(raw[1]));
+      case 12:
         return Event_Notification(
           notification: dco_decode_box_autoadd_notification(raw[1]),
         );
-      case 12:
-        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
       case 13:
+        return Event_NotificationClosed(id: dco_decode_u_32(raw[1]));
+      case 14:
         return Event_Osd(
           kind: dco_decode_osd_kind(raw[1]),
           value: dco_decode_u_32(raw[2]),
           muted: dco_decode_bool(raw[3]),
           label: dco_decode_String(raw[4]),
         );
-      case 14:
+      case 15:
         return Event_WallpaperChanged(
           path: dco_decode_String(raw[1]),
           palette: dco_decode_opt_box_autoadd_wallpaper_palette(raw[2]),
@@ -3460,47 +3465,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 52:
         return Request_FocusRecord();
       case 53:
-        return Request_FocusClearRecord();
+        return Request_FocusGate(apps: dco_decode_list_String(raw[1]));
       case 54:
-        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+        return Request_FocusAnswer(
+          window: dco_decode_u_32(raw[1]),
+          open: dco_decode_opt_box_autoadd_bool(raw[2]),
+        );
       case 55:
-        return Request_Media(action: dco_decode_media_action(raw[1]));
+        return Request_FocusClearRecord();
       case 56:
-        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
       case 57:
+        return Request_Media(action: dco_decode_media_action(raw[1]));
+      case 58:
+        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+      case 59:
         return Request_NotificationAction(
           id: dco_decode_u_32(raw[1]),
           action: dco_decode_String(raw[2]),
         );
-      case 58:
-        return Request_NotificationClearAll();
-      case 59:
-        return Request_Power(action: dco_decode_power_action(raw[1]));
       case 60:
-        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
+        return Request_NotificationClearAll();
       case 61:
-        return Request_WallpaperNext();
+        return Request_Power(action: dco_decode_power_action(raw[1]));
       case 62:
-        return Request_WallpaperPrev();
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 63:
-        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+        return Request_WallpaperNext();
       case 64:
-        return Request_WallpaperCurrent();
+        return Request_WallpaperPrev();
       case 65:
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+      case 66:
+        return Request_WallpaperCurrent();
+      case 67:
         return Request_WallpaperFavourite(
           path: dco_decode_String(raw[1]),
           favourite: dco_decode_bool(raw[2]),
         );
-      case 66:
+      case 68:
         return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
-      case 67:
+      case 69:
         return Request_WallpaperSearch(
           source: dco_decode_String(raw[1]),
           query: dco_decode_String(raw[2]),
           anime: dco_decode_bool(raw[3]),
           page: dco_decode_u_32(raw[4]),
         );
-      case 68:
+      case 70:
         return Request_WallpaperDownload(
           item: dco_decode_box_autoadd_online_item(raw[1]),
         );
@@ -4587,22 +4599,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_ms = sse_decode_u_32(deserializer);
         return Event_DockLanded(window: var_window, ms: var_ms);
       case 8:
+        var var_window = sse_decode_u_32(deserializer);
+        return Event_FocusAsk(window: var_window);
+      case 9:
         var var_screens = sse_decode_list_screen_backdrop(deserializer);
         return Event_Backdrop(screens: var_screens);
-      case 9:
-        return Event_IconsChanged();
       case 10:
+        return Event_IconsChanged();
+      case 11:
         var var_state = sse_decode_box_autoadd_daemon_state(deserializer);
         return Event_Daemon(state: var_state);
-      case 11:
+      case 12:
         var var_notification = sse_decode_box_autoadd_notification(
           deserializer,
         );
         return Event_Notification(notification: var_notification);
-      case 12:
+      case 13:
         var var_id = sse_decode_u_32(deserializer);
         return Event_NotificationClosed(id: var_id);
-      case 13:
+      case 14:
         var var_kind = sse_decode_osd_kind(deserializer);
         var var_value = sse_decode_u_32(deserializer);
         var var_muted = sse_decode_bool(deserializer);
@@ -4613,7 +4628,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           muted: var_muted,
           label: var_label,
         );
-      case 14:
+      case 15:
         var var_path = sse_decode_String(deserializer);
         var var_palette = sse_decode_opt_box_autoadd_wallpaper_palette(
           deserializer,
@@ -5868,48 +5883,55 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 52:
         return Request_FocusRecord();
       case 53:
-        return Request_FocusClearRecord();
+        var var_apps = sse_decode_list_String(deserializer);
+        return Request_FocusGate(apps: var_apps);
       case 54:
+        var var_window = sse_decode_u_32(deserializer);
+        var var_open = sse_decode_opt_box_autoadd_bool(deserializer);
+        return Request_FocusAnswer(window: var_window, open: var_open);
+      case 55:
+        return Request_FocusClearRecord();
+      case 56:
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetDark(enabled: var_enabled);
-      case 55:
+      case 57:
         var var_action = sse_decode_media_action(deserializer);
         return Request_Media(action: var_action);
-      case 56:
+      case 58:
         var var_id = sse_decode_u_32(deserializer);
         return Request_NotificationDismiss(id: var_id);
-      case 57:
+      case 59:
         var var_id = sse_decode_u_32(deserializer);
         var var_action = sse_decode_String(deserializer);
         return Request_NotificationAction(id: var_id, action: var_action);
-      case 58:
+      case 60:
         return Request_NotificationClearAll();
-      case 59:
+      case 61:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
-      case 60:
+      case 62:
         var var_target = sse_decode_String(deserializer);
         return Request_WallpaperSet(target: var_target);
-      case 61:
-        return Request_WallpaperNext();
-      case 62:
-        return Request_WallpaperPrev();
       case 63:
+        return Request_WallpaperNext();
+      case 64:
+        return Request_WallpaperPrev();
+      case 65:
         var var_folder = sse_decode_opt_String(deserializer);
         return Request_WallpaperList(folder: var_folder);
-      case 64:
+      case 66:
         return Request_WallpaperCurrent();
-      case 65:
+      case 67:
         var var_path = sse_decode_String(deserializer);
         var var_favourite = sse_decode_bool(deserializer);
         return Request_WallpaperFavourite(
           path: var_path,
           favourite: var_favourite,
         );
-      case 66:
+      case 68:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
-      case 67:
+      case 69:
         var var_source = sse_decode_String(deserializer);
         var var_query = sse_decode_String(deserializer);
         var var_anime = sse_decode_bool(deserializer);
@@ -5920,7 +5942,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           anime: var_anime,
           page: var_page,
         );
-      case 68:
+      case 70:
         var var_item = sse_decode_box_autoadd_online_item(deserializer);
         return Request_WallpaperDownload(item: var_item);
       default:
@@ -6881,19 +6903,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(7, serializer);
         sse_encode_u_32(window, serializer);
         sse_encode_u_32(ms, serializer);
-      case Event_Backdrop(screens: final screens):
+      case Event_FocusAsk(window: final window):
         sse_encode_i_32(8, serializer);
+        sse_encode_u_32(window, serializer);
+      case Event_Backdrop(screens: final screens):
+        sse_encode_i_32(9, serializer);
         sse_encode_list_screen_backdrop(screens, serializer);
       case Event_IconsChanged():
-        sse_encode_i_32(9, serializer);
-      case Event_Daemon(state: final state):
         sse_encode_i_32(10, serializer);
+      case Event_Daemon(state: final state):
+        sse_encode_i_32(11, serializer);
         sse_encode_box_autoadd_daemon_state(state, serializer);
       case Event_Notification(notification: final notification):
-        sse_encode_i_32(11, serializer);
+        sse_encode_i_32(12, serializer);
         sse_encode_box_autoadd_notification(notification, serializer);
       case Event_NotificationClosed(id: final id):
-        sse_encode_i_32(12, serializer);
+        sse_encode_i_32(13, serializer);
         sse_encode_u_32(id, serializer);
       case Event_Osd(
         kind: final kind,
@@ -6901,13 +6926,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         muted: final muted,
         label: final label,
       ):
-        sse_encode_i_32(13, serializer);
+        sse_encode_i_32(14, serializer);
         sse_encode_osd_kind(kind, serializer);
         sse_encode_u_32(value, serializer);
         sse_encode_bool(muted, serializer);
         sse_encode_String(label, serializer);
       case Event_WallpaperChanged(path: final path, palette: final palette):
-        sse_encode_i_32(14, serializer);
+        sse_encode_i_32(15, serializer);
         sse_encode_String(path, serializer);
         sse_encode_opt_box_autoadd_wallpaper_palette(palette, serializer);
     }
@@ -7954,47 +7979,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_opt_box_autoadd_i_64(untilMs, serializer);
       case Request_FocusRecord():
         sse_encode_i_32(52, serializer);
-      case Request_FocusClearRecord():
+      case Request_FocusGate(apps: final apps):
         sse_encode_i_32(53, serializer);
-      case Request_SetDark(enabled: final enabled):
+        sse_encode_list_String(apps, serializer);
+      case Request_FocusAnswer(window: final window, open: final open):
         sse_encode_i_32(54, serializer);
+        sse_encode_u_32(window, serializer);
+        sse_encode_opt_box_autoadd_bool(open, serializer);
+      case Request_FocusClearRecord():
+        sse_encode_i_32(55, serializer);
+      case Request_SetDark(enabled: final enabled):
+        sse_encode_i_32(56, serializer);
         sse_encode_bool(enabled, serializer);
       case Request_Media(action: final action):
-        sse_encode_i_32(55, serializer);
+        sse_encode_i_32(57, serializer);
         sse_encode_media_action(action, serializer);
       case Request_NotificationDismiss(id: final id):
-        sse_encode_i_32(56, serializer);
+        sse_encode_i_32(58, serializer);
         sse_encode_u_32(id, serializer);
       case Request_NotificationAction(id: final id, action: final action):
-        sse_encode_i_32(57, serializer);
+        sse_encode_i_32(59, serializer);
         sse_encode_u_32(id, serializer);
         sse_encode_String(action, serializer);
       case Request_NotificationClearAll():
-        sse_encode_i_32(58, serializer);
+        sse_encode_i_32(60, serializer);
       case Request_Power(action: final action):
-        sse_encode_i_32(59, serializer);
+        sse_encode_i_32(61, serializer);
         sse_encode_power_action(action, serializer);
       case Request_WallpaperSet(target: final target):
-        sse_encode_i_32(60, serializer);
+        sse_encode_i_32(62, serializer);
         sse_encode_String(target, serializer);
       case Request_WallpaperNext():
-        sse_encode_i_32(61, serializer);
-      case Request_WallpaperPrev():
-        sse_encode_i_32(62, serializer);
-      case Request_WallpaperList(folder: final folder):
         sse_encode_i_32(63, serializer);
+      case Request_WallpaperPrev():
+        sse_encode_i_32(64, serializer);
+      case Request_WallpaperList(folder: final folder):
+        sse_encode_i_32(65, serializer);
         sse_encode_opt_String(folder, serializer);
       case Request_WallpaperCurrent():
-        sse_encode_i_32(64, serializer);
+        sse_encode_i_32(66, serializer);
       case Request_WallpaperFavourite(
         path: final path,
         favourite: final favourite,
       ):
-        sse_encode_i_32(65, serializer);
+        sse_encode_i_32(67, serializer);
         sse_encode_String(path, serializer);
         sse_encode_bool(favourite, serializer);
       case Request_WallpaperPalette(path: final path):
-        sse_encode_i_32(66, serializer);
+        sse_encode_i_32(68, serializer);
         sse_encode_String(path, serializer);
       case Request_WallpaperSearch(
         source: final source,
@@ -8002,13 +8034,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         anime: final anime,
         page: final page,
       ):
-        sse_encode_i_32(67, serializer);
+        sse_encode_i_32(69, serializer);
         sse_encode_String(source, serializer);
         sse_encode_String(query, serializer);
         sse_encode_bool(anime, serializer);
         sse_encode_u_32(page, serializer);
       case Request_WallpaperDownload(item: final item):
-        sse_encode_i_32(68, serializer);
+        sse_encode_i_32(70, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
   }

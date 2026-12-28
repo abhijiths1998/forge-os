@@ -95,10 +95,13 @@ struct User {
     offered: Mutex<Vec<String>>,
     take: Mutex<usize>,
     screen_in_use: Mutex<bool>,
+    /// What the compositor was told of picked shares.
+    shared: Mutex<Vec<i32>>,
 }
 
 struct Rig {
     dir: PathBuf,
+    broker: Option<std::os::unix::net::UnixStream>,
     heard: Heard,
     user: Arc<User>,
     calls: Connection,
@@ -123,22 +126,28 @@ async fn until(what: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
-fn broker(dir: &std::path::Path, user: Arc<User>) {
+/// Serves until what it returns is dropped.
+fn broker(dir: &std::path::Path, user: Arc<User>) -> std::os::unix::net::UnixStream {
     let portal = std::fs::canonicalize(env!("CARGO_BIN_EXE_hearth-portal")).unwrap();
     let me = std::env::current_exe().unwrap();
     let roles = server::Roles(vec![(portal, Role::Gate), (me.clone(), Role::Gate), (me.clone(), Role::Prompter), (me, Role::Admin)]);
     let socket = dir.join("run/touchstone.sock");
     let (dir, at) = (dir.to_path_buf(), socket.clone());
+    let (stop, stopped) = std::os::unix::net::UnixStream::pair().unwrap();
     std::thread::spawn(move || {
         let engine = Engine::new(Store::open(&dir.join("permissions.json")), Log::open(&dir.join("activity.json"), 0), Box::new(SystemClock::default()), Box::new(NoPortalStore), Box::new(Nobody));
-        server::Server::bind(&at, roles, engine).expect("broker").run(None).expect("broker");
+        server::Server::bind(&at, roles, engine).expect("broker").run(Some(std::os::fd::AsRawFd::as_raw_fd(&stopped))).expect("broker");
     });
     wait_for("the broker", || std::os::unix::net::UnixStream::connect(&socket).is_ok());
     // The compositor: one screen and one window.
     let mut comp = ipc::Client::connect(&socket, "comp").unwrap();
     comp.subscribe().unwrap();
+    let heard = user.clone();
     std::thread::spawn(move || {
         while let Ok(event) = comp.next_event() {
+            if let Event::Shared { pid } = event {
+                heard.shared.lock().unwrap().push(pid);
+            }
             if let Event::ListSources { request, .. } = event {
                 let source = |id: &str, window| touchstone::engine::Source { id: id.into(), window, title: id.into(), ..Default::default() };
                 let sources = vec![source("screen:TEST-1", false), source("window:abc", true)];
@@ -170,6 +179,7 @@ fn broker(dir: &std::path::Path, user: Arc<User>) {
             }
         }
     });
+    stop
 }
 
 impl Rig {
@@ -186,9 +196,7 @@ impl Rig {
         wait_for("the bus", || dir.join("bus").exists());
         let heard = Heard::default();
         let user = Arc::new(User::default());
-        if with_broker {
-            broker(&dir, user.clone());
-        }
+        let broker = with_broker.then(|| broker(&dir, user.clone()));
         let connect = || zbus::connection::Builder::address(address.as_str()).unwrap();
         let fakes = connect()
             .serve_at(PATH, Gtk(heard.clone()))
@@ -217,7 +225,7 @@ impl Rig {
             assert!(start.elapsed() < Duration::from_secs(10), "the backend never came up");
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
-        Rig { dir, heard, user, calls, _fakes: fakes, portal, _bus: bus }
+        Rig { dir, heard, user, calls, broker, _fakes: fakes, portal, _bus: bus }
     }
 
     fn answer(&self, term: Option<Term>) {
@@ -332,6 +340,21 @@ async fn heard_closed(signal: &mut zbus::proxy::SignalStream<'_>) {
 }
 
 #[tokio::test]
+async fn a_share_ends_with_the_broker() {
+    let mut rig = Rig::new("cast-broker", true).await;
+    let session = rig.create(APP, "/session/1").await;
+    rig.answer(Some(Term::Once));
+    rig.select(APP, &session, 1).await;
+    assert_eq!(rig.started(APP, &session).await.0, 0);
+    let pid = rig.casts()[0].1;
+    let mut closed = rig.closed(&session).await;
+    // Nothing could show the share any more, or take it back.
+    rig.broker.take();
+    heard_closed(&mut closed).await;
+    until("the producer to end", || !runs(pid)).await;
+}
+
+#[tokio::test]
 async fn sharing_the_screen_asks_shows_and_can_be_taken_back() {
     let rig = Rig::new("cast", true).await;
     let session = rig.create(APP, "/session/1").await;
@@ -354,6 +377,8 @@ async fn sharing_the_screen_asks_shows_and_can_be_taken_back() {
     let (what, pid) = rig2.casts()[0].clone();
     assert_eq!(what, "screen:TEST-1 0");
     rig2.dot(true).await;
+    // The compositor knows whose producer to leave unmarked: one, for one.
+    assert_eq!(*rig2.user.shared.lock().unwrap(), [rig2.portal.0.id() as i32]);
 
     // The user stops it: the producer ends and the portal hears.
     let mut closed = rig2.closed(&session).await;

@@ -91,6 +91,8 @@ pub struct Forge {
     /// The boxed X11 window the user typed into or clicked last: the one
     /// time its clipboard is open (xwayland.rs).
     pub x_clipboard: Option<u32>,
+    /// Focus's apps and the windows waiting on its question.
+    pub gate: crate::focus_gate::FocusGate,
     pub primary_selection_state: PrimarySelectionState,
     pub data_control_state: DataControlState,
     pub seat: Seat<Forge>,
@@ -185,6 +187,11 @@ pub struct WinData {
     pub placed: bool,
     /// A box's window that asked for the front and was not given it.
     pub attention: bool,
+    /// Opened while Focus may ask: the keyboard waits until it is placed,
+    /// when its app id is known.
+    pub deferred: bool,
+    /// Let through Focus's question, for this session of it.
+    pub passed: bool,
     /// Where it was when it was minimised, to come back to.
     pub parked: Option<Point<i32, Logical>>,
     pub fullscreen: bool,
@@ -227,6 +234,8 @@ pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
             snapped: None,
             placed: false,
             attention: false,
+            deferred: false,
+            passed: false,
             parked: None,
             fullscreen: false,
             bar: TitleBar::new(),
@@ -359,6 +368,7 @@ impl Forge {
             asking: false,
             boxes: Default::default(),
             x_clipboard: None,
+            gate: Default::default(),
             shadow_shader: None,
             safe_effects: false,
         };

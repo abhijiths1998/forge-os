@@ -82,9 +82,18 @@ class ShellState extends ChangeNotifier {
   DaemonState? _painted;
   int statsSerial = 0;
 
+  /// The load figures alone redraw the desktop no more often than this: each
+  /// draw is a frame of every surface, on a machine that may be doing nothing.
+  @visibleForTesting
+  Duration statsPace = const Duration(seconds: 5);
+  final _sincePaint = Stopwatch();
+
   void _paintStats(DaemonState state) {
     _painted = state;
     statsSerial++;
+    _sincePaint
+      ..reset()
+      ..start();
     NetSpeed.instance.markPainted();
   }
 
@@ -111,9 +120,8 @@ class ShellState extends ChangeNotifier {
   bool quickFocus = false;
   /// Apps "Open anyway" was said to, for this session.
   final _focusAllowed = <String>{};
-  /// Windows already seen: only one that is new is asked about.
-  final _seenWindows = <int>{};
-  bool _windowsKnown = false;
+  /// The apps hearth-comp was last told to hold windows of.
+  List<String> _gate = const [];
   /// Each app's window that had the focus last (for the dock's click).
   final _lastUsed = <String, int>{};
   /// When `system.media` last changed, to carry its position forward.
@@ -230,7 +238,9 @@ class ShellState extends ChangeNotifier {
     Access.instance.locked = s.locked;
     keepAwake = s.keepAwake;
     compConnected = true;
-    _noteWindows();
+    // A new compositor knows nothing.
+    _gate = const [];
+    _syncGate();
     notifyListeners();
   }
 
@@ -244,7 +254,6 @@ class ShellState extends ChangeNotifier {
       case Event_Toplevels(toplevels: final t):
         toplevels = t;
         _noteFocus();
-        _noteWindows();
       case Event_Outputs(outputs: final o):
         outputs = o;
       case Event_Backdrop(:final screens):
@@ -263,6 +272,8 @@ class ShellState extends ChangeNotifier {
       case Event_DockLanded(:final window, :final ms):
         landed.value = (window: window, ms: ms, seq: (landed.value?.seq ?? 0) + 1);
         return;
+      case Event_FocusAsk(:final window):
+        _askAboutWindow(window);
       case Event_IconsChanged():
         iconsChanged();
         // Also picks up icons that appeared where there was none before.
@@ -287,11 +298,15 @@ class ShellState extends ChangeNotifier {
             // Under open glass the panel's CPU figure can wait.
             : !live.contains(popup) && system != null && _glance(system!) == _glance(state);
         if (state.media != system?.media) mediaAt = DateTime.now();
+        // Only figures moved, and too soon after the last draw: they are
+        // measured against what was drawn, so a later tick shows them.
+        final soon = popup == Popup.none && _painted != null && _sincePaint.elapsed < statsPace && _glance(_painted!) == _glance(state);
         _noteMode(system?.focus, state.focus);
         system = state;
         daemonConnected = true;
+        _syncGate();
         // Only the stats ticked, by less than the panel shows: no repaint.
-        if (quiet) return;
+        if (quiet || soon) return;
         _paintStats(state);
       case Event_Notification(:final notification):
         _toast(notification);
@@ -401,7 +416,6 @@ class ShellState extends ChangeNotifier {
   void toggle(Popup p) {
     // Nothing opens under a question: its keys would reach that too.
     if (_askUp) return;
-    focusAsk = null;
     if (popup == p) {
       closePopup();
       return;
@@ -418,7 +432,6 @@ class ShellState extends ChangeNotifier {
     if (popup == Popup.none) return;
     if (popup == Popup.inUse) Access.instance.dismiss();
     popup = Popup.none;
-    focusAsk = null;
     syncOverlay();
     notifyListeners();
   }
@@ -439,8 +452,12 @@ class ShellState extends ChangeNotifier {
     if (_askUp || locked) return;
     final old = focusAsk;
     if (old != null && old.key == ask.key) {
-      old.windows.addAll(ask.windows);
+      old.windows.addAll(ask.windows.where((w) => !old.windows.contains(w)));
       return;
+    }
+    // One question at a time: what waited on the earlier one is shown.
+    for (final w in old?.windows ?? const <int>[]) {
+      comp(Request.focusAnswer(window: w, open: true));
     }
     if (popup == Popup.inUse) Access.instance.dismiss();
     focusAsk = ask;
@@ -450,22 +467,42 @@ class ShellState extends ChangeNotifier {
   }
 
   /// "Open anyway".
-  void focusOpen() {
+  Future<void> focusOpen() async {
     final ask = focusAsk;
     if (ask == null) return;
+    // Taken: closing the panel must not answer it a second time.
+    focusAsk = null;
     _focusAllowed.add(ask.key);
     closePopup();
-    if (ask.app != null) launch(ask.app!);
-    if (ask.raise != null) comp(Request.focusWindow(window: ask.raise!));
+    if (ask.app != null) unawaited(launch(ask.app!));
+    // The compositor hears that the app is allowed before anything of it is
+    // brought up.
+    await _syncGate();
+    for (final w in ask.windows) {
+      await comp(Request.focusAnswer(window: w, open: true));
+    }
+    if (ask.raise != null) await comp(Request.focusWindow(window: ask.raise!));
   }
 
-  /// "Back": a held launch doesn't happen; a window that opened by itself is
-  /// minimised. Nothing is closed.
+  /// "Back": a held launch doesn't happen; a window that opened by itself
+  /// stays minimised. Nothing is closed.
   void focusBack() {
     final ask = focusAsk;
+    focusAsk = null;
     closePopup();
     for (final w in ask?.windows ?? const <int>[]) {
-      comp(Request.minimizeWindow(window: w));
+      comp(Request.focusAnswer(window: w, open: false));
+    }
+  }
+
+  /// The question went away unanswered (another panel, the lock, a break):
+  /// what waited on it is shown.
+  void _dropFocusAsk() {
+    final ask = focusAsk;
+    if (ask == null || popup == Popup.focusAsk) return;
+    focusAsk = null;
+    for (final w in ask.windows) {
+      comp(Request.focusAnswer(window: w, open: true));
     }
   }
 
@@ -474,23 +511,30 @@ class ShellState extends ChangeNotifier {
     if ((now == null || now.onBreak) && popup == Popup.focusAsk) closePopup();
   }
 
-  /// New windows of a distracting app (opened by a key, another launcher,
-  /// anything): ask about them.
-  void _noteWindows() {
-    final first = !_windowsKnown;
-    _windowsKnown = true;
-    for (final t in toplevels) {
-      // A window has no name yet for a moment after it appears.
-      if (_seenWindows.contains(t.id) || (t.appId.isEmpty && t.boxed == null)) continue;
-      _seenWindows.add(t.id);
-      if (first) continue;
-      final app = appFor(t);
-      final key = app?.id ?? t.boxed ?? t.appId;
-      // A boxed window's app id is its own word.
-      final ids = t.boxed != null ? [app?.id, t.boxed] : [t.appId, app?.id, app?.wmClass];
-      if (_focusAsks(key, ids)) _askFocus(FocusAsk(key, windowName(t, app), windows: [t.id]));
+  /// Tells hearth-comp whose windows to hold until asked about.
+  Future<void> _syncGate() async {
+    final f = system?.focus;
+    final gate = f == null || f.onBreak ? const <String>[] : gateApps(f.distracting, _focusAllowed, apps);
+    if (listEquals(gate, _gate)) return;
+    _gate = gate;
+    await comp(Request.focusGate(apps: gate));
+  }
+
+  /// hearth-comp holds a window until it is asked about (a new one, or one
+  /// something wants brought forward).
+  void _askAboutWindow(int id) {
+    final t = toplevels.where((t) => t.id == id).firstOrNull;
+    final app = t == null ? null : appFor(t);
+    final key = app?.id ?? t?.boxed ?? t?.appId ?? '';
+    // A boxed window's app id is its own word.
+    final ids = t == null ? const <String?>[] : (t.boxed != null ? [app?.id, t.boxed] : [t.appId, app?.id, app?.wmClass]);
+    // Never over Touchstone's question or the lock.
+    if (t == null || _askUp || locked || !_focusAsks(key, ids)) {
+      comp(Request.focusAnswer(window: id, open: true));
+      return;
     }
-    _seenWindows.retainAll({for (final t in toplevels) t.id});
+    comp(Request.focusAnswer(window: id));
+    _askFocus(FocusAsk(key, windowName(t, app), windows: [id]));
   }
 
   /// Toast rectangles (logical px, overlay coordinates), set by the overlay.
@@ -507,6 +551,7 @@ class ShellState extends ChangeNotifier {
   /// whole screen while a popup is open (a click outside closes it), else
   /// only the toasts. Hidden when there's nothing on it at all.
   void syncOverlay() {
+    _dropFocusAsk();
     final present = popup != Popup.none || toasts.isNotEmpty || osd != null;
     if (present) {
       _overlayHide?.cancel();

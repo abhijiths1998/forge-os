@@ -193,6 +193,12 @@ pub enum Request {
     SetFocus { enabled: bool, profile: String, minutes: Option<u32>, until_ms: Option<i64> },
     /// Reply: [`Reply::FocusRecord`].
     FocusRecord,
+    /// hearth-shell, to hearth-comp: windows of these apps wait to be asked
+    /// about ([`Event::FocusAsk`]); none: no asking, what waits is shown.
+    FocusGate { apps: Vec<String> },
+    /// hearth-shell, to hearth-comp: `open` None says the question is being
+    /// asked (else the window is shown after a few seconds), then the answer.
+    FocusAnswer { window: u32, open: Option<bool> },
     FocusClearRecord,
     SetDark { enabled: bool },
     Media { action: MediaAction },
@@ -267,6 +273,8 @@ pub enum Event {
     /// A window poured, shrank or spun into its dock icon: the icon gives,
     /// over `ms`.
     DockLanded { window: u32, ms: u32 },
+    /// A window waits for Focus's question; sent after the list that has it.
+    FocusAsk { window: u32 },
     /// How light the wallpaper is, screen by screen, for text drawn straight
     /// on it (the big clock). Sent when the picture or the usable area moves.
     Backdrop { screens: Vec<ScreenBackdrop> },

@@ -420,7 +420,11 @@ impl XdgShellHandler for Forge {
         let window = Window::new_wayland_window(surface);
         let zone = self.usable_area();
         self.space.map_element(window.clone(), zone.loc, false);
-        if window.wl_surface().is_some_and(|s| !self.may_take_focus(&s)) {
+        if self.gate_on() {
+            // Focus may hold it: nothing is given before its app id is known.
+            win_data(&window, |d| d.deferred = true);
+            self.keep_behind(&window);
+        } else if window.wl_surface().is_some_and(|s| !self.may_take_focus(&s)) {
             self.keep_behind(&window);
             self.wants_attention(&window);
         } else {

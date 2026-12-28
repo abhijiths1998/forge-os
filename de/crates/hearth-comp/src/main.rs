@@ -15,6 +15,7 @@ mod cursor;
 mod deco;
 mod fade;
 mod focus;
+mod focus_gate;
 mod glass;
 mod material;
 mod grabs;

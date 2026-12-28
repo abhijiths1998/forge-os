@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -81,8 +82,20 @@ class Launcher extends StatefulWidget {
 class _LauncherState extends State<Launcher> {
   final _query = TextEditingController();
   final _focus = FocusNode();
-  final _selectedRow = GlobalKey();
+  final _scroll = ScrollController();
   int _selected = 0;
+
+  /// Every row is this high: its 40 and the padding around it.
+  static const _rowHeight = 62.0;
+
+  /// A search for what is typed now has not answered yet; meanwhile the list
+  /// does not get shorter.
+  bool _pending = false;
+  double _height = 0;
+
+  /// The apps for (query, every app, the installed list), found once.
+  (String, bool, List<DesktopApp>)? _foundFor;
+  List<DesktopApp> _found = const [];
 
   /// Every app, without having typed anything.
   bool _all = false;
@@ -92,7 +105,7 @@ class _LauncherState extends State<Launcher> {
   /// "wallpaper words": matching pictures from the wallpaper library.
   List<WallpaperItem> _walls = const [];
   List<WallpaperItem>? _library;
-  Timer? _fileTimer, _textTimer;
+  Timer? _searchTimer;
 
   /// Lines inside files that match; [_searches] numbers the keys typed.
   List<TextHit> _texts = const [];
@@ -135,7 +148,7 @@ class _LauncherState extends State<Launcher> {
 
   /// Nothing goes on once the launcher is closed, and nothing is kept.
   void _forget() {
-    _textTimer?.cancel();
+    _searchTimer?.cancel();
     _stopTextSearch();
     _ask.clear();
   }
@@ -165,7 +178,7 @@ class _LauncherState extends State<Launcher> {
     _forget();
     _query.dispose();
     _focus.dispose();
-    _fileTimer?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -188,8 +201,16 @@ class _LauncherState extends State<Launcher> {
   }
 
   List<DesktopApp> _apps() {
+    final key = (_query.text.trim().toLowerCase(), _all, ShellState.instance.apps);
+    if (key != _foundFor) {
+      _foundFor = key;
+      _found = _match(key.$1);
+    }
+    return _found;
+  }
+
+  List<DesktopApp> _match(String q) {
     final s = ShellState.instance;
-    final q = _query.text.trim().toLowerCase();
     if (q.isEmpty) return _all ? s.apps : const [];
     final scored = <(int, DesktopApp)>[];
     for (final a in s.apps) {
@@ -201,34 +222,56 @@ class _LauncherState extends State<Launcher> {
   }
 
   void _changed(String _) {
-    setState(() => _selected = 0);
-    _fileTimer?.cancel();
-    _textTimer?.cancel();
+    _searchTimer?.cancel();
     _stopTextSearch();
     final q = _query.text.trim();
+    final lower = q.toLowerCase();
     final words = _wallpaperWords(_query.text);
-    if (_texts.isNotEmpty) setState(() => _texts = const []);
-    if (words == null && q.length >= 3 && (_settings?.files ?? true)) {
-      final seq = _searches;
-      _textTimer = Timer(const Duration(milliseconds: 300), () async {
-        final hits = await searchText(seq: BigInt.from(seq), query: q, skip: _settings?.skip ?? const [], limit: 6);
-        if (mounted && seq == _searches) setState(() => _texts = hits);
-      });
-    }
-    if (words != null) {
-      setState(() => _files = const []);
-      _searchWallpapers(words);
-      return;
-    }
-    if (_walls.isNotEmpty) setState(() => _walls = const []);
-    if (q.length < 3) {
-      setState(() => _files = const []);
-      return;
-    }
-    _fileTimer = Timer(const Duration(milliseconds: 250), () async {
-      final hits = await searchFiles(query: q, limit: 8);
-      if (mounted && _query.text.trim() == q) setState(() => _files = hits);
+    final search = words == null && q.length >= 3;
+    setState(() {
+      _selected = 0;
+      // What still matches stays until the new results replace it, so rows
+      // don't vanish and come back at every key.
+      _files = search ? [for (final f in _files) if (f.name.toLowerCase().contains(lower)) f] : const [];
+      _texts = search ? [for (final h in _texts) if (_line(h).toLowerCase().contains(lower)) h] : const [];
+      _walls = words != null ? [for (final w in _walls) if (w.name.toLowerCase().contains(words)) w] : const [];
+      _pending = search;
     });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (words != null) _searchWallpapers(words);
+    if (!search) return;
+    final seq = _searches;
+    _searchTimer = Timer(const Duration(milliseconds: 300), () => _search(seq, q));
+  }
+
+  static String _line(TextHit h) => '${h.before}${h.matched}${h.after}';
+
+  /// Files by name and by what is inside, shown in one go (unless reading
+  /// inside them takes long). A newer key stops both.
+  Future<void> _search(int seq, String q) async {
+    bool stale() => !mounted || seq != _searches;
+    try {
+      final names = searchFiles(seq: BigInt.from(seq), query: q, limit: 8);
+      final inside = (_settings?.files ?? true)
+          ? searchText(seq: BigInt.from(seq), query: q, skip: _settings?.skip ?? const [], limit: 6)
+          : Future.value(const <TextHit>[]);
+      final files = await names;
+      var done = false;
+      inside.then((_) => done = true, onError: (_) => done = true);
+      await Future.any([inside, Future<void>.delayed(const Duration(milliseconds: 150))]);
+      if (stale()) return;
+      if (!done) setState(() => _files = files);
+      final texts = await inside;
+      if (stale()) return;
+      setState(() {
+        _files = files;
+        _texts = texts;
+        _pending = false;
+      });
+    } catch (e) {
+      stderr.writeln('search: $e');
+      if (!stale()) setState(() => _pending = false);
+    }
   }
 
   void _open(String path) {
@@ -239,8 +282,7 @@ class _LauncherState extends State<Launcher> {
   void _askNow() {
     final q = _query.text.trim();
     if (q.isEmpty || !(_settings?.ask ?? true)) return;
-    _textTimer?.cancel();
-    _fileTimer?.cancel();
+    _searchTimer?.cancel();
     _stopTextSearch();
     _query.clear();
     setState(() {
@@ -249,6 +291,7 @@ class _LauncherState extends State<Launcher> {
       _files = const [];
       _texts = const [];
       _walls = const [];
+      _pending = false;
     });
     _ask.ask(q, model: _settings?.model ?? '', skip: _settings?.skip ?? const []);
   }
@@ -273,14 +316,15 @@ class _LauncherState extends State<Launcher> {
         run: _askNow,
       );
 
-  LauncherItem _hitRow(StillWater style, TextHit h) => LauncherItem(
-        leading: _glyph(style, 'file-text'),
-        title: h.name,
-        aside: h.folder,
-        subtitle: '',
-        marked: (h.before, h.matched, h.after),
-        run: () => _openHit(h),
-      );
+  LauncherItem _hitRow(StillWater style, TextHit h, [String typed = '']) {
+    // A hit kept from a shorter query marks what is typed now.
+    final line = _line(h);
+    final at = typed.isEmpty ? -1 : line.toLowerCase().indexOf(typed);
+    final marked = at < 0 || line.toLowerCase().length != line.length
+        ? (h.before, h.matched, h.after)
+        : (line.substring(0, at), line.substring(at, at + typed.length), line.substring(at + typed.length));
+    return LauncherItem(leading: _glyph(style, 'file-text'), title: h.name, aside: h.folder, subtitle: '', marked: marked, run: () => _openHit(h));
+  }
 
   /// Under an answer: the one next step, if there is one, and the sources.
   List<LauncherItem> _answerItems(StillWater style) {
@@ -360,7 +404,7 @@ class _LauncherState extends State<Launcher> {
         if (!recent.any((r) => r.path == f.path))
           LauncherItem(leading: _glyph(style, f.isDir ? 'folder' : 'file'), title: f.name, subtitle: f.path, run: () => _open(f.path)),
       for (final h in _texts)
-        if (!recent.any((r) => r.path == h.path) && !_files.any((f) => f.path == h.path)) _hitRow(style, h),
+        if (!recent.any((r) => r.path == h.path) && !_files.any((f) => f.path == h.path)) _hitRow(style, h, lower),
       if (words == null && lower.length >= 3 && ('focus'.startsWith(lower) || lower.startsWith('focus')))
         LauncherItem(
           leading: _glyph(style, 'focus'),
@@ -396,10 +440,15 @@ class _LauncherState extends State<Launcher> {
     }
     if (count == 0) return;
     setState(() => _selected = (_selected + by).clamp(0, count - 1));
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final row = _selectedRow.currentContext;
-      if (row != null) Scrollable.ensureVisible(row, alignmentPolicy: by > 0 ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+  }
+
+  /// Scrolls no further than it takes to show the selected row, built or not.
+  void _reveal() {
+    if (!mounted || !_scroll.hasClients) return;
+    final at = _scroll.position, top = _selected * _rowHeight;
+    final to = top < at.pixels ? top : math.max(at.pixels, top + _rowHeight - at.viewportDimension);
+    if (to != at.pixels) _scroll.jumpTo(to);
   }
 
   @override
@@ -417,6 +466,9 @@ class _LauncherState extends State<Launcher> {
     final input = weighted(500, size: 25, color: style.ink, height: 1.35);
     // Under an answer, three rows at most: the rest of the room is its text's.
     final rows = conversing ? room.clamp(62.0, 186.0) : room;
+    final need = math.min(rows, items.length * _rowHeight);
+    // One change of height when the results are in, not two at every key.
+    _height = _pending && !conversing ? math.max(need, math.min(rows, _height)) : need;
     return GlassPanel(
       id: PaneId.launcher,
       palette: p,
@@ -429,7 +481,7 @@ class _LauncherState extends State<Launcher> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(16, 14, 16, items.isEmpty && !_all && !conversing ? 14 : 20),
+            padding: EdgeInsets.fromLTRB(16, 14, 16, _height == 0 && !_all && !conversing ? 14 : 20),
             child: Row(children: [
               LineIcon('search', size: 23, color: style.ink),
               const SizedBox(width: 15),
@@ -475,14 +527,16 @@ class _LauncherState extends State<Launcher> {
           ),
           if (_all && _query.text.trim().isEmpty) _ForgeRow(style: style),
           if (conversing) _Answer(style: style, ask: _ask, room: (room - rows).clamp(72.0, 300.0), below: items.isNotEmpty),
-          if (items.isNotEmpty)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: rows),
-              child: SingleChildScrollView(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  for (final (i, item) in items.indexed)
-                    _Row(key: i == selected ? _selectedRow : null, style: style, item: item, selected: i == selected),
-                ]),
+          if (_height > 0)
+            SizedBox(
+              height: _height,
+              // Only the rows in sight are built.
+              child: ListView.builder(
+                controller: _scroll,
+                padding: EdgeInsets.zero,
+                itemExtent: _rowHeight,
+                itemCount: items.length,
+                itemBuilder: (_, i) => _Row(style: style, item: items[i], selected: i == selected),
               ),
             ),
         ],
@@ -594,7 +648,7 @@ class _Answer extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({super.key, required this.style, required this.item, required this.selected});
+  const _Row({required this.style, required this.item, required this.selected});
   final StillWater style;
   final LauncherItem item;
   final bool selected;

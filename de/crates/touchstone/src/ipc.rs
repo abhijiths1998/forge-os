@@ -142,6 +142,9 @@ pub enum Event {
     /// To gates: the user is about to be asked; the compositor says what
     /// there is, with [`Request::Sources`].
     ListSources { request: u64, types: u32 },
+    /// To gates: the user picked what to share, for the portal with this
+    /// process id; sent before the portal hears it.
+    Shared { pid: i32 },
     /// To gates: stop sharing that. To the prompter: a picker it has up
     /// offered it, and it can't be chosen any more.
     SourceGone { source: String },

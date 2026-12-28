@@ -35,6 +35,17 @@ bool isDistracting(List<String> list, Iterable<String?> ids) {
   return list.any((a) => _spellings(a).any(said.contains));
 }
 
+/// The apps whose windows are held for the question: the list without what
+/// "Open anyway" was said to, each also by its window class.
+List<String> gateApps(List<String> list, Set<String> allowed, List<DesktopApp> apps) => [
+      for (final a in list)
+        if (!isDistracting([a], allowed)) ...[
+          a,
+          for (final app in apps)
+            if (app.wmClass.isNotEmpty && isDistracting([a], [app.id])) app.wmClass,
+        ],
+    ];
+
 /// "You are in Focus": what is being asked about.
 class FocusAsk {
   FocusAsk(this.key, this.name, {this.app, this.raise, List<int>? windows}) : windows = windows ?? [];

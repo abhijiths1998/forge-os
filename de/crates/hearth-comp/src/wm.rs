@@ -131,6 +131,20 @@ impl Forge {
         while self.space.elements().any(|w| w != window && self.space.element_location(w) == Some(loc)) {
             loc += Point::from((28, 28));
         }
+        if self.gate_holds(window) {
+            win_data(window, |d| d.deferred = false);
+            if let Some(ws) = rule.and_then(|r| r.workspace) {
+                win_data(window, |d| d.workspace = ws.clamp(1, crate::state::MAX_WORKSPACES));
+            }
+            self.hold_new(window, loc);
+            return;
+        }
+        // The keyboard it was not given as it opened.
+        let deferred = win_data(window, |d| std::mem::take(&mut d.deferred));
+        let may = deferred && win::surface(window).is_none_or(|s| self.may_take_focus(&s));
+        if deferred && !may {
+            self.wants_attention(window);
+        }
         // Asked for the whole screen before it had a size: it stays there,
         // and `loc` is where leaving fullscreen puts it.
         let behind = win_data(window, |d| d.attention);
@@ -145,9 +159,33 @@ impl Forge {
         if !self.is_hidden(window) && !self.show_open(window) {
             self.animate(window, anim::Kind::Open, anim::OPEN_MS);
         }
+        if may {
+            self.focus_window(window);
+        }
         if let Some(ws) = rule.and_then(|r| r.workspace) {
             self.move_to_workspace(window, ws);
         }
+        self.relayout();
+        self.ipc_changed();
+    }
+
+    /// A new window Focus asks about waits where the minimised ones are: in
+    /// the dock, without the keyboard.
+    fn hold_new(&mut self, window: &Window, loc: Point<i32, Logical>) {
+        let at = self.space.element_location(window).filter(|_| win_data(window, |d| d.fullscreen)).unwrap_or(loc);
+        win_data(window, |d| d.parked = Some(at));
+        window.set_activated(false);
+        win::send(window);
+        self.space.unmap_elem(window);
+        self.minimized.push(window.clone());
+        // It may have been given the keyboard before its app id was known.
+        if self.focused_window().as_ref() == Some(window) {
+            match self.top_window() {
+                Some(top) => self.focus_window(&top),
+                None => self.unfocus(),
+            }
+        }
+        self.ask_focus(window, true);
         self.relayout();
         self.ipc_changed();
     }
@@ -185,7 +223,7 @@ impl Forge {
 
     /// Raises a window, gives it the keyboard and marks it active.
     pub fn focus_window(&mut self, window: &Window) {
-        if win::is_override_redirect(window) || self.is_hidden(window) {
+        if win::is_override_redirect(window) || self.is_hidden(window) || win_data(window, |d| d.deferred) {
             return;
         }
         win_data(window, |d| d.attention = false);
@@ -239,8 +277,18 @@ impl Forge {
         }
     }
 
-    /// Back from minimised (if it was) and focused.
+    /// Something asks for this window to come forward: the user's Alt-Tab,
+    /// dock, minimap or key, or a program. Focus may ask first.
     pub fn activate(&mut self, window: &Window) {
+        if self.focused_window().as_ref() != Some(window) && self.gate_holds(window) {
+            self.ask_focus(window, false);
+            return;
+        }
+        self.activate_now(window);
+    }
+
+    /// Back from minimised (if it was) and focused.
+    pub fn activate_now(&mut self, window: &Window) {
         // On another workspace: go there.
         let ws = win_data(window, |d| d.workspace);
         if ws != self.active_workspace {

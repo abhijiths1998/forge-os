@@ -157,8 +157,36 @@ void main() {
     expect(await shown(1200), (0, 1));
   });
 
+  test('figures alone redraw the panel only so often', () {
+    s.config = _Config(true);
+    s.statsPace = const Duration(hours: 1);
+    addTearDown(() => s.statsPace = Duration.zero);
+    NetSpeed.instance.rate = null;
+    var builds = 0;
+    void count() => builds++;
+    final panel = surfaceChanges('panel')..addListener(count);
+    addTearDown(() => panel.removeListener(count));
+    s.statsPace = Duration.zero;
+    s.daemonEvent(_state(cpu: 10));
+    s.statsPace = const Duration(hours: 1);
+    builds = 0;
+    for (final cpu in [40.0, 80.0, 20.0]) {
+      s.daemonEvent(_state(cpu: cpu));
+    }
+    expect(builds, 0);
+    s.statsPace = Duration.zero;
+    s.daemonEvent(_state(cpu: 50));
+    expect(builds, 1);
+  });
+
+  test('background chatter reads as nothing', () {
+    expect(panelRate(9 * 1024), '0K/s');
+    expect(panelRate(40 * 1024), '40K/s');
+  });
+
   testWidgets('the panel is rebuilt when a figure moves, not for jitter', (t) async {
     s.config = _Config(true);
+    s.statsPace = Duration.zero;
     var builds = 0;
     void count() => builds++;
     final panel = surfaceChanges('panel')..addListener(count);

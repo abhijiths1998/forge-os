@@ -6,7 +6,7 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `tile`, `uniform`
+// These functions are ignored because they are not marked as `pub`: `tile`, `uniform`, `walk`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
 
 /// Every app to show, by name (see `forge_ipc::apps::scan`), each with its
@@ -24,11 +24,17 @@ Future<void> launchApp({required DesktopApp app, required String terminal}) =>
     RustLib.instance.api.crateApiAppsLaunchApp(app: app, terminal: terminal);
 
 /// Files and folders under home whose name contains `query`, nearest first
-/// (no hidden folders, at most `limit`, 6 levels deep).
+/// (no hidden folders, at most `limit`, 6 levels deep). Empty if a newer
+/// search has begun (`cancel_text_search`).
 Future<List<FileHit>> searchFiles({
+  required BigInt seq,
   required String query,
   required int limit,
-}) => RustLib.instance.api.crateApiAppsSearchFiles(query: query, limit: limit);
+}) => RustLib.instance.api.crateApiAppsSearchFiles(
+  seq: seq,
+  query: query,
+  limit: limit,
+);
 
 /// Opens a file or folder with its default app.
 void openPath({required String path}) =>
