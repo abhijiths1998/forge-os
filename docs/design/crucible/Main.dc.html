@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Crucible: Forge OS setup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>body{margin:0}
+.k{font:500 14px/1.4 'Plus Jakarta Sans',sans-serif;color:var(--i);font-variant-numeric:tabular-nums;--i:#f3f1f6;--d:#f3f1f6b8;--t:#ffffff1a;--h:#ffffff24;--on:#ffffff2e;--a:#f4b08f;--oa:#2a1a22;--g:24,28,52;--s:#1c2039}
+.k.violet{--a:#7f8ef5}.k.day{--i:#14302f;--d:#14302fc4;--t:#ffffff59;--h:#ffffff73;--on:#ffffff8c;--a:#1f6d6b;--oa:#fff;--g:244,249,246;--s:#eff5f3}
+.k *{box-sizing:border-box}.k button,.k input,.k select{font:inherit;color:inherit}.k select option{color:#14302f}
+.k .g{isolation:isolate;background:linear-gradient(165deg,#ffffff21,#ffffff05 38%),rgba(var(--g),.6);backdrop-filter:blur(22px) saturate(1.45);box-shadow:0 18px 50px -12px #0a0e226b,0 2px 8px #0a0e221f,inset 0 -14px 26px -18px #ffffff47}
+.k .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.3px;background:linear-gradient(150deg,#ffffffd9,#ffffff29 28%,#ffffff12 62%,#ffffff6b);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.k .b{min-height:44px;padding:0 18px;border:0;border-radius:20px;background:var(--t);font-weight:600;cursor:pointer;white-space:nowrap}.k .b:hover{background:var(--on)}
+.k .p{background:var(--a);color:var(--oa)}.k .p:hover{background:var(--a);filter:brightness(1.07)}.k .p:disabled{opacity:.5;cursor:default}
+.k .q{background:none;color:var(--a);padding:0 12px}
+.k .o{position:relative;display:flex;gap:13px;align-items:center;width:100%;text-align:left;border:0;border-radius:14px;background:var(--t);padding:12px 18px;cursor:pointer}.k .o:hover{background:var(--h)}.k .on,.k .on:hover{background:var(--on)}
+.k .v{background:none}.k [aria-pressed=true]:before,.k [aria-selected=true]:before{content:"";position:absolute;left:6px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:3px;background:var(--a)}
+.k .c{width:20px;height:20px;margin:0;accent-color:var(--a);flex:none}.k .d{color:var(--d);font-size:12.5px}.k b,.k h1,.k h2{font-weight:650;margin:0}
+.k .f{height:44px;border:0;border-radius:12px;background:var(--t);padding:0 14px}.k .f::placeholder{color:var(--d)}
+.k :focus-visible{outline:2px solid var(--a);outline-offset:2px}
+.k .l{display:grid;gap:7px;font-weight:600}.k .l .f{width:100%;font-weight:500}
+</style>
+</helmet>
+<div class="{{root}}" style="position:relative;width:1280px;height:800px;overflow:hidden;background:#2a3158">
+<img src="{{wall}}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+<sc-if value="{{sun}}" hint-placeholder-val="{{false}}"><img src="/_blob/a30751673c51713f47e1ee5caf3590c9" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:{{dawn}}"></sc-if>
+
+<sc-if value="{{unlock}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px">
+<div style="text-align:center;text-shadow:0 2px 30px #1a1f4488"><div style="font-size:120px;font-weight:300;letter-spacing:-.045em;line-height:1">20:14</div><div style="font-size:19px;margin-top:8px">Monday 28 December</div></div>
+<form class="g" onSubmit="{{noop}}" style="position:relative;width:440px;border-radius:18px;padding:24px;display:grid;gap:12px"><h1 style="font-size:19px">Unlock this computer</h1><p class="d" style="margin:0">Type your password. The recovery key works too.</p><label for="unl" class="d">Password or recovery key</label><input id="unl" type="password" class="f" style="width:100%" value="{{typed}}" onChange="{{setTyped}}"><div class="d" role="status">Keyboard: English (US)</div><button type="button" class="b p" onClick="{{toStart}}">Unlock</button></form>
+</div>
+</sc-if>
+
+<sc-if value="{{setup}}" hint-placeholder-val="{{true}}">
+<div class="g" style="position:absolute;top:12px;left:14px;height:36px;border-radius:18px;padding:0 14px;display:flex;align-items:center;gap:12px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2" aria-hidden="true"><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1.500-2 .5-6 2-9.500z"/></svg><b>Crucible</b></div>
+<div class="g" style="position:absolute;top:12px;left:50%;transform:translateX(-50%);height:36px;border-radius:18px;padding:0 18px;display:flex;align-items:center">Mon 28 Dec&ensp;20:14</div>
+<div class="g" style="position:absolute;top:12px;right:14px;height:36px;border-radius:18px;padding:0 16px;display:flex;align-items:center;gap:14px"><span>Home 5G</span><span>82%</span></div>
+
+<div style="position:absolute;left:56px;top:128px;width:350px;text-shadow:{{shade}}"><h1 style="font-size:44px;line-height:1.1;font-weight:300;letter-spacing:-.03em">{{head}}</h1><p style="margin:18px 0 0;font-size:16px;line-height:1.5">{{lead}}</p></div>
+<sc-if value="{{steps}}" hint-placeholder-val="{{true}}"><ol class="g" aria-label="Steps" style="position:absolute;left:56px;bottom:40px;width:300px;margin:0;padding:10px;list-style:none;border-radius:18px"><sc-for list="{{marks}}" as="m" hint-placeholder-count="6"><li style="display:flex;gap:12px;align-items:center;padding:7px 12px;border-radius:11px;background:{{m.bg}};color:{{m.c}};font-weight:{{m.w}}"><span style="width:8px;height:8px;border-radius:4px;background:{{m.dot}}"></span>{{m.n}}</li></sc-for></ol></sc-if>
+
+<section class="g" style="position:absolute;left:456px;top:64px;right:28px;bottom:28px;border-radius:18px;padding:26px;display:flex;flex-direction:column">
+<div style="flex:1;min-height:0">
+
+<sc-if value="{{is.start}}" hint-placeholder-val="{{true}}">
+<div style="display:grid;gap:12px">
+<label class="l" for="lang0">Language<select id="lang0" class="f" value="{{lang}}" onChange="{{setLang}}"><option>English (India)</option><option>English (United Kingdom)</option><option>English (United States)</option><option>Deutsch</option><option>Français</option><option>हिन्दी</option><option>తెలుగు</option></select></label>
+<button class="o" onClick="{{toWelcome}}" style="padding:22px 24px;margin-top:10px"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="1.7" aria-hidden="true"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span><b style="font-size:18px;display:block">Install Forge OS</b><span class="d">You choose what happens to this computer first.</span></span></button>
+<button class="o" style="padding:22px 24px"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2.500"/><path d="M8 21h8"/></svg><span><b style="font-size:18px;display:block">Try it first</b><span class="d">Runs from the USB stick. Nothing on this computer changes, and nothing is kept when you shut down.</span></span></button>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px"><button class="b">Connect to Wi-Fi</button><button class="b">Larger text and screen reader</button></div>
+<p class="d" style="margin:4px 2px">You don't need the internet to install.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{is.welcome}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:16px">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><label class="l" for="zone">Time zone<select id="zone" class="f"><option>Kolkata, 20:14</option><option>London, 14:44</option><option>New York, 09:44</option></select></label><label class="l" for="kb">Keyboard<select id="kb" class="f"><option>English (US)</option><option>English (India, with rupee)</option><option>German</option></select></label></div>
+<label class="l" for="try">Try your keyboard<input id="try" class="f" placeholder="Type here: @ # ₹ ~ |"></label>
+<div style="background:var(--t);border-radius:18px;padding:18px 20px;display:grid;gap:12px"><b>{{ready}}</b><sc-for list="{{checks}}" as="c" hint-placeholder-count="5"><div style="display:flex;gap:12px;align-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2.4" aria-hidden="true"><path d="{{c.d}}"/></svg><span style="flex:1">{{c.a}}</span><span class="d">{{c.b}}</span></div></sc-for></div>
+<sc-if value="{{secure}}" hint-placeholder-val="{{false}}"><div role="status" style="background:var(--on);border-radius:18px;padding:18px 20px"><b>Turn off Secure Boot first</b><ol style="margin:8px 0 0;padding-left:20px"><li>Restart and open the computer's own settings (often F2, F10, F12 or Del).</li><li>Turn Secure Boot off and save.</li><li>Start from the Forge OS stick again.</li></ol><p class="d" style="margin:10px 0 0">If Windows uses BitLocker, have its recovery key at hand before you change this.</p></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{is.disk}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:9px">
+<sc-for list="{{disks}}" as="d" hint-placeholder-count="2"><button class="{{d.cls}}" onClick="{{d.pick}}" aria-pressed="{{d.sel}}"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 14.500h4M17 14.500h.01"/></svg><span style="flex:1"><b style="display:block">{{d.n}}</b><span class="d">{{d.i}}</span></span><b>{{d.z}}</b></button></sc-for>
+<p class="d" style="margin:0 4px">SanDisk Ultra isn't offered. You started from it.</p>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:8px"><sc-for list="{{modes}}" as="m" hint-placeholder-count="3"><button class="{{m.cls}}" onClick="{{m.pick}}" aria-pressed="{{m.sel}}" style="flex-direction:column;align-items:flex-start;gap:3px;min-height:92px"><b>{{m.n}}</b><span class="d">{{m.i}}</span></button></sc-for></div>
+<sc-if value="{{locked}}" hint-placeholder-val="{{false}}"><div role="status" style="background:var(--on);border-radius:18px;padding:16px 20px;margin-top:6px"><b>Windows can't be made smaller yet</b><p style="margin:5px 0 0">BitLocker is on. In Windows, open "Manage BitLocker", turn it off and wait until it has finished. Then start this setup again.</p></div></sc-if>
+<sc-if value="{{bars}}" hint-placeholder-val="{{true}}"><div style="margin-top:10px">
+<div class="d" style="display:flex;justify-content:space-between;margin-bottom:7px"><span>Today</span><span>{{diskSize}}</span></div>
+<div style="display:flex;height:38px;gap:3px;border-radius:12px;overflow:hidden"><sc-for list="{{before}}" as="p" hint-placeholder-count="2"><div style="width:{{p.w}};background:{{p.c}};color:{{p.t}};padding:9px 14px;font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;font-weight:600">{{p.n}}</div></sc-for></div>
+<div class="d" style="margin:14px 0 7px">After installing</div>
+<div style="display:flex;height:38px;gap:3px;border-radius:12px;overflow:hidden"><sc-for list="{{after}}" as="p" hint-placeholder-count="2"><div style="width:{{p.w}};background:{{p.c}};color:{{p.t}};padding:9px 14px;font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;font-weight:600">{{p.n}}</div></sc-for></div>
+<sc-if value="{{beside}}" hint-placeholder-val="{{true}}"><label for="split" style="display:flex;gap:14px;align-items:center;margin-top:14px"><span style="white-space:nowrap">Space for Forge OS</span><input id="split" type="range" min="60" max="430" step="10" value="{{split}}" onChange="{{setSplit}}" style="flex:1;accent-color:var(--a);height:28px"><b style="width:60px;text-align:right">{{split}} GB</b></label></sc-if>
+</div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{is.parts}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:14px">
+<label class="l" for="pr">Forge OS (erased)<select id="pr" class="f"><option>nvme0n1p5, 300 GB, not formatted</option><option>nvme0n1p6, 140 GB, ext4</option></select></label>
+<label class="l" for="pe">Start-up partition (kept, files are added)<select id="pe" class="f"><option>nvme0n1p1, 1 GB, EFI</option></select></label>
+<label class="l" for="pb">Separate /boot (erased, needed to lock the disk)<select id="pb" class="f"><option>nvme0n1p4, 2 GB, ext4</option><option>No separate /boot</option></select></label>
+<label class="l" for="ph">Separate /home<select id="ph" class="f"><option>nvme0n1p6, 140 GB, ext4, "home"</option><option>No separate /home</option></select></label>
+<label style="display:flex;gap:12px;align-items:center;min-height:44px" for="fh"><input id="fh" class="c" type="checkbox" checked="{{wipe}}" onChange="{{setWipe}}">Erase /home. If you leave this off, its files are kept.</label>
+<div style="background:var(--t);border-radius:18px;padding:16px 20px;display:flex;gap:16px;align-items:center"><span style="flex:1">To make, resize or delete partitions, use the partition editor and then look again.</span><button class="b">Open the editor</button><button class="b">Look again</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{is.you}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:14px">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px"><label class="l" for="nm">Your name<input id="nm" class="f" value="{{name}}" onChange="{{setName}}"></label><label class="l" for="us">Username<input id="us" class="f" value="{{user}}" onChange="{{setUser}}"></label><label class="l" for="p1">Password<input id="p1" type="password" class="f" value="{{pw}}" onChange="{{setPw}}"></label><label class="l" for="p2">Password again<input id="p2" type="password" class="f" value="{{pw2}}" onChange="{{setPw2}}"></label></div>
+<div role="status" style="min-height:20px;font-weight:{{noteW}}">{{pwNote}}</div>
+<label class="l" for="hn">Computer name<input id="hn" class="f" value="{{host}}" onChange="{{setHost}}"></label>
+<label class="o" style="align-items:flex-start;padding:18px 20px;border-radius:18px" for="enc"><input id="enc" class="c" type="checkbox" checked="{{enc}}" onChange="{{setEnc}}" style="margin-top:1px"><span><b style="display:block">Lock the disk with this password</b><span class="d">If the computer is lost or stolen, nobody can read your files. You also get a recovery key at the end. Without the password or that key, your files can't be recovered.</span></span></label>
+</div>
+</sc-if>
+
+<sc-if value="{{is.check}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:9px">
+<div style="background:var(--a);color:var(--oa);border-radius:18px;padding:18px 22px;margin-bottom:4px"><b style="font-size:19px;font-weight:700;display:block">{{loss}}</b>{{lossMore}}</div>
+<sc-for list="{{facts}}" as="f" hint-placeholder-count="6"><div style="display:flex;gap:16px;background:var(--t);border-radius:14px;padding:4px 8px 4px 18px;align-items:center"><span class="d" style="width:112px">{{f.a}}</span><b style="flex:1">{{f.b}}</b><button class="b q" onClick="{{f.go}}" aria-label="{{f.l}}">Change</button></div></sc-for>
+<label style="display:flex;gap:12px;align-items:center;min-height:44px;margin-top:6px;padding:0 4px" for="ok"><input id="ok" class="c" type="checkbox" checked="{{ok}}" onChange="{{setOk}}">{{okText}}</label>
+</div>
+</sc-if>
+
+<sc-if value="{{is.install}}" hint-placeholder-val="{{false}}">
+<div style="height:100%;display:flex;flex-direction:column;justify-content:space-between">
+<div><div style="font-size:112px;line-height:1;font-weight:300;letter-spacing:-.05em">{{pct}}%</div><p style="margin:12px 0 20px;font-size:18px">{{left}}</p><div role="progressbar" aria-label="Installing" aria-valuenow="{{pct}}" style="height:8px;border-radius:4px;background:var(--on);overflow:hidden"><div style="height:100%;width:{{pctw}};background:var(--a);border-radius:4px"></div></div></div>
+<div style="display:grid;gap:3px"><sc-for list="{{jobs}}" as="j" hint-placeholder-count="5"><div style="display:flex;gap:14px;align-items:center;padding:11px 16px;border-radius:14px;background:{{j.bg}}"><span style="width:12px;height:12px;border-radius:6px;background:{{j.dot}};border:1.5px solid var(--a)"></span><b style="flex:1">{{j.n}}</b><span class="d">{{j.s}}</span></div></sc-for></div>
+</div>
+</sc-if>
+
+<sc-if value="{{is.done}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:14px">
+<sc-if value="{{enc}}" hint-placeholder-val="{{true}}"><div style="background:var(--on);border-radius:18px;padding:22px"><b style="font-size:17px">Your recovery key</b><p style="margin:6px 0 16px">Write this down and keep it away from the computer. It opens your disk if you forget your password. It isn't shown again.</p><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;font-size:21px;font-weight:600;text-align:center;letter-spacing:.04em"><sc-for list="{{key}}" as="k" hint-placeholder-count="8"><span style="background:var(--t);border-radius:12px;padding:10px 0">{{k}}</span></sc-for></div><label style="display:flex;gap:12px;align-items:center;min-height:44px;margin-top:12px" for="kept"><input id="kept" class="c" type="checkbox" checked="{{kept}}" onChange="{{setKept}}">I have written it down</label></div></sc-if>
+<div style="background:var(--t);border-radius:18px;padding:18px 20px;display:grid;gap:11px"><sc-for list="{{done}}" as="c" hint-placeholder-count="3"><div style="display:flex;gap:12px;align-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2.4" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><span>{{c}}</span></div></sc-for></div>
+</div>
+</sc-if>
+
+<sc-if value="{{is.failed}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:12px">
+<div role="alert" style="background:var(--a);color:var(--oa);border-radius:18px;padding:18px 22px"><b style="font-size:19px;font-weight:700;display:block">Copying Forge OS stopped at 41%</b>The USB stick stopped answering. It may be loose or damaged.</div>
+<div style="background:var(--t);border-radius:18px;padding:16px 20px"><b>Your disk</b><p style="margin:4px 0 0">Windows and your files are untouched and Windows still starts. The new 300 GB part holds an unfinished Forge OS.</p></div>
+<div style="background:var(--t);border-radius:18px;padding:16px 20px"><b>What to do</b><p style="margin:4px 0 0">Plug the stick in firmly, or use another port. Then start over.</p></div>
+<div style="display:flex;gap:10px"><button class="b" onClick="{{toggleLog}}" aria-expanded="{{log}}">{{logText}}</button><button class="b">Save the log to a stick</button></div>
+<sc-if value="{{log}}" hint-placeholder-val="{{false}}"><pre style="margin:0;background:var(--t);border-radius:14px;padding:14px 18px;font:500 12.5px/1.6 ui-monospace,monospace;white-space:pre-wrap">20:21:07  copy      41%  usr/share/fonts
+20:21:09  read      sda: input/output error
+20:21:09  stop      rsync ended with code 23
+20:21:10  clean up  unmounted, disk closed</pre></sc-if>
+</div>
+</sc-if>
+</div>
+
+<div style="display:flex;gap:10px;align-items:center;padding-top:18px"><sc-if value="{{canBack}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{back}}">Back</button></sc-if><span class="d" style="flex:1">{{foot}}</span><sc-if value="{{nextText}}" hint-placeholder-val="{{true}}"><button class="b p" onClick="{{next}}" disabled="{{stuck}}">{{nextText}}</button></sc-if></div>
+</section>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"look": {"editor": "enum", "default": "dusk", "options": ["dusk", "day", "violet"]}, "screen": {"editor": "enum", "default": "start", "options": ["start", "welcome", "disk", "parts", "you", "check", "install", "done", "failed", "unlock"]}, "note": {"editor": "enum", "default": "none", "options": ["none", "secureboot", "bitlocker", "password", "log"]}, "mode": {"editor": "enum", "default": "beside", "options": ["beside", "erase", "own"]}, "$preview": {"width": 1280, "height": 800}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const v = p.note ?? 'none';
+    this.state = { s: p.screen ?? 'start', note: v, lang: 'English (India)', disk: 0, mode: p.mode ?? 'beside', split: 300, name: 'Asha Rao', user: 'asha', host: 'forge-laptop', pw: 'stillwater9', pw2: v === 'password' ? 'stillwater' : 'stillwater9', enc: true, ok: false, kept: false, wipe: false, log: v === 'log', typed: '', prog: p.screen === 'install' ? 46 : 0 };
+  }
+  componentWillUnmount() { clearInterval(this.t); }
+  run() {
+    clearInterval(this.t);
+    this.setState({ s: 'install', prog: 0 });
+    this.t = setInterval(() => {
+      const v = Math.min(100, this.state.prog + 1);
+      this.setState({ prog: v });
+      if (v >= 100) { clearInterval(this.t); this.setState({ s: 'done' }); }
+    }, 110);
+  }
+  renderVals() {
+    const S = this.state, look = this.props.look ?? 'dusk', up = (o) => () => this.setState(o);
+    const set = (k) => (e) => this.setState({ [k]: e.target.value }), chk = (k) => (e) => this.setState({ [k]: e.target.checked });
+    const go = (s) => up({ s, ok: false }), OK = 'M5 12.5l4.5 4.5L19 7.5', NO = 'M12 6v7M12 17v.5';
+    const disks = [{ n: 'Samsung SSD 990', i: 'Inside this laptop, has Windows 11', z: '1 TB', gb: 1000, win: 560 }, { n: 'Crucial P3', i: 'Inside this laptop, empty', z: '500 GB', gb: 500, win: 0 }];
+    const D = disks[S.disk], mode = !D.win && S.mode === 'beside' ? 'erase' : S.mode, pct = (n) => (n / D.gb * 100) + '%';
+    const W = { c: 'var(--on)', t: 'var(--i)' }, F = { c: 'var(--a)', t: 'var(--oa)' }, E = { c: 'var(--t)', t: 'var(--i)' };
+    const before = D.win ? [{ n: 'Windows and your files, 560 GB', w: pct(560), ...W }, { n: 'Free, 440 GB', w: pct(440), ...E }] : [{ n: 'Empty', w: '100%', ...E }];
+    const after = mode === 'beside' ? [{ n: 'Windows and your files, ' + (D.gb - S.split) + ' GB', w: pct(D.gb - S.split), ...W }, { n: 'Forge OS, ' + S.split + ' GB', w: pct(S.split), ...F }] : mode === 'erase' ? [{ n: 'Forge OS, ' + D.z, w: '100%', ...F }] : [{ n: 'You choose each part on the next screen', w: '100%', ...E }];
+    const modes = [...(D.win ? [['beside', 'Beside Windows', 'Keep both and choose when you start up']] : []), ['erase', 'Use the whole disk', D.win ? 'Erases Windows and every file on it' : 'The disk is empty'], ['own', 'Set it up myself', 'Choose partitions and file systems']].map(([k, n, i]) => ({ n, i, sel: k === mode, cls: k === mode ? 'o on' : 'o', pick: up({ mode: k, ok: false }) }));
+    const bad = S.pw.length < 8 ? 'Use at least 8 characters.' : S.pw !== S.pw2 ? 'The two passwords are different.' : '';
+    const wipes = mode === 'erase' && D.win, locked = S.note === 'bitlocker' && mode === 'beside', secure = S.note === 'secureboot';
+    const T = {
+      start: ['Forge OS', 'Try it from this stick, or install it.', ''],
+      welcome: [secure ? 'One thing first' : 'Language and keyboard', 'Nothing on this computer changes until you say so on the last check.', 'Language and keyboard'],
+      disk: ['Where should it live?', 'Pick a disk, then what happens to it. The bars show the disk today and after installing.', 'Disk'],
+      parts: ['Which parts?', 'Choose what each partition is for. The ones you don\'t choose are left as they are.', 'Disk'],
+      you: ['Make it yours', 'One password signs you in, approves changes and unlocks the disk.', 'You'],
+      check: ['Check before it starts', 'This is the last stop. After this screen, the disk is changed.', 'Check'],
+      install: ['Installing Forge OS', 'Keep the computer plugged in. The sun comes up as it gets closer to done.', 'Install'],
+      done: ['Forge OS is installed', 'Take out the USB stick when the screen goes dark, then sign in as ' + S.user + '.', 'Finished'],
+      failed: ['Forge OS isn\'t installed', 'Setup stopped. What happened, and what state the disk is in, is on the right.', 'Install'],
+      unlock: ['', '', ''],
+    };
+    const names = ['Language and keyboard', 'Disk', 'You', 'Check', 'Install', 'Finished'], at = names.indexOf(T[S.s][2]);
+    const jobs = [['Preparing the disk', 0, 8], ['Copying Forge OS', 8, 72], ['Setting up your account', 72, 80], ['Making it start on its own', 80, 93], ['Checking that it will start', 93, 100]].map(([n, a, b]) => ({ n, s: S.prog >= b ? 'Done' : S.prog >= a ? 'Now' : '', bg: S.prog >= a && S.prog < b ? 'var(--on)' : 'transparent', dot: S.prog >= b ? 'var(--a)' : 'transparent' }));
+    const mins = Math.max(1, Math.ceil((100 - S.prog) / 12)), sun = look !== 'day' && (S.s === 'install' || S.s === 'done');
+    const how = mode === 'beside' ? S.split + ' GB beside Windows' : mode === 'erase' ? 'The whole disk' : 'Your own partitions';
+    const backTo = { welcome: 'start', disk: 'welcome', parts: 'disk', you: mode === 'own' ? 'parts' : 'disk', check: 'you' }[S.s];
+    const nextTo = { welcome: 'disk', disk: mode === 'own' ? 'parts' : 'you', parts: 'you', you: 'check' }[S.s];
+    return {
+      ...S, is: { [S.s]: true }, root: 'k ' + look, setup: S.s !== 'unlock', unlock: S.s === 'unlock', noop: (e) => e.preventDefault(),
+      wall: look === 'day' ? '/_blob/0622dfd653f9e99b35ffbbe946c9ed75' : sun ? '/_blob/e069d6c43c5089e2d96dc4c22eebbde8' : '/_blob/d938326127ff6c1afb99c106c121bef2', sun, dawn: S.s === 'done' ? 1 : S.prog / 100,
+      shade: look === 'day' ? '0 1px 18px #ffffff99' : '0 1px 18px #141836b3',
+      head: T[S.s][0], lead: T[S.s][1], steps: at >= 0,
+      marks: names.map((n, i) => ({ n, bg: i === at ? 'var(--on)' : 'transparent', c: i <= at ? 'var(--i)' : 'var(--d)', w: i === at ? 650 : 500, dot: i <= at ? 'var(--a)' : 'var(--on)' })),
+      ready: secure ? 'This computer isn\'t ready yet' : 'This computer is ready', secure,
+      checks: [['Space', '1 TB found, 25 GB needed', 1], ['Memory', '16 GB', 1], ['Power', 'Plugged in', 1], ['Graphics', 'NVIDIA driver included', 1], ['Secure Boot', secure ? 'On' : 'Off', !secure]].map(([a, b, ok]) => ({ a, b, d: ok ? OK : NO })),
+      setLang: set('lang'), setName: set('name'), setUser: set('user'), setHost: set('host'), setPw: set('pw'), setPw2: set('pw2'), setTyped: set('typed'),
+      setSplit: (e) => this.setState({ split: +e.target.value }), setEnc: chk('enc'), setOk: chk('ok'), setKept: chk('kept'), setWipe: chk('wipe'),
+      disks: disks.map((d, i) => ({ ...d, sel: i === S.disk, cls: i === S.disk ? 'o on' : 'o', pick: up({ disk: i, mode: d.win ? 'beside' : 'erase', ok: false }) })),
+      diskSize: D.z, modes, before, after, beside: mode === 'beside', locked, bars: !locked,
+      pwNote: bad || 'The two passwords match.', noteW: bad ? 650 : 500,
+      loss: wipes ? 'Everything on Samsung SSD 990 will be erased' : mode === 'own' ? 'Only the partitions you chose will change' : mode === 'beside' ? 'Windows and your files stay' : 'Crucial P3 is empty, so nothing is lost',
+      lossMore: wipes ? 'Windows 11 and 560 GB of files. This can\'t be undone.' : mode === 'own' ? 'Two are erased, one gets new files, the others are left alone.' : mode === 'beside' ? 'Windows shrinks to make room. Back up anything you can\'t replace first.' : 'The other disks are not touched.',
+      facts: [['Disk', D.n + ', ' + how, 'disk'], ['Disk lock', S.enc ? 'On, with a recovery key' : 'Off', 'you'], ['Account', S.name + ' (' + S.user + ')', 'you'], ['Computer', S.host, 'you'], ['Language', S.lang, 'start'], ['Keyboard', 'English (US)', 'welcome']].map(([a, b, s]) => ({ a, b, l: 'Change ' + a.toLowerCase(), go: go(s) })),
+      okText: wipes ? 'Erase this disk. I have copies of what I need.' : 'This is right. Start installing.',
+      pct: S.prog, pctw: S.prog + '%', left: 'About ' + mins + (mins === 1 ? ' minute left' : ' minutes left'), jobs,
+      key: ['K7QD', 'M2XR', '9HTA', 'WB4N', 'E3JV', 'C8PL', 'T6GF', 'R5YZ'],
+      done: ['It was checked and will start on its own', mode === 'beside' ? 'You choose Forge OS or Windows each time you start up' : 'Forge OS starts when you turn the computer on', 'Your keyboard, language and Wi-Fi came along'],
+      toWelcome: go('welcome'), toStart: go('start'), toggleLog: up({ log: !S.log }), logText: S.log ? 'Hide the log' : 'Show the log',
+      canBack: !!backTo, back: go(backTo), foot: S.s === 'install' ? 'Please don\'t turn off the computer.' : '',
+      stuck: (S.s === 'welcome' && secure) || (S.s === 'disk' && locked) || (S.s === 'you' && (!!bad || !S.name || !S.user)) || (S.s === 'check' && !S.ok) || (S.s === 'done' && S.enc && !S.kept),
+      nextText: { welcome: 'Next', disk: 'Next', parts: 'Next', you: 'Next', check: wipes ? 'Erase and install' : 'Install', done: 'Restart', failed: 'Start over' }[S.s] ?? '',
+      next: () => (S.s === 'check' ? this.run() : S.s === 'done' ? this.setState({ s: S.enc ? 'unlock' : 'start', kept: false, ok: false }) : S.s === 'failed' ? this.setState({ s: 'disk', log: false }) : this.setState({ s: nextTo, ok: false })),
+    };
+  }
+}
+</script>
+</body>
+</html>

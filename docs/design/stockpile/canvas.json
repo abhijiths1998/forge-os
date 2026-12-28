@@ -1,0 +1,162 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-28T14:35:00Z"
+ },
+ "title": "Stockpile: backup and clean-up",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 840,
+   "title": "Stockpile (press Play to try it)",
+   "is_interactive": true
+  },
+  "Steam.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 840,
+   "title": "Steam: keep it or not",
+   "is_interactive": true
+  },
+  "Git.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 840,
+   "title": "Git projects",
+   "is_interactive": true
+  },
+  "Commit.dc.html": {
+   "x": 0,
+   "y": 960,
+   "w": 1280,
+   "h": 840,
+   "title": "Commit and push",
+   "is_interactive": true
+  },
+  "NotYet.dc.html": {
+   "x": 1360,
+   "y": 960,
+   "w": 1280,
+   "h": 840,
+   "title": "Not safe to remove yet",
+   "is_interactive": true
+  },
+  "Junk.dc.html": {
+   "x": 2720,
+   "y": 960,
+   "w": 1280,
+   "h": 840,
+   "title": "Junk folders",
+   "is_interactive": true
+  },
+  "SteamTab.dc.html": {
+   "x": 0,
+   "y": 1920,
+   "w": 1280,
+   "h": 840,
+   "title": "Steam saves",
+   "is_interactive": true
+  },
+  "Folders.dc.html": {
+   "x": 1360,
+   "y": 1920,
+   "w": 1280,
+   "h": 840,
+   "title": "Other folders",
+   "is_interactive": true
+  },
+  "Check.dc.html": {
+   "x": 2720,
+   "y": 1920,
+   "w": 1280,
+   "h": 840,
+   "title": "Last check",
+   "is_interactive": true
+  },
+  "Running.dc.html": {
+   "x": 0,
+   "y": 2880,
+   "w": 1280,
+   "h": 840,
+   "title": "Backing up",
+   "is_interactive": true
+  },
+  "Unplugged.dc.html": {
+   "x": 1360,
+   "y": 2880,
+   "w": 1280,
+   "h": 840,
+   "title": "Drive disconnected",
+   "is_interactive": true
+  },
+  "Done.dc.html": {
+   "x": 2720,
+   "y": 2880,
+   "w": 1280,
+   "h": 840,
+   "title": "Finished",
+   "is_interactive": true
+  },
+  "Restore.dc.html": {
+   "x": 0,
+   "y": 3840,
+   "w": 1280,
+   "h": 840,
+   "title": "Bring files back",
+   "is_interactive": true
+  },
+  "Settings.dc.html": {
+   "x": 1360,
+   "y": 3840,
+   "w": 1280,
+   "h": 840,
+   "title": "Settings",
+   "is_interactive": true
+  },
+  "Light.dc.html": {
+   "x": 2720,
+   "y": 3840,
+   "w": 1280,
+   "h": 840,
+   "title": "The same app with the day theme",
+   "is_interactive": true
+  },
+  "Violet.dc.html": {
+   "x": 0,
+   "y": 4800,
+   "w": 1280,
+   "h": 840,
+   "title": "The same app with a violet accent",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Steam.dc.html",
+  "Git.dc.html",
+  "Commit.dc.html",
+  "NotYet.dc.html",
+  "Junk.dc.html",
+  "SteamTab.dc.html",
+  "Folders.dc.html",
+  "Check.dc.html",
+  "Running.dc.html",
+  "Unplugged.dc.html",
+  "Done.dc.html",
+  "Restore.dc.html",
+  "Settings.dc.html",
+  "Light.dc.html",
+  "Violet.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

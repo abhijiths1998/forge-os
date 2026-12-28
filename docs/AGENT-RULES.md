@@ -10,3 +10,4 @@
 - New apps are Flutter on `apps/forge_ui` in the Still Water look (`de/docs/design/still-water/`; the pictures win over the text), laid out like `apps/daymark` or, for layer-shell overlays, `apps/hallmark`: lib/, linux/, data/ (.desktop, icon), test/, PKGBUILD, README.md. App id `org.forgeos.<name>`, command and package `<name>`. Light and dark both work, everything works from the keyboard, respects reduced motion.
 - Look at your own screenshots and improve them at least three times before saying it is done.
 - Report plainly what was not tested. Never claim something you did not see work.
+- One look for the whole system (the user, 2026-12-28): every app takes its colours, type, glass, corners and motion from `forge_ui` (`ForgePalette.current()`, `StillWater`) and follows theme.json live. No colour literals in an app's `lib/`, no theme of its own. Pictures in at least a dark and a light theme and with another accent.

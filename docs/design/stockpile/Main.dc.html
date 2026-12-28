@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stockpile</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+.k{font:500 14px/1.4 'Plus Jakarta Sans',sans-serif;color:var(--i);font-variant-numeric:tabular-nums;--i:#f3f1f6;--d:#f3f1f6b8;--t:#ffffff1a;--h:#ffffff24;--on:#ffffff2e;--a:#f4b08f;--oa:#2a1a22;--g:24,28,52;--s:#1c2039}
+.k.violet{--a:#7f8ef5}.k.day{--i:#14302f;--d:#14302fc4;--t:#ffffff59;--h:#ffffff73;--on:#ffffff8c;--a:#1f6d6b;--oa:#fff;--g:244,249,246;--s:#eff5f3}
+.k *{box-sizing:border-box}.k button,.k input,.k select{font:inherit;color:inherit}.k select option{color:#14302f}
+.k .g{isolation:isolate;background:linear-gradient(165deg,#ffffff21,#ffffff05 38%),rgba(var(--g),.6);backdrop-filter:blur(22px) saturate(1.45);box-shadow:0 18px 50px -12px #0a0e226b,0 2px 8px #0a0e221f,inset 0 -14px 26px -18px #ffffff47}
+.k .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.3px;background:linear-gradient(150deg,#ffffffd9,#ffffff29 28%,#ffffff12 62%,#ffffff6b);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.k .b{min-height:44px;padding:0 18px;border:0;border-radius:20px;background:var(--t);font-weight:600;cursor:pointer;white-space:nowrap}.k .b:hover{background:var(--on)}
+.k .p{background:var(--a);color:var(--oa)}.k .p:hover{background:var(--a);filter:brightness(1.07)}.k .p:disabled{opacity:.5;cursor:default}
+.k .q{background:none;color:var(--a);padding:0 12px}
+.k .o{position:relative;display:flex;gap:13px;align-items:center;width:100%;text-align:left;border:0;border-radius:14px;background:var(--t);padding:12px 18px;cursor:pointer}.k .o:hover{background:var(--h)}.k .on,.k .on:hover{background:var(--on)}
+.k .v{background:none}.k [aria-pressed=true]:before,.k [aria-selected=true]:before{content:"";position:absolute;left:6px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:3px;background:var(--a)}
+.k .c{width:20px;height:20px;margin:0;accent-color:var(--a);flex:none}.k .d{color:var(--d);font-size:12.5px}.k b,.k h1,.k h2{font-weight:650;margin:0}
+.k .f{height:44px;border:0;border-radius:12px;background:var(--t);padding:0 14px}.k .f::placeholder{color:var(--d)}
+.k :focus-visible{outline:2px solid var(--a);outline-offset:2px}
+.k table{width:100%;border-collapse:separate;border-spacing:0 5px}.k th{text-align:left;font-weight:600;font-size:12.5px;color:var(--d);padding:0 12px}.k td{padding:9px 12px;background:var(--t)}.k td:first-child{border-radius:14px 0 0 14px}.k td:last-child{border-radius:0 14px 14px 0}
+</style>
+</helmet>
+<div class="{{root}}" style="position:relative;width:1280px;height:840px;overflow:hidden;background:#2a3158">
+<img src="{{wall}}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+<div class="g" style="position:absolute;top:12px;left:14px;height:36px;border-radius:18px;padding:0 14px;display:flex;align-items:center;gap:12px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2" aria-hidden="true"><path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1.500-2 .5-6 2-9.500z"/></svg><b>Stockpile</b></div>
+<div class="g" style="position:absolute;top:12px;left:50%;transform:translateX(-50%);height:36px;border-radius:18px;padding:0 18px;display:flex;align-items:center">Mon 28 Dec&ensp;20:14</div>
+<div class="g" style="position:absolute;top:12px;right:14px;height:36px;border-radius:18px;padding:0 16px;display:flex;align-items:center;gap:14px"><span>Home 5G</span><span>82%</span></div>
+<div class="g" style="position:absolute;inset:62px 28px 24px;border-radius:18px;display:flex;overflow:hidden">
+
+<nav aria-label="Stockpile" style="width:212px;padding:18px 12px;display:flex;flex-direction:column;gap:3px;background:#ffffff0d">
+<div style="display:flex;gap:9px;padding:2px 10px 20px" aria-hidden="true"><span style="width:12px;height:12px;border-radius:6px;background:var(--a)"></span><span style="width:12px;height:12px;border-radius:6px;background:var(--on)"></span><span style="width:12px;height:12px;border-radius:6px;background:var(--on)"></span></div>
+<sc-for list="{{nav}}" as="n" hint-placeholder-count="4"><button class="{{n.cls}}" onClick="{{n.go}}" aria-current="{{n.cur}}" style="min-height:44px;padding:9px 12px;border-radius:11px;font-weight:600">{{n.n}}</button></sc-for>
+<div style="flex:1"></div>
+<div style="padding:0 8px"><b style="display:block">Portable SSD</b><span class="d">447 GB free of 932 GB</span><div style="height:6px;border-radius:3px;background:var(--on);margin-top:9px;overflow:hidden"><div style="width:52%;height:100%;background:var(--a)"></div></div></div>
+</nav>
+
+<main style="flex:1;min-width:0;padding:26px 30px 22px;display:flex;flex-direction:column">
+<div style="display:flex;align-items:flex-end;gap:20px;margin-bottom:18px"><div style="flex:1"><h1 style="font-size:30px;line-height:1.2;font-weight:300;letter-spacing:-.02em">{{head}}</h1><div class="d" style="margin-top:5px;font-size:15px">{{lead}}</div></div></div>
+<div style="flex:1;min-height:0">
+
+<sc-if value="{{s0}}" hint-placeholder-val="{{true}}">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px">
+<section><h2 style="font-size:14px;margin-bottom:10px">Look through</h2>
+<div style="display:grid;gap:8px"><sc-for list="{{sources}}" as="x" hint-placeholder-count="5"><label class="{{x.cls}}"><input class="c" type="checkbox" checked="{{x.on}}" onChange="{{x.set}}"><span style="flex:1"><b>{{x.n}}</b><span class="d" style="display:block">{{x.i}}</span></span><b>{{x.z}}</b></label></sc-for></div>
+<button class="b q" style="margin-top:8px">Add a folder</button></section>
+<section><h2 style="font-size:14px;margin-bottom:10px">Keep the backup on</h2>
+<div style="display:grid;gap:8px"><sc-for list="{{dests}}" as="x" hint-placeholder-count="3"><button class="{{x.cls}}" onClick="{{x.set}}" aria-pressed="{{x.on}}"><span style="flex:1"><b>{{x.n}}</b><span class="d" style="display:block">{{x.i}}</span></span><b>{{x.z}}</b></button></sc-for></div>
+<h2 style="font-size:14px;margin:24px 0 10px">Compression</h2>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><sc-for list="{{levels}}" as="x" hint-placeholder-count="2"><button class="{{x.cls}}" onClick="{{x.set}}" aria-pressed="{{x.on}}" style="flex-direction:column;align-items:flex-start;gap:3px"><b>{{x.n}}</b><span class="d">{{x.i}}</span></button></sc-for></div>
+<p class="d" style="margin:12px 2px 0">Nothing is lost either way. Every file comes back exactly as it was, and identical files are stored once.</p></section>
+</div>
+</sc-if>
+
+<sc-if value="{{s1}}" hint-placeholder-val="{{false}}">
+<div style="height:100%;display:flex;flex-direction:column;gap:16px">
+<div role="tablist" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px"><sc-for list="{{tabs}}" as="x" hint-placeholder-count="4"><button role="tab" aria-selected="{{x.on}}" class="{{x.cls}}" onClick="{{x.set}}" style="flex-direction:column;align-items:flex-start;gap:1px;padding:11px 15px"><b>{{x.n}}</b><span class="d">{{x.i}}</span></button></sc-for></div>
+<div style="flex:1;min-height:0">
+<sc-if value="{{t0}}" hint-placeholder-val="{{true}}">
+<table><thead><tr><th scope="col" style="width:25%">Project</th><th scope="col" style="width:32%">On the remote?</th><th scope="col" style="width:11%">Size</th><th scope="col" style="width:32%">What to do</th></tr></thead><tbody>
+<sc-for list="{{repos}}" as="r" hint-placeholder-count="4"><tr><td><b>{{r.n}}</b><span class="d" style="display:block">{{r.b}}</span></td><td><div style="display:flex;gap:9px;align-items:flex-start"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2.4" style="flex:none;margin-top:2px" aria-hidden="true"><path d="{{r.icon}}"/></svg><span>{{r.st}}<sc-if value="{{r.fix}}" hint-placeholder-val="{{false}}"><button class="b q" onClick="{{r.act}}" style="display:block;height:44px;padding:0;margin:-6px 0 -10px">{{r.fix}}</button></sc-if></span></div></td><td>{{r.z}}</td><td><select class="f" style="width:100%" aria-label="{{r.lab}}" value="{{r.v}}" onChange="{{r.set}}"><option value="keep">Back it up</option><option value="both">Back up, then remove here</option><option value="gone">Only remove here</option><option value="skip">Leave it alone</option></select></td></tr></sc-for>
+</tbody></table>
+<p class="d" style="margin:14px 10px 0">Removing is only possible once every branch, tag and stash is on the remote. Stockpile asks the remote again right before.</p>
+</sc-if>
+<sc-if value="{{t1}}" hint-placeholder-val="{{false}}">
+<table><thead><tr><th scope="col" style="width:6%"><br></th><th scope="col" style="width:32%">Folder</th><th scope="col" style="width:15%">Last used</th><th scope="col" style="width:36%">Why</th><th scope="col" style="width:11%">Size</th></tr></thead><tbody>
+<sc-for list="{{junk}}" as="r" hint-placeholder-count="4"><tr><td><input class="c" type="checkbox" checked="{{r.on}}" disabled="{{r.no}}" onChange="{{r.set}}" aria-label="{{r.lab}}"></td><td><b>{{r.n}}</b><span class="d" style="display:block">{{r.p}}</span></td><td>{{r.u}}</td><td class="d">{{r.w}}</td><td>{{r.z}}</td></tr></sc-for>
+</tbody></table>
+<div style="display:flex;align-items:center;gap:10px;margin:16px 10px 0"><label for="age">Suggest folders not used for</label><select id="age" class="f"><option>30 days</option><option>14 days</option><option>90 days</option></select><span class="d">Removed folders go to the trash.</span></div>
+</sc-if>
+<sc-if value="{{t2}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:8px"><sc-for list="{{steam}}" as="x" hint-placeholder-count="3"><button class="{{x.cls}}" onClick="{{x.set}}" aria-pressed="{{x.on}}"><span style="flex:1"><b>{{x.n}}</b><span class="d" style="display:block">{{x.i}}</span></span><b>{{x.z}}</b></button></sc-for></div>
+<h2 style="font-size:14px;margin:22px 0 8px">Saves found on this computer</h2>
+<table><tbody><tr><td style="width:44%"><b>Hollow Lantern</b></td><td style="width:40%" class="d">Steam lists cloud saves for it</td><td style="width:16%">212 MB</td></tr><tr><td><b>Rust &amp; Rails</b></td><td class="d">No cloud saves: only here</td><td>940 MB</td></tr><tr><td><b>Tidebound</b></td><td class="d">No cloud saves: only here</td><td>248 MB</td></tr></tbody></table>
+<p class="d" style="margin:12px 10px 0">Stockpile can't see whether the newest save has reached the cloud, so it keeps all three.</p>
+</sc-if>
+<sc-if value="{{t3}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:7px"><sc-for list="{{folders}}" as="x" hint-placeholder-count="5"><label class="{{x.cls}}" style="padding:10px 16px"><input class="c" type="checkbox" checked="{{x.on}}" onChange="{{x.set}}"><span style="flex:1"><b>{{x.n}}</b><span class="d" style="display:block">{{x.i}}</span></span><span class="d">{{x.pk}}</span><b style="width:76px;text-align:right">{{x.z}}</b></label></sc-for></div>
+</sc-if>
+</div></div>
+</sc-if>
+
+<sc-if value="{{s2}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:14px">
+<div style="background:var(--t);border-radius:20px;padding:22px 24px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span><b style="font-size:36px;font-weight:300;letter-spacing:-.03em">{{total}}</b> of files</span><span>about <b style="font-size:36px;font-weight:300;letter-spacing:-.03em">{{packed}}</b> on the SSD</span></div><div style="height:16px;border-radius:8px;background:var(--on);overflow:hidden;margin-top:12px"><div style="height:100%;width:{{ratio}};background:var(--a)"></div></div><p class="d" style="margin:12px 0 0">{{why}}</p></div>
+<sc-for list="{{plan}}" as="x" hint-placeholder-count="4"><div style="display:flex;gap:18px;align-items:center;background:var(--t);border-radius:16px;padding:12px 18px"><span class="d" style="width:112px">{{x.a}}</span><span style="flex:1"><b>{{x.b}}</b><span class="d" style="display:block">{{x.c}}</span></span><button class="b q" onClick="{{x.go}}" aria-label="{{x.l}}">Change</button></div></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{s3}}" hint-placeholder-val="{{false}}">
+<div style="height:100%;display:flex;flex-direction:column;justify-content:space-between">
+<div><div style="font-size:104px;line-height:1;font-weight:300;letter-spacing:-.05em">{{pct}}%</div><p style="margin:12px 0 20px;font-size:18px">{{now}}</p><div role="progressbar" aria-label="Backing up" aria-valuenow="{{pct}}" style="height:10px;border-radius:5px;background:var(--on);overflow:hidden"><div style="height:100%;width:{{pctw}};background:var(--a)"></div></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:22px"><sc-for list="{{live}}" as="x" hint-placeholder-count="3"><div style="background:var(--t);border-radius:16px;padding:14px 18px"><span class="d">{{x.a}}</span><b style="display:block;font-size:20px">{{x.b}}</b></div></sc-for></div></div>
+<div style="display:grid;gap:2px"><sc-for list="{{jobs}}" as="j" hint-placeholder-count="5"><div style="display:flex;gap:14px;align-items:center;padding:9px 14px;border-radius:13px;background:{{j.bg}}"><span style="width:12px;height:12px;border-radius:6px;border:1.5px solid var(--a);background:{{j.dot}}"></span><b style="flex:1">{{j.n}}</b><span class="d">{{j.s}}</span></div></sc-for></div>
+</div>
+</sc-if>
+
+<sc-if value="{{s4}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:14px">
+<div style="background:var(--a);color:var(--oa);border-radius:18px;padding:20px 24px"><b style="font-size:20px;font-weight:700;display:block">Every file was read back and matches</b>{{total}} of files take {{packed}} on Portable SSD.</div>
+<sc-for list="{{results}}" as="x" hint-placeholder-count="4"><div style="display:flex;gap:18px;align-items:center;background:var(--t);border-radius:16px;padding:14px 18px"><span style="flex:1"><b>{{x.b}}</b><span class="d" style="display:block">{{x.c}}</span></span><button class="b" onClick="{{x.go}}">{{x.act}}</button></div></sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{s5}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;grid-template-columns:270px minmax(0,1fr);gap:24px">
+<div style="display:grid;gap:8px;align-content:start"><sc-for list="{{versions}}" as="x" hint-placeholder-count="4"><button class="{{x.cls}}" onClick="{{x.set}}" aria-pressed="{{x.on}}"><span><b>{{x.n}}</b><span class="d" style="display:block">{{x.i}}</span></span></button></sc-for></div>
+<div><label class="d" for="find">Search this backup</label><input id="find" class="f" style="width:100%;margin:6px 0 14px;display:block" placeholder="File or folder name"><div class="d" style="margin-bottom:8px">Documents / Letters</div>
+<table><thead><tr><th scope="col" style="width:7%"><br></th><th scope="col" style="width:47%">Name</th><th scope="col" style="width:28%">Changed</th><th scope="col" style="width:18%">Size</th></tr></thead><tbody><sc-for list="{{files}}" as="x" hint-placeholder-count="5"><tr><td><input class="c" type="checkbox" checked="{{x.on}}" onChange="{{x.set}}" aria-label="{{x.lab}}"></td><td><b>{{x.n}}</b></td><td class="d">{{x.u}}</td><td>{{x.z}}</td></tr></sc-for></tbody></table>
+<fieldset style="border:0;padding:0;margin:18px 0 0;display:flex;gap:22px"><legend class="d" style="padding:0;margin-bottom:8px">Put them</legend><label style="display:flex;gap:9px;align-items:center;min-height:44px"><input class="c" type="radio" name="to" checked="{{to0}}" onChange="{{setTo0}}">Beside the current files</label><label style="display:flex;gap:9px;align-items:center;min-height:44px"><input class="c" type="radio" name="to" checked="{{to1}}" onChange="{{setTo1}}">Back in place, old ones to the trash</label></fieldset></div>
+</div>
+</sc-if>
+
+<sc-if value="{{s6}}" hint-placeholder-val="{{false}}">
+<div style="display:grid;gap:10px">
+<sc-for list="{{settings}}" as="x" hint-placeholder-count="6"><div style="display:flex;gap:20px;align-items:center;background:var(--t);border-radius:16px;padding:12px 18px"><span style="flex:1"><b>{{x.n}}</b><span class="d" style="display:block">{{x.i}}</span></span><select class="f" style="width:230px" aria-label="{{x.n}}"><option>{{x.a}}</option><option>{{x.b}}</option><option>{{x.c}}</option></select></div></sc-for>
+<div style="display:flex;gap:20px;align-items:center;background:var(--t);border-radius:16px;padding:12px 18px"><span style="flex:1"><b>Check the whole backup</b><span class="d" style="display:block">Reads everything on the drive and compares it. Last checked on 28 December, no damage.</span></span><button class="b">Check now</button></div>
+</div>
+</sc-if>
+</div>
+
+<div style="display:flex;gap:10px;align-items:center;padding-top:16px;min-height:60px"><sc-if value="{{canBack}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{back}}">Back</button></sc-if><span class="d" style="flex:1">{{foot}}</span><sc-if value="{{s3}}" hint-placeholder-val="{{false}}"><button class="b" onClick="{{pause}}">{{pauseText}}</button><button class="b" onClick="{{stop}}">Stop</button></sc-if><sc-if value="{{nextText}}" hint-placeholder-val="{{true}}"><button class="b p" onClick="{{next}}" disabled="{{stuck}}">{{nextText}}</button></sc-if></div>
+</main>
+</div>
+
+<sc-if value="{{ov}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;inset:0;background:#0a0e22a6;display:flex;align-items:center;justify-content:center"><div role="dialog" aria-modal="true" aria-label="{{ov.t}}" style="width:600px;background:var(--s);border-radius:18px;padding:26px;box-shadow:0 30px 80px #0a0e22b3">
+<h2 style="font-size:23px;line-height:1.3">{{ov.t}}</h2><p style="margin:10px 0 18px;color:var(--d)">{{ov.x}}</p>
+<sc-if value="{{oCommit}}" hint-placeholder-val="{{false}}"><div style="display:grid;gap:4px;margin-bottom:16px"><sc-for list="{{changes}}" as="x" hint-placeholder-count="4"><label style="display:flex;gap:12px;align-items:center;min-height:44px"><input class="c" type="checkbox" checked="{{x.on}}" onChange="{{x.set}}"><b style="flex:1">{{x.n}}</b><span class="d">{{x.w}}</span></label></sc-for></div><label class="d" for="msg">Message</label><input id="msg" class="f" style="width:100%;margin:6px 0 20px;display:block" value="{{msg}}" onChange="{{setMsg}}"></sc-if>
+<sc-if value="{{oList}}" hint-placeholder-val="{{false}}"><div style="display:grid;gap:9px;margin-bottom:20px"><sc-for list="{{ov.l}}" as="x" hint-placeholder-count="4"><div style="display:flex;gap:11px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--a)" stroke-width="2.4" style="flex:none;margin-top:2px" aria-hidden="true"><path d="{{x.d}}"/></svg><span>{{x.n}}</span></div></sc-for></div></sc-if>
+<div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><sc-for list="{{ov.b}}" as="x" hint-placeholder-count="2"><button class="{{x.cls}}" onClick="{{x.go}}">{{x.n}}</button></sc-for></div>
+</div></div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","default":"dusk","options":["dusk","day","violet"]},"start":{"editor":"int","default":0,"min":0,"max":6},"tab":{"editor":"int","default":0,"min":0,"max":3},"dialog":{"editor":"enum","default":"none","options":["none","steam","commit","remove","unplugged"]},"$preview":{"width":1280,"height":840}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { s: +(p.start ?? 0), tab: +(p.tab ?? 0), ov: p.dialog && p.dialog !== 'none' ? p.dialog : '', asked: +(p.start ?? 0) > 0, prog: +(p.start ?? 0) === 3 ? 46 : 0, paused: true, dest: 0, lvl: 0, to: 0, msg: 'Save field notes before the backup', src: [1, 1, 1, 1, 0], steam: 0, ver: 0,
+      repo: ['both', 'keep', 'keep', 'keep'], done: [0, 0, 0, 0], junk: [1, 1, 0, 0], fold: [1, 1, 1, 1, 0], file: [1, 0, 1, 0, 0], ch: [1, 1, 1, 0] };
+  }
+  componentWillUnmount() { clearInterval(this.t); }
+  run() {
+    clearInterval(this.t);
+    this.setState({ s: 3, prog: 0, paused: false });
+    this.t = setInterval(() => {
+      if (this.state.paused) return;
+      const v = this.state.prog + 1;
+      this.setState({ prog: Math.min(v, 100) });
+      if (v >= 100) { clearInterval(this.t); this.setState({ s: 4 }); }
+    }, 90);
+  }
+  renderVals() {
+    const S = this.state, up = (o) => () => this.setState(o), cls = (on) => (on ? 'o on' : 'o');
+    const flip = (k, i) => () => this.setState({ [k]: S[k].map((v, j) => (j === i ? +!v : v)) });
+    const gb = (n) => (n < 1 ? Math.round(n * 1000) + ' MB' : (n >= 100 ? Math.round(n) : n.toFixed(1)) + ' GB');
+    const OK = 'M5 12.5l4.5 4.5L19 7.5', NO = 'M12 6v7M12 17v.5';
+    const R = [['garden-site', 'main', 1.2, 'Everything is on the remote', ''], ['field-notes', 'main and draft', 0.64, S.done[1] ? 'Committed and pushed' : '3 files not committed', 'Commit'], ['route-planner', 'main', 2.1, S.done[2] ? 'Everything is on the remote' : '2 commits not pushed', 'Push'], ['old-thesis', 'main', 0.31, 'It has no remote', '']];
+    const safe = (i) => i === 0 || (i < 3 && !!S.done[i]);
+    const repos = R.map(([n, b, z, st, fix], i) => ({ n, b, z: gb(z), st, icon: safe(i) ? OK : NO, fix: S.done[i] ? '' : fix, act: i === 1 ? up({ ov: 'commit' }) : () => this.setState({ done: S.done.map((v, j) => (j === i ? 1 : v)) }), lab: 'What to do with ' + n, v: S.repo[i],
+      set: (e) => { const v = e.target.value; if ((v === 'both' || v === 'gone') && !safe(i)) this.setState({ ov: 'remove', who: i }); else this.setState({ repo: S.repo.map((o, j) => (j === i ? v : o)) }); } }));
+    const J = [['target', 'route-planner', '41 days ago', 'Cargo.toml can build it again. Nothing else uses it.', 18.4], ['node_modules', 'garden-site', '96 days ago', 'package-lock.json can download it again.', 1.3], ['build', 'lab-app', '2 days ago', 'Can be made again, but you used it this week.', 3.4], ['.venv', 'field-notes', 'Now', 'A running program is using it, so it stays.', 2.2]];
+    const junk = J.map(([n, p, u, w, z], i) => ({ n, p, u, w, z: gb(z), on: !!S.junk[i], no: i === 3, set: flip('junk', i), lab: 'Remove ' + n + ' in ' + p }));
+    const F = [['Documents', '4,120 files', 3.2, .55], ['Pictures', '18,300 files, already compressed', 41, .97], ['Videos', '214 files, already compressed', 62.4, .99], ['Music', '2,900 files, already compressed', 8.1, .97], ['Downloads', '1,040 files, mostly installers', 12.6, .93]];
+    const extra = S.lvl ? 1.12 : 1, pk = (z, r) => z * Math.min(1, r > .9 ? r : r * extra);
+    const folders = F.map(([n, i, z, r], j) => ({ n, i, z: gb(z), pk: 'about ' + gb(pk(z, r)) + ' stored', on: !!S.fold[j], cls: cls(S.fold[j]), set: flip('fold', j) }));
+    let tot = 0, pack = 0;
+    F.forEach(([, , z, r], j) => { if (S.fold[j]) { tot += z; pack += pk(z, r); } });
+    R.forEach(([, , z], j) => { if (S.repo[j] === 'keep' || S.repo[j] === 'both') { tot += z; pack += pk(z, .5); } });
+    const G = [[1.4, .35], [149.4, .96], [0, 0]][S.steam]; tot += G[0]; pack += pk(G[0], G[1]);
+    const junkGb = J.reduce((a, x, i) => a + (S.junk[i] ? x[4] : 0), 0);
+    const goneR = R.filter((_, i) => S.repo[i] === 'both' || S.repo[i] === 'gone'), kept = S.repo.filter((v) => v === 'keep' || v === 'both').length;
+    const nJ = S.junk.filter(Boolean).length, nF = S.fold.filter(Boolean).length, many = (n, a, b) => n + ' ' + (n === 1 ? a : b);
+    const heads = ['Back up this computer', 'Here is what was found', 'Check before it starts', 'Backing up', 'Your backup is finished', 'Bring files back', 'Settings'];
+    const leads = ['Choose what to look through and where the backup goes. Looking changes nothing.', 'Decide for each group. Nothing changes until the last check.', 'This is everything that will happen, in this order.', 'You can keep working. The computer stays quick while this runs.', 'Finished today at 20:14.', 'Pick a day, then the files you want.', 'These apply from the next backup.'];
+    const list = (a) => a.map(([n, ok]) => ({ n, d: ok ? OK : NO }));
+    const close = { n: 'Cancel', cls: 'b', go: up({ ov: '' }) };
+    const who = R[S.who ?? 2][0];
+    const steamGo = (v) => up({ steam: v, ov: '', asked: true, s: 1 });
+    const O = {
+      steam: { t: 'Keep your Steam games in the backup?', x: 'There is a Steam library in your home folder and another on Portable SSD. You can download games again, but some saves exist only here.', l: list([['Games: 148 GB, can be downloaded again', 1], ['Saves: 1.4 GB, for 3 games', 1], ['2 of those games have no cloud saves', 0]]), b: [{ n: 'Leave out everything', cls: 'b', go: steamGo(2) }, { n: 'Keep it all', cls: 'b', go: steamGo(1) }, { n: 'Only the saves', cls: 'b p', go: steamGo(0) }] },
+      commit: { t: 'Commit field-notes', x: 'Choose the files to save in git. It is then pushed to the remote.', b: [close, { n: 'Commit and push', cls: 'b p', go: up({ ov: '', done: S.done.map((v, j) => (j === 1 ? 1 : v)) }) }] },
+      remove: { t: who + ' can\'t be removed yet', x: 'Some of it exists only on this computer. Removing it now would lose that work.', l: list(who === 'old-thesis' ? [['It has no remote at all', 0], ['1 branch and 48 commits are only here', 0]] : who === 'field-notes' ? [['3 files are not committed', 0], ['Branch draft is on the remote', 1]] : [['2 commits on main are not pushed', 0], ['All files are committed', 1], ['No stashes', 1]]), b: [{ n: 'Back it up instead', cls: 'b p', go: up({ ov: '' }) }] },
+      unplugged: { t: 'Portable SSD was disconnected', x: 'The backup is paused at ' + S.prog + '%. What is already stored is safe, and your files here were not touched.', l: list([['Earlier backups on the drive are complete', 1], ['Nothing was removed from this computer yet', 1], ['Plug the drive in to go on from here', 0]]), b: [{ n: 'Stop the backup', cls: 'b', go: up({ ov: '', s: 0, prog: 0 }) }, { n: 'Try again', cls: 'b p', go: up({ ov: '', paused: false }) }] },
+    };
+    const p = S.prog;
+    const jobs = [['Reading and compressing', 0, 78], ['Reading it back to check', 78, 94], ['Asking git remotes again', 94, 96], ['Removing what you chose', 96, 100]].map(([n, a, b]) => ({ n, s: p >= b ? 'Done' : p >= a ? 'Now' : '', bg: p >= a && p < b ? 'var(--h)' : 'transparent', dot: p >= b ? 'var(--a)' : 'transparent' }));
+    const go = (s, tab) => up({ s, tab: tab ?? S.tab });
+    return {
+      root: 'k ' + (this.props.look ?? 'dusk'), wall: this.props.look === 'day' ? '/_blob/af0cb09cc000a9929d1617860b86c7b9' : '/_blob/a20cf2f6a41f4387fe5a24deef6e97c4',
+      nav: [['Back up', 0, S.s < 5], ['Restore', 5, S.s === 5], ['Settings', 6, S.s === 6]].map(([n, s, on]) => ({ n, cls: on ? 'o on' : 'o v', cur: on ? 'page' : undefined, go: go(s) })),
+      head: heads[S.s], lead: leads[S.s], s0: S.s === 0, s1: S.s === 1, s2: S.s === 2, s3: S.s === 3, s4: S.s === 4, s5: S.s === 5, s6: S.s === 6,
+      t0: S.tab === 0, t1: S.tab === 1, t2: S.tab === 2, t3: S.tab === 3,
+      sources: [['Projects', 'Code and builds', '29.6 GB'], ['Documents, Music and Downloads', 'Your own files', '23.9 GB'], ['Pictures and Videos', 'Your own files', '103 GB'], ['Steam', 'Games and saves', '149 GB'], ['Settings of your apps', 'Hidden folders in your home', '2.8 GB']].map(([n, i, z], j) => ({ n, i, z, on: !!S.src[j], cls: cls(S.src[j]), set: flip('src', j) })),
+      dests: [['Portable SSD', 'Plugged in, 447 GB free', ''], ['Blue USB stick', 'Plugged in, 58 GB free, too small', ''], ['Another folder', 'A drive, or a folder on your network', '']].map(([n, i, z], j) => ({ n, i, z, on: S.dest === j, cls: cls(S.dest === j), set: up({ dest: j }) })),
+      levels: [['Smallest', 'Takes the least space'], ['Faster', 'Done sooner, a bit larger']].map(([n, i], j) => ({ n, i, on: S.lvl === j, cls: cls(S.lvl === j), set: up({ lvl: j }) })),
+      tabs: [['Git projects', '4 found, 4.3 GB'], ['Junk', gb(junkGb) + ' to free'], ['Steam', ['Saves only', 'Everything', 'Left out'][S.steam]], ['Other folders', nF + ' of 5 chosen']].map(([n, i], j) => ({ n, i, on: S.tab === j, cls: cls(S.tab === j), set: up({ tab: j }) })),
+      repos, junk, folders, to0: !S.to, to1: !!S.to, setTo0: up({ to: 0 }), setTo1: up({ to: 1 }), msg: S.msg, setMsg: (e) => this.setState({ msg: e.target.value }),
+      steam: [['Only the saves', 'Games can be downloaded again', '1.4 GB'], ['Games and saves', 'Nothing to download later', '149 GB'], ['Leave Steam out', 'Saves that are only here are not backed up', '0 GB']].map(([n, i, z], j) => ({ n, i, z, on: S.steam === j, cls: cls(S.steam === j), set: up({ steam: j }) })),
+      total: gb(tot), packed: gb(pack), ratio: (tot ? pack / tot * 100 : 0) + '%', why: 'Photos, videos and music are already compressed, so they hardly shrink. Text, code and saves shrink a lot.',
+      plan: [['Back up', many(nF, 'folder', 'folders') + ', ' + many(kept, 'git project', 'git projects') + (S.steam === 0 ? ' and Steam saves' : S.steam === 1 ? ' and all of Steam' : ''), 'To Portable SSD, compressed, then read back to check', 3], ['Remove here', goneR.length ? goneR.map((r) => r[0]).join(', ') : 'No git projects', goneR.length ? 'Goes to the trash, only if the remote has everything' : 'All of them stay on this computer', 0], ['Clean up', many(nJ, 'junk folder', 'junk folders') + ', ' + gb(junkGb), 'Go to the trash and can be put back', 1], ['Left out', S.steam === 0 ? 'Steam games, 148 GB' : S.steam === 2 ? 'All of Steam, 149 GB' : 'Nothing from Steam', 'Stays on this computer as it is', 2]].map(([a, b, c, t]) => ({ a, b, c, l: 'Change ' + a.toLowerCase(), go: go(1, t) })),
+      pct: p, pctw: p + '%', now: S.paused ? 'Paused' : p < 78 ? 'Pictures / 2025 / Coast' : p < 94 ? 'Checking what was stored' : 'Almost finished',
+      live: [['Read so far', gb(tot * Math.min(1, p / 78))], ['Stored on the SSD', gb(pack * Math.min(1, p / 78))], ['Problems', 'None']].map(([a, b]) => ({ a, b })), jobs,
+      results: [[many(nJ, 'junk folder', 'junk folders') + ' and ' + many(goneR.length, 'git project', 'git projects') + ' in the trash', gb(junkGb + goneR.reduce((a, r) => a + r[2], 0)) + ' is freed when you empty it', 'Put back', go(1, 1)], ['2 files changed while they were read', 'They were read again and stored in their newest state', 'Show them', go(5)], ['Look inside the backup', 'Browse it or bring back single files', 'Open', go(5)]].map(([b, c, act, g]) => ({ b, c, act, go: g })),
+      versions: [['Today, 20:14', '3 days of changes'], ['25 December', '1.1 GB of changes'], ['18 December', '640 MB of changes'], ['1 December', 'First backup']].map(([n, i], j) => ({ n, i, on: S.ver === j, cls: cls(S.ver === j), set: up({ ver: j }) })),
+      files: [['Lease agreement.pdf', '14 November', '1.2 MB'], ['Letter to the bank.docx', '2 December', '48 KB'], ['Letter to the bank, draft.docx', '1 December', '46 KB'], ['Scans', '9 October', '212 MB'], ['Travel insurance.pdf', '20 August', '860 KB']].map(([n, u, z], i) => ({ n, u, z, on: !!S.file[i], set: flip('file', i), lab: 'Choose ' + n })),
+      settings: [['Older backups', 'Files that didn\'t change take no extra space', 'Keep 7 daily, 4 weekly', 'Keep every backup', 'Keep the last 3'], ['Compression', 'Never changes your files', 'Smallest', 'Faster', 'Off'], ['Password', 'Protects the backup if the drive is lost', 'No password', 'Ask me each time', 'Keep it in my keyring'], ['Junk', 'When a folder is suggested for removal', 'Not used for 30 days', 'Not used for 14 days', 'Never suggest'], ['Removed files', 'How they leave this computer', 'Move to the trash', 'Ask each time', 'Delete at once'], ['Steam', 'When a Steam library is found', 'Ask every time', 'Always only the saves', 'Always leave out']].map(([n, i, a, b, c]) => ({ n, i, a, b, c })),
+      ov: S.ov ? { b: [], l: [], ...O[S.ov] } : null, oCommit: S.ov === 'commit', oList: !!S.ov && S.ov !== 'commit',
+      changes: [['notes/december.md', 'Changed'], ['notes/index.md', 'Changed'], ['img/coast.jpg', 'New, 4 MB'], ['.env', 'May hold a password, left out']].map(([n, w], i) => ({ n, w, on: !!S.ch[i], set: flip('ch', i) })),
+      canBack: S.s === 1 || S.s === 2, back: go(S.s - 1), pause: up({ paused: !S.paused }), pauseText: S.paused ? 'Continue' : 'Pause', stop: up({ s: 0, prog: 0 }),
+      foot: S.s === 0 ? (S.dest === 1 ? 'The stick may be too small for this backup.' : '') : S.s === 1 ? gb(tot) + ' to back up, about ' + gb(pack) + ' stored' : S.s === 5 ? many(S.file.filter(Boolean).length, 'item', 'items') + ' chosen' : '',
+      nextText: ['Look through these', 'Check', 'Start the backup', '', 'Finish', 'Bring back', ''][S.s], stuck: (S.s === 0 && !S.src.some(Boolean)) || (S.s === 5 && !S.file.some(Boolean)),
+      next: () => (S.s === 0 ? this.setState(S.src[3] && !S.asked ? { ov: 'steam' } : { s: 1 }) : S.s === 1 ? this.setState({ s: 2 }) : S.s === 2 ? this.run() : this.setState({ s: 0, prog: 0 })),
+    };
+  }
+}
+</script>
+</body>
+</html>
