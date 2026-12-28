@@ -17,6 +17,8 @@ class FakeBroker implements Broker {
   final records = <String, BoxRecord>{};
   final asked = <String>[];
   bool down = false;
+  final running = <String>{};
+  String? homes;
 
   Future<Broker> connect(Env env) async => down ? throw Refused(brokerDown) : this;
 
@@ -48,6 +50,15 @@ class FakeBroker implements Broker {
   }
 
   @override
+  Future<String?> forget(String app) async {
+    asked.add('forget $app');
+    if (running.contains(app)) throw AppRunning();
+    records.remove(app);
+    final home = '$homes/$app';
+    return Directory(home).existsSync() ? home : null;
+  }
+
+  @override
   void close() {}
 }
 
@@ -57,7 +68,7 @@ void main() {
   setUpAll(buildCli);
   setUp(() {
     box = Box();
-    broker = FakeBroker();
+    broker = FakeBroker()..homes = '${box.env.dataHome}/touchstone/homes';
   });
   tearDown(() => box.dispose());
 
@@ -212,19 +223,94 @@ void main() {
     await expectLater(engine().decide(engine().find(m.id)!, full: false), throwsA(isA<Refused>()));
   });
 
-  test('removing takes the permissions back and, if asked, the box\'s files', () async {
-    for (final deleteData in [false, true]) {
-      final m = await engine().decide(await appimage(), full: false, give: {'network'});
-      final home = Directory('${box.env.dataHome}/touchstone/homes/${m.boxes.single}')..createSync(recursive: true);
-      File('${home.path}/saved').writeAsStringSync('x');
-      final said = <String>[];
-      await engine().remove(m.id, said.add, deleteData: deleteData);
-      expect(broker.records[m.boxes.single]!.grants, isEmpty);
+  Directory boxHome(Manifest m) {
+    final home = Directory('${broker.homes}/${m.boxes.single}')..createSync(recursive: true);
+    File('${home.path}/saved').writeAsStringSync('x');
+    return home;
+  }
+
+  Set<String> everything() => {
+        for (final e in Directory(box.dir).listSync(recursive: true, followLinks: false))
+          if (!e.path.startsWith(broker.homes!)) e.path,
+      };
+
+  test('removing forgets the app and leaves no trace, keeping its box folder unless asked', () async {
+    for (final (deleteData, make) in [(false, appimage), (true, package)]) {
+      final installed = await make();
+      final m = await engine().decide(installed, full: false, give: {'network'});
+      final home = boxHome(m);
+      final other = Directory('${broker.homes}/file.other.h0123456789abcdef')..createSync();
+      final left = <Leftover>[];
+      await engine().remove(m.id, (_) {}, deleteData: deleteData, left: left.add);
+      expect(broker.records, isEmpty);
       expect(home.existsSync(), !deleteData);
-      expect(said.any((l) => l.contains('were kept')), !deleteData);
-      expect(File(engine().desktopFile(m.id)).existsSync(), isFalse);
-      expect(Directory(engine().appDir(m.id)).existsSync(), isFalse);
+      expect(other.existsSync(), isTrue);
+      expect([for (final l in left) l.path], deleteData ? isEmpty : [home.path]);
+      // No menu entry, icon, unpacked folder or record.
+      expect(everything().where((f) => f.contains(m.id)), isEmpty);
+      if (!deleteData) {
+        engine().deleteLeftover(left.single);
+        expect([home.existsSync(), other.existsSync()], [false, true]);
+      }
     }
+    // The same file again is a first start.
+    final again = await package();
+    expect([again.access, exec(again.id)], ['', '/usr/bin/smelter --open ${again.id}']);
+  });
+
+  test('while it runs in its box, nothing is removed', () async {
+    final m = await engine().decide(await appimage(), full: false);
+    final home = boxHome(m);
+    broker.running.add(m.boxes.single);
+    final before = everything();
+    await expectLater(engine().remove(m.id, (_) {}, deleteData: true),
+        throwsA(predicate((e) => '$e' == 'Close ${m.name} first')));
+    await expectLater(engine().trash(m, (_) {}), throwsA(isA<Refused>()));
+    expect(everything(), before);
+    expect(home.existsSync(), isTrue);
+  });
+
+  test('without the broker, or without Touchstone, it is removed and the permissions are said to stay', () async {
+    for (final gone in ['broker', 'touchstone']) {
+      final m = await engine().decide(await appimage(), full: false);
+      final home = boxHome(m);
+      if (gone == 'broker') {
+        broker.down = true;
+      } else {
+        broker.down = true;
+        File('${box.dir}/root/usr/bin/touchstone').deleteSync();
+      }
+      final said = <String>[];
+      final left = <Leftover>[];
+      await engine().remove(m.id, said.add, deleteData: true, left: left.add);
+      expect(engine().find(m.id), isNull, reason: gone);
+      expect(said.join(' '), allOf(contains('the permissions stayed'), contains(home.path)));
+      expect([left, home.existsSync()], [isEmpty, true]);
+      broker.down = false;
+    }
+  });
+
+  test('only a real folder of this app, directly in the homes folder, is ever deleted', () async {
+    final m = await engine().decide(await appimage(), full: false);
+    final precious = Directory('${box.env.home}/precious')..createSync(recursive: true);
+    File('${precious.path}/keep').writeAsStringSync('x');
+    Directory(broker.homes!).createSync(recursive: true);
+    Link('${broker.homes}/${m.boxes.single}').createSync(precious.path);
+    final said = <String>[];
+    final left = <Leftover>[];
+    await engine().remove(m.id, said.add, deleteData: true, left: left.add);
+    expect([left, File('${precious.path}/keep').existsSync()], [isEmpty, true]);
+    expect(said.join(' '), contains('leaves that alone'));
+    final app = m.boxes.single;
+    for (final bad in [
+      Leftover('x', app, '${broker.homes}/$app'),
+      Leftover('x', app, precious.path),
+      Leftover('x', app, '${broker.homes}/file.other.h0123456789abcdef'),
+      Leftover('x', '..', '${broker.homes}/..'),
+    ]) {
+      expect(() => engine().deleteLeftover(bad), throwsA(isA<Refused>()));
+    }
+    expect(File('${precious.path}/keep').existsSync(), isTrue);
   });
 
   test('Move to trash removes it and trashes the download, unless it changed', () async {
@@ -270,6 +356,77 @@ void main() {
     File(m.launch.first).writeAsStringSync('# changed\n', mode: FileMode.append);
     expect((await ts(['id', m.launch.first])).stdout.toString().trim(), isNot(id));
   }, skip: real.existsSync() ? false : 'build de/crates/touchstone first', timeout: const Timeout(Duration(minutes: 2)));
+
+  // Who may ask the broker what goes by the program's path, so both are laid
+  // where they are installed, over a /usr that only this test sees. Nothing
+  // here is ever given a password.
+  List<String> overlay(String ours) =>
+      ['--dev-bind', '/', '/', '--overlay-src', '/usr', '--overlay-src', ours, '--ro-overlay', '/usr'];
+  final probe = Directory.systemTemp.createTempSync('overlay');
+  final canOverlay = Process.runSync('bwrap', [...overlay(probe.path), 'true']).exitCode == 0;
+  probe.deleteSync();
+  test('the real broker forgets a removed app, and nothing is removed while it runs', () async {
+    box.dispose();
+    box = Box(touchstone: false);
+    broker.homes = '${box.env.dataHome}/touchstone/homes';
+    Link('${box.dir}/root/usr/bin/touchstone').createSync(real.resolveSymbolicLinksSync());
+    final data = [
+      for (final f in helloFiles())
+        if (f.name != './opt/hello/hello') f,
+      T.exe('./opt/hello/hello', '#!/bin/sh\necho x > "\$HOME/saved"\necho started\nexec sleep 60\n'),
+    ];
+    var m = await engine().install(await inspect(box.file('hello.deb', deb(data: data)), box.env), (_) {});
+    // `touchstone id` wants a runtime folder to exist, not a broker in it.
+    box.env.vars['XDG_RUNTIME_DIR'] = (Directory('${box.dir}/run')..createSync()).path;
+    m = await engine().decide(m, full: false);
+    final usr = '${box.dir}/usr';
+    for (final (from, to) in [(real.path, 'bin/touchstone'), (cliPath, 'lib/smelter/smelter')]) {
+      File('$usr/$to').parent.createSync(recursive: true);
+      File(from).copySync('$usr/$to');
+    }
+    final script = File('${box.dir}/real.sh')..writeAsStringSync(r'''
+set -u
+program=$1 id=$2 app=$3 out=$4
+export XDG_RUNTIME_DIR=/run/t
+mkdir -m 700 /run/t
+/usr/bin/touchstone broker 2>"$out/broker" &
+for i in $(seq 100); do [ -S /run/t/touchstone.sock ] && break; sleep 0.1; done
+/usr/bin/touchstone run "$program" >"$out/app" 2>&1 &
+run=$!
+for i in $(seq 100); do grep -q started "$out/app" && break; sleep 0.1; done
+/usr/lib/smelter/smelter remove "$id" --delete-data >"$out/running" 2>&1
+echo $? >>"$out/running"
+ls "$XDG_DATA_HOME/smelter/apps/$id" "$XDG_DATA_HOME/touchstone/homes/$app" >"$out/kept" 2>&1
+kill $run
+wait $run
+sleep 1
+/usr/lib/smelter/smelter remove "$id" --delete-data >"$out/stopped" 2>&1
+echo $? >>"$out/stopped"
+''');
+    final r = await Process.run(
+        'bwrap',
+        [
+          ...overlay(usr),
+          '--tmpfs', '/run', '--proc', '/proc', '--unshare-pid', '--die-with-parent', //
+          'bash', script.path, m.launch.first, m.id,
+          m.boxes.single, box.dir,
+        ],
+        environment: {'HOME': box.env.home, 'XDG_DATA_HOME': box.env.dataHome, 'PATH': '/usr/bin'},
+        includeParentEnvironment: false);
+    String out(String name) => File('${box.dir}/$name').readAsStringSync();
+    expect(r.exitCode, 0, reason: '${r.stderr}');
+    expect(out('app'), contains('started'), reason: out('broker'));
+    expect(out('running'), allOf(contains('Close Hello first'), isNot(endsWith('\n0\n'))));
+    expect(out('kept'), allOf(contains('root'), contains('saved')));
+    expect(out('stopped'), allOf(contains('Removed'), isNot(contains('Note:')), endsWith('\n0\n')));
+    expect(engine().list(), isEmpty);
+    expect(Directory(engine().appDir(m.id)).existsSync(), isFalse);
+    expect(Directory('${broker.homes}/${m.boxes.single}').existsSync(), isFalse);
+  },
+      skip: !real.existsSync()
+          ? 'build de/crates/touchstone first'
+          : (canOverlay ? false : 'bwrap cannot lay an overlay here'),
+      timeout: const Timeout(Duration(minutes: 2)));
 
   test('what is sent to the broker is the MessagePack it reads', () {
     expect(pack('Apps'), [0xa4, ...'Apps'.codeUnits]);

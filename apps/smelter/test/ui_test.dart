@@ -142,13 +142,30 @@ void main() {
     expect(c.stage, Stage.home);
   });
 
+  testWidgets('full access for a package asks for the password like an AppImage, and says what will not work',
+      (tester) async {
+    for (final format in ['appimage', 'deb', 'rpm']) {
+      final c = await sheet(tester, format: format);
+      await tester.tap(find.text('Full access'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your password'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).obscureText, isTrue);
+      expect(find.textContaining('camera, microphone and screen'), findsOneWidget);
+      expect(find.text('Anything in it that asks for the administrator password will not work.'),
+          format == 'appimage' ? findsNothing : findsOneWidget);
+      await tester.tap(find.text('Open with full access'));
+      await tester.pump();
+      expect(c.deciding, isFalse, reason: 'nothing typed yet');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('choosing full access, and a failed try, put the cursor in the password', (tester) async {
     final c = await sheet(tester, format: 'deb');
     bool typing() => tester.state<EditableTextState>(find.byType(EditableText)).widget.focusNode.hasFocus;
     await tester.tap(find.text('Full access'));
     await tester.pumpAndSettle();
     expect(typing(), isTrue);
-    expect(find.textContaining('will not find files it expects'), findsOneWidget);
     c.attempt++;
     c.sheetProblem = 'That password is not right.';
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
@@ -167,7 +184,10 @@ void main() {
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
   });
 
-  testWidgets('removing a boxed app offers to delete its files', (tester) async {
+  testWidgets('a removed app\'s box folder is offered apart, and kept unless asked', (tester) async {
+    tester.view.physicalSize = const Size(760, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final c = await open(tester, debInfo);
     c.installed = [Manifest(id: 'e', format: 'deb', name: 'Boxed', launch: const ['/x'], boxes: const ['unpacked.e.h0123456789abcdef'])];
     c.stage = Stage.home;
@@ -177,7 +197,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
-    expect(find.text('Also delete its data and saved files'), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await tester.tap(find.text('Keep it'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete them'), findsNothing);
+
+    c.leftovers.add(Leftover('Boxed', 'unpacked.e.h0123456789abcdef', '/nonexistent/homes/unpacked.e.h0123456789abcdef'));
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    c.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('Boxed left files in its box'), findsOneWidget);
+    expect(find.textContaining('in the home folder of its own'), findsOneWidget);
+    await tester.tap(find.text('Keep them'));
+    await tester.pumpAndSettle();
+    expect(c.leftovers, isEmpty);
   });
 
   testWidgets('a small icon fills its tile', (tester) async {

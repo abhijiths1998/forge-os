@@ -45,6 +45,9 @@ class Controller extends ChangeNotifier {
   String doing = '';
   final List<String> log = [];
   String note = '';
+
+  /// Box folders of the app just removed, until the user says what to do.
+  final leftovers = <Leftover>[];
   List<Manifest> installed = [];
 
   /// The app the first-open sheet is about, what is in the way of acting on
@@ -107,6 +110,7 @@ class Controller extends ChangeNotifier {
     _fromMenu = false;
     aur = null;
     note = '';
+    leftovers.clear();
     notifyListeners();
     try {
       info = await inspector(path, env);
@@ -132,6 +136,7 @@ class Controller extends ChangeNotifier {
     doing = what;
     log.clear();
     note = '';
+    leftovers.clear();
     notifyListeners();
     try {
       await job((line) {
@@ -230,12 +235,12 @@ class Controller extends ChangeNotifier {
   Future<void> trash() async {
     final m = asking!;
     await _work('Removing ${m.name}', (say) async {
-      final left = await engine.trash(m, say);
+      final said = await engine.trash(m, say, left: leftovers.add);
       stage = Stage.home;
       info = null;
       result = null;
       asking = null;
-      note = left;
+      note = [said, ..._toTell()].join(' ');
     });
   }
 
@@ -257,13 +262,34 @@ class Controller extends ChangeNotifier {
       });
 
   Future<void> remove(Manifest m, {bool deleteData = false}) => _work('Removing ${m.name}', (say) async {
-        await engine.remove(m.id, say, deleteData: deleteData);
-        final kept = log.where((l) => l.startsWith('Your files')).firstOrNull;
+        await engine.remove(m.id, say, deleteData: deleteData, left: leftovers.add);
         stage = Stage.home;
         info = null;
         result = null;
-        note = '${m.name} was removed.${kept == null ? '' : ' $kept'}';
+        note = ['${m.name} was removed.', ..._toTell()].join(' ');
       });
+
+  /// What a removal said that should outlast it. Box folders have their own offer.
+  Iterable<String> _toTell() =>
+      log.where((l) => l.startsWith('Note:') || (l.startsWith('Your files') && !l.startsWith('Your files from its box')));
+
+  void keepLeftover(Leftover l) {
+    leftovers.remove(l);
+    notifyListeners();
+  }
+
+  void deleteLeftover(Leftover l) {
+    leftovers.remove(l);
+    try {
+      engine.deleteLeftover(l);
+      note = 'The files ${l.name} saved in its box were deleted.';
+    } on Refused catch (e) {
+      note = e.reason;
+    } on FileSystemException {
+      note = 'Not everything could be deleted. What is left is in ${l.path}.';
+    }
+    notifyListeners();
+  }
 
   Future<void> open(Manifest m) async {
     try {

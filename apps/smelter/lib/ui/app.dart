@@ -121,6 +121,7 @@ class _Page extends StatelessWidget {
 
   Widget _home(BuildContext context) => _column([
         if (c.note.isNotEmpty) _card(Text(c.note, style: body), color: p.selected),
+        for (final l in c.leftovers) _leftover(l),
         _card(Padding(
           padding: const EdgeInsets.symmetric(vertical: 28),
           child: Column(children: [
@@ -139,6 +140,23 @@ class _Page extends StatelessWidget {
           Text('Nothing yet. What you install here is listed, so you can take it out again.', style: small),
         for (final m in c.installed) _row(context, m),
       ]);
+
+  /// Offered apart from the removal, and nothing happens to it unless asked.
+  Widget _leftover(Leftover l) => _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${l.name} left files in its box', style: title),
+        const SizedBox(height: 4),
+        Text(
+            'What it saved or changed in the home folder of its own, settings included. It is kept unless you '
+            'delete it, and deleting cannot be undone.',
+            style: body),
+        const SizedBox(height: 4),
+        SelectableText(_short(l.path), style: small),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          _Button(palette: p, label: 'Keep them', filled: true, onTap: () => c.keepLeftover(l)),
+          _Button(palette: p, label: 'Delete them', onTap: () => c.deleteLeftover(l)),
+        ]),
+      ]));
 
   Widget _row(BuildContext context, Manifest m) => _card(Row(children: [
         _tile(m.name, m.icon, 36),
@@ -165,9 +183,8 @@ class _Page extends StatelessWidget {
       ]));
 
   Future<void> _confirmRemove(BuildContext context, Manifest m) async {
-    // Asked of the record as it is now: the box is noted after installing.
-    final boxed = (c.engine.find(m.id) ?? m).boxes.isNotEmpty;
-    final hasData = boxed || m.system == 'flatpak' || m.env.containsKey('WINEPREFIX');
+    // A box's own files are offered afterwards, once it is known they are there.
+    final hasData = m.system == 'flatpak' || m.env.containsKey('WINEPREFIX');
     var data = false;
     final yes = await showDialog<bool>(
       context: context,

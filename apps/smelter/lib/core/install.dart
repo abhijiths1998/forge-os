@@ -26,6 +26,12 @@ class Undecided extends Refused {
   Undecided() : super('Decide what it may do first.');
 }
 
+/// The folder a removed app's box had for its own files, still there.
+class Leftover {
+  Leftover(this.name, this.app, this.path);
+  final String name, app, path;
+}
+
 /// What the first-open sheet can switch on, by the broker's names.
 const startingPermissions = ['network', 'notifications', 'files'];
 
@@ -705,48 +711,81 @@ class Engine {
     }
   }
 
-  /// Takes back what was allowed, so that installing the same file again
-  /// starts from nothing, and removes its box's own files if asked.
-  Future<void> _forget(Manifest m, Say say, bool deleteData) async {
-    final boxes = m.boxes.where(boxIdPattern.hasMatch).toList();
-    if (boxes.isEmpty) return;
+  String get _boxHomes => '${env.dataHome}/touchstone/homes';
+
+  /// Has the broker forget everything about [m], so that installing the same
+  /// file again starts from nothing. Answers with the box folders it left.
+  /// Throws, with nothing forgotten or removed, while it runs.
+  Future<List<Leftover>> _forget(Manifest m, Say say) async {
+    if (m.boxes.isEmpty) return const [];
+    final apps = <String>{};
     try {
-      final broker = await connect(env);
-      try {
-        final records = await broker.apps();
-        for (final app in boxes) {
-          final record = records[app];
-          if (record == null) continue;
-          for (final p in record.grants.keys) {
-            await broker.set(app, p, 'ask');
-          }
-          if (record.kind == 'full') await broker.setKind(app, 'contained', null);
-        }
-      } finally {
-        broker.close();
-      }
+      // As the program is now: it may have changed since it was decided, and
+      // it is the one most likely to be running.
+      apps.add(await _boxId(m));
     } on Refused {
-      say('Note: the permission service did not answer, so what you allowed it is still remembered '
-          'for this exact file. You can take it back in Temper.');
+      // The ones on record, then.
     }
-    var kept = false;
-    for (final app in boxes) {
-      final home = '${env.dataHome}/touchstone/homes/$app';
-      if (FileSystemEntity.typeSync(home, followLinks: false) == FileSystemEntityType.notFound) continue;
-      if (deleteData) {
-        removeTree(env, home);
-      } else {
-        kept = true;
+    apps.addAll(m.boxes.reversed.where(boxIdPattern.hasMatch));
+    // The same program installed twice is one app to the broker, and the other
+    // install still has it.
+    apps.removeAll([
+      for (final other in installed(env))
+        if (other.id != m.id) ...other.boxes,
+    ]);
+    if (apps.isEmpty) return const [];
+
+    final left = <Leftover>[];
+    Broker? broker;
+    try {
+      broker = await connect(env);
+      for (final app in apps) {
+        final kept = await broker.forget(app);
+        if (kept == null) continue;
+        final home = Leftover(m.name, app, '$_boxHomes/$app');
+        // Only the very folder that should be there is ever offered.
+        if (kept.replaceAll(RegExp('/+'), '/') == home.path.replaceAll(RegExp('/+'), '/') && _isBoxHome(home)) {
+          left.add(home);
+        } else {
+          say('Note: Touchstone kept files for it at ${clean(kept, 300)}. Smelter leaves that alone.');
+        }
       }
+    } on AppRunning {
+      throw Refused('Close ${m.name} first');
+    } on Refused {
+      say('Note: Touchstone did not answer Smelter, so the permissions stayed: what you allowed is still '
+          'remembered for this exact file.');
+      for (final app in apps) {
+        final path = '$_boxHomes/$app';
+        if (FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.notFound) {
+          say('Note: the files from its box are still in $path.');
+        }
+      }
+    } finally {
+      broker?.close();
     }
-    if (kept) say('Your files from its box were kept in ${env.dataHome}/touchstone/homes.');
+    return left;
+  }
+
+  /// A real folder, named for an app, directly in Touchstone's homes folder.
+  bool _isBoxHome(Leftover l) =>
+      boxIdPattern.hasMatch(l.app) &&
+      l.path == '$_boxHomes/${l.app}' &&
+      FileSystemEntity.typeSync(l.path, followLinks: false) == FileSystemEntityType.directory;
+
+  /// Deletes a removed app's box folder, checked again as it is now.
+  void deleteLeftover(Leftover l) {
+    if (!_isBoxHome(l) || installed(env).any((m) => m.boxes.contains(l.app))) {
+      throw Refused('That folder is no longer one Smelter may delete. Nothing was deleted.');
+    }
+    removeTree(env, l.path);
   }
 
   /// Removes it and moves the file it came from to the trash, if that is still
   /// the same file. Says what became of both.
-  Future<String> trash(Manifest m, Say say) async {
+  Future<String> trash(Manifest m, Say say, {void Function(Leftover)? left}) async {
     final path = m.about['path'] ?? '';
-    await remove(m.id, say);
+    await remove(m.id, say, left: left);
     final gone = '${m.name} was removed.';
     if (!path.startsWith('/') || FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.file) {
       return gone;
@@ -803,11 +842,13 @@ class Engine {
   }
 
   /// Removes what installing added. Documents and settings the app made stay,
-  /// unless [deleteData].
-  Future<void> remove(String id, Say say, {bool deleteData = false}) async {
+  /// unless [deleteData]. A box folder that stays is told to [left].
+  Future<void> remove(String id, Say say, {bool deleteData = false, void Function(Leftover)? left}) async {
     if (!validId(id)) throw Refused('No such install.');
     final m = find(id) ?? (throw Refused('Smelter has not installed "${clean(id, 80)}".'));
     if (!m.removable) throw Refused('Smelter will not remove it. ${m.keep}');
+    // Before anything is taken out: a running app stops all of it.
+    final folders = await _forget(m, say);
     final target = m.target;
     if (m.system != null) {
       if (target == null || !RegExp(r'^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$').hasMatch(target)) {
@@ -822,7 +863,6 @@ class Engine {
         await _run('waydroid', ['app', 'remove', '--', target], say, failed: 'Waydroid could not remove it');
       }
     }
-    await _forget(m, say, deleteData);
     // Only ever our own launcher entry and our own folder, whatever the
     // record says.
     if (m.files.contains(desktopFile(id))) {
@@ -841,6 +881,14 @@ class Engine {
       removeTree(env, dir);
     }
     File('$_manifests/$id.json').deleteSync();
+    for (final folder in folders) {
+      if (deleteData) {
+        deleteLeftover(folder);
+      } else {
+        say('Your files from its box were kept in ${folder.path}.');
+        left?.call(folder);
+      }
+    }
     say('Removed');
   }
 }

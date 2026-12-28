@@ -34,14 +34,20 @@ password is sent to the broker only.
 - An AppImage is boxed as its one file; an unpacked .deb or .rpm as its whole
   folder. Files it had for /etc or /var are not installed, and libraries in
   Debian's `usr/lib/x86_64-linux-gnu` are not searched; the sheet says so.
-  With full access the program runs from that folder, so it does not find files
-  it expects in /usr or /opt: often only the box works.
+  With full access the program runs outside the box, as you, and still finds
+  what it expects in /usr and /opt (the system's own files come first).
+  Anything in it that asks for the administrator password will not work.
 - A contained app has its own home and cannot open your files by path.
 - **Windows programs** get a Wine folder each, which is tidiness, not a box:
   they run as you and can reach all your files. **Android apps** run inside
   Waydroid under Android's own permissions. Touchstone controls neither.
 - Apps installed by an older Smelter are moved over the next time Smelter runs
-  with Touchstone present. Remove takes their permissions back too.
+  with Touchstone present.
+- **Remove** has Touchstone forget the app, so the same file asks again; it
+  refuses while the app runs in its box. The files the app saved in its box are
+  kept unless you then choose to delete them. If Touchstone does not answer
+  (`smelter remove` always: only the window may ask it to forget), the app is
+  removed and its permissions stay.
 
 **The reading box.** Every byte of a downloaded file is read by `smelter-cli boxed`
 under bubblewrap, started by `smelter-box` (C): no network, a read-only `/usr`,

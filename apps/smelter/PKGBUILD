@@ -9,7 +9,7 @@ pkgdesc="Forge OS package opener: AppImage, Flatpak, Arch, Debian, RPM, Windows 
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('gtk3' 'polkit' 'bubblewrap' 'util-linux' 'pacman' 'coreutils' 'attr' 'gzip' 'bzip2' 'xz' 'zstd' 'libarchive' 'squashfs-tools')
+depends=('gtk3' 'hearth' 'polkit' 'bubblewrap' 'util-linux' 'pacman' 'coreutils' 'attr' 'gzip' 'bzip2' 'xz' 'zstd' 'libarchive' 'squashfs-tools')
 optdepends=('flatpak: Flatpak files'
             'wine: Windows programs'
             'waydroid: Android apps'

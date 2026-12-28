@@ -196,7 +196,7 @@ class _SheetState extends State<_Sheet> {
       _Option(
         palette: p,
         title: 'Full access',
-        text: 'For programs that can\'t work in a box. Needs your password.',
+        text: 'Runs outside the box, as you. Needs your password.',
         on: full,
         onTap: c.deciding
             ? null
@@ -241,15 +241,15 @@ class _SheetState extends State<_Sheet> {
             Text('${clean(m.name, 40)} could do anything you can', style: weighted(700, size: 17, color: p.onAccent)),
             const SizedBox(height: 4),
             Text(
-                'Read and delete your files, watch the screen, see passwords you copy, and use the internet. '
-                'Touchstone can\'t stop it later, except by removing it.',
+                'Read and delete your files, use your camera, microphone and screen, see passwords you copy, and '
+                'use the internet. Touchstone can\'t stop it later, except by removing it.',
                 style: weighted(500, size: 14, color: p.onAccent, height: 1.45)),
           ]),
         ),
         if (m.format != 'appimage') ...[
           const SizedBox(height: 10),
-          // Only the box puts the package's folders where it looks for them.
-          Text('Outside its box it will not find files it expects in /usr or /opt, and may not work.', style: s.small),
+          // Nothing can gain rights under the overlay it runs in.
+          Text('Anything in it that asks for the administrator password will not work.', style: s.small),
         ],
         const SizedBox(height: 14),
         Text('Your password', style: s.strong),

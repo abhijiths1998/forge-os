@@ -20,6 +20,11 @@ const wrongPassword = 'That password is not right.';
 /// An id Touchstone gives a program file. Also safe as a folder name.
 final boxIdPattern = RegExp(r'^(file|unpacked)\.[A-Za-z0-9_-]{1,60}\.h[0-9a-f]{16}$');
 
+/// The broker will not forget an app that is running in its box.
+class AppRunning extends Refused {
+  AppRunning() : super('Close it first.');
+}
+
 /// What the broker remembers of one app.
 class BoxRecord {
   BoxRecord({this.kind, this.downloaded = false, this.grants = const {}});
@@ -34,6 +39,10 @@ abstract class Broker {
 
   /// [password] is wiped once sent.
   Future<void> setKind(String app, String kind, Uint8List? password);
+
+  /// Takes back everything about [app]. Answers with the folder of its box's
+  /// own files, if there is one: the broker leaves it where it is.
+  Future<String?> forget(String app);
   void close();
 }
 
@@ -127,7 +136,10 @@ class _Socketed implements Broker {
           if (reply is! Map || reply['id'] != id) continue;
           final result = reply['result'] as Map;
           final error = result['Err'];
-          if (error != null) throw Refused(_why('$error'));
+          if (error != null) {
+            if ('$error'.contains('close the app first')) throw AppRunning();
+            throw Refused(_why('$error'));
+          }
           return result['Ok'];
         }
       });
@@ -167,6 +179,14 @@ class _Socketed implements Broker {
     } finally {
       password?.fillRange(0, password.length, 0);
     }
+  }
+
+  @override
+  Future<String?> forget(String app) async {
+    final ok = await _request({
+      'Forget': {'app': app}
+    });
+    return _guard(() async => ((ok as Map)['Forgotten'] as Map)['data_kept'] as String?);
   }
 
   @override
