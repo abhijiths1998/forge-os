@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QRegularExpression>
@@ -9,6 +10,7 @@
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QTabBar>
+#include <QTimer>
 #include <QWebEnginePage>
 #include <QWebEnginePermission>
 #include <QWebEngineProfile>
@@ -25,6 +27,7 @@
 #include "permissions.h"
 #include "policy.h"
 #include "privacypage.h"
+#include "profile.h"
 #include "prompts.h"
 #include "webpage.h"
 #include "spy.h"
@@ -180,28 +183,134 @@ void PageTests::insecurePermission() {
 
 void PageTests::screenCapture() {
   Server s;
+  // What the page hears, one word for each try.
+  const QByteArray share =
+      "<script>function share(o) { return navigator.mediaDevices.getDisplayMedia(o)"
+      ".then(() => 'shared', e => e.name) }"
+      "function raw() { return navigator.mediaDevices.getUserMedia({video: {mandatory: "
+      "{chromeMediaSource: 'desktop', chromeMediaSourceId: 'screen:0:0'}}})"
+      ".then(() => 'got', e => e.name) }</script>";
   s.routes["/"] = html(
-      "<button id=b style='width:200px;height:80px' onclick=\"navigator.mediaDevices"
-      ".getDisplayMedia({video: true}).then(() => document.title = 'shared', "
-      "e => document.title = 'refused')\">share</button>");
-  int chooser = 0, question = 0;
-  prompts::get().screen = [&](QWidget*, const QString&,
-                              const QWebEngineDesktopMediaRequest& r) {
-    chooser++;
-    r.cancel();
+      share +
+      "<button id=b style='width:200px;height:80px' onclick=\"share({video: true, "
+      "audio: true}).then(r => document.title = r)\">share</button>");
+  // Another site's frame, without and with the page's leave.
+  s.routes["/frames"] = html(
+      "<iframe id=no></iframe><iframe id=yes allow=display-capture></iframe>"
+      "<script>const u = location.href.replace('site.test', 'a.test')"
+      ".replace('/frames', '/inner'); no.src = u; yes.src = u;"
+      "onmessage = e => document.title += (e.source === no.contentWindow ? ' no=' : "
+      "' yes=') + e.data</script>");
+  s.routes["/inner"] = html(
+      share +
+      "<script>raw().then(r => parent.postMessage('raw-' + r, '*'))</script>"
+      "<button style='width:100px;height:100px' onclick=\"share().then(r => "
+      "parent.postMessage(r, '*'))\">share</button>");
+
+  QStringList asked;
+  QString answer;
+  prompts::get().screen = [&](QWidget*, const QString& origin) {
+    asked << origin;
+    return answer;
   };
+  // An ordinary prompt() is a box of the engine's: closed as it opens.
+  int boxes = 0;
+  QTimer closer;
+  connect(&closer, &QTimer::timeout, this, [&boxes] {
+    if (auto* box = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+      boxes++;
+      box->reject();
+    }
+  });
+  closer.start(50);
   env().permissionAnswer = static_cast<int>(Permissions::Answer::Always);
   auto* w = window();
+  const QUrl url = s.url("https", "site.test");
+  const QString origin = url.toString(QUrl::RemovePath);
+  QVERIFY(load(w->current(), url));
+
+  // Without a click or a key there is nothing to ask about.
+  QCOMPARE(jsAsync(page(w), "share()").toString(), "InvalidStateError");
+  // Nor does the older form get anywhere without a yes.
+  QCOMPARE(jsAsync(page(w), "raw()").toString(), "AbortError");
+  // The page can't raise the question itself: not by guessing the word, and
+  // there is nowhere to read it from.
+  js(page(w), "prompt(''); prompt('forge-capture-'); prompt('forge-capture-0 done')");
+  QCOMPARE(boxes, 3);
+  QVERIFY(asked.isEmpty());
+  const QString shown = js(page(w),
+      "(() => { const f = navigator.mediaDevices.getDisplayMedia; return [String(f), "
+      "Function.prototype.toString.call(f), ...Object.getOwnPropertyNames(f).map("
+      "n => String(f[n]))].join('\\n') })()").toString();
+  QVERIFY(shown.contains("getDisplayMedia"));
+  QVERIFY(!shown.contains(captureToken()));
+  // Nor in anything the page has put its own functions under.
+  js(page(w),
+     "window.seen = []; const note = a => { seen.push(String(a)); return a }; "
+     "const call = Reflect.apply; "
+     "Reflect.apply = (f, t, a) => { note(a); return call(f, t, a) }; "
+     "window.prompt = note; window.DOMException = function (m, n) { note(m); "
+     "this.name = n }; window.TypeError = window.DOMException; "
+     "Error.prepareStackTrace = (e, frames) => note(frames.map(f => "
+     "String(f.getFunction())).join())");
+  clickPage(w->current(), "b");
+  QTRY_COMPARE(asked.size(), 1);
+  QTRY_COMPARE(w->current()->title(), "NotAllowedError");
+  QVERIFY(!js(page(w), "seen.join()").toString().contains(captureToken()));
+  asked.clear();
+
+  // One question, naming the origin; refused, the page hears a plain no. Asked
+  // again every time, never stored.
   for (int i = 1; i <= 2; i++) {
-    QVERIFY(load(w->current(), s.url("https", "site.test")));
+    QVERIFY(load(w->current(), url));
     clickPage(w->current(), "b");
-    QTRY_COMPARE(w->current()->title(), "refused");
-    // Asked every time, never stored.
-    QTRY_COMPARE(chooser, i);
+    QTRY_COMPARE(w->current()->title(), "NotAllowedError");
+    QCOMPARE(asked.size(), i);
+    QCOMPARE(asked.last(), origin);
+    QCOMPARE(jsAsync(page(w), "raw()").toString(), "AbortError");
   }
-  question = env().asked.size();
-  QVERIFY(question == 0 || question == 2);
+  // Nothing else asks: no permission question, nothing remembered.
+  QVERIFY(env().asked.isEmpty());
   QVERIFY(Permissions::instance()->grants().isEmpty());
+
+  // A yes opens the engine's gate for that one request. (Nothing can be
+  // captured here, so the share ends at once.)
+  asked.clear();
+  answer = "screen";
+  QVERIFY(load(w->current(), url));
+  clickPage(w->current(), "b");
+  QTRY_VERIFY(w->current()->title() == "shared" ||
+              w->current()->title() == "NotAllowedError");
+  QCOMPARE(asked.size(), 1);
+  QTRY_VERIFY(!page(w)->settings()->testAttribute(
+      QWebEngineSettings::ScreenCaptureEnabled));
+  QCOMPARE(jsAsync(page(w), "raw()").toString(), "AbortError");
+  answer.clear();
+
+  // A frame needs the page's leave, and is named as what it is.
+  asked.clear();
+  QVERIFY(load(w->current(), s.url("https", "site.test", "/frames")));
+  auto clickFrame = [&](const char* id) {
+    const QVariantList at =
+        js(page(w), QString("(() => { const r = %1.getBoundingClientRect(); "
+                            "return [r.x + 50, r.y + 50]; })()").arg(id)).toList();
+    auto* view = w->current();
+    QTest::mouseClick(view->focusProxy() ? view->focusProxy() : view, Qt::LeftButton,
+                      {}, QPoint(at.value(0).toInt(), at.value(1).toInt()));
+  };
+  // Frames get no further with the older form, with the page's leave or not.
+  QTRY_VERIFY(w->current()->title().contains("no=raw-AbortError") &&
+              w->current()->title().contains("yes=raw-AbortError"));
+  QTest::qWait(1000);  // for the frames' buttons to be where a click finds them
+  clickFrame("no");
+  QTRY_VERIFY(w->current()->title().contains("no=NotAllowedError"));
+  QVERIFY(asked.isEmpty());
+  clickFrame("yes");
+  QTRY_VERIFY(w->current()->title().contains("yes=NotAllowedError"));
+  QCOMPARE(asked.size(), 1);
+  QString other = origin;
+  other.replace("site.test", "a.test");
+  QCOMPARE(asked.first(), other + ", embedded in " + origin + ",");
 }
 
 void PageTests::lockedSettings() {

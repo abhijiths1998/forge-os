@@ -101,7 +101,16 @@ forgotten with the last one.
   left as the engine reports them: its headers give the same values to any site
   that asks, and a script answer that disagrees marks the browser as altered.
 - Permissions are refused unless you allow them (once, this session or,
-  outside private windows, always), never for insecure pages; screen sharing asks every time.
+  outside private windows, always), never for insecure pages.
+- Screen sharing asks every time: one question naming the site (a screen or a
+  window), then the system picker, which alone can start a capture; no sound.
+  Qt WebEngine's own `getDisplayMedia()` would open three pickers on Wayland,
+  so `resources/capture.js` replaces it with Chromium's older form. The engine
+  refuses that form unless `ScreenCaptureEnabled` is on: it is off, and on only
+  from your yes until the request has been checked (at most 3 s). The setting
+  is per tab, so a frame in that tab asking in the same moment would get a
+  system picker too. A page that digs out the engine's own `getDisplayMedia()`
+  is refused.
   Links to other programs ask first, and after a
   refusal not again until you click or type in the page. Risky downloads ask first, are never
   opened by clicking them in the list, and existing files aren't overwritten.

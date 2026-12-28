@@ -10,7 +10,6 @@
 #include "permissions.h"
 
 class QWidget;
-class QWebEngineDesktopMediaRequest;
 
 namespace prompts {
 
@@ -24,10 +23,9 @@ struct Table {
   std::function<void(const QUrl& url)> openExternal;
   // A download that could run code.
   std::function<bool(QWidget*, const QString& name, const QUrl& from)> download;
-  // Pick a screen or window, or cancel.
-  std::function<void(QWidget*, const QString& origin,
-                     const QWebEngineDesktopMediaRequest& request)>
-      screen;
+  // A site wants to see the screen: "screen" or "window" (which one, the
+  // system picker asks), or empty to refuse.
+  std::function<QString(QWidget*, const QString& origin)> screen;
 };
 
 Table& get();

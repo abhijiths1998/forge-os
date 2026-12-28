@@ -1,15 +1,8 @@
 #include "prompts.h"
 
-#include <QAbstractListModel>
 #include <QDesktopServices>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QLabel>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QVBoxLayout>
-#include <QWebEngineDesktopMediaRequest>
 
 #include "urls.h"
 
@@ -51,40 +44,20 @@ bool confirm(QWidget* parent, const QString& title, const QString& text,
   return box.clickedButton() == ok;
 }
 
-void chooseScreen(QWidget* parent, const QString& origin,
-                  const QWebEngineDesktopMediaRequest& request) {
-  QDialog dialog(parent);
-  dialog.setWindowTitle("Share your screen");
-  auto* layout = new QVBoxLayout(&dialog);
-  auto* label = new QLabel(QString("%1 wants to see your screen.").arg(origin));
-  label->setTextFormat(Qt::PlainText);
-  layout->addWidget(label);
-  auto* list = new QListWidget;
-  layout->addWidget(list);
-  QList<std::pair<bool, QModelIndex>> entries;
-  for (const bool window : {false, true}) {
-    const QAbstractListModel* model =
-        window ? request.windowsModel() : request.screensModel();
-    for (int i = 0; model && i < model->rowCount(); i++) {
-      const QModelIndex index = model->index(i);
-      list->addItem((window ? "Window: " : "Screen: ") + index.data().toString());
-      entries.append({window, index});
-    }
-  }
-  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
-  auto* share = buttons->addButton("Share", QDialogButtonBox::AcceptRole);
-  share->setEnabled(false);
-  layout->addWidget(buttons);
-  QObject::connect(list, &QListWidget::currentRowChanged, share,
-                   [share](int row) { share->setEnabled(row >= 0); });
-  QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  if (dialog.exec() == QDialog::Accepted && list->currentRow() >= 0) {
-    const auto& [window, index] = entries[list->currentRow()];
-    window ? request.selectWindow(index) : request.selectScreen(index);
-  } else {
-    request.cancel();
-  }
+QString chooseScreen(QWidget* parent, const QString& origin) {
+  QMessageBox box(QMessageBox::Question, "Share your screen",
+                  QString("%1 wants to see your screen.").arg(origin),
+                  QMessageBox::NoButton, parent);
+  box.setTextFormat(Qt::PlainText);
+  auto* cancel = box.addButton("Cancel", QMessageBox::RejectRole);
+  auto* screen = box.addButton("A screen", QMessageBox::AcceptRole);
+  auto* window = box.addButton("A window", QMessageBox::AcceptRole);
+  box.setDefaultButton(cancel);
+  box.setEscapeButton(cancel);
+  box.exec();
+  if (box.clickedButton() == screen) return "screen";
+  if (box.clickedButton() == window) return "window";
+  return {};
 }
 
 }  // namespace

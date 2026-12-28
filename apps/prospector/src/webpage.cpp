@@ -3,6 +3,7 @@
 #include <QWebEngineProfile>
 #include <QWebEngineScript>
 #include <QWebEngineScriptCollection>
+#include <QWebEngineSettings>
 #include <QWebEngineView>
 
 #include "adblock.h"
@@ -10,6 +11,7 @@
 #include "interstitial.h"
 #include "permissions.h"
 #include "policy.h"
+#include "profile.h"
 #include "prompts.h"
 #include "safety.h"
 #include "shield.h"
@@ -42,18 +44,76 @@ WebPage::WebPage(App* app, QWebEngineProfile* profile, QObject* parent)
             }
           });
   connect(this, &QWebEnginePage::desktopMediaRequested, this,
-          [this](const QWebEngineDesktopMediaRequest& request) {
-            if (!Permissions::secureOrigin(url())) {
-              request.cancel();
-              return;
-            }
-            prompts::get().screen(window(), urls::displayHost(url().host()), request);
-          });
+          // Screen sharing goes through capture.js and javaScriptPrompt below.
+          // Only a page that dug out the engine's own getDisplayMedia() gets
+          // here. Share nothing, and at once: the engine is still setting up
+          // the portal sessions for its two lists, and dropping the request
+          // now drops them before any picker opens.
+          [](const QWebEngineDesktopMediaRequest& request) { request.cancel(); });
+  captureTimer_.setSingleShot(true);
+  captureTimer_.setInterval(3000);
+  connect(&captureTimer_, &QTimer::timeout, this, [this] { allowCapture(false); });
+  connect(this, &QWebEnginePage::loadStarted, this, [this] {
+    loads_++;
+    allowCapture(false);
+  });
   connect(this, &QWebEnginePage::certificateError, this, &WebPage::certificate);
   connect(this, &QWebEnginePage::loadingChanged, this, &WebPage::loadChanged);
 }
 
 QString WebPage::httpHost() const { return interceptor_->httpHost(); }
+
+// The engine checks this setting when a request naming its kind of source
+// arrives, so it is the gate on capture.js's form of the request: off unless
+// the user has just said yes, and for no longer than that check can take. It
+// is the whole page's: another frame asking inside that moment gets the system
+// picker too.
+void WebPage::allowCapture(bool allow) {
+  if (allow) {
+    settings()->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, true);
+    captureTimer_.start();
+  } else {
+    settings()->resetAttribute(QWebEngineSettings::ScreenCaptureEnabled);
+    captureTimer_.stop();
+  }
+}
+
+// capture.js asking what to share, or saying its request is through; the origin
+// is the engine's word for the frame that asked. The answer only names a kind
+// of source: the system picker still has to be answered.
+bool WebPage::javaScriptPrompt(const QUrl& securityOrigin, const QString& message,
+                               const QString& defaultValue, QString* result) {
+  if (message == captureToken() + " done") {
+    allowCapture(false);
+    return false;
+  }
+  if (message != captureToken()) {
+    return QWebEnginePage::javaScriptPrompt(securityOrigin, message, defaultValue,
+                                            result);
+  }
+  if (asking_ || !Permissions::secureOrigin(securityOrigin) ||
+      !Permissions::secureOrigin(url())) {
+    return false;
+  }
+  auto name = [](const QUrl& u) {
+    const int port = u.port();
+    return u.scheme() + "://" + urls::displayHost(u.host()) +
+           (port < 0 ? QString() : ":" + QString::number(port));
+  };
+  QString who = name(securityOrigin);
+  if (who != name(url())) who += QString(", embedded in %1,").arg(name(url()));
+  const QPointer<WebPage> alive(this);
+  const int loads = loads_;
+  asking_ = true;
+  const QString answer = prompts::get().screen(window(), who);
+  if (!alive) return false;
+  asking_ = false;
+  // A yes is for the document that asked.
+  if (answer.isEmpty() || loads != loads_) return false;
+  allowCapture(true);
+  *result = answer;
+  return true;
+}
 
 QWidget* WebPage::window() const {
   auto* view = QWebEngineView::forPage(this);

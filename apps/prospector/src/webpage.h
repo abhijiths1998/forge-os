@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QList>
 #include <QPointer>
+#include <QTimer>
 #include <QUrl>
 #include <QWebEngineCertificateError>
 #include <QWebEngineDesktopMediaRequest>
@@ -50,9 +51,12 @@ class WebPage : public QWebEnginePage {
   QWebEnginePage* createWindow(WebWindowType type) override;
   void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel, const QString&,
                                 int, const QString&) override {}
+  bool javaScriptPrompt(const QUrl& securityOrigin, const QString& message,
+                        const QString& defaultValue, QString* result) override;
 
  private:
   void certificate(QWebEngineCertificateError error);
+  void allowCapture(bool allow);
   void loadChanged(const QWebEngineLoadingInfo& info);
   void warnMalicious(const QUrl& url);
   void warnNoHttps(const QUrl& https, const QUrl& http);
@@ -80,4 +84,7 @@ class WebPage : public QWebEnginePage {
   // Did the user just do something, since `after` if that is running?
   bool userActed(const QElapsedTimer& after) const;
   QList<QWebEnginePermission> once_;  // forgotten on leaving the page
+  QTimer captureTimer_;               // shuts the capture gate, whatever happens
+  int loads_ = 0;
+  bool asking_ = false;  // one screen-sharing question at a time
 };

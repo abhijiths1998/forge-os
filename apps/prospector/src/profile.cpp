@@ -53,6 +53,13 @@ void addScript(QWebEngineProfile* profile, const QString& name, const QString& s
 
 }  // namespace
 
+QString captureToken() {
+  static const QString token =
+      "forge-capture-" + QString::number(QRandomGenerator::system()->generate64(), 16) +
+      QString::number(QRandomGenerator::system()->generate64(), 16);
+  return token;
+}
+
 void installPrivacyScripts(QWebEngineProfile* profile, const QString& secret) {
   Policy* policy = Policy::instance();
   QString farble;
@@ -71,6 +78,11 @@ void installPrivacyScripts(QWebEngineProfile* profile, const QString& secret) {
     farble.replace("{{RULES}}", suffixRules());
   }
   addScript(profile, "forge-farble", farble);
+  QFile capture(":/capture.js");
+  if (capture.open(QIODevice::ReadOnly)) {
+    addScript(profile, "forge-capture",
+              QString::fromUtf8(capture.readAll()).replace("{{TOKEN}}", captureToken()));
+  }
   addScript(profile, "forge-gpc",
             policy->get(Policy::SendGpc)
                 ? "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl',"
@@ -95,7 +107,7 @@ void configureProfile(QWebEngineProfile* profile, App* app) {
   auto* s = profile->settings();
   s->setAttribute(S::FullScreenSupportEnabled, true);
   s->setAttribute(S::ScrollAnimatorEnabled, true);
-  s->setAttribute(S::ScreenCaptureEnabled, true);  // always asks, see WebPage
+  s->setAttribute(S::ScreenCaptureEnabled, false);  // one request at a time, see WebPage
   s->setAttribute(S::PdfViewerEnabled, true);
   s->setAttribute(S::DnsPrefetchEnabled, false);
   s->setAttribute(S::HyperlinkAuditingEnabled, false);

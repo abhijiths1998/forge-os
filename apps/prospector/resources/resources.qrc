@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/">
     <file>newtab.html</file>
+    <file>capture.js</file>
     <file>farble.js</file>
     <file>psl.txt</file>
   </qresource>
