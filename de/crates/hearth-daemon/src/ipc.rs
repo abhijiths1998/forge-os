@@ -176,6 +176,16 @@ impl Ctx {
             Request::BluetoothDiscoverable { enabled } => self.bluetooth_discoverable(enabled).await?,
             Request::BluetoothRename { alias } => self.bluetooth_rename(&alias).await?,
             Request::SetDnd { enabled } => self.set_dnd(enabled).await?,
+            Request::SetFocus { enabled, profile, minutes, until_ms } => {
+                let (config, now) = (forge_ipc::Config::load().0, crate::focus::Now::current());
+                if enabled {
+                    crate::focus::start(&self.hub, &config, &now, &profile, minutes, until_ms)?;
+                } else {
+                    crate::focus::stop(&self.hub, &config, &now);
+                }
+            }
+            Request::FocusRecord => return Ok(Reply::FocusRecord(self.hub.focus.totals(&crate::focus::Now::current()))),
+            Request::FocusClearRecord => self.hub.focus.clear_record()?,
             Request::SetDark { enabled } => self.set_dark(enabled).await?,
             Request::Media { action } => self.media(action).await?,
             Request::NotificationDismiss { id } => self.close_notification(id, crate::notifications::DISMISSED).await,

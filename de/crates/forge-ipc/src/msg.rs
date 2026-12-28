@@ -187,6 +187,13 @@ pub enum Request {
     /// The adapter's name as other devices see it.
     BluetoothRename { alias: String },
     SetDnd { enabled: bool },
+    /// Focus on or off. `profile` "": the last one used. `minutes` (0: until
+    /// turned off) or `until_ms` say when it ends; neither: the profile's own
+    /// length.
+    SetFocus { enabled: bool, profile: String, minutes: Option<u32>, until_ms: Option<i64> },
+    /// Reply: [`Reply::FocusRecord`].
+    FocusRecord,
+    FocusClearRecord,
     SetDark { enabled: bool },
     Media { action: MediaAction },
     NotificationDismiss { id: u32 },
@@ -217,6 +224,7 @@ pub enum Reply {
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),
+    FocusRecord(FocusTotals),
 }
 
 // ---------------------------------------------------------------------------
@@ -369,6 +377,48 @@ pub struct DaemonState {
     pub dnd: bool,
     pub dark: bool,
     pub notifications: Vec<Notification>,
+    /// Set while Focus is on.
+    #[serde(default)]
+    pub focus: Option<FocusMode>,
+}
+
+/// Focus while it is on. It changes at most once a minute, apart from `held`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct FocusMode {
+    pub profile: String,
+    /// Unix milliseconds.
+    #[serde(default)]
+    pub since_ms: i64,
+    /// None: until turned off.
+    #[serde(default)]
+    pub until_ms: Option<i64>,
+    /// Whole minutes to the end, rounded up.
+    #[serde(default)]
+    pub minutes_left: Option<u32>,
+    /// On a break: nothing is held and nothing asked about.
+    #[serde(default)]
+    pub on_break: bool,
+    /// Whole minutes to the next break, or to the end of this one.
+    #[serde(default)]
+    pub phase_minutes_left: Option<u32>,
+    /// Notifications held for the end.
+    #[serde(default)]
+    pub held: u32,
+    /// Apps to ask about before they open (desktop ids).
+    #[serde(default)]
+    pub distracting: Vec<String>,
+    /// The profile's schedule started it.
+    #[serde(default)]
+    pub scheduled: bool,
+}
+
+/// The record of time in Focus, summed up.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct FocusTotals {
+    pub today_minutes: u32,
+    /// The last seven days, today included.
+    pub week_minutes: u32,
+    pub week_sessions: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]

@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/focus.dart';
 import '../services/pictures.dart';
 import '../services/ask.dart';
 import '../services/panes.dart';
@@ -360,6 +361,16 @@ class _LauncherState extends State<Launcher> {
           LauncherItem(leading: _glyph(style, f.isDir ? 'folder' : 'file'), title: f.name, subtitle: f.path, run: () => _open(f.path)),
       for (final h in _texts)
         if (!recent.any((r) => r.path == h.path) && !_files.any((f) => f.path == h.path)) _hitRow(style, h),
+      if (words == null && lower.length >= 3 && ('focus'.startsWith(lower) || lower.startsWith('focus')))
+        LauncherItem(
+          leading: _glyph(style, 'focus'),
+          title: s.system?.focus == null ? 'Start Focus' : 'Turn off Focus',
+          subtitle: s.system?.focus == null ? 'Hold notifications until you are done' : focusLine(s.system!.focus!),
+          run: () {
+            s.daemon(Request.setFocus(enabled: s.system?.focus == null, profile: ''));
+            s.closePopup();
+          },
+        ),
       if (words == null && lower.length >= 2 && ('find a wallpaper'.contains(lower)))
         LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Patina', run: () => s.runRole('wallpapers')),
     ];

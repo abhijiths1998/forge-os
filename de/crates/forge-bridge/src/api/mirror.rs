@@ -112,6 +112,9 @@ pub enum _Request {
     BluetoothDiscoverable { enabled: bool },
     BluetoothRename { alias: String },
     SetDnd { enabled: bool },
+    SetFocus { enabled: bool, profile: String, minutes: Option<u32>, until_ms: Option<i64> },
+    FocusRecord,
+    FocusClearRecord,
     SetDark { enabled: bool },
     Media { action: MediaAction },
     NotificationDismiss { id: u32 },
@@ -138,6 +141,7 @@ pub enum _Reply {
     Path(String),
     Comp(CompState),
     Daemon(DaemonState),
+    FocusRecord(FocusTotals),
 }
 #[frb(mirror(ShellAction))]
 pub enum _ShellAction {

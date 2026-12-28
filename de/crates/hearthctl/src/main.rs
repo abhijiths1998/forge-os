@@ -25,6 +25,7 @@
 //!   hearthctl wifi on|off|scan        hearthctl bluetooth on|off
 //!   hearthctl bluetooth scan on|off | pair <addr> | forget <addr>
 //!   hearthctl dnd on|off              hearthctl dark on|off
+//!   hearthctl focus on [PROFILE] [--for 45m|--until 17:30] | off | status
 //!   hearthctl media play-pause|next|previous|stop
 //!   hearthctl power suspend|hibernate|reboot|shutdown|logout|lock
 //!   hearthctl config path|print|defaults
@@ -83,7 +84,12 @@ fn run(args: &[String]) -> Result<(), String> {
             _ => (Target::Comp, R::SwitchWorkspace { workspace: num(a(1), "a workspace number")? }),
         },
         "move-to" => (Target::Comp, R::MoveToWorkspace { workspace: num(a(1), "a workspace number")?, window: win(a(2))? }),
-        "focus" => (Target::Comp, R::FocusWindow { window: num(a(1), "a window id")? }),
+        // A window by its number; Focus mode by a word.
+        "focus" => match a(1).map(String::as_str) {
+            Some("status") | None => return focus_status(),
+            Some("on" | "off") => (Target::Daemon, focus_request(&args[1..], now_ms())?),
+            _ => (Target::Comp, R::FocusWindow { window: num(a(1), "a window id, or on|off|status")? }),
+        },
         "close" => (Target::Comp, R::CloseWindow { window: win(a(1))? }),
         "minimize" => (Target::Comp, R::MinimizeWindow { window: win(a(1))? }),
         "maximize" => (Target::Comp, R::ToggleMaximize { window: win(a(1))? }),
@@ -257,6 +263,96 @@ fn run(args: &[String]) -> Result<(), String> {
         other => print_wallpaper_reply(&other, false),
     }
     Ok(())
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+const FOCUS_USE: &str = "focus on [PROFILE] [--for 45m|--until 17:30] | off | status";
+
+/// `on [PROFILE] [--for 45m|--until 17:30]` or `off`.
+fn focus_request(args: &[String], now: i64) -> Result<Request, String> {
+    let on = match args.first().map(String::as_str) {
+        Some("on") => true,
+        Some("off") => false,
+        _ => return Err(FOCUS_USE.into()),
+    };
+    let (mut words, mut minutes, mut until_ms) = (Vec::new(), None, None);
+    let mut rest = args[1..].iter();
+    while let Some(a) = rest.next() {
+        match a.as_str() {
+            "--for" => minutes = Some(rest.next().and_then(|v| forge_ipc::focus::parse_minutes(v)).ok_or("--for takes 45m, 1h30m or minutes")?),
+            "--until" => {
+                let (h, m) = rest.next().and_then(|v| forge_ipc::focus::parse_hm(v)).ok_or("--until takes a time, like 17:30")?;
+                until_ms = Some(forge_ipc::focus::next_at(now, h, m));
+            }
+            x if x.starts_with('-') => return Err(FOCUS_USE.into()),
+            x => words.push(x),
+        }
+    }
+    if minutes.is_some() && until_ms.is_some() || !on && (!words.is_empty() || minutes.is_some() || until_ms.is_some()) {
+        return Err(FOCUS_USE.into());
+    }
+    Ok(Request::SetFocus { enabled: on, profile: words.join(" "), minutes, until_ms })
+}
+
+/// What `focus status` says.
+fn focus_words(focus: Option<&forge_ipc::FocusMode>) -> String {
+    let Some(f) = focus else { return "off".into() };
+    let mut parts = vec![format!("on: {}", f.profile)];
+    if let (Some(left), Some(until)) = (f.minutes_left, f.until_ms) {
+        let t = forge_ipc::focus::local(until);
+        parts.push(format!("{left} min left (until {:02}:{:02})", t.hour, t.minute));
+    } else {
+        parts.push("until turned off".into());
+    }
+    if let Some(m) = f.phase_minutes_left {
+        parts.push(if f.on_break { format!("on a break for {m} min") } else { format!("break in {m} min") });
+    }
+    parts.push(format!("{} held", f.held));
+    parts.join(", ")
+}
+
+fn focus_status() -> Result<(), String> {
+    let path = daemon_socket();
+    let mut client = Client::connect(&path, "hearthctl").map_err(|e| format!("{}: {e}", path.display()))?;
+    match client.request(Request::DaemonState).map_err(|e| e.to_string())? {
+        Reply::Daemon(s) => println!("{}", focus_words(s.focus.as_ref())),
+        other => return Err(format!("unexpected reply {other:?}")),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(words: &str) -> Result<Request, String> {
+        focus_request(&words.split(' ').map(String::from).collect::<Vec<_>>(), 1_800_000_000_000)
+    }
+
+    #[test]
+    fn focus_is_asked_for_in_words() {
+        let set = |profile: &str, minutes, until_ms| Request::SetFocus { enabled: true, profile: profile.into(), minutes, until_ms };
+        assert_eq!(ask("on"), Ok(set("", None, None)));
+        assert_eq!(ask("on Deep work --for 45m"), Ok(set("Deep work", Some(45), None)));
+        let until = forge_ipc::focus::next_at(1_800_000_000_000, 17, 30);
+        assert_eq!(ask("on --until 17:30 Study"), Ok(set("Study", None, Some(until))));
+        assert_eq!(ask("off"), Ok(Request::SetFocus { enabled: false, profile: String::new(), minutes: None, until_ms: None }));
+        for bad in ["on --for", "on --for soon", "on --until 25:00", "on --for 5 --until 17:00", "off Study", "maybe", "on --x"] {
+            assert!(ask(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn status_in_words() {
+        assert_eq!(focus_words(None), "off");
+        let mut f = forge_ipc::FocusMode { profile: "Study".into(), held: 2, ..Default::default() };
+        assert_eq!(focus_words(Some(&f)), "on: Study, until turned off, 2 held");
+        (f.on_break, f.phase_minutes_left) = (true, Some(4));
+        assert_eq!(focus_words(Some(&f)), "on: Study, until turned off, on a break for 4 min, 2 held");
+    }
 }
 
 /// `hearthctl wallpaper …`: through hearth-daemon when it runs (Hearth),

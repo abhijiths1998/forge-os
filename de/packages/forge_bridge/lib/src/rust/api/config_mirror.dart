@@ -120,6 +120,8 @@ class Config {
   List<Keybind> keybinds;
   List<String> autostart;
   List<WindowRule> windowRules;
+  FocusSettings focus;
+  List<FocusProfile> focusProfiles;
 
   Config({
     required this.general,
@@ -137,6 +139,8 @@ class Config {
     required this.keybinds,
     required this.autostart,
     required this.windowRules,
+    required this.focus,
+    required this.focusProfiles,
   });
 
   @override
@@ -155,7 +159,9 @@ class Config {
       search.hashCode ^
       keybinds.hashCode ^
       autostart.hashCode ^
-      windowRules.hashCode;
+      windowRules.hashCode ^
+      focus.hashCode ^
+      focusProfiles.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -176,7 +182,9 @@ class Config {
           search == other.search &&
           keybinds == other.keybinds &&
           autostart == other.autostart &&
-          windowRules == other.windowRules;
+          windowRules == other.windowRules &&
+          focus == other.focus &&
+          focusProfiles == other.focusProfiles;
 }
 
 class DefaultApps {
@@ -314,6 +322,81 @@ class Effects {
           blur == other.blur &&
           blurRadius == other.blurRadius &&
           dimInactive == other.dimInactive;
+}
+
+class FocusProfile {
+  String name;
+  int minutes;
+  bool allowUrgent;
+  List<String> allowApps;
+  List<String> allowPeople;
+  List<String> distracting;
+  int workMinutes;
+  int breakMinutes;
+  List<String> days;
+  String start;
+  String end;
+
+  FocusProfile({
+    required this.name,
+    required this.minutes,
+    required this.allowUrgent,
+    required this.allowApps,
+    required this.allowPeople,
+    required this.distracting,
+    required this.workMinutes,
+    required this.breakMinutes,
+    required this.days,
+    required this.start,
+    required this.end,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      minutes.hashCode ^
+      allowUrgent.hashCode ^
+      allowApps.hashCode ^
+      allowPeople.hashCode ^
+      distracting.hashCode ^
+      workMinutes.hashCode ^
+      breakMinutes.hashCode ^
+      days.hashCode ^
+      start.hashCode ^
+      end.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FocusProfile &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          minutes == other.minutes &&
+          allowUrgent == other.allowUrgent &&
+          allowApps == other.allowApps &&
+          allowPeople == other.allowPeople &&
+          distracting == other.distracting &&
+          workMinutes == other.workMinutes &&
+          breakMinutes == other.breakMinutes &&
+          days == other.days &&
+          start == other.start &&
+          end == other.end;
+}
+
+class FocusSettings {
+  bool record;
+
+  FocusSettings({required this.record});
+
+  @override
+  int get hashCode => record.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FocusSettings &&
+          runtimeType == other.runtimeType &&
+          record == other.record;
 }
 
 class General {

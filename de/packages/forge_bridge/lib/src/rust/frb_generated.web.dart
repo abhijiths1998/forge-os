@@ -151,6 +151,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
+  FocusMode dco_decode_box_autoadd_focus_mode(dynamic raw);
+
+  @protected
+  FocusTotals dco_decode_box_autoadd_focus_totals(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
   Media dco_decode_box_autoadd_media(dynamic raw);
 
   @protected
@@ -217,6 +226,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileHit dco_decode_file_hit(dynamic raw);
 
   @protected
+  FocusMode dco_decode_focus_mode(dynamic raw);
+
+  @protected
+  FocusProfile dco_decode_focus_profile(dynamic raw);
+
+  @protected
+  FocusSettings dco_decode_focus_settings(dynamic raw);
+
+  @protected
+  FocusTotals dco_decode_focus_totals(dynamic raw);
+
+  @protected
   General dco_decode_general(dynamic raw);
 
   @protected
@@ -278,6 +299,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileHit> dco_decode_list_file_hit(dynamic raw);
+
+  @protected
+  List<FocusProfile> dco_decode_list_focus_profile(dynamic raw);
 
   @protected
   List<GlassPane> dco_decode_list_glass_pane(dynamic raw);
@@ -362,6 +386,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  FocusMode? dco_decode_opt_box_autoadd_focus_mode(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
   Media? dco_decode_opt_box_autoadd_media(dynamic raw);
@@ -611,6 +641,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
+  FocusMode sse_decode_box_autoadd_focus_mode(SseDeserializer deserializer);
+
+  @protected
+  FocusTotals sse_decode_box_autoadd_focus_totals(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
   Media sse_decode_box_autoadd_media(SseDeserializer deserializer);
 
   @protected
@@ -685,6 +724,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FileHit sse_decode_file_hit(SseDeserializer deserializer);
 
   @protected
+  FocusMode sse_decode_focus_mode(SseDeserializer deserializer);
+
+  @protected
+  FocusProfile sse_decode_focus_profile(SseDeserializer deserializer);
+
+  @protected
+  FocusSettings sse_decode_focus_settings(SseDeserializer deserializer);
+
+  @protected
+  FocusTotals sse_decode_focus_totals(SseDeserializer deserializer);
+
+  @protected
   General sse_decode_general(SseDeserializer deserializer);
 
   @protected
@@ -748,6 +799,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FileHit> sse_decode_list_file_hit(SseDeserializer deserializer);
+
+  @protected
+  List<FocusProfile> sse_decode_list_focus_profile(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<GlassPane> sse_decode_list_glass_pane(SseDeserializer deserializer);
@@ -846,6 +902,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  FocusMode? sse_decode_opt_box_autoadd_focus_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
   Media? sse_decode_opt_box_autoadd_media(SseDeserializer deserializer);
@@ -1122,6 +1186,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_focus_mode(
+    FocusMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_focus_totals(
+    FocusTotals self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_media(Media self, SseSerializer serializer);
 
   @protected
@@ -1201,6 +1283,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_file_hit(FileHit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_focus_mode(FocusMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_focus_profile(FocusProfile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_focus_settings(FocusSettings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_focus_totals(FocusTotals self, SseSerializer serializer);
 
   @protected
   void sse_encode_general(General self, SseSerializer serializer);
@@ -1291,6 +1385,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_file_hit(List<FileHit> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_focus_profile(
+    List<FocusProfile> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_glass_pane(
@@ -1426,6 +1526,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_focus_mode(
+    FocusMode? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_media(Media? self, SseSerializer serializer);

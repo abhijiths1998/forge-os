@@ -39,6 +39,40 @@ pub struct _Config {
     pub autostart: Vec<String>,
     #[frb(non_final)]
     pub window_rules: Vec<WindowRule>,
+    #[frb(non_final)]
+    pub focus: FocusSettings,
+    #[frb(non_final)]
+    pub focus_profiles: Vec<FocusProfile>,
+}
+#[frb(mirror(FocusSettings))]
+pub struct _FocusSettings {
+    #[frb(non_final)]
+    pub record: bool,
+}
+#[frb(mirror(FocusProfile))]
+pub struct _FocusProfile {
+    #[frb(non_final)]
+    pub name: String,
+    #[frb(non_final)]
+    pub minutes: u32,
+    #[frb(non_final)]
+    pub allow_urgent: bool,
+    #[frb(non_final)]
+    pub allow_apps: Vec<String>,
+    #[frb(non_final)]
+    pub allow_people: Vec<String>,
+    #[frb(non_final)]
+    pub distracting: Vec<String>,
+    #[frb(non_final)]
+    pub work_minutes: u32,
+    #[frb(non_final)]
+    pub break_minutes: u32,
+    #[frb(non_final)]
+    pub days: Vec<String>,
+    #[frb(non_final)]
+    pub start: String,
+    #[frb(non_final)]
+    pub end: String,
 }
 #[frb(mirror(General))]
 pub struct _General {

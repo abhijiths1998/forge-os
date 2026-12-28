@@ -10,6 +10,7 @@ use zbus::{
 };
 
 use crate::{
+    focus::{self, Origin},
     picture,
     state::{Ctx, Hub},
     util::{now_ms, runtime_forge_dir},
@@ -205,17 +206,62 @@ pub fn post(hub: &Hub, summary: &str, body: &str, urgency: u32) -> u32 {
         timeout_ms: -1,
         image: None,
     };
-    let (n, popup) = store(hub, n, false);
+    deliver(hub, n, false, &Origin { desktop: true, ..Default::default() });
+    id
+}
+
+/// Focus's own words: the summary at its end, and its breaks. Staying until
+/// dealt with, and a click on it shows what was held.
+pub fn post_focus(hub: &Hub, summary: &str, body: &str) {
+    let n = Notification {
+        id: hub.next_notification_id.fetch_add(1, Ordering::Relaxed),
+        app_name: "Focus".into(),
+        app_icon: "forge-focus".into(),
+        summary: summary.into(),
+        body: body.into(),
+        actions: vec![NotificationAction { key: "default".into(), label: "Show".into() }],
+        urgency: 1,
+        time_ms: now_ms(),
+        timeout_ms: if summary == "Focus ended" { 0 } else { -1 },
+        image: None,
+    };
+    deliver(hub, n, false, &Origin { desktop: true, ..Default::default() });
+}
+
+fn deliver(hub: &Hub, n: Notification, transient: bool, origin: &Origin) {
+    let (n, popup) = store(hub, n, transient, origin);
     if popup {
         hub.emit(Event::Notification { notification: n });
     }
-    id
+}
+
+/// What Focus held goes into the history, newest first, without popping up.
+pub fn release(hub: &Hub, held: Vec<Notification>) {
+    if held.is_empty() {
+        return;
+    }
+    hub.modify(|s| {
+        s.notifications.retain(|x| !held.iter().any(|h| h.id == x.id));
+        s.notifications.extend(held);
+        s.notifications.sort_by(|a, b| b.time_ms.cmp(&a.time_ms).then(b.id.cmp(&a.id)));
+        s.notifications.truncate(HISTORY_CAP);
+    });
 }
 
 /// Add or replace a notification in the history; returns it and whether it
 /// should pop up.
-pub fn store(hub: &Hub, mut n: Notification, transient: bool) -> (Notification, bool) {
-    let popup = !hub.read(|s| s.dnd) || n.urgency >= 2;
+pub fn store(hub: &Hub, mut n: Notification, transient: bool, origin: &Origin) -> (Notification, bool) {
+    let dirs = data_dirs();
+    if focus::hold(hub, &n, transient, origin, &|id| identity_name(id, &dirs)) {
+        // What it replaces goes too: the new words wait with the rest.
+        if hub.read(|s| s.notifications.iter().any(|x| x.id == n.id)) {
+            hub.modify(|s| s.notifications.retain(|x| x.id != n.id));
+        }
+        return (n, false);
+    }
+    // While Focus is on, what rings comes through Quiet as well.
+    let ringing = hub.read(|s| s.focus.is_some()) && focus::rings(&n, origin);
+    let popup = !hub.read(|s| s.dnd) || n.urgency >= 2 || ringing;
     let stored = n.clone();
     hub.modify(|s| {
         s.notifications.retain(|x| x.id != n.id);
@@ -246,6 +292,7 @@ impl Ctx {
     /// Remove from history (and the image file); false if it wasn't there.
     fn forget(&self, id: u32) -> bool {
         let _ = std::fs::remove_file(image_path(id));
+        focus::unhold(&self.hub, id);
         self.hub.modify(|s| {
             let n = s.notifications.len();
             s.notifications.retain(|x| x.id != id);
@@ -307,13 +354,15 @@ impl Notifications {
         }
         let hub = &self.ctx.hub;
         let exists = replaces_id != 0
-            && hub.read(|s| s.notifications.iter().any(|n| n.id == replaces_id))
+            && (hub.read(|s| s.notifications.iter().any(|n| n.id == replaces_id)) || focus::is_held(hub, replaces_id))
             && self.ctx.may_touch(app.as_deref(), replaces_id);
         let id = if exists { replaces_id } else { hub.next_notification_id.fetch_add(1, Ordering::Relaxed) };
         let urgency = hints.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()).map_or(1, |u| u.min(2) as u32);
         let transient = hints.get("transient").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
         // Reading and decoding stay off the bus's thread.
         let boxed = app.is_some();
+        let hint = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<&str>().ok()).map(|v| clip(v.to_string(), ACTION_CHARS)).unwrap_or_default();
+        let origin = Origin { desktop: false, boxed, category: hint("category"), sound: hint("sound-name"), entry: hint("desktop-entry") };
         let icon = clip(app_icon, 4096);
         let (given, pixels) = {
             let icon = icon.clone();
@@ -361,10 +410,7 @@ impl Notifications {
                 owners.pop_first();
             }
         }
-        let (n, popup) = store(hub, n, transient);
-        if popup {
-            hub.emit(Event::Notification { notification: n });
-        }
+        deliver(hub, n, transient, &origin);
         id
     }
 
@@ -408,17 +454,18 @@ mod tests {
     #[test]
     fn history_cap_replace_and_dnd() {
         let hub = Hub::new();
+        let o = Origin::default();
         for i in 1..=120 {
-            store(&hub, n(i, 1), false);
+            store(&hub, n(i, 1), false, &o);
         }
         assert_eq!(hub.read(|s| s.notifications.len()), HISTORY_CAP);
         assert_eq!(hub.read(|s| s.notifications[0].id), 120);
-        store(&hub, n(50, 1), false);
+        store(&hub, n(50, 1), false, &o);
         assert_eq!(hub.read(|s| s.notifications[0].id), 50);
         assert_eq!(hub.read(|s| s.notifications.iter().filter(|x| x.id == 50).count()), 1);
         hub.set(|s| &mut s.dnd, true);
-        assert!(!store(&hub, n(200, 1), false).1);
-        assert!(store(&hub, n(201, 2), false).1);
+        assert!(!store(&hub, n(200, 1), false, &o).1);
+        assert!(store(&hub, n(201, 2), false, &o).1);
     }
 
     #[test]

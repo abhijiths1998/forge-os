@@ -288,7 +288,7 @@ class _SettingsHomeState extends State<SettingsHome> {
   Widget build(BuildContext context) {
     final m = widget.model;
     final p = m.palette;
-    m.showsSystem = const {'network', 'bluetooth', 'sound', 'power', 'about'}.contains(pages[_page].id);
+    m.showsSystem = const {'network', 'bluetooth', 'sound', 'power', 'about', 'focus'}.contains(pages[_page].id);
     return ListenableBuilder(
       listenable: m,
       builder: (context, _) => Scaffold(

@@ -16,11 +16,12 @@ import '../widgets/common.dart';
 import '../widgets/presence.dart';
 import 'access.dart';
 import 'dock_model.dart';
+import 'focus.dart';
 import 'net_speed.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar, inUse }
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar, inUse, focusAsk }
 
 /// Which dock icon's menu is open, and where (logical px: the icon's centre,
 /// and how far the dock reaches up from the bottom).
@@ -90,6 +91,9 @@ class ShellState extends ChangeNotifier {
   @visibleForTesting
   void daemonEvent(DaemonState state) => _onEvent(Event.daemon(state: state));
 
+  @visibleForTesting
+  void compEvent(Event e) => _onEvent(e);
+
   // ---- config, theme, apps ----
   Config? config;
   /// How light the wallpaper is, screen by screen (hearth-comp says).
@@ -99,6 +103,17 @@ class ShellState extends ChangeNotifier {
 
   Popup popup = Popup.none;
   DockMenuState? dockMenu;
+
+  // ---- Focus ----
+  /// The question before a distracting app, while it is up.
+  FocusAsk? focusAsk;
+  /// Quick settings should open on their Focus page.
+  bool quickFocus = false;
+  /// Apps "Open anyway" was said to, for this session.
+  final _focusAllowed = <String>{};
+  /// Windows already seen: only one that is new is asked about.
+  final _seenWindows = <int>{};
+  bool _windowsKnown = false;
   /// Each app's window that had the focus last (for the dock's click).
   final _lastUsed = <String, int>{};
   /// When `system.media` last changed, to carry its position forward.
@@ -124,7 +139,7 @@ class ShellState extends ChangeNotifier {
   bool _onKey(KeyEvent e) {
     if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.escape || popup == Popup.none) return false;
     if (holdEscape?.call() ?? false) return true;
-    closePopup();
+    dismissPopup();
     return true;
   }
 
@@ -215,6 +230,7 @@ class ShellState extends ChangeNotifier {
     Access.instance.locked = s.locked;
     keepAwake = s.keepAwake;
     compConnected = true;
+    _noteWindows();
     notifyListeners();
   }
 
@@ -228,6 +244,7 @@ class ShellState extends ChangeNotifier {
       case Event_Toplevels(toplevels: final t):
         toplevels = t;
         _noteFocus();
+        _noteWindows();
       case Event_Outputs(outputs: final o):
         outputs = o;
       case Event_Backdrop(:final screens):
@@ -270,6 +287,7 @@ class ShellState extends ChangeNotifier {
             // Under open glass the panel's CPU figure can wait.
             : !live.contains(popup) && system != null && _glance(system!) == _glance(state);
         if (state.media != system?.media) mediaAt = DateTime.now();
+        _noteMode(system?.focus, state.focus);
         system = state;
         daemonConnected = true;
         // Only the stats ticked, by less than the panel shows: no repaint.
@@ -306,7 +324,9 @@ class ShellState extends ChangeNotifier {
   void _toast(Notification n) {
     toasts.insert(0, Toast(n));
     if (toasts.length > 4) toasts.removeLast();
-    final ms = n.timeoutMs > 0 ? n.timeoutMs : (n.urgency >= 2 ? 0 : 6000);
+    // Focus's summary waits to be seen (0: never leaves by itself).
+    final stays = n.urgency >= 2 || (n.appIcon == 'forge-focus' && n.timeoutMs == 0);
+    final ms = n.timeoutMs > 0 ? n.timeoutMs : (stays ? 0 : 6000);
     if (ms > 0) {
       Timer(Duration(milliseconds: ms), () {
         toasts.removeWhere((t) => t.notification.id == n.id);
@@ -381,6 +401,7 @@ class ShellState extends ChangeNotifier {
   void toggle(Popup p) {
     // Nothing opens under a question: its keys would reach that too.
     if (_askUp) return;
+    focusAsk = null;
     if (popup == p) {
       closePopup();
       return;
@@ -397,8 +418,79 @@ class ShellState extends ChangeNotifier {
     if (popup == Popup.none) return;
     if (popup == Popup.inUse) Access.instance.dismiss();
     popup = Popup.none;
+    focusAsk = null;
     syncOverlay();
     notifyListeners();
+  }
+
+  /// Escape or a click outside: for Focus's question that means "Back".
+  void dismissPopup() => popup == Popup.focusAsk ? focusBack() : closePopup();
+
+  // ---- Focus ----
+
+  /// Whether opening this app should be asked about first.
+  bool _focusAsks(String key, Iterable<String?> ids) {
+    final f = system?.focus;
+    return f != null && !f.onBreak && !_focusAllowed.contains(key) && isDistracting(f.distracting, ids);
+  }
+
+  void _askFocus(FocusAsk ask) {
+    // Never over Touchstone's question or the lock: the window just stays.
+    if (_askUp || locked) return;
+    final old = focusAsk;
+    if (old != null && old.key == ask.key) {
+      old.windows.addAll(ask.windows);
+      return;
+    }
+    if (popup == Popup.inUse) Access.instance.dismiss();
+    focusAsk = ask;
+    popup = Popup.focusAsk;
+    syncOverlay();
+    notifyListeners();
+  }
+
+  /// "Open anyway".
+  void focusOpen() {
+    final ask = focusAsk;
+    if (ask == null) return;
+    _focusAllowed.add(ask.key);
+    closePopup();
+    if (ask.app != null) launch(ask.app!);
+    if (ask.raise != null) comp(Request.focusWindow(window: ask.raise!));
+  }
+
+  /// "Back": a held launch doesn't happen; a window that opened by itself is
+  /// minimised. Nothing is closed.
+  void focusBack() {
+    final ask = focusAsk;
+    closePopup();
+    for (final w in ask?.windows ?? const <int>[]) {
+      comp(Request.minimizeWindow(window: w));
+    }
+  }
+
+  void _noteMode(FocusMode? before, FocusMode? now) {
+    if (now == null || now.profile != before?.profile) _focusAllowed.clear();
+    if ((now == null || now.onBreak) && popup == Popup.focusAsk) closePopup();
+  }
+
+  /// New windows of a distracting app (opened by a key, another launcher,
+  /// anything): ask about them.
+  void _noteWindows() {
+    final first = !_windowsKnown;
+    _windowsKnown = true;
+    for (final t in toplevels) {
+      // A window has no name yet for a moment after it appears.
+      if (_seenWindows.contains(t.id) || (t.appId.isEmpty && t.boxed == null)) continue;
+      _seenWindows.add(t.id);
+      if (first) continue;
+      final app = appFor(t);
+      final key = app?.id ?? t.boxed ?? t.appId;
+      // A boxed window's app id is its own word.
+      final ids = t.boxed != null ? [app?.id, t.boxed] : [t.appId, app?.id, app?.wmClass];
+      if (_focusAsks(key, ids)) _askFocus(FocusAsk(key, windowName(t, app), windows: [t.id]));
+    }
+    _seenWindows.retainAll({for (final t in toplevels) t.id});
   }
 
   /// Toast rectangles (logical px, overlay coordinates), set by the overlay.
@@ -518,7 +610,12 @@ class ShellState extends ChangeNotifier {
       case LaunchApp():
         dockNewWindow(e);
       case FocusWindow(:final window):
-        comp(Request.focusWindow(window: window));
+        final key = e.app?.id ?? e.id;
+        if (_focusAsks(key, [e.id, e.app?.id, e.app?.wmClass])) {
+          _askFocus(FocusAsk(key, e.app?.name ?? e.id, raise: window));
+        } else {
+          comp(Request.focusWindow(window: window));
+        }
       case MinimiseWindow(:final window):
         comp(Request.minimizeWindow(window: window));
     }
@@ -578,6 +675,10 @@ class ShellState extends ChangeNotifier {
   }
 
   Future<void> launch(DesktopApp app) async {
+    if (_focusAsks(app.id, [app.id, app.wmClass])) {
+      _askFocus(FocusAsk(app.id, app.name, app: app));
+      return;
+    }
     closePopup();
     try {
       await launchApp(app: app, terminal: config?.defaultApps.terminal ?? 'meniscus');
@@ -696,6 +797,6 @@ String _glance(DaemonState s) {
     m?.title, m?.playing, m?.artist, m?.player, m?.artUrl, m?.lengthMs,
     // Playing, the card carries the position forward itself.
     if (m != null && !m.playing) m.positionMs,
-    s.dnd, s.dark, s.notifications.length,
+    s.dnd, s.dark, s.notifications.length, focusKey(s.focus),
   ].join('|');
 }

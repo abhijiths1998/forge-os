@@ -5,6 +5,7 @@ mod app_tiles;
 mod audio;
 mod bluetooth;
 mod brightness;
+mod focus;
 mod forged_compat;
 mod icons;
 mod ipc;
@@ -138,6 +139,7 @@ async fn run(args: Args) -> Result<(), String> {
         hub.modify(|s| s.thermal.profiles = profiles);
     }
     notifications::clean_images();
+    hub.focus.open(util::state_dir());
 
     tokio::spawn(hub.clone().broadcaster());
     {
@@ -162,6 +164,7 @@ async fn run(args: Args) -> Result<(), String> {
     tokio::spawn(settings::run(ctx.clone()));
     tokio::spawn(app_tiles::run(ctx.clone()));
     tokio::spawn(stats::run(ctx.clone()));
+    tokio::spawn(focus::run(hub.clone()));
 
     if args.notifications {
         notify_bus.object_server().at(notifications::PATH, notifications::Notifications { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;
@@ -191,6 +194,7 @@ async fn run(args: Args) -> Result<(), String> {
         _ = session.closed() => Err("the session bus went away".to_string()),
         _ = system_gone => Err("the system bus went away".to_string()),
     };
+    hub.focus.save(&focus::Now::current());
     let _ = std::fs::remove_file(&sock);
     result
 }

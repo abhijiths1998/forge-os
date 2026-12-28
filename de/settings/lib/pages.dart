@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'focus.dart';
 import 'main.dart';
 import 'permissions.dart';
 
@@ -30,6 +31,7 @@ final pages = <PageDef>[
   PageDef('shortcuts', 'Shortcuts', Icons.keyboard_rounded, (m) => ShortcutsPage(m: m)),
   PageDef('input', 'Keyboard & mouse', Icons.mouse_rounded, (m) => InputPage(m: m)),
   PageDef('panel', 'Panel', Icons.view_day_rounded, (m) => PanelPage(m: m)),
+  PageDef('focus', 'Focus', Icons.center_focus_strong_rounded, (m) => FocusPage(m: m)),
   PageDef('search', 'Search & Ask', Icons.search_rounded, (m) => SearchPage(m: m)),
   PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
   PageDef('permissions', 'Permissions', Icons.shield_rounded, (m) => PermissionsPage(model: m.permissions, palette: m.palette), fills: true),

@@ -74,7 +74,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 720475067;
+  int get rustContentHash => 305486701;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -182,6 +182,10 @@ abstract class RustLibApi extends BaseApi {
   Future<Config> crateApiIpcDefaultConfig();
 
   Future<List<DesktopApp>> crateApiAppsDesktopApps({required String iconTheme});
+
+  Future<FocusMode> forgeIpcMsgFocusModeDefault();
+
+  Future<FocusTotals> forgeIpcMsgFocusTotalsDefault();
 
   Future<GlassThickness> crateApiMirrorGlassThicknessDefault();
 
@@ -1231,7 +1235,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "desktop_apps", argNames: ["iconTheme"]);
 
   @override
-  Future<GlassThickness> crateApiMirrorGlassThicknessDefault() {
+  Future<FocusMode> forgeIpcMsgFocusModeDefault() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -1240,6 +1244,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             generalizedFrbRustBinding,
             serializer,
             funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_focus_mode,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgFocusModeDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgFocusModeDefaultConstMeta =>
+      const TaskConstMeta(debugName: "focus_mode_default", argNames: []);
+
+  @override
+  Future<FocusTotals> forgeIpcMsgFocusTotalsDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_focus_totals,
+          decodeErrorData: null,
+        ),
+        constMeta: kForgeIpcMsgFocusTotalsDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kForgeIpcMsgFocusTotalsDefaultConstMeta =>
+      const TaskConstMeta(debugName: "focus_totals_default", argNames: []);
+
+  @override
+  Future<GlassThickness> crateApiMirrorGlassThicknessDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1271,7 +1329,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1300,7 +1358,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1332,7 +1390,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1361,7 +1419,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1388,7 +1446,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1415,7 +1473,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1451,7 +1509,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1478,7 +1536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1503,7 +1561,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1538,7 +1596,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 43,
+              funcId: 45,
               port: port_,
             );
           },
@@ -1570,7 +1628,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1602,7 +1660,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1640,7 +1698,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1669,7 +1727,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 49,
             port: port_,
           );
         },
@@ -1696,7 +1754,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1723,7 +1781,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1750,7 +1808,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1777,7 +1835,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 53,
             port: port_,
           );
         },
@@ -1804,7 +1862,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 54,
             port: port_,
           );
         },
@@ -2229,6 +2287,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FocusMode dco_decode_box_autoadd_focus_mode(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_focus_mode(raw);
+  }
+
+  @protected
+  FocusTotals dco_decode_box_autoadd_focus_totals(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_focus_totals(raw);
+  }
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_i_64(raw);
+  }
+
+  @protected
   Media dco_decode_box_autoadd_media(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_media(raw);
@@ -2332,8 +2408,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Config dco_decode_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 17)
+      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
     return Config(
       general: dco_decode_general(arr[0]),
       appearance: dco_decode_appearance(arr[1]),
@@ -2350,6 +2426,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       keybinds: dco_decode_list_keybind(arr[12]),
       autostart: dco_decode_list_String(arr[13]),
       windowRules: dco_decode_list_window_rule(arr[14]),
+      focus: dco_decode_focus_settings(arr[15]),
+      focusProfiles: dco_decode_list_focus_profile(arr[16]),
     );
   }
 
@@ -2357,8 +2435,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   DaemonState dco_decode_daemon_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return DaemonState(
       network: dco_decode_network(arr[0]),
       bluetooth: dco_decode_bluetooth(arr[1]),
@@ -2372,6 +2450,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       dnd: dco_decode_bool(arr[9]),
       dark: dco_decode_bool(arr[10]),
       notifications: dco_decode_list_notification(arr[11]),
+      focus: dco_decode_opt_box_autoadd_focus_mode(arr[12]),
     );
   }
 
@@ -2531,6 +2610,68 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       path: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
       isDir: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  FocusMode dco_decode_focus_mode(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return FocusMode(
+      profile: dco_decode_String(arr[0]),
+      sinceMs: dco_decode_i_64(arr[1]),
+      untilMs: dco_decode_opt_box_autoadd_i_64(arr[2]),
+      minutesLeft: dco_decode_opt_box_autoadd_u_32(arr[3]),
+      onBreak: dco_decode_bool(arr[4]),
+      phaseMinutesLeft: dco_decode_opt_box_autoadd_u_32(arr[5]),
+      held: dco_decode_u_32(arr[6]),
+      distracting: dco_decode_list_String(arr[7]),
+      scheduled: dco_decode_bool(arr[8]),
+    );
+  }
+
+  @protected
+  FocusProfile dco_decode_focus_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return FocusProfile(
+      name: dco_decode_String(arr[0]),
+      minutes: dco_decode_u_32(arr[1]),
+      allowUrgent: dco_decode_bool(arr[2]),
+      allowApps: dco_decode_list_String(arr[3]),
+      allowPeople: dco_decode_list_String(arr[4]),
+      distracting: dco_decode_list_String(arr[5]),
+      workMinutes: dco_decode_u_32(arr[6]),
+      breakMinutes: dco_decode_u_32(arr[7]),
+      days: dco_decode_list_String(arr[8]),
+      start: dco_decode_String(arr[9]),
+      end: dco_decode_String(arr[10]),
+    );
+  }
+
+  @protected
+  FocusSettings dco_decode_focus_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return FocusSettings(record: dco_decode_bool(arr[0]));
+  }
+
+  @protected
+  FocusTotals dco_decode_focus_totals(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return FocusTotals(
+      todayMinutes: dco_decode_u_32(arr[0]),
+      weekMinutes: dco_decode_u_32(arr[1]),
+      weekSessions: dco_decode_u_32(arr[2]),
     );
   }
 
@@ -2708,6 +2849,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<FileHit> dco_decode_list_file_hit(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_file_hit).toList();
+  }
+
+  @protected
+  List<FocusProfile> dco_decode_list_focus_profile(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_focus_profile).toList();
   }
 
   @protected
@@ -2940,6 +3087,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FocusMode? dco_decode_opt_box_autoadd_focus_mode(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_focus_mode(raw);
+  }
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
+  }
+
+  @protected
   Media? dco_decode_opt_box_autoadd_media(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_media(raw);
@@ -3135,6 +3294,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return Reply_Comp(dco_decode_box_autoadd_comp_state(raw[1]));
       case 7:
         return Reply_Daemon(dco_decode_box_autoadd_daemon_state(raw[1]));
+      case 8:
+        return Reply_FocusRecord(dco_decode_box_autoadd_focus_totals(raw[1]));
       default:
         throw Exception("unreachable");
     }
@@ -3290,45 +3451,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 50:
         return Request_SetDnd(enabled: dco_decode_bool(raw[1]));
       case 51:
-        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+        return Request_SetFocus(
+          enabled: dco_decode_bool(raw[1]),
+          profile: dco_decode_String(raw[2]),
+          minutes: dco_decode_opt_box_autoadd_u_32(raw[3]),
+          untilMs: dco_decode_opt_box_autoadd_i_64(raw[4]),
+        );
       case 52:
-        return Request_Media(action: dco_decode_media_action(raw[1]));
+        return Request_FocusRecord();
       case 53:
-        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+        return Request_FocusClearRecord();
       case 54:
+        return Request_SetDark(enabled: dco_decode_bool(raw[1]));
+      case 55:
+        return Request_Media(action: dco_decode_media_action(raw[1]));
+      case 56:
+        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+      case 57:
         return Request_NotificationAction(
           id: dco_decode_u_32(raw[1]),
           action: dco_decode_String(raw[2]),
         );
-      case 55:
-        return Request_NotificationClearAll();
-      case 56:
-        return Request_Power(action: dco_decode_power_action(raw[1]));
-      case 57:
-        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 58:
-        return Request_WallpaperNext();
+        return Request_NotificationClearAll();
       case 59:
-        return Request_WallpaperPrev();
+        return Request_Power(action: dco_decode_power_action(raw[1]));
       case 60:
-        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 61:
-        return Request_WallpaperCurrent();
+        return Request_WallpaperNext();
       case 62:
+        return Request_WallpaperPrev();
+      case 63:
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+      case 64:
+        return Request_WallpaperCurrent();
+      case 65:
         return Request_WallpaperFavourite(
           path: dco_decode_String(raw[1]),
           favourite: dco_decode_bool(raw[2]),
         );
-      case 63:
+      case 66:
         return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
-      case 64:
+      case 67:
         return Request_WallpaperSearch(
           source: dco_decode_String(raw[1]),
           query: dco_decode_String(raw[2]),
           anime: dco_decode_bool(raw[3]),
           page: dco_decode_u_32(raw[4]),
         );
-      case 65:
+      case 68:
         return Request_WallpaperDownload(
           item: dco_decode_box_autoadd_online_item(raw[1]),
         );
@@ -4073,6 +4245,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FocusMode sse_decode_box_autoadd_focus_mode(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_focus_mode(deserializer));
+  }
+
+  @protected
+  FocusTotals sse_decode_box_autoadd_focus_totals(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_focus_totals(deserializer));
+  }
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
   Media sse_decode_box_autoadd_media(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_media(deserializer));
@@ -4205,6 +4397,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_keybinds = sse_decode_list_keybind(deserializer);
     var var_autostart = sse_decode_list_String(deserializer);
     var var_windowRules = sse_decode_list_window_rule(deserializer);
+    var var_focus = sse_decode_focus_settings(deserializer);
+    var var_focusProfiles = sse_decode_list_focus_profile(deserializer);
     return Config(
       general: var_general,
       appearance: var_appearance,
@@ -4221,6 +4415,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       keybinds: var_keybinds,
       autostart: var_autostart,
       windowRules: var_windowRules,
+      focus: var_focus,
+      focusProfiles: var_focusProfiles,
     );
   }
 
@@ -4239,6 +4435,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_dnd = sse_decode_bool(deserializer);
     var var_dark = sse_decode_bool(deserializer);
     var var_notifications = sse_decode_list_notification(deserializer);
+    var var_focus = sse_decode_opt_box_autoadd_focus_mode(deserializer);
     return DaemonState(
       network: var_network,
       bluetooth: var_bluetooth,
@@ -4252,6 +4449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       dnd: var_dnd,
       dark: var_dark,
       notifications: var_notifications,
+      focus: var_focus,
     );
   }
 
@@ -4439,6 +4637,80 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_name = sse_decode_String(deserializer);
     var var_isDir = sse_decode_bool(deserializer);
     return FileHit(path: var_path, name: var_name, isDir: var_isDir);
+  }
+
+  @protected
+  FocusMode sse_decode_focus_mode(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_profile = sse_decode_String(deserializer);
+    var var_sinceMs = sse_decode_i_64(deserializer);
+    var var_untilMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_minutesLeft = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_onBreak = sse_decode_bool(deserializer);
+    var var_phaseMinutesLeft = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_held = sse_decode_u_32(deserializer);
+    var var_distracting = sse_decode_list_String(deserializer);
+    var var_scheduled = sse_decode_bool(deserializer);
+    return FocusMode(
+      profile: var_profile,
+      sinceMs: var_sinceMs,
+      untilMs: var_untilMs,
+      minutesLeft: var_minutesLeft,
+      onBreak: var_onBreak,
+      phaseMinutesLeft: var_phaseMinutesLeft,
+      held: var_held,
+      distracting: var_distracting,
+      scheduled: var_scheduled,
+    );
+  }
+
+  @protected
+  FocusProfile sse_decode_focus_profile(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_name = sse_decode_String(deserializer);
+    var var_minutes = sse_decode_u_32(deserializer);
+    var var_allowUrgent = sse_decode_bool(deserializer);
+    var var_allowApps = sse_decode_list_String(deserializer);
+    var var_allowPeople = sse_decode_list_String(deserializer);
+    var var_distracting = sse_decode_list_String(deserializer);
+    var var_workMinutes = sse_decode_u_32(deserializer);
+    var var_breakMinutes = sse_decode_u_32(deserializer);
+    var var_days = sse_decode_list_String(deserializer);
+    var var_start = sse_decode_String(deserializer);
+    var var_end = sse_decode_String(deserializer);
+    return FocusProfile(
+      name: var_name,
+      minutes: var_minutes,
+      allowUrgent: var_allowUrgent,
+      allowApps: var_allowApps,
+      allowPeople: var_allowPeople,
+      distracting: var_distracting,
+      workMinutes: var_workMinutes,
+      breakMinutes: var_breakMinutes,
+      days: var_days,
+      start: var_start,
+      end: var_end,
+    );
+  }
+
+  @protected
+  FocusSettings sse_decode_focus_settings(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_record = sse_decode_bool(deserializer);
+    return FocusSettings(record: var_record);
+  }
+
+  @protected
+  FocusTotals sse_decode_focus_totals(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_todayMinutes = sse_decode_u_32(deserializer);
+    var var_weekMinutes = sse_decode_u_32(deserializer);
+    var var_weekSessions = sse_decode_u_32(deserializer);
+    return FocusTotals(
+      todayMinutes: var_todayMinutes,
+      weekMinutes: var_weekMinutes,
+      weekSessions: var_weekSessions,
+    );
   }
 
   @protected
@@ -4706,6 +4978,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <FileHit>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_file_hit(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FocusProfile> sse_decode_list_focus_profile(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FocusProfile>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_focus_profile(deserializer));
     }
     return ans_;
   }
@@ -5092,6 +5378,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FocusMode? sse_decode_opt_box_autoadd_focus_mode(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_focus_mode(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Media? sse_decode_opt_box_autoadd_media(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -5361,6 +5671,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 7:
         var var_field0 = sse_decode_box_autoadd_daemon_state(deserializer);
         return Reply_Daemon(var_field0);
+      case 8:
+        var var_field0 = sse_decode_box_autoadd_focus_totals(deserializer);
+        return Reply_FocusRecord(var_field0);
       default:
         throw UnimplementedError('');
     }
@@ -5543,45 +5856,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return Request_SetDnd(enabled: var_enabled);
       case 51:
         var var_enabled = sse_decode_bool(deserializer);
-        return Request_SetDark(enabled: var_enabled);
+        var var_profile = sse_decode_String(deserializer);
+        var var_minutes = sse_decode_opt_box_autoadd_u_32(deserializer);
+        var var_untilMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+        return Request_SetFocus(
+          enabled: var_enabled,
+          profile: var_profile,
+          minutes: var_minutes,
+          untilMs: var_untilMs,
+        );
       case 52:
+        return Request_FocusRecord();
+      case 53:
+        return Request_FocusClearRecord();
+      case 54:
+        var var_enabled = sse_decode_bool(deserializer);
+        return Request_SetDark(enabled: var_enabled);
+      case 55:
         var var_action = sse_decode_media_action(deserializer);
         return Request_Media(action: var_action);
-      case 53:
+      case 56:
         var var_id = sse_decode_u_32(deserializer);
         return Request_NotificationDismiss(id: var_id);
-      case 54:
+      case 57:
         var var_id = sse_decode_u_32(deserializer);
         var var_action = sse_decode_String(deserializer);
         return Request_NotificationAction(id: var_id, action: var_action);
-      case 55:
+      case 58:
         return Request_NotificationClearAll();
-      case 56:
+      case 59:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
-      case 57:
+      case 60:
         var var_target = sse_decode_String(deserializer);
         return Request_WallpaperSet(target: var_target);
-      case 58:
+      case 61:
         return Request_WallpaperNext();
-      case 59:
+      case 62:
         return Request_WallpaperPrev();
-      case 60:
+      case 63:
         var var_folder = sse_decode_opt_String(deserializer);
         return Request_WallpaperList(folder: var_folder);
-      case 61:
+      case 64:
         return Request_WallpaperCurrent();
-      case 62:
+      case 65:
         var var_path = sse_decode_String(deserializer);
         var var_favourite = sse_decode_bool(deserializer);
         return Request_WallpaperFavourite(
           path: var_path,
           favourite: var_favourite,
         );
-      case 63:
+      case 66:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
-      case 64:
+      case 67:
         var var_source = sse_decode_String(deserializer);
         var var_query = sse_decode_String(deserializer);
         var var_anime = sse_decode_bool(deserializer);
@@ -5592,7 +5920,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           anime: var_anime,
           page: var_page,
         );
-      case 65:
+      case 68:
         var var_item = sse_decode_box_autoadd_online_item(deserializer);
         return Request_WallpaperDownload(item: var_item);
       default:
@@ -6298,6 +6626,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_focus_mode(
+    FocusMode self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_focus_mode(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_focus_totals(
+    FocusTotals self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_focus_totals(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_media(Media self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_media(self, serializer);
@@ -6415,6 +6770,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_keybind(self.keybinds, serializer);
     sse_encode_list_String(self.autostart, serializer);
     sse_encode_list_window_rule(self.windowRules, serializer);
+    sse_encode_focus_settings(self.focus, serializer);
+    sse_encode_list_focus_profile(self.focusProfiles, serializer);
   }
 
   @protected
@@ -6432,6 +6789,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.dnd, serializer);
     sse_encode_bool(self.dark, serializer);
     sse_encode_list_notification(self.notifications, serializer);
+    sse_encode_opt_box_autoadd_focus_mode(self.focus, serializer);
   }
 
   @protected
@@ -6567,6 +6925,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.path, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_bool(self.isDir, serializer);
+  }
+
+  @protected
+  void sse_encode_focus_mode(FocusMode self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.profile, serializer);
+    sse_encode_i_64(self.sinceMs, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.untilMs, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.minutesLeft, serializer);
+    sse_encode_bool(self.onBreak, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.phaseMinutesLeft, serializer);
+    sse_encode_u_32(self.held, serializer);
+    sse_encode_list_String(self.distracting, serializer);
+    sse_encode_bool(self.scheduled, serializer);
+  }
+
+  @protected
+  void sse_encode_focus_profile(FocusProfile self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_u_32(self.minutes, serializer);
+    sse_encode_bool(self.allowUrgent, serializer);
+    sse_encode_list_String(self.allowApps, serializer);
+    sse_encode_list_String(self.allowPeople, serializer);
+    sse_encode_list_String(self.distracting, serializer);
+    sse_encode_u_32(self.workMinutes, serializer);
+    sse_encode_u_32(self.breakMinutes, serializer);
+    sse_encode_list_String(self.days, serializer);
+    sse_encode_String(self.start, serializer);
+    sse_encode_String(self.end, serializer);
+  }
+
+  @protected
+  void sse_encode_focus_settings(FocusSettings self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.record, serializer);
+  }
+
+  @protected
+  void sse_encode_focus_totals(FocusTotals self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.todayMinutes, serializer);
+    sse_encode_u_32(self.weekMinutes, serializer);
+    sse_encode_u_32(self.weekSessions, serializer);
   }
 
   @protected
@@ -6789,6 +7191,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_file_hit(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_focus_profile(
+    List<FocusProfile> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_focus_profile(item, serializer);
     }
   }
 
@@ -7113,6 +7527,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_focus_mode(
+    FocusMode? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_focus_mode(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_64(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_media(Media? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -7322,6 +7762,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Reply_Daemon(field0: final field0):
         sse_encode_i_32(7, serializer);
         sse_encode_box_autoadd_daemon_state(field0, serializer);
+      case Reply_FocusRecord(field0: final field0):
+        sse_encode_i_32(8, serializer);
+        sse_encode_box_autoadd_focus_totals(field0, serializer);
     }
   }
 
@@ -7498,45 +7941,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Request_SetDnd(enabled: final enabled):
         sse_encode_i_32(50, serializer);
         sse_encode_bool(enabled, serializer);
-      case Request_SetDark(enabled: final enabled):
+      case Request_SetFocus(
+        enabled: final enabled,
+        profile: final profile,
+        minutes: final minutes,
+        untilMs: final untilMs,
+      ):
         sse_encode_i_32(51, serializer);
         sse_encode_bool(enabled, serializer);
-      case Request_Media(action: final action):
+        sse_encode_String(profile, serializer);
+        sse_encode_opt_box_autoadd_u_32(minutes, serializer);
+        sse_encode_opt_box_autoadd_i_64(untilMs, serializer);
+      case Request_FocusRecord():
         sse_encode_i_32(52, serializer);
+      case Request_FocusClearRecord():
+        sse_encode_i_32(53, serializer);
+      case Request_SetDark(enabled: final enabled):
+        sse_encode_i_32(54, serializer);
+        sse_encode_bool(enabled, serializer);
+      case Request_Media(action: final action):
+        sse_encode_i_32(55, serializer);
         sse_encode_media_action(action, serializer);
       case Request_NotificationDismiss(id: final id):
-        sse_encode_i_32(53, serializer);
+        sse_encode_i_32(56, serializer);
         sse_encode_u_32(id, serializer);
       case Request_NotificationAction(id: final id, action: final action):
-        sse_encode_i_32(54, serializer);
+        sse_encode_i_32(57, serializer);
         sse_encode_u_32(id, serializer);
         sse_encode_String(action, serializer);
       case Request_NotificationClearAll():
-        sse_encode_i_32(55, serializer);
+        sse_encode_i_32(58, serializer);
       case Request_Power(action: final action):
-        sse_encode_i_32(56, serializer);
+        sse_encode_i_32(59, serializer);
         sse_encode_power_action(action, serializer);
       case Request_WallpaperSet(target: final target):
-        sse_encode_i_32(57, serializer);
+        sse_encode_i_32(60, serializer);
         sse_encode_String(target, serializer);
       case Request_WallpaperNext():
-        sse_encode_i_32(58, serializer);
+        sse_encode_i_32(61, serializer);
       case Request_WallpaperPrev():
-        sse_encode_i_32(59, serializer);
+        sse_encode_i_32(62, serializer);
       case Request_WallpaperList(folder: final folder):
-        sse_encode_i_32(60, serializer);
+        sse_encode_i_32(63, serializer);
         sse_encode_opt_String(folder, serializer);
       case Request_WallpaperCurrent():
-        sse_encode_i_32(61, serializer);
+        sse_encode_i_32(64, serializer);
       case Request_WallpaperFavourite(
         path: final path,
         favourite: final favourite,
       ):
-        sse_encode_i_32(62, serializer);
+        sse_encode_i_32(65, serializer);
         sse_encode_String(path, serializer);
         sse_encode_bool(favourite, serializer);
       case Request_WallpaperPalette(path: final path):
-        sse_encode_i_32(63, serializer);
+        sse_encode_i_32(66, serializer);
         sse_encode_String(path, serializer);
       case Request_WallpaperSearch(
         source: final source,
@@ -7544,13 +8002,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         anime: final anime,
         page: final page,
       ):
-        sse_encode_i_32(64, serializer);
+        sse_encode_i_32(67, serializer);
         sse_encode_String(source, serializer);
         sse_encode_String(query, serializer);
         sse_encode_bool(anime, serializer);
         sse_encode_u_32(page, serializer);
       case Request_WallpaperDownload(item: final item):
-        sse_encode_i_32(65, serializer);
+        sse_encode_i_32(68, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
   }

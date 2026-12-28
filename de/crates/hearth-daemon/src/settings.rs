@@ -119,6 +119,8 @@ pub async fn run(ctx: Arc<Ctx>) {
                     icons_at = Some(tokio::time::Instant::now() + Duration::from_millis(700));
                 }
                 if name == "forge.toml" {
+                    // Focus's profiles and schedules.
+                    ctx.hub.focus.changed.notify_one();
                     tokio::task::spawn_blocking(crate::power_policy::apply_battery_care);
                     continue;
                 }

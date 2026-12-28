@@ -139,6 +139,7 @@ sealed class Reply with _$Reply {
   const factory Reply.path(String field0) = Reply_Path;
   const factory Reply.comp(CompState field0) = Reply_Comp;
   const factory Reply.daemon(DaemonState field0) = Reply_Daemon;
+  const factory Reply.focusRecord(FocusTotals field0) = Reply_FocusRecord;
 }
 
 @freezed
@@ -236,6 +237,14 @@ sealed class Request with _$Request {
   const factory Request.bluetoothRename({required String alias}) =
       Request_BluetoothRename;
   const factory Request.setDnd({required bool enabled}) = Request_SetDnd;
+  const factory Request.setFocus({
+    required bool enabled,
+    required String profile,
+    int? minutes,
+    PlatformInt64? untilMs,
+  }) = Request_SetFocus;
+  const factory Request.focusRecord() = Request_FocusRecord;
+  const factory Request.focusClearRecord() = Request_FocusClearRecord;
   const factory Request.setDark({required bool enabled}) = Request_SetDark;
   const factory Request.media({required MediaAction action}) = Request_Media;
   const factory Request.notificationDismiss({required int id}) =

@@ -17,6 +17,7 @@ import '../widgets/common.dart';
 import '../widgets/presence.dart';
 import 'calendar.dart';
 import 'dock.dart' show DockMenu;
+import 'focus.dart';
 import 'in_use.dart';
 import 'launcher.dart';
 import 'panel.dart' show panelHeight, panelStyle;
@@ -50,12 +51,13 @@ class OverlaySurface extends StatelessWidget {
       if (s.popup == Popup.quickSettings) item(Popup.quickSettings, 'right', Positioned(top: top, right: side, child: QuickSettings())),
       if (s.popup == Popup.notifications)
         item(Popup.notifications, 'right', Positioned(top: top, right: side, bottom: 12, child: Align(alignment: Alignment.topRight, child: NotificationCentre(p: p)))),
+      if (s.popup == Popup.focusAsk && s.focusAsk != null) item((Popup.focusAsk, s.focusAsk!.key), 'centre', Center(child: FocusQuestion(ask: s.focusAsk!))),
       if (s.osd != null) PresenceItem('osd', Stack(children: [Positioned(bottom: 108, left: 0, right: 0, child: Center(child: Osd(info: s.osd!, p: p)))])),
     ];
     return Material(
       color: Colors.transparent,
       child: CallbackShortcuts(
-        bindings: {const SingleActivator(LogicalKeyboardKey.escape): s.closePopup},
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): s.dismissPopup},
         child: Focus(
           autofocus: true,
           // Keyed: the click catcher comes and goes, and unkeyed siblings
@@ -63,7 +65,7 @@ class OverlaySurface extends StatelessWidget {
           child: Stack(
             children: [
               if (s.popup != Popup.none)
-                Positioned.fill(key: const ValueKey('away'), child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: s.closePopup)),
+                Positioned.fill(key: const ValueKey('away'), child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: s.dismissPopup)),
               Positioned.fill(
                 key: const ValueKey('panels'),
                 child: Presence(
@@ -169,6 +171,8 @@ class _ToastCardState extends State<ToastCard> {
             onTap: () {
               if (n.actions.any((a) => a.key == 'default')) s.daemon(Request.notificationAction(id: n.id, action: 'default'));
               _dismiss();
+              // Focus's words lead to what it held.
+              if (n.appIcon == 'forge-focus') s.toggle(Popup.notifications);
             },
             child: Stack(children: [
               NotificationBody(n: n, style: style, bodyLines: 2),
@@ -236,7 +240,7 @@ class NotificationBody extends StatelessWidget {
           height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(color: style.fill, borderRadius: BorderRadius.circular(12)),
-          child: LineIcon('bell', size: 18, color: critical ? s.palette.negative : style.ink),
+          child: LineIcon(n.appIcon == 'forge-focus' ? 'focus' : 'bell', size: 18, color: critical ? s.palette.negative : style.ink),
         ),
       const SizedBox(width: 13),
       Expanded(

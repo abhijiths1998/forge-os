@@ -36,7 +36,8 @@ class _Config extends Fake implements bridge.Config {
 }
 
 // Everything the pill can hold, at its widest.
-bridge.DaemonState _state({double? cpuTemp = 100, double? gpuTemp = 100, double cpu = 100, int volume = 60}) => bridge.DaemonState(
+bridge.DaemonState _state({double? cpuTemp = 100, double? gpuTemp = 100, double cpu = 100, int volume = 60, bridge.FocusMode? focus}) => bridge.DaemonState(
+      focus: focus,
       network: const bridge.Network(available: true, wifiEnabled: true, wired: false, ssid: 'Home', signal: 80, networks: []),
       bluetooth: const bridge.Bluetooth(available: true, enabled: true, scanning: false, discoverable: false, name: 'pc', devices: []),
       audio: bridge.Audio(available: true, volume: volume, muted: false, micVolume: 50, micMuted: false, sinks: const [], sources: const []),

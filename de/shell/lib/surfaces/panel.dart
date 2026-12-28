@@ -21,11 +21,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
+import 'package:forge_ui/forge_ui.dart' show StillWater;
 
+import '../services/focus.dart';
 import '../services/dock_model.dart';
 import '../services/access.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import 'focus.dart';
 import 'in_use.dart';
 import 'still_water_bar.dart';
 
@@ -463,8 +466,21 @@ class _StatusIcons extends StatelessWidget {
       onTap: () => s.toggle(Popup.quickSettings),
       child: Row(children: [for (final i in icons) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: i)]),
     );
-    if (!Access.instance.inUse) return status;
+    final focus = sys?.focus;
+    final chip = focus == null
+        ? null
+        : HoverButton(
+            key: const ValueKey('focus-chip'),
+            tooltip: 'Focus: ${focusLine(focus)}',
+            onTap: () {
+              s.quickFocus = true;
+              s.toggle(Popup.quickSettings);
+            },
+            child: FocusChip(f: focus, style: StillWater.of(s.palette), compact: MediaQuery.sizeOf(context).width < 1500),
+          );
+    if (!Access.instance.inUse) return chip == null ? status : Row(mainAxisSize: MainAxisSize.min, children: [chip, status]);
     return Row(mainAxisSize: MainAxisSize.min, children: [
+      ?chip,
       HoverButton(
         key: const ValueKey('in-use'),
         tooltip: inUseTip(),

@@ -11,9 +11,11 @@ import 'package:forge_widget_kit/forge_widget_kit.dart' show Ticking;
 
 import '../services/dock_model.dart';
 import '../services/access.dart';
+import '../services/focus.dart';
 import '../services/net_speed.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import 'focus.dart';
 import 'in_use.dart';
 import 'minimap.dart';
 
@@ -217,8 +219,26 @@ class _Right extends StatelessWidget {
               child: InUseDot(color: style.accent, label: label, labelStyle: style.strong),
             ),
           );
-    // What the dot takes is taken from the figures.
-    final forStats = dot == null ? room : room - (label == null ? 26 : 200);
+    // Focus: what is on and the time left, calmly; a click opens its page.
+    final focus = sys?.focus;
+    final compact = room < 520;
+    final chip = focus == null
+        ? null
+        : Tooltip(
+            message: [focusLine(focus), if (focus.untilMs != null) 'until ${clockWords(focus.untilMs!.toInt(), h24: s.config?.panel.clock24H ?? false)}'].join(', '),
+            waitDuration: const Duration(milliseconds: 500),
+            child: _Pressable(
+              key: const ValueKey('focus-chip'),
+              onTap: () {
+                s.quickFocus = true;
+                s.toggle(Popup.quickSettings);
+              },
+              padding: const EdgeInsets.only(left: 7, right: 2),
+              child: FocusChip(f: focus, style: style, compact: compact),
+            ),
+          );
+    // What the dot and the chip take is taken from the figures.
+    final forStats = room - (dot == null ? 0 : (label == null ? 26 : 200)) - (chip == null ? 0 : (compact ? 90 : 190));
     final status = _Pressable(
       onTap: () => s.toggle(Popup.quickSettings),
       padding: EdgeInsets.only(left: showStats || access.inUse ? 12 : 16, right: 16),
@@ -227,8 +247,11 @@ class _Right extends StatelessWidget {
       ]),
     );
     // Too little room for the dot and the figures: the dot stays.
-    if (!showStats || (dot != null && forStats < 440)) return dot == null ? status : Row(mainAxisSize: MainAxisSize.min, children: [dot, status]);
+    if (!showStats || ((dot != null || chip != null) && forStats < 440)) {
+      return dot == null && chip == null ? status : Row(mainAxisSize: MainAxisSize.min, children: [?chip, ?dot, status]);
+    }
     return Row(mainAxisSize: MainAxisSize.min, children: [
+      ?chip,
       ?dot,
       _HardwareStats(style: style, sys: sys, room: forStats, temps: s.config?.panel.showTemperature ?? true),
       Container(width: 1, height: 14, color: style.ink.withValues(alpha: 0.16)),

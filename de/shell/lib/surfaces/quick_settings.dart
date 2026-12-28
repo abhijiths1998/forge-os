@@ -10,16 +10,18 @@ import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/focus.dart';
 import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import 'focus.dart';
 import 'playing.dart';
 
 const quickWidth = 384.0, quickRadius = 26.0;
 const _pad = 18.0, _gap = 13.0;
 
 /// What the panel shows.
-enum QuickView { main, wifi, bluetooth, outputs, more }
+enum QuickView { main, wifi, bluetooth, outputs, more, focus }
 
 class QuickSettings extends StatefulWidget {
   const QuickSettings({super.key});
@@ -31,6 +33,15 @@ class QuickSettings extends StatefulWidget {
 class _QuickSettingsState extends State<QuickSettings> {
   QuickView _view = QuickView.main;
   double? _volume, _brightness;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened from the panel's Focus chip.
+    final s = ShellState.instance;
+    if (s.quickFocus) _view = QuickView.focus;
+    s.quickFocus = false;
+  }
 
   void _show(QuickView view) {
     final s = ShellState.instance;
@@ -65,6 +76,7 @@ class _QuickSettingsState extends State<QuickSettings> {
                     QuickView.bluetooth => _sub('Bluetooth', style, _BluetoothList(sys: sys, style: style), _toggle(style, sys.bluetooth.enabled, () => s.daemon(Request.setBluetooth(enabled: !sys.bluetooth.enabled)))),
                     QuickView.outputs => _sub('Sound output', style, _Outputs(sys: sys, style: style), null),
                     QuickView.more => _sub('More', style, _More(sys: sys, style: style), null),
+                    QuickView.focus => _sub('Focus', style, FocusView(style: style), null),
                   },
                 ),
                 // In the bottom margin: everything else.
@@ -134,8 +146,26 @@ class _QuickSettingsState extends State<QuickSettings> {
         onTap: () => s.daemon(Request.setDnd(enabled: !sys.dnd)),
       ),
     ];
+    final f = sys.focus;
+    void focus() => _show(QuickView.focus);
     final sections = <Widget>[
       Wrap(spacing: 10, runSpacing: 10, children: tiles),
+      Reachable(
+        style: style,
+        onTap: focus,
+        radius: 18,
+        child: _Tile(
+          key: const ValueKey('tile-focus'),
+          style: style,
+          icon: f?.onBreak ?? false ? 'coffee' : 'focus',
+          label: 'Focus',
+          detail: f == null ? 'Off' : focusLine(f),
+          on: f != null,
+          onIcon: () => s.daemon(Request.setFocus(enabled: f == null, profile: '')),
+          onTap: focus,
+          wide: true,
+        ),
+      ),
       if (sys.brightness.available)
         QuickSlider(
           key: const ValueKey('brightness'),
@@ -223,7 +253,10 @@ String niceName(String x) => x.isEmpty ? x : x.replaceAll('-', ' ').replaceFirst
 /// A tile (.tile): a round button that switches, and what it is. With
 /// `onIcon` the button switches and the rest opens the list.
 class _Tile extends StatelessWidget {
-  const _Tile({super.key, required this.style, required this.icon, required this.label, required this.detail, required this.on, required this.onTap, this.onIcon});
+  const _Tile({super.key, required this.style, required this.icon, required this.label, required this.detail, required this.on, required this.onTap, this.onIcon, this.wide = false});
+
+  /// The whole width.
+  final bool wide;
   final StillWater style;
   final String icon, label, detail;
   final bool on;
@@ -243,7 +276,7 @@ class _Tile extends StatelessWidget {
       onTap: onTap,
       fill: style.fill,
       radius: 18,
-      width: (quickWidth - 2 * _pad - 10) / 2,
+      width: wide ? double.infinity : (quickWidth - 2 * _pad - 10) / 2,
       height: 60,
       padding: const EdgeInsets.all(12),
       child: Row(children: [

@@ -14,6 +14,7 @@ pub mod apps;
 pub mod codec;
 pub mod config;
 pub mod config_io;
+pub mod focus;
 pub mod legacy;
 pub mod msg;
 mod save;

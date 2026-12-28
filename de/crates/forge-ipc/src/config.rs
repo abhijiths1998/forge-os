@@ -38,6 +38,77 @@ pub struct Config {
     pub autostart: Vec<String>,
     /// Per-app rules: float/tile, workspace, size.
     pub window_rules: Vec<WindowRule>,
+    /// Focus: what is kept of it (hearth-daemon).
+    pub focus: FocusSettings,
+    /// Focus's profiles, `[[focus_profiles]]`.
+    pub focus_profiles: Vec<FocusProfile>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct FocusSettings {
+    /// Keep a record of time in Focus, on this computer only.
+    pub record: bool,
+}
+
+impl Default for FocusSettings {
+    fn default() -> Self {
+        FocusSettings { record: true }
+    }
+}
+
+/// One way of being in Focus.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct FocusProfile {
+    pub name: String,
+    /// How long it lasts when not said; 0: until turned off.
+    pub minutes: u32,
+    /// Urgent notifications come through too. (Alarms, calls and the
+    /// desktop's own warnings always do.)
+    pub allow_urgent: bool,
+    /// Apps that may still notify (desktop ids).
+    pub allow_apps: Vec<String>,
+    /// People who may: a notification whose title names one.
+    pub allow_people: Vec<String>,
+    /// Apps to ask about before they open (desktop ids).
+    pub distracting: Vec<String>,
+    /// Breaks: this long at work (0: no breaks), then `break_minutes` off.
+    pub work_minutes: u32,
+    pub break_minutes: u32,
+    /// The days it starts by itself ("mon"… "sun"); none: never.
+    pub days: Vec<String>,
+    /// "09:00" to "17:00"; an end before the start is the next day.
+    pub start: String,
+    pub end: String,
+}
+
+impl Default for FocusProfile {
+    fn default() -> Self {
+        FocusProfile {
+            name: String::new(),
+            minutes: 0,
+            allow_urgent: true,
+            allow_apps: Vec::new(),
+            allow_people: Vec::new(),
+            distracting: Vec::new(),
+            work_minutes: 0,
+            break_minutes: 5,
+            days: Vec::new(),
+            start: "09:00".into(),
+            end: "17:00".into(),
+        }
+    }
+}
+
+/// What a new user has: Deep work and Study.
+pub fn default_focus_profiles() -> Vec<FocusProfile> {
+    let distracting: Vec<String> =
+        ["discord", "com.discordapp.Discord", "org.telegram.desktop", "steam", "org.forgeos.firebrand", "org.forgeos.cinder"].map(String::from).to_vec();
+    vec![
+        FocusProfile { name: "Deep work".into(), minutes: 90, distracting: distracting.clone(), ..Default::default() },
+        FocusProfile { name: "Study".into(), minutes: 120, work_minutes: 25, distracting, allow_urgent: false, ..Default::default() },
+    ]
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -474,6 +545,8 @@ impl Default for Config {
             search: Search::default(),
             keybinds: default_keybinds(),
             autostart: Vec::new(),
+            focus: FocusSettings::default(),
+            focus_profiles: default_focus_profiles(),
             window_rules: vec![
                 WindowRule { app_id: "org.forgeos.calc*".into(), float: Some(true), center: Some(true), ..Default::default() },
                 WindowRule { app_id: "pavucontrol".into(), float: Some(true), size: Some((720, 520)), center: Some(true), ..Default::default() },

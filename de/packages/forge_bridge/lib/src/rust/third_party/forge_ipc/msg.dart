@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ClientMsg`, `ServerMsg`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `hash`
 
 class Audio {
   final bool available;
@@ -302,6 +302,9 @@ class DaemonState {
   final bool dark;
   final List<Notification> notifications;
 
+  /// Set while Focus is on.
+  final FocusMode? focus;
+
   const DaemonState({
     required this.network,
     required this.bluetooth,
@@ -315,6 +318,7 @@ class DaemonState {
     required this.dnd,
     required this.dark,
     required this.notifications,
+    this.focus,
   });
 
   static Future<DaemonState> default_() =>
@@ -333,7 +337,8 @@ class DaemonState {
       media.hashCode ^
       dnd.hashCode ^
       dark.hashCode ^
-      notifications.hashCode;
+      notifications.hashCode ^
+      focus.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -351,7 +356,110 @@ class DaemonState {
           media == other.media &&
           dnd == other.dnd &&
           dark == other.dark &&
-          notifications == other.notifications;
+          notifications == other.notifications &&
+          focus == other.focus;
+}
+
+/// Focus while it is on. It changes at most once a minute, apart from `held`.
+class FocusMode {
+  final String profile;
+
+  /// Unix milliseconds.
+  final PlatformInt64 sinceMs;
+
+  /// None: until turned off.
+  final PlatformInt64? untilMs;
+
+  /// Whole minutes to the end, rounded up.
+  final int? minutesLeft;
+
+  /// On a break: nothing is held and nothing asked about.
+  final bool onBreak;
+
+  /// Whole minutes to the next break, or to the end of this one.
+  final int? phaseMinutesLeft;
+
+  /// Notifications held for the end.
+  final int held;
+
+  /// Apps to ask about before they open (desktop ids).
+  final List<String> distracting;
+
+  /// The profile's schedule started it.
+  final bool scheduled;
+
+  const FocusMode({
+    required this.profile,
+    required this.sinceMs,
+    this.untilMs,
+    this.minutesLeft,
+    required this.onBreak,
+    this.phaseMinutesLeft,
+    required this.held,
+    required this.distracting,
+    required this.scheduled,
+  });
+
+  static Future<FocusMode> default_() =>
+      RustLib.instance.api.forgeIpcMsgFocusModeDefault();
+
+  @override
+  int get hashCode =>
+      profile.hashCode ^
+      sinceMs.hashCode ^
+      untilMs.hashCode ^
+      minutesLeft.hashCode ^
+      onBreak.hashCode ^
+      phaseMinutesLeft.hashCode ^
+      held.hashCode ^
+      distracting.hashCode ^
+      scheduled.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FocusMode &&
+          runtimeType == other.runtimeType &&
+          profile == other.profile &&
+          sinceMs == other.sinceMs &&
+          untilMs == other.untilMs &&
+          minutesLeft == other.minutesLeft &&
+          onBreak == other.onBreak &&
+          phaseMinutesLeft == other.phaseMinutesLeft &&
+          held == other.held &&
+          distracting == other.distracting &&
+          scheduled == other.scheduled;
+}
+
+/// The record of time in Focus, summed up.
+class FocusTotals {
+  final int todayMinutes;
+
+  /// The last seven days, today included.
+  final int weekMinutes;
+  final int weekSessions;
+
+  const FocusTotals({
+    required this.todayMinutes,
+    required this.weekMinutes,
+    required this.weekSessions,
+  });
+
+  static Future<FocusTotals> default_() =>
+      RustLib.instance.api.forgeIpcMsgFocusTotalsDefault();
+
+  @override
+  int get hashCode =>
+      todayMinutes.hashCode ^ weekMinutes.hashCode ^ weekSessions.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FocusTotals &&
+          runtimeType == other.runtimeType &&
+          todayMinutes == other.todayMinutes &&
+          weekMinutes == other.weekMinutes &&
+          weekSessions == other.weekSessions;
 }
 
 class Media {

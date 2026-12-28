@@ -9,6 +9,7 @@ import '../forge_widgets/gate.dart';
 import '../surfaces/panel.dart';
 import '../widgets/common.dart';
 import 'access.dart';
+import 'focus.dart';
 import 'selected.dart';
 import 'shell_state.dart';
 
@@ -72,7 +73,7 @@ String _glance(DaemonState? d) {
     b.available, b.enabled,
     a.available, a.muted, a.volume == 0 ? -1 : a.volume ~/ 34,
     bat.available, bat.percent, bat.charging,
-    d.dnd, d.notifications.length, d.media?.title, d.media?.playing,
+    d.dnd, d.notifications.length, d.media?.title, d.media?.playing, focusKey(d.focus),
   ].join('|');
 }
 
