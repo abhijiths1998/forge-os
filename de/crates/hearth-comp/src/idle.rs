@@ -89,6 +89,7 @@ impl Forge {
 
     /// Checks the deadlines; returns how long until the next one.
     fn idle_tick(&mut self) -> Duration {
+        self.update_idle_inhibit();
         let (lock_after, off_after, suspend_after) = self.config.power.idle_timers(&self.config.idle, self.idle.on_battery);
         let idle_for = self.idle.last_activity.elapsed();
         let mut next = Duration::from_secs(3600);

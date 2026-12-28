@@ -326,6 +326,10 @@ pub struct Toplevel {
     pub fullscreen: bool,
     /// An X11 app (through XWayland).
     pub xwayland: bool,
+    /// It wanted to come to the front and was not let: mark it. Gone once it
+    /// has the keyboard.
+    #[serde(default)]
+    pub attention: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -594,4 +598,15 @@ pub struct WallpaperPalette {
     pub mostly_dark: bool,
     pub light: WallpaperScheme,
     pub dark: WallpaperScheme,
+}
+
+#[cfg(test)]
+mod toplevel_tests {
+    use super::*;
+
+    #[test]
+    fn a_window_written_before_attention_existed_still_reads() {
+        let old = r#"{"id":1,"app_id":"a","title":"t","workspace":1,"focused":false,"minimized":false,"maximized":false,"fullscreen":false,"xwayland":false}"#;
+        assert!(!serde_json::from_str::<Toplevel>(old).unwrap().attention);
+    }
 }

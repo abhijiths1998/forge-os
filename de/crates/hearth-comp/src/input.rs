@@ -360,7 +360,16 @@ impl Forge {
             if let Some(req) = daemon {
                 return FilterResult::Intercept(Act::Daemon(req));
             }
+            // A program may hold every key but the lock's.
             if inhibited {
+                let m = Mods::of(mods);
+                let lock = forge.keybinds.iter().any(|kb| {
+                    matches!(kb.action, Binding::Lock) && kb.mods == m && handle.raw_syms().iter().any(|s| Keysym::from(lower(s.raw())) == kb.sym)
+                });
+                if lock {
+                    forge.super_alone = false;
+                    return FilterResult::Intercept(Act::Bind(Binding::Lock));
+                }
                 return FilterResult::Forward;
             }
             // Esc ends voice typing while it listens or thinks, and only then.
@@ -392,6 +401,9 @@ impl Forge {
             FilterResult::Forward
         });
         // The window got this key.
+        if action.is_none() && !locked {
+            self.note_window_input(serial);
+        }
         if state == KeyState::Pressed && action.is_none() {
             self.grant_clipboard();
         }
@@ -722,6 +734,12 @@ impl Forge {
         if pressed && matches!(self.under(pointer.current_location()), Hit::Surface(..)) {
             self.grant_clipboard();
         }
+        if let Hit::Surface(surface, _) = self.under(pointer.current_location()) {
+            // In the window that has the keyboard, not on the shell beside it.
+            if self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()).is_some_and(|f| surface_root(&f) == surface_root(&surface)) {
+                self.note_window_input(serial);
+            }
+        }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
         if let Some(start) = start {
@@ -811,4 +829,12 @@ mod tests {
 /// ASCII upper-case letters to lower (what binding names and raw syms use).
 fn lower(raw: u32) -> u32 {
     if (0x41..=0x5a).contains(&raw) { raw + 0x20 } else { raw }
+}
+
+fn surface_root(surface: &WlSurface) -> WlSurface {
+    let mut root = surface.clone();
+    while let Some(parent) = get_parent(&root) {
+        root = parent;
+    }
+    root
 }

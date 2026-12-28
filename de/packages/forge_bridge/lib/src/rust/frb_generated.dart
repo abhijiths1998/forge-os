@@ -3408,8 +3408,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Toplevel dco_decode_toplevel(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return Toplevel(
       id: dco_decode_u_32(arr[0]),
       appId: dco_decode_String(arr[1]),
@@ -3420,6 +3420,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       maximized: dco_decode_bool(arr[6]),
       fullscreen: dco_decode_bool(arr[7]),
       xwayland: dco_decode_bool(arr[8]),
+      attention: dco_decode_bool(arr[9]),
     );
   }
 
@@ -5699,6 +5700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_maximized = sse_decode_bool(deserializer);
     var var_fullscreen = sse_decode_bool(deserializer);
     var var_xwayland = sse_decode_bool(deserializer);
+    var var_attention = sse_decode_bool(deserializer);
     return Toplevel(
       id: var_id,
       appId: var_appId,
@@ -5709,6 +5711,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       maximized: var_maximized,
       fullscreen: var_fullscreen,
       xwayland: var_xwayland,
+      attention: var_attention,
     );
   }
 
@@ -7606,6 +7609,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.maximized, serializer);
     sse_encode_bool(self.fullscreen, serializer);
     sse_encode_bool(self.xwayland, serializer);
+    sse_encode_bool(self.attention, serializer);
   }
 
   @protected

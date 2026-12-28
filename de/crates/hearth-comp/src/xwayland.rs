@@ -174,7 +174,7 @@ impl XwmHandler for Forge {
             d.ssd = !surface.is_decorated();
             d.placed = true;
         });
-        self.space.map_element(window.clone(), surface.geometry().loc, true);
+        self.map(&window, surface.geometry().loc, true);
         self.place_new_window(&window);
         self.focus_window(&window);
         self.ipc_changed();
@@ -194,6 +194,10 @@ impl XwmHandler for Forge {
             self.space.unmap_elem(&window);
         }
         if !surface.is_override_redirect() {
+            // Also when it was minimised or elsewhere: mapping again makes a
+            // new window.
+            self.minimized.retain(|w| w.x11_surface() != Some(&surface));
+            self.offscreen.retain(|w| w.x11_surface() != Some(&surface));
             let _ = surface.set_mapped(false);
             if let Some(top) = self.top_window() {
                 self.focus_window(&top);

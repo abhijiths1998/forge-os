@@ -64,10 +64,28 @@ impl Forge {
         win_data(window, |d| d.ssd && !d.fullscreen)
     }
 
+    /// Minimised or on another workspace: in that list, not in the space.
+    pub fn is_hidden(&self, window: &Window) -> bool {
+        self.minimized.contains(window) || self.offscreen.contains(window)
+    }
+
+    /// The one way a window gets into the space. One that is minimised or on
+    /// another workspace stays in its list and only remembers the place, so
+    /// that a window is never in two.
+    pub fn map(&mut self, window: &Window, loc: Point<i32, Logical>, activate: bool) {
+        if self.offscreen.contains(window) {
+            win_data(window, |d| d.ws_loc = Some(loc));
+        } else if self.minimized.contains(window) {
+            win_data(window, |d| if !d.fullscreen { d.parked = Some(loc) });
+        } else {
+            self.space.map_element(window.clone(), loc, activate);
+        }
+    }
+
     /// Puts a window at `loc` (its content's top-left), telling X11 windows
     /// where they now are.
     pub fn move_window(&mut self, window: &Window, loc: Point<i32, Logical>, activate: bool) {
-        self.space.map_element(window.clone(), loc, activate);
+        self.map(window, loc, activate);
         if window.x11_surface().is_some() {
             win::configure(window, loc, None);
         }
@@ -115,12 +133,16 @@ impl Forge {
         }
         // Asked for the whole screen before it had a size: it stays there,
         // and `loc` is where leaving fullscreen puts it.
+        let behind = win_data(window, |d| d.attention);
         if win_data(window, |d| d.fullscreen) {
             win_data(window, |d| d.parked = Some(loc));
         } else {
-            self.move_window(window, loc, true);
+            self.move_window(window, loc, !behind);
+            if behind {
+                self.keep_behind(window);
+            }
         }
-        if !self.show_open(window) {
+        if !self.is_hidden(window) && !self.show_open(window) {
             self.animate(window, anim::Kind::Open, anim::OPEN_MS);
         }
         if let Some(ws) = rule.and_then(|r| r.workspace) {
@@ -163,9 +185,10 @@ impl Forge {
 
     /// Raises a window, gives it the keyboard and marks it active.
     pub fn focus_window(&mut self, window: &Window) {
-        if win::is_override_redirect(window) {
+        if win::is_override_redirect(window) || self.is_hidden(window) {
             return;
         }
+        win_data(window, |d| d.attention = false);
         self.space.raise_element(window, true);
         if let (Some(xwm), Some(x)) = (self.xwm.as_mut(), window.x11_surface()) {
             let _ = xwm.raise_window(x);
@@ -260,7 +283,7 @@ impl Forge {
             Some(rect) => {
                 win::set_state(window, win::State::Maximized, false);
                 win::configure(window, rect.loc, Some(rect.size));
-                self.space.map_element(window.clone(), rect.loc, true);
+                self.map(window, rect.loc, true);
             }
             None => {
                 let Some(loc) = self.space.element_location(window) else { return };
@@ -271,7 +294,7 @@ impl Forge {
                 let at = Point::from((zone.loc.x, zone.loc.y + bar));
                 win::set_state(window, win::State::Maximized, true);
                 win::configure(window, at, Some((zone.size.w, zone.size.h - bar).into()));
-                self.space.map_element(window.clone(), at, true);
+                self.map(window, at, true);
             }
         }
         self.glide(window, before);
@@ -329,7 +352,7 @@ impl Forge {
         }
         let before = self.frame(window);
         if on {
-            let loc = self.space.element_location(window).unwrap_or_default();
+            let loc = self.space.element_location(window).or_else(|| win_data(window, |d| d.ws_loc.or(d.parked))).unwrap_or_default();
             win_data(window, |d| {
                 d.fullscreen = true;
                 d.parked = Some(loc);
@@ -337,7 +360,7 @@ impl Forge {
             let geo = self.space.output_geometry(&output).unwrap_or_default();
             win::set_state(window, win::State::Fullscreen, true);
             win::configure(window, geo.loc, Some(geo.size));
-            self.space.map_element(window.clone(), geo.loc, true);
+            self.map(window, geo.loc, true);
         } else {
             let loc = win_data(window, |d| {
                 d.fullscreen = false;
@@ -346,7 +369,7 @@ impl Forge {
             win::set_state(window, win::State::Fullscreen, false);
             let loc = loc.unwrap_or_else(|| self.usable_area().loc);
             win::configure(window, loc, None);
-            self.space.map_element(window.clone(), loc, true);
+            self.map(window, loc, true);
         }
         // No glide in or out of fullscreen: games and videos would stretch
         // for a moment, and the size it comes back to isn't known yet.

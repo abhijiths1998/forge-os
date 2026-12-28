@@ -48,7 +48,14 @@ use smithay::{
     },
 };
 
-use crate::state::{Forge, win_data};
+use std::time::Instant;
+
+use smithay::{
+    backend::renderer::utils::with_renderer_surface_state,
+    desktop::{Window, WindowSurfaceType, find_popup_root_surface, layer_map_for_output},
+};
+
+use crate::state::{ClientState, Forge, win_data};
 
 #[allow(dead_code)] // Globals kept alive by being held.
 pub struct Protocols {
@@ -116,29 +123,50 @@ impl TabletSeatHandler for Forge {
 delegate_cursor_shape!(Forge);
 
 // --- xdg-activation: an app may raise another (a link opening the browser) -----------
+
+/// Left on a token that may bring a window to the front.
+struct Stands(Instant);
+
 impl XdgActivationHandler for Forge {
     fn activation_state(&mut self) -> &mut XdgActivationState {
         &mut self.protocols.activation
     }
 
     fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
-        // Tokens from a client that had a recent input event, or any token
-        // without a serial (launchers): fine on a single-user desktop.
-        match data.serial {
-            Some((serial, _seat)) => {
+        let boxed = data
+            .client_id
+            .as_ref()
+            .and_then(|id| self.display_handle.backend_handle().get_client_data(id.clone()).ok())
+            .is_some_and(|d| d.downcast_ref::<ClientState>().is_some_and(|c| c.sandboxed));
+        // A box's token stands on the user's own key or click in its window.
+        // Outside a box, launchers make tokens without one: that stays.
+        let stands = match (boxed, data.client_id.as_ref(), data.serial.as_ref()) {
+            (true, Some(client), Some((serial, _))) => self.box_input(client, *serial),
+            (true, ..) => None,
+            (false, _, Some((serial, _))) => {
                 let keyboard = self.seat.get_keyboard().unwrap();
-                keyboard.last_enter().map(|e| serial.is_no_older_than(&e)).unwrap_or(true)
+                if !keyboard.last_enter().map(|e| serial.is_no_older_than(&e)).unwrap_or(true) {
+                    return false;
+                }
+                Some(Instant::now())
             }
-            None => true,
+            (false, _, None) => Some(Instant::now()),
+        };
+        if let Some(at) = stands {
+            data.user_data.insert_if_missing_threadsafe(|| Stands(at));
         }
+        true
     }
 
     fn request_activation(&mut self, _token: XdgActivationToken, token_data: XdgActivationTokenData, surface: WlSurface) {
         if token_data.timestamp.elapsed().as_secs() >= 10 {
             return;
         }
-        if let Some(window) = self.window_for(&surface) {
+        let Some(window) = self.window_for(&surface) else { return };
+        if token_data.user_data.get::<Stands>().is_some_and(|s| s.0.elapsed() < crate::guard::RECENT) {
             self.activate(&window);
+        } else {
+            self.wants_attention(&window);
         }
     }
 }
@@ -186,15 +214,61 @@ impl IdleNotifierHandler for Forge {
 }
 delegate_idle_notify!(Forge);
 
+/// A window narrower or lower than this is not one anybody watches.
+const SEEN: i32 = 64;
+
 impl Forge {
     pub fn update_idle_inhibit(&mut self) {
         use smithay::utils::IsAlive;
         self.protocols.inhibitors.retain(|s| s.alive());
-        // A fullscreen window on screen also keeps it awake (games, video).
-        let fullscreen = self.space.elements().any(|w| win_data(w, |d| d.fullscreen));
-        let inhibited = !self.protocols.inhibitors.is_empty() || fullscreen;
+        // Only what can be seen keeps the screen awake: else any program, with
+        // a surface it never shows, would keep it from ever locking.
+        let inhibited = !self.lock.is_locked()
+            && (self.protocols.inhibitors.iter().any(|s| self.on_screen(s))
+                // A fullscreen window on screen also does (games, video).
+                || self.space.elements().any(|w| win_data(w, |d| d.fullscreen) && w.wl_surface().is_none_or(|s| self.on_screen(&s))));
         self.protocols.idle_notifier.set_is_inhibited(inhibited);
         self.idle.inhibited = inhibited;
+    }
+
+    /// Whether this surface is shown: it has a picture, and belongs to a
+    /// window or a shell layer that is on a screen now.
+    fn on_screen(&self, surface: &WlSurface) -> bool {
+        let shown = |s: &WlSurface| with_renderer_surface_state(s, |state| state.buffer().is_some()).unwrap_or(false);
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(popup) = self.popups.find_popup(&root) {
+            match find_popup_root_surface(&popup) {
+                Ok(s) => root = s,
+                Err(_) => return false,
+            }
+        }
+        if !shown(surface) || !shown(&root) {
+            return false;
+        }
+        let outputs: Vec<_> = self.space.outputs().cloned().collect();
+        if let Some(window) = self.window_for(&root) {
+            let on = |at| outputs.iter().any(|o| self.space.output_geometry(o).is_some_and(|g| g.overlaps(at)));
+            return self.space.element_bbox(&window).is_some_and(on) && (!self.is_boxed(&root) || self.in_view(&window));
+        }
+        outputs.iter().any(|o| layer_map_for_output(o).layer_for_surface(&root, WindowSurfaceType::TOPLEVEL).is_some())
+    }
+
+    /// What a box's window must be for it to count: of a size to be seen, with
+    /// some part on a screen that no window above it covers.
+    fn in_view(&self, window: &Window) -> bool {
+        let size = window.geometry().size;
+        if size.w < SEEN || size.h < SEEN {
+            return false;
+        }
+        let Some(frame) = self.frame(window) else { return false };
+        let above: Vec<_> = self.space.elements().skip_while(|w| *w != window).skip(1).filter_map(|w| self.frame(w)).collect();
+        self.space
+            .outputs()
+            .filter_map(|o| self.space.output_geometry(o)?.intersection(frame))
+            .any(|shown| !shown.subtract_rects(above.iter().copied()).is_empty())
     }
 }
 
@@ -237,8 +311,10 @@ impl KeyboardShortcutsInhibitHandler for Forge {
     }
 
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
-        // Games and remote desktops get Super & co; Ctrl+Alt+F-keys and the
-        // lock still work (they're checked before inhibitors).
+        // Games and remote desktops get Super & co. Never theirs: the lock's
+        // key binding (Super+L) and Ctrl+Alt+F1-F12, the ways out of a program
+        // that holds every key. A box's holds them only while it fills the
+        // screen and has the keyboard (`shortcuts_inhibited`).
         inhibitor.activate();
     }
 }
@@ -250,6 +326,7 @@ impl Forge {
         let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return false };
         smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat::keyboard_shortcuts_inhibitor_for_surface(&self.seat, &focus)
             .is_some_and(|i| i.is_active())
+            && (!self.is_boxed(&focus) || self.focused_window().is_some_and(|w| win_data(&w, |d| d.fullscreen)))
     }
 }
 

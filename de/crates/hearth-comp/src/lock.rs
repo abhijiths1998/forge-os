@@ -291,6 +291,7 @@ impl Forge {
         // Nothing keeps the keyboard or pointer while locked.
         let keyboard = self.seat.get_keyboard().unwrap();
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+        self.update_idle_inhibit();
         let pointer = self.seat.get_pointer().unwrap();
         let loc = pointer.current_location();
         pointer.motion(
@@ -318,6 +319,7 @@ impl Forge {
         // The lock screen fades to the desktop.
         self.lock.leaving = Some(Instant::now());
         self.lock.locked = false;
+        self.update_idle_inhibit();
         self.lock.entry = Entry::default();
         self.tell_broker(touchstone::ipc::Request::Locked(false));
         self.ipc_event(forge_ipc::Event::Locked { locked: false });

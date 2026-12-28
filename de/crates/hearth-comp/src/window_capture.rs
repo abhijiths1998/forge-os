@@ -41,7 +41,7 @@ use smithay::{
         },
     },
     utils::{Physical, Size, Transform},
-    wayland::{foreign_toplevel_list::ForeignToplevelHandle, seat::WaylandFocus},
+    wayland::{foreign_toplevel_list::ForeignToplevelHandle, seat::WaylandFocus, shm::with_buffer_contents},
 };
 use touchstone::{engine::Source, ipc::Request};
 
@@ -243,9 +243,12 @@ impl Forge {
         }
     }
 
-    /// Fills the waiting frame, if anything changed since the last one.
-    fn give_frame<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, key: u64, size: Size<i32, Physical>, scale: f64, elements: &[E], clear: [f32; 4]) {
-        let Some(session) = self.window_captures.sessions.get_mut(&key) else { return };
+    /// Whether the waiting frame can take a picture of `size`. A new size is
+    /// told to the client; a buffer of another one, also one asked for before
+    /// the client had heard, fails for that reason and nothing worse
+    /// (xdg-desktop-portal-wlr ends the share on an unknown failure).
+    pub fn frame_fits(&mut self, key: u64, size: Size<i32, Physical>) -> bool {
+        let Some(session) = self.window_captures.sessions.get_mut(&key) else { return false };
         if session.size != size {
             session.size = size;
             session.seen = None;
@@ -254,8 +257,25 @@ impl Forge {
             if let Some(frame) = session.frame.take() {
                 frame.resource.failed(FailureReason::BufferConstraints);
             }
+            return false;
+        }
+        let fits = session.frame.as_ref().and_then(|f| f.buffer.as_ref()).is_some_and(|b| {
+            with_buffer_contents(b, |_, _, d| d.width == size.w && d.height == size.h).unwrap_or(false)
+        });
+        if !fits {
+            if let Some(frame) = session.frame.take() {
+                frame.resource.failed(FailureReason::BufferConstraints);
+            }
+        }
+        fits
+    }
+
+    /// Fills the waiting frame, if anything changed since the last one.
+    fn give_frame<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, key: u64, size: Size<i32, Physical>, scale: f64, elements: &[E], clear: [f32; 4]) {
+        if !self.frame_fits(key, size) {
             return;
         }
+        let Some(session) = self.window_captures.sessions.get_mut(&key) else { return };
         let Some(wanted) = session.frame.as_ref().and_then(|f| f.buffer.as_ref()).map(Resource::id) else { return };
         let seen = session.seen.get_or_insert_with(|| OutputDamageTracker::new(size, scale, Transform::Normal));
         let changed = matches!(seen.damage_output(1, elements), Ok((Some(_), _)));

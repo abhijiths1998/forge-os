@@ -111,7 +111,7 @@ share() { # name, part of the title
     cat "$RIG/pick-$1.log"
     node=$(sed -n 's/.*\[(uint32 \([0-9]*\),.*/\1/p; s/.*\[(\([0-9]*\), *{.*/\1/p' <<<"$started" | head -1)
 }
-source_of() { pw-dump "$node" | jq -r '.[0].info.props["object.serial"]'; }
+source_of() { pw-dump "$node" | jq -r 'map(select(.info.props["media.class"] == "Video/Source"))[0].info.props["object.serial"]'; }
 # A consumer that stays, so that frames are asked for all along. It prints a
 # line for each picture it gets.
 consume() { # seconds, log
@@ -182,35 +182,64 @@ echo "grows, as shared: $(picture)"
 touch "$RIG/grows.popup"
 sleep 2
 echo "with a popup: $(picture)"
+# The size of the newest picture the consumer holds, and whether it has moved
+# from `$1`: a new size is agreed with it first, so it is given some seconds.
+held() { stat -c %s "$kept/$(ls "$kept" | tail -1)"; }
+moved_from() {
+    for _ in $(seq 20); do
+        [ "$(held)" != "$1" ] && { echo yes; return; }
+        sleep 0.5
+    done
+    echo NO
+}
+# The user's own way of resizing it.
+resize() { hearthctl maximize "$(hearthctl state | sed -n '/GROWS/s/^[^0-9]*\([0-9]*\).*/\1/p' | head -1)" >/dev/null; sleep 2; }
+resizes=0 stale=0
+for _ in 1 2 3 4 5 6; do
+    was=$(held)
+    resize
+    resizes=$((resizes + 1))
+    [ "$(moved_from "$was")" = yes ] || stale=$((stale + 1))
+done
+echo "resized $resizes times; the consumer stayed on the old picture after $stale"
+was=$(held)
+resize
+echo "maximised: caught up $(moved_from "$was"), $(picture)"
 if [ -n "$LOCK" ]; then
 hearthctl lock
 sleep 2
 a=$(frames); n=$(kept_count)
 touch "$RIG/grows.blue"
 sleep 4
-# Blue was only ever on screen behind the lock.
-blue() { for f in $(ls "$kept" | tail -n +$((n + 1))); do od -An -tx1 -j 80000 -N3 "$kept/$f" | tr -d ' \n'; echo; done | grep -c '^0000ff'; }
+# Blue was only ever on screen behind the lock. Looked for on the 50th row.
+blue() {
+    w=$(sed -n 's/.*shared frame \([0-9]*\)x.*/\1/p' "$log" | tail -1)
+    for f in $(ls "$kept" | tail -n +$((n + 1))); do od -An -tx1 -j $((w * 200)) -N3 "$kept/$f" | tr -d ' \n'; echo; done | grep -c '^0000ff'
+}
 echo "pictures with the change made while locked: $(blue)"
 echo "locked, and the window changed: $(($(frames) - a)) frames drawn, $(($(kept_count) - n)) more for the consumer"
 rm -f "${OUT%.png}-locked.png"
 frame "${OUT%.png}-locked.png" >/dev/null
 echo "a new consumer while locked got $(stat -c %s "${OUT%.png}-locked.png" 2>/dev/null || echo 0) bytes"
-for key in 33 24 19 34 18 28; do hearthctl test key $key >/dev/null; done
-sleep 3
+unlock() { for key in 33 24 19 34 18 28; do hearthctl test key $key >/dev/null; done; sleep 3; }
+unlock
 echo "unlocked: $(($(frames) - a)) frames drawn, $(($(kept_count) - n)) more for the consumer"
-echo "after unlocking: $(picture)"
+echo "after unlocking the maximised window: $(picture)"
+# And a window that changes size behind the lock, for certain.
+hearthctl lock
+sleep 2
+n=$(kept_count)
+was=$(held)
+resize
+echo "resized while locked: $(($(kept_count) - n)) more pictures for the consumer"
+unlock
+echo "after unlocking: caught up $(moved_from "$was"), $(picture)"
+was=$(held)
+resize
+echo "resized again: caught up $(moved_from "$was"), $(picture)"
 else
     echo "lock: not tried (this compositor would ask PAM)"
 fi
-# The user's own way of resizing it.
-hearthctl maximize "$(hearthctl state | sed -n '/GROWS/s/^[^0-9]*\([0-9]*\).*/\1/p' | head -1)"
-# The new size is negotiated with the consumer before it is drawn for it.
-for _ in $(seq 20); do
-    [ "$(stat -c %s "$kept/$(ls "$kept" | tail -1)")" -gt 2000000 ] && break
-    sleep 0.5
-done
-sleep 1
-echo "maximised: $(picture)"
 echo "the staying consumer negotiated widths: $(grep -o 'width=(int)[0-9]*' "$RIG/gst-grows.log" | sort -u | tr '\n' ' ')"
 touch "$RIG/grows.red"
 sleep 3

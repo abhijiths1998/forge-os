@@ -92,8 +92,9 @@ impl SecurityContextHandler for Forge {
         let app = matches!(context.sandbox_engine.as_deref(), Some("org.forgeos.touchstone" | "org.flatpak"))
             .then(|| context.app_id.clone().map(|a| (a, context.instance_id.clone())))
             .flatten();
+        let since = Some(std::time::Instant::now());
         let added = self.loop_handle.insert_source(source, move |stream, _, state| {
-            let data = ClientState { sandboxed: true, app: app.clone(), ..Default::default() };
+            let data = ClientState { sandboxed: true, since, app: app.clone(), ..Default::default() };
             if let Err(e) = state.display_handle.insert_client(stream, Arc::new(data)) {
                 tracing::warn!("sandboxed client refused: {e}");
             }

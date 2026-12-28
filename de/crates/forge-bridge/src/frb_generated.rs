@@ -2437,6 +2437,7 @@ const _: fn() = || {
         let _: bool = Toplevel.maximized;
         let _: bool = Toplevel.fullscreen;
         let _: bool = Toplevel.xwayland;
+        let _: bool = Toplevel.attention;
     }
     {
         let WallpaperInfo = None::<forge_ipc::msg::WallpaperInfo>.unwrap();
@@ -4936,6 +4937,7 @@ impl SseDecode for forge_ipc::msg::Toplevel {
         let mut var_maximized = <bool>::sse_decode(deserializer);
         let mut var_fullscreen = <bool>::sse_decode(deserializer);
         let mut var_xwayland = <bool>::sse_decode(deserializer);
+        let mut var_attention = <bool>::sse_decode(deserializer);
         return forge_ipc::msg::Toplevel {
             id: var_id,
             app_id: var_appId,
@@ -4946,6 +4948,7 @@ impl SseDecode for forge_ipc::msg::Toplevel {
             maximized: var_maximized,
             fullscreen: var_fullscreen,
             xwayland: var_xwayland,
+            attention: var_attention,
         };
     }
 }
@@ -7194,6 +7197,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<forge_ipc::msg::Toplevel> {
             self.0.maximized.into_into_dart().into_dart(),
             self.0.fullscreen.into_into_dart().into_dart(),
             self.0.xwayland.into_into_dart().into_dart(),
+            self.0.attention.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9269,6 +9273,7 @@ impl SseEncode for forge_ipc::msg::Toplevel {
         <bool>::sse_encode(self.maximized, serializer);
         <bool>::sse_encode(self.fullscreen, serializer);
         <bool>::sse_encode(self.xwayland, serializer);
+        <bool>::sse_encode(self.attention, serializer);
     }
 }
 

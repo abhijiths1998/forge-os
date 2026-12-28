@@ -3,6 +3,7 @@
 //! layer surfaces (Forge Shell's bar, dock and wallpaper), the seat and the
 //! clipboard. Window management itself is in wm.rs.
 
+use smithay::wayland::seat::WaylandFocus as _;
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_data_device, delegate_kde_decoration, delegate_layer_shell,
@@ -110,6 +111,12 @@ impl CompositorHandler for Forge {
         });
     }
 
+    fn destroyed(&mut self, _surface: &WlSurface) {
+        if !self.protocols.inhibitors.is_empty() {
+            self.update_idle_inhibit();
+        }
+    }
+
     fn commit(&mut self, surface: &WlSurface) {
         self.request_redraw_all();
         // A shell layer taking its buffer away (a menu closing): keep what
@@ -152,6 +159,9 @@ impl CompositorHandler for Forge {
 
         self.layer_commit(surface);
         grabs::resize_commit(self, surface);
+        if !self.protocols.inhibitors.is_empty() {
+            self.update_idle_inhibit();
+        }
     }
 }
 
@@ -394,7 +404,12 @@ impl XdgShellHandler for Forge {
         let window = Window::new_wayland_window(surface);
         let zone = self.usable_area();
         self.space.map_element(window.clone(), zone.loc, false);
-        self.focus_window(&window);
+        if window.wl_surface().is_some_and(|s| !self.may_take_focus(&s)) {
+            self.keep_behind(&window);
+            self.wants_attention(&window);
+        } else {
+            self.focus_window(&window);
+        }
         self.ipc_changed();
     }
 
@@ -461,7 +476,7 @@ impl XdgShellHandler for Forge {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for(surface.wl_surface()) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
             if win_data(&window, |d| d.restore.is_none()) {
                 self.toggle_maximize(&window);
             }
@@ -470,7 +485,7 @@ impl XdgShellHandler for Forge {
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for(surface.wl_surface()) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
             if win_data(&window, |d| d.restore.is_some()) {
                 self.toggle_maximize(&window);
             }
@@ -484,13 +499,13 @@ impl XdgShellHandler for Forge {
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
-        if let Some(window) = self.window_for(surface.wl_surface()) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
             self.set_fullscreen(&window, true);
         }
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for(surface.wl_surface()) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
             self.set_fullscreen(&window, false);
         }
     }

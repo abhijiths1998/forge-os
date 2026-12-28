@@ -169,6 +169,7 @@ impl Forge {
     /// Windows or workspaces changed; subscribers hear after this frame.
     pub fn ipc_changed(&mut self) {
         self.ipc.dirty = true;
+        self.update_idle_inhibit();
         self.request_redraw_all();
     }
 
@@ -231,6 +232,7 @@ impl Forge {
                 maximized,
                 fullscreen,
                 xwayland: w.x11_surface().is_some(),
+                attention: win_data(w, |d| d.attention),
             }
         };
         let toplevels = self

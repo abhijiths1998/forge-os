@@ -84,6 +84,7 @@ pub struct Forge {
     pub data_device_state: DataDeviceState,
     /// Who was last offered the clipboard: see `focus_changed`.
     pub clipboard_client: Option<smithay::reexports::wayland_server::backend::ClientId>,
+    pub guard: crate::guard::Guard,
     pub primary_selection_state: PrimarySelectionState,
     pub data_control_state: DataControlState,
     pub seat: Seat<Forge>,
@@ -176,6 +177,8 @@ pub struct WinData {
     pub snapped: Option<forge_ipc::SnapEdge>,
     /// Placed on screen yet (done on its first commit, once it has a size).
     pub placed: bool,
+    /// A box's window that asked for the front and was not given it.
+    pub attention: bool,
     /// Where it was when it was minimised, to come back to.
     pub parked: Option<Point<i32, Logical>>,
     pub fullscreen: bool,
@@ -203,7 +206,10 @@ pub struct WinData {
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 /// The workspace new windows go to (set from the state; WinData's default).
-pub static ACTIVE_WS: AtomicU32 = AtomicU32::new(1);
+thread_local! {
+    /// Of the thread that runs the compositor (each test has its own).
+    pub static ACTIVE_WS: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
+}
 
 pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
     let map = window.user_data();
@@ -214,6 +220,7 @@ pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
             restore: None,
             snapped: None,
             placed: false,
+            attention: false,
             parked: None,
             fullscreen: false,
             bar: TitleBar::new(),
@@ -221,7 +228,7 @@ pub fn win_data<T>(window: &Window, f: impl FnOnce(&mut WinData) -> T) -> T {
             motion: Default::default(),
             moving: false,
             lift: 0.0,
-            workspace: ACTIVE_WS.load(Ordering::Relaxed),
+            workspace: ACTIVE_WS.get(),
             floating: false,
             ws_loc: None,
             shadow: None,
@@ -294,6 +301,7 @@ impl Forge {
             seat_state,
             data_device_state,
             clipboard_client: None,
+            guard: Default::default(),
             primary_selection_state,
             data_control_state,
             seat,
@@ -513,6 +521,8 @@ pub struct ClientState {
     pub compositor_state: CompositorClientState,
     /// Came in through a security context: see `vkeyboard::trusted`.
     pub sandboxed: bool,
+    /// When that context was made: when the box was started.
+    pub since: Option<std::time::Instant>,
     /// The app and instance a box's context named, when touchstone or
     /// Flatpak made it.
     pub app: Option<(String, Option<String>)>,

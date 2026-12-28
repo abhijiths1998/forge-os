@@ -74,7 +74,7 @@ impl Forge {
             }
         }
         self.active_workspace = ws;
-        ACTIVE_WS.store(ws, std::sync::atomic::Ordering::Relaxed);
+        ACTIVE_WS.set(ws);
         let top = self
             .switcher
             .mru

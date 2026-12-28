@@ -1,6 +1,6 @@
 import 'package:forge_bridge/forge_bridge.dart';
 
-Toplevel window(int id, {String app = 'a', int workspace = 1, bool focused = false, bool minimized = false}) => Toplevel(
+Toplevel window(int id, {String app = 'a', int workspace = 1, bool focused = false, bool minimized = false, bool attention = false}) => Toplevel(
       id: id,
       appId: app,
       title: 'w$id',
@@ -10,6 +10,7 @@ Toplevel window(int id, {String app = 'a', int workspace = 1, bool focused = fal
       maximized: false,
       fullscreen: false,
       xwayland: false,
+      attention: attention,
     );
 
 DesktopApp desktop(String id) => DesktopApp(

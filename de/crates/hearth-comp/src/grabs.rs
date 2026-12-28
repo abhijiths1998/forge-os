@@ -227,7 +227,7 @@ impl PointerGrab<Forge> for ResizeGrab {
             if self.edges.contains(ResizeEdge::TOP) {
                 loc.y += self.initial.size.h - self.last_size.h;
             }
-            data.space.map_element(self.window.clone(), loc, true);
+            data.map(&self.window, loc, true);
         }
         win::configure(&self.window, loc, Some(self.last_size));
     }
@@ -299,7 +299,7 @@ pub fn resize_commit(state: &mut Forge, surface: &WlSurface) {
         edges.intersects(ResizeEdge::LEFT | ResizeEdge::TOP)
     });
     if moved {
-        state.space.map_element(window, loc, false);
+        state.map(&window, loc, false);
     }
 }
 

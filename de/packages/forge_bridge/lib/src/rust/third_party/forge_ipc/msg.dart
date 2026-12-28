@@ -892,6 +892,10 @@ class Toplevel {
   /// An X11 app (through XWayland).
   final bool xwayland;
 
+  /// It wanted to come to the front and was not let: mark it. Gone once it
+  /// has the keyboard.
+  final bool attention;
+
   const Toplevel({
     required this.id,
     required this.appId,
@@ -902,6 +906,7 @@ class Toplevel {
     required this.maximized,
     required this.fullscreen,
     required this.xwayland,
+    required this.attention,
   });
 
   @override
@@ -914,7 +919,8 @@ class Toplevel {
       minimized.hashCode ^
       maximized.hashCode ^
       fullscreen.hashCode ^
-      xwayland.hashCode;
+      xwayland.hashCode ^
+      attention.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -929,7 +935,8 @@ class Toplevel {
           minimized == other.minimized &&
           maximized == other.maximized &&
           fullscreen == other.fullscreen &&
-          xwayland == other.xwayland;
+          xwayland == other.xwayland &&
+          attention == other.attention;
 }
 
 class WallpaperInfo {
