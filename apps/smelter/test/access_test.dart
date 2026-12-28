@@ -104,7 +104,7 @@ void main() {
   test('contained with nothing switched on tells the broker nothing, and runs through touchstone', () async {
     final m = await engine().decide(await appimage(), full: false);
     expect([m.access, broker.asked], ['contained', isEmpty]);
-    expect(exec(m.id), 'env APPIMAGE_EXTRACT_AND_RUN=1 /usr/bin/touchstone run "${m.launch.single}" -- %F',
+    expect(exec(m.id), 'env "APPIMAGE_EXTRACT_AND_RUN=1" /usr/bin/touchstone run "${m.launch.single}" -- %F',
         skip: m.env.isEmpty ? 'FUSE 2 is installed' : false);
     expect(exec(m.id), endsWith('/usr/bin/touchstone run "${m.launch.single}" -- %F'));
     await engine().open(m);
