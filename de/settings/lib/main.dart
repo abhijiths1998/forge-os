@@ -68,7 +68,7 @@ class SettingsModel extends ChangeNotifier {
     loadError = await configError();
     broken = loadError != null;
     saved = true;
-    if (!_closed) notifyListeners();
+    notifyListeners();
   }
 
   void _watchFile() {
@@ -80,6 +80,12 @@ class SettingsModel extends ChangeNotifier {
       final pending = !broken && (!saved || (_saveTimer?.isActive ?? false));
       if (!pending && _text() != _disk) _read();
     });
+  }
+
+  /// A save or a reply may still be on its way when the window closes.
+  @override
+  void notifyListeners() {
+    if (!_closed) super.notifyListeners();
   }
 
   @override
