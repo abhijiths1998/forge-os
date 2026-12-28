@@ -58,7 +58,7 @@ body{margin:0}
 <ul style="margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
 <li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Focus from the panel</b><span class="d" style="display:block;margin-top:3px">Start a quiet hour with one click on the clock.</span></li>
 <li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Less memory</b><span class="d" style="display:block;margin-top:3px">The desktop gives back what it no longer needs.</span></li>
-<li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Security fixes</b><span class="d" style="display:block;margin-top:3px">Prospector and 41 system packages.</span></li>
+<li style="background:var(--t);border-radius:14px;padding:13px 17px"><b>Security fixes</b><span class="d" style="display:block;margin-top:3px">Prospector and 28 system packages.</span></li>
 </ul></section>
 </sc-if>
 
@@ -96,7 +96,7 @@ body{margin:0}
 </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["dusk","violet","day"],"default":"dusk"},"start":{"editor":"enum","options":["ok","found","down","ready","tell","boot","done","updated","undoing","undone","offline","failed"],"default":"found"},"ask":{"editor":null},"$preview":{"width":1280,"height":840}}'>
+<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["dusk","violet","day"],"default":"dusk"},"start":{"editor":"enum","options":["ok","small","found","down","ready","tell","boot","done","updated","undoing","undone","offline","failed"],"default":"found"},"ask":{"editor":null},"$preview":{"width":1280,"height":840}}'>
 class Component extends DCLogic {
   state = { s: this.props.start ?? 'found', q: this.props.ask ?? '', often: 0, auto: true, early: false };
   renderVals() {
@@ -105,8 +105,10 @@ class Component extends DCLogic {
     const ask = (q) => () => this.setState({ q });
     const T = {
       ok: ['Forge is up to date', 'Version 2.0. Last looked today at 09:12.', 'Look now', go('found')],
-      found: ['Forge 2.1 is here', '640 MB to download. You can keep working.', 'Download', go('down')],
+      found: ['Forge 2.1 is here', '31 of 1,240 parts changed: 640 MB to download. Needs a restart at the end.', 'Download', go('down')],
       down: ['Downloading Forge 2.1', '294 of 640 MB, about 2 minutes left. You can keep working.', 'Pause', go('found')],
+      small: ['2 apps have updates', 'Etch and Cinder, 38 MB in all. No restart needed.', 'Update', go('smallDone')],
+      smallDone: ['Forge is up to date', 'Etch and Cinder were updated just now. They open in the new version next time.', 'Look now', go('smallDone')],
       ready: ['Forge 2.1 is ready', 'Restarting takes about 4 minutes. Your files are not touched.', 'Restart and update', ask('go')],
       updated: ['Forge is up to date', 'Version 2.1, installed today at 20:10.', 'Look now', go('updated')],
       undone: ['You are back on Forge 2.0', 'Version 2.1 did not start properly, so Forge went back by itself. Your files are as they were.', 'Try 2.1 again', go('ready')],
@@ -120,7 +122,7 @@ class Component extends DCLogic {
       wall: this.props.look === 'day' ? '/_blob/c457f32cde7ea8aac2f596476afa4c35' : '/_blob/5032678794c6ec3126920aec7a327921',
       desk: !boot, win: !boot && !tell && !done, app: tell || done ? 'Forge' : 'Temper',
       nav: names.map((n) => ({ n, cls: n === 'Updates' ? 'o on' : 'o v', cur: n === 'Updates' ? 'page' : undefined })),
-      big: t[0], small: t[1], btn: t[2], act: t[3], btnCls: ['ok', 'updated', 'down'].includes(s) ? 'b' : 'b p',
+      big: t[0], small: t[1], btn: t[2], act: t[3], btnCls: ['ok', 'updated', 'down', 'smallDone'].includes(s) ? 'b' : 'b p',
       second: s === 'ready' ? 'Tonight at shutdown' : s === 'undone' ? 'Wait for the next version' : '', act2: go('ok'),
       bar: s === 'down', news: ['found', 'down', 'ready'].includes(s),
       often: ['Daily', 'Weekly', 'When I ask'].map((n, i) => ({ n, on: i === often, cls: i === often ? 'o on' : 'o v', set: () => this.setState({ often: i }) })),

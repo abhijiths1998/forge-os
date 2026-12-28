@@ -97,3 +97,20 @@ start, get online and run the setup about 0.9 GB. The ISO of November is 5.2 GB.
   partition, resumable, and a broken connection can be continued.
 - Forge's packages must be served as a pacman repository (the feed above): the image no
   longer carries them all.
+
+## Only what changed (user, 2026-12-28)
+
+- **Download:** only packages whose version is newer than the installed one. Nothing that is
+  already here, in the installed version or the cache, is fetched again.
+- **Forge's packages have versions of their own.** A release lists all of them, but the release tool
+  rebuilds and uploads only those whose sources (own folder, shared packages they use, and the libraries they are
+  linked to) changed; for the others `release.json` points to the unchanged file of an earlier release, by the
+  same SHA-256. One shared version for everything would make every release a full download.
+- **System packages:** all that have a newer version go together (Arch supports no partial
+  upgrade); the unchanged ones are not touched.
+- **Restart only when it is needed.** Needed for: kernel, firmware, drivers, systemd, glibc, the
+  compositor, the shell, the daemon and other parts in use by the session. An update of Forge apps alone, whose dependencies
+  are all met by what is installed, is applied at once after the click: the app gets its new version
+  the next time it is opened. Unsure means restart.
+- The page says what it is: which parts, how large, and whether a restart is needed. The snapshot is
+  made in both cases.

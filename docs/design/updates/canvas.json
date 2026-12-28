@@ -2,7 +2,7 @@
  "v": 3,
  "createdOnFiles": {
   "v": 1,
-  "at": "2026-12-28T15:11:44.457Z"
+  "at": "2026-12-28T15:18:54.135Z"
  },
  "title": "Forge OS updates in Settings",
  "launch": {
@@ -106,8 +106,16 @@
    "title": "A download that is not genuine",
    "is_interactive": true
   },
-  "Light.dc.html": {
+  "Small.dc.html": {
    "x": 0,
+   "y": 3840,
+   "w": 1280,
+   "h": 840,
+   "title": "Only two apps changed, no restart",
+   "is_interactive": true
+  },
+  "Light.dc.html": {
+   "x": 1360,
    "y": 3840,
    "w": 1280,
    "h": 840,
@@ -115,7 +123,7 @@
    "is_interactive": true
   },
   "Violet.dc.html": {
-   "x": 1360,
+   "x": 2720,
    "y": 3840,
    "w": 1280,
    "h": 840,
@@ -136,6 +144,7 @@
   "Downloading.dc.html",
   "Offline.dc.html",
   "Refused.dc.html",
+  "Small.dc.html",
   "Light.dc.html",
   "Violet.dc.html"
  ],
