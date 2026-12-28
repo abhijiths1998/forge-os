@@ -533,9 +533,10 @@ class _AppTile extends StatelessWidget {
     );
     final image = switch (icon) {
       final Uint8List bytes when smallPng(bytes) => Image.memory(bytes,
-          width: size, height: size, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
+          // Small icons are scaled up to the tile, not drawn as a speck.
+          width: size, height: size, fit: BoxFit.contain, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
       final String path when path.endsWith('.png') && _smallFile(path) => Image.file(File(path),
-          width: size, height: size, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
+          width: size, height: size, fit: BoxFit.contain, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
       _ => null,
     };
     return image ?? letter;

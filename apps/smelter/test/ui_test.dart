@@ -1,4 +1,6 @@
 // The window's pages and keys, with made-up results.
+import 'dart:io';
+
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +10,8 @@ import 'package:smelter/core/inspect.dart';
 import 'package:smelter/core/install.dart';
 import 'package:smelter/ui/app.dart';
 import 'package:smelter/ui/controller.dart';
+
+import 'fixtures.dart' show png;
 
 void main() {
   Info debInfo() => Info('/x/hello.deb', Format.deb, 1000)
@@ -127,5 +131,18 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(c.stage, Stage.home);
+  });
+
+  testWidgets('a small icon fills its tile', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('icon');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}/i.png').writeAsBytesSync(png);
+    final c = await sheet(tester);
+    c.asking = Manifest(id: 'b', format: 'deb', name: 'Tiny', access: '', icon: '${dir.path}/i.png');
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    c.notifyListeners();
+    await tester.pumpAndSettle();
+    final icon = tester.widget<Image>(find.byType(Image));
+    expect([icon.width, icon.height, icon.fit], [84, 84, BoxFit.contain]);
   });
 }
