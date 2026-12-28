@@ -1,0 +1,654 @@
+//! The policy. No sockets and no processes here: a question goes in, "allow",
+//! "deny" or "wait" comes out, and what the world must be told is queued as
+//! [`Out`] events. Deny is the default and every failure lands on it.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    clean,
+    clock::{Clock, next_midnight},
+    log::{Entry, Log, Outcome},
+    password::PasswordCheck,
+    portal_store::{self, PortalStore},
+    store::{Record, Store},
+    types::{AppId, Effect, Folder, Kind, Permission, Setting, Term},
+};
+
+/// A question nobody answers is "no" after this long.
+pub const TIMEOUT_MS: u64 = 60_000;
+/// "Allow" is not believed sooner than this after the question appeared.
+pub const ARM_MS: u64 = 500;
+/// After a time-out the app can't ask the same again for this long.
+const QUIET_SECS: u64 = 60;
+
+/// Who is asking, as worked out by the broker (never as claimed).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Who {
+    App { app: AppId, flatpak: bool },
+    /// An ordinary program of the user's: it can't be limited.
+    Host,
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub id: u64,
+    /// The answer must carry it.
+    pub nonce: u64,
+    pub app: AppId,
+    pub name: String,
+    pub permission: Permission,
+    /// The app's own words, cleaned and cut; show them marked as the app's.
+    pub app_words: Option<String>,
+    /// The terms to offer. Don't allow is always there.
+    pub terms: Vec<Term>,
+}
+
+struct Pending {
+    q: Question,
+    /// When it was shown; `None` while it waits behind another of its app's.
+    shown: Option<u64>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    Allow,
+    Deny,
+    /// The answer comes later, as [`Out::Answered`] with this id.
+    Wait(u64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    Ask(Question),
+    Withdrawn(u64),
+    Answered { question: u64, allow: bool },
+    /// Streams must stop, and launchers must take it away.
+    Revoked { app: AppId, permission: Permission },
+    InUse,
+    Changed,
+}
+
+/// What a box is built with.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Grants {
+    pub kind: Kind,
+    pub network: bool,
+    pub folders: Vec<Folder>,
+    pub microphone: bool,
+    pub notifications: bool,
+    /// The portals may be spoken to (their permission store was set first).
+    pub portals: bool,
+    pub x11: bool,
+    pub userns: bool,
+    pub gpu: bool,
+}
+
+/// What a launcher says about the app it is about to start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Launch {
+    pub app: AppId,
+    pub name: String,
+    /// Came from outside (a file, not a package).
+    pub downloaded: bool,
+    /// Contained unless the user chose otherwise (files, website apps…).
+    pub contained_by_default: bool,
+    /// Asked for a box explicitly: never refused.
+    pub force_contained: bool,
+}
+
+struct Instance {
+    app: AppId,
+    got: Grants,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Use {
+    pub app: AppId,
+    pub name: String,
+    pub permission: Permission,
+    pub since: u64,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum Refused {
+    #[error("no such question")]
+    NoQuestion,
+    #[error("too soon: the question has only just appeared")]
+    TooSoon,
+    #[error("that permission can't be given for that long")]
+    NoSuchTerm,
+    #[error("full access needs the user's password")]
+    Password,
+    #[error("too many wrong passwords; wait a minute")]
+    Wait,
+    #[error("{0}")]
+    Store(String),
+}
+
+pub struct Engine {
+    store: Store,
+    log: Log,
+    clock: Box<dyn Clock>,
+    portal: Box<dyn PortalStore>,
+    password: Box<dyn PasswordCheck>,
+    instances: BTreeMap<String, Instance>,
+    pending: Vec<Pending>,
+    while_open: BTreeSet<(AppId, Permission)>,
+    in_use: Vec<Use>,
+    locked: bool,
+    prompter: bool,
+    next_question: u64,
+    wrong: HashMap<(), (u32, u64)>,
+    out: Vec<Out>,
+}
+
+impl Engine {
+    pub fn new(store: Store, log: Log, clock: Box<dyn Clock>, portal: Box<dyn PortalStore>, password: Box<dyn PasswordCheck>) -> Engine {
+        Engine {
+            store,
+            log,
+            clock,
+            portal,
+            password,
+            instances: BTreeMap::new(),
+            pending: Vec::new(),
+            while_open: BTreeSet::new(),
+            in_use: Vec::new(),
+            locked: false,
+            prompter: false,
+            next_question: 1,
+            wrong: HashMap::new(),
+            out: Vec::new(),
+        }
+    }
+
+    pub fn take_events(&mut self) -> Vec<Out> {
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    pub fn locked(&self) -> bool {
+        self.locked
+    }
+
+    fn name_of(&self, app: &AppId) -> String {
+        match self.store.app(app) {
+            Some(r) if !r.name.is_empty() => r.name.clone(),
+            _ => app.as_str().to_string(),
+        }
+    }
+
+    /// Whether `touchstone run` ever started it (launching records the name).
+    /// Otherwise it is Flatpak's own.
+    fn ours(&self, app: &AppId) -> bool {
+        self.store.app(app).is_some_and(|r| !r.name.is_empty())
+    }
+
+    fn record(&self, app: &AppId) -> Record {
+        self.store.app(app).cloned().unwrap_or_default()
+    }
+
+    fn note(&mut self, app: &AppId, permission: Permission, outcome: Outcome) {
+        let at = self.clock.unix();
+        self.log.add(at, app, permission, outcome);
+    }
+
+    fn deny(&mut self, app: &AppId, permission: Permission) -> Verdict {
+        self.note(app, permission, Outcome::Blocked);
+        Verdict::Deny
+    }
+
+    /// May this app do this, now?
+    pub fn check(&mut self, who: &Who, permission: Permission, app_words: Option<&str>) -> Verdict {
+        if self.locked {
+            return match who {
+                Who::App { app, .. } => self.deny(&app.clone(), permission),
+                _ => Verdict::Deny,
+            };
+        }
+        let (app, flatpak) = match who {
+            Who::App { app, flatpak } => (app.clone(), *flatpak),
+            Who::Host => return Verdict::Allow,
+            Who::Unknown => return Verdict::Deny,
+        };
+        if self.store.broken().is_some() {
+            return self.deny(&app, permission);
+        }
+        let record = self.record(&app);
+        let boxed = self.instances.values().any(|i| i.app == app && i.got.kind == Kind::Contained);
+        if record.kind == Some(Kind::Full) && !boxed {
+            self.note(&app, permission, Outcome::FullAccess);
+            return Verdict::Allow;
+        }
+        // The portals' own answer counts: "no" from anywhere is no. "yes" is
+        // honoured for Flatpaks, whose truth that store is.
+        match self.portal.get(permission, &app) {
+            Ok(Some(v)) if v == "no" => return self.deny(&app, permission),
+            Ok(Some(v)) if v == "yes" && flatpak => {
+                self.note(&app, permission, Outcome::Allowed);
+                return Verdict::Allow;
+            }
+            Ok(_) => {}
+            Err(_) => return self.deny(&app, permission),
+        }
+        match record.grants.get(&permission) {
+            Some(Setting::Never) => return self.deny(&app, permission),
+            Some(Setting::Always) if permission.allows(Term::Always) => {
+                self.note(&app, permission, Outcome::Allowed);
+                return Verdict::Allow;
+            }
+            _ => {}
+        }
+        if self.while_open.contains(&(app.clone(), permission)) {
+            self.note(&app, permission, Outcome::Allowed);
+            return Verdict::Allow;
+        }
+        if record.refused.get(&permission).is_some_and(|until| *until > self.clock.unix()) {
+            return self.deny(&app, permission);
+        }
+        if !self.prompter {
+            return self.deny(&app, permission);
+        }
+        if let Some(p) = self.pending.iter().find(|p| p.q.app == app && p.q.permission == permission) {
+            return Verdict::Wait(p.q.id);
+        }
+        let id = self.next_question;
+        self.next_question += 1;
+        let q = Question {
+            id,
+            nonce: random_u64(),
+            name: clean::clean(&self.name_of(&app), clean::NAME),
+            app_words: app_words.map(|w| clean::clean(w, clean::WORDS)).filter(|w| !w.is_empty()),
+            terms: [Term::Once, Term::WhileOpen, Term::Always].into_iter().filter(|t| permission.allows(*t)).collect(),
+            app,
+            permission,
+        };
+        self.pending.push(Pending { q, shown: None });
+        self.show_next();
+        Verdict::Wait(id)
+    }
+
+    /// Shows the oldest waiting question of each app that has none up.
+    fn show_next(&mut self) {
+        let mut up: BTreeSet<AppId> = self.pending.iter().filter(|p| p.shown.is_some()).map(|p| p.q.app.clone()).collect();
+        let now = self.clock.mono();
+        for p in &mut self.pending {
+            if up.insert(p.q.app.clone()) {
+                p.shown = Some(now);
+                self.out.push(Out::Ask(p.q.clone()));
+            }
+        }
+    }
+
+    fn finish(&mut self, index: usize, allow: bool) {
+        let p = self.pending.remove(index);
+        if p.shown.is_some() {
+            self.out.push(Out::Withdrawn(p.q.id));
+        }
+        self.note(&p.q.app, p.q.permission, if allow { Outcome::Allowed } else { Outcome::Blocked });
+        self.out.push(Out::Answered { question: p.q.id, allow });
+    }
+
+    /// The user's answer; `None` is "Don't allow".
+    pub fn answer(&mut self, question: u64, nonce: u64, allow: Option<Term>) -> Result<(), Refused> {
+        self.tick();
+        let index = self
+            .pending
+            .iter()
+            .position(|p| p.q.id == question && p.q.nonce == nonce && p.shown.is_some())
+            .ok_or(Refused::NoQuestion)?;
+        let (app, permission) = (self.pending[index].q.app.clone(), self.pending[index].q.permission);
+        let shown = self.pending[index].shown.unwrap_or(u64::MAX);
+        let mut allowed = false;
+        match allow {
+            None => {
+                let until = next_midnight(self.clock.unix());
+                // If it can't be written it is still "no" this time.
+                let _ = self.store.update(&app, |r| {
+                    r.refused.insert(permission, until);
+                });
+            }
+            Some(term) => {
+                if self.locked {
+                    return Err(Refused::NoQuestion);
+                }
+                if self.clock.mono() < shown.saturating_add(ARM_MS) {
+                    return Err(Refused::TooSoon);
+                }
+                if !permission.allows(term) {
+                    return Err(Refused::NoSuchTerm);
+                }
+                match term {
+                    Term::Once => {}
+                    // Only an app whose end we will see can hold it "while
+                    // open"; otherwise it is once.
+                    Term::WhileOpen => {
+                        if self.instances.values().any(|i| i.app == app) {
+                            self.while_open.insert((app.clone(), permission));
+                        }
+                    }
+                    Term::Always => {
+                        if !self.ours(&app) && self.portal.set(permission, &app, "yes").is_err() {
+                            return Err(Refused::Store("the portals' permission store can't be written".into()));
+                        }
+                        self.store
+                            .update(&app, |r| {
+                                r.grants.insert(permission, Setting::Always);
+                                r.refused.remove(&permission);
+                            })
+                            .map_err(|e| Refused::Store(e.to_string()))?;
+                    }
+                }
+                allowed = true;
+            }
+        }
+        self.finish(index, allowed);
+        self.show_next();
+        self.out.push(Out::Changed);
+        Ok(())
+    }
+
+    /// Ends questions nobody answered. Call when [`Engine::next_deadline`] passes.
+    pub fn tick(&mut self) {
+        let now = self.clock.mono();
+        while let Some(index) = self.pending.iter().position(|p| p.shown.is_some_and(|s| s + TIMEOUT_MS <= now)) {
+            let (app, permission) = (self.pending[index].q.app.clone(), self.pending[index].q.permission);
+            let until = self.clock.unix() + QUIET_SECS;
+            let _ = self.store.update(&app, |r| {
+                r.refused.insert(permission, until);
+            });
+            self.finish(index, false);
+            self.show_next();
+        }
+    }
+
+    /// Milliseconds until something must happen by itself; `None` when
+    /// nothing will (no timer, no wake-ups).
+    pub fn next_deadline(&self) -> Option<u64> {
+        let now = self.clock.mono();
+        self.pending.iter().filter_map(|p| p.shown).map(|s| (s + TIMEOUT_MS).saturating_sub(now)).min()
+    }
+
+    fn deny_all_pending(&mut self) {
+        // No refusal is remembered: the user didn't say no.
+        while !self.pending.is_empty() {
+            self.finish(0, false);
+        }
+    }
+
+    /// The screen was locked or unlocked.
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+        if locked {
+            self.deny_all_pending();
+        }
+    }
+
+    /// Whether something that can draw questions is connected.
+    pub fn set_prompter(&mut self, there: bool) {
+        self.prompter = there;
+        if !there {
+            self.deny_all_pending();
+        }
+    }
+
+    /// The questions on screen, for a prompter that has just connected.
+    pub fn shown(&self) -> Vec<Question> {
+        self.pending.iter().filter(|p| p.shown.is_some()).map(|p| p.q.clone()).collect()
+    }
+
+    // --- Launching -------------------------------------------------------------------
+
+    /// An app is about to start as `instance`: what its box gets.
+    pub fn launch(&mut self, instance: &str, launch: &Launch) -> Grants {
+        let app = launch.app.clone();
+        let mut name = clean::clean(&launch.name, clean::NAME);
+        if name.is_empty() {
+            name = app.as_str().into();
+        }
+        let downloaded = launch.downloaded;
+        let _ = self.store.update(&app, |r| {
+            r.name = name;
+            r.downloaded |= downloaded;
+        });
+        let record = self.record(&app);
+        let kind = match record.kind {
+            _ if launch.force_contained || self.store.broken().is_some() => Kind::Contained,
+            Some(k) => k,
+            None if launch.contained_by_default => Kind::Contained,
+            None => Kind::Full,
+        };
+        let mut got = Grants { kind, ..Default::default() };
+        if kind == Kind::Contained && self.store.broken().is_none() {
+            let always = |p: Permission| record.grants.get(&p) == Some(&Setting::Always);
+            let held = |p: Permission| always(p) || self.while_open.contains(&(app.clone(), p));
+            got.network = held(Permission::Network);
+            got.folders = Folder::ALL.into_iter().filter(|f| held(Permission::Files(*f))).collect();
+            got.microphone = held(Permission::Microphone);
+            got.notifications = held(Permission::Notifications);
+            (got.x11, got.userns, got.gpu) = (record.x11, record.userns, record.gpu);
+            got.portals = self.prepare_portals(&app, &record);
+        }
+        self.instances.insert(instance.to_string(), Instance { app, got: got.clone() });
+        self.out.push(Out::Changed);
+        got
+    }
+
+    /// The portals ask their own store first. For our boxes it says "no" or
+    /// "ask", never "yes", so every use comes back to the broker. If it can't
+    /// be written, the box doesn't get to speak to the portals.
+    fn prepare_portals(&mut self, app: &AppId, record: &Record) -> bool {
+        [Permission::Camera, Permission::Microphone, Permission::Screen, Permission::Notifications].into_iter().all(|p| {
+            let value = match record.grants.get(&p) {
+                Some(Setting::Never) => "no",
+                Some(Setting::Always) if p == Permission::Notifications => "yes",
+                // Notifications are never asked about: not given is no.
+                _ if p == Permission::Notifications => "no",
+                _ => "ask",
+            };
+            self.portal.set(p, app, value).is_ok()
+        })
+    }
+
+    /// The app's last process is gone.
+    pub fn closed(&mut self, instance: &str) {
+        let Some(gone) = self.instances.remove(instance) else { return };
+        if !self.instances.values().any(|i| i.app == gone.app) {
+            self.while_open.retain(|(a, _)| *a != gone.app);
+            let uses: Vec<Use> = self.in_use.iter().filter(|u| u.app == gone.app).cloned().collect();
+            for u in uses {
+                self.used(&u.app, u.permission, false);
+            }
+            while let Some(i) = self.pending.iter().position(|p| p.q.app == gone.app) {
+                self.finish(i, false);
+            }
+        }
+        self.out.push(Out::Changed);
+    }
+
+    pub fn app_of_instance(&self, instance: &str) -> Option<&AppId> {
+        self.instances.get(instance).map(|i| &i.app)
+    }
+
+    pub fn instances_of<'a>(&'a self, app: &'a AppId) -> impl Iterator<Item = &'a str> {
+        self.instances.iter().filter(move |(_, i)| i.app == *app).map(|(k, _)| k.as_str())
+    }
+
+    // --- In use ----------------------------------------------------------------------
+
+    /// The compositor or a portal says a stream started or stopped.
+    pub fn used(&mut self, app: &AppId, permission: Permission, on: bool) {
+        let now = self.clock.unix();
+        let found = self.in_use.iter().position(|u| u.app == *app && u.permission == permission);
+        match (on, found) {
+            (true, None) => {
+                self.in_use.push(Use { app: app.clone(), name: self.name_of(app), permission, since: now });
+            }
+            (false, Some(i)) => {
+                let u = self.in_use.remove(i);
+                self.log.add(now, app, permission, Outcome::Used(now.saturating_sub(u.since)));
+            }
+            _ => return,
+        }
+        self.out.push(Out::InUse);
+    }
+
+    pub fn in_use(&self) -> Vec<Use> {
+        self.in_use.clone()
+    }
+
+    // --- The user changing their mind -------------------------------------------------
+
+    /// How soon taking `permission` from `app` is true.
+    fn effect(&self, app: &AppId, permission: Permission) -> Effect {
+        self.instances.values().filter(|i| i.app == *app && i.got.kind == Kind::Contained).fold(Effect::Now, |worst, i| {
+            let effect = match permission {
+                // A running box keeps its network and sockets.
+                Permission::Network if i.got.network => Effect::NeedsRestart,
+                Permission::Microphone if i.got.microphone => Effect::NeedsRestart,
+                Permission::Notifications if i.got.notifications => Effect::NeedsRestart,
+                Permission::Files(f) if i.got.folders.contains(&f) => {
+                    // An app that makes its own namespaces may hold a copy.
+                    if i.got.userns { Effect::NeedsRestart } else { Effect::NowButOpenFilesStay }
+                }
+                _ => Effect::Now,
+            };
+            worst.worse(effect)
+        })
+    }
+
+    fn take_away(&mut self, app: &AppId, permission: Permission) -> Effect {
+        let effect = self.effect(app, permission);
+        self.while_open.remove(&(app.clone(), permission));
+        self.used(app, permission, false);
+        while let Some(i) = self.pending.iter().position(|p| p.q.app == *app && p.q.permission == permission) {
+            self.finish(i, false);
+        }
+        self.show_next();
+        self.note(app, permission, Outcome::TakenBack);
+        self.out.push(Out::Revoked { app: app.clone(), permission });
+        self.out.push(Out::Changed);
+        effect
+    }
+
+    /// Temper's switch. Anything but "Always" takes away what is held.
+    pub fn set(&mut self, app: &AppId, permission: Permission, setting: Setting) -> Result<Effect, Refused> {
+        if setting == Setting::Always && !permission.allows(Term::Always) {
+            return Err(Refused::NoSuchTerm);
+        }
+        self.store
+            .update(app, |r| {
+                r.refused.remove(&permission);
+                match setting {
+                    Setting::Ask => r.grants.remove(&permission),
+                    s => r.grants.insert(permission, s),
+                };
+            })
+            .map_err(|e| Refused::Store(e.to_string()))?;
+        let record = self.record(app);
+        let value = match setting {
+            Setting::Never => "no",
+            Setting::Always if permission == Permission::Notifications || !self.ours(app) => "yes",
+            _ if permission == Permission::Notifications && self.ours(app) => "no",
+            _ => "ask",
+        };
+        // Full access ignores all of this.
+        let synced = portal_store::key(permission).is_none()
+            || record.kind == Some(Kind::Full)
+            || self.portal.set(permission, app, value).is_ok();
+        let effect = if setting == Setting::Always {
+            self.out.push(Out::Changed);
+            let missing = self.instances.values().any(|i| {
+                i.app == *app
+                    && match permission {
+                        Permission::Network => !i.got.network,
+                        Permission::Files(f) => !i.got.folders.contains(&f),
+                        Permission::Microphone => !i.got.microphone,
+                        _ => false,
+                    }
+            });
+            if missing { Effect::NeedsRestart } else { Effect::Now }
+        } else {
+            self.take_away(app, permission)
+        };
+        // A portal store that didn't take the change may still say yes.
+        Ok(if synced { effect } else { Effect::NeedsRestart })
+    }
+
+    /// "Stop": it has to ask again.
+    pub fn stop(&mut self, app: &AppId, permission: Permission) -> Result<Effect, Refused> {
+        self.set(app, permission, Setting::Ask)
+    }
+
+    /// "Take everything back".
+    pub fn take_everything(&mut self, app: &AppId) -> Result<Effect, Refused> {
+        let mut all = vec![
+            Permission::Camera,
+            Permission::Microphone,
+            Permission::Screen,
+            Permission::Clipboard,
+            Permission::Network,
+            Permission::Input,
+            Permission::Location,
+            Permission::Notifications,
+        ];
+        all.extend(Folder::ALL.map(Permission::Files));
+        all.into_iter().try_fold(Effect::Now, |worst, p| Ok(worst.worse(self.set(app, p, Setting::Never)?)))
+    }
+
+    /// Moves an app into a box, or out of it. Out, for anything downloaded
+    /// (or never seen), takes the user's password.
+    pub fn set_kind(&mut self, app: &AppId, kind: Kind, password: Option<&[u8]>) -> Result<Effect, Refused> {
+        if kind == Kind::Full && self.store.app(app).is_none_or(|r| r.downloaded) {
+            let now = self.clock.mono();
+            let (count, until) = self.wrong.get(&()).copied().unwrap_or_default();
+            if count >= 5 && now < until {
+                return Err(Refused::Wait);
+            }
+            if !password.is_some_and(|p| self.password.check(p)) {
+                if password.is_some() {
+                    self.wrong.insert((), (count + 1, now + 60_000));
+                }
+                return Err(Refused::Password);
+            }
+            self.wrong.clear();
+        }
+        self.store.update(app, |r| r.kind = Some(kind)).map_err(|e| Refused::Store(e.to_string()))?;
+        self.out.push(Out::Changed);
+        Ok(if self.instances.values().any(|i| i.app == *app && i.got.kind != kind) { Effect::NeedsRestart } else { Effect::Now })
+    }
+
+    /// The named risks and needs of one app.
+    pub fn set_flags(&mut self, app: &AppId, x11: bool, userns: bool, gpu: bool) -> Result<Effect, Refused> {
+        self.store
+            .update(app, |r| (r.x11, r.userns, r.gpu) = (x11, userns, gpu))
+            .map_err(|e| Refused::Store(e.to_string()))?;
+        self.out.push(Out::Changed);
+        Ok(if self.instances.values().any(|i| i.app == *app) { Effect::NeedsRestart } else { Effect::Now })
+    }
+
+    pub fn reset_store(&mut self) -> Result<(), Refused> {
+        self.store.reset().map_err(|e| Refused::Store(e.to_string()))?;
+        self.out.push(Out::Changed);
+        Ok(())
+    }
+
+    pub fn activity(&mut self) -> Vec<Entry> {
+        let now = self.clock.unix();
+        self.log.entries(now)
+    }
+}
+
+pub fn random_u64() -> u64 {
+    let mut b = [0u8; 8];
+    // getrandom can't fail for eight bytes once the system is up.
+    let n = unsafe { libc::getrandom(b.as_mut_ptr().cast(), b.len(), 0) };
+    assert_eq!(n, 8, "no randomness");
+    u64::from_le_bytes(b)
+}
