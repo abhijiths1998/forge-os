@@ -429,3 +429,12 @@ taplo-cli
 yaml-language-server
 vscode-json-languageserver
 marksman
+
+# Program groups for Firstheat, and the tested NVIDIA driver installer. Its fix
+# for linux 7.3 is also in airootfs (etc/dkms, usr/src/nvidia-*), where dkms
+# finds it while the image is built: keep the copies the same.
+forge-groups
+
+# Stockpile (apps/stockpile): backups and clean-up
+stockpile
+#held: foundry the office suite is still being built
