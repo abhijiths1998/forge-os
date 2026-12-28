@@ -81,6 +81,7 @@ String desktopEntry({
     if (icon != null) 'Icon=${escapeValue(icon)}',
     'Terminal=false',
     if (cats.isNotEmpty) 'Categories=$cats;',
+    'X-Smelter=1',
     'X-Smelter-Id=$id',
     '',
   ].join('\n');

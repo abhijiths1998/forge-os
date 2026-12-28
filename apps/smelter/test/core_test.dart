@@ -94,7 +94,8 @@ void main() {
       expect(info.icon, png);
       expect(info.signature, 'Not signed.');
       await cycle(info, (engine, m) async {
-        expect(File('${engine.appDir(m.id)}/app.AppImage').statSync().mode & 511, 493);
+        expect(m.launch, ['${engine.appDir(m.id)}/Hello Image.AppImage']);
+        expect(File(m.launch.single).statSync().mode & 511, 493);
         expect(File('${engine.appDir(m.id)}/icon.png').readAsBytesSync(), png);
         valid(engine.desktopFile(m.id));
         // Installing again updates in place.

@@ -118,8 +118,9 @@ Future<void> _decide(Info info, Env env) async {
           'Copy the AppImage into your own applications folder.',
           'Add it to the launcher, with its icon.',
           'Nothing is installed for other users, and no password is needed.',
+          'Before it first starts, you decide what it may do.',
         ];
-        info.warnings.add('It runs with your permissions and can read your files.');
+        info.warnings.add('Nobody has checked this program. Keep it contained unless it cannot work that way.');
         info.choices = [Choice(install, 'Install')];
       case Format.flatpakref:
         need('flatpak', 'Flatpak is not installed. Install the flatpak package first.');
@@ -163,11 +164,12 @@ Future<void> _decide(Info info, Env env) async {
           'No password is needed.',
           if (scripts) 'Its setup scripts will not be run.',
         ];
-        info.warnings.add('Built for another kind of Linux: it may not work. It runs with your permissions.');
+        info.warnings.add('Built for another kind of Linux: it may not work.');
+        info.warnings.add('It cannot be put in a box: starting it needs full access and your password.');
         info.choices = [Choice(install, info.alternatives.isEmpty ? 'Install' : 'Unpack this file anyway')];
       case Format.exe || Format.msi:
         info.warnings.add('A Windows program can read and change your files. Wine is not a sandbox. '
-            'Only continue if you trust where this came from.');
+            'Only continue if you trust where this came from. It is not put in a box.');
         need('wine', 'Running Windows programs needs Wine. Install the wine package, then open this file again.');
         info.steps = [
           'Make a separate Wine folder just for this program.',
@@ -193,6 +195,8 @@ Future<void> _decide(Info info, Env env) async {
           'Hand the app to Waydroid, which installs it in its Android system.',
           'Waydroid adds it to the launcher itself.',
         ];
+        info.warnings.add(
+            'It runs in Waydroid\'s Android system, under Android\'s own permissions. Touchstone does not control it.');
         if (!RegExp(r'Session:\s*RUNNING').hasMatch(out)) {
           info.warnings.add('No Waydroid session is running: start Waydroid before installing.');
         }

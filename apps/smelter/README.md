@@ -4,6 +4,7 @@ Double-click a downloaded package: Smelter says what it is and installs it the
 right way for Forge OS (Arch based).
 
     smelter [FILE]                  the window (drop a file on it too)
+    smelter --open ID               start an installed app, asking first if new
     smelter inspect FILE [--json]
     smelter list [--json]
     smelter remove ID [--delete-data]
@@ -22,7 +23,24 @@ Files are told apart by content, not name. Nothing in a file runs before you
 press Install. Unpacking has limits (size, file count, ratio, time); paths and
 links that leave the package, device files and setuid programs are refused.
 
-**The box.** Every byte of a downloaded file is read by `smelter-cli boxed`
+**Before the first start** (AppImage, .deb, .rpm). The menu entry of a new app
+opens Smelter's question instead of the program: what the file is, where it came
+from, whether it is signed, and Contained (the default) or Full access, which
+needs your password. Internet, a folder and notifications start switched off.
+The answer goes to the Touchstone broker and the entry then runs through
+`touchstone run`. No broker or no Touchstone means nothing is started. The
+password is sent to the broker only.
+
+- Only a single file can be boxed, so AppImages can be contained; unpacked .deb
+  and .rpm apps can only run with full access.
+- A contained app has its own home and cannot open your files by path.
+- **Windows programs** get a Wine folder each, which is tidiness, not a box:
+  they run as you and can reach all your files. **Android apps** run inside
+  Waydroid under Android's own permissions. Touchstone controls neither.
+- Apps installed by an older Smelter are moved over the next time Smelter runs
+  with Touchstone present. Remove takes their permissions back too.
+
+**The reading box.** Every byte of a downloaded file is read by `smelter-cli boxed`
 under bubblewrap, started by `smelter-box` (C): no network, a read-only `/usr`,
 an empty home, a small private `/tmp`, only that file and no other open
 descriptor, a seccomp filter (no keyring, tracing, bpf, io_uring, mounting or
@@ -52,6 +70,6 @@ building AUR packages, checking signatures (pacman checks a `.sig`, as far as it
 `LocalFileSigLevel` says).
 
 Layout: `lib/core` (plain Dart: `analyse.dart` runs in the box, `inspect.dart`
-and `install.dart` outside), `helper` (the root step), `lib/ui` (the
+and `install.dart` outside, `touchstone.dart` talks to the broker), `helper` (the root step), `lib/ui` (the
 window), `bin/smelter_cli.dart`. Tests use made-up packages and stand-ins for
 pacman, pkexec, flatpak, wine and waydroid: `flutter test`.

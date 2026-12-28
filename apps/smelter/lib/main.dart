@@ -14,6 +14,11 @@ void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   final controller = Controller(Env.system());
   runApp(SmelterApp(controller: controller, palette: ForgePalette.current()));
+  // A menu entry's "--open ID". A file of that name comes after "--".
+  if (args.length == 2 && args.first == '--open') {
+    controller.openInstalled(args[1]);
+    return;
+  }
   final files = args.where((a) => a != '--');
   if (files.isNotEmpty) controller.openFile(files.first);
 }

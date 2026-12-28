@@ -5,17 +5,20 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:forge_ui/forge_ui.dart' show windowChrome;
 
 import '../core/base.dart';
+import '../core/desktop.dart';
 import '../core/inspect.dart';
 import '../core/install.dart';
 
-enum Stage { home, reading, package, working, done, failed }
+enum Stage { home, reading, package, working, done, failed, sheet }
 
 const _native = MethodChannel('smelter/native');
 
 class Controller extends ChangeNotifier {
-  Controller(this.env, {this.fetch = httpGet, this.inspector = inspect}) : engine = Engine(env) {
+  Controller(this.env, {this.fetch = httpGet, this.inspector = inspect, Connect? connect})
+      : engine = connect == null ? Engine(env) : Engine(env, connect: connect) {
     _native.setMethodCallHandler((call) async {
       if (call.method == 'drop' && stage != Stage.working) {
         final files = (call.arguments as List).cast<String>();
@@ -41,6 +44,16 @@ class Controller extends ChangeNotifier {
   String note = '';
   List<Manifest> installed = [];
 
+  /// The app the first-open sheet is about, what is in the way of acting on
+  /// it, and how often it was tried (each try gets a fresh password field).
+  Manifest? asking;
+  String sheetProblem = '';
+  bool blocked = false, deciding = false, started = false;
+  int attempt = 0;
+
+  /// The sheet was opened from the app's own menu entry: leave once it starts.
+  bool _fromMenu = false;
+
   /// null: not asked; empty: nothing there.
   List<Alternative>? aur;
   bool askingAur = false;
@@ -55,6 +68,8 @@ class Controller extends ChangeNotifier {
     stage = Stage.home;
     info = null;
     result = null;
+    asking = null;
+    started = false;
     note = '';
     refresh();
   }
@@ -84,6 +99,9 @@ class Controller extends ChangeNotifier {
     doing = path.split('/').last;
     info = null;
     result = null;
+    asking = null;
+    started = false;
+    _fromMenu = false;
     aur = null;
     note = '';
     notifyListeners();
@@ -127,11 +145,108 @@ class Controller extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> install(String choice) => _work('Installing ${info!.name}', (say) async {
-        result = await engine.install(info!, say, choice: choice);
-        note = log.where((l) => l.startsWith('Note:')).join(' ');
-        stage = Stage.done;
-      });
+  Future<void> install(String choice) async {
+    await _work('Installing ${info!.name}', (say) async {
+      result = await engine.install(info!, say, choice: choice);
+      note = log.where((l) => l.startsWith('Note:')).join(' ');
+      stage = Stage.done;
+    });
+    if (stage == Stage.done && result?.access == '') await ask(result!);
+  }
+
+  /// The folder the sheet offers, by what the app says it is for.
+  String get folder {
+    var cats = const <String>{};
+    try {
+      cats = (parseDesktop(File(engine.desktopFile(asking!.id)).readAsStringSync())['Categories'] ?? '').split(';').toSet();
+    } on FileSystemException {
+      // Documents, then.
+    }
+    if (cats.contains('Video')) return 'videos';
+    if (cats.contains('Audio')) return 'music';
+    if (cats.contains('AudioVideo')) return 'videos';
+    if (cats.contains('Graphics')) return 'pictures';
+    if (cats.contains('Network')) return 'downloads';
+    return 'documents';
+  }
+
+  /// Shows the sheet for [m].
+  Future<void> ask(Manifest m) async {
+    asking = m;
+    result = m;
+    sheetProblem = '';
+    blocked = false;
+    deciding = false;
+    attempt++;
+    stage = Stage.sheet;
+    notifyListeners();
+    try {
+      await engine.ready(m);
+    } on Refused catch (e) {
+      sheetProblem = e.reason;
+      blocked = true;
+    } catch (e) {
+      sheetProblem = clean('$e', 300);
+      blocked = true;
+    }
+    notifyListeners();
+  }
+
+  Future<void> decide({required bool full, Set<String> give = const {}, Uint8List? password}) async {
+    final m = asking;
+    if (m == null || deciding || blocked) {
+      password?.fillRange(0, password.length, 0);
+      return;
+    }
+    deciding = true;
+    sheetProblem = full ? 'Checking your password' : '';
+    final chosen = folder;
+    notifyListeners();
+    try {
+      final decided = await engine.decide(m, full: full, give: give, folder: chosen, password: password);
+      installed = engine.list();
+      await engine.open(decided);
+      if (_fromMenu) {
+        await windowChrome('close');
+      }
+      result = decided;
+      started = true;
+      note = full ? 'Starting it with full access.' : 'Starting it in its box.';
+      stage = Stage.done;
+    } on Refused catch (e) {
+      sheetProblem = e.reason;
+      attempt++;
+    } catch (e) {
+      sheetProblem = 'It did not work. ${clean('$e', 200)}';
+      attempt++;
+    }
+    deciding = false;
+    notifyListeners();
+  }
+
+  Future<void> trash() async {
+    final m = asking!;
+    await _work('Removing ${m.name}', (say) async {
+      final left = await engine.trash(m, say);
+      stage = Stage.home;
+      info = null;
+      result = null;
+      asking = null;
+      note = left;
+    });
+  }
+
+  /// From the app's menu entry, before it was decided.
+  Future<void> openInstalled(String id) async {
+    final m = validId(id) ? engine.find(id) : null;
+    if (m == null) {
+      _fail('Smelter has not installed this.');
+      notifyListeners();
+      return;
+    }
+    _fromMenu = true;
+    await open(m);
+  }
 
   Future<void> installAlternative(Alternative a) => _work('Installing ${a.name} from ${a.source}', (say) async {
         result = await engine.installAlternative(info!, a, say);
@@ -151,6 +266,9 @@ class Controller extends ChangeNotifier {
     try {
       await engine.open(m);
       note = 'Starting ${m.name}.';
+      if (_fromMenu) await windowChrome('close');
+    } on Undecided {
+      return ask(m);
     } catch (e) {
       note = '$e';
     }

@@ -32,7 +32,7 @@ Future<void> buildCli() async {
 
 /// A throwaway home with its own PATH.
 class Box {
-  Box({Limits limits = const Limits(), bool waydroid = true, bool wine = true, bool pacman = true}) {
+  Box({Limits limits = const Limits(), bool waydroid = true, bool wine = true, bool pacman = true, bool touchstone = true}) {
     Directory('build/test-tmp').createSync(recursive: true);
     dir = Directory('build/test-tmp').absolute.createTempSync('box-').path;
     for (final d in ['home', 'bin', 'files', 'root/usr/bin', 'root/var/lib']) {
@@ -53,6 +53,11 @@ case "$1" in
 esac''', system: true);
     }
     stub('pkexec', r'[ -e "$HOME/deny" ] && exit 126', system: true);
+    // The id follows the file's contents, as the real one's does.
+    if (touchstone) {
+      stub('touchstone', r'''
+[ "$1" = id ] && echo "file.app.h$(/usr/bin/sha256sum "$2" | /usr/bin/cut -c1-16)"''', system: true);
+    }
     stub('pacman-conf', r'echo PackageOptional; echo PackageTrustedOnly', system: true);
     // The helper's unprivileged half: it goes on to pkexec.
     Directory('$dir/root/usr/lib/smelter').createSync(recursive: true);

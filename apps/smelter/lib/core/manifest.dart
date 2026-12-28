@@ -21,6 +21,9 @@ class Manifest {
     this.sha256 = '',
     this.origin = '',
     this.installedAt = '',
+    this.access,
+    this.boxes = const [],
+    this.about = const {},
   });
 
   final String id, format, name, version;
@@ -42,7 +45,24 @@ class Manifest {
   /// apart.
   final String sha256, origin, installedAt;
 
+  /// How it may be started, for what Touchstone covers: '' not decided yet,
+  /// 'contained' or 'full'. Null: not covered. The broker is what enforces it.
+  final String? access;
+
+  /// The ids Touchstone has known it by, so removing can clean up after each.
+  final List<String> boxes;
+
+  /// What the first-open sheet says about the file.
+  final Map<String, String> about;
+
   bool get removable => keep.isEmpty;
+
+  Manifest copyWith({String? access, List<String>? boxes, Map<String, String>? about}) => Manifest.fromJson({
+        ...toJson(),
+        'access': access ?? this.access,
+        'boxes': boxes ?? this.boxes,
+        'about': about ?? this.about,
+      });
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -59,6 +79,9 @@ class Manifest {
         'sha256': sha256,
         'origin': origin,
         'installedAt': installedAt,
+        'access': access,
+        'boxes': boxes,
+        'about': about,
       };
 
   factory Manifest.fromJson(Map<String, dynamic> j) => Manifest(
@@ -76,6 +99,9 @@ class Manifest {
         sha256: j['sha256'] as String? ?? '',
         origin: j['origin'] as String? ?? '',
         installedAt: j['installedAt'] as String? ?? '',
+        access: j['access'] as String?,
+        boxes: [...?(j['boxes'] as List?)?.cast<String>()],
+        about: {...?(j['about'] as Map?)?.cast<String, String>()},
       );
 }
 

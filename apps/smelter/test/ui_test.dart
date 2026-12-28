@@ -1,9 +1,11 @@
 // The window's pages and keys, with made-up results.
+import 'package:flutter/material.dart'; // ignore: deprecated_member_use
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_ui/forge_ui.dart';
 import 'package:smelter/core/base.dart';
 import 'package:smelter/core/inspect.dart';
+import 'package:smelter/core/install.dart';
 import 'package:smelter/ui/app.dart';
 import 'package:smelter/ui/controller.dart';
 
@@ -52,5 +54,78 @@ void main() {
     expect(find.text('This is for macOS.'), findsOneWidget);
     expect(find.text('Install'), findsNothing);
     expect(find.text('Close'), findsOneWidget);
+  });
+
+  Future<Controller> sheet(WidgetTester tester, {String format = 'appimage', String problem = ''}) async {
+    tester.view.physicalSize = const Size(980, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = await open(tester, debInfo);
+    c.asking = Manifest(id: 'a', format: format, name: 'Reel', access: '', about: const {
+      'from': 'https://reel.example/Reel.AppImage',
+      'path': '/x/Reel-3.2.AppImage',
+      'size': '88080384',
+    });
+    c.sheetProblem = problem;
+    c.blocked = problem.isNotEmpty;
+    c.stage = Stage.sheet;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    c.notifyListeners();
+    await tester.pumpAndSettle();
+    return c;
+  }
+
+  testWidgets('the sheet: contained first, nothing switched on, the facts', (tester) async {
+    await sheet(tester);
+    expect(find.text('Open Reel for the first time?'), findsOneWidget);
+    expect(find.textContaining('from reel.example'), findsOneWidget);
+    expect(find.text('Reel-3.2.AppImage'), findsOneWidget);
+    expect(find.text('84 MB'), findsOneWidget);
+    expect(find.text('Not signed'), findsOneWidget);
+    expect(find.text('Open contained'), findsOneWidget);
+    expect(tester.widgetList<CheckboxListTile>(find.byType(CheckboxListTile)).map((t) => t.value), [false, false, false]);
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('full access warns, needs a password, and keeps none after use', (tester) async {
+    final c = await sheet(tester);
+    await tester.tap(find.text('Full access'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reel could do anything you can'), findsOneWidget);
+    final button = find.text('Open with full access');
+    await tester.tap(button);
+    await tester.pump();
+    expect(c.deciding, isFalse);
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).obscureText, isTrue);
+    await tester.enterText(field, 'correct horse');
+    await tester.pump();
+    final controller = tester.widget<TextField>(field).controller!;
+    // There is no such install: the attempt fails, as a wrong password would.
+    await tester.runAsync(() async {
+      await tester.tap(button);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(() => controller.text, returnsNormally);
+    expect(controller.text, isEmpty);
+    expect(find.textContaining('correct horse'), findsNothing);
+    expect(c.sheetProblem, isNotEmpty);
+    // Still on full access, with a new and empty field.
+    expect(find.text('Open with full access'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller, isNot(same(controller)));
+  });
+
+  testWidgets('a package says it cannot be boxed; no broker, no button', (tester) async {
+    final c = await sheet(tester, format: 'deb', problem: 'Touchstone is not answering.');
+    expect(find.textContaining('only a single file can be put in a box'), findsOneWidget);
+    expect(find.text('Touchstone is not answering.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'pw');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(c.deciding, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(c.stage, Stage.home);
   });
 }

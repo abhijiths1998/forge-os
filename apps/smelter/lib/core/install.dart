@@ -3,25 +3,46 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'analyse.dart' show sha256Of;
 import 'archive.dart';
 import 'base.dart';
 import 'desktop.dart';
 import 'inspect.dart';
 import 'manifest.dart';
+import 'touchstone.dart';
 
 export 'manifest.dart';
+export 'touchstone.dart' show Broker, BoxRecord, Connect;
 
 /// The only thing Smelter runs as the administrator.
 const helperPath = '/usr/lib/smelter/smelter-root';
 
 typedef Say = void Function(String line);
 
+/// It may not be started before the user has decided what it may do.
+class Undecided extends Refused {
+  Undecided() : super('Decide what it may do first.');
+}
+
+/// What the first-open sheet can switch on, by the broker's names.
+const startingPermissions = ['network', 'notifications', 'files'];
+
 class Engine {
-  Engine(this.env) {
+  Engine(this.env, {this.connect = connectBroker}) {
     sweepStages(env);
+    _migrate();
   }
   final Env env;
+  final Connect connect;
+
+  /// Whether Touchstone decides how this is started.
+  static bool covers(String format) => const {'appimage', 'deb', 'rpm'}.contains(format);
+
+  /// Whether it can run in a box. `touchstone run` puts one file in the box,
+  /// so an unpacked package, which is a folder of them, cannot yet.
+  static bool boxable(Manifest m) => m.format == 'appimage';
 
   String get _manifests => '${env.root}/manifests';
   String appDir(String id) => '${env.root}/apps/$id';
@@ -112,12 +133,14 @@ class Engine {
         Format.apk => await _apk(info, file, say),
         _ => throw Refused('This cannot be installed.'),
       };
-      _save(Manifest.fromJson({
+      var made = Manifest.fromJson({
         ...manifest.toJson(),
         'sha256': info.sha256,
         'origin': info.origin ?? info.path,
         'installedAt': DateTime.now().toIso8601String(),
-      }));
+      });
+      if (covers(made.format)) made = _cover(made, info.path, info.signature, had?.boxes ?? const []);
+      _save(made);
       say('Done');
       return find(manifest.id)!;
     } finally {
@@ -185,7 +208,9 @@ class Engine {
     final fuse = env.libDirs.any((d) => File('$d/libfuse.so.2').existsSync());
     // Without FUSE 2 the AppImage unpacks itself to run.
     final runEnv = fuse ? <String, String>{} : {'APPIMAGE_EXTRACT_AND_RUN': '1'};
-    final launch = ['$dir/app.AppImage'];
+    // Named for the app: Touchstone shows the file's name when it asks.
+    final program = '${_fileName(info.name)}.AppImage';
+    final launch = ['$dir/$program'];
     final icon = iconName == null ? null : '$dir/$iconName';
     // Made (and so checked) before anything of an earlier install is touched.
     final text = desktopEntry(
@@ -199,8 +224,8 @@ class Engine {
     );
     await _swap(info.id, (fresh) async {
       say('Copying');
-      await file.copy('$fresh/app.AppImage');
-      await env.run('chmod', ['755', '--', '$fresh/app.AppImage']);
+      await file.copy('$fresh/$program');
+      await env.run('chmod', ['755', '--', '$fresh/$program']);
       if (meta.icon != null) {
         File('$fresh/icon.png').writeAsBytesSync(meta.icon!);
       } else if (svg != null) {
@@ -520,12 +545,240 @@ class Engine {
     return m;
   }
 
+  // --- Touchstone
+
+  static String _fileName(String name) {
+    final t = name.replaceAll(RegExp(r'[^A-Za-z0-9 _-]+'), ' ').replaceAll(RegExp(r' +'), ' ').trim();
+    final cut = t.length > 40 ? t.substring(0, 40).trim() : t;
+    return cut.isEmpty || cut.startsWith('-') ? 'app' : cut;
+  }
+
+  /// Marks [m] as not decided, and makes its menu entry ask.
+  Manifest _cover(Manifest m, String path, String signature, List<String> boxes) {
+    final entry = File(desktopFile(m.id));
+    final old = parseDesktop(entry.readAsStringSync());
+    final field = splitExec(old['Exec'] ?? '').where(fieldCodes.contains).firstOrNull ?? '';
+    final file = File(path);
+    final stat = file.existsSync() ? file.statSync() : null;
+    final from = m.origin.startsWith(RegExp('https?://')) ? m.origin : '';
+    final covered = m.copyWith(access: '', boxes: boxes, about: {
+      'path': path,
+      'from': from,
+      'size': '${stat?.size ?? 0}',
+      'date': (stat?.modified ?? DateTime.now()).toIso8601String(),
+      'signed': signature.startsWith('Carries a signature') ? 'yes' : '',
+      'field': field,
+    });
+    _entry(covered);
+    return covered;
+  }
+
+  /// Writes the menu entry [m]'s decision calls for, keeping the rest of it.
+  void _entry(Manifest m) {
+    final path = desktopFile(m.id);
+    final old = parseDesktop(File(path).readAsStringSync());
+    final decided = m.access != '';
+    final text = desktopEntry(
+      id: m.id,
+      name: old['Name'] ?? m.name,
+      comment: old['Comment'],
+      icon: old['Icon'],
+      categories: old['Categories'],
+      fieldCode: decided ? m.about['field'] : null,
+      exec: decided
+          ? [
+              if (m.env['APPIMAGE_EXTRACT_AND_RUN'] == '1') ...['env', 'APPIMAGE_EXTRACT_AND_RUN=1'],
+              ..._boxed(m),
+            ]
+          : ['/usr/bin/smelter', '--open', m.id],
+    );
+    File('$path.new').writeAsStringSync(text);
+    File('$path.new').renameSync(path);
+  }
+
+  List<String> _boxed(Manifest m) => [touchstonePath, 'run', m.launch.first, '--', ...m.launch.skip(1)];
+
+  /// Only a program in this install's own folder is ever started or decided on.
+  bool _ownProgram(Manifest m) =>
+      m.launch.isNotEmpty && m.launch.first.startsWith('${appDir(m.id)}/') && !m.launch.first.contains('/../');
+
+  /// Entries written before Touchstone started apps directly. They now ask
+  /// first. Left alone where Touchstone is not installed: they would stop
+  /// working, with nothing to put them in.
+  void _migrate() {
+    if (!env.has(touchstonePath)) return;
+    for (final m in installed(env)) {
+      if (m.access != null || !covers(m.format) || !_ownProgram(m)) continue;
+      if (FileSystemEntity.typeSync(desktopFile(m.id), followLinks: false) != FileSystemEntityType.file) continue;
+      try {
+        // The download itself may be long gone; the installed program tells
+        // its size.
+        final covered = _cover(m, m.launch.first, '', const []);
+        final was = m.origin.startsWith('/') ? m.origin : '';
+        _save(covered.copyWith(about: {...covered.about, 'path': was, 'date': m.installedAt}));
+      } on FileSystemException {
+        // Tried again the next time.
+      }
+    }
+  }
+
+  /// The id Touchstone will know this program by.
+  Future<String> _boxId(Manifest m) async {
+    if (!env.has(touchstonePath)) throw Refused(touchstoneMissing);
+    if (!_ownProgram(m)) throw Refused('The record of this install is damaged.');
+    final r = await env.run(touchstonePath, ['id', m.launch.first], timeout: env.limits.time);
+    final id = (r.stdout as String).trim();
+    if (r.exitCode != 0 || !boxIdPattern.hasMatch(id)) {
+      throw Refused('Touchstone cannot identify this program, so it was not started.');
+    }
+    return id;
+  }
+
+  /// Throws unless the sheet can be acted on.
+  Future<void> ready(Manifest m) async {
+    await _boxId(m);
+    final broker = await connect(env);
+    try {
+      await broker.apps();
+    } finally {
+      broker.close();
+    }
+  }
+
+  /// Records what the user chose. Full access needs [password], which is wiped
+  /// here whatever happens. [give] is from [startingPermissions].
+  Future<Manifest> decide(Manifest m,
+      {required bool full, Set<String> give = const {}, String folder = 'documents', Uint8List? password}) async {
+    try {
+      if (!full && !boxable(m)) throw Refused('This cannot be put in a box.');
+      final app = await _boxId(m);
+      final broker = await connect(env);
+      try {
+        final record = (await broker.apps())[app];
+        if (full) {
+          // For a record it has not seen started, the broker would not look at
+          // the password at all.
+          if (record != null && !record.downloaded) {
+            throw Refused('The permission service would not check your password yet. '
+                'Open it contained once, then choose again.');
+          }
+          await broker.setKind(app, 'full', password);
+        } else {
+          if (record?.kind == 'full') await broker.setKind(app, 'contained', null);
+          for (final p in startingPermissions) {
+            final name = p == 'files' ? 'files:$folder' : p;
+            if (give.contains(p)) {
+              await broker.set(app, name, 'always');
+            } else if (record?.grants.containsKey(name) ?? false) {
+              await broker.set(app, name, 'ask');
+            }
+          }
+        }
+      } finally {
+        broker.close();
+      }
+      final decided = m.copyWith(access: full ? 'full' : 'contained', boxes: {...m.boxes, app}.toList());
+      _save(decided);
+      _entry(decided);
+      return decided;
+    } finally {
+      password?.fillRange(0, password.length, 0);
+    }
+  }
+
+  /// Takes back what was allowed, so that installing the same file again
+  /// starts from nothing, and removes its box's own files if asked.
+  Future<void> _forget(Manifest m, Say say, bool deleteData) async {
+    final boxes = m.boxes.where(boxIdPattern.hasMatch).toList();
+    if (boxes.isEmpty) return;
+    try {
+      final broker = await connect(env);
+      try {
+        final records = await broker.apps();
+        for (final app in boxes) {
+          final record = records[app];
+          if (record == null) continue;
+          for (final p in record.grants.keys) {
+            await broker.set(app, p, 'ask');
+          }
+          if (record.kind == 'full') await broker.setKind(app, 'contained', null);
+        }
+      } finally {
+        broker.close();
+      }
+    } on Refused {
+      say('Note: the permission service did not answer, so what you allowed it is still remembered '
+          'for this exact file. You can take it back in Temper.');
+    }
+    var kept = false;
+    for (final app in boxes) {
+      final home = '${env.dataHome}/touchstone/homes/$app';
+      if (FileSystemEntity.typeSync(home, followLinks: false) == FileSystemEntityType.notFound) continue;
+      if (deleteData) {
+        removeTree(env, home);
+      } else {
+        kept = true;
+      }
+    }
+    if (kept) say('Your files from its box were kept in ${env.dataHome}/touchstone/homes.');
+  }
+
+  /// Removes it and moves the file it came from to the trash, if that is still
+  /// the same file. Says what became of both.
+  Future<String> trash(Manifest m, Say say) async {
+    final path = m.about['path'] ?? '';
+    await remove(m.id, say);
+    final gone = '${m.name} was removed.';
+    if (!path.startsWith('/') || FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.file) {
+      return gone;
+    }
+    try {
+      if (await sha256Of(env, path) != m.sha256) return '$gone The file at $path has changed, so it was left there.';
+      final trash = '${env.dataHome}/Trash';
+      Directory('$trash/files').createSync(recursive: true);
+      Directory('$trash/info').createSync(recursive: true);
+      final base = path.split('/').last;
+      var name = base;
+      for (var n = 2;
+          FileSystemEntity.typeSync('$trash/files/$name', followLinks: false) != FileSystemEntityType.notFound ||
+              File('$trash/info/$name.trashinfo').existsSync();
+          n++) {
+        name = '$n-$base';
+      }
+      final info = File('$trash/info/$name.trashinfo')
+        ..writeAsStringSync('[Trash Info]\nPath=${Uri(path: path).path}\n'
+            'DeletionDate=${DateTime.now().toIso8601String().substring(0, 19)}\n');
+      try {
+        File(path).renameSync('$trash/files/$name');
+      } on FileSystemException {
+        info.deleteSync();
+        rethrow;
+      }
+      return '$gone The downloaded file is in the trash.';
+    } on FileSystemException {
+      return '$gone The downloaded file could not be moved to the trash; it is still at $path.';
+    }
+  }
+
   /// Starts an installed app, on its own.
   Future<void> open(Manifest m) async {
     if (m.launch.isEmpty) throw Refused('It has nothing to open. Look for it in the launcher.');
-    var program = m.launch.first;
+    var command = m.launch;
+    if (m.access != null) {
+      if (m.access == '') throw Undecided();
+      final app = await _boxId(m);
+      final broker = await connect(env);
+      try {
+        // Full access taken back since: what cannot run in a box asks again.
+        if (!boxable(m) && (await broker.apps())[app]?.kind != 'full') throw Undecided();
+      } finally {
+        broker.close();
+      }
+      command = [env.system(touchstonePath), ..._boxed(m).skip(1)];
+    }
+    var program = command.first;
     if (!program.startsWith('/')) program = env.need(program);
-    await Process.start(program, m.launch.sublist(1),
+    await Process.start(program, command.sublist(1),
         environment: {...env.vars, ...m.env}, includeParentEnvironment: false, mode: ProcessStartMode.detached);
   }
 
@@ -549,6 +802,7 @@ class Engine {
         await _run('waydroid', ['app', 'remove', '--', target], say, failed: 'Waydroid could not remove it');
       }
     }
+    await _forget(m, say, deleteData);
     // Only ever our own launcher entry and our own folder, whatever the
     // record says.
     if (m.files.contains(desktopFile(id))) {

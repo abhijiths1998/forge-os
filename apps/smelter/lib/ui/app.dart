@@ -1,5 +1,6 @@
 // The window: home (drop a file, what is installed), the package's page,
 // progress, and what came of it.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart'; // ignore: deprecated_member_use
@@ -10,6 +11,8 @@ import '../core/base.dart';
 import '../core/inspect.dart';
 import '../core/install.dart';
 import 'controller.dart';
+
+part 'sheet.dart';
 
 class SmelterApp extends StatelessWidget {
   const SmelterApp({super.key, required this.controller, required this.palette});
@@ -68,6 +71,7 @@ class _Page extends StatelessWidget {
           Stage.package => _package(context),
           Stage.working => _working(context),
           Stage.done => _done(context),
+          Stage.sheet => _Sheet(c, p, c.attempt, key: ValueKey(c.asking!.id)),
           Stage.failed => _centre([
               Icon(Icons.error_outline_rounded, size: 44, color: p.negative),
               const SizedBox(height: 12),
@@ -111,40 +115,7 @@ class _Page extends StatelessWidget {
         child: child,
       );
 
-  /// The picture's own header says it is small enough to decode.
-  bool _smallFile(String path) {
-    try {
-      final f = File(path).openSync();
-      try {
-        final length = f.lengthSync();
-        return length <= 2 << 20 && smallPng(f.readSync(length));
-      } finally {
-        f.closeSync();
-      }
-    } on FileSystemException {
-      return false;
-    }
-  }
-
-  Widget _tile(String name, Object? icon, double size) {
-    final letter = Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: p.selected, borderRadius: BorderRadius.circular(size / 4)),
-      // "org.example.Game" is a G, not an O.
-      child: Text(name.isEmpty ? '?' : (name.contains(' ') ? name : name.split('.').last).characters.firstOrNull?.toUpperCase() ?? '?',
-          style: TextStyle(fontSize: size * 0.45, fontWeight: FontWeight.w700, color: p.text)),
-    );
-    final image = switch (icon) {
-      final Uint8List bytes when smallPng(bytes) => Image.memory(bytes,
-          width: size, height: size, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
-      final String path when path.endsWith('.png') && _smallFile(path) => Image.file(File(path),
-          width: size, height: size, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
-      _ => null,
-    };
-    return image ?? letter;
-  }
+  Widget _tile(String name, Object? icon, double size) => _AppTile(palette: p, name: name, icon: icon, size: size);
 
   // --- Home
 
@@ -445,7 +416,7 @@ class _Page extends StatelessWidget {
     return _centre([
       _tile(m.name, m.icon, 72),
       const SizedBox(height: 14),
-      Text('${m.name} is installed', style: title, textAlign: TextAlign.center),
+      Text(c.started ? 'Opening ${m.name}' : '${m.name} is installed', style: title, textAlign: TextAlign.center),
       const SizedBox(height: 6),
       Text(
           m.system == 'waydroid' || m.launch.isNotEmpty
@@ -456,7 +427,7 @@ class _Page extends StatelessWidget {
       if (c.note.isNotEmpty) Text(c.note, style: small, textAlign: TextAlign.center),
       const SizedBox(height: 22),
       Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-        if (m.launch.isNotEmpty) _Button(palette: p, label: 'Open', filled: true, onTap: () => c.open(m)),
+        if (m.launch.isNotEmpty && !c.started) _Button(palette: p, label: 'Open', filled: true, onTap: () => c.open(m)),
         if (m.removable) _Button(palette: p, label: 'Remove', onTap: () => _confirmRemove(context, m)),
         _Button(palette: p, label: 'Done', onTap: c.home),
       ]),
@@ -524,4 +495,49 @@ class _ButtonState extends State<_Button> {
               palette: widget.palette, label: widget.label, icon: widget.icon, filled: widget.filled, onTap: widget.onTap),
         ),
       );
+}
+
+/// An app's picture, or its first letter.
+class _AppTile extends StatelessWidget {
+  const _AppTile({required this.palette, required this.name, required this.icon, required this.size});
+  final ForgePalette palette;
+  final String name;
+  final Object? icon;
+  final double size;
+
+  /// The picture's own header says it is small enough to decode.
+  bool _smallFile(String path) {
+    try {
+      final f = File(path).openSync();
+      try {
+        final length = f.lengthSync();
+        return length <= 2 << 20 && smallPng(f.readSync(length));
+      } finally {
+        f.closeSync();
+      }
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final letter = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: palette.selected, borderRadius: BorderRadius.circular(size / 4)),
+      // "org.example.Game" is a G, not an O.
+      child: Text(name.isEmpty ? '?' : (name.contains(' ') ? name : name.split('.').last).characters.firstOrNull?.toUpperCase() ?? '?',
+          style: TextStyle(fontSize: size * 0.45, fontWeight: FontWeight.w700, color: palette.text)),
+    );
+    final image = switch (icon) {
+      final Uint8List bytes when smallPng(bytes) => Image.memory(bytes,
+          width: size, height: size, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
+      final String path when path.endsWith('.png') && _smallFile(path) => Image.file(File(path),
+          width: size, height: size, cacheWidth: (size * 2).round(), errorBuilder: (_, _, _) => letter),
+      _ => null,
+    };
+    return image ?? letter;
+  }
 }
