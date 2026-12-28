@@ -2,9 +2,9 @@
 # source lives in this repo at games/ (merged in with its history from
 # github.com/abhijiths1998/games). Cinder (apps/cinder) lists them.
 pkgname=forge-games
-pkgver=0.1.0
-pkgrel=2
-pkgdesc="Ten small SDL2 games (Port Calder, Hardlight, Bramble Bound and more) for Cinder"
+pkgver=0.2.0
+pkgrel=1
+pkgdesc="Sixteen small SDL2 games (Port Calder, Rift Ring, Rimfall and more) for Cinder"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os/tree/master/games"
 license=('custom')
@@ -15,8 +15,8 @@ depends=('sdl2' 'mesa')
 # games.json. Nothing here needs the network or a GPU after the clone.
 makedepends=('gcc' 'make' 'pkgconf' 'imagemagick' 'jq')
 options=('!debug')
-source=('games.json')
-sha256sums=('SKIP')
+source=('games.json' 'CREDITS')
+sha256sums=('SKIP' 'SKIP')
 
 # The games' source: ../../games next to this PKGBUILD in the repo, or
 # ../games where apps/build-packages.sh puts a copy beside its copy of this
@@ -52,6 +52,12 @@ _games=(
     'ember-isle:vintage/ember-isle:play_day:0'
     'nova-lancer:vintage/nova-lancer:stage1_play:0'
     'deep-delve:vintage/deep-delve:play_depth2:0'
+    'rift-ring:rift-ring:play:0'
+    'apex-loop:apex-loop:play:0'
+    'quarter-turn:quarter-turn:play:0'
+    'lantern-watch:lantern-watch:play:0'
+    'pulse-lanes:pulse-lanes:play:0'
+    'rimfall:rimfall:play:0'
 )
 
 build() {
@@ -83,13 +89,28 @@ build() {
             magick -size 640x400 gradient:'#1b2a4a-#0b0f1a' "${srcdir}/${name}.png"
         fi
     done
-    jq -e 'length == 10' "${srcdir}/games.json" >/dev/null
+    # SuperTuxKart comes from Arch when asked for: its cover is drawn here, not
+    # taken from the game.
+    magick -size 640x400 gradient:'#2a7bd1-#14284a' \
+        -fill none -stroke '#ffffff30' -strokewidth 46 -draw 'ellipse 320,330 290,150 180,360' \
+        -stroke '#ffd23c' -strokewidth 6 -draw 'ellipse 320,330 290,150 180,360' \
+        "${srcdir}/supertuxkart.png"
+    # the name on it, when the build machine has a font
+    local font
+    font="$(fc-match -f '%{file}' sans:bold 2>/dev/null || true)"
+    if [[ -f ${font} ]]; then
+        magick "${srcdir}/supertuxkart.png" -font "${font}" -fill white -gravity center \
+            -pointsize 62 -annotate +0-40 'SuperTuxKart' "${srcdir}/supertuxkart.png"
+    fi
+    jq -e 'length == 17' "${srcdir}/games.json" >/dev/null
 }
 
 package() {
     local g name dir shot gpu app
     install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
     install -Dm644 "${srcdir}/games.json" "${pkgdir}/usr/share/${pkgname}/games.json"
+    install -Dm644 "${srcdir}/CREDITS" "${pkgdir}/usr/share/${pkgname}/CREDITS"
+    install -Dm644 "${srcdir}/supertuxkart.png" "${pkgdir}/usr/share/${pkgname}/covers/supertuxkart.png"
     for g in "${_games[@]}"; do
         IFS=: read -r name dir shot gpu <<<"${g}"
         install -Dm755 "${srcdir}/games/${dir}/${name}" "${pkgdir}/usr/lib/${pkgname}/${name}"

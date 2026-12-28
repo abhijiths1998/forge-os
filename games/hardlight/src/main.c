@@ -19,6 +19,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../common/pad.h"
+
 
 /* ================================================================== math */
 typedef struct { float x, y, z; } v3;
@@ -643,7 +645,8 @@ static void audio_cb(void *u, Uint8 *stream, int bytes) {
         }
     }
     float mv = muted ? 0 : master_vol;
-    for (int i = 0; i < n * 2; i++) out[i] = tanhf(out[i] * mv);
+    for (int i = 0; i < n * 2; i++) out[i] = tanhf(out[i] * mv) * gp_volume();
+
 }
 
 static v3 listener_pos, listener_right;
@@ -668,7 +671,14 @@ static void play3(int id, v3 pos, float vol, float pitch) {
     if (best >= 0) voices[best] = (Voice){&SND[id], 0, pitch, g * (1 - pan) * 0.7f, g * (1 + pan) * 0.7f, false, true};
     SDL_UnlockAudioDevice(adev);
 }
-static void play2(int id, float vol) { play3(id, V(0, -1000, 0), vol, 1); }
+static void play2(int id, float vol) {
+    if (id == SN_HURT) gp_rumble(1.0f, 260);
+    if (id == SN_CANNON) gp_rumble(0.8f, 220);
+    if (id == SN_RIFLE) gp_rumble(0.18f, 40);
+    if (id == SN_DASH) gp_rumble(0.3f, 90);
+    play3(id, V(0, -1000, 0), vol, 1);
+}
+
 
 static float nz(void) { return frs(); }
 static Snd snd_alloc(float secs) { Snd s; s.n = (int)(secs * RATE); s.d = calloc((size_t)s.n, sizeof(float)); return s; }
@@ -2097,7 +2107,10 @@ static void draw_bar(float x, float y, float w, float h, float v, float r, float
     htext(label, x, y - 9 * sc, sc, r, g, b, 0.9f, 0);
 }
 
+GP_DEFINE_GL_MENU
+
 static void draw_hud(float time) {
+
     float s = rh / 360.0f; /* UI scale */
     float sc = fmaxf(1, floorf(s * 1.0f + 0.25f));
     float cx = rw / 2.0f, cy = rh / 2.0f;
@@ -2176,10 +2189,12 @@ static void draw_hud(float time) {
             float a = clampf(G.msg_t, 0, 1);
             htext(G.msg, cx, cy - 70 * s, sc * 3, 1, 0.9f, 0.6f, a, 1);
         }
-        if (G.state == ST_PAUSE) {
+        if (G.state == ST_PAUSE && !gp_open()) {
             hrect(0, 0, rw, rh, 0, 0, 0, 0.55f);
+
             htext("PAUSED", cx, cy - 40 * s, sc * 4, 1, 1, 1, 1, 1);
-            htext("CLICK OR ESC TO RESUME   Q TO QUIT TO TITLE", cx, cy + 10 * s, sc, 0.8f, 0.9f, 1, 1, 1);
+            htext(gp_prompt("CLICK OR ESC TO RESUME   Q TO QUIT TO TITLE", "{START} MENU")
+, cx, cy + 10 * s, sc, 0.8f, 0.9f, 1, 1, 1);
             snprintf(b, sizeof(b), "MOUSE %.1f  (- +)    FOV %d  (, .)    INVERT Y %s  (I)", G.sens * 1000, (int)G.fov, G.invert ? "ON" : "OFF");
             htext(b, cx, cy + 30 * s, sc, 0.6f, 0.7f, 0.8f, 1, 1);
         }
@@ -2187,12 +2202,15 @@ static void draw_hud(float time) {
         float pulse = 0.85f + 0.15f * sinf(time * 2);
         htext("HARDLIGHT", cx, cy - 90 * s, sc * 7, 0.55f * pulse, 0.95f * pulse, 1, 1, 1);
         htext("ARENA DEFENSE PROTOCOL", cx, cy - 32 * s, sc * 1.5f, 1, 0.55f, 0.35f, 0.95f, 1);
-        if ((int)(time * 2) % 2) htext("CLICK OR PRESS ENTER TO DEPLOY", cx, cy + 40 * s, sc * 2, 1, 1, 1, 1, 1);
-        htext("WASD MOVE   MOUSE AIM   LMB FIRE   RMB ARC CANNON   SPACE JUMP   SHIFT SPRINT   Q DASH   R RELOAD",
+        if ((int)(time * 2) % 2) htext(gp_prompt("CLICK OR PRESS ENTER TO DEPLOY", "PRESS {A} TO DEPLOY")
+, cx, cy + 40 * s, sc * 2, 1, 1, 1, 1, 1);
+        htext(gp_prompt("WASD MOVE   MOUSE AIM   LMB FIRE   RMB ARC CANNON   SPACE JUMP   SHIFT SPRINT   Q DASH   R RELOAD", "LEFT STICK MOVE   RIGHT STICK AIM   RT FIRE   LT ARC CANNON   {A} JUMP   {B} DASH   {X} RELOAD")
+,
               cx, rh - 40 * s, sc, 0.7f, 0.8f, 0.9f, 0.9f, 1);
         snprintf(b, sizeof(b), "BEST %d", G.best);
         htext(b, cx, cy + 70 * s, sc * 1.5f, 1, 0.8f, 0.3f, 0.9f, 1);
-        htext("F11 FULLSCREEN   M MUTE   ESC QUIT", cx, rh - 22 * s, sc, 0.5f, 0.55f, 0.6f, 0.9f, 1);
+        htext(gp_prompt("F11 FULLSCREEN   M MUTE   ESC QUIT", "{BACK} MENU AND QUIT")
+, cx, rh - 22 * s, sc, 0.5f, 0.55f, 0.6f, 0.9f, 1);
     } else if (G.state == ST_DEAD) {
         hrect(0, 0, rw, rh, 0.1f, 0, 0, 0.35f);
         htext("SIGNAL LOST", cx, cy - 80 * s, sc * 5, 1, 0.3f, 0.25f, 1, 1);
@@ -2201,10 +2219,13 @@ static void draw_hud(float time) {
         snprintf(b, sizeof(b), "SCORE %d", G.score);
         htext(b, cx, cy + 6 * s, sc * 3, 1, 0.85f, 0.4f, 1, 1);
         if (G.score >= G.best && G.score > 0) htext("NEW BEST!", cx, cy + 36 * s, sc * 2, 0.4f, 1, 0.6f, 1, 1);
-        if (G.st > 1.5f && (int)(time * 2) % 2) htext("CLICK OR ENTER TO REDEPLOY   ESC FOR TITLE", cx, cy + 70 * s, sc * 1.5f, 0.8f, 0.9f, 1, 1, 1);
+        if (G.st > 1.5f && (int)(time * 2) % 2) htext(gp_prompt("CLICK OR ENTER TO REDEPLOY   ESC FOR TITLE", "{A} TO REDEPLOY   {BACK} FOR TITLE")
+, cx, cy + 70 * s, sc * 1.5f, 0.8f, 0.9f, 1, 1, 1);
     }
+    gp_gl_menu(rw, rh);
     hud_flush();
 }
+
 
 /* ================================================================== frame */
 static void setup_camera(v3 eye, float yaw, float pitch, float fov_deg) {
@@ -2395,7 +2416,10 @@ static int run_selftest(const char *dir, SDL_Window *win) {
 }
 
 /* ================================================================== main */
+static void pad_to_title(void) { G.state = ST_TITLE; SDL_SetRelativeMouseMode(SDL_FALSE); }
+
 int main(int argc, char **argv) {
+
     const char *shotdir = NULL;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--selftest") && i + 1 < argc) shotdir = argv[++i];
@@ -2452,8 +2476,11 @@ int main(int argc, char **argv) {
         if (adev) { SDL_PauseAudioDevice(adev, 0); start_music(); }
     }
     SDL_GameController *pad = NULL;
-    for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
-        if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+    gp_init(win);
+    gp.to_title = pad_to_title;
+    gp.shot = gp_gl_shot;
+    bool menu_was = false;
+
 
     G.state = ST_TITLE;
     Uint64 last = SDL_GetPerformanceCounter(), freq = SDL_GetPerformanceFrequency();
@@ -2465,7 +2492,9 @@ int main(int argc, char **argv) {
         SDL_Event e;
         click = false;
         while (SDL_PollEvent(&e)) {
+            if (gp_event(&e, G.state == ST_PLAY, G.state == ST_TITLE || G.state == ST_DEAD)) continue;
             switch (e.type) {
+
             case SDL_QUIT: running = false; break;
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
@@ -2481,8 +2510,12 @@ int main(int argc, char **argv) {
                 if (G.state == ST_PLAY) { mdx += e.motion.xrel; mdy += e.motion.yrel; }
                 break;
             case SDL_MOUSEBUTTONDOWN: click = true; break;
-            case SDL_CONTROLLERDEVICEADDED: if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which); break;
+            case SDL_CONTROLLERBUTTONDOWN:
+                if (e.cbutton.button != SDL_CONTROLLER_BUTTON_A && e.cbutton.button != SDL_CONTROLLER_BUTTON_START) break;
+                if (G.state == ST_TITLE || (G.state == ST_DEAD && G.st > 1.5f)) click = true;
+                break;
             case SDL_KEYDOWN: {
+
                 if (e.key.repeat) break;
                 SDL_Keycode k = e.key.keysym.sym;
                 if (k == SDLK_F11) {
@@ -2522,8 +2555,14 @@ int main(int argc, char **argv) {
             if (G.state == ST_TITLE || (G.state == ST_DEAD && G.st > 1.5f)) { new_game(); SDL_SetRelativeMouseMode(SDL_TRUE); mdx = mdy = 0; }
             else if (G.state == ST_PAUSE) { G.state = ST_PLAY; SDL_SetRelativeMouseMode(SDL_TRUE); mdx = mdy = 0; }
         }
+        pad = gp_pad(0);
+        /* the Forge menu is this game's pause, with its own items */
+        if (gp_open() && G.state == ST_PLAY) { G.state = ST_PAUSE; SDL_SetRelativeMouseMode(SDL_FALSE); }
+        if (menu_was && !gp_open() && gp.was_playing && G.state == ST_PAUSE) { G.state = ST_PLAY; SDL_SetRelativeMouseMode(SDL_TRUE); mdx = mdy = 0; }
+        menu_was = gp_open();
         if (G.state == ST_PLAY) {
             const Uint8 *k = SDL_GetKeyboardState(NULL);
+
             Uint32 mb = SDL_GetMouseState(NULL, NULL);
             Input in = {0};
             in.fwd = (float)(k[SDL_SCANCODE_W] || k[SDL_SCANCODE_UP]) - (float)(k[SDL_SCANCODE_S] || k[SDL_SCANCODE_DOWN]);
@@ -2552,7 +2591,7 @@ int main(int argc, char **argv) {
                 in.dash |= SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_B);
                 in.reload |= SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_X);
                 in.sprint |= SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_LEFTSTICK);
-                if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START)) { G.state = ST_PAUSE; SDL_SetRelativeMouseMode(SDL_FALSE); }
+
             }
             update_player(&in, dt);
             update_enemies(dt);
@@ -2561,9 +2600,7 @@ int main(int argc, char **argv) {
         } else if (G.state == ST_TITLE || G.state == ST_DEAD) {
             update_enemies(dt);
             update_world(dt);
-            if (pad && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_START) && (G.state == ST_TITLE || G.st > 1.5f)) {
-                new_game();
-            }
+
         }
         G.damage_fx = fmaxf(0, G.damage_fx - dt * 1.5f);
         G.shake = fmaxf(0, G.shake - dt * 2.5f);
@@ -2577,9 +2614,12 @@ int main(int argc, char **argv) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_ldr);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glBlitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        gps_step(NULL);
         SDL_GL_SwapWindow(win);
+        gp_pace(G.state == ST_PAUSE);
     }
     if (save_path[0]) {
+
         FILE *f = fopen(save_path, "w");
         if (f) { fprintf(f, "%d %.5f %.1f %d\n", G.best, G.sens, G.fov, G.invert); fclose(f); }
     }

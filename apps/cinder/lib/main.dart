@@ -14,6 +14,14 @@ Future<void> main() async {
   runApp(ArcadeApp(games: games));
 }
 
+/// The pad that is plugged in, for the button hints.
+class PadNotifier extends ValueNotifier<PadInfo?> {
+  PadNotifier() : super(null);
+  void set(PadInfo? info) => value = info;
+}
+
+final _pad = PadNotifier();
+
 class ArcadeApp extends StatelessWidget {
   const ArcadeApp({super.key, required this.games});
 
@@ -27,7 +35,7 @@ class ArcadeApp extends StatelessWidget {
       title: 'Cinder',
       color: Colors.transparent,
       theme: p.materialTheme(),
-      home: ArcadeHome(games: games, palette: p, pad: padActions()),
+      home: ArcadeHome(games: games, palette: p, pad: padActions(info: _pad.set), padInfo: _pad),
     );
   }
 }

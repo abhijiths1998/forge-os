@@ -26,12 +26,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include "audio.h"
+#include "../../common/pad.h"
+
 
 #include "gfx.c"
 #include "map.c"
 #include "city.c"
 #include "actors.c"
 #include "game.c"
+
 #include "models.c"
 
 /* ================================================================== scene assembly */
@@ -1109,7 +1112,10 @@ static void render_frame(float t) {
     draw_hud(t);
 }
 
+static void pad_to_title(void) { G.state = ST_TITLE; audio_engine(false, 0, 0, 0); audio_radio(-1); SDL_SetRelativeMouseMode(SDL_FALSE); }
+
 int main(int argc, char **argv) {
+
     const char *shotdir = NULL;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--selftest") && i + 1 < argc) shotdir = argv[++i];
@@ -1129,6 +1135,20 @@ int main(int argc, char **argv) {
     if (!selftest && SDL_GL_GetSwapInterval() == 0) SDL_GL_SetSwapInterval(1);
     Uint64 tb = SDL_GetPerformanceCounter();
     init_gl();
+    if (!selftest) {
+        /* building California takes seconds: say so at once rather than show nothing */
+        SDL_GL_GetDrawableSize(win, &rw, &rh);
+        float u = rh / 600.0f;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, rw, rh);
+        glClearColor(0.05f, 0.06f, 0.1f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        htext("PORT CALDER", rw / 2.0f, rh / 2.0f - 40 * u, 6 * u, 1, 0.8f, 0.4f, 1, 1);
+        htext("BUILDING CALIFORNIA...", rw / 2.0f, rh / 2.0f + 30 * u, 2 * u, 0.8f, 0.8f, 0.85f, 1, 1);
+        hud_flush();
+        SDL_GL_SwapWindow(win);
+        SDL_PumpEvents();
+    }
     build_world();
     finish_world_meshes();
     upload_static();
@@ -1165,8 +1185,11 @@ int main(int argc, char **argv) {
         return rc;
     }
     SDL_GameController *pad = NULL;
-    for (int i = 0; i < SDL_NumJoysticks() && !pad; i++)
-        if (SDL_IsGameController(i)) pad = SDL_GameControllerOpen(i);
+    gp_init(win);
+    gp.to_title = pad_to_title;
+    gp.shot = gp_gl_shot;
+    bool menu_was = false;
+
     G.state = ST_TITLE;
     PL.pos = V(cities[C_LA].x0 + 14 * PITCH, cities[C_LA].gy, cities[C_LA].z0 + 7 * PITCH);
     PL.car = -1;
@@ -1180,7 +1203,9 @@ int main(int argc, char **argv) {
         memset(&edge, 0, sizeof(edge));
         bool start = false;
         while (SDL_PollEvent(&e)) {
+            if (gp_event(&e, G.state == ST_PLAY, G.state == ST_TITLE)) continue;
             switch (e.type) {
+
             case SDL_QUIT: running = false; break;
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
@@ -1199,7 +1224,7 @@ int main(int argc, char **argv) {
                 if (G.state == ST_TITLE) start = true;
                 else if (G.state == ST_PAUSE) { G.state = ST_PLAY; SDL_SetRelativeMouseMode(SDL_TRUE); }
                 break;
-            case SDL_CONTROLLERDEVICEADDED: if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which); break;
+
             case SDL_CONTROLLERBUTTONDOWN:
                 if (G.state == ST_TITLE && (e.cbutton.button == SDL_CONTROLLER_BUTTON_START || e.cbutton.button == SDL_CONTROLLER_BUTTON_A)) start = true;
                 else if (G.state == ST_SHOP) {
@@ -1219,6 +1244,8 @@ int main(int argc, char **argv) {
                     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) edge.horn = true;
                     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) edge.taxi = true;
                     if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) edge.cam_reset = true;
+                    if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) PL.cam_zoom = PL.cam_zoom > 1.5f ? 0.75f : (PL.cam_zoom > 0 ? PL.cam_zoom : 1) + 0.45f;
+
                 }
                 break;
             case SDL_KEYDOWN: {
@@ -1272,8 +1299,15 @@ int main(int argc, char **argv) {
             SDL_SetRelativeMouseMode(SDL_TRUE);
             mdx = mdy = 0;
         }
+        pad = gp_pad(0);
+        audio_volume(gp_volume(), 1.0f);
+        /* the Forge menu is this game's pause, with its own items */
+        if (gp_open() && G.state == ST_PLAY) { G.state = ST_PAUSE; SDL_SetRelativeMouseMode(SDL_FALSE); }
+        if (menu_was && !gp_open() && gp.was_playing && G.state == ST_PAUSE) { G.state = ST_PLAY; SDL_SetRelativeMouseMode(SDL_TRUE); mdx = mdy = 0; }
+        menu_was = gp_open();
         Input in = edge;
         if (G.state == ST_PLAY) {
+
             const Uint8 *k = SDL_GetKeyboardState(NULL);
             in.fwd = (float)(k[SDL_SCANCODE_W] || k[SDL_SCANCODE_UP]) - (float)(k[SDL_SCANCODE_S] || k[SDL_SCANCODE_DOWN]);
             in.side = (float)(k[SDL_SCANCODE_D] || k[SDL_SCANCODE_RIGHT]) - (float)(k[SDL_SCANCODE_A] || k[SDL_SCANCODE_LEFT]);
@@ -1328,9 +1362,12 @@ int main(int argc, char **argv) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo_ldr);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
         glBlitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        gps_step(NULL);
         SDL_GL_SwapWindow(win);
+        gp_pace(G.state == ST_PAUSE);
     }
     audio_shutdown();
+
     SDL_GL_DeleteContext(ctx);
     SDL_DestroyWindow(win);
     SDL_Quit();

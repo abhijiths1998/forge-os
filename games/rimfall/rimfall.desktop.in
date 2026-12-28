@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rimfall
+Comment=Shove each other off the floor
+Exec=@BIN@
+Icon=rimfall
+Terminal=false
+Categories=Game;ArcadeGame;

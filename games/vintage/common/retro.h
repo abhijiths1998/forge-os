@@ -19,6 +19,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../common/pad.h"
+
+/* set by each game before it reads events: which of the Forge menu's buttons apply */
+static bool rt_playing, rt_title;
+
 
 #define RT_W 320
 #define RT_H 200
@@ -87,11 +92,14 @@ static inline bool rt_init(const char *title) {
     SDL_SetTextureScaleMode(rt_big, SDL_ScaleModeLinear);
     rt_mask = rt_make_mask();
     SDL_SetRenderDrawBlendMode(rt_ren, SDL_BLENDMODE_BLEND);
+    gp_init(rt_win);
     SDL_SetRenderTarget(rt_ren, rt_canvas);
     return true;
+
 }
 
-static inline void rt_present(void) {
+static inline void rt_present_still(bool still) {
+
     int ww, wh;
     SDL_SetRenderTarget(rt_ren, NULL);
     SDL_GetRendererOutputSize(rt_ren, &ww, &wh);
@@ -108,9 +116,11 @@ static inline void rt_present(void) {
     } else {
         SDL_RenderCopy(rt_ren, rt_canvas, NULL, &dst);
     }
-    SDL_RenderPresent(rt_ren);
+    gp_present(rt_ren, still);
     SDL_SetRenderTarget(rt_ren, rt_canvas);
 }
+static inline void rt_present(void) { rt_present_still(false); }
+
 
 static inline void rt_shot(const char *path) {
     SDL_SetRenderTarget(rt_ren, rt_canvas);
@@ -273,7 +283,8 @@ static inline void rt_audio_cb(void *u, Uint8 *stream, int len) {
             rt_left--;
         }
         rt_lp += (target - rt_lp) * 0.30f; /* the little speaker's cone */
-        out[i] = rt_lp;
+        out[i] = rt_lp * gp_volume();
+
     }
 }
 static inline void rt_audio_init(void) {
@@ -320,7 +331,9 @@ static inline void rt_poll(void) {
     b.r = k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D] || k[SDL_SCANCODE_KP_6];
     b.u = k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W] || k[SDL_SCANCODE_KP_8];
     b.d = k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S] || k[SDL_SCANCODE_KP_2];
-    b.jump = k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_Z] || k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W];
+    rt_pad = gp_pad(0);
+    b.jump = k[SDL_SCANCODE_SPACE]
+ || k[SDL_SCANCODE_Z] || k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W];
     b.fire = k[SDL_SCANCODE_X] || k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL] || k[SDL_SCANCODE_J];
     b.jet = k[SDL_SCANCODE_C] || k[SDL_SCANCODE_LALT] || k[SDL_SCANCODE_RALT] || k[SDL_SCANCODE_K];
     b.ok = k[SDL_SCANCODE_RETURN] || k[SDL_SCANCODE_SPACE] || k[SDL_SCANCODE_KP_ENTER];
@@ -343,22 +356,20 @@ static inline void rt_poll(void) {
                 SDL_GameControllerGetButton(p, SDL_CONTROLLER_BUTTON_START);
         b.back |= SDL_GameControllerGetButton(p, SDL_CONTROLLER_BUTTON_BACK);
     }
+    if (gp_open()) memset(&b, 0, sizeof b);
     rt_held = b;
 }
 
+
 /* handles pad hot-plug, F2 (CRT) and F11 (fullscreen); returns true if it used the event */
 static inline bool rt_event(const SDL_Event *e) {
+    if (gp_event(e, rt_playing, rt_title)) {
+        rt_pad = gp_pad(0);
+        return true;
+    }
     switch (e->type) {
-    case SDL_CONTROLLERDEVICEADDED:
-        if (!rt_pad) rt_pad = SDL_GameControllerOpen(e->cdevice.which);
-        return true;
-    case SDL_CONTROLLERDEVICEREMOVED:
-        if (rt_pad && e->cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(rt_pad))) {
-            SDL_GameControllerClose(rt_pad);
-            rt_pad = NULL;
-        }
-        return true;
     case SDL_KEYDOWN:
+
         if (e->key.repeat) return false;
         if (e->key.keysym.sym == SDLK_F2) { rt_crt = !rt_crt; return true; }
         if (e->key.keysym.sym == SDLK_F11) {

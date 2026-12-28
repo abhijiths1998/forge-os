@@ -300,10 +300,16 @@ static float semi(int s) { return 440.0f * powf(2.0f, s / 12.0f); }
 static void sfx_shoot(void) { rt_tone(1500, 600, 22, 1); }
 static void sfx_hit(void) { rt_tone(260, 200, 14, 2); }
 static void sfx_boom(void) { RtNote n[] = {{700, 120, 50}, {400, 60, 70}, {160, 40, 90}}; rt_play(n, 3, 4); }
-static void sfx_big(void) { RtNote n[] = {{500, 60, 100}, {0, 0, 15}, {300, 40, 140}, {120, 30, 200}}; rt_play(n, 4, 7); }
+static void sfx_big(void) {
+    gp_rumble(0.7f, 300);
+    RtNote n[] = {{500, 60, 100}, {0, 0, 15}, {300, 40, 140}, {120, 30, 200}}; rt_play(n, 4, 7); }
 static void sfx_pick(void) { RtNote n[] = {{880, 880, 40}, {1175, 1175, 40}, {1760, 1760, 70}}; rt_play(n, 3, 6); }
-static void sfx_bomb(void) { RtNote n[] = {{200, 1800, 220}, {1800, 80, 380}}; rt_play(n, 2, 8); }
-static void sfx_die(void) { RtNote n[] = {{900, 200, 160}, {0, 0, 20}, {400, 50, 400}}; rt_play(n, 3, 9); }
+static void sfx_bomb(void) {
+    gp_rumble(0.9f, 500);
+    RtNote n[] = {{200, 1800, 220}, {1800, 80, 380}}; rt_play(n, 2, 8); }
+static void sfx_die(void) {
+    gp_rumble(1.0f, 450);
+    RtNote n[] = {{900, 200, 160}, {0, 0, 20}, {400, 50, 400}}; rt_play(n, 3, 9); }
 static void sfx_tick(void) { rt_tone(1500, 1500, 10, 1); }
 static void sfx_select(void) { rt_tone(660, 990, 50, 4); }
 static void sfx_warn(void) {
@@ -1329,7 +1335,7 @@ static void draw_title(void) {
         }
         spr(SPV[0][SP_PLAYER], shx, 165, false);
         rt_rect((int)shx - 1, 173, 3, 2 + (tt / 2) % 3, WH);
-        if ((tt / 30) % 2 == 0) rt_textc_sh("PRESS SPACE OR ENTER", 188, WH);
+        if ((tt / 30) % 2 == 0) rt_textc_sh(gp_prompt("PRESS SPACE OR ENTER", "PRESS {A}"), 188, WH);
         snprintf(b, sizeof(b), "HI-SCORE %07d", rt_scores[0].score);
         rt_textc(b, 94, MG);
         rt_textc("A VINTAGE SHOOT-'EM-UP", 5, CY);
@@ -1354,7 +1360,7 @@ static void draw_title(void) {
             snprintf(b, sizeof(b), "%d. %s %07d  S%d", i + 1, rt_scores[i].name, rt_scores[i].score, rt_scores[i].level);
             rt_textc(b, 48 + i * 15, i == 0 ? WH : i % 2 ? CY : MG);
         }
-        rt_textc("PRESS SPACE TO PLAY", 176, CY);
+        rt_textc(gp_prompt("PRESS SPACE TO PLAY", "PRESS {A} TO PLAY"), 176, CY);
     } else {
         rt_box(16, 10, 288, 180, BK, CY);
         rt_textc_sh("POWER-UPS", 20, WH);
@@ -1417,7 +1423,7 @@ static void draw_frame(void) {
             rt_frame(112 + i * 36, 112, 28, 30, cur && (G.st / 10) % 2 ? WH : CY);
             rt_text_ex(ch, 118 + i * 36, 120, 3, cur ? MG : WH, NULL);
         }
-        rt_textc("TYPE LETTERS, ENTER TO FINISH", 154, CY);
+        rt_textc(gp_prompt("TYPE LETTERS, ENTER TO FINISH", "{A} LETTER   {START} DONE"), 154, CY);
         return;
     }
     case S_WIN: {
@@ -1433,7 +1439,7 @@ static void draw_frame(void) {
         char b[40];
         snprintf(b, sizeof(b), "FINAL SCORE %07d", G.score);
         rt_textc(b, 114, MG);
-        if ((G.st / 20) % 2 == 0 && G.st > 120) rt_textc("PRESS SPACE", 132, WH);
+        if ((G.st / 20) % 2 == 0 && G.st > 120) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 132, WH);
         spr(SPV[0][SP_PLAYER], 160 + 20 * sinf(G.tick * 0.05f), 175 - (G.st > 60 ? 0 : 0), false);
         return;
     }
@@ -1451,7 +1457,7 @@ static void draw_frame(void) {
         rt_textc(b, 94, MG);
         snprintf(b, sizeof(b), "BONUS %d", G.bonus);
         rt_textc(b, 110, WH);
-        if (G.bonus == 0 && (G.st / 20) % 2 == 0) rt_textc("PRESS SPACE", 128, CY);
+        if (G.bonus == 0 && (G.st / 20) % 2 == 0) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 128, CY);
     } else if (G.state == S_OVER) {
         rt_box(70, 70, 180, 60, BK, MG);
         rt_text_ex("GAME OVER", 160 - rt_text_w("GAME OVER", 2) / 2, 84, 2, WH, NULL);
@@ -1459,7 +1465,7 @@ static void draw_frame(void) {
         snprintf(b, sizeof(b), "SCORE %07d", G.score);
         rt_textc(b, 108, CY);
     } else if (G.paused) {
-        draw_box_text("PAUSED", "P TO RESUME");
+        draw_box_text("PAUSED", gp_prompt("P TO RESUME", "{START} MENU"));
     } else if (G.quitq) {
         draw_box_text("QUIT TO TITLE?", "Y = YES   N = NO");
     }
@@ -1780,6 +1786,8 @@ static const RtScore DEFAULT_SCORES[RT_NSCORES] = {
     {"ZAP", 30000, 2},  {"VEX", 20000, 2}, {"ORB", 12000, 1}, {"PIP", 6000, 1},
 };
 
+static void pad_to_title(void) { goto_title(0); }
+
 int main(int argc, char **argv) {
     const char *shotdir = NULL;
     int start = 0;
@@ -1798,16 +1806,17 @@ int main(int argc, char **argv) {
 
     rt_audio_init();
     rt_scores_load("nova-lancer", DEFAULT_SCORES);
-    for (int i = 0; i < SDL_NumJoysticks() && !rt_pad; i++)
-        if (SDL_IsGameController(i)) rt_pad = SDL_GameControllerOpen(i);
     if (start > 0) new_game(start);
     else goto_title(0);
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0, dt = 1.0 / 60.0;
     bool running = true;
+    gp.to_title = pad_to_title;
     while (running) {
         SDL_Event e;
+        rt_playing = G.state == S_PLAY && !G.paused;
+        rt_title = G.state == S_TITLE;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             else if (rt_event(&e)) {}
@@ -1823,11 +1832,11 @@ int main(int argc, char **argv) {
         if (acc > 0.25) acc = 0.25;
         while (acc >= dt) {
             rt_poll();
-            update();
+            if (!gp_open()) update();
             acc -= dt;
         }
         draw_frame();
-        rt_present();
+        rt_present_still(G.paused);
     }
     if (rt_adev) SDL_CloseAudioDevice(rt_adev);
     SDL_Quit();

@@ -46,11 +46,24 @@ void main() {
     expect(await loadGames(f.path), isEmpty);
   });
 
-  test('the shipped games.json in the package parses to ten games', () async {
+  test('the shipped games.json lists every game, each with what Cinder needs', () async {
     final games = await loadGames('../../packages/forge-games/games.json');
-    expect(games.length, 10);
-    expect(games.where((g) => g.needsGpu).map((g) => g.id), ['port-calder', 'hardlight']);
+    expect(games.length, 17);
+    expect(games.map((g) => g.id).toSet().length, games.length);
+    expect(games.where((g) => g.needsGpu).map((g) => g.id), ['port-calder', 'hardlight', 'supertuxkart']);
     expect(games.firstWhere((g) => g.id == 'port-calder').highScoreFile, isNull);
+    final arch = games.where((g) => g.package != null).toList();
+    expect(arch.map((g) => g.id), ['supertuxkart']);
+    // Not installed here, so it was not played through: no pad mark.
+    expect(arch.single.padTested, isFalse);
+    expect(games.where((g) => g.package == null).every((g) => g.padTested), isTrue);
+    // The budget for the added games: 1 GB installed.
+    expect(arch.fold(0, (n, g) => n + g.sizeMb!), lessThan(1000));
+  });
+
+  test('a package name is only a package name', () {
+    final g = parseGames('[{"id":"a","name":"A","exec":"/a","package":"x; rm -rf ~"}]').single;
+    expect(g.package, isNull);
   });
 
   group('scores', () {
@@ -68,6 +81,50 @@ void main() {
       expect(expandScorePath('~/.local/share/x/best', {'HOME': '/h'}), '/h/.local/share/x/best');
       expect(expandScorePath('~/.local/share/x/best', {'HOME': '/h', 'XDG_DATA_HOME': '/d'}),
           '/d/x/best');
+    });
+  });
+
+  group('pad layouts', () {
+    List<int> ev(int value, int type, int number) =>
+        [0, 0, 0, 0, value & 0xff, (value >> 8) & 0xff, type, number];
+    // Capability lines as /sys gives them for these drivers.
+    // xpad and hid-playstation: X Y Z RX RY RZ HAT0X HAT0Y.
+    final xbox = PadLayout.fromCapabilities('3003f', '7cdb000000000000 0 0 0 0');
+    // hid-nintendo: X Y RX RY HAT0X HAT0Y, with two more shoulder buttons.
+    final pro = PadLayout.fromCapabilities('3001b', '7fdb000000000000 0 0 0 0');
+
+    test('the d-pad is found wherever the driver numbers it', () {
+      expect(parsePadEvent(ev(-32767, 2, 6), xbox), PadAction.left);
+      expect(parsePadEvent(ev(32767, 2, 5), pro), PadAction.down);
+      // Axis 5 is a trigger on an Xbox pad, not the d-pad.
+      expect(parsePadEvent(ev(32767, 2, 5), xbox), isNull);
+    });
+
+    test('the bottom button plays, the right one goes back, Start plays', () {
+      expect(parsePadEvent(ev(1, 1, 0), xbox), PadAction.select);
+      expect(parsePadEvent(ev(1, 1, 1), xbox), PadAction.back);
+      expect(xbox.select.length, 2);
+    });
+
+    test('a generic joystick uses its first two buttons', () {
+      // X Y, buttons from BTN_TRIGGER.
+      final stick = PadLayout.fromCapabilities('3', 'fff00000000 0 0 0 0');
+      expect(parsePadEvent(ev(1, 1, 0), stick), PadAction.select);
+      expect(parsePadEvent(ev(1, 1, 1), stick), PadAction.back);
+    });
+
+    test('one push of a stick moves once', () {
+      final r = PadReader(xbox);
+      expect(r.read(ev(30000, 2, 0)), PadAction.right);
+      expect(r.read(ev(32000, 2, 0)), isNull);
+      expect(r.read(ev(100, 2, 0)), isNull);
+      expect(r.read(ev(30000, 2, 0)), PadAction.right);
+    });
+
+    test('button names follow the pad', () {
+      expect(PadInfo(padKind('054c\n')).selectLabel, 'Cross');
+      expect(PadInfo(padKind('057e')).selectLabel, 'B');
+      expect(PadInfo(padKind('045e')).selectLabel, 'A');
     });
   });
 

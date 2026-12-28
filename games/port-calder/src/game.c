@@ -343,7 +343,7 @@ static void update_missions(float dt) {
         }
     }
     /* taxi duty */
-    if (in_car && c->model == VM_TAXI && MS.type == MT_NONE && G.help_t <= 0) { snprintf(G.help, sizeof(G.help), "PRESS T TO START TAXI FARES"); G.help_t = 0.2f; }
+    if (in_car && c->model == VM_TAXI && MS.type == MT_NONE && G.help_t <= 0) { snprintf(G.help, sizeof(G.help), "%s", gp_prompt("PRESS T TO START TAXI FARES", "D-PAD UP TO START TAXI FARES")); G.help_t = 0.2f; }
     switch (MS.type) {
     case MT_DELIVERY:
         MS.timer -= dt;
@@ -1266,7 +1266,18 @@ static void draw_full_map(float t) {
     htext("TAB - CLOSE", rw / 2.0f, rh - 18 * UI * 0.5f, UI * 0.5f, 0.8f, 0.8f, 0.8f, 0.9f, 1);
 }
 
+GP_DEFINE_GL_MENU
+
+/* "F - ..." prompts name the pad button instead when a pad is in use */
+static void pad_f(char *b, size_t n) {
+    if (!gp.used_pad || !gp_count() || strncmp(b, "F - ", 4)) return;
+    char rest[160];
+    snprintf(rest, sizeof rest, "%s", b + 4);
+    snprintf(b, n, "%s - %.90s", gp_label(SDL_CONTROLLER_BUTTON_Y), rest);
+}
+
 static void draw_hud(float t) {
+
     UI = rh / 720.0f * 2.0f;
     char b[128];
     if (G.state == ST_TITLE) {
@@ -1275,9 +1286,12 @@ static void draw_hud(float t) {
         htext("PORT CALDER", rw / 2.0f + 3, rh * 0.33f + 3, UI * 4.2f, 0.9f, 0.2f, 0.5f, a, 1);
         htext("PORT CALDER", rw / 2.0f, rh * 0.33f, UI * 4.2f, 1, 0.85f, 0.5f, a, 1);
         htext("AN OPEN-WORLD CALIFORNIA ROAD TRIP", rw / 2.0f, rh * 0.33f + 40 * UI, UI * 0.8f, 0.85f, 0.9f, 1, a, 1);
-        if (fmodf(t, 1.2f) < 0.85f) htext("PRESS ENTER", rw / 2.0f, rh * 0.62f, UI * 1.1f, 1, 1, 1, a, 1);
-        htext("WASD DRIVE/WALK  MOUSE CAMERA  F ENTER/EXIT  SPACE HANDBRAKE/JUMP  SHIFT SPRINT", rw / 2.0f, rh - 46 * UI * 0.5f, UI * 0.5f, 0.8f, 0.8f, 0.8f, a, 1);
-        htext("H HORN  Q/E RADIO  T TAXI DUTY  TAB MAP  C CAMERA  ESC PAUSE  F11 FULLSCREEN  M MUTE", rw / 2.0f, rh - 30 * UI * 0.5f, UI * 0.5f, 0.8f, 0.8f, 0.8f, a, 1);
+        if (fmodf(t, 1.2f) < 0.85f) htext(gp_prompt("PRESS ENTER", "PRESS {A}")
+, rw / 2.0f, rh * 0.62f, UI * 1.1f, 1, 1, 1, a, 1);
+        htext(gp_prompt("WASD DRIVE/WALK  MOUSE CAMERA  F ENTER/EXIT  SPACE HANDBRAKE/JUMP  SHIFT SPRINT", "LEFT STICK WALK/STEER  RT LT DRIVE  RIGHT STICK CAMERA  {Y} ENTER/EXIT  {A} HANDBRAKE/JUMP  {B} SPRINT")
+, rw / 2.0f, rh - 46 * UI * 0.5f, UI * 0.5f, 0.8f, 0.8f, 0.8f, a, 1);
+        htext(gp_prompt("H HORN  Q/E RADIO  T TAXI DUTY  TAB MAP  C CAMERA  ESC PAUSE  F11 FULLSCREEN  M MUTE", "{X} HORN  LB/RB RADIO  D-PAD UP TAXI  D-PAD DOWN CAMERA  {BACK} MAP, MENU ON TITLE  {START} PAUSE")
+, rw / 2.0f, rh - 30 * UI * 0.5f, UI * 0.5f, 0.8f, 0.8f, 0.8f, a, 1);
         hud_flush();
         return;
     }
@@ -1330,6 +1344,7 @@ static void draw_hud(float t) {
             Car *c = &car[i];
             if (!c->on || c->wrecked || c->sunk || dist2d(c->pos, PL.pos) > SPEC[c->model].L * 0.5f + 3) continue;
             snprintf(b, sizeof(b), c->driver == DRV_AI ? "F - CARJACK %s" : c->driver == DRV_COP ? "F - STEAL POLICE CAR" : "F - ENTER %s", SPEC[c->model].name);
+            pad_f(b, sizeof(b));
             float w = text_w(b, s * 1.1f) + 20 * s;
             hrect(16 * s, 16 * s, w, 26 * s, 0, 0, 0, 0.6f);
             htext(b, 26 * s, 25 * s, s * 1.1f, 1, 1, 1, 0.95f, 0);
@@ -1383,6 +1398,7 @@ static void draw_hud(float t) {
             bool open = shop_open(shops[k].type, G.tod);
             if (open) snprintf(b, sizeof(b), "F - %s %s", PL.car >= 0 && shops[k].type == SHOP_GAS ? "REFUEL AT" : "ENTER", shops[k].name);
             else snprintf(b, sizeof(b), "%s - CLOSED UNTIL %02d:00", shops[k].name, (int)SHOP_OPEN[shops[k].type]);
+            pad_f(b, sizeof(b));
             float w = text_w(b, s * 1.1f) + 20 * s;
             hrect(16 * s, 48 * s, w, 26 * s, 0, 0, 0, 0.6f);
             htext(b, 26 * s, 57 * s, s * 1.1f, 1, 1, 1, 0.95f, 0);
@@ -1415,12 +1431,15 @@ static void draw_hud(float t) {
         float y = py + ph - 52 * s;
         if (shop_msg_t > 0) htext(shop_msg, rw / 2.0f, y, s * 1.6f, 1, 1, 0.6f, clampf(shop_msg_t, 0, 1), 1);
         else if (items[shop_sel].desc[0]) htext(items[shop_sel].desc, rw / 2.0f, y, s * 1.4f, 0.8f, 0.85f, 0.95f, 1, 1);
-        htext("W/S SELECT   ENTER BUY   ESC LEAVE", rw / 2.0f, py + ph - 24 * s, s * 1.2f, 0.6f, 0.6f, 0.65f, 1, 1);
+        htext(gp_prompt("W/S SELECT   ENTER BUY   ESC LEAVE", "D-PAD SELECT   {A} BUY   {B} LEAVE")
+, rw / 2.0f, py + ph - 24 * s, s * 1.2f, 0.6f, 0.6f, 0.65f, 1, 1);
     }
     if (G.state == ST_PAUSE) {
         hrect(0, 0, (float)rw, (float)rh, 0, 0, 0, 0.6f);
         float y = rh * 0.16f;
+        if (!gp_open()) {
         htext("PAUSED", rw / 2.0f, y, s * 4, 1, 0.85f, 0.4f, 1, 1);
+
         y += 70 * s;
         int pt = (int)play_time;
         const char *lines[16];
@@ -1444,7 +1463,9 @@ static void draw_hud(float t) {
         htext(b, rw / 2.0f, y, s * 1.2f, 0.75f, 0.9f, 1, 1, 1); y += 20 * s;
         snprintf(b, sizeof(b), "INVERT Y  %s   (I)", G.invert ? "ON" : "OFF");
         htext(b, rw / 2.0f, y, s * 1.2f, 0.75f, 0.9f, 1, 1, 1); y += 34 * s;
-        htext("ESC RESUME     Q QUIT TO TITLE", rw / 2.0f, y, s * 1.3f, 1, 1, 1, 1, 1);
+        htext(gp_prompt("ESC RESUME     Q QUIT TO TITLE", "{START} RESUME"), rw / 2.0f, y, s * 1.3f, 1, 1, 1, 1, 1);
+        }
     }
+    gp_gl_menu((float)rw, (float)rh);
     hud_flush();
 }

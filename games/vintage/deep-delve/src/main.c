@@ -289,8 +289,12 @@ static int cheb(int x0, int y0, int x1, int y1) { return imax(iabs(x0 - x1), iab
 static float semi(int s) { return 440.0f * powf(2.0f, s / 12.0f); }
 static void sfx_hit(void) { rt_tone(320, 110, 55, 2); }
 static void sfx_miss(void) { rt_tone(180, 130, 35, 1); }
-static void sfx_hurt(void) { RtNote n[] = {{200, 90, 70}, {0, 0, 10}, {150, 70, 60}}; rt_play(n, 3, 4); }
-static void sfx_kill(void) { RtNote n[] = {{700, 200, 60}, {0, 0, 10}, {330, 90, 80}}; rt_play(n, 3, 4); }
+static void sfx_hurt(void) {
+    gp_rumble(0.8f, 200);
+    RtNote n[] = {{200, 90, 70}, {0, 0, 10}, {150, 70, 60}}; rt_play(n, 3, 4); }
+static void sfx_kill(void) {
+    gp_rumble(0.3f, 90);
+    RtNote n[] = {{700, 200, 60}, {0, 0, 10}, {330, 90, 80}}; rt_play(n, 3, 4); }
 static void sfx_pickup(void) { RtNote n[] = {{660, 660, 35}, {880, 880, 50}}; rt_play(n, 2, 3); }
 static void sfx_gold(void) { RtNote n[] = {{988, 988, 30}, {1319, 1319, 50}}; rt_play(n, 2, 3); }
 static void sfx_door(void) { rt_tone(110, 150, 40, 1); }
@@ -1552,8 +1556,8 @@ static void draw_title(void) {
             int dx = 8 + i * 8 + (i * 5) % 3, ph = (t / 3 + i * 17) % 40;
             if (ph < 14) put(dx, 12 + ph / 3 + (ph > 11), G_BOLT, C_LBLUE, -1);
         }
-        if ((t / 30) % 2 == 0) putsc(19, "PRESS ENTER TO DESCEND", C_WHITE, C_BLACK);
-        putsc(21, "F1 HELP  H SCORES  M MUTE  ESC QUIT", C_LGRAY, C_BLACK);
+        if ((t / 30) % 2 == 0) putsc(19, gp_prompt("PRESS ENTER TO DESCEND", "PRESS {A} TO DESCEND"), C_WHITE, C_BLACK);
+        putsc(21, gp_prompt("F1 HELP  H SCORES  M MUTE  ESC QUIT", "{BACK} MENU AND QUIT"), C_LGRAY, C_BLACK);
     } else if (pg == 1) {
         panel(0, 0, COLS, SROWS, C_LCYAN, C_BLACK, "HOW TO PLAY");
         static const char *L[] = {
@@ -1578,7 +1582,7 @@ static void draw_title(void) {
             "        THE HOLLOW STAR",
         };
         for (int i = 0; i < (int)(sizeof(L) / sizeof(L[0])); i++) puts_(3, 2 + i, L[i], i < 3 ? C_YELLOW : C_WHITE, C_BLACK);
-        putsc(23, "< >  PAGES    ENTER  START", C_LGRAY, C_BLACK);
+        putsc(23, gp_prompt("< >  PAGES    ENTER  START", "< >  PAGES    {A}  START"), C_LGRAY, C_BLACK);
     } else if (pg == 2) {
         panel(0, 0, COLS, SROWS, C_LCYAN, C_BLACK, "KEYS");
         static const char *K[][2] = {
@@ -1592,7 +1596,7 @@ static void draw_title(void) {
         puts_(2, 17, "STICK/DPAD MOVE   A TAKE/STAIRS/WAIT", C_WHITE, C_BLACK);
         puts_(2, 18, "X OR B THROW   Y PACK   BACK QUIT", C_WHITE, C_BLACK);
         puts_(2, 19, "IN PACK: A USE, B/Y CLOSE", C_WHITE, C_BLACK);
-        putsc(23, "< >  PAGES    ENTER  START", C_LGRAY, C_BLACK);
+        putsc(23, gp_prompt("< >  PAGES    ENTER  START", "< >  PAGES    {A}  START"), C_LGRAY, C_BLACK);
     } else {
         panel(0, 0, COLS, SROWS, C_LCYAN, C_BLACK, "HALL OF DELVERS");
         puts_(4, 3, "RANK NAME   SCORE   DEPTH", C_LCYAN, C_BLACK);
@@ -1603,7 +1607,7 @@ static void draw_title(void) {
             putf(16, 5 + i * 2, c, C_BLACK, "%6d", rt_scores[i].score);
             putf(27, 5 + i * 2, c, C_BLACK, "%d", rt_scores[i].level);
         }
-        putsc(23, "< >  PAGES    ENTER  START", C_LGRAY, C_BLACK);
+        putsc(23, gp_prompt("< >  PAGES    ENTER  START", "< >  PAGES    {A}  START"), C_LGRAY, C_BLACK);
     }
     scr_flush();
     if (pg == 0) {
@@ -1635,7 +1639,7 @@ static void draw_over(void) {
     putf(10, 16, C_LGRAY, C_BLACK, "KILLS    %6d", G.kills);
     putf(10, 17, C_LGRAY, C_BLACK, "TURNS    %6d", G.turn);
     putf(10, 19, C_LCYAN, C_BLACK, "SCORE    %6d", calc_score());
-    if (G.st > 40 && (G.tick / 25) % 2 == 0) putsc(23, "PRESS ENTER", C_WHITE, C_BLACK);
+    if (G.st > 40 && (G.tick / 25) % 2 == 0) putsc(23, gp_prompt("PRESS ENTER", "PRESS {A}"), C_WHITE, C_BLACK);
     scr_flush();
 }
 static void draw_win(void) {
@@ -1656,7 +1660,7 @@ static void draw_win(void) {
     putf(9, 15, C_LGRAY, C_BLACK, "LEVEL    %6d", G.lvl);
     putf(9, 16, C_LGRAY, C_BLACK, "TURNS    %6d", G.turn);
     putf(9, 18, C_LCYAN, C_BLACK, "SCORE    %6d", calc_score());
-    if (G.st > 60 && (G.tick / 25) % 2 == 0) putsc(20, "PRESS ENTER", C_WHITE, C_BLACK);
+    if (G.st > 60 && (G.tick / 25) % 2 == 0) putsc(20, gp_prompt("PRESS ENTER", "PRESS {A}"), C_WHITE, C_BLACK);
     scr_flush();
 }
 static void draw_entry(void) {
@@ -2371,6 +2375,8 @@ static const RtScore DEFAULT_SCORES[RT_NSCORES] = {
     {"JET", 1200, 3}, {"GEM", 800, 3},  {"BAT", 400, 2},  {"OLD", 200, 1},
 };
 
+static void pad_to_title(void) { goto_title(0); }
+
 int main(int argc, char **argv) {
     const char *shotdir = NULL;
     for (int i = 1; i < argc; i++)
@@ -2384,15 +2390,16 @@ int main(int argc, char **argv) {
 
     rt_audio_init();
     rt_scores_load("deep-delve", DEFAULT_SCORES);
-    for (int i = 0; i < SDL_NumJoysticks() && !rt_pad; i++)
-        if (SDL_IsGameController(i)) rt_pad = SDL_GameControllerOpen(i);
     goto_title(0);
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0, dt = 1.0 / 60.0;
     bool running = true;
+    gp.to_title = pad_to_title;
     while (running) {
         SDL_Event e;
+        rt_playing = G.state == S_PLAY;
+        rt_title = G.state == S_TITLE;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             else if (rt_event(&e)) {}
@@ -2405,11 +2412,11 @@ int main(int argc, char **argv) {
         last = now;
         if (acc > 0.25) acc = 0.25;
         while (acc >= dt) {
-            update();
+            if (!gp_open()) update();
             acc -= dt;
         }
         draw_frame();
-        rt_present();
+        rt_present_still(false);
     }
     if (rt_adev) SDL_CloseAudioDevice(rt_adev);
     SDL_Quit();

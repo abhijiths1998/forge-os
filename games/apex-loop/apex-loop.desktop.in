@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Apex Loop
+Comment=Top-down racer for one or two
+Exec=@BIN@
+Icon=apex-loop
+Terminal=false
+Categories=Game;ArcadeGame;

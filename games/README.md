@@ -31,3 +31,16 @@ You need a C compiler, `make`, `pkg-config` and the SDL2 development package (`s
     cd vintage/relic-runner && make run
 
 Each game folder has its own README with controls. `make install` inside a game folder adds it to your app menu (`make uninstall` removes it).
+
+## Newer games
+
+| Game | What it is |
+|---|---|
+| [Rift Ring](rift-ring/) | Twin-stick arena shooter. |
+| [Apex Loop](apex-loop/) | Top-down racer, one or two players, three circuits. |
+| [Quarter Turn](quarter-turn/) | Turn 2x2 blocks to clear colours, against the clock or in thirty turns. |
+| [Lantern Watch](lantern-watch/) | Tower defence on two roads. |
+| [Pulse Lanes](pulse-lanes/) | Four-lane rhythm game with three songs made in code. |
+| [Rimfall](rimfall/) | Versus: shove each other off a shrinking floor. |
+
+All take a controller: see `common/pad.h`, and `tests/pad.sh`.

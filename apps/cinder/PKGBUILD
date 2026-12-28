@@ -3,7 +3,7 @@
 # during the ISO build.
 pkgname=cinder
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 # Was forge-arcade: pacman swaps them in one step, and old and new are never both there.
 replaces=('forge-arcade')
 provides=('forge-arcade')
@@ -13,7 +13,7 @@ arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
 # The games, their covers and games.json come from forge-games.
-depends=('gtk3' 'forge-games')
+depends=('gtk3' 'forge-games' 'polkit')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rift Ring
+Comment=Twin-stick arena shooter
+Exec=@BIN@
+Icon=rift-ring
+Terminal=false
+Categories=Game;ArcadeGame;

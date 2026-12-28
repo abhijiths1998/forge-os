@@ -473,8 +473,12 @@ static void sfx_gem(void) { RtNote n[] = {{988, 988, 35}, {1319, 1319, 55}}; rt_
 static void sfx_bump(void) { rt_tone(150, 90, 50, 2); }
 static void sfx_block(void) { RtNote n[] = {{784, 784, 40}, {1175, 1175, 40}, {1568, 1568, 60}}; rt_play(n, 3, 3); }
 static void sfx_shoot(void) { rt_tone(1400, 300, 60, 3); }
-static void sfx_stomp(void) { rt_tone(400, 1000, 60, 4); }
-static void sfx_kill(void) { RtNote n[] = {{800, 200, 70}, {0, 0, 15}, {300, 80, 90}}; rt_play(n, 3, 4); }
+static void sfx_stomp(void) {
+    gp_rumble(0.4f, 100);
+    rt_tone(400, 1000, 60, 4); }
+static void sfx_kill(void) {
+    gp_rumble(0.3f, 80);
+    RtNote n[] = {{800, 200, 70}, {0, 0, 15}, {300, 80, 90}}; rt_play(n, 3, 4); }
 static void sfx_fireball(void) { rt_tone(260, 120, 90, 2); }
 static void sfx_pickup(void) {
     RtNote n[] = {{523, 523, 45}, {659, 659, 45}, {784, 784, 45}, {1047, 1047, 90}};
@@ -490,6 +494,8 @@ static void sfx_1up(void) {
     rt_play(n, 4, 6);
 }
 static void sfx_die(void) {
+    gp_rumble(1.0f, 350);
+   
     RtNote n[16];
     for (int i = 0; i < 16; i++) n[i] = (RtNote){semi(12 - i * 2) * (i & 1 ? 1.06f : 1), semi(10 - i * 2), 45};
     rt_play(n, 16, 9);
@@ -1243,8 +1249,8 @@ static void draw_title(void) {
         rt_draw(SPR[f == 1 ? SP_WALK1 : f == 3 ? SP_WALK2 : SP_STAND], run, 118, false);
         rt_draw(SPR[(t / 8) % 2 ? SP_SPIDER1 : SP_SPIDER2], run - 40, 118, true);
         draw_sunstone(run + 34, 124, t);
-        if ((t / 25) % 2) rt_textc("PRESS SPACE TO PLAY", 146, C_WHITE);
-        rt_textc("F1 HELP  F2 CRT  M SOUND  ESC QUIT", 164, C_DGRAY);
+        if ((t / 25) % 2) rt_textc(gp_prompt("PRESS SPACE TO PLAY", "PRESS {A} TO PLAY"), 146, C_WHITE);
+        rt_textc(gp_prompt("F1 HELP  F2 CRT  M SOUND  ESC QUIT", "{BACK} MENU AND QUIT"), 164, C_DGRAY);
         break;
     }
     case 1: {
@@ -1284,7 +1290,7 @@ static void draw_title(void) {
         break;
     }
     }
-    if (G.title_page) rt_textc("< >  PAGES     SPACE  PLAY", 172, C_DGRAY);
+    if (G.title_page) rt_textc(gp_prompt("< >  PAGES     SPACE  PLAY", "< >  PAGES     {A}  PLAY"), 172, C_DGRAY);
 }
 
 static void draw_card(void) {
@@ -1313,7 +1319,7 @@ static void draw_tally(void) {
     if (G.tally_step >= 2) rt_textc(G.perfect ? "ALL GEMS!    5000" : "ALL GEMS     -", 110, G.perfect ? C_LGREEN : C_LGRAY);
     snprintf(b, sizeof(b), "SCORE  %07d", G.score);
     rt_textc_sh(b, 132, C_YELLOW);
-    if (G.tally_step >= 3 && (G.st / 20) % 2) rt_textc("PRESS SPACE", 152, C_WHITE);
+    if (G.tally_step >= 3 && (G.st / 20) % 2) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 152, C_WHITE);
 }
 
 static void draw_over(void) {
@@ -1321,7 +1327,7 @@ static void draw_over(void) {
     draw_hud();
     rt_box(70, 70, 180, 60, C_RED, C_WHITE);
     rt_textc_sh("GAME OVER", 88, C_YELLOW);
-    if (G.st > 90 && (G.st / 20) % 2) rt_textc("PRESS SPACE", 108, C_WHITE);
+    if (G.st > 90 && (G.st / 20) % 2) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 108, C_WHITE);
 }
 
 static void draw_entry(void) {
@@ -1341,7 +1347,7 @@ static void draw_entry(void) {
         else if (i == G.name_len && (G.st / 15) % 2) ch[0] = (char)('A' + G.letter);
         if (ch[0]) rt_text_ex(ch, x + 1, 100, 2, i < G.name_len ? C_YELLOW : C_WHITE, NULL);
     }
-    rt_textc("TYPE LETTERS, ENTER TO FINISH", 140, C_DGRAY);
+    rt_textc(gp_prompt("TYPE LETTERS, ENTER TO FINISH", "{A} LETTER   {START} DONE"), 140, C_DGRAY);
     rt_textc("PAD: UP/DOWN PICK, A ADD, START OK", 152, C_DGRAY);
 }
 
@@ -1357,7 +1363,7 @@ static void draw_win(void) {
     char b[32];
     snprintf(b, sizeof(b), "FINAL SCORE %07d", G.score);
     rt_textc_sh(b, 150, C_LCYAN);
-    if (t > 120 && (t / 20) % 2) rt_textc("PRESS SPACE", 172, C_WHITE);
+    if (t > 120 && (t / 20) % 2) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 172, C_WHITE);
 }
 
 static void draw_pause_overlay(void) {
@@ -1738,6 +1744,8 @@ static const RtScore DEFAULT_SCORES[RT_NSCORES] = {
     {"JET", 11000, 3}, {"GEM", 7000, 2},  {"BAT", 4000, 1},  {"OLD", 2000, 1},
 };
 
+static void pad_to_title(void) { goto_title(0); }
+
 int main(int argc, char **argv) {
     const char *shotdir = NULL;
     int start = 0;
@@ -1755,16 +1763,17 @@ int main(int argc, char **argv) {
 
     rt_audio_init();
     rt_scores_load("relic-runner", DEFAULT_SCORES);
-    for (int i = 0; i < SDL_NumJoysticks() && !rt_pad; i++)
-        if (SDL_IsGameController(i)) rt_pad = SDL_GameControllerOpen(i);
     if (start > 0) new_game(start);
     else goto_title(0);
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0, dt = 1.0 / 60.0;
     bool running = true;
+    gp.to_title = pad_to_title;
     while (running) {
         SDL_Event e;
+        rt_playing = G.state == S_PLAY && !G.paused;
+        rt_title = G.state == S_TITLE;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             else if (rt_event(&e)) {}
@@ -1780,11 +1789,11 @@ int main(int argc, char **argv) {
         if (acc > 0.25) acc = 0.25;
         while (acc >= dt) {
             rt_poll();
-            update();
+            if (!gp_open()) update();
             acc -= dt;
         }
         draw_frame();
-        rt_present();
+        rt_present_still(G.paused);
     }
     if (rt_adev) SDL_CloseAudioDevice(rt_adev);
     SDL_Quit();

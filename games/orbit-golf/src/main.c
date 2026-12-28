@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../common/pad.h"
+
 
 #define W 960
 #define H 600
@@ -83,11 +85,16 @@ static void audio_cb(void *u, Uint8 *stream, int bytes) {
             out[i] += voices[v].d[voices[v].pos++] * voices[v].vol;
         if (voices[v].pos >= voices[v].n) voices[v].d = NULL;
     }
-    for (int i = 0; i < n; i++) out[i] = tanhf(out[i]);
+    for (int i = 0; i < n; i++) out[i] = tanhf(out[i]) * gp_volume();
+
 }
 
 static void play(int id, float vol) {
+    if (id == S_SHOT) gp_rumble(0.35f, 90);
+    if (id == S_BH) gp_rumble(1.0f, 400);
+    if (id == S_SINK) gp_rumble(0.6f, 200);
     if (!adev || !snd[id].d) return;
+
     SDL_LockAudioDevice(adev);
     int slot = 0, best = -1;
     for (int v = 0; v < MAX_VOICES; v++) {
@@ -1178,7 +1185,8 @@ static void draw_card(bool final) {
         }
     }
     float bl = 0.55f + 0.45f * sinf(G.clock * 4);
-    text(final ? "CLICK OR SPACE: PLAY AGAIN    ESC: TITLE" : "CLICK OR PRESS SPACE FOR THE NEXT HOLE", W / 2, 516, 2, C(160, 220, 255), bl);
+    text(final ? gp_prompt("CLICK OR SPACE: PLAY AGAIN    ESC: TITLE", "{A}: PLAY AGAIN") : gp_prompt("CLICK OR PRESS SPACE FOR THE NEXT HOLE", "PRESS {A} FOR THE NEXT HOLE")
+, W / 2, 516, 2, C(160, 220, 255), bl);
 }
 
 static void render(void) {
@@ -1235,9 +1243,11 @@ static void render(void) {
         textg("ORBIT GOLF", W / 2, 105 + bob, 12, C(200, 245, 255), C(70, 140, 255), 1);
         text("GRAVITY MINI-GOLF IN SPACE", W / 2, 215, 3, C(190, 200, 255), 1);
         float bl = 0.72f + 0.28f * sinf(G.clock * 4);
-        text("CLICK OR PRESS SPACE TO PLAY", W / 2, 300, 2.6f, C(255, 235, 150), bl);
+        text(gp_prompt("CLICK OR PRESS SPACE TO PLAY", "PRESS {A} TO PLAY")
+, W / 2, 300, 2.6f, C(255, 235, 150), bl);
         text("DRAG BACK AND RELEASE TO SLING THE BALL", W / 2, 345, 1.8f, C(150, 170, 220), 1);
-        text("OR AIM WITH ARROWS AND HOLD SPACE FOR POWER", W / 2, 370, 1.8f, C(150, 170, 220), 1);
+        text(gp_prompt("OR AIM WITH ARROWS AND HOLD SPACE FOR POWER", "AIM WITH THE STICK, HOLD {A} FOR POWER")
+, W / 2, 370, 1.8f, C(150, 170, 220), 1);
         char buf[64];
         if (G.best) snprintf(buf, sizeof buf, "BEST ROUND: %d STROKES", G.best);
         else snprintf(buf, sizeof buf, "12 HOLES - BEND YOUR SHOTS AROUND PLANETS");
@@ -1261,7 +1271,8 @@ static void render(void) {
         if (G.hole < 2 && G.strokes == 0 && G.mode == M_AIM && !G.dragging && !G.charging && G.bannerT > 1.8f) {
             float bl = 0.55f + 0.45f * sinf(G.clock * 4);
             text("DRAG BACK AND RELEASE TO SHOOT", W / 2, H - 50, 2.4f, C(255, 255, 255), bl);
-            text("OR ARROWS TO AIM + HOLD SPACE", W / 2, H - 24, 1.6f, C(160, 190, 230), bl);
+            text(gp_prompt("OR ARROWS TO AIM + HOLD SPACE", "STICK AIMS, HOLD {A}")
+, W / 2, H - 24, 1.6f, C(160, 190, 230), bl);
         }
         if (st == ST_PLAY && G.bannerT < 2.4f) {
             float al = clampf(fminf(G.bannerT / 0.4f, (2.4f - G.bannerT) / 0.5f), 0, 1);
@@ -1277,7 +1288,8 @@ static void render(void) {
         if (st == ST_PAUSE) {
             frect(0, 0, W, H, C(0, 0, 14), 0.6f);
             textg("PAUSED", W / 2, 230, 9, C(220, 245, 255), C(100, 160, 255), 1);
-            text("ESC: RESUME     Q: QUIT TO TITLE", W / 2, 330, 2.2f, C(200, 215, 255), 1);
+            text(gp_prompt("ESC: RESUME     Q: QUIT TO TITLE", "{START}: RESUME     {BACK}: TITLE")
+, W / 2, 330, 2.2f, C(200, 215, 255), 1);
         }
     } else if (st == ST_CARD) draw_card(false);
     else if (st == ST_OVER) draw_card(true);
@@ -1389,7 +1401,10 @@ static void advance_or_start(void) {
     else if (G.st == ST_OVER && G.stateT > 0.9f) { play(S_UI, 0.6f); go(PA_START); }
 }
 
+static void pad_to_title(void) { G.st = ST_PLAY; go(PA_TITLE); }
+
 int main(int argc, char **argv) {
+
     const char *testdir = (argc == 3 && strcmp(argv[1], "--selftest") == 0) ? argv[2] : NULL;
     rng ^= (Uint32)SDL_GetPerformanceCounter() | 1u;
     if (testdir) rng = 0x1234567u;
@@ -1434,20 +1449,18 @@ int main(int argc, char **argv) {
 
     SDL_GameController *pad = NULL;
     bool running = true;
+    gp_init(win);
+    gp.to_title = pad_to_title;
+
     Uint64 prev = SDL_GetPerformanceCounter();
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (gp_event(&e, G.st == ST_PLAY, G.st == ST_TITLE)) { G.charging = false; continue; }
             switch (e.type) {
+
             case SDL_QUIT: running = false; break;
-            case SDL_CONTROLLERDEVICEADDED:
-                if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which);
-                break;
-            case SDL_CONTROLLERDEVICEREMOVED:
-                if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
-                    SDL_GameControllerClose(pad); pad = NULL;
-                }
-                break;
+
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && G.st == ST_PLAY) { G.st = ST_PAUSE; G.dragging = G.charging = false; }
                 break;
@@ -1516,8 +1529,10 @@ int main(int argc, char **argv) {
             }
         }
         Input in = {0};
+        pad = gp_pad(0);
         const Uint8 *ks = SDL_GetKeyboardState(NULL);
-        in.aim = (ks[SDL_SCANCODE_RIGHT] || ks[SDL_SCANCODE_D]) - (ks[SDL_SCANCODE_LEFT] || ks[SDL_SCANCODE_A]);
+        in.aim
+ = (ks[SDL_SCANCODE_RIGHT] || ks[SDL_SCANCODE_D]) - (ks[SDL_SCANCODE_LEFT] || ks[SDL_SCANCODE_A]);
         in.slow = ks[SDL_SCANCODE_LSHIFT] || ks[SDL_SCANCODE_RSHIFT];
         if (pad) {
             float ax = (float)SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
@@ -1531,13 +1546,14 @@ int main(int argc, char **argv) {
         float dt = (float)(now - prev) / (float)SDL_GetPerformanceFrequency();
         prev = now;
         if (dt > 1 / 30.0f) dt = 1 / 30.0f;
-        step(dt, in);
+        if (!gp_open()) step(dt, in);
         render();
-        SDL_RenderPresent(ren);
+        gp_present(ren, G.st == ST_PAUSE);
+
     }
 
-    if (pad) SDL_GameControllerClose(pad);
-    if (adev) SDL_CloseAudioDevice(adev);
+    if (adev)
+ SDL_CloseAudioDevice(adev);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

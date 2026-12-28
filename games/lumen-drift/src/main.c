@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../common/pad.h"
+
 
 #define W 960
 #define H 600
@@ -51,11 +53,16 @@ static void audio_cb(void *u, Uint8 *stream, int bytes) {
             out[i] += voices[v].d[voices[v].pos++] * voices[v].vol;
         if (voices[v].pos >= voices[v].n) voices[v].d = NULL;
     }
-    for (int i = 0; i < n; i++) out[i] = tanhf(out[i]); /* soft clip */
+    for (int i = 0; i < n; i++) out[i] = tanhf(out[i]) * gp_volume(); /* soft clip */
+
 }
 
 static void play(int id, float vol) {
+    if (id == S_HIT) gp_rumble(1.0f, 300);
+    if (id == S_FLARE) gp_rumble(0.4f, 140);
+    if (id == S_KILL) gp_rumble(0.3f, 80);
     if (!adev || !snd[id].d) return;
+
     SDL_LockAudioDevice(adev);
     int slot = 0, best = -1;
     for (int v = 0; v < MAX_VOICES; v++) {
@@ -700,13 +707,15 @@ static void draw_overlay(void) {
             "SHADOWS SLOW DOWN INSIDE YOUR LIGHT. WATCH FOR GOLDEN EYES.",
         };
         for (int i = 0; i < 7; i++) text(lines[i], W / 2.0f, 262 + i * 24, 2, 200, 200, 215, 235, true);
-        if (blink) text_shadowed("PRESS ENTER TO BEGIN", W / 2.0f, 456, 3, 255, 240, 200, 255);
+        if (blink) text_shadowed(gp_prompt("PRESS ENTER TO BEGIN", "PRESS {A} TO BEGIN")
+, W / 2.0f, 456, 3, 255, 240, 200, 255);
         snprintf(buf, sizeof buf, "BEST %d     F11 FULLSCREEN     ESC QUIT", G.best);
         text(buf, W / 2.0f, 560, 1.5f, 130, 130, 160, 220, true);
     } else if (G.st == ST_PAUSE) {
         dim(150);
         text_shadowed("PAUSED", W / 2.0f, 230, 7, 255, 225, 170, 255);
-        text("P / ESC  RESUME        Q  QUIT TO TITLE", W / 2.0f, 320, 2, 200, 200, 215, 235, true);
+        text(gp_prompt("P / ESC  RESUME        Q  QUIT TO TITLE", "{START}  RESUME        {BACK}  TITLE")
+, W / 2.0f, 320, 2, 200, 200, 215, 235, true);
     } else if (G.st == ST_OVER) {
         dim((Uint8)clampf(G.stateT * 300, 0, 170));
         text_shadowed("THE LIGHT FADES", W / 2.0f, 150, 6, 255, 190, 150, 255);
@@ -719,7 +728,8 @@ static void draw_overlay(void) {
         text(buf, W / 2.0f, 330, 2, 200, 200, 215, 235, true);
         snprintf(buf, sizeof buf, "BEST %d", G.best);
         text(buf, W / 2.0f, 362, 2, 150, 150, 180, 220, true);
-        if (G.stateT > 0.8f) text("ENTER  PLAY AGAIN        ESC  TITLE", W / 2.0f, 430, 2, 255, 240, 200, 255, true);
+        if (G.stateT > 0.8f) text(gp_prompt("ENTER  PLAY AGAIN        ESC  TITLE", "{A}  PLAY AGAIN        {BACK}  TITLE")
+, W / 2.0f, 430, 2, 255, 240, 200, 255, true);
     }
 }
 
@@ -823,7 +833,10 @@ static int selftest(const char *dir) {
     return 0;
 }
 
+static void pad_to_title(void) { reset_game(); G.st = ST_TITLE; }
+
 int main(int argc, char **argv) {
+
     const char *testdir = (argc == 3 && strcmp(argv[1], "--selftest") == 0) ? argv[2] : NULL;
     rng ^= (Uint32)SDL_GetPerformanceCounter() | 1u;
 
@@ -865,22 +878,19 @@ int main(int argc, char **argv) {
 
     SDL_GameController *pad = NULL;
     bool running = true;
+    gp_init(win);
+    gp.to_title = pad_to_title;
+
     Uint64 prev = SDL_GetPerformanceCounter();
     while (running) {
         Input in = {0};
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (gp_event(&e, G.st == ST_PLAY, G.st == ST_TITLE)) continue;
             switch (e.type) {
+
             case SDL_QUIT: running = false; break;
-            case SDL_CONTROLLERDEVICEADDED:
-                if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which);
-                break;
-            case SDL_CONTROLLERDEVICEREMOVED:
-                if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
-                    SDL_GameControllerClose(pad); pad = NULL;
-                    if (G.st == ST_PLAY) G.st = ST_PAUSE;
-                }
-                break;
+
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && G.st == ST_PLAY) G.st = ST_PAUSE;
                 break;
@@ -924,8 +934,10 @@ int main(int argc, char **argv) {
             }
             }
         }
+        pad = gp_pad(0);
         const Uint8 *ks = SDL_GetKeyboardState(NULL);
-        in.move.x = (float)((ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) - (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]));
+        in.move.x
+ = (float)((ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) - (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]));
         in.move.y = (float)((ks[SDL_SCANCODE_S] || ks[SDL_SCANCODE_DOWN]) - (ks[SDL_SCANCODE_W] || ks[SDL_SCANCODE_UP]));
         if (pad) {
             float ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
@@ -939,15 +951,16 @@ int main(int argc, char **argv) {
         float dt = (float)(now - prev) / (float)SDL_GetPerformanceFrequency();
         prev = now;
         if (dt > 1 / 30.0f) dt = 1 / 30.0f;
-        step(dt, in);
+        if (!gp_open()) step(dt, in);
 
         int ww, wh;
+
         SDL_GetRendererOutputSize(ren, &ww, &wh);
         render(ww, wh, G.st != ST_TITLE);
-        SDL_RenderPresent(ren);
+        gp_present(ren, G.st == ST_PAUSE);
     }
 
-    if (pad) SDL_GameControllerClose(pad);
+
     if (adev) SDL_CloseAudioDevice(adev);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

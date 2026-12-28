@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pulse Lanes
+Comment=Four-lane rhythm game
+Exec=@BIN@
+Icon=pulse-lanes
+Terminal=false
+Categories=Game;ArcadeGame;

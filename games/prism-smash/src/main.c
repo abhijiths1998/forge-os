@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../common/pad.h"
+
 
 #define W 960
 #define H 600
@@ -94,11 +96,16 @@ static void audio_cb(void *u, Uint8 *stream, int bytes) {
             voices[v].pos += voices[v].rate;
         }
     }
-    for (int i = 0; i < n; i++) out[i] = tanhf(out[i]);
+    for (int i = 0; i < n; i++) out[i] = tanhf(out[i]) * gp_volume();
+
 }
 
 static void play(int id, float vol, float rate) {
+    if (id == S_BOOM && !quiet) gp_rumble(0.6f, 180);
+    if (id == S_LOSE && !quiet) gp_rumble(1.0f, 400);
+    if (id == S_PADDLE && !quiet) gp_rumble(0.2f, 50);
     if (!adev || !snd[id].d || quiet) return;
+
     SDL_LockAudioDevice(adev);
     int slot = 0;
     float best = -1;
@@ -1175,9 +1182,12 @@ static void draw_overlay(void) {
             text(s, x, y, sc, c, 1, false);
         }
         text_sh("NEON BRICK BREAKER", W / 2.0f, 225, 3, (Col){170, 190, 255}, 1);
-        text_sh("PRESS ENTER OR CLICK TO START", W / 2.0f, 380, 3, C_WHITE, blink);
-        text("MOUSE OR ARROWS: MOVE   CLICK OR SPACE: LAUNCH AND FIRE", W / 2.0f, 440, 2, (Col){150, 160, 200}, 1, true);
-        text("ESC: PAUSE   F11: FULLSCREEN", W / 2.0f, 466, 2, (Col){150, 160, 200}, 1, true);
+        text_sh(gp_prompt("PRESS ENTER OR CLICK TO START", "PRESS {A} TO START")
+, W / 2.0f, 380, 3, C_WHITE, blink);
+        text(gp_prompt("MOUSE OR ARROWS: MOVE   CLICK OR SPACE: LAUNCH AND FIRE", "STICK OR D-PAD: MOVE   {A}: LAUNCH AND FIRE")
+, W / 2.0f, 440, 2, (Col){150, 160, 200}, 1, true);
+        text(gp_prompt("ESC: PAUSE   F11: FULLSCREEN", "{START}: PAUSE   {BACK}: MENU")
+, W / 2.0f, 466, 2, (Col){150, 160, 200}, 1, true);
         char b[40]; snprintf(b, sizeof b, "BEST %07d", G.best);
         text(b, W / 2.0f, 520, 3, (Col){255, 210, 90}, 1, true);
         return;
@@ -1191,7 +1201,8 @@ static void draw_overlay(void) {
     if (G.st == ST_PLAY && G.ph == PH_RUN && G.phT < 30) {
         for (int i = 0; i < MAX_BALLS; i++)
             if (G.balls[i].alive && G.balls[i].stuck) {
-                text_sh("CLICK OR SPACE TO LAUNCH", W / 2.0f, 470, 2, C_WHITE, blink);
+                text_sh(gp_prompt("CLICK OR SPACE TO LAUNCH", "{A} TO LAUNCH")
+, W / 2.0f, 470, 2, C_WHITE, blink);
                 break;
             }
     }
@@ -1199,7 +1210,8 @@ static void draw_overlay(void) {
     if (G.st == ST_PAUSE) {
         fillr(0, 0, W, H, (Col){4, 2, 14}, 0.7f);
         text_sh("PAUSED", W / 2.0f, 220, 8, C_WHITE, 1);
-        text_sh("ESC: RESUME     Q: QUIT TO TITLE", W / 2.0f, 320, 2, (Col){170, 190, 255}, 1);
+        text_sh(gp_prompt("ESC: RESUME     Q: QUIT TO TITLE", "{START}: RESUME     {BACK}: TITLE")
+, W / 2.0f, 320, 2, (Col){170, 190, 255}, 1);
     }
     if (G.st == ST_OVER) {
         float a = clampf(G.stateT * 2, 0, 1);
@@ -1212,7 +1224,8 @@ static void draw_overlay(void) {
         text_sh(b, W / 2.0f, 315, 2, (Col){170, 190, 255}, a);
         if (G.newBest && G.score > 0) text_sh("NEW BEST!", W / 2.0f, 355, 4, hsv(G.t, 0.6f, 1), a * blink);
         else { snprintf(b, sizeof b, "BEST %07d", G.best); text_sh(b, W / 2.0f, 355, 3, (Col){255, 210, 90}, a); }
-        if (G.stateT > 0.8f) text_sh("PRESS ENTER TO PLAY AGAIN", W / 2.0f, 440, 3, C_WHITE, blink);
+        if (G.stateT > 0.8f) text_sh(gp_prompt("PRESS ENTER TO PLAY AGAIN", "PRESS {A} TO PLAY AGAIN")
+, W / 2.0f, 440, 3, C_WHITE, blink);
     }
 }
 
@@ -1278,7 +1291,10 @@ static int selftest(const char *dir) {
     return G.st == ST_OVER ? 0 : 1;
 }
 
+static void pad_to_title(void) { save_best(); start_demo(); }
+
 int main(int argc, char **argv) {
+
     const char *testdir = (argc == 3 && strcmp(argv[1], "--selftest") == 0) ? argv[2] : NULL;
     rng ^= (Uint32)SDL_GetPerformanceCounter() | 1u;
 
@@ -1315,13 +1331,18 @@ int main(int argc, char **argv) {
 
     SDL_GameController *pad = NULL;
     bool running = true, cursor = true;
+    gp_init(win);
+    gp.to_title = pad_to_title;
+
     float mouse_x = W / 2.0f;
     Uint64 prev = SDL_GetPerformanceCounter();
     while (running) {
         Input in = {0};
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (gp_event(&e, G.st == ST_PLAY, G.st == ST_TITLE)) continue;
             switch (e.type) {
+
             case SDL_QUIT: running = false; break;
             case SDL_MOUSEMOTION: mouse_x = (float)e.motion.x; in.hasT = true; in.tx = mouse_x; break;
             case SDL_MOUSEBUTTONDOWN:
@@ -1331,15 +1352,7 @@ int main(int argc, char **argv) {
                 else if (G.st == ST_OVER && G.stateT > 0.8f) start_game();
                 else if (G.st == ST_PAUSE) G.st = ST_PLAY;
                 break;
-            case SDL_CONTROLLERDEVICEADDED:
-                if (!pad) pad = SDL_GameControllerOpen(e.cdevice.which);
-                break;
-            case SDL_CONTROLLERDEVICEREMOVED:
-                if (pad && e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad))) {
-                    SDL_GameControllerClose(pad); pad = NULL;
-                    if (G.st == ST_PLAY) G.st = ST_PAUSE;
-                }
-                break;
+
             case SDL_WINDOWEVENT:
                 if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST && G.st == ST_PLAY) G.st = ST_PAUSE;
                 break;
@@ -1382,8 +1395,10 @@ int main(int argc, char **argv) {
             }
             }
         }
+        pad = gp_pad(0);
         const Uint8 *ks = SDL_GetKeyboardState(NULL);
-        in.axis = (float)((ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) - (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]));
+        in.axis
+ = (float)((ks[SDL_SCANCODE_D] || ks[SDL_SCANCODE_RIGHT]) - (ks[SDL_SCANCODE_A] || ks[SDL_SCANCODE_LEFT]));
         in.held = ks[SDL_SCANCODE_SPACE] || (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK);
         if (pad) {
             float ax = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
@@ -1400,14 +1415,15 @@ int main(int argc, char **argv) {
         float dt = (float)(now - prev) / (float)SDL_GetPerformanceFrequency();
         prev = now;
         if (dt > 1 / 30.0f) dt = 1 / 30.0f;
-        step(dt, in);
+        if (!gp_open()) step(dt, in);
         render();
-        SDL_RenderPresent(ren);
+        gp_present(ren, G.st == ST_PAUSE);
     }
 
+
     save_best();
-    if (pad) SDL_GameControllerClose(pad);
-    if (adev) SDL_CloseAudioDevice(adev);
+    if (adev)
+ SDL_CloseAudioDevice(adev);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

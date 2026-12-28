@@ -3,12 +3,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'gamepad.dart';
 import 'games.dart';
+import 'install.dart' as arch;
 import 'scores.dart';
 import 'title_strip.dart';
 
@@ -40,6 +42,10 @@ class ArcadeHome extends StatefulWidget {
     this.onQuit,
     this.loadScoresFor = loadScores,
     this.pad,
+    this.padInfo,
+    this.isInstalled = arch.gameInstalled,
+    this.installPlan = arch.installPlan,
+    this.install = arch.installPackage,
   });
 
   final List<Game> games;
@@ -50,6 +56,14 @@ class ArcadeHome extends StatefulWidget {
 
   /// Gamepad actions, if there is a pad.
   final Stream<PadAction>? pad;
+
+  /// The pad that is plugged in now, for the button hints.
+  final ValueListenable<PadInfo?>? padInfo;
+
+  final bool Function(Game) isInstalled;
+  final Future<List<String>> Function(String) installPlan;
+  final Future<String?> Function(String) install;
+
 
   @override
   State<ArcadeHome> createState() => _ArcadeHomeState();
@@ -66,6 +80,13 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
   late Future<List<ScoreEntry>> _scores;
   StreamSubscription<PadAction>? _padSub;
   final _cardKeys = <int, GlobalKey>{};
+  final _detailScroll = ScrollController();
+
+  /// The open "install this?" question, and which of its buttons is chosen.
+  List<String>? _asking;
+  bool _yes = false;
+  bool _installing = false;
+
 
   Game? get _game => widget.games.isEmpty ? null : widget.games[_selected];
 
@@ -81,6 +102,8 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _padSub?.cancel();
+    _detailScroll.dispose();
+
     super.dispose();
   }
 
@@ -102,6 +125,7 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
       _error = null;
       _scores = _loadScores();
     });
+    if (_detailScroll.hasClients) _detailScroll.jumpTo(0);
     final ctx = _cardKeys[i]?.currentContext;
     if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 150));
   }
@@ -110,7 +134,9 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
 
   Future<void> _play() async {
     final g = _game;
-    if (g == null || _launching != null) return;
+    if (g == null || _launching != null || _installing) return;
+    if (g.package != null && !widget.isInstalled(g)) return _ask(g);
+
     setState(() {
       _launching = g.id;
       _error = null;
@@ -125,8 +151,49 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
     if (mounted) setState(() => _launching = null);
   }
 
+  // Nothing is installed without the list being shown and a yes; then the
+  // system's own password prompt follows.
+  Future<void> _ask(Game g) async {
+    final plan = await widget.installPlan(g.package!);
+    if (!mounted) return;
+    setState(() {
+      _error = plan.isEmpty ? "Couldn't look up ${g.package}. Is the package list up to date?" : null;
+      _asking = plan.isEmpty ? null : plan;
+      _yes = false;
+    });
+  }
+
+  Future<void> _answer(bool yes) async {
+    final g = _game!;
+    setState(() {
+      _asking = null;
+      _installing = yes;
+    });
+    if (!yes) return;
+    final error = await widget.install(g.package!);
+    if (!mounted) return;
+    setState(() {
+      _installing = false;
+      _error = error;
+    });
+  }
+
   void _onPad(PadAction a) {
     if (!_active) return;
+    if (_asking != null) {
+      switch (a) {
+        case PadAction.left || PadAction.right:
+          setState(() => _yes = !_yes);
+        case PadAction.select:
+          _answer(_yes);
+        case PadAction.back:
+          _answer(false);
+        default:
+          break;
+      }
+      return;
+    }
+
     switch (a) {
       case PadAction.select:
         _play();
@@ -140,12 +207,38 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
         _select(moveSelection(_selected, widget.games.length, _columns, LogicalKeyboardKey.arrowUp));
       case PadAction.down:
         _select(moveSelection(_selected, widget.games.length, _columns, LogicalKeyboardKey.arrowDown));
+      case PadAction.scrollUp:
+        _scrollDetails(-160);
+      case PadAction.scrollDown:
+        _scrollDetails(160);
     }
+  }
+
+  void _scrollDetails(double by) {
+    if (!_detailScroll.hasClients) return;
+    _detailScroll.animateTo(
+      (_detailScroll.offset + by).clamp(0.0, _detailScroll.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 150),
+      curve: Curves.easeOut,
+    );
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final k = event.logicalKey;
+    if (_asking != null) {
+      if (k == LogicalKeyboardKey.escape) {
+        _answer(false);
+      } else if (k == LogicalKeyboardKey.enter ||
+          k == LogicalKeyboardKey.numpadEnter ||
+          k == LogicalKeyboardKey.space) {
+        _answer(_yes);
+      } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
+        setState(() => _yes = !_yes);
+      }
+      return KeyEventResult.handled;
+    }
+
     if (k == LogicalKeyboardKey.escape) {
       _quit();
     } else if (k == LogicalKeyboardKey.enter ||
@@ -179,6 +272,8 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
             Expanded(
               child: widget.games.isEmpty
                   ? _empty(p)
+                  : _asking != null
+                  ? _question(p, _game!)
                   : Padding(
                       padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
                       child: Row(
@@ -191,11 +286,82 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
                       ),
                     ),
             ),
+            if (widget.padInfo != null) _padHints(p),
           ],
         ),
       ),
     );
   }
+
+  Widget _padHints(ForgePalette p) => ValueListenableBuilder<PadInfo?>(
+        valueListenable: widget.padInfo!,
+        builder: (context, pad, _) => pad == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  _asking != null
+                      ? '${pad.selectLabel}: choose    ${pad.backLabel}: cancel'
+                      : '${pad.selectLabel}: play    ${pad.backLabel}: quit    Right stick: scroll',
+                  style: TextStyle(fontSize: 12, color: p.dimText),
+                ),
+              ),
+      );
+
+  Widget _question(ForgePalette p, Game g) => Center(
+        child: SizedBox(
+          width: 460,
+          child: GlassCard(
+            palette: p,
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Install ${g.name}?',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: p.text)),
+                const SizedBox(height: 8),
+                Text('These packages will be installed from Arch Linux. The system will ask for your password.',
+                    style: TextStyle(fontSize: 13, height: 1.4, color: p.text)),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final line in _asking!)
+                        Text(line, style: TextStyle(fontSize: 12.5, color: p.dimText)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(children: [
+                  Expanded(child: _choice(p, 'Cancel', !_yes, () => _answer(false))),
+                  const SizedBox(width: 10),
+                  Expanded(child: _choice(p, 'Install', _yes, () => _answer(true))),
+                ]),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _choice(ForgePalette p, String label, bool chosen, VoidCallback onTap) => Material(
+        color: chosen ? p.accent : p.hover,
+        borderRadius: BorderRadius.circular(24),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: SizedBox(
+            height: 46,
+            child: Center(
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w800, color: chosen ? p.onAccent : p.text)),
+            ),
+          ),
+        ),
+      );
 
   Widget _empty(ForgePalette p) => Center(
         child: Text('No games installed. Is forge-games installed?',
@@ -230,7 +396,13 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: Cover(game: g, palette: p, radius: 8)),
+          Expanded(
+            child: Stack(fit: StackFit.expand, children: [
+              Cover(game: g, palette: p, radius: 8),
+              if (g.padTested) const Positioned(right: 6, bottom: 6, child: PadMark()),
+            ]),
+          ),
+
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 8, 4, 2),
             child: Text(g.name,
@@ -252,7 +424,9 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
         children: [
           Expanded(
             child: ListView(
+              controller: _detailScroll,
               padding: EdgeInsets.zero,
+
               children: [
                 AspectRatio(aspectRatio: 1.6, child: Cover(game: g, palette: p, radius: 10)),
                 const SizedBox(height: 14),
@@ -264,6 +438,15 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
                   ),
                   if (g.needsGpu) GpuBadge(palette: p),
                 ]),
+                if (g.padTested) ...[
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Icon(Icons.sports_esports, size: 16, color: p.accent),
+                    const SizedBox(width: 6),
+                    Text('Works with a controller', style: TextStyle(fontSize: 12, color: p.text)),
+                  ]),
+                ],
+
                 const SizedBox(height: 8),
                 Text(g.description,
                     style: TextStyle(fontSize: 13, height: 1.4, color: p.text.withValues(alpha: 0.8))),
@@ -283,8 +466,14 @@ class _ArcadeHomeState extends State<ArcadeHome> with WidgetsBindingObserver {
             ),
           PlayButton(
             palette: p,
-            label: _launching == g.id ? 'Starting...' : 'Play',
-            onTap: _launching == null ? _play : null,
+            label: _installing
+                ? 'Installing...'
+                : g.package != null && !widget.isInstalled(g)
+                    ? (g.sizeMb == null ? 'Install' : 'Install (${g.sizeMb} MB)')
+                    : _launching == g.id
+                        ? 'Starting...'
+                        : 'Play',
+            onTap: _launching == null && !_installing ? _play : null,
           ),
         ],
       ),
@@ -381,6 +570,18 @@ class Cover extends StatelessWidget {
       ),
     );
   }
+}
+
+/// On the card of a game that was played through with a controller.
+class PadMark extends StatelessWidget {
+  const PadMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+        child: const Icon(Icons.sports_esports, size: 15, color: Colors.white),
+      );
 }
 
 class GpuBadge extends StatelessWidget {

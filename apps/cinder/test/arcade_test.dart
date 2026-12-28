@@ -119,6 +119,53 @@ void main() {
     expect(quits, [true]);
   });
 
+  testWidgets('a game not installed asks first, and Cancel installs nothing', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final installed = <String>[];
+    final launched = <String>[];
+    final pad = StreamController<PadAction>();
+    addTearDown(pad.close);
+    final p = ForgePalette.of(forgeGlass);
+    await tester.pumpWidget(MaterialApp(
+      theme: p.materialTheme(),
+      home: ArcadeHome(
+        games: const [
+          Game(id: 'k', name: 'Kart', description: '', controls: [], needsGpu: false,
+              exec: '/nonexistent', cover: '', package: 'kart', sizeMb: 774),
+        ],
+        palette: p,
+        launch: (g) async => launched.add(g.id),
+        isInstalled: (_) => false,
+        installPlan: (_) async => ['kart 1.0 (10.0 MB to download)'],
+        install: (name) async {
+          installed.add(name);
+          return null;
+        },
+        pad: pad.stream,
+      ),
+    ));
+    Future<void> send(PadAction a) async {
+      pad.add(a);
+      await tester.idle();
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Install (774 MB)'), findsOneWidget);
+    await send(PadAction.select);
+    expect(find.text('Install Kart?'), findsOneWidget);
+    expect(find.textContaining('kart 1.0'), findsOneWidget);
+    // Cancel is what is chosen first.
+    await send(PadAction.select);
+    expect(installed, isEmpty);
+    await send(PadAction.select);
+    await send(PadAction.right);
+    await send(PadAction.select);
+    expect(installed, ['kart']);
+    expect(launched, isEmpty);
+  });
+
   testWidgets('no games shows a message, not a crash', (tester) async {
     final p = ForgePalette.of(forgeGlass);
     await tester.pumpWidget(MaterialApp(

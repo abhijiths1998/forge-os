@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Quarter Turn
+Comment=Turn blocks and clear colours
+Exec=@BIN@
+Icon=quarter-turn
+Terminal=false
+Categories=Game;ArcadeGame;

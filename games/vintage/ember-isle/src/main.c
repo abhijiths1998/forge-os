@@ -690,6 +690,8 @@ static void spark_burst(V3 p, int n, Uint32 c1, Uint32 c2, float spd) {
 static float semi(int s) { return 440.0f * powf(2.0f, s / 12.0f); }
 static void sfx_ember(void) { RtNote n[] = {{1568, 1568, 40}, {2093, 2093, 40}, {2637, 2637, 70}}; rt_play(n, 3, 4); }
 static void sfx_beacon(void) {
+    gp_rumble(0.6f, 300);
+   
     static const int sc[] = {-9, -5, 0, 3, 7, 12};
     RtNote n[12];
     for (int i = 0; i < 6; i++) {
@@ -698,7 +700,9 @@ static void sfx_beacon(void) {
     }
     rt_play(n, 12, 7);
 }
-static void sfx_splash(void) { RtNote n[] = {{900, 200, 90}, {500, 120, 120}}; rt_play(n, 2, 3); }
+static void sfx_splash(void) {
+    gp_rumble(0.5f, 150);
+    RtNote n[] = {{900, 200, 90}, {500, 120, 120}}; rt_play(n, 2, 3); }
 static void sfx_step(bool sand) { rt_tone(sand ? 110 : 75, 55, 14, 0); }
 static void sfx_jump(void) { rt_tone(180, 360, 60, 2); }
 static void sfx_bleat(void) {
@@ -1223,8 +1227,8 @@ static void draw_title(void) {
     case 0:
         draw_logo(22);
         rt_textc_sh("RELIGHT THE SEVEN BEACONS", 50, C_WHITE);
-        if ((G.st / 25) % 2) rt_textc_sh("PRESS SPACE TO BEGIN", 160, C_YELLOW);
-        rt_textc_sh("F2 CRT   M SOUND   ESC QUIT", 182, C_LGRAY);
+        if ((G.st / 25) % 2) rt_textc_sh(gp_prompt("PRESS SPACE TO BEGIN", "PRESS {A} TO BEGIN"), 160, C_YELLOW);
+        rt_textc_sh(gp_prompt("F2 CRT   M SOUND   ESC QUIT", "{BACK} MENU AND QUIT"), 182, C_LGRAY);
         break;
     case 1: {
         rt_box(24, 20, 272, 162, C_BLUE, C_WHITE);
@@ -1257,7 +1261,7 @@ static void draw_intro(void) {
                               "EACH BEACON NEEDS 3 EMBERS TO BURN.", "LIGHT THEM ALL, THEN RETURN TO", "THE LIGHTHOUSE AND REKINDLE IT.", "",
                               "THE SUN IS ALREADY SINKING..."};
     for (int i = 0; i < 8; i++) rt_textc(L[i], 54 + i * 11, i == 7 ? C_YELLOW : C_WHITE);
-    if ((G.st / 25) % 2 && G.st > 30) rt_textc("PRESS SPACE", 142, C_LCYAN);
+    if ((G.st / 25) % 2 && G.st > 30) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 142, C_LCYAN);
 }
 
 static void draw_win(void) {
@@ -1272,7 +1276,7 @@ static void draw_win(void) {
     rt_textc(b, 96, C_WHITE);
     snprintf(b, sizeof(b), "SCORE       %07d", G.score);
     rt_textc(b, 112, C_LCYAN);
-    if (G.st > 120 && (G.st / 25) % 2) rt_textc("PRESS SPACE", 134, C_WHITE);
+    if (G.st > 120 && (G.st / 25) % 2) rt_textc(gp_prompt("PRESS SPACE", "PRESS {A}"), 134, C_WHITE);
 }
 
 static void draw_entry(void) {
@@ -1288,7 +1292,7 @@ static void draw_entry(void) {
         else if (i == G.name_len && (G.st / 15) % 2) ch[0] = (char)('A' + G.letter);
         if (ch[0]) rt_text_ex(ch, x + 1, 98, 2, i < G.name_len ? C_YELLOW : C_WHITE, NULL);
     }
-    rt_textc("TYPE, THEN ENTER", 132, C_LGRAY);
+    rt_textc(gp_prompt("TYPE, THEN ENTER", "{A} LETTER   {START} DONE"), 132, C_LGRAY);
 }
 
 static void draw_frame(void) {
@@ -1610,6 +1614,8 @@ static const RtScore DEFAULT_SCORES[RT_NSCORES] = {
     {"OAK", 6000, 5},  {"FOG", 4000, 4},  {"SEA", 2500, 3},  {"ASH", 1000, 1},
 };
 
+static void pad_to_title(void) { goto_title(0); }
+
 int main(int argc, char **argv) {
     const char *shotdir = NULL;
     for (int i = 1; i < argc; i++)
@@ -1629,15 +1635,16 @@ int main(int argc, char **argv) {
 
     rt_audio_init();
     rt_scores_load("ember-isle", DEFAULT_SCORES);
-    for (int i = 0; i < SDL_NumJoysticks() && !rt_pad; i++)
-        if (SDL_IsGameController(i)) rt_pad = SDL_GameControllerOpen(i);
     goto_title(0);
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0, dt = 1.0 / 60.0;
     bool running = true;
+    gp.to_title = pad_to_title;
     while (running) {
         SDL_Event e;
+        rt_playing = G.state == S_PLAY && !G.paused;
+        rt_title = G.state == S_TITLE;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             else if (rt_event(&e)) {}
@@ -1659,11 +1666,11 @@ int main(int argc, char **argv) {
         if (acc > 0.25) acc = 0.25;
         while (acc >= dt) {
             rt_poll();
-            update();
+            if (!gp_open()) update();
             acc -= dt;
         }
         draw_frame();
-        rt_present();
+        rt_present_still(G.paused);
     }
     if (rt_adev) SDL_CloseAudioDevice(rt_adev);
     SDL_Quit();

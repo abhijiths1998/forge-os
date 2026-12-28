@@ -31,3 +31,14 @@ smaller is better.
 
 Not tested on hardware: the gamepad reader (only its event parsing is) and the
 window drag under Hyprland.
+
+## Controllers and games from Arch
+
+Cinder works by pad: d-pad or stick to move, the bottom button to play, the
+right one to go back, the right stick to scroll the details. Pads can be
+plugged in and out while it runs, and the hints name the buttons of the pad in
+use. A card shows the pad mark when `padTested` is true in games.json.
+
+An entry with `package` is not part of forge-games. While its `exec` is missing
+the button says Install: Cinder shows the full `pacman` list with sizes, and
+only after a yes runs `pkexec pacman -S --needed`.

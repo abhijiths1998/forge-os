@@ -17,6 +17,9 @@ class Game {
     this.highScoreFile,
     this.highScoreFormat,
     this.lowerIsBetter = false,
+    this.package,
+    this.sizeMb,
+    this.padTested = false,
   });
 
   factory Game.fromJson(Map<String, dynamic> j) => Game(
@@ -33,6 +36,10 @@ class Game {
         highScoreFile: j['highScoreFile'] as String?,
         highScoreFormat: j['highScoreFormat'] as String?,
         lowerIsBetter: (j['lowerIsBetter'] as bool?) ?? false,
+        package: _packageName(j['package']),
+        sizeMb: (j['sizeMb'] as num?)?.toInt(),
+        padTested: (j['padTested'] as bool?) ?? false,
+
       );
 
   final String id;
@@ -53,7 +60,21 @@ class Game {
 
   /// Orbit Golf counts strokes, so its best is the smallest.
   final bool lowerIsBetter;
+
+  /// A game from Arch's repositories, installed only when asked for; null for
+  /// the ones that come with forge-games.
+  final String? package;
+
+  /// Installed size, for the Install button.
+  final int? sizeMb;
+
+  /// Played from menu to quit with a controller.
+  final bool padTested;
 }
+
+/// A package name and nothing else: it ends up in a command line.
+String? _packageName(Object? v) =>
+    v is String && RegExp(r'^[a-z0-9][a-z0-9+_.@-]*$').hasMatch(v) ? v : null;
 
 /// Where games.json is: FORGE_GAMES_JSON, for tests and for trying a build
 /// before it is installed.
