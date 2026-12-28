@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/dock_model.dart';
 import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
@@ -113,7 +114,7 @@ class ShortcutPanel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(target == null ? 'Window: none focused' : 'Window: ${target.title.isEmpty ? target.appId : target.title}',
+          Text(target == null ? 'Window: none focused' : 'Window: ${target.title.isEmpty ? windowName(target, s.appFor(target)) : target.title}',
               maxLines: 1, overflow: TextOverflow.ellipsis, style: style.strong),
           const SizedBox(height: 10),
           grid(windowItems, enabled: target != null),

@@ -15,13 +15,14 @@ use forge_ipc::{
 };
 use smithay::{
     desktop::Window,
+    wayland::seat::WaylandFocus as _,
     reexports::{
         calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
         wayland_server::Resource,
     },
 };
 
-use crate::state::{Forge, win_data};
+use crate::state::{ClientState, Forge, win_data};
 
 struct Subscriber {
     stream: UnixStream,
@@ -215,6 +216,15 @@ impl Forge {
         self.ipc.subscribers.retain_mut(|s| frames.iter().all(|f| send(&mut s.stream, &mut s.backlog, f)));
     }
 
+    /// The box a window comes from: the app id its security context names, ""
+    /// if it names none. None for a window from outside any box.
+    fn boxed_app(&self, w: &Window) -> Option<String> {
+        let surface = w.wl_surface()?;
+        let client = self.display_handle.get_client(surface.id()).ok()?;
+        let data = client.get_data::<ClientState>()?;
+        data.sandboxed.then(|| data.app.as_ref().map(|(id, _)| id.clone()).unwrap_or_default())
+    }
+
     pub fn comp_state(&self) -> CompState {
         let focused = self.focused_window();
         let info = |w: &Window, minimized: bool| {
@@ -233,6 +243,7 @@ impl Forge {
                 fullscreen,
                 xwayland: w.x11_surface().is_some(),
                 attention: win_data(w, |d| d.attention),
+                boxed: self.boxed_app(w),
             }
         };
         let toplevels = self

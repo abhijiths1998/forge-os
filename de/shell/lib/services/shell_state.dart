@@ -506,7 +506,7 @@ class ShellState extends ChangeNotifier {
 
   void _noteFocus() {
     final f = focused;
-    if (f != null) _lastUsed[appFor(f)?.id ?? f.appId] = f.id;
+    if (f != null) _lastUsed[dockId(f, appFor(f))] = f.id;
   }
 
   void dockClicked(DockEntry e) {
@@ -634,8 +634,11 @@ class ShellState extends ChangeNotifier {
     };
   }
 
-  /// The app for a running window (by app id, wm class or desktop id).
+  /// The app for a running window (by app id, wm class or desktop id); for a
+  /// window from a box, only by the box's own app id.
   DesktopApp? appFor(Toplevel t) {
+    final boxed = t.boxed;
+    if (boxed != null) return boxedApp(apps, boxed);
     // A window of a binary from before 2.0 still says the old id.
     final id = currentAppId(t.appId).toLowerCase();
     if (id.isEmpty) return null;

@@ -896,6 +896,11 @@ class Toplevel {
   /// has the keyboard.
   final bool attention;
 
+  /// Set for a window from a box (the security-context protocol): the app
+  /// id the box was started for, "" if it names none. Such a window is
+  /// known by this alone: its app_id and title are its own words.
+  final String? boxed;
+
   const Toplevel({
     required this.id,
     required this.appId,
@@ -907,6 +912,7 @@ class Toplevel {
     required this.fullscreen,
     required this.xwayland,
     required this.attention,
+    this.boxed,
   });
 
   @override
@@ -920,7 +926,8 @@ class Toplevel {
       maximized.hashCode ^
       fullscreen.hashCode ^
       xwayland.hashCode ^
-      attention.hashCode;
+      attention.hashCode ^
+      boxed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -936,7 +943,8 @@ class Toplevel {
           maximized == other.maximized &&
           fullscreen == other.fullscreen &&
           xwayland == other.xwayland &&
-          attention == other.attention;
+          attention == other.attention &&
+          boxed == other.boxed;
 }
 
 class WallpaperInfo {

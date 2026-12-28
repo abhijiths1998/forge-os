@@ -330,6 +330,11 @@ pub struct Toplevel {
     /// has the keyboard.
     #[serde(default)]
     pub attention: bool,
+    /// Set for a window from a box (the security-context protocol): the app
+    /// id the box was started for, "" if it names none. Such a window is
+    /// known by this alone: its app_id and title are its own words.
+    #[serde(default)]
+    pub boxed: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -608,5 +613,6 @@ mod toplevel_tests {
     fn a_window_written_before_attention_existed_still_reads() {
         let old = r#"{"id":1,"app_id":"a","title":"t","workspace":1,"focused":false,"minimized":false,"maximized":false,"fullscreen":false,"xwayland":false}"#;
         assert!(!serde_json::from_str::<Toplevel>(old).unwrap().attention);
+        assert_eq!(serde_json::from_str::<Toplevel>(old).unwrap().boxed, None);
     }
 }

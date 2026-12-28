@@ -3,14 +3,14 @@
 // The glass under each panel, and its coming and going, is hearth-comp's
 // (services/panes.dart).
 
-import 'dart:io';
-
 import 'package:flutter/material.dart' hide Notification;
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
 import '../forge_widgets/board.dart';
+import '../services/dock_model.dart';
+import '../services/pictures.dart';
 import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
@@ -216,27 +216,20 @@ class NotificationBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = ShellState.instance;
-    // A file, or an icon's name (notify-send -i files) which we know by the
-    // app it belongs to.
-    final named = n.image ?? n.appIcon;
-    final image = named.startsWith('/')
-        ? named
-        : (s.apps.where((a) => a.id == named).firstOrNull ??
-                // A theme name that isn't the app's id (or none): the sender.
-                s.apps.where((a) => a.name == n.appName || (a.wmClass.isNotEmpty && a.wmClass == named)).firstOrNull)
-            ?.iconPath;
-    // Icons are tiles; anything else is a picture, cropped to the square.
-    final icon = image != null && (image.endsWith('.svg') || image.contains('/icons/') || image.contains('/pixmaps/'));
+    // Pictures are shown only from the daemon's own folder, where it writes
+    // its own copies. Any other path, and any icon name, gets the app's icon.
+    final own = n.image != null && inDaemonFolder(n.image!);
+    final image = notificationIcon(s.apps, n.appIcon, n.appName, n.image);
     final critical = n.urgency >= 2;
     final actions = [for (final a in n.actions) if (a.key != 'default') a];
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (image != null && icon)
-        AppTile(path: image, name: n.appName, size: 40)
-      else if (image != null)
+      if (own)
         ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: Image.file(File(image), width: 40, height: 40, fit: BoxFit.cover, cacheHeight: 120, errorBuilder: (_, _, _) => const SizedBox(width: 40, height: 40)),
+          child: Picture(n.image!, size: 40, within: daemonFolder(), generation: n.timeMs.hashCode, fallback: AppTile(path: image, name: n.appName, size: 40)),
         )
+      else if (image.isNotEmpty)
+        AppTile(path: image, name: n.appName, size: 40)
       else
         Container(
           width: 40,

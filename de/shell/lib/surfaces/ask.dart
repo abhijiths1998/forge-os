@@ -14,7 +14,6 @@
 // card.
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -22,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/pictures.dart';
 import '../services/access.dart';
 import '../services/access_words.dart';
 import '../services/shell_state.dart';
@@ -164,11 +164,8 @@ class _AskCardState extends State<AskCard> {
       if (path == null) continue;
       if (!mounted) return;
       try {
-        final file = File(path);
-        if (await file.length() > _previewLimit) continue;
-        final codec = await ui.instantiateImageCodec(await file.readAsBytes());
-        final image = (await codec.getNextFrame()).image;
-        codec.dispose();
+        final image = await decodePicture(path, limit: _previewLimit);
+        if (image == null) continue;
         if (!mounted) {
           image.dispose();
           return;

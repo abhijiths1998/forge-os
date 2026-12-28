@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/pictures.dart';
 import '../services/ask.dart';
 import '../services/panes.dart';
 import '../services/recent.dart';
@@ -337,7 +338,7 @@ class _LauncherState extends State<Launcher> {
           LauncherItem(
             leading: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.file(File(w.thumbnail ?? w.path), width: 40, height: 40, fit: BoxFit.cover, cacheWidth: 120, errorBuilder: (_, _, _) => _glyph(style, 'image')),
+              child: Picture(w.thumbnail ?? w.path, size: 40, fallback: _glyph(style, 'image')),
             ),
             title: w.name,
             subtitle: w.cast ? 'Forge wallpaper' : w.folder,

@@ -22,6 +22,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 
+import '../services/dock_model.dart';
 import '../services/access.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
@@ -359,16 +360,16 @@ class _Taskbar extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Waiting(
                   waiting: t.attention,
-                  name: s.appFor(t)?.name ?? t.appId,
+                  name: s.appFor(t)?.name ?? (t.boxed != null ? unknownName : t.appId),
                   dot: 8,
-                  child: AppIcon(path: s.appFor(t)?.iconPath ?? '', name: s.appFor(t)?.name ?? t.appId, size: 18),
+                  child: AppIcon(path: windowIcon(t, s.appFor(t)), name: windowName(t, s.appFor(t)), size: 18),
                 ),
                 if (!compact) ...[
                   const SizedBox(width: 6),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 160),
                     child: Text(
-                      t.title.isEmpty ? t.appId : t.title,
+                      t.title.isEmpty ? windowName(t, s.appFor(t)) : t.title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: t.minimized ? p.dimText : p.text),
                     ),

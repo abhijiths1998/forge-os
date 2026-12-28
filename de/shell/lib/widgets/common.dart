@@ -1,6 +1,5 @@
 // Small pieces every surface uses: app icons, hover buttons, glass panels.
 
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -9,8 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/dock_model.dart' show unknownIcon;
 import '../services/panes.dart';
-import '../services/svg_css.dart';
+import '../services/pictures.dart';
 import 'lucide.g.dart';
 
 /// Counts the times hearth-daemon has rewritten Forge's icons (they follow the
@@ -23,19 +23,8 @@ void iconsChanged() {
   svg.cache.clear();
   PaintingBinding.instance.imageCache.clear();
   AppTile._full.clear();
-  _styled.clear();
+  forgetSvgs();
 }
-
-/// Path -> an SVG icon's text, styles inlined; null if it can't be drawn right.
-final _styled = <String, String?>{};
-
-String? _svgText(String path) => _styled.putIfAbsent(path, () {
-      try {
-        return inlineSvgStyles(File(path).readAsStringSync());
-      } catch (_) {
-        return null;
-      }
-    });
 
 /// One of the Lucide line icons (lucide.g.dart).
 class LineIcon extends StatelessWidget {
@@ -53,6 +42,22 @@ class LineIcon extends StatelessWidget {
         width: size,
         height: size,
         colorFilter: ColorFilter.mode(color ?? IconTheme.of(context).color ?? const Color(0xFFF3F1F6), BlendMode.srcIn),
+      );
+}
+
+/// A box whose app isn't known: a grey tile with a question mark, nobody's
+/// colour and nobody's letter.
+class _UnknownTile extends StatelessWidget {
+  const _UnknownTile({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: const Color(0xFF6E6C76), borderRadius: BorderRadius.circular(size * AppTile.radius)),
+        child: LineIcon('circle-help', size: size * 0.6, color: Colors.white),
       );
 }
 
@@ -87,7 +92,7 @@ class AppTile extends StatefulWidget {
     try {
       final ui.Image image;
       if (path.endsWith('.svg')) {
-        final text = _svgText(path);
+        final text = await svgText(path);
         if (text == null) return false;
         final info = await vg.loadPicture(SvgStringLoader(text), null);
         final recorder = ui.PictureRecorder();
@@ -97,8 +102,9 @@ class AppTile extends StatefulWidget {
         image = await recorder.endRecording().toImage(side, side);
         info.picture.dispose();
       } else {
-        final codec = await ui.instantiateImageCodec(await File(path).readAsBytes(), targetWidth: side, targetHeight: side);
-        image = (await codec.getNextFrame()).image;
+        final decoded = await decodePicture(path, side: side, square: true);
+        if (decoded == null) return false;
+        image = decoded;
       }
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       image.dispose();
@@ -140,6 +146,7 @@ class _AppTileState extends State<AppTile> {
   Widget build(BuildContext context) {
     final size = widget.size;
     final radius = BorderRadius.circular(size * AppTile.radius);
+    if (widget.path == unknownIcon) return _UnknownTile(size: size);
     if (!_drawable) {
       final p = Theme.of(context).colorScheme;
       return Container(
@@ -177,17 +184,9 @@ class AppIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final svgText = path.endsWith('.svg') ? _svgText(path) : null;
-    if (svgText != null) {
-      return SvgPicture.string(svgText, key: ValueKey('$iconGeneration $path'), width: size, height: size);
-    }
-    if (path.endsWith('.png')) {
-      // Decoded at the screen's own pixels: crisp at any scale.
-      final px = (size * MediaQuery.devicePixelRatioOf(context)).round();
-      return Image.file(File(path), key: ValueKey('$iconGeneration $path'), width: size, height: size, cacheWidth: px, filterQuality: FilterQuality.medium);
-    }
+    if (path == unknownIcon) return _UnknownTile(size: size);
     final p = Theme.of(context).colorScheme;
-    return Container(
+    final letter = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -197,6 +196,19 @@ class AppIcon extends StatelessWidget {
         style: TextStyle(decoration: TextDecoration.none, color: p.onPrimary, fontSize: size * 0.55, fontWeight: FontWeight.w600),
       ),
     );
+    if (path.endsWith('.svg')) {
+      return FutureBuilder<String?>(
+        key: ValueKey('$iconGeneration $path'),
+        future: svgText(path),
+        initialData: svgLoaded[path],
+        builder: (_, text) {
+          if (text.data != null) return SvgPicture.string(text.data!, width: size, height: size);
+          return text.connectionState == ConnectionState.done ? letter : SizedBox.square(dimension: size);
+        },
+      );
+    }
+    if (path.endsWith('.png')) return Picture(path, size: size, generation: iconGeneration, fallback: letter);
+    return letter;
   }
 }
 

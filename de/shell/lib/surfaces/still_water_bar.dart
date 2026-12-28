@@ -9,6 +9,7 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 import 'package:forge_widget_kit/forge_widget_kit.dart' show Ticking;
 
+import '../services/dock_model.dart';
 import '../services/access.dart';
 import '../services/net_speed.dart';
 import '../services/shell_state.dart';
@@ -68,7 +69,7 @@ class StillWaterBar extends StatelessWidget {
           room: room - around,
           workspaces: mapWorkspaces(s.toplevels, s.activeWorkspace, (t) {
             final app = s.appFor(t);
-            return (icon: app?.iconPath ?? '', name: app?.name ?? (t.title.isEmpty ? t.appId : t.title));
+            return (icon: windowIcon(t, app), name: windowName(t, app));
           }),
           onSwitch: (w) => s.comp(Request.switchWorkspace(workspace: w)),
           onFocus: (id) => s.comp(Request.focusWindow(window: id)),

@@ -2,13 +2,13 @@
 // plays, on its own "forge-playing" surface with hearth-comp's regular glass.
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 
+import '../services/pictures.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 
@@ -87,7 +87,7 @@ class _PlayingRowState extends State<PlayingRow> {
       _tick?.cancel();
       _tick = null;
     }
-    final art = m.artUrl.startsWith('file://') ? Uri.parse(m.artUrl).toFilePath() : '';
+    final art = artPath(m.artUrl);
     final length = m.lengthMs.toInt();
     final position = m.positionMs.toInt() + (m.playing ? DateTime.now().difference(s.mediaAt).inMilliseconds : 0);
     Widget button(String key, String icon, double size, MediaAction action, {VoidCallback? before}) => GestureDetector(
@@ -106,8 +106,9 @@ class _PlayingRowState extends State<PlayingRow> {
         borderRadius: BorderRadius.circular(13),
         child: SizedBox.square(
           dimension: 58,
-          child: art.isNotEmpty && File(art).existsSync()
-              ? Image.file(File(art), fit: BoxFit.cover, cacheWidth: (58 * MediaQuery.devicePixelRatioOf(context)).round())
+          // hearth-daemon's own copy, or nothing.
+          child: inDaemonFolder(art)
+              ? Picture(art, size: 58, within: daemonFolder(), fallback: ColoredBox(color: style.selected, child: Center(child: LineIcon('music-2', size: 24, color: style.ink))))
               : ColoredBox(color: style.selected, child: Center(child: LineIcon('music-2', size: 24, color: style.ink))),
         ),
       ),
