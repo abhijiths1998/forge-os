@@ -170,6 +170,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
+    // The portal for it is closed to boxes: nothing to choose.
+    expect(find.text('Location'), findsOneWidget);
+    expect(find.byKey(const ValueKey('pick-Location')), findsNothing);
+
     await choose(tester, 'Camera', 'Never');
     await wait(tester, () => app(m, huddle).camera == AdminSetting.never);
     expect(find.text('Changed. It is true now.'), findsOneWidget);
@@ -178,8 +182,8 @@ void main() {
     await wait(tester, () => !app(m, huddle).network);
     expect(find.text('Not finished yet. Close and reopen Huddle to finish.'), findsOneWidget);
     // A later change that holds at once doesn't hide that one.
-    await choose(tester, 'Location', 'Never');
-    await wait(tester, () => app(m, huddle).location == AdminSetting.never);
+    await choose(tester, 'Microphone', 'Never');
+    await wait(tester, () => app(m, huddle).microphone == AdminSetting.never);
     expect(find.text('Not finished yet. Close and reopen Huddle to finish.'), findsOneWidget);
   });
 

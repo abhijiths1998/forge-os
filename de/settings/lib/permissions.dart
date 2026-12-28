@@ -431,7 +431,7 @@ class _PermissionsPageState extends State<PermissionsPage> {
     final has = [
       if (a.camera == AdminSetting.always) 'camera',
       if (a.microphone == AdminSetting.always) 'microphone',
-      if (a.location == AdminSetting.always) 'location',
+      if (a.flatpak && a.location == AdminSetting.always) 'location',
       for (final f in a.folders) folderNames[f] ?? f,
       if (a.network && !a.flatpak) 'internet',
     ];
@@ -665,11 +665,14 @@ class _PermissionsPageState extends State<PermissionsPage> {
         _asked(a, 'screen', 'Never given for good: you are asked again', a.screen, off, always: false),
         if (!a.flatpak) ...[
           _files(a, off),
-          _allowed(a, 'network', 'Includes your home network', a.network, off),
+          _allowed(a, 'network', 'Includes your home network, and opening links and files in other apps', a.network, off),
         ],
         _allowed(a, 'notifications', a.flatpak ? 'Messages on your screen' : 'Messages on your screen, from its next start', a.notifications, off),
-        _asked(a, 'location', _lastUse(a, 'location'), a.location, off),
-        if (!a.flatpak) ...[
+        // A box can't reach the location portal (touchstone's portal_rules).
+        if (a.flatpak)
+          _asked(a, 'location', _lastUse(a, 'location'), a.location, off)
+        else ...[
+          _fixed('Location', 'It can\'t ask this computer where it is', 'Not possible'),
           _fixed('Read what you copy', 'Once you have clicked or typed in its window', 'While you use it'),
           _fixed('Keys and mouse', 'It can\'t listen to or type into other apps', 'Not possible'),
         ],
