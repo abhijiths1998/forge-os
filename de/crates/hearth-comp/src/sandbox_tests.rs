@@ -602,7 +602,7 @@ fn typing_by_another_program_does_not_reach_the_question() {
     server.forge.permissions.shells = vec![std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap()];
     let mut typist = server.client(false);
     let typing = virtual_keyboard(&mut typist, &mut server);
-    let mut press = |typist: &mut Client, server: &mut Server, key: u32| {
+    let press = |typist: &mut Client, server: &mut Server, key: u32| {
         for state in [1u32, 0] {
             typist.send(typing, 1, &[0u32.to_ne_bytes(), key.to_ne_bytes(), state.to_ne_bytes()].concat());
         }
@@ -1230,3 +1230,6 @@ fn a_nearly_clear_window_of_a_box_does_not_keep_the_screen_awake() {
         assert_eq!(server.forge.idle.inhibited, counts, "{solid}/16 at {alpha}");
     }
 }
+
+#[path = "x11_tests.rs"]
+mod x11;

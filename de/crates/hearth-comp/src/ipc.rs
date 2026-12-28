@@ -219,6 +219,9 @@ impl Forge {
     /// The box a window comes from: the app id its security context names, ""
     /// if it names none. None for a window from outside any box.
     fn boxed_app(&self, w: &Window) -> Option<String> {
+        if let Some(x) = w.x11_surface() {
+            return self.boxed_x11(x).map(|p| p.app);
+        }
         let surface = w.wl_surface()?;
         let client = self.display_handle.get_client(surface.id()).ok()?;
         let data = client.get_data::<ClientState>()?;

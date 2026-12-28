@@ -50,6 +50,7 @@ mod win;
 mod window_capture;
 mod winit;
 mod wm;
+mod xbox;
 mod xwayland;
 
 use std::time::Duration;

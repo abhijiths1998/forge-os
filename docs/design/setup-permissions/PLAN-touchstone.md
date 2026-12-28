@@ -400,14 +400,25 @@ into" folder (a fresh `~/Videos/<App>`).
   volume of its own stream.
 - **Clipboard:** a box's window the user has typed into or clicked can read and
   set the clipboard, as any focused window can.
-- **X11** (off by default) has no isolation: keys and windows of all X programs.
-  An app given X11 can also take the keyboard focus: its windows come through
-  XWayland, where the compositor can't tell which box they are from, so the
-  rule that keeps a box's window behind doesn't apply, nor do the idle limits
-  or the names and icons by identity. It can also type and click in other X11
-  apps (in an X11 terminal: run commands as the user), capture their windows,
-  and use the clipboard while any X11 window has the keyboard. Temper says all
-  of this where X11 is turned on (`_x11Risk`).
+- **X11** (off by default) has no isolation from the other X programs. An app
+  given X11 can read their keys and capture their windows, type and click in
+  them (XTEST; in an X11 terminal: run commands as the user), and take the X
+  keyboard focus from them while one of them has the keyboard. It can read what
+  another X program put on the clipboard at any time, as that never passes the
+  compositor, and the session's clipboard whenever an X11 window has the
+  keyboard (a box's only once typed into or clicked): who asks is not passed
+  to the compositor, and would be only a window id the asker chose. It can set
+  the clipboard at any time. Temper says this where X11 is turned on
+  (`_x11Risk`).
+  The compositor does treat its windows as that box's: by the process that
+  connected to XWayland (XRes) and the `.flatpak-info` of the box it is in. So
+  they stay behind, hold the screen awake and hold the keys as a box's Wayland
+  windows do, their menus go over others only while the box is in front, their
+  own window has the clipboard only once typed into or clicked, and the shell
+  names them by identity. A process that can't be looked at counts as boxed. One
+  gap: a box that hands the connection to a child and lets the connecting
+  process end is named by whatever has that process number when the window is
+  first shown.
 - **GPU** (on by default, render and compute nodes only) exposes the driver,
   with it the card's identifiers, and a few files of `/sys`.
 - **userns** (off by default; browsers and Electron need it) exposes far more of

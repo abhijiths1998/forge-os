@@ -57,7 +57,7 @@ use crate::{
 // --- Surfaces -------------------------------------------------------------------
 
 /// Windows, and popups, one box may have at once.
-const BOX_WINDOWS: usize = 100;
+pub const BOX_WINDOWS: usize = 100;
 
 impl CompositorHandler for Forge {
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -290,6 +290,7 @@ impl SeatHandler for Forge {
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&crate::focus::KbFocus>) {
+        self.x_clipboard = None;
         let dh = &self.display_handle;
         let mut client = focused.and_then(|f| f.wl()).and_then(|s| dh.get_client(s.id()).ok());
         // A box's window may take the keyboard just by appearing: it reads
@@ -313,7 +314,12 @@ impl Forge {
     /// The user's own key or click went to the focused window: a box's gets
     /// the clipboard now, before the key arrives after it.
     pub fn grant_clipboard(&mut self) {
-        let Some(surface) = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|f| f.wl()) else { return };
+        let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) else { return };
+        if let crate::focus::KbFocus::X11(x) = &focus {
+            self.x_clipboard = self.boxed_x11(x).map(|_| x.window_id());
+            return;
+        }
+        let Some(surface) = focus.wl() else { return };
         let dh = self.display_handle.clone();
         let Ok(client) = dh.get_client(surface.id()) else { return };
         if !boxed(&client) || self.clipboard_client == Some(client.id()) {
@@ -493,7 +499,7 @@ impl XdgShellHandler for Forge {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w)) {
             if win_data(&window, |d| d.restore.is_none()) {
                 self.toggle_maximize(&window);
             }
@@ -502,7 +508,7 @@ impl XdgShellHandler for Forge {
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w)) {
             if win_data(&window, |d| d.restore.is_some()) {
                 self.toggle_maximize(&window);
             }
@@ -516,13 +522,13 @@ impl XdgShellHandler for Forge {
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
-        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w)) {
             self.set_fullscreen(&window, true);
         }
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w, surface.wl_surface())) {
+        if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w)) {
             self.set_fullscreen(&window, false);
         }
     }

@@ -85,6 +85,12 @@ pub struct Forge {
     /// Who was last offered the clipboard: see `focus_changed`.
     pub clipboard_client: Option<smithay::reexports::wayland_server::backend::ClientId>,
     pub guard: crate::guard::Guard,
+    /// When each box with a security context was made: its X11 windows are
+    /// that box's too (guard.rs).
+    pub boxes: std::cell::RefCell<std::collections::HashMap<(String, String), Instant>>,
+    /// The boxed X11 window the user typed into or clicked last: the one
+    /// time its clipboard is open (xwayland.rs).
+    pub x_clipboard: Option<u32>,
     pub primary_selection_state: PrimarySelectionState,
     pub data_control_state: DataControlState,
     pub seat: Seat<Forge>,
@@ -351,6 +357,8 @@ impl Forge {
             virtual_keys: Default::default(),
             permissions: crate::permissions::Permissions::new(),
             asking: false,
+            boxes: Default::default(),
+            x_clipboard: None,
             shadow_shader: None,
             safe_effects: false,
         };

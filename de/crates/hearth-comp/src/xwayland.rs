@@ -36,6 +36,7 @@ use smithay::{
 
 use crate::{
     grabs::{self, ResizeEdge},
+    handlers::BOX_WINDOWS,
     state::{Forge, win_data},
 };
 
@@ -138,12 +139,17 @@ impl XWaylandShellHandler for Forge {
 
     /// An X11 window's Wayland surface arrives after the window is shown:
     /// the moment it can take the keyboard, if it's the one on top.
-    fn surface_associated(&mut self, _xwm: XwmId, _wl_surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface, surface: X11Surface) {
+    fn surface_associated(&mut self, _xwm: XwmId, wl_surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface, surface: X11Surface) {
+        // Its first picture may have come before it was known to be this
+        // window's.
+        self.note_picture(&wl_surface);
         if surface.is_override_redirect() {
             return;
         }
         if let Some(window) = self.x11_window(&surface) {
-            if self.top_window().as_ref() == Some(&window) {
+            // A box's window that was not given the keyboard stays without it.
+            let held_back = self.boxed_x11(&surface).is_some() && self.focused_window().as_ref() != Some(&window);
+            if !held_back && self.top_window().as_ref() == Some(&window) {
                 // It may already hold the keyboard from when it was mapped,
                 // with no surface to enter then: hand it over afresh so
                 // XWayland gets the wl_keyboard enter.
@@ -167,6 +173,12 @@ impl XwmHandler for Forge {
     fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
 
     fn map_window_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        let program = self.boxed_x11(&surface);
+        // As many windows as a box may have; more are not shown.
+        if program.as_ref().is_some_and(|p| self.of_the_box(self.all_windows(), p) >= BOX_WINDOWS) {
+            return;
+        }
+        let may = program.is_none_or(|p| self.may_take(&p));
         let _ = surface.set_mapped(true);
         let window = Window::new_x11_window(surface.clone());
         // Forge's title bar unless the app draws its own (Steam, most games).
@@ -174,15 +186,29 @@ impl XwmHandler for Forge {
             d.ssd = !surface.is_decorated();
             d.placed = true;
         });
-        self.map(&window, surface.geometry().loc, true);
+        self.map(&window, surface.geometry().loc, may);
+        if !may {
+            self.keep_behind(&window);
+            self.wants_attention(&window);
+        }
         self.place_new_window(&window);
-        self.focus_window(&window);
+        if may {
+            self.focus_window(&window);
+        }
         self.ipc_changed();
     }
 
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
         let loc = surface.geometry().loc;
-        self.space.map_element(Window::new_x11_window(surface), loc, false);
+        let program = self.boxed_x11(&surface);
+        if program.as_ref().is_some_and(|p| self.of_the_box(self.space.elements(), p) >= 2 * BOX_WINDOWS) {
+            return;
+        }
+        let window = Window::new_x11_window(surface);
+        self.space.map_element(window.clone(), loc, false);
+        if program.is_some_and(|p| !self.may_lay_over(&p)) {
+            self.lower(&window);
+        }
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
@@ -243,13 +269,16 @@ impl XwmHandler for Forge {
         if surface.is_override_redirect() {
             let window = self.space.elements().find(|w| w.x11_surface() == Some(&surface)).cloned();
             if let Some(window) = window {
-                self.space.map_element(window, geometry.loc, false);
+                self.space.map_element(window.clone(), geometry.loc, false);
+                if self.boxed_x11(&surface).is_some_and(|p| !self.may_lay_over(&p)) {
+                    self.lower(&window);
+                }
             }
         }
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             if win_data(&window, |d| d.restore.is_none()) {
                 self.toggle_maximize(&window);
             }
@@ -257,7 +286,7 @@ impl XwmHandler for Forge {
     }
 
     fn unmaximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             if win_data(&window, |d| d.restore.is_some()) {
                 self.toggle_maximize(&window);
             }
@@ -265,13 +294,13 @@ impl XwmHandler for Forge {
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             self.set_fullscreen(&window, true);
         }
     }
 
     fn unfullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             self.set_fullscreen(&window, false);
         }
     }
@@ -283,29 +312,33 @@ impl XwmHandler for Forge {
     }
 
     fn unminimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             self.activate(&window);
         }
     }
 
     fn resize_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32, edges: X11ResizeEdge) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             let edges = ResizeEdge::from_bits_truncate(edges as u32);
             grabs::start_resize(self, &window, edges, smithay::utils::SERIAL_COUNTER.next_serial());
         }
     }
 
     fn move_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32) {
-        if let Some(window) = self.x11_window(&surface) {
+        if let Some(window) = self.x11_window(&surface).filter(|w| self.may_come_forward(w)) {
             grabs::start_move(self, &window, smithay::utils::SERIAL_COUNTER.next_serial());
         }
     }
 
-    // The clipboard between X11 and Wayland apps.
+    // The clipboard between X11 and Wayland apps. It can't be opened to one X
+    // program and not another: who asks is not passed on, and would be only a
+    // window id the asker chose. So it is open while an X11 window has the
+    // keyboard, a box's only once the user has typed into it or clicked it.
     fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
         self.focused_window()
-            .and_then(|w| w.x11_surface().and_then(|x| x.xwm_id()))
-            .is_some_and(|id| id == xwm)
+            .and_then(|w| w.x11_surface().cloned())
+            .filter(|x| x.xwm_id() == Some(xwm))
+            .is_some_and(|x| self.x_clipboard == Some(x.window_id()) || self.boxed_x11(&x).is_none())
     }
 
     fn send_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {

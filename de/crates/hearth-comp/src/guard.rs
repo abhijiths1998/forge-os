@@ -14,11 +14,13 @@ use smithay::{
     desktop::Window,
     reexports::wayland_server::{Client, Resource, backend::ClientId, protocol::wl_surface::WlSurface},
     utils::Serial,
+    xwayland::{X11Surface, XWaylandClientData},
 };
 
 use crate::{
+    focus::KbFocus,
     state::{ClientState, Forge, win_data},
-    win,
+    win, xbox,
 };
 
 /// How long after its box was made a program counts as just started.
@@ -34,6 +36,34 @@ pub enum Owner {
     Box(Instant),
     Client(ClientId),
 }
+
+/// What tells one boxed program from another.
+#[derive(Clone, PartialEq)]
+enum Conn {
+    Wayland(ClientId),
+    /// An X11 window whose box could not be told.
+    X11(u32),
+}
+
+/// A program in a box: what the rules here are about.
+#[derive(Clone)]
+pub struct Program {
+    conn: Conn,
+    /// When its box was made. None: not known, so never just started.
+    pub since: Option<Instant>,
+    /// The app id of its box, "" if it names none.
+    pub app: String,
+}
+
+impl Program {
+    /// The same connection or window, or another of the same box.
+    fn same(&self, other: &Program) -> bool {
+        self.conn == other.conn || (self.since.is_some() && self.since == other.since)
+    }
+}
+
+/// Left on an X11 window once it has been looked up.
+struct Looked(Option<Program>);
 
 #[derive(Default)]
 pub struct Guard {
@@ -99,50 +129,107 @@ impl Forge {
         self.guard.serials.iter().find(|(s, c, at)| *s == serial && c == client && at.elapsed() < RECENT).map(|e| e.2)
     }
 
-    /// Whether this surface's program is in a box.
-    pub fn is_boxed(&self, surface: &WlSurface) -> bool {
-        self.client_of(surface).is_some_and(|c| boxed_since(&c).is_some())
+    /// Looked up once per window, by the process XWayland says connected.
+    pub fn boxed_x11(&self, x: &X11Surface) -> Option<Program> {
+        x.user_data().insert_if_missing_threadsafe(|| Looked(self.look_up(x)));
+        x.user_data().get::<Looked>().and_then(|l| l.0.clone())
     }
 
-    /// Whether `focus` is this program's: the same connection, or another of
-    /// the same box.
-    fn same_program(&self, focus: &WlSurface, client: &Client) -> bool {
-        let since = boxed_since(client).flatten();
-        self.client_of(focus).is_some_and(|holder| holder.id() == client.id() || (since.is_some() && boxed_since(&holder).flatten() == since))
+    fn look_up(&self, x: &X11Surface) -> Option<Program> {
+        let pid = x.get_client_pid().unwrap_or(0);
+        let conn = Conn::X11(x.window_id());
+        match xbox::find(pid) {
+            xbox::Found::Host => None,
+            xbox::Found::Box { app, instance, age } => {
+                // As its Wayland windows have it, else from when it began.
+                let since = *self.boxes.borrow_mut().entry((app.clone(), instance)).or_insert_with(|| xbox::began(age));
+                Some(Program { conn, since: Some(since), app })
+            }
+            xbox::Found::Unknown => {
+                tracing::warn!("X11 window {:#x} (process {pid}): held for a box's", x.window_id());
+                Some(Program { conn, since: None, app: String::new() })
+            }
+        }
+    }
+
+    /// The boxed program behind a surface, if it is one.
+    fn boxed_program(&self, surface: &WlSurface) -> Option<Program> {
+        let client = self.client_of(surface)?;
+        if client.get_data::<XWaylandClientData>().is_some() {
+            return self.window_for(surface)?.x11_surface().and_then(|x| self.boxed_x11(x));
+        }
+        let data = client.get_data::<ClientState>().filter(|c| c.sandboxed)?;
+        let app = data.app.as_ref().map(|(id, _)| id.clone()).unwrap_or_default();
+        Some(Program { conn: Conn::Wayland(client.id()), since: data.since, app })
+    }
+
+    fn focus_program(&self, focus: &KbFocus) -> Option<Program> {
+        match focus {
+            KbFocus::X11(x) => self.boxed_x11(x),
+            KbFocus::Surface(s) => self.boxed_program(s),
+        }
+    }
+
+    /// Whether this surface's program is in a box.
+    pub fn is_boxed(&self, surface: &WlSurface) -> bool {
+        self.boxed_program(surface).is_some()
+    }
+
+    pub fn window_boxed(&self, window: &Window) -> bool {
+        match window.x11_surface() {
+            Some(x) => self.boxed_x11(x).is_some(),
+            None => win::surface(window).is_some_and(|s| self.is_boxed(&s)),
+        }
     }
 
     /// Whether, since `at`, the user has gone on to do something and another
     /// program than this surface's has the keyboard.
     pub fn used_elsewhere_since(&self, surface: &WlSurface, at: Instant) -> bool {
-        let Some(client) = self.client_of(surface) else { return false };
+        let Some(program) = self.boxed_program(surface) else { return false };
         if self.guard.typed_at.is_none_or(|typed| typed <= at) {
             return false;
         }
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
-        focus.is_some_and(|f| !f.wl().is_some_and(|f| self.same_program(&f, &client)))
+        focus.is_some_and(|f| !self.focus_program(&f).is_some_and(|f| f.same(&program)))
+    }
+
+    /// Whether a window of this boxed program may take the keyboard now.
+    pub fn may_take(&self, program: &Program) -> bool {
+        if let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) {
+            if self.focus_program(&focus).is_some_and(|f| f.same(program)) {
+                return true;
+            }
+            // The shell has the keyboard (the launcher, a question).
+            if let KbFocus::Surface(s) = &focus
+                && self.window_for(s).is_none()
+            {
+                return false;
+            }
+        }
+        program.since.is_some_and(|since| since.elapsed() < STARTING && self.guard.typed_at.is_none_or(|typed| typed < since))
     }
 
     /// Whether a window of this surface's program may take the keyboard now.
     pub fn may_take_focus(&self, surface: &WlSurface) -> bool {
-        let Some(client) = self.client_of(surface) else { return true };
-        let Some(since) = boxed_since(&client) else { return true };
-        if let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) {
-            let Some(focus) = focus.wl() else { return false };
-            if self.same_program(&focus, &client) {
-                return true;
-            }
-            // The shell has the keyboard (the launcher, a question).
-            if self.window_for(&focus).is_none() {
-                return false;
-            }
-        }
-        since.is_some_and(|since| since.elapsed() < STARTING && self.guard.typed_at.is_none_or(|typed| typed < since))
+        self.boxed_program(surface).is_none_or(|p| self.may_take(&p))
+    }
+
+    /// Whether an X11 menu or tooltip of this box may be laid over what is
+    /// there: with the keyboard its, or the pointer on one of its windows.
+    pub fn may_lay_over(&self, program: &Program) -> bool {
+        let under = self.seat.get_pointer().and_then(|p| p.current_focus());
+        self.may_take(program) || under.and_then(|s| self.boxed_program(&s)).is_some_and(|u| u.same(program))
+    }
+
+    /// How many of these X11 windows are this program's box's.
+    pub fn of_the_box<'a>(&self, windows: impl Iterator<Item = &'a Window>, program: &Program) -> usize {
+        windows.filter_map(|w| w.x11_surface()).filter_map(|x| self.boxed_x11(x)).filter(|p| p.since == program.since).count()
     }
 
     /// Whether a window may do what brings it to the front (fill the screen,
     /// maximise): a box's only while it is there.
-    pub fn may_come_forward(&mut self, window: &Window, surface: &WlSurface) -> bool {
-        let may = !self.is_boxed(surface) || self.focused_window().as_ref() == Some(window);
+    pub fn may_come_forward(&mut self, window: &Window) -> bool {
+        let may = !self.window_boxed(window) || self.focused_window().as_ref() == Some(window);
         if !may {
             self.wants_attention(window);
         }
@@ -160,11 +247,22 @@ impl Forge {
 
     /// Puts a window that may not come forward under all the others.
     pub fn keep_behind(&mut self, window: &Window) {
+        self.lower(window);
+        window.set_activated(false);
+        win::send(window);
+    }
+
+    /// Under all the others, in XWayland's order too: it says which X11
+    /// window the pointer is on.
+    pub fn lower(&mut self, window: &Window) {
         let others: Vec<Window> = self.space.elements().filter(|w| *w != window).cloned().collect();
         for other in others {
             self.space.raise_element(&other, false);
+            if window.x11_surface().is_some()
+                && let (Some(xwm), Some(x)) = (self.xwm.as_mut(), other.x11_surface())
+            {
+                let _ = xwm.raise_window(x);
+            }
         }
-        window.set_activated(false);
-        win::send(window);
     }
 }

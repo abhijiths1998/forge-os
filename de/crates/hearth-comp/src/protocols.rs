@@ -390,7 +390,7 @@ impl Forge {
         let inhibited = !self.lock.is_locked()
             && (self.protocols.inhibitors.keys().any(&holds)
                 // A fullscreen window on screen also does (games, video).
-                || self.space.elements().any(|w| win_data(w, |d| d.fullscreen) && w.wl_surface().is_none_or(|s| holds(&s))));
+                || self.space.elements().any(|w| win_data(w, |d| d.fullscreen) && w.wl_surface().map_or_else(|| !self.window_boxed(w), |s| holds(&s))));
         self.protocols.idle_notifier.set_is_inhibited(inhibited);
         self.idle.inhibited = inhibited;
     }
