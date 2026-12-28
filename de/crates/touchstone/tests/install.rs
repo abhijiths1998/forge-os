@@ -12,7 +12,9 @@ use std::{
 
 use common::*;
 use touchstone::{
+    clock::ManualClock,
     engine::{Grants, random_u64},
+    ipc::{Request, Role, Secret},
     launcher::{self, Session},
     refusal,
     types::Kind,
@@ -237,4 +239,49 @@ fn run_starts_an_install_and_keeps_what_the_system_has() {
         .unwrap();
     let want = format!("mine at {}\n", fs::canonicalize(&root).unwrap().join("usr/bin/true").display());
     assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// Full access for an unpacked package: the user's whole home, and the
+/// package's own files where it expects them.
+#[test]
+fn full_access_keeps_the_package_where_it_expects_to_be() {
+    let sandbox = Sandbox::new();
+    let p = &sandbox.paths;
+    let root = smelted(&sandbox, "zz-demo");
+    put(&p.home.join("mine.txt"), "my own file", false);
+    put(
+        &root.join("opt/zz-demo/start"),
+        "#!/usr/bin/sh\ncat /usr/share/zz-demo/words; echo; cat /opt/zz-demo/words; echo; cat \"$HOME/mine.txt\"; echo\n\
+         echo wrote > \"$HOME/made\"; echo \"self=$0\"\n\
+         grep -q \"not the system\" /usr/lib/os-release && echo REPLACED\n\
+         touch /usr/share/zz-demo/x /opt/zz-demo/x 2>/dev/null && echo WRITABLE\n\
+         for f in /proc/$$/fd/*; do t=$(readlink $f); [ -d \"$t\" ] && echo \"LEAK=$t\"; done\necho done\n",
+        true,
+    );
+    let target = root.join("opt/zz-demo/start");
+    let id = resolve(&sandbox, &target).unwrap().id;
+    let clock = ManualClock::at(NOON);
+    let engine = engine(p, &clock, Box::new(FakePortal::default()));
+    let mut roles = my_roles();
+    roles.push((env!("CARGO_BIN_EXE_touchstone").into(), Role::Launcher));
+    let broker = Broker::start(p, engine, roles);
+    let kind = |password| Request::SetKind { app: id.clone(), kind: Kind::Full, password };
+    let mut admin = broker.client("admin");
+    assert!(admin.request(kind(None)).is_err(), "it came from a file: the password, always");
+    admin.request(kind(Some(Secret(b"sesame".to_vec())))).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_touchstone"))
+        .arg("run")
+        .arg(&target)
+        .env_clear()
+        .env("PATH", "/usr/bin")
+        .env("HOME", &p.home)
+        .env("XDG_RUNTIME_DIR", &p.runtime)
+        .env("XDG_DATA_HOME", &p.data)
+        .env("XDG_STATE_HOME", &p.state)
+        .env("XDG_CONFIG_HOME", &p.config)
+        .output()
+        .unwrap();
+    let got = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(got, "from usr/share\nfrom opt\nmy own file\nself=/opt/zz-demo/start\ndone\n", "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(fs::read_to_string(p.home.join("made")).unwrap(), "wrote\n", "the real home");
 }

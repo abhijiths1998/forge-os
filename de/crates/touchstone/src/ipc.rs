@@ -77,6 +77,9 @@ pub enum Request {
     Choose { question: u64, nonce: u64, source: String },
     /// The compositor: that window or screen is gone.
     SourceGone { source: String },
+    /// Admin: the app is being removed; drop its record. Refused while it
+    /// runs in a box. Answered with [`Reply::Forgotten`].
+    Forget { app: AppId },
 }
 
 /// A password on its way to the check; never printed, wiped when dropped.
@@ -115,6 +118,9 @@ pub enum Reply {
     Activity(Vec<Entry>),
     /// What was picked for [`Request::Share`]; `None`: nothing is shared.
     Picked(Option<String>),
+    /// The record is gone. The app's own data is not: `data_kept` is its
+    /// box's home folder, if there is one, to be offered for deletion.
+    Forgotten { data_kept: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

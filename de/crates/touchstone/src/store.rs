@@ -137,6 +137,19 @@ impl Store {
         written
     }
 
+    /// Drops an app's record and writes the file, with the same rule.
+    pub fn remove(&mut self, id: &AppId) -> io::Result<()> {
+        if let Some(why) = &self.broken {
+            return Err(io::Error::other(format!("the permission store is broken: {why}")));
+        }
+        let Some(before) = self.data.apps.remove(id) else { return Ok(()) };
+        let written = serde_json::to_vec_pretty(&self.data).map_err(io::Error::other).and_then(|b| write_atomic(&self.path, &b));
+        if written.is_err() {
+            self.data.apps.insert(id.clone(), before);
+        }
+        written
+    }
+
     /// Starts over after a broken file; the broken copy stays beside it.
     pub fn reset(&mut self) -> io::Result<()> {
         let data = File { version: VERSION, apps: BTreeMap::new() };

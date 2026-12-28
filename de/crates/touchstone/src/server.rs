@@ -89,6 +89,8 @@ pub struct Server {
     picks: HashMap<u64, Picking>,
     /// Where the compositor may put previews.
     previews: PathBuf,
+    /// Where the boxes' home folders are, to say what a removal leaves.
+    homes: Option<PathBuf>,
     media: Option<Media>,
 }
 
@@ -173,7 +175,11 @@ impl Server {
         // Every byte comes with its writer.
         pass_credentials(&listener)?;
         std::fs::rename(&making, socket)?;
-        Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new(), stopping: Vec::new(), held: Vec::new(), listing: Vec::new(), next_listing: 1, picks: HashMap::new(), previews: socket.with_file_name("previews"), media: None })
+        Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new(), stopping: Vec::new(), held: Vec::new(), listing: Vec::new(), next_listing: 1, picks: HashMap::new(), previews: socket.with_file_name("previews"), homes: None, media: None })
+    }
+
+    pub fn set_homes(&mut self, homes: PathBuf) {
+        self.homes = Some(homes);
     }
 
     /// Watches the PipeWire graph with `pw-dump` for who records.
@@ -431,7 +437,7 @@ impl Server {
             Locked(_) => &[Role::Gate, Role::Prompter],
             Answer { .. } | Choose { .. } => &[Role::Prompter],
             Stop { .. } | Apps => &[Role::Admin, Role::Prompter],
-            Set { .. } | TakeEverything { .. } | SetKind { .. } | SetFlags { .. } | SetRisks { .. } | Activity | ResetStore => &[Role::Admin],
+            Set { .. } | TakeEverything { .. } | SetKind { .. } | SetFlags { .. } | SetRisks { .. } | Activity | ResetStore | Forget { .. } => &[Role::Admin],
         };
         // A launcher may also ask and report for the box it started: that is
         // how sound gets the microphone question.
@@ -564,6 +570,11 @@ impl Server {
                 }
                 result.map(|()| Reply::Ok).map_err(text)
             }
+            Forget { app } => self.engine.forget(&app).map_err(text).map(|()| {
+                let home = self.homes.as_ref().map(|h| h.join(app.as_str()));
+                let data_kept = home.filter(|h| h.is_dir()).map(|h| h.to_string_lossy().into_owned());
+                Reply::Forgotten { data_kept }
+            }),
             SourceGone { source } => {
                 for p in self.picks.values_mut() {
                     p.offered.retain(|s| *s != source);

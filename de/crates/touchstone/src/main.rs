@@ -62,6 +62,7 @@ fn broker() -> Outcome {
     };
     let engine = Engine::new(store, log, Box::new(clock), portal, Box::new(UnixChkpwd));
     let mut server = Server::bind(&paths.socket(), Roles::installed(&std::env::current_exe()?), engine)?;
+    server.set_homes(paths.homes());
     server.watch_media("/usr/bin/pw-dump".into());
     server.run(None)?;
     Ok(0)

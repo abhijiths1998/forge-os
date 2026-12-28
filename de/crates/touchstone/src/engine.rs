@@ -20,6 +20,10 @@ use crate::{
 pub const TIMEOUT_MS: u64 = 60_000;
 /// "Allow" is not believed sooner than this after the question appeared.
 pub const ARM_MS: u64 = 500;
+/// How long questions wait for a shell that went away (it restarts) before
+/// they count as "no". The portals give a call 25 seconds, and the user still
+/// has to answer in them.
+pub const GRACE_MS: u64 = 15_000;
 /// After a time-out the app can't ask the same again for this long.
 const QUIET_SECS: u64 = 60;
 
@@ -171,6 +175,8 @@ pub enum Refused {
     Wait,
     #[error("{0}")]
     Store(String),
+    #[error("close the app first")]
+    Running,
 }
 
 pub struct Engine {
@@ -187,6 +193,8 @@ pub struct Engine {
     given: BTreeSet<(AppId, Permission)>,
     locked: bool,
     prompter: bool,
+    /// Since when questions have been waiting for a prompter to come back.
+    gone: Option<u64>,
     next_question: u64,
     wrong: HashMap<(), (u32, u64)>,
     out: Vec<Out>,
@@ -207,6 +215,7 @@ impl Engine {
             given: BTreeSet::new(),
             locked: false,
             prompter: false,
+            gone: None,
             next_question: 1,
             wrong: HashMap::new(),
             out: Vec::new(),
@@ -314,11 +323,11 @@ impl Engine {
         if record.refused.get(&permission).is_some_and(|until| *until > self.clock.unix()) {
             return self.deny(&app, permission);
         }
-        if !self.prompter {
-            return self.deny(&app, permission);
-        }
         if let Some(p) = self.pending.iter().find(|p| p.q.app == app && p.q.permission == permission && p.q.pick.is_empty()) {
             return Verdict::Wait(p.q.id);
+        }
+        if !self.prompter {
+            return self.deny(&app, permission);
         }
         Verdict::Wait(self.question(app, flatpak, permission, app_words, Vec::new()))
     }
@@ -430,6 +439,9 @@ impl Engine {
 
     /// Shows the oldest waiting question of each app that has none up.
     fn show_next(&mut self) {
+        if !self.prompter {
+            return;
+        }
         let mut up: BTreeSet<AppId> = self.pending.iter().filter(|p| p.shown.is_some()).map(|p| p.q.app.clone()).collect();
         let now = self.clock.mono();
         for p in &mut self.pending {
@@ -514,6 +526,10 @@ impl Engine {
     /// Ends questions nobody answered. Call when [`Engine::next_deadline`] passes.
     pub fn tick(&mut self) {
         let now = self.clock.mono();
+        if self.gone.is_some_and(|since| since + GRACE_MS <= now) {
+            self.gone = None;
+            self.deny_all_pending();
+        }
         while let Some(index) = self.pending.iter().position(|p| p.shown.is_some_and(|s| s + TIMEOUT_MS <= now)) {
             let (app, permission) = (self.pending[index].q.app.clone(), self.pending[index].q.permission);
             let until = self.clock.unix() + QUIET_SECS;
@@ -531,7 +547,9 @@ impl Engine {
     /// nothing will (no timer, no wake-ups).
     pub fn next_deadline(&self) -> Option<u64> {
         let now = self.clock.mono();
-        self.pending.iter().filter_map(|p| p.shown).map(|s| (s + TIMEOUT_MS).saturating_sub(now)).min()
+        let shown = self.pending.iter().filter_map(|p| p.shown).map(|s| (s + TIMEOUT_MS).saturating_sub(now));
+        let gone = self.gone.filter(|_| !self.pending.is_empty()).map(|s| (s + GRACE_MS).saturating_sub(now));
+        shown.chain(gone).min()
     }
 
     fn deny_all_pending(&mut self) {
@@ -549,11 +567,24 @@ impl Engine {
         }
     }
 
-    /// Whether something that can draw questions is connected.
+    /// Whether something that can draw questions is connected. When it goes,
+    /// open questions wait [`GRACE_MS`] for one to come back, which is asked
+    /// again: a new nonce and a new arming time, so nothing from before can
+    /// answer.
     pub fn set_prompter(&mut self, there: bool) {
-        self.prompter = there;
+        if std::mem::replace(&mut self.prompter, there) == there {
+            return;
+        }
         if !there {
-            self.deny_all_pending();
+            self.gone = Some(self.clock.mono());
+            self.pending.iter_mut().for_each(|p| p.shown = None);
+            return;
+        }
+        // One that comes too late finds them refused.
+        self.tick();
+        if self.gone.take().is_some() {
+            self.pending.iter_mut().for_each(|p| p.q.nonce = random_u64());
+            self.show_next();
         }
     }
 
@@ -869,6 +900,35 @@ impl Engine {
             .map_err(|e| Refused::Store(e.to_string()))?;
         self.out.push(Out::Changed);
         Ok(if self.instances.values().any(|i| i.app == *app) { Effect::NeedsRestart } else { Effect::Now })
+    }
+
+    /// Drops everything remembered about an app, so that its next start asks
+    /// as a first one does. The activity log stays, and so does the app's own
+    /// data. Only a box is seen to run; a full-access program is not.
+    pub fn forget(&mut self, app: &AppId) -> Result<(), Refused> {
+        if self.instances.values().any(|i| i.app == *app) || self.in_use.iter().any(|u| u.app == *app) {
+            return Err(Refused::Running);
+        }
+        if let Some(why) = self.store.broken() {
+            return Err(Refused::Store(format!("the permission store is broken: {why}")));
+        }
+        // The portals' own answers would outlive the record.
+        for p in [Permission::Camera, Permission::Microphone, Permission::Screen, Permission::Notifications] {
+            let cleared = match self.portal.get(p, app) {
+                Ok(Some(v)) if v != "ask" => self.portal.set(p, app, "ask"),
+                other => other.map(|_| ()),
+            };
+            cleared.map_err(|_| Refused::Store("the portals' permission store can't be written".into()))?;
+        }
+        while let Some(index) = self.pending.iter().position(|p| p.q.app == *app) {
+            self.finish(index, false);
+        }
+        self.store.remove(app).map_err(|e| Refused::Store(e.to_string()))?;
+        self.while_open.retain(|(a, _)| a != app);
+        self.given.retain(|(a, _)| a != app);
+        self.show_next();
+        self.out.push(Out::Changed);
+        Ok(())
     }
 
     pub fn reset_store(&mut self) -> Result<(), Refused> {

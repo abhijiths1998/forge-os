@@ -7,7 +7,7 @@ use common::*;
 use touchstone::{
     Paths,
     clock::ManualClock,
-    engine::{ARM_MS, Launch, TIMEOUT_MS},
+    engine::{ARM_MS, GRACE_MS, Launch, TIMEOUT_MS},
     ipc::{Client, ClientMsg, Event, PROTOCOL_VERSION, Reply, Request, Role, Secret, ServerMsg, Subject},
     types::{Effect, Kind, Origin, Permission as P, Setting, Term},
 };
@@ -55,9 +55,32 @@ fn rule_01_and_03_a_question_goes_to_the_prompter_and_back() {
     clock.advance_ms(TIMEOUT_MS);
     shell.request(Request::Apps).unwrap();
     assert_eq!(gate.wait(id).unwrap(), Reply::Decision(false));
+    // A shell that restarts is asked again, with a new nonce.
     let id = check(&mut gate, "org.x.d");
+    let before = ask(&mut shell);
+    drop(shell);
+    let mut shell = broker.client("shell");
+    // A question that never comes back is a failure, not a hang.
+    shell.stream().set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+    shell.subscribe().unwrap();
+    let after = ask(&mut shell);
+    assert_eq!((after.id, after.app.clone()), (before.id, before.app));
+    assert_ne!(after.nonce, before.nonce);
+    clock.advance_ms(ARM_MS);
+    let old = Request::Answer { question: after.id, nonce: before.nonce, allow: Some(Term::Once) };
+    assert!(shell.request(old).is_err());
+    shell.request(Request::Answer { question: after.id, nonce: after.nonce, allow: Some(Term::Once) }).unwrap();
+    assert_eq!(gate.wait(id).unwrap(), Reply::Decision(true));
+    // One that stays away is a "no".
+    let id = check(&mut gate, "org.x.e");
     ask(&mut shell);
     drop(shell);
+    // Two round trips: the broker has then seen the shell go.
+    let mut admin = broker.client("admin");
+    admin.request(Request::Apps).unwrap();
+    admin.request(Request::Apps).unwrap();
+    clock.advance_ms(GRACE_MS);
+    admin.request(Request::Apps).unwrap();
     assert_eq!(gate.wait(id).unwrap(), Reply::Decision(false));
 
     let id = gate.send(Request::Check { subject: Subject::Instance("made-up".into()), permission: P::Camera, app_words: None }).unwrap();
@@ -367,4 +390,27 @@ fn whoever_connects_the_moment_the_socket_appears_is_greeted() {
         let _broker = start(&s.paths, &ManualClock::at(NOON), my_roles());
         assert_eq!(eager.join().unwrap(), None);
     }
+}
+
+#[test]
+fn only_an_admin_may_forget_an_app_and_its_data_stays() {
+    let s = Sandbox::new();
+    let clock = ManualClock::at(NOON);
+    let me = std::env::current_exe().unwrap();
+    let a = app("org.x.a");
+    let forget = || Request::Forget { app: a.clone() };
+    let broker = start(&s.paths, &clock, vec![(me.clone(), Role::Prompter), (me.clone(), Role::Gate)]);
+    assert!(broker.client("shell").request(forget()).unwrap_err().to_string().contains("may not"));
+    drop(broker);
+    let broker = start(&s.paths, &clock, vec![(me, Role::Admin)]);
+    let mut admin = broker.client("admin");
+    admin.request(Request::Set { app: a.clone(), permission: P::Camera, setting: Setting::Always }).unwrap();
+    assert_eq!(admin.request(forget()).unwrap(), Reply::Forgotten { data_kept: None });
+    std::fs::create_dir_all(s.paths.app_home(&a)).unwrap();
+    std::fs::write(s.paths.app_home(&a).join("saved"), "work").unwrap();
+    let kept = s.paths.app_home(&a).to_string_lossy().into_owned();
+    assert_eq!(admin.request(forget()).unwrap(), Reply::Forgotten { data_kept: Some(kept) });
+    assert!(s.paths.app_home(&a).join("saved").exists(), "the data is not the broker's to delete");
+    let Reply::Apps { apps, .. } = admin.request(Request::Apps).unwrap() else { panic!() };
+    assert!(apps.is_empty(), "{apps:?}");
 }

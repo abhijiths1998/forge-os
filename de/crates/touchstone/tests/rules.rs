@@ -9,7 +9,7 @@ use common::*;
 use touchstone::{
     Paths,
     clock::ManualClock,
-    engine::{ARM_MS, Engine, Launch, Out, Question, Refused, TIMEOUT_MS, Verdict, Who},
+    engine::{ARM_MS, Engine, GRACE_MS, Launch, Out, Question, Refused, TIMEOUT_MS, Verdict, Who},
     log::{KEEP_SECS, Log, Outcome},
     types::{AppId, Effect, Folder, Kind, Permission as P, Setting, Term},
 };
@@ -113,12 +113,78 @@ fn rule_01_an_unreachable_portal_store_is_no() {
 }
 
 #[test]
-fn rule_01_a_prompter_that_goes_takes_its_questions_with_it() {
+fn rule_01_a_question_waits_for_a_shell_that_restarts() {
+    let mut r = rig();
+    let Verdict::Wait(id) = r.engine.check(&who("org.x.a"), CAM, None) else { panic!() };
+    let first = asked(&mut r.engine);
+    r.clock.advance_ms(ARM_MS);
+    r.engine.set_prompter(false);
+    assert_eq!(answered(&mut r.engine), [] as [bool; 0]);
+    // Nobody can answer it meanwhile; the app asking again waits with it, and
+    // anything new is refused.
+    assert!(r.engine.answer(id, first.nonce, Some(Term::Once)).is_err());
+    assert_eq!(r.engine.check(&who("org.x.a"), CAM, None), Verdict::Wait(id));
+    assert_eq!(r.engine.check(&who("org.x.b"), CAM, None), Verdict::Deny);
+    assert_eq!(r.engine.next_deadline(), Some(GRACE_MS));
+    r.clock.advance_ms(GRACE_MS - 1);
+    r.engine.tick();
+    r.engine.take_events();
+    r.engine.set_prompter(true);
+    let again = asked(&mut r.engine);
+    assert_eq!(again.id, id);
+    assert_ne!(again.nonce, first.nonce);
+    assert!(r.engine.answer(id, first.nonce, Some(Term::Once)).is_err(), "the old nonce");
+    assert_eq!(r.engine.answer(id, again.nonce, Some(Term::Once)), Err(Refused::TooSoon));
+    r.clock.advance_ms(ARM_MS);
+    r.engine.answer(id, again.nonce, Some(Term::Once)).unwrap();
+    assert_eq!(answered(&mut r.engine), [true]);
+}
+
+#[test]
+fn rule_01_no_shell_in_time_or_a_lock_is_no() {
     let mut r = rig();
     assert!(matches!(r.engine.check(&who("org.x.a"), CAM, None), Verdict::Wait(_)));
     r.engine.take_events();
     r.engine.set_prompter(false);
+    r.clock.advance_ms(GRACE_MS);
+    r.engine.tick();
     assert_eq!(answered(&mut r.engine), [false]);
+    assert!(GRACE_MS < 25_000);
+    // The user didn't say no: it is asked again.
+    r.engine.set_prompter(true);
+    assert!(matches!(r.engine.check(&who("org.x.a"), CAM, None), Verdict::Wait(_)));
+    r.engine.take_events();
+    r.engine.set_prompter(false);
+    r.engine.set_locked(true);
+    assert_eq!(answered(&mut r.engine), [false]);
+}
+
+/// "Forget this app", for one that is removed.
+#[test]
+fn a_forgotten_app_starts_as_a_new_one() {
+    let mut r = rig();
+    let a = app("org.x.a");
+    r.engine.set(&a, CAM, Setting::Always).unwrap();
+    r.engine.set(&a, P::Microphone, Setting::Never).unwrap();
+    r.engine.set_kind(&a, Kind::Full, Some(b"sesame")).unwrap();
+    r.engine.set(&app("org.x.b"), CAM, Setting::Always).unwrap();
+    r.engine.set_kind(&a, Kind::Contained, None).unwrap();
+    launch(&mut r.engine, "1", "org.x.a");
+    assert_eq!(r.engine.forget(&a), Err(Refused::Running));
+    assert!(r.engine.store().app(&a).is_some());
+    r.engine.closed("1");
+    let before = r.engine.activity().len();
+    r.engine.forget(&a).unwrap();
+    assert_eq!(r.engine.store().app(&a), None);
+    assert_eq!(r.engine.activity().len(), before, "the log stays");
+    assert_eq!(r.portal.value(P::Microphone, &a).as_deref(), Some("ask"));
+    assert!(r.engine.store().app(&app("org.x.b")).is_some(), "only that one");
+    for p in [CAM, P::Microphone] {
+        assert!(matches!(r.engine.check(&who("org.x.a"), p, None), Verdict::Wait(_)), "{p:?}");
+    }
+    // And it is gone from the file too.
+    reopen(&mut r);
+    assert_eq!(r.engine.store().app(&a), None);
 }
 
 // 3. The question ignores the first 500 ms, offers no "Always" where none may be

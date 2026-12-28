@@ -319,15 +319,10 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     }
     arg!("--die-with-parent", "--new-session", "--hostname", "box", "--cap-drop", "ALL", "--clearenv");
 
-    // An unpacked package's `usr` and `opt` are laid under the system's: what
-    // it brought is where it expects, and nothing of the system's is replaced.
     for top in ["usr", "opt"] {
-        let system = format!("/{top}");
-        let brought = app.install.as_ref().map(|i| i.held().join(top)).filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()));
-        match brought {
-            Some(dir) if Path::new(&system).is_dir() => arg!("--overlay-src", dir, "--overlay-src", system, "--ro-overlay", system),
-            Some(dir) => arg!("--ro-bind", dir, system),
-            None => arg!("--ro-bind-try", system, system),
+        match brought(app.install.as_ref(), top) {
+            Some(args) => a.extend(args),
+            None => arg!("--ro-bind-try", format!("/{top}"), format!("/{top}")),
         }
     }
     for (link, to) in [("/bin", "usr/bin"), ("/sbin", "usr/bin"), ("/lib", "usr/lib"), ("/lib64", "usr/lib")] {
@@ -415,6 +410,35 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
         arg!("--setenv", "APPIMAGE_EXTRACT_AND_RUN", "1");
     }
     arg!("--chdir", home);
+    a
+}
+
+/// An unpacked package's `usr` or `opt`, laid under the system's: what it
+/// brought is where it expects, and nothing of the system's is replaced.
+fn brought(install: Option<&Install>, top: &str) -> Option<Vec<OsString>> {
+    let dir = install?.held().join(top);
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        return None;
+    }
+    let (dir, system) = (dir.into_os_string(), OsString::from(format!("/{top}")));
+    Some(if Path::new(&system).is_dir() {
+        vec!["--overlay-src".into(), dir, "--overlay-src".into(), system.clone(), "--ro-overlay".into(), system]
+    } else {
+        vec!["--ro-bind".into(), dir, system]
+    })
+}
+
+/// Full access for an unpacked package: the whole computer as the user has it
+/// (home, devices, network, session), with only the package's own files laid
+/// where it expects them. Not a box. bubblewrap can do that without rights of
+/// its own, and so nothing inside can gain any: sudo and pkexec fail there.
+fn unboxed_args(install: &Install) -> Vec<OsString> {
+    let mut a: Vec<OsString> = ["--dev-bind", "/", "/"].map(OsString::from).to_vec();
+    for top in ["usr", "opt"] {
+        a.extend(brought(Some(install), top).unwrap_or_default());
+    }
+    // What runs is what was hashed.
+    a.extend(["--ro-bind-fd".into(), install.root.as_raw_fd().to_string().into(), install.dir.clone().into()]);
     a
 }
 
@@ -640,7 +664,14 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
         if let (Some(file), Some(first)) = (&app.file, argv.first_mut()) {
             *first = file.into();
         }
-        return Err(hand_over(&argv));
+        let Some(install) = &app.install else { return Err(hand_over(&argv)) };
+        if let Some(first) = argv.first_mut() {
+            *first = install.inside.clone().into();
+        }
+        let mut c = Command::new("bwrap");
+        c.args(unboxed_args(install)).arg("--").args(&argv);
+        pass(&mut c, vec![install.root.as_raw_fd()]);
+        return Err(c.exec());
     }
 
     let dir = paths.runtime.join("ts").join(&instance);

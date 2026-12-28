@@ -83,7 +83,11 @@ impl Paths {
         self.state.join(NAME).join("activity.json")
     }
 
+    pub fn homes(&self) -> PathBuf {
+        self.data.join(NAME).join("homes")
+    }
+
     pub fn app_home(&self, app: &types::AppId) -> PathBuf {
-        self.data.join(NAME).join("homes").join(app.as_str())
+        self.homes().join(app.as_str())
     }
 }

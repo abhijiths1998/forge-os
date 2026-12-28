@@ -123,6 +123,7 @@ impl Broker {
     pub fn start_watching(paths: &Paths, engine: Engine, roles: Vec<(PathBuf, Role)>, pw_dump: Option<PathBuf>) -> Broker {
         let socket = paths.socket();
         let mut server = Server::bind(&socket, Roles(roles), engine).unwrap();
+        server.set_homes(paths.homes());
         if let Some(command) = pw_dump {
             server.watch_media(command);
         }

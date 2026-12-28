@@ -287,6 +287,34 @@ keep `--talk`: they are made to face sandboxed apps and tell them apart.
 Descriptors the launcher was handed are closed for the box, the bus proxy and a
 full-access start alike.
 
+### A shell that restarts
+
+Open questions wait 15 s (`GRACE_MS`) for a trusted prompter to come back and
+are then asked again with a new nonce and arming time. The lock refuses at
+once; so does running out of the grace (nothing is remembered against the app).
+New questions meanwhile are refused.
+
+### Forgetting a removed app
+
+`Forget { app }` (admin) drops the record and grants and sets the portal
+store's answers back to "ask"; the log stays. It is refused while a box of the
+app runs (a full-access program can't be seen to run). The reply's `data_kept`
+names the box's home folder, which is not deleted.
+
+### Full access for an unpacked .deb or .rpm
+
+`bwrap --dev-bind / /` with the package's `usr` and `opt` overlaid under the
+system's: the user's whole home, devices, network and session, not a box. The
+one difference from an ordinary program: it can't gain rights (no sudo or
+pkexec inside). Words for the sheet and Temper:
+
+- choice: "Full access" / "Runs outside the box, as you. Needs your password."
+- warning: "{name} could do anything you can" / "Read and delete your files,
+  use your camera, microphone and screen, see passwords you copy, and use the
+  internet. Touchstone can't stop it later, except by removing it."
+- added for an unpacked package: "Anything in it that asks for the
+  administrator password will not work."
+
 ### Later
 
 `passt` networking, the per-app clipboard and input gate, a write-only "save
