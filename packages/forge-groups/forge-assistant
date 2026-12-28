@@ -338,7 +338,8 @@ watched_curl() {
 SHA=""
 sha_of() {
     local out="${STATE}/sha.$$"
-    sha256sum "$1" >"${out}" 2>/dev/null &
+    # Over stdin: sha256sum marks a line whose name has a backslash.
+    sha256sum <"$1" >"${out}" 2>/dev/null &
     CHILD=$!
     wait "${CHILD}" || true
     CHILD=""
