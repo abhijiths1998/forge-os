@@ -339,9 +339,11 @@ into" folder (a fresh `~/Videos/<App>`).
 - **X11** (off by default) has no isolation: keys and windows of all X programs.
   An app given X11 can also take the keyboard focus: its windows come through
   XWayland, where the compositor can't tell which box they are from, so the
-  rule that keeps a box's window behind doesn't apply. Temper's warning: "With
-  X11 this app can see what you type into other X11 apps, and can put its own
-  window in front to catch your typing."
+  rule that keeps a box's window behind doesn't apply, nor do the idle limits
+  or the names and icons by identity. It can also type and click in other X11
+  apps (in an X11 terminal: run commands as the user), capture their windows,
+  and use the clipboard while any X11 window has the keyboard. Temper says all
+  of this where X11 is turned on (`_x11Risk`).
 - **GPU** (on by default, render and compute nodes only) exposes the driver
   and much of `/sys`.
 - **userns** (off by default; browsers and Electron need it) exposes far more of

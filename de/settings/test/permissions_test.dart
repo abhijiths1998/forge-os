@@ -317,7 +317,7 @@ void main() {
     final m = await open(tester);
     await select(tester, m, 'Huddle');
     await press(tester, find.text('Advanced'));
-    expect(find.text('With X11 this app can see what you type into other X11 apps, and can put its own window in front to catch your typing.'), findsOneWidget);
+    expect(find.text('X11 has no walls between apps. This app could see your other X11 apps, read what you type there, type and click in them, and read the clipboard while you use one. With an X11 terminal open, it could run commands as you. It can also come to the front and look like another app.'), findsOneWidget);
     await press(tester, find.text('X11 windows'));
     await wait(tester, () => app(m, huddle).x11);
     expect(app(m, huddle).userns, isFalse);
