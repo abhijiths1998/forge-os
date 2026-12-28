@@ -133,6 +133,11 @@ class _AskCardState extends State<AskCard> {
   late final List<GlobalKey> _tiles = List.generate(_sources.length, (_) => GlobalKey());
   final _previews = <int, ui.Image>{};
 
+  bool _closed(int i) => Access.instance.gone.contains(_sources[i].id);
+
+  /// The source Share would share: a picked one that has closed is not.
+  int? get _picked => _source == null || _closed(_source!) ? null : _source;
+
   late int _focus = _deny;
   late int _term = risky(widget.question.permission) || !_terms.contains(AccessTerm.whileOpen) ? 0 : _terms.indexOf(AccessTerm.whileOpen);
 
@@ -266,8 +271,9 @@ class _AskCardState extends State<AskCard> {
     if (at == _deny) {
       _send(null);
     } else if (at == _allow) {
-      if (_picking ? _source != null : _terms.isNotEmpty) _send(_picking ? AccessTerm.once : _terms[_term]);
+      if (_picking ? _picked != null : _terms.isNotEmpty) _send(_picking ? AccessTerm.once : _terms[_term]);
     } else if (_picking) {
+      if (_closed(at)) return;
       setState(() => _source = _at = _focus = at);
     } else {
       setState(() => _term = _focus = at);
@@ -378,7 +384,7 @@ class _AskCardState extends State<AskCard> {
                       child: _Button(
                           label: _picking ? 'Share' : 'Allow',
                           primary: true,
-                          ready: _armed && (!_picking || _source != null),
+                          ready: _armed && (!_picking || _picked != null),
                           focused: _focus == _allow,
                           style: style,
                           onTap: () => _press(_allow)),
@@ -412,8 +418,9 @@ class _AskCardState extends State<AskCard> {
                 child: _Tile(
                   source: source,
                   app: source.window ? (entryFor(source.app, apps)?.name ?? source.app.split('.').last) : '',
-                  preview: _previews[i],
-                  chosen: i == _source,
+                  preview: _closed(i) ? null : _previews[i],
+                  closed: _closed(i),
+                  chosen: i == _picked,
                   focused: i == _focus,
                   style: style,
                   onTap: () => _press(i),
@@ -462,6 +469,7 @@ class _Tile extends StatelessWidget {
       {required this.source,
       required this.app,
       required this.preview,
+      required this.closed,
       required this.chosen,
       required this.focused,
       required this.style,
@@ -469,25 +477,30 @@ class _Tile extends StatelessWidget {
   final AccessSource source;
   final String app;
   final ui.Image? preview;
-  final bool chosen, focused;
+  final bool closed, chosen, focused;
   final StillWater style;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final name = !source.window ? 'Whole screen' : (source.title.isEmpty ? 'Untitled' : source.title);
+    final name = closed
+        ? 'Closed'
+        : !source.window
+            ? 'Whole screen'
+            : (source.title.isEmpty ? 'Untitled' : source.title);
     final kind = !source.window ? 'Screen ${source.title}' : (app.isEmpty ? 'Window' : '$app window');
     return Semantics(
       button: true,
       selected: chosen,
       focused: focused,
+      enabled: !closed,
       label: '$name. $kind',
       excludeSemantics: true,
-      onTap: onTap,
+      onTap: closed ? null : onTap,
       child: GestureDetector(
         onTap: onTap,
         child: MouseRegion(
-          cursor: SystemMouseCursors.click,
+          cursor: closed ? MouseCursor.defer : SystemMouseCursors.click,
           child: _Ring(
             on: focused,
             radius: 16,
@@ -506,7 +519,7 @@ class _Tile extends StatelessWidget {
                   decoration: BoxDecoration(color: _fill(style, true), borderRadius: BorderRadius.circular(10)),
                   child: preview != null
                       ? RawImage(image: preview, fit: BoxFit.contain, filterQuality: FilterQuality.medium)
-                      : Icon(source.window ? Icons.web_asset_rounded : Icons.monitor_rounded, size: 28, color: style.dim),
+                      : Icon(closed ? Icons.close_rounded : (source.window ? Icons.web_asset_rounded : Icons.monitor_rounded), size: 28, color: style.dim),
                 ),
                 const SizedBox(height: 8),
                 Text(name,

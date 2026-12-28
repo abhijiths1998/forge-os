@@ -23,6 +23,10 @@ pub enum Msg {
     Ask(Question),
     Withdrawn(u64),
     InUse(Vec<Use>),
+    /// A window or screen a picker offered is gone.
+    SourceGone(String),
+    /// An app asked to share and there was no list to pick from in time.
+    ShareFailed,
     /// The broker is gone: nothing it said still holds.
     Disconnected,
 }
@@ -85,6 +89,8 @@ pub fn run(path: &Path, mut sink: impl FnMut(Msg) -> bool) {
         Signal::Event(Event::Ask(q)) => sink(Msg::Ask(q)),
         Signal::Event(Event::Withdrawn(id)) => sink(Msg::Withdrawn(id)),
         Signal::Event(Event::InUse(uses)) => sink(Msg::InUse(uses)),
+        Signal::Event(Event::SourceGone { source }) => sink(Msg::SourceGone(source)),
+        Signal::Event(Event::ShareFailed) => sink(Msg::ShareFailed),
         Signal::Disconnected => sink(Msg::Disconnected),
         _ => true,
     });

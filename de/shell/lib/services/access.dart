@@ -24,6 +24,17 @@ class Access extends ChangeNotifier {
   Said? said;
   bool _locked = false;
 
+  /// Windows and screens a picker offered that are gone since.
+  final Set<String> gone = {};
+  bool _shareFailed = false;
+
+  /// True once after a share that could not be offered.
+  bool takeShareFailed() {
+    final failed = _shareFailed;
+    _shareFailed = false;
+    return failed;
+  }
+
   /// The one question on screen; none while the screen is locked.
   AccessQuestion? get shown => _locked || _queue.isEmpty ? null : _queue.first;
 
@@ -78,7 +89,13 @@ class Access extends ChangeNotifier {
         _uses = e.uses;
         // Nothing new is nothing to draw.
         if (useKey == was) return;
+      case AccessKind.sourceGone:
+        if (!_queue.any((q) => q.pick.any((s) => s.id == e.source))) return;
+        gone.add(e.source);
+      case AccessKind.shareFailed:
+        _shareFailed = true;
       case AccessKind.gone:
+        gone.clear();
         if (_queue.isEmpty && _uses.isEmpty && said == null) return;
         _queue.clear();
         _uses = const [];
@@ -184,5 +201,7 @@ class Access extends ChangeNotifier {
     stopping.clear();
     said = null;
     _locked = false;
+    gone.clear();
+    _shareFailed = false;
   }
 }

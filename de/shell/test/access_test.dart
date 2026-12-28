@@ -14,6 +14,7 @@ import 'package:hearth_shell/services/access.dart';
 import 'package:hearth_shell/services/access_words.dart';
 import 'package:hearth_shell/services/panes.dart';
 import 'package:hearth_shell/services/shell_state.dart';
+import 'package:hearth_shell/services/surfaces.dart';
 import 'package:hearth_shell/surfaces/ask.dart';
 import 'package:hearth_shell/surfaces/in_use.dart';
 
@@ -61,6 +62,7 @@ AccessEvent ask(int id,
         String app = 'org.example.huddle',
         AccessOrigin origin = AccessOrigin.package}) =>
     AccessEvent(
+      source: '',
       kind: AccessKind.ask,
       withdrawn: BigInt.zero,
       uses: const [],
@@ -76,9 +78,10 @@ AccessEvent ask(int id,
           pick: pick),
     );
 
-AccessEvent withdrawn(int id) => AccessEvent(kind: AccessKind.withdrawn, withdrawn: BigInt.from(id), uses: const []);
-AccessEvent gone() => AccessEvent(kind: AccessKind.gone, withdrawn: BigInt.zero, uses: const []);
+AccessEvent withdrawn(int id) => AccessEvent(source: '', kind: AccessKind.withdrawn, withdrawn: BigInt.from(id), uses: const []);
+AccessEvent gone() => AccessEvent(source: '', kind: AccessKind.gone, withdrawn: BigInt.zero, uses: const []);
 AccessEvent inUse(List<(String, String)> uses) => AccessEvent(
+      source: '',
       kind: AccessKind.inUse,
       withdrawn: BigInt.zero,
       uses: [for (final (name, p) in uses) AccessUse(app: 'org.example.${name.toLowerCase()}', name: name, permission: p, ending: false)],
@@ -414,7 +417,7 @@ void main() {
   });
 
   testWidgets('a use taken back stays listed as ending, with nothing left to stop', (t) async {
-    access.apply(AccessEvent(kind: AccessKind.inUse, withdrawn: BigInt.zero, uses: const [
+    access.apply(AccessEvent(source: '', kind: AccessKind.inUse, withdrawn: BigInt.zero, uses: const [
       AccessUse(app: 'org.example.huddle', name: 'Huddle', permission: 'camera', ending: true),
     ]));
     await list(t);
@@ -588,6 +591,44 @@ void main() {
       await t.pump();
       expect(find.byType(AskCard), findsNothing);
       expect(image.debugDisposed, true);
+    });
+
+    testWidgets('what closes keeps its place, and a picked one is not shared', (t) async {
+      final semantics = t.ensureSemantics();
+      AccessEvent closed(String id) =>
+          AccessEvent(kind: AccessKind.sourceGone, source: id, withdrawn: BigInt.zero, uses: const []);
+      access.apply(share(1, [screen, window(1), window(2)]));
+      await question(t);
+      // Rebuilt only when the app's own surface would be: what main.dart listens to.
+      await t.pumpWidget(MaterialApp(home: ListenableBuilder(listenable: surfaceChanges('ask'), builder: (_, _) => AskSurface())));
+      await armed(t);
+      await click(t, 'Window 1');
+      final place = t.getRect(find.text('Window 2'));
+      access.apply(closed('window:1'));
+      await t.pump();
+      expect(find.text('Window 1'), findsNothing);
+      expect(find.text('Closed'), findsOneWidget);
+      // Nothing moved under the pointer.
+      expect(t.getRect(find.text('Window 2')), place);
+      await click(t, 'Share');
+      await click(t, 'Closed');
+      await click(t, 'Share');
+      expect(api.chosen, isEmpty);
+      await click(t, 'Window 2');
+      await click(t, 'Share');
+      expect(api.chosen, [(1, 'window:2')]);
+      semantics.dispose();
+    });
+
+    testWidgets('a share that could not be offered is said, briefly', (t) async {
+      access.apply(AccessEvent(kind: AccessKind.shareFailed, source: '', withdrawn: BigInt.zero, uses: const []));
+      expect(s.osd?.label, shareFailedWords);
+      await t.pump(const Duration(seconds: 5));
+      expect(s.osd, isNotNull);
+      await t.pump(const Duration(seconds: 2));
+      expect(s.osd, isNull);
+      // The overlay's fade.
+      await t.pump(const Duration(seconds: 1));
     });
 
     testWidgets('a refused choice says nothing was shared', (t) async {

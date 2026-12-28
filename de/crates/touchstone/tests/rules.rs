@@ -354,6 +354,25 @@ fn rule_10_no_timer_without_a_question() {
     assert_eq!(r.engine.next_deadline(), None);
 }
 
+// A window that closes while it is offered can't be picked any more.
+#[test]
+fn a_source_that_is_gone_leaves_the_picker_and_the_last_one_takes_it_down() {
+    use touchstone::engine::Source;
+    let window = |id: &str| Source { id: id.into(), window: true, ..Default::default() };
+    let mut r = rig();
+    let Verdict::Wait(id) = r.engine.share(&who("org.x.a"), vec![window("window:1"), window("window:2")]) else { panic!() };
+    let q = asked(&mut r.engine);
+    assert!(!r.engine.source_gone("window:9"));
+    assert!(r.engine.source_gone("window:1"));
+    assert_eq!(r.engine.shown()[0].pick, vec![window("window:2")]);
+    assert!(r.engine.source_gone("window:2"));
+    assert!(r.engine.shown().is_empty());
+    let out = r.engine.take_events();
+    assert!(out.contains(&Out::Withdrawn(q.id)) && out.contains(&Out::Answered { question: id, allow: false }));
+    // Not a "no" of the user's: the app is asked again.
+    assert!(matches!(r.engine.share(&who("org.x.a"), vec![window("window:3")]), Verdict::Wait(_)));
+}
+
 // Sharing: what is shared is picked by the user, every time.
 #[test]
 fn a_share_is_picked_every_time_and_only_once() {

@@ -313,3 +313,58 @@ fn rule_08_over_the_socket_a_record_without_a_launch_takes_the_password() {
     let with = Request::SetRisks { app: app("org.b.set"), x11: true, userns: false, gpu: true, password: Some(Secret(b"sesame".to_vec())) };
     assert!(admin.request(with).is_ok());
 }
+
+#[test]
+fn a_source_that_is_gone_cannot_be_chosen_and_an_unanswered_list_is_said() {
+    use touchstone::engine::Source;
+    let s = Sandbox::new();
+    let clock = ManualClock::at(NOON);
+    let broker = start(&s.paths, &clock, my_roles());
+    let mut shell = broker.client("shell");
+    shell.subscribe().unwrap();
+    shell.request(Request::Apps).unwrap();
+    let mut gate = broker.client("gate");
+    let share = |c: &mut Client| c.send(Request::Share { subject: Subject::Portal("org.x.a".into()), types: 3 }).unwrap();
+    let windows = ["window:1", "window:2"].map(|id| Source { id: id.into(), window: true, ..Default::default() });
+
+    // The compositor never says what there is: nothing shared, and the shell
+    // is told.
+    let id = share(&mut gate);
+    assert_eq!(gate.wait(id).unwrap(), Reply::Picked(None));
+    while shell.next_event().unwrap() != Event::ShareFailed {}
+
+    // The broker numbers its lists from 1.
+    let id = share(&mut gate);
+    gate.send(Request::Sources { request: 2, sources: windows.to_vec() }).unwrap();
+    let q = ask(&mut shell);
+    gate.send(Request::SourceGone { source: "window:1".into() }).unwrap();
+    while shell.next_event().unwrap() != (Event::SourceGone { source: "window:1".into() }) {}
+    clock.advance_ms(ARM_MS);
+    let choose = |source: &str| Request::Choose { question: q.id, nonce: q.nonce, source: source.into() };
+    assert!(shell.request(choose("window:1")).unwrap_err().to_string().contains("isn't there"));
+    // The last one goes: the question with it.
+    gate.send(Request::SourceGone { source: "window:2".into() }).unwrap();
+    while shell.next_event().unwrap() != Event::Withdrawn(q.id) {}
+    assert!(shell.request(choose("window:2")).is_err());
+    assert_eq!(gate.wait(id).unwrap(), Reply::Picked(None));
+}
+
+/// Programs waiting for the broker connect the moment its socket appears. One
+/// that does is heard, never dropped for having been too quick.
+#[test]
+fn whoever_connects_the_moment_the_socket_appears_is_greeted() {
+    for _ in 0..200 {
+        let s = Sandbox::new();
+        let socket = s.paths.socket();
+        let eager = std::thread::spawn(move || loop {
+            match Client::connect(&socket, "eager") {
+                Ok(_) => break None,
+                // Not there, or not listening yet.
+                Err(e) if e.to_string().contains("No such file") || e.to_string().contains("refused") => {}
+                Err(e) => break Some(e.to_string()),
+            }
+        });
+        let _broker = start(&s.paths, &ManualClock::at(NOON), my_roles());
+        assert_eq!(eager.join().unwrap(), None);
+    }
+}

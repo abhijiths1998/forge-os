@@ -36,9 +36,13 @@ class Toast {
   final DateTime shown = DateTime.now();
 }
 
+const shareFailedWords = "Couldn't share. Try again.";
+
 class OsdInfo {
   OsdInfo(this.kind, this.value, this.muted, this.label);
-  final OsdKind kind;
+
+  /// Null: a line of the shell's own.
+  final OsdKind? kind;
   final int value;
   final bool muted;
   final String label;
@@ -318,10 +322,10 @@ class ShellState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _showOsd(OsdInfo o) {
+  void _showOsd(OsdInfo o, [Duration hold = const Duration(milliseconds: 1600)]) {
     osd = o;
     _osdTimer?.cancel();
-    _osdTimer = Timer(const Duration(milliseconds: 1600), () {
+    _osdTimer = Timer(hold, () {
       osd = null;
       syncOverlay();
       notifyListeners();
@@ -334,6 +338,8 @@ class ShellState extends ChangeNotifier {
     final access = Access.instance;
     if (popup == Popup.inUse && !access.inUse && access.said == null) popup = Popup.none;
     syncAsk();
+    // Longer than a volume step: it is read, not glanced at.
+    if (access.takeShareFailed()) _showOsd(OsdInfo(null, 0, false, shareFailedWords), const Duration(seconds: 6));
     syncOverlay();
     notifyListeners();
   }

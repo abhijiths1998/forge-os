@@ -1853,13 +1853,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AccessEvent dco_decode_access_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return AccessEvent(
       kind: dco_decode_access_kind(arr[0]),
       question: dco_decode_opt_box_autoadd_access_question(arr[1]),
       withdrawn: dco_decode_u_64(arr[2]),
       uses: dco_decode_list_access_use(arr[3]),
+      source: dco_decode_String(arr[4]),
     );
   }
 
@@ -3636,11 +3637,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_question = sse_decode_opt_box_autoadd_access_question(deserializer);
     var var_withdrawn = sse_decode_u_64(deserializer);
     var var_uses = sse_decode_list_access_use(deserializer);
+    var var_source = sse_decode_String(deserializer);
     return AccessEvent(
       kind: var_kind,
       question: var_question,
       withdrawn: var_withdrawn,
       uses: var_uses,
+      source: var_source,
     );
   }
 
@@ -5973,6 +5976,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_access_question(self.question, serializer);
     sse_encode_u_64(self.withdrawn, serializer);
     sse_encode_list_access_use(self.uses, serializer);
+    sse_encode_String(self.source, serializer);
   }
 
   @protected

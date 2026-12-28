@@ -399,6 +399,7 @@ class Osd extends StatelessWidget {
       OsdKind.brightness => ('sun', 100),
       OsdKind.powerProfile => ('zap', 0),
       OsdKind.thermal => ('thermometer', 0),
+      null => ('monitor', 0),
     };
     return IgnorePointer(
       child: GlassPanel(
@@ -424,7 +425,7 @@ class Osd extends StatelessWidget {
                         backgroundColor: style.selected,
                       ),
                     )
-                  : Text(info.label, style: style.strong, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  : Semantics(liveRegion: info.kind == null, child: Text(info.label, style: style.strong, maxLines: 1, overflow: TextOverflow.ellipsis)),
             ),
             if (max > 0) ...[
               const SizedBox(width: 14),

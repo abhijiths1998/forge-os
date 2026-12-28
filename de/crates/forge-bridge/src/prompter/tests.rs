@@ -175,9 +175,12 @@ fn a_share_is_a_picker_and_the_choice_reaches_the_gate() {
     let id = gate.send(Request::Share { subject: Subject::Portal("org.example.reel".into()), types: 3 }).unwrap();
     let window = Source { id: "window:a1".into(), window: true, title: "Slides".into(), app: "org.example.slides".into(), preview: None };
     // The compositor's answer; the broker numbers its lists from 1.
-    gate.send(Request::Sources { request: 1, sources: vec![window.clone()] }).unwrap();
+    let second = Source { id: "window:b2".into(), ..window.clone() };
+    gate.send(Request::Sources { request: 1, sources: vec![window.clone(), second.clone()] }).unwrap();
     let Msg::Ask(q) = next(&rx) else { panic!("no question") };
-    assert_eq!((q.permission, q.terms.clone(), q.pick.clone()), (Permission::Screen, vec![Term::Once], vec![window]));
+    assert_eq!((q.permission, q.terms.clone(), q.pick.clone()), (Permission::Screen, vec![Term::Once], vec![window, second]));
+    gate.send(Request::SourceGone { source: "window:b2".into() }).unwrap();
+    assert_eq!(next(&rx), Msg::SourceGone("window:b2".into()));
     let choose = Request::Choose { question: q.id, nonce: q.nonce, source: "window:a1".into() };
     assert!(request(&path, choose.clone()).unwrap_err().contains("too soon"));
     thread::sleep(Duration::from_millis(ARM_MS + 100));

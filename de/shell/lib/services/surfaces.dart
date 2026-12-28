@@ -26,7 +26,7 @@ Object _signature(String role) {
   switch (role) {
     case 'ask':
       final q = Access.instance.shown;
-      return [look, q?.id, q?.nonce, Access.instance.apps[q?.app]?.downloaded].toString();
+      return [look, q?.id, q?.nonce, Access.instance.gone.length, Access.instance.apps[q?.app]?.downloaded].toString();
     case 'overlay':
       // Anything open redraws as before; nothing open, nothing to draw.
       return s.popup == Popup.none && s.toasts.isEmpty && s.osd == null ? '$look idle' : ++_always;

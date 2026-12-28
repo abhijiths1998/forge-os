@@ -85,17 +85,23 @@ class AccessEvent {
   final AccessQuestion? question;
   final BigInt withdrawn;
   final List<AccessUse> uses;
+  final String source;
 
   const AccessEvent({
     required this.kind,
     this.question,
     required this.withdrawn,
     required this.uses,
+    required this.source,
   });
 
   @override
   int get hashCode =>
-      kind.hashCode ^ question.hashCode ^ withdrawn.hashCode ^ uses.hashCode;
+      kind.hashCode ^
+      question.hashCode ^
+      withdrawn.hashCode ^
+      uses.hashCode ^
+      source.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -105,13 +111,20 @@ class AccessEvent {
           kind == other.kind &&
           question == other.question &&
           withdrawn == other.withdrawn &&
-          uses == other.uses;
+          uses == other.uses &&
+          source == other.source;
 }
 
 enum AccessKind {
   ask,
   withdrawn,
   inUse,
+
+  /// A window or screen (`source`) can't be picked any more.
+  sourceGone,
+
+  /// A share was asked for and could not be offered; nothing was shared.
+  shareFailed,
 
   /// The broker is gone: nothing it said still holds.
   gone,

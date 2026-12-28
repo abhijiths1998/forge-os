@@ -367,6 +367,35 @@ impl Engine {
         Verdict::Wait(self.question(app, flatpak, Permission::Screen, None, sources))
     }
 
+    /// A window or screen is gone: pickers go on without it, and one with
+    /// nothing left is withdrawn (nothing is held against the app). Says
+    /// whether any picker offered it.
+    pub fn source_gone(&mut self, source: &str) -> bool {
+        let mut offered = false;
+        let mut i = 0;
+        while i < self.pending.len() {
+            let pick = &mut self.pending[i].q.pick;
+            let before = pick.len();
+            pick.retain(|s| s.id != source);
+            if pick.len() == before {
+                i += 1;
+                continue;
+            }
+            offered = true;
+            if !pick.is_empty() {
+                i += 1;
+                continue;
+            }
+            let p = self.pending.remove(i);
+            if p.shown.is_some() {
+                self.out.push(Out::Withdrawn(p.q.id));
+            }
+            self.out.push(Out::Answered { question: p.q.id, allow: false });
+        }
+        self.show_next();
+        offered
+    }
+
     /// Queues a new question and shows it if the app has none up.
     fn question(&mut self, app: AppId, flatpak: bool, permission: Permission, app_words: Option<&str>, pick: Vec<Source>) -> u64 {
         let id = self.next_question;

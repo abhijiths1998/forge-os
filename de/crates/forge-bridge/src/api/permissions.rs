@@ -75,6 +75,10 @@ pub enum AccessKind {
     Ask,
     Withdrawn,
     InUse,
+    /// A window or screen (`source`) can't be picked any more.
+    SourceGone,
+    /// A share was asked for and could not be offered; nothing was shared.
+    ShareFailed,
     /// The broker is gone: nothing it said still holds.
     Gone,
 }
@@ -84,6 +88,7 @@ pub struct AccessEvent {
     pub question: Option<AccessQuestion>,
     pub withdrawn: u64,
     pub uses: Vec<AccessUse>,
+    pub source: String,
 }
 
 /// When taking something back is true.
@@ -104,7 +109,7 @@ pub struct AccessApp {
 }
 
 fn event(msg: Msg) -> AccessEvent {
-    let mut out = AccessEvent { kind: AccessKind::Gone, question: None, withdrawn: 0, uses: Vec::new() };
+    let mut out = AccessEvent { kind: AccessKind::Gone, question: None, withdrawn: 0, uses: Vec::new(), source: String::new() };
     match msg {
         Msg::Ask(q) => {
             out.kind = AccessKind::Ask;
@@ -143,6 +148,11 @@ fn event(msg: Msg) -> AccessEvent {
             out.kind = AccessKind::InUse;
             out.uses = uses.into_iter().map(|u| AccessUse { app: u.app.to_string(), name: u.name, permission: u.permission.into(), ending: u.ending }).collect();
         }
+        Msg::SourceGone(source) => {
+            out.kind = AccessKind::SourceGone;
+            out.source = source;
+        }
+        Msg::ShareFailed => out.kind = AccessKind::ShareFailed,
         Msg::Disconnected => {}
     }
     out

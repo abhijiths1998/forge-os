@@ -136,8 +136,12 @@ pub enum Event {
     /// To gates: the user is about to be asked; the compositor says what
     /// there is, with [`Request::Sources`].
     ListSources { request: u64, types: u32 },
-    /// To gates: stop sharing that.
+    /// To gates: stop sharing that. To the prompter: a picker it has up
+    /// offered it, and it can't be chosen any more.
     SourceGone { source: String },
+    /// To the prompter: an app asked to share, and there was no list to pick
+    /// from in time; nothing was shared.
+    ShareFailed,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

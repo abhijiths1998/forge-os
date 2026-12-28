@@ -2601,11 +2601,13 @@ impl SseDecode for crate::api::permissions::AccessEvent {
             <Option<crate::api::permissions::AccessQuestion>>::sse_decode(deserializer);
         let mut var_withdrawn = <u64>::sse_decode(deserializer);
         let mut var_uses = <Vec<crate::api::permissions::AccessUse>>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
         return crate::api::permissions::AccessEvent {
             kind: var_kind,
             question: var_question,
             withdrawn: var_withdrawn,
             uses: var_uses,
+            source: var_source,
         };
     }
 }
@@ -2618,7 +2620,9 @@ impl SseDecode for crate::api::permissions::AccessKind {
             0 => crate::api::permissions::AccessKind::Ask,
             1 => crate::api::permissions::AccessKind::Withdrawn,
             2 => crate::api::permissions::AccessKind::InUse,
-            3 => crate::api::permissions::AccessKind::Gone,
+            3 => crate::api::permissions::AccessKind::SourceGone,
+            4 => crate::api::permissions::AccessKind::ShareFailed,
+            5 => crate::api::permissions::AccessKind::Gone,
             _ => unreachable!("Invalid variant for AccessKind: {}", inner),
         };
     }
@@ -5259,6 +5263,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::permissions::AccessEvent {
             self.question.into_into_dart().into_dart(),
             self.withdrawn.into_into_dart().into_dart(),
             self.uses.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5281,7 +5286,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::permissions::AccessKind {
             Self::Ask => 0.into_dart(),
             Self::Withdrawn => 1.into_dart(),
             Self::InUse => 2.into_dart(),
-            Self::Gone => 3.into_dart(),
+            Self::SourceGone => 3.into_dart(),
+            Self::ShareFailed => 4.into_dart(),
+            Self::Gone => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -7482,6 +7489,7 @@ impl SseEncode for crate::api::permissions::AccessEvent {
         <Option<crate::api::permissions::AccessQuestion>>::sse_encode(self.question, serializer);
         <u64>::sse_encode(self.withdrawn, serializer);
         <Vec<crate::api::permissions::AccessUse>>::sse_encode(self.uses, serializer);
+        <String>::sse_encode(self.source, serializer);
     }
 }
 
@@ -7493,7 +7501,9 @@ impl SseEncode for crate::api::permissions::AccessKind {
                 crate::api::permissions::AccessKind::Ask => 0,
                 crate::api::permissions::AccessKind::Withdrawn => 1,
                 crate::api::permissions::AccessKind::InUse => 2,
-                crate::api::permissions::AccessKind::Gone => 3,
+                crate::api::permissions::AccessKind::SourceGone => 3,
+                crate::api::permissions::AccessKind::ShareFailed => 4,
+                crate::api::permissions::AccessKind::Gone => 5,
                 _ => {
                     unimplemented!("");
                 }

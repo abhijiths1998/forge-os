@@ -130,8 +130,11 @@ struct Picking {
     chosen: Option<String>,
 }
 
-/// How long the compositor has to say what there is.
-const SOURCES_MS: u64 = 3000;
+/// How long the compositor has to say what there is. It answers at its next
+/// draw, after drawing a preview of every window: well under a second, but
+/// seconds on a machine that is very busy. Nobody is waiting on less (the
+/// app's D-Bus call has 25 s), and past this it is not coming.
+const SOURCES_MS: u64 = 10_000;
 
 struct Held {
     conn: u64,
@@ -158,12 +161,18 @@ impl Server {
         if UnixStream::connect(socket).is_ok() {
             return Err(io::Error::new(io::ErrorKind::AddrInUse, "a broker is already running"));
         }
-        let _ = std::fs::remove_file(socket);
-        let listener = UnixListener::bind(socket)?;
-        std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))?;
+        // Made ready under another name, then moved into place: programs wait
+        // for this socket and connect the moment it is there, and one that got
+        // in before the listener asked for credentials would have bytes of no
+        // known writer, and be dropped.
+        let making = socket.with_extension("new");
+        let _ = std::fs::remove_file(&making);
+        let listener = UnixListener::bind(&making)?;
+        std::fs::set_permissions(&making, std::fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-        // Before anyone connects, so every byte comes with its writer.
+        // Every byte comes with its writer.
         pass_credentials(&listener)?;
+        std::fs::rename(&making, socket)?;
         Ok(Server { listener, roles, engine, conns: HashMap::new(), next_conn: 1, boxes: HashMap::new(), waiting: HashMap::new(), stopping: Vec::new(), held: Vec::new(), listing: Vec::new(), next_listing: 1, picks: HashMap::new(), previews: socket.with_file_name("previews"), media: None })
     }
 
@@ -529,6 +538,9 @@ impl Server {
             Share { subject, types } => {
                 let who = self.subject(&subject);
                 if self.engine.sharer(&who).is_none() || self.listing.iter().filter(|l| l.conn == conn).count() >= 4 {
+                    // The journal's to keep: with no shell, or for an app that
+                    // may not, nothing else says why.
+                    eprintln!("touchstone: a share was refused without asking");
                     return Some(Ok(Reply::Picked(None)));
                 }
                 let request = self.next_listing;
@@ -544,7 +556,7 @@ impl Server {
             }
             Choose { question, nonce, source } => {
                 if !self.picks.get(&question).is_some_and(|p| p.offered.contains(&source)) {
-                    return Some(Err("that wasn't offered".into()));
+                    return Some(Err("that isn't there to share".into()));
                 }
                 let result = self.engine.answer(question, nonce, Some(Term::Once));
                 if let (Ok(()), Some(p)) = (&result, self.picks.get_mut(&question)) {
@@ -553,7 +565,11 @@ impl Server {
                 result.map(|()| Reply::Ok).map_err(text)
             }
             SourceGone { source } => {
-                self.broadcast(&[Role::Gate], Event::SourceGone { source });
+                for p in self.picks.values_mut() {
+                    p.offered.retain(|s| *s != source);
+                }
+                let asked: &[Role] = if self.engine.source_gone(&source) { &[Role::Gate, Role::Prompter] } else { &[Role::Gate] };
+                self.broadcast(asked, Event::SourceGone { source });
                 Ok(Reply::Ok)
             }
         })
@@ -592,6 +608,8 @@ impl Server {
         let now = Instant::now();
         while let Some(at) = self.listing.iter().position(|l| l.by <= now) {
             let l = self.listing.remove(at);
+            eprintln!("touchstone: the compositor did not list what there is to share within {} s", SOURCES_MS / 1000);
+            self.broadcast(&[Role::Prompter], Event::ShareFailed);
             self.reply(l.conn, l.id, Ok(Reply::Picked(None)));
         }
     }
