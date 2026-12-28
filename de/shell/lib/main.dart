@@ -1,5 +1,5 @@
 // hearth-shell: Hearth's desktop chrome, all in one Flutter engine with five
-// views (see linux/runner/my_application.cc): the panel along the top, the
+// views, and a sixth while Touchstone has a question to ask (see linux/runner/my_application.cc): the panel along the top, the
 // dock along the bottom, the now-playing card above it, the overlay for
 // everything that pops up, and the desktop widgets (on the wallpaper, under
 // the windows). Talks to hearth-comp and
@@ -16,6 +16,7 @@ import 'forge_widgets/data.dart';
 import 'forge_widgets/desktop.dart';
 import 'services/shell_state.dart';
 import 'services/surfaces.dart';
+import 'surfaces/ask.dart';
 import 'surfaces/dock.dart';
 import 'surfaces/overlay.dart';
 import 'surfaces/panel.dart';
@@ -62,11 +63,13 @@ class _ShellViewsState extends State<ShellViews> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ShellState.instance.askView.addListener(didChangeMetrics);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ShellState.instance.askView.removeListener(didChangeMetrics);
     super.dispose();
   }
 
@@ -74,7 +77,10 @@ class _ShellViewsState extends State<ShellViews> with WidgetsBindingObserver {
   void didChangeMetrics() => setState(() {});
 
   Widget _surface(ui.FlutterView view) {
-    final role = widget.roles[view.viewId] ?? 'panel';
+    // A view nobody has named yet (the question's, just made) stays empty;
+    // without the runner the one view is the panel.
+    final role = view.viewId == ShellState.instance.askView.value ? 'ask' : widget.roles[view.viewId] ?? (widget.roles.isEmpty ? 'panel' : null);
+    if (role == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: surfaceChanges(role),
       builder: (context, _) {
@@ -108,6 +114,7 @@ class _Live extends StatelessWidget {
       listenable: surfaceChanges(role),
       // ignore: prefer_const_constructors
       builder: (context, _) => switch (role) {
+        'ask' => AskSurface(),
         'overlay' => OverlaySurface(),
         'widgets' => DesktopWidgets(),
         'dock' => DockSurface(),

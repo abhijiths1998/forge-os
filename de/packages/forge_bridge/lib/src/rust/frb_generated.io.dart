@@ -9,6 +9,7 @@ import 'api/calc.dart';
 import 'api/config_mirror.dart';
 import 'api/ipc.dart';
 import 'api/mirror.dart';
+import 'api/permissions.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -28,6 +29,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<AccessEvent> dco_decode_StreamSink_access_event_Sse(
+    dynamic raw,
+  );
+
+  @protected
   RustStreamSink<AskEvent> dco_decode_StreamSink_ask_event_Sse(dynamic raw);
 
   @protected
@@ -35,6 +41,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  AccessApp dco_decode_access_app(dynamic raw);
+
+  @protected
+  AccessEffect dco_decode_access_effect(dynamic raw);
+
+  @protected
+  AccessEvent dco_decode_access_event(dynamic raw);
+
+  @protected
+  AccessKind dco_decode_access_kind(dynamic raw);
+
+  @protected
+  AccessQuestion dco_decode_access_question(dynamic raw);
+
+  @protected
+  AccessTerm dco_decode_access_term(dynamic raw);
+
+  @protected
+  AccessUse dco_decode_access_use(dynamic raw);
 
   @protected
   Appearance dco_decode_appearance(dynamic raw);
@@ -65,6 +92,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  AccessQuestion dco_decode_box_autoadd_access_question(dynamic raw);
+
+  @protected
+  AccessTerm dco_decode_box_autoadd_access_term(dynamic raw);
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
@@ -178,6 +211,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<AccessApp> dco_decode_list_access_app(dynamic raw);
+
+  @protected
+  List<AccessTerm> dco_decode_list_access_term(dynamic raw);
+
+  @protected
+  List<AccessUse> dco_decode_list_access_use(dynamic raw);
+
+  @protected
   List<AskTurn> dco_decode_list_ask_turn(dynamic raw);
 
   @protected
@@ -266,6 +308,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  AccessQuestion? dco_decode_opt_box_autoadd_access_question(dynamic raw);
+
+  @protected
+  AccessTerm? dco_decode_opt_box_autoadd_access_term(dynamic raw);
 
   @protected
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
@@ -391,6 +439,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<AccessEvent> sse_decode_StreamSink_access_event_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<AskEvent> sse_decode_StreamSink_ask_event_Sse(
     SseDeserializer deserializer,
   );
@@ -402,6 +455,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  AccessApp sse_decode_access_app(SseDeserializer deserializer);
+
+  @protected
+  AccessEffect sse_decode_access_effect(SseDeserializer deserializer);
+
+  @protected
+  AccessEvent sse_decode_access_event(SseDeserializer deserializer);
+
+  @protected
+  AccessKind sse_decode_access_kind(SseDeserializer deserializer);
+
+  @protected
+  AccessQuestion sse_decode_access_question(SseDeserializer deserializer);
+
+  @protected
+  AccessTerm sse_decode_access_term(SseDeserializer deserializer);
+
+  @protected
+  AccessUse sse_decode_access_use(SseDeserializer deserializer);
 
   @protected
   Appearance sse_decode_appearance(SseDeserializer deserializer);
@@ -432,6 +506,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  AccessQuestion sse_decode_box_autoadd_access_question(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AccessTerm sse_decode_box_autoadd_access_term(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
@@ -553,6 +635,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<AccessApp> sse_decode_list_access_app(SseDeserializer deserializer);
+
+  @protected
+  List<AccessTerm> sse_decode_list_access_term(SseDeserializer deserializer);
+
+  @protected
+  List<AccessUse> sse_decode_list_access_use(SseDeserializer deserializer);
+
+  @protected
   List<AskTurn> sse_decode_list_ask_turn(SseDeserializer deserializer);
 
   @protected
@@ -651,6 +742,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  AccessQuestion? sse_decode_opt_box_autoadd_access_question(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  AccessTerm? sse_decode_opt_box_autoadd_access_term(
+    SseDeserializer deserializer,
+  );
 
   @protected
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
@@ -783,6 +884,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_access_event_Sse(
+    RustStreamSink<AccessEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_ask_event_Sse(
     RustStreamSink<AskEvent> self,
     SseSerializer serializer,
@@ -796,6 +903,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_access_app(AccessApp self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_access_effect(AccessEffect self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_access_event(AccessEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_access_kind(AccessKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_access_question(
+    AccessQuestion self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_access_term(AccessTerm self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_access_use(AccessUse self, SseSerializer serializer);
 
   @protected
   void sse_encode_appearance(Appearance self, SseSerializer serializer);
@@ -826,6 +957,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_access_question(
+    AccessQuestion self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_access_term(
+    AccessTerm self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
@@ -964,6 +1107,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_access_app(
+    List<AccessApp> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_access_term(
+    List<AccessTerm> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_access_use(
+    List<AccessUse> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_ask_turn(List<AskTurn> self, SseSerializer serializer);
@@ -1108,6 +1269,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_access_question(
+    AccessQuestion? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_access_term(
+    AccessTerm? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);

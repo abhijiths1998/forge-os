@@ -4,3 +4,4 @@ pub mod mirror;
 pub mod calc;
 pub mod config_mirror;
 pub mod ipc;
+pub mod permissions;

@@ -1051,8 +1051,10 @@ version = "0.1.0"
 dependencies = [
  "flutter_rust_bridge",
  "forge_ipc",
+ "libc",
  "meval",
  "serde_json",
+ "touchstone",
 ]
 
 [[package]]
@@ -1064,6 +1066,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+ "toml_edit",
 ]
 
 [[package]]
@@ -1343,6 +1346,7 @@ dependencies = [
  "smithay",
  "smithay-drm-extras",
  "tiny-skia 0.12.0",
+ "touchstone",
  "tracing",
  "tracing-subscriber",
  "tracy-client",
@@ -1377,8 +1381,11 @@ name = "hearth-portal"
 version = "0.1.0"
 dependencies = [
  "forge_ipc",
+ "futures-util",
  "png 0.17.16",
+ "serde",
  "tokio",
+ "touchstone",
  "zbus",
 ]
 
@@ -3390,6 +3397,7 @@ dependencies = [
  "indexmap",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 1.0.5",
 ]
 

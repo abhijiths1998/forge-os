@@ -15,6 +15,13 @@
 //   playing  Bottom layer, a card-sized surface above the dock: what's
 //            playing. A 1x1 corner when nothing is.
 //
+// and a sixth only while Touchstone has a question to ask:
+//
+//   ask      Overlay layer, the whole screen, takes the keyboard. Made for the
+//            question and destroyed with it, never left mapped: hearth-comp
+//            draws "touchstone-ask" above everything and holds back synthetic
+//            input while it is there.
+//
 // Dart steers it over the "forge/surfaces" method channel:
 //   roles                       -> {viewId: "panel" | "overlay" | "widgets" | "dock" | "playing"}
 //   overlay {visible, keyboard: "none"|"on_demand"|"exclusive", regions: [[x,y,w,h],…]}
@@ -22,6 +29,7 @@
 //   widgets {visible, front, regions: [[x,y,w,h],…]}   front: over the windows (edit mode)
 //   dock    {visible, height, exclusive, regions: [[x,y,w,h],…]}
 //   playing {visible, width, height, bottom}
+//   ask     {visible, x?, y?} -> the new view's id    x,y: a point of the screen
 
 #include "my_application.h"
 
@@ -55,6 +63,9 @@ struct _MyApplication {
   FlView* playing_view;
   int playing_width, playing_height;
   FlMethodChannel* channel;
+  FlEngine* engine;
+  GtkWindow* ask;
+  FlView* ask_view;
   int panel_height;
   gboolean overlay_visible;
 };
@@ -174,6 +185,50 @@ static GtkWindow* make_window(MyApplication* self, const char* title) {
   if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(w), visual);
   g_signal_connect(w, "notify::scale-factor", G_CALLBACK(scale_changed_cb), nullptr);
   return w;
+}
+
+static FlView* add_view(GtkWindow* window, FlView* view);
+
+// Makes the question's surface on the screen at x,y (-1: the compositor's
+// choice) and returns its view. No scale watch: it comes and goes, and on a
+// screen of another scale that would start the shell over each time.
+static int64_t show_ask(MyApplication* self, int x, int y) {
+  if (self->ask != nullptr) return fl_view_get_id(self->ask_view);
+  GtkWindow* w = GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
+  gtk_window_set_title(w, "forge-ask");
+  gtk_window_set_decorated(w, FALSE);
+  gtk_widget_set_app_paintable(GTK_WIDGET(w), TRUE);
+  GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_widget_get_screen(GTK_WIDGET(w)));
+  if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(w), visual);
+  if (gtk_layer_is_supported()) {
+    gtk_layer_init_for_window(w);
+    gtk_layer_set_namespace(w, "touchstone-ask");
+    gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_OVERLAY);
+    for (auto edge : {GTK_LAYER_SHELL_EDGE_TOP, GTK_LAYER_SHELL_EDGE_BOTTOM,
+                      GTK_LAYER_SHELL_EDGE_LEFT, GTK_LAYER_SHELL_EDGE_RIGHT}) {
+      gtk_layer_set_anchor(w, edge, TRUE);
+    }
+    gtk_layer_set_exclusive_zone(w, -1);
+    gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
+    if (x >= 0 && y >= 0) {
+      GdkMonitor* monitor = gdk_display_get_monitor_at_point(gdk_display_get_default(), x + 1, y + 1);
+      if (monitor != nullptr) gtk_layer_set_monitor(w, monitor);
+    }
+  } else {
+    gtk_window_set_default_size(w, 1280, 800);
+  }
+  self->ask = w;
+  self->ask_view = add_view(w, fl_view_new_for_engine(self->engine));
+  gtk_widget_show(GTK_WIDGET(w));
+  gtk_widget_grab_focus(GTK_WIDGET(self->ask_view));
+  return fl_view_get_id(self->ask_view);
+}
+
+static void hide_ask(MyApplication* self) {
+  if (self->ask == nullptr) return;
+  gtk_widget_destroy(GTK_WIDGET(self->ask));
+  self->ask = nullptr;
+  self->ask_view = nullptr;
 }
 
 static void place_panel(MyApplication* self) {
@@ -372,6 +427,15 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->dock_view)), fl_value_new_string("dock"));
     fl_value_set_take(roles, fl_value_new_int(fl_view_get_id(self->playing_view)), fl_value_new_string("playing"));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(roles));
+  } else if (strcmp(method, "ask") == 0) {
+    FlValue* visible = lookup(args, "visible");
+    if (visible != nullptr && fl_value_get_bool(visible)) {
+      g_autoptr(FlValue) view = fl_value_new_int(show_ask(self, integer(args, "x", -1), integer(args, "y", -1)));
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(view));
+    } else {
+      hide_ask(self);
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+    }
   } else if (strcmp(method, "overlay") == 0) {
     FlValue* visible = lookup(args, "visible");
     FlValue* keyboard = lookup(args, "keyboard");
@@ -481,6 +545,7 @@ static void my_application_activate(GApplication* application) {
   place_panel(self);
   self->panel_view = add_view(self->panel, fl_view_new(project));
   FlEngine* engine = fl_view_get_engine(self->panel_view);
+  self->engine = engine;
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(fl_engine_get_binary_messenger(engine), "forge/surfaces",

@@ -5,3 +5,4 @@
 pub mod api;
 mod ask;
 mod frb_generated;
+mod prompter;

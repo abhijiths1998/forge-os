@@ -8,6 +8,7 @@ import 'package:forge_widget_kit/forge_widget_kit.dart';
 import '../forge_widgets/gate.dart';
 import '../surfaces/panel.dart';
 import '../widgets/common.dart';
+import 'access.dart';
 import 'selected.dart';
 import 'shell_state.dart';
 
@@ -23,6 +24,9 @@ Object _signature(String role) {
   // A new palette or config object is a change; so are new icons and apps.
   final look = [identityHashCode(s.palette), identityHashCode(s.config), iconGeneration, identityHashCode(s.apps)];
   switch (role) {
+    case 'ask':
+      final q = Access.instance.shown;
+      return [look, q?.id, q?.nonce, Access.instance.apps[q?.app]?.downloaded].toString();
     case 'overlay':
       // Anything open redraws as before; nothing open, nothing to draw.
       return s.popup == Popup.none && s.toasts.isEmpty && s.osd == null ? '$look idle' : ++_always;
@@ -47,6 +51,7 @@ Object _signature(String role) {
         look,
         s.activeWorkspace,
         s.keepAwake,
+        Access.instance.useKey,
         _glance(sys),
         // The still-water pill shows live figures; ShellState decides which
         // ticks move them enough to draw.

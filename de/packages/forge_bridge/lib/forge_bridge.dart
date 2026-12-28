@@ -7,6 +7,7 @@ export 'src/rust/api/ask.dart';
 export 'src/rust/api/calc.dart';
 export 'src/rust/api/config_mirror.dart';
 export 'src/rust/api/ipc.dart';
+export 'src/rust/api/permissions.dart';
 export 'src/rust/api/mirror.dart';
 export 'src/rust/frb_generated.dart' show RustLib;
 export 'src/rust/third_party/forge_ipc/msg.dart';

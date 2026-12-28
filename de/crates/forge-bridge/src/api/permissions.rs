@@ -1,0 +1,154 @@
+//! Touchstone's questions and the "in use" list, for the shell (its
+//! Prompter). The work is in crate::prompter.
+
+use std::thread;
+
+use touchstone::{
+    ipc::{Reply, Request},
+    types::{AppId, Effect, Kind, Permission, Term},
+};
+
+use crate::{
+    frb_generated::StreamSink,
+    prompter::{self, Msg},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessTerm {
+    Once,
+    WhileOpen,
+    Always,
+}
+
+#[derive(Clone, Debug)]
+pub struct AccessQuestion {
+    pub id: u64,
+    pub nonce: u64,
+    /// The app id the broker worked out.
+    pub app: String,
+    pub name: String,
+    /// "camera", "files:pictures"…
+    pub permission: String,
+    /// The app's own words, cleaned and cut by the broker.
+    pub app_words: Option<String>,
+    pub terms: Vec<AccessTerm>,
+}
+
+#[derive(Clone, Debug)]
+pub struct AccessUse {
+    pub app: String,
+    pub name: String,
+    pub permission: String,
+}
+
+pub enum AccessKind {
+    Ask,
+    Withdrawn,
+    InUse,
+    /// The broker is gone: nothing it said still holds.
+    Gone,
+}
+
+pub struct AccessEvent {
+    pub kind: AccessKind,
+    pub question: Option<AccessQuestion>,
+    pub withdrawn: u64,
+    pub uses: Vec<AccessUse>,
+}
+
+/// When taking something back is true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessEffect {
+    Now,
+    OpenFilesStay,
+    NeedsRestart,
+}
+
+#[derive(Clone, Debug)]
+pub struct AccessApp {
+    pub app: String,
+    /// Came from a file rather than a package.
+    pub downloaded: bool,
+    /// Runs as the user: nothing can really be taken from it.
+    pub full: bool,
+}
+
+fn event(msg: Msg) -> AccessEvent {
+    let mut out = AccessEvent { kind: AccessKind::Gone, question: None, withdrawn: 0, uses: Vec::new() };
+    match msg {
+        Msg::Ask(q) => {
+            out.kind = AccessKind::Ask;
+            out.question = Some(AccessQuestion {
+                id: q.id,
+                nonce: q.nonce,
+                app: q.app.to_string(),
+                name: q.name,
+                permission: q.permission.into(),
+                app_words: q.app_words,
+                terms: q
+                    .terms
+                    .iter()
+                    .map(|t| match t {
+                        Term::Once => AccessTerm::Once,
+                        Term::WhileOpen => AccessTerm::WhileOpen,
+                        Term::Always => AccessTerm::Always,
+                    })
+                    .collect(),
+            });
+        }
+        Msg::Withdrawn(id) => {
+            out.kind = AccessKind::Withdrawn;
+            out.withdrawn = id;
+        }
+        Msg::InUse(uses) => {
+            out.kind = AccessKind::InUse;
+            out.uses = uses.into_iter().map(|u| AccessUse { app: u.app.to_string(), name: u.name, permission: u.permission.into() }).collect();
+        }
+        Msg::Disconnected => {}
+    }
+    out
+}
+
+/// The questions and the in-use list, for as long as the shell listens.
+pub fn access_events(sink: StreamSink<AccessEvent>) {
+    let Some(path) = prompter::socket() else { return };
+    thread::spawn(move || prompter::run(&path, |m| sink.add(event(m)).is_ok()));
+}
+
+fn request(req: Request) -> Result<Reply, String> {
+    prompter::request(&prompter::socket().ok_or("no runtime directory")?, req)
+}
+
+/// The person's answer; `allow` absent is "Don't allow".
+pub fn access_answer(question: u64, nonce: u64, allow: Option<AccessTerm>) -> Result<(), String> {
+    let allow = allow.map(|t| match t {
+        AccessTerm::Once => Term::Once,
+        AccessTerm::WhileOpen => Term::WhileOpen,
+        AccessTerm::Always => Term::Always,
+    });
+    request(Request::Answer { question, nonce, allow }).map(|_| ())
+}
+
+/// "Stop": the app has to ask again. The app stays open.
+pub fn access_stop(app: String, permission: String) -> Result<AccessEffect, String> {
+    let app = AppId::new(&app).ok_or("not an app id")?;
+    let permission: Permission = permission.parse()?;
+    match request(Request::Stop { app, permission, close_app: false })? {
+        Reply::Changed(Effect::Now) => Ok(AccessEffect::Now),
+        Reply::Changed(Effect::NowButOpenFilesStay) => Ok(AccessEffect::OpenFilesStay),
+        Reply::Changed(Effect::NeedsRestart) => Ok(AccessEffect::NeedsRestart),
+        _ => Err("the broker answered something else".into()),
+    }
+}
+
+/// What the broker remembers about apps (where they came from).
+pub fn access_apps() -> Result<Vec<AccessApp>, String> {
+    match request(Request::Apps)? {
+        Reply::Apps { apps, .. } => Ok(apps
+            .into_iter()
+            .map(|a| AccessApp { app: a.app.to_string(), downloaded: a.record.downloaded, full: a.record.kind == Some(Kind::Full) })
+            .collect()),
+        _ => Err("the broker answered something else".into()),
+    }
+}
+

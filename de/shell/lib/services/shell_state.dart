@@ -7,18 +7,20 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show FocusManager;
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 import 'package:forge_ui/legacy.dart';
 
 import '../widgets/common.dart';
 import '../widgets/presence.dart';
+import 'access.dart';
 import 'dock_model.dart';
 import 'net_speed.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar }
+enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar, inUse }
 
 /// Which dock icon's menu is open, and where (logical px: the icon's centre,
 /// and how far the dock reaches up from the bottom).
@@ -46,7 +48,9 @@ class ShellState extends ChangeNotifier {
   /// The window that last landed in the dock (hearth-comp's window motion).
   final landed = ValueNotifier<({int window, int ms, int seq})?>(null);
 
-  ShellState._();
+  ShellState._() {
+    Access.instance.addListener(_accessChanged);
+  }
   static final ShellState instance = ShellState._();
 
   static const _surfaces = MethodChannel('forge/surfaces');
@@ -100,6 +104,12 @@ class ShellState extends ChangeNotifier {
 
   StreamSubscription<Event>? _comp;
   StreamSubscription<Event>? _daemon;
+  StreamSubscription<AccessEvent>? _access;
+
+  /// The view of the question's surface, while there is one.
+  final askView = ValueNotifier<int?>(null);
+  bool _askUp = false;
+  int _askSeq = 0;
 
   /// What is open may take an Escape for itself (the launcher stops an
   /// answer before it closes).
@@ -123,6 +133,7 @@ class ShellState extends ChangeNotifier {
     _applyPace();
     _comp = compEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('comp stream: $e'));
     _daemon = daemonEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('daemon stream: $e'));
+    _access = accessEvents().listen(Access.instance.apply, onError: (Object e) => stderr.writeln('touchstone stream: $e'));
     _watchTheme();
     unawaited(reloadApps());
     // The first state, in case the streams are slow to connect.
@@ -197,6 +208,7 @@ class ShellState extends ChangeNotifier {
     toplevels = s.toplevels;
     outputs = s.outputs;
     locked = s.locked;
+    Access.instance.locked = s.locked;
     keepAwake = s.keepAwake;
     compConnected = true;
     notifyListeners();
@@ -219,6 +231,7 @@ class ShellState extends ChangeNotifier {
       case Event_Locked(locked: final l):
         locked = l;
         if (l) closePopup();
+        Access.instance.locked = l;
       case Event_KeepAwake(:final enabled):
         keepAwake = enabled;
       // Nothing in the shell shows the wallpaper yet; the accent it may
@@ -315,15 +328,59 @@ class ShellState extends ChangeNotifier {
     });
   }
 
+  // ---- Touchstone ----
+
+  void _accessChanged() {
+    final access = Access.instance;
+    if (popup == Popup.inUse && !access.inUse && access.said == null) popup = Popup.none;
+    syncAsk();
+    syncOverlay();
+    notifyListeners();
+  }
+
+  /// Makes the question's surface while there is a question, and takes it
+  /// away the moment there is none (it must not stay mapped: while it is, the
+  /// compositor holds back synthetic input).
+  void syncAsk() {
+    final want = Access.instance.shown != null;
+    if (want == _askUp) return;
+    _askUp = want;
+    final seq = ++_askSeq;
+    if (!want) {
+      askView.value = null;
+      _surfaces.invokeMethod('ask', {'visible': false}).catchError((_) {});
+      return;
+    }
+    // Nothing else may hold the keyboard or a half-typed field.
+    closePopup();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final screen = focusedOutput();
+    _surfaces.invokeMethod<int>('ask', {'visible': true, 'x': screen?.x ?? -1, 'y': screen?.y ?? -1}).then((view) {
+      if (seq == _askSeq) askView.value = view;
+    }).catchError((Object e) => debugPrint('ask surface: $e'));
+  }
+
+  /// The screen the person is at: the focused window's, else the active
+  /// workspace's, else the primary one.
+  OutputInfo? focusedOutput() {
+    final workspace = focused?.workspace ?? activeWorkspace;
+    final name = workspaces.where((w) => w.id == workspace).firstOrNull?.output;
+    return outputs.where((o) => o.name == name).firstOrNull ?? outputs.where((o) => o.primary).firstOrNull ?? outputs.firstOrNull;
+  }
+
   // ---- popups and the overlay surface ----
 
   Toplevel? get focused => toplevels.where((t) => t.focused).firstOrNull;
 
   void toggle(Popup p) {
+    // Nothing opens under a question: its keys would reach that too.
+    if (_askUp) return;
     if (popup == p) {
       closePopup();
       return;
     }
+    if (popup == Popup.inUse) Access.instance.dismiss();
+    if (p == Popup.inUse) unawaited(Access.instance.refreshApps());
     if (p == Popup.shortcuts) shortcutTarget = focused?.id;
     popup = p;
     syncOverlay();
@@ -332,6 +389,7 @@ class ShellState extends ChangeNotifier {
 
   void closePopup() {
     if (popup == Popup.none) return;
+    if (popup == Popup.inUse) Access.instance.dismiss();
     popup = Popup.none;
     syncOverlay();
     notifyListeners();
@@ -488,6 +546,7 @@ class ShellState extends ChangeNotifier {
   }
 
   void openDockMenu(DockEntry e, double x, double above) {
+    if (_askUp) return;
     dockMenu = DockMenuState(e.id, x, above);
     popup = Popup.dockMenu;
     syncOverlay();
@@ -588,6 +647,7 @@ class ShellState extends ChangeNotifier {
   void dispose() {
     _comp?.cancel();
     _daemon?.cancel();
+    _access?.cancel();
     super.dispose();
   }
 }

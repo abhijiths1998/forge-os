@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forge_bridge/forge_bridge.dart' as bridge;
 import 'package:forge_widget_kit/forge_widget_kit.dart' show tickingClock;
+import 'package:hearth_shell/services/access.dart';
 import 'package:hearth_shell/services/net_speed.dart';
 import 'package:hearth_shell/services/shell_state.dart';
 import 'package:hearth_shell/services/surfaces.dart';
@@ -67,6 +68,7 @@ void main() {
     s.system = null;
     s.config = null;
     s.keepAwake = false;
+    Access.instance.reset();
   });
 
   final centre = GlobalKey(), right = GlobalKey();
@@ -119,6 +121,27 @@ void main() {
       }
     });
   }
+
+  // The dot takes its room from the figures, never from the clock.
+  testWidgets('the dot fits beside the widest clock', (t) async {
+    Access.instance.apply(bridge.AccessEvent(kind: bridge.AccessKind.inUse, withdrawn: BigInt.zero, uses: const [
+      bridge.AccessUse(app: 'org.example.a', name: 'Huddle', permission: 'camera'),
+      bridge.AccessUse(app: 'org.example.a', name: 'Huddle', permission: 'microphone'),
+    ]));
+    for (final temps in [true, false]) {
+      for (final width in [1920.0, 1650.0, 1600.0, 1536.0, 1440.0, 1366.0, 1340.0, 1280.0, 1200.0]) {
+        await pump(t, width, temps: temps);
+        expect(find.byKey(const ValueKey('in-use')), findsOneWidget, reason: '$width');
+        expect(t.takeException(), isNull, reason: '$width');
+        expect(gap(t), greaterThan(8), reason: '$width $temps');
+      }
+    }
+    await pump(t, 1920);
+    expect(find.text('Camera and microphone'), findsOneWidget);
+    Access.instance.reset();
+    await pump(t, 1920);
+    expect(find.byKey(const ValueKey('in-use')), findsNothing);
+  });
 
   testWidgets('temperatures and the upload figure give way as room shrinks', (t) async {
     Future<(int, int)> shown(double width) async {

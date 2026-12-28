@@ -9,9 +9,11 @@ import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 import 'package:forge_ui/forge_ui.dart';
 import 'package:forge_widget_kit/forge_widget_kit.dart' show Ticking;
 
+import '../services/access.dart';
 import '../services/net_speed.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import 'in_use.dart';
 import 'minimap.dart';
 
 /// Pill height, distance from the top and sides, and the strip the bar
@@ -198,16 +200,36 @@ class _Right extends StatelessWidget {
       }
     }
     if (items.isEmpty) items.add(icon('layout-grid', 16));
+    // Something is using the camera, the screen…: the dot, and its words
+    // where the bar has room to spare.
+    final access = Access.instance;
+    final label = access.inUse && room >= 700 ? access.pillText : null;
+    final dot = !access.inUse
+        ? null
+        : Tooltip(
+            message: inUseTip(),
+            waitDuration: const Duration(milliseconds: 500),
+            child: _Pressable(
+              key: const ValueKey('in-use'),
+              onTap: () => s.toggle(Popup.inUse),
+              padding: const EdgeInsets.only(left: 14, right: 2),
+              child: InUseDot(color: style.accent, label: label, labelStyle: style.strong),
+            ),
+          );
+    // What the dot takes is taken from the figures.
+    final forStats = dot == null ? room : room - (label == null ? 26 : 200);
     final status = _Pressable(
       onTap: () => s.toggle(Popup.quickSettings),
-      padding: EdgeInsets.only(left: showStats ? 12 : 16, right: 16),
+      padding: EdgeInsets.only(left: showStats || access.inUse ? 12 : 16, right: 16),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         for (final (i, w) in items.indexed) ...[if (i > 0) const SizedBox(width: 13), w],
       ]),
     );
-    if (!showStats) return status;
+    // Too little room for the dot and the figures: the dot stays.
+    if (!showStats || (dot != null && forStats < 440)) return dot == null ? status : Row(mainAxisSize: MainAxisSize.min, children: [dot, status]);
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      _HardwareStats(style: style, sys: sys, room: room, temps: s.config?.panel.showTemperature ?? true),
+      ?dot,
+      _HardwareStats(style: style, sys: sys, room: forStats, temps: s.config?.panel.showTemperature ?? true),
       Container(width: 1, height: 14, color: style.ink.withValues(alpha: 0.16)),
       status,
     ]);
@@ -328,7 +350,7 @@ class _RamIcon extends CustomPainter {
 
 /// A whole pill as a button.
 class _Pressable extends StatelessWidget {
-  const _Pressable({required this.onTap, required this.padding, required this.child});
+  const _Pressable({super.key, required this.onTap, required this.padding, required this.child});
   final VoidCallback onTap;
   final EdgeInsets padding;
   final Widget child;

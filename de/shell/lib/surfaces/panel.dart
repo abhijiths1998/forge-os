@@ -22,8 +22,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:forge_bridge/forge_bridge.dart' hide Rect;
 
+import '../services/access.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import 'in_use.dart';
 import 'still_water_bar.dart';
 
 /// The layouts Temper offers, in its order.
@@ -449,12 +451,22 @@ class _StatusIcons extends StatelessWidget {
     } else {
       icons.add(const Icon(Icons.tune_rounded));
     }
-    return HoverButton(
+    final status = HoverButton(
       tooltip: 'Quick settings (Super+A)',
       selected: s.popup == Popup.quickSettings,
       onTap: () => s.toggle(Popup.quickSettings),
       child: Row(children: [for (final i in icons) Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: i)]),
     );
+    if (!Access.instance.inUse) return status;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      HoverButton(
+        key: const ValueKey('in-use'),
+        tooltip: inUseTip(),
+        onTap: () => s.toggle(Popup.inUse),
+        child: InUseDot(color: s.palette.accent),
+      ),
+      status,
+    ]);
   }
 
   IconData _battery(int p) => p > 90

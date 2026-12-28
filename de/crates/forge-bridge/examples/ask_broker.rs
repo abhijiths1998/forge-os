@@ -1,0 +1,92 @@
+//! A private Touchstone broker for pictures of the shell (tools/shot.sh
+//! --stub): the real engine and protocol, trusting one shell binary as its
+//! Prompter, with this program as the gate that asks.
+//!
+//!   ask_broker SHELL_BINARY [use:APP:PERMISSION]… [ask:APP:PERMISSION[:WORDS]]…
+//!
+//! APP is `org.example.<name>`; the name shown is <name>, capitalised.
+//! `wait:SECONDS` pauses before the next one.
+
+use std::{path::PathBuf, thread, time::Duration};
+
+use touchstone::{
+    clock::SystemClock,
+    engine::Engine,
+    ipc::{Client, Request, Role, Subject},
+    log::Log,
+    password::PasswordCheck,
+    portal_store::NoPortalStore,
+    server::{Roles, Server},
+    store::Store,
+};
+
+struct No;
+impl PasswordCheck for No {
+    fn check(&self, _: &[u8]) -> bool {
+        false
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let shell = PathBuf::from(&args[0]).canonicalize().expect("the shell's binary");
+    let me = std::env::current_exe().unwrap();
+    let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
+    // Never the session's own.
+    assert!(std::env::var_os("FORGE_SHOT_ID").is_some(), "only inside tools/shot.sh");
+    let dir = runtime.join("ask-broker");
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let apps: Vec<String> = args[1..]
+        .iter()
+        .filter(|a| !a.starts_with("wait:"))
+        .filter_map(|a| a.split(':').nth(1))
+        .map(|id| {
+            let last = id.rsplit('.').next().unwrap();
+            let name = format!("{}{}", last[..1].to_uppercase(), &last[1..]);
+            format!("\"{id}\": {{\"name\": \"{name}\"}}")
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    std::fs::write(dir.join("permissions.json"), format!("{{\"version\": 1, \"apps\": {{{}}}}}", apps.join(","))).unwrap();
+
+    let engine = Engine::new(
+        Store::open(&dir.join("permissions.json")),
+        Log::open(&dir.join("activity.json"), 0),
+        Box::new(SystemClock::default()),
+        Box::new(NoPortalStore),
+        Box::new(No),
+    );
+    let socket = runtime.join("touchstone.sock");
+    let mut server = Server::bind(&socket, Roles(vec![(shell, Role::Prompter), (me, Role::Gate)]), engine).unwrap();
+    thread::spawn(move || server.run(None).unwrap());
+
+    let mut gates = Vec::new();
+    for arg in &args[1..] {
+        if let Some(secs) = arg.strip_prefix("wait:") {
+            thread::sleep(Duration::from_secs(secs.parse().expect("seconds")));
+            continue;
+        }
+        let mut part = arg.splitn(4, ':');
+        let (what, app, permission) = (part.next().unwrap(), part.next().unwrap(), part.next().unwrap());
+        // "files:pictures" comes as "files-pictures".
+        let permission = permission.replacen('-', ":", 1).parse().expect("a permission");
+        let words = part.next().map(str::to_string);
+        let subject = Subject::Portal(app.to_string());
+        let mut gate = Client::connect(&socket, "gate").unwrap();
+        if what == "use" {
+            gate.request(Request::InUse { subject, permission, on: true }).unwrap();
+        } else {
+            // Refused at once until the shell is there to ask.
+            gate.stream().set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+            while gate.request(Request::Check { subject: subject.clone(), permission, app_words: words.clone() }).is_ok() {
+                thread::sleep(Duration::from_millis(200));
+            }
+        }
+        gates.push(gate);
+    }
+    loop {
+        thread::park();
+    }
+}
