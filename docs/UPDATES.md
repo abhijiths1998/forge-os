@@ -71,8 +71,10 @@ Two lanes behind the one button:
   changes pacman's `IgnorePkg`: this user's machine holds the NVIDIA packages there. Held packages are shown on
   the page. A kernel that a held DKMS driver doesn't build for is not installed: check that
   the module was built for every new kernel before the "good" mark can be given.
-- **Two kernels:** the current one and `linux-lts` as the spare in the start menu. Never both changed and unproven
-  at once: the spare is updated only after the current one has started well.
+- **One kernel** (user, 2026-12-28: "use the latest stable one, I want bleeding edge"): Arch's
+  `linux`, no Zen and no LTS spare. So the way back must hold the old kernel too: the copy of `/boot` and the
+  snapshot made before every update are what the start menu offers. Kernels a user installed
+  themselves are left alone and updated with the rest.
 - **Quick lane:** a fix marked urgent (signed, in `channel.json`) shows the notice at once
   instead of at the daily look. It is still the user's click.
 - **Release robot** (`.github/workflows/`, not written yet): nightly against the day's Arch, build Forge, run the
@@ -124,3 +126,13 @@ start, get online and run the setup about 0.9 GB. The ISO of November is 5.2 GB.
   initramfs without the graphics firmware (load it from the system instead; test on NVIDIA and AMD).
   The aim of about 1 GB above did not count the start-up files: expect about 1.2 to 1.5 GB until that is measured.
 - Bare Arch, compressed: base 122 MB, with a kernel 274 MB, with all firmware 693 MB.
+
+### Groups and NVIDIA (user, 2026-12-28)
+
+- One list of groups (Gaming, Developer, Office, AI, Brave, Asian fonts), used by Crucible, Welcome
+  (Firstheat) and the image: `packages/forge-groups/groups.json`, installed to `/usr/share/forge/`. Nothing in
+  it is on the image. Everything can be chosen at setup or later in Welcome, which gets "Everything for games".
+- NVIDIA: `forge-nvidia` (`packages/forge-groups/`) finds the card early, before the choices, and Crucible runs it for the new
+  system. No card, no driver. It installs the version Forge has tested, all parts
+  together, and holds it: today 610.57.04, because 615.78.08 froze this
+  laptop in games. The newest kernel and a held driver can stop fitting each other: then the kernel waits.

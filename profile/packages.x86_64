@@ -129,10 +129,8 @@ zsh
 
 # --- forge-os additions below (see docs/ROADMAP.md for rationale) ---
 
-# Kernels (stock + zen fallback; CachyOS kernel deferred, see ROADMAP)
+# One kernel: Arch's latest stable `linux` (above). Its headers are for the NVIDIA module.
 linux-headers
-linux-zen
-linux-zen-headers
 
 # NVIDIA (open kernel modules: NVIDIA's default for Turing/2018+ GPUs.
 # Legacy proprietary drivers for pre-Turing cards are chaotic-aur-only
