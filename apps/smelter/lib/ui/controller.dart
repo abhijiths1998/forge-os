@@ -30,6 +30,9 @@ class Controller extends ChangeNotifier {
 
   final Env env;
   final Engine engine;
+
+  /// Ends a window that a menu entry opened only to ask or to start.
+  Future<void> Function() quit = () => windowChrome('close');
   final Future<String> Function(Uri) fetch;
   final Future<Info> Function(String, Env) inspector;
 
@@ -207,7 +210,7 @@ class Controller extends ChangeNotifier {
       installed = engine.list();
       await engine.open(decided);
       if (_fromMenu) {
-        await windowChrome('close');
+        await quit();
       }
       result = decided;
       started = true;
@@ -266,7 +269,7 @@ class Controller extends ChangeNotifier {
     try {
       await engine.open(m);
       note = 'Starting ${m.name}.';
-      if (_fromMenu) await windowChrome('close');
+      if (_fromMenu) await quit();
     } on Undecided {
       return ask(m);
     } catch (e) {

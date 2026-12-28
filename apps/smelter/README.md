@@ -34,6 +34,8 @@ password is sent to the broker only.
 - An AppImage is boxed as its one file; an unpacked .deb or .rpm as its whole
   folder. Files it had for /etc or /var are not installed, and libraries in
   Debian's `usr/lib/x86_64-linux-gnu` are not searched; the sheet says so.
+  With full access the program runs from that folder, so it does not find files
+  it expects in /usr or /opt: often only the box works.
 - A contained app has its own home and cannot open your files by path.
 - **Windows programs** get a Wine folder each, which is tidiness, not a box:
   they run as you and can reach all your files. **Android apps** run inside

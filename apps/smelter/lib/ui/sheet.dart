@@ -38,6 +38,7 @@ class _SheetState extends State<_Sheet> {
 
   /// Thrown away after every attempt, with whatever it could undo back to.
   var password = TextEditingController();
+  final field = FocusNode(debugLabel: 'password');
 
   Controller get c => widget.c;
   ForgePalette get p => widget.p;
@@ -50,12 +51,23 @@ class _SheetState extends State<_Sheet> {
     final spent = password..clear();
     password = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) => spent.dispose());
+    _toField();
   }
+
+  /// `autofocus` alone takes no focus from whatever was just clicked.
+  void _toField() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !full) return;
+        field.requestFocus();
+        // In a narrow window the field can be below what is shown.
+        final here = field.context;
+        if (here != null) Scrollable.ensureVisible(here, alignment: 0.8);
+      });
 
   @override
   void dispose() {
     password.clear();
     password.dispose();
+    field.dispose();
     super.dispose();
   }
 
@@ -129,7 +141,7 @@ class _SheetState extends State<_Sheet> {
         child: Text('Open ${clean(m.name, 60)} for the first time?',
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
-            style: weighted(500, size: wide ? 32 : 26, color: s.ink, height: 1.12, letterSpacing: -0.6)),
+            style: weighted(500, size: wide ? 34 : 26, color: s.ink, height: 1.12, letterSpacing: -0.6)),
       ),
       const SizedBox(height: 10),
       Text(_cameFrom(m), style: s.body),
@@ -162,7 +174,7 @@ class _SheetState extends State<_Sheet> {
     return [
       if (wont.isNotEmpty) ...[
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
           decoration: BoxDecoration(color: s.fill, borderRadius: BorderRadius.circular(16)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('It may not start, or not fully work', style: s.strong),
@@ -186,9 +198,14 @@ class _SheetState extends State<_Sheet> {
         title: 'Full access',
         text: 'For programs that can\'t work in a box. Needs your password.',
         on: full,
-        onTap: c.deciding ? null : () => setState(() => full = true),
+        onTap: c.deciding
+            ? null
+            : () {
+                setState(() => full = true);
+                _toField();
+              },
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 16),
       if (!full) ...[
         Text('To begin with, ${clean(m.name, 40)} may', style: weighted(650, size: 15, color: s.ink)),
         const SizedBox(height: 8),
@@ -206,6 +223,7 @@ class _SheetState extends State<_Sheet> {
               child: CheckboxListTile(
                 key: ValueKey('give-$id'),
                 controlAffinity: ListTileControlAffinity.leading,
+                visualDensity: const VisualDensity(vertical: -3),
                 activeColor: p.accent,
                 checkColor: p.onAccent,
                 value: give.contains(id),
@@ -228,16 +246,21 @@ class _SheetState extends State<_Sheet> {
                 style: weighted(500, size: 14, color: p.onAccent, height: 1.45)),
           ]),
         ),
+        if (m.format != 'appimage') ...[
+          const SizedBox(height: 10),
+          // Only the box puts the package's folders where it looks for them.
+          Text('Outside its box it will not find files it expects in /usr or /opt, and may not work.', style: s.small),
+        ],
         const SizedBox(height: 14),
         Text('Your password', style: s.strong),
         const SizedBox(height: 8),
         TextField(
           key: ValueKey('password-${widget.attempt}'),
           controller: password,
+          focusNode: field,
           obscureText: true,
           enableSuggestions: false,
           autocorrect: false,
-          autofocus: true,
           readOnly: c.deciding,
           onChanged: (_) => setState(() {}),
           // Enter must not drop the focus, or Escape stops being heard.
@@ -248,17 +271,27 @@ class _SheetState extends State<_Sheet> {
     ];
   }
 
-  Widget _buttons(Manifest m) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (c.sheetProblem.isNotEmpty) ...[
-          Semantics(liveRegion: true, child: Text(c.sheetProblem, textAlign: TextAlign.end, style: s.small.copyWith(color: s.ink))),
-          const SizedBox(height: 10),
-        ],
-        // Wraps rather than overflows with large text or a narrow window.
-        Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, runSpacing: 8, children: [
-          _Ring(palette: p, child: _big('Move to trash', c.deciding ? null : c.trash)),
-          _Ring(palette: p, child: _big(full ? 'Open with full access' : 'Open contained', _can ? _go : null, filled: true)),
-        ]),
-      ]);
+  /// The status sits between the buttons, as designed, and everything wraps
+  /// rather than overflows with large text or a narrow window.
+  Widget _buttons(Manifest m) => SizedBox(
+        width: double.infinity,
+        child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              _Ring(palette: p, child: _big('Move to trash', c.deciding ? null : c.trash)),
+              if (c.sheetProblem.isNotEmpty)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 200),
+                  child: Semantics(
+                      liveRegion: true,
+                      child: Text(c.sheetProblem, textAlign: TextAlign.center, style: s.small.copyWith(color: s.ink))),
+                ),
+              _Ring(palette: p, child: _big(full ? 'Open with full access' : 'Open contained', _can ? _go : null, filled: true)),
+            ]),
+      );
 
   Widget _big(String label, VoidCallback? onTap, {bool filled = false}) => FilledButton(
         onPressed: onTap,
@@ -303,7 +336,7 @@ class _Option extends StatelessWidget {
             onTap: onTap,
             focusColor: palette.accent.withValues(alpha: 0.22),
             child: Padding(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
               child: Row(children: [
                 Container(
                   width: 20,

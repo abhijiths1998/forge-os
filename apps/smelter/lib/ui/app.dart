@@ -165,7 +165,9 @@ class _Page extends StatelessWidget {
       ]));
 
   Future<void> _confirmRemove(BuildContext context, Manifest m) async {
-    final hasData = m.system == 'flatpak' || m.env.containsKey('WINEPREFIX');
+    // Asked of the record as it is now: the box is noted after installing.
+    final boxed = (c.engine.find(m.id) ?? m).boxes.isNotEmpty;
+    final hasData = boxed || m.system == 'flatpak' || m.env.containsKey('WINEPREFIX');
     var data = false;
     final yes = await showDialog<bool>(
       context: context,

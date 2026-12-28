@@ -142,6 +142,44 @@ void main() {
     expect(c.stage, Stage.home);
   });
 
+  testWidgets('choosing full access, and a failed try, put the cursor in the password', (tester) async {
+    final c = await sheet(tester, format: 'deb');
+    bool typing() => tester.state<EditableTextState>(find.byType(EditableText)).widget.focusNode.hasFocus;
+    await tester.tap(find.text('Full access'));
+    await tester.pumpAndSettle();
+    expect(typing(), isTrue);
+    expect(find.textContaining('will not find files it expects'), findsOneWidget);
+    c.attempt++;
+    c.sheetProblem = 'That password is not right.';
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    c.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(typing(), isTrue);
+  });
+
+  testWidgets('in a narrow window the password field is scrolled into view', (tester) async {
+    await sheet(tester, format: 'deb');
+    tester.view.physicalSize = const Size(520, 640);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Full access'));
+    await tester.tap(find.text('Full access'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('removing a boxed app offers to delete its files', (tester) async {
+    final c = await open(tester, debInfo);
+    c.installed = [Manifest(id: 'e', format: 'deb', name: 'Boxed', launch: const ['/x'], boxes: const ['unpacked.e.h0123456789abcdef'])];
+    c.stage = Stage.home;
+    c.info = null;
+    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+    c.notifyListeners();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('Also delete its data and saved files'), findsOneWidget);
+  });
+
   testWidgets('a small icon fills its tile', (tester) async {
     final dir = Directory.systemTemp.createTempSync('icon');
     addTearDown(() => dir.deleteSync(recursive: true));
