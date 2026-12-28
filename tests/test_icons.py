@@ -55,7 +55,11 @@ def test_every_desktop_file_has_its_own_icon():
     ours = icons()
     used = {}
     entries = desktop_entries()
-    assert len({app for app, _ in entries}) == 33
+    # Each icon generate.py draws for an app or game has its desktop file, so
+    # the search cannot come up short unnoticed. (music is the icon players
+    # without one of their own get.)
+    drawn = set(re.findall(r'(?m)^    \("([\w.-]+)", "', (REPO / "branding-source/icons/generate.py").read_text()))
+    assert drawn - {app for app, _ in entries} == {"org.forgeos.music"}
     for app, icon in entries:
         assert icon, f"{app}: no Icon="
         name = icon[1]

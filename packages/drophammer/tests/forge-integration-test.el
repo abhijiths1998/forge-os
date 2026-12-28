@@ -110,7 +110,11 @@
     (should (forge-test--wait-diags buf (lambda (d) (string-match-p "unused\\|global" (flymake-diagnostic-text d))) 60))))
 
 (ert-deftest forge-dart-server ()
-  (skip-unless (executable-find "dart"))
+  ;; The AUR's dart is a wrapper that cannot start in a throwaway home.
+  (skip-unless (and (executable-find "dart")
+                    (with-temp-buffer (call-process "dart" nil t nil "--version")
+                                      (goto-char (point-min))
+                                      (search-forward "Dart SDK version" nil t))))
   (let ((buf (forge-test--file "a.dart" "void main() { int x = 'no'; }\n")))
     (should (forge-test--wait-diags buf (lambda (d) (string-match-p "String\\|int" (flymake-diagnostic-text d))) 90))))
 

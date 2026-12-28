@@ -6,6 +6,9 @@
 #   utils/install-forge-2.sh             back up, then install
 #   utils/install-forge-2.sh --dry-run   list every change, make none
 #   utils/install-forge-2.sh --undo      put everything back as it was before
+#   utils/install-forge-2.sh --with-editors [--dry-run]
+#                                        also Smithy and Drophammer, which
+#                                        bring Neovim and Emacs with them
 #
 # Run it as yourself, not with sudo: it asks for your password when needed.
 # It installs what utils/build-forge-2.sh built (de/target/forge-2); it
@@ -46,14 +49,19 @@ spm() {
     fi
 }
 
-mode=install
-case "${1:-}" in
-    "") ;;
-    --dry-run) mode=dry ;;
-    --undo) mode=undo ;;
-    *) die "unknown option $1 (--dry-run or --undo)" ;;
-esac
-(($# <= 1)) || die "one option at a time"
+mode=install editors=0
+for a in "$@"; do
+    case $a in
+        --dry-run | --undo)
+            [[ $mode == install ]] || die "one of --dry-run and --undo at a time"
+            mode=${a#--}
+            mode=${mode/dry-run/dry}
+            ;;
+        --with-editors) editors=1 ;;
+        *) die "unknown option $a (--dry-run, --undo or --with-editors)" ;;
+    esac
+done
+((editors == 0)) || [[ $mode != undo ]] || die "--undo takes back whatever was installed: run it alone"
 ((EUID != 0)) || die "run it without sudo: utils/install-forge-2.sh"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-2.XXXXXX")"
@@ -191,6 +199,8 @@ stale=()
 for f in "$OUT"/pkgs/*.pkg.tar.zst; do
     info="$(bsdtar -xOqf "$f" .PKGINFO)"
     name="$(sed -n 's/^pkgname = //p' <<<"$info")"
+    # The editors only when asked for: what they depend on is large.
+    [[ $editors == 1 || ($name != smithy && $name != drophammer) ]] || continue
     pkgfile[$name]=$f
     built="$(cat "$OUT/pkgs/$name.head" 2>/dev/null || true)"
     read -ra paths <<<"$(source_paths "$name")"
@@ -207,6 +217,12 @@ for n in prospector ingot etch daymark bloomery firebrand-daemon firebrand forge
     [[ -n ${pkgfile[$n]:-} ]] || missing_apps+=("$n")
 done
 ((${#missing_apps[@]} == 0)) || die "not built: ${missing_apps[*]}. Run: utils/build-forge-2.sh ${missing_apps[*]}"
+if ((editors)); then
+    for n in smithy drophammer; do [[ -n ${pkgfile[$n]:-} ]] || missing_apps+=("$n"); done
+    ((${#missing_apps[@]} == 0)) || die "not built: ${missing_apps[*]}. Run: utils/build-forge-2.sh ${missing_apps[*]}
+(their build needs: sudo pacman -S --needed neovim tree-sitter-cli emacs-wayland enchant)"
+fi
+no_editors="The editors (Smithy on Neovim, Drophammer on Emacs) are left out: --with-editors adds them."
 de="$OUT/work/de"
 [[ -x $de/tools/install.sh && -x $de/target/release/hearth-comp ]] || die "Hearth's build is not in $de"
 
@@ -419,6 +435,7 @@ sorted() { local n=$1; local -n m=$n; ((${#m[@]})) && printf '%s\n' "${!m[@]}" |
 report() {
     local p
     echo "Packages installed (pacman -U): ${apps[*]}"
+    ((editors)) || echo "$no_editors"
     ((${#replaced[@]} == 0)) || echo "Packages replaced by the renamed ones: ${replaced[*]}"
     ((${#need[@]} == 0)) || echo "Missing system packages (needed): ${need[*]}"
     ((${#want[@]} == 0)) || echo "Missing system packages (optional): ${want[*]}"
@@ -467,6 +484,7 @@ ${#apps[@]} apps as packages.
   missing packages to install with pacman: ${need[*]:-none} ${want[*]:+(optional: ${want[*]})}
 Everything changed or removed is backed up first; --undo puts it back.
 The full list: utils/install-forge-2.sh --dry-run
+$( ((editors)) || echo "$no_editors")
 Open Forge apps may stop working until you log in again, so save your work.
 END
 ask "Install now?" || exit 0

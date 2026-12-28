@@ -112,7 +112,9 @@ package() {
   done
   rm -f "$dest/lazy/telescope-fzf-native.nvim/build"/*.o
 
-  cp -r "$srcdir/parsers" "$dest/parsers"
+  # -L: nvim-treesitter links each language's queries into its sources, which
+  # are not there once installed.
+  cp -rL "$srcdir/parsers" "$dest/parsers"
 
   install -Dm755 "$startdir/smithy" "$pkgdir/usr/bin/smithy"
   ln -s smithy "$pkgdir/usr/bin/forge-code"

@@ -3,7 +3,8 @@
 # same packages the ISO gets (makepkg, no install, no root), from the last
 # commit, into de/target/forge-2/.
 #
-#   utils/build-forge-2.sh              everything
+#   utils/build-forge-2.sh              everything but the two editors
+#   utils/build-forge-2.sh --with-editors   Smithy and Drophammer too
 #   utils/build-forge-2.sh etch smelter only these (packages names)
 #
 # Uncommitted changes are not built. Dependencies are not installed or checked
@@ -17,10 +18,30 @@ src="$OUT/src" work="$OUT/work" pkgs="$OUT/pkgs"
 head="$(git -C "$ROOT" rev-parse HEAD)"
 
 all=(hearth prospector ingot etch daymark bloomery firebrand-daemon firebrand forge-games cinder
-     hallmark patina quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter
-     smithy drophammer)
-want=("$@")
-(( ${#want[@]} )) || want=("${all[@]}")
+     hallmark patina quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter)
+# The editors need Neovim and Emacs to build, so only when asked for.
+editors=(smithy drophammer)
+case "${1:-}" in
+    "") want=("${all[@]}") ;;
+    --with-editors)
+        (($# == 1)) || { echo "--with-editors goes alone" >&2; exit 1; }
+        want=("${all[@]}" "${editors[@]}")
+        ;;
+    -*) echo "unknown option $1 (--with-editors, or package names)" >&2; exit 1 ;;
+    *) want=("$@") ;;
+esac
+# makepkg is told not to check dependencies, so say what is missing up front.
+for n in "${want[@]}"; do
+    case $n in
+        smithy) tools="nvim:neovim tree-sitter:tree-sitter-cli" ;;
+        drophammer) tools="emacs:emacs-wayland" ;;
+        *) continue ;;
+    esac
+    for t in $tools; do
+        command -v "${t%:*}" >/dev/null ||
+            { echo "$n needs ${t#*:} to build: sudo pacman -S --needed ${t#*:}" >&2; exit 1; }
+    done
+done
 
 mkdir -p "$pkgs" "$OUT/sources" "$work"
 rm -rf "$src"
@@ -31,7 +52,16 @@ git -C "$ROOT" archive HEAD apps packages games de docs/terminal-palette-vectors
 # The same layout apps/build-packages.sh makes: apps under apps/, as in the repo,
 # with the code they share by relative path beside them. Build output of an earlier
 # run stays (build/, src/), so a rebuild is quick.
-copy() { mkdir -p "$2"; cp -r "$1/." "$2/"; }
+# A file that did not change keeps its time: install.sh refuses a build older
+# than its sources, and building one package must not do that to the others.
+copy() {
+    local f
+    mkdir -p "$2"
+    while IFS= read -r -d '' f; do
+        if cmp -s "$1/$f" "$2/$f"; then touch -r "$2/$f" "$1/$f"; else touch "$1/$f"; fi
+    done < <(cd "$1" && find . -type f -print0)
+    cp -r --preserve=timestamps "$1/." "$2/"
+}
 copy "$src/de" "$work/de"
 install -Dm755 "$src/profile/airootfs/usr/local/bin/forge-theme-sync" "$work/de/session/bin/forge-theme-sync"
 for d in forge_ui common forge_widget_kit daymark; do copy "$src/apps/$d" "$work/apps/$d"; done

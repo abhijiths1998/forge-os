@@ -39,12 +39,15 @@ file() { printf 'install -Dm%s /dev/stdin "$pkgdir%s" <<<"old %s"\n' "${2:-644}"
 # Everything the new packages depend on, as one stand-in, except two so that
 # the installer has something to ask pacman for.
 deps=$(for f in "$OUT"/pkgs/*.pkg.tar.zst; do bsdtar -xOqf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u |
-    grep -vxE 'noto-fonts-emoji|whisper-cpp|hearth|forge-games|firebrand-daemon' | sed 's/[<>=].*//' | tr '\n' ' ')
+    grep -vxE 'noto-fonts-emoji|whisper-cpp|hearth|forge-games|firebrand-daemon|neovim|emacs-wayland' | sed 's/[<>=].*//' | tr '\n' ' ')
 mkpkg deps-stand-in "provides=($deps)" ""
 mkpkg forge-arcade "" "$(file /usr/bin/forge-arcade 755); $(file /usr/lib/forge-arcade/data/a); $(file /usr/share/applications/org.forgeos.arcade.desktop)"
 mkpkg forge-browser "" "$(file /usr/bin/forge-browser 755); $(file /usr/share/applications/org.forgeos.browser.desktop)"
 mkpkg meniscus "" "$(file /usr/bin/meniscus 755); $(file /usr/share/applications/org.forgeos.meniscus.desktop); install -d \"\$pkgdir/usr/bin\"; ln -s meniscus \"\$pkgdir/usr/bin/forge-terminal\""
 mkpkg forge-games "" "$(file /usr/bin/hardlight 755)"
+# An editor under its old name: only --with-editors replaces it.
+mkpkg forge-emacs "" "$(file /usr/bin/forge-emacs 755); $(file /usr/share/applications/org.forgeos.emacs.desktop)"
+editors=("$OUT"/pkgs/{smithy,drophammer}-*.pkg.tar.zst)
 
 cat >"$T/pacman.conf" <<C
 [options]
@@ -151,6 +154,8 @@ old_machine() {
     ln -s ../forge-gamed.service "$H/.config/systemd/user/graphical-session.target.wants/forge-gamed.service"
     put "$H/.local/share/forge-notes/models/m.bin" 644 model
     put "$H/.local/share/forge-gaming/library.json" 644 '{}'
+    put "$H/.local/share/forge-emacs/history" 644 'emacs history'
+    put "$H/.local/share/forge-code/shada" 644 'nvim history'
     put "$H/.local/share/forgeos/forge-browser/Cookies" 600 cookies
     put "$H/.config/forge/forge.toml" 644 '[panel]
 pinned = ["org.forgeos.meniscus", "org.forgeos.files", "org.forgeos.gaming"]
@@ -163,6 +168,7 @@ pinned = [
     "org.forgeos.notes",
     "org.forgeos.store",
     "org.forgeos.desktopsettings",
+    "org.forgeos.emacs",
 ]
 
 [default_apps]
@@ -240,6 +246,8 @@ check "no sudo, no pacman -U or -S" bash -c '! grep -E "^sudo|-U|-S " "$1"' _ "$
 check "no backup made" no "$H/forge-2-backups"
 check "dry run lists the pins" grep -q "org.forgeos.notes -> org.forgeos.etch" "$T/dry.txt"
 check "dry run lists the theme sync" grep -q "link to /usr/bin/forge-theme-sync" "$T/dry.txt"
+check "dry run mentions --with-editors" grep -q -- --with-editors "$T/dry.txt"
+check "dry run leaves the editors out" bash -c '! grep -E "smithy|drophammer|neovim" "$1" | grep -v -- --with-editors' _ "$T/dry.txt"
 
 echo "== saying no changes nothing"
 install "n" >"$T/no.txt" 2>&1 || true
@@ -289,10 +297,13 @@ check "game library kept" has "$H/.local/share/forge-gaming/library.json"
 check "browser profile kept" has "$H/.local/share/forgeos/forge-browser/Cookies"
 check "notes kept" has "$H/Documents/Forge Notes/a.md"
 check "a backup" compgen -G "$H/forge-2-backups/*/complete"
+check "no editor installed unasked" no "$R/usr/bin/smithy"
+check "the old editor left" content "$R/usr/bin/forge-emacs" "old /usr/bin/forge-emacs"
+check "neither Neovim nor Emacs asked for" bash -c '! grep -E "neovim|emacs-wayland" "$1"' _ "$T/calls"
 check "old theme sync is a link to the new" linkto "$R/usr/local/bin/forge-theme-sync" /usr/bin/forge-theme-sync
 check "the new theme sync is there" has "$R/usr/bin/forge-theme-sync"
 check "every pin still has a menu entry" all_resolve
-check "dock pins renamed" test "$(pins dock | tr "\n" " ")" = "org.forgeos.ingot org.forgeos.meniscus org.forgeos.prospector.desktop org.forgeos.etch org.forgeos.bloomery org.forgeos.desktopsettings "
+check "dock pins renamed" test "$(pins dock | tr "\n" " ")" = "org.forgeos.ingot org.forgeos.meniscus org.forgeos.prospector.desktop org.forgeos.etch org.forgeos.bloomery org.forgeos.desktopsettings org.forgeos.emacs "
 check "panel pins renamed" test "$(pins panel | tr "\n" " ")" = "org.forgeos.meniscus org.forgeos.ingot org.forgeos.firebrand "
 check "window rule renamed" grep -qxF "app_id = \"org.forgeos.etch*\"" "$H/.config/forge/forge.toml"
 check "commands in forge.toml left" grep -qx "files = \"forge-files\"" "$H/.config/forge/forge.toml"
@@ -397,6 +408,35 @@ FAIL_UNTAR=1 install "y" --undo >"$T/undo8.txt" 2>&1 && bad "it should fail" || 
 check "says to run it again" grep -q "run it again" "$T/undo8.txt"
 install "y" --undo >"$T/undo9.txt" 2>&1 || { tail -30 "$T/undo9.txt"; bad "the second undo runs"; }
 check "everything as before" same "$T/before"
+
+if ((${#editors[@]} == 2)); then
+    echo "== the editors, asked for"
+    old_machine
+    snapshot >"$T/before"
+    install "" --with-editors --dry-run >"$T/dry-e.txt" 2>&1 || { tail -30 "$T/dry-e.txt"; bad "dry run runs"; }
+    check "nothing changed" same "$T/before"
+    for w in smithy drophammer neovim emacs-wayland "org.forgeos.emacs -> org.forgeos.drophammer"; do
+        check "the plan has $w" grep -q -- "$w" "$T/dry-e.txt"
+    done
+    install "y" --undo --with-editors >"$T/bad-e.txt" 2>&1 && bad "--undo --with-editors should stop" || ok "--undo goes alone"
+    install "y" --with-editors >"$T/install-e.txt" 2>&1 || { tail -30 "$T/install-e.txt"; bad "install runs"; }
+    for f in smithy drophammer; do check "command $f" has "$R/usr/bin/$f"; done
+    for f in forge-code forge-emacs; do check "old command $f is a link" test -L "$R/usr/bin/$f"; done
+    check "Neovim and Emacs brought in" /usr/bin/pacman --config "$T/pacman.conf" --root "$R" --dbpath "$R/var/lib/pacman" -Qq neovim emacs-wayland
+    check "Smithy's config is there" has "$R/usr/share/forge/nvim/init.lua"
+    check "Drophammer's config is there" has "$R/usr/share/forge/emacs/init.el"
+    check "its pin renamed" grep -q '"org.forgeos.drophammer"' "$H/.config/forge/forge.toml"
+    check "every pin still has a menu entry" all_resolve
+    check "Forge Emacs data left" content "$H/.local/share/forge-emacs/history" "emacs history"
+    check "Forge Code data left" content "$H/.local/share/forge-code/shada" "nvim history"
+    install "y" --undo >"$T/undo-e.txt" 2>&1 || { tail -30 "$T/undo-e.txt"; bad "undo runs"; }
+    check "everything as before" same "$T/before"
+else
+    echo "== the editors: not built (utils/build-forge-2.sh --with-editors), not tried"
+    old_machine
+    install "y" --with-editors >"$T/no-e.txt" 2>&1 && bad "it should stop" || ok "stops"
+    check "says how to build them" grep -q "utils/build-forge-2.sh smithy drophammer" "$T/no-e.txt"
+fi
 
 echo
 ((fails == 0)) && echo "all passed" || { echo "$fails failed"; exit 1; }

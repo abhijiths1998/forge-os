@@ -44,4 +44,7 @@ jinx="$out/elpa/jinx"
 cc -O2 -fPIC -shared $(pkg-config --cflags enchant-2) "$jinx/jinx-mod.c" \
    -o "$jinx/jinx-mod.so" $(pkg-config --libs enchant-2)
 
+# Links some repositories carry to files they do not ship.
+find "$out/elpa" -xtype l -delete
+
 emacs --batch -Q -l "$here/tools/compile.el" "$out/elpa"
