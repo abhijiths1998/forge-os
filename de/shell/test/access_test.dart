@@ -1,6 +1,8 @@
 // Touchstone's question and dot. The bridge is faked here; its talk with a
 // real broker is tested in de/crates/forge-bridge/src/prompter/tests.rs.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,7 @@ class _Api extends Fake implements RustLibApi {
   List<AccessApp> apps = [];
   var effects = <String, AccessEffect>{};
   var refuseAnswer = false, refuseStop = false;
+  Future<AccessEffect>? wait;
 
   @override
   Future<void> crateApiPermissionsAccessAnswer({required BigInt question, required BigInt nonce, AccessTerm? allow}) async {
@@ -31,6 +34,7 @@ class _Api extends Fake implements RustLibApi {
   Future<AccessEffect> crateApiPermissionsAccessStop({required String app, required String permission}) async {
     if (refuseStop) throw 'gone';
     stopped.add((app, permission));
+    if (wait case final held?) return held;
     return effects[permission] ?? AccessEffect.now;
   }
 
@@ -39,7 +43,11 @@ class _Api extends Fake implements RustLibApi {
 }
 
 AccessEvent ask(int id,
-        {String permission = 'camera', String name = 'Huddle', String? words, List<AccessTerm> terms = AccessTerm.values}) =>
+        {String permission = 'camera',
+        String name = 'Huddle',
+        String? words,
+        List<AccessTerm> terms = AccessTerm.values,
+        AccessOrigin origin = AccessOrigin.package}) =>
     AccessEvent(
       kind: AccessKind.ask,
       withdrawn: BigInt.zero,
@@ -51,7 +59,8 @@ AccessEvent ask(int id,
           name: name,
           permission: permission,
           appWords: words,
-          terms: terms),
+          terms: terms,
+          origin: origin),
     );
 
 AccessEvent withdrawn(int id) => AccessEvent(kind: AccessKind.withdrawn, withdrawn: BigInt.from(id), uses: const []);
@@ -59,7 +68,7 @@ AccessEvent gone() => AccessEvent(kind: AccessKind.gone, withdrawn: BigInt.zero,
 AccessEvent inUse(List<(String, String)> uses) => AccessEvent(
       kind: AccessKind.inUse,
       withdrawn: BigInt.zero,
-      uses: [for (final (name, p) in uses) AccessUse(app: 'org.example.${name.toLowerCase()}', name: name, permission: p)],
+      uses: [for (final (name, p) in uses) AccessUse(app: 'org.example.${name.toLowerCase()}', name: name, permission: p, ending: false)],
     );
 
 void main() {
@@ -72,6 +81,7 @@ void main() {
 
   setUp(() {
     api
+      ..wait = null
       ..answers.clear()
       ..stopped.clear()
       ..apps = []
@@ -322,7 +332,10 @@ void main() {
       expect(useWords(p), isNot(contains(':')), reason: p);
     }
     expect(joinWords(['Camera', 'Microphone']), 'Camera and microphone');
-    expect(cameFrom('file.tool.h1', null, null), 'From a downloaded file');
+    expect(cameFrom('file.tool.h1', null, AccessOrigin.downloadedFile), 'From a downloaded file');
+    // The id's shape says nothing; only the broker's word does.
+    expect(cameFrom('file.tool.h1', null, AccessOrigin.unknown), 'file.tool.h1');
+    expect(cameFrom('a.b.c', null, AccessOrigin.website), 'A website app');
   });
 
   testWidgets('the runner is told to make the surface, and to take it away', (t) async {
@@ -384,6 +397,37 @@ void main() {
       expect(find.textContaining(body), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('a use taken back stays listed as ending, with nothing left to stop', (t) async {
+    access.apply(AccessEvent(kind: AccessKind.inUse, withdrawn: BigInt.zero, uses: const [
+      AccessUse(app: 'org.example.huddle', name: 'Huddle', permission: 'camera', ending: true),
+    ]));
+    await list(t);
+    expect(find.text('Camera: ends when you close it'), findsOneWidget);
+    expect(find.text('Stop'), findsNothing);
+    expect(find.textContaining('Stop takes'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    // The overlay's fade, if the list left one running.
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('while Stop waits for the answer the list says so and takes no second press', (t) async {
+    final answer = Completer<AccessEffect>();
+    api.wait = answer.future;
+    access.apply(inUse([('Huddle', 'camera')]));
+    await list(t);
+    await t.tap(find.text('Stop'));
+    await t.pump();
+    await t.tap(find.text('Stopping…'));
+    expect(api.stopped.length, 1);
+    answer.complete(AccessEffect.now);
+    await t.pump();
+    await t.pump();
+    expect(find.text("Huddle can't use that any more"), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    // The overlay's fade, if the list left one running.
+    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('Stop never claims what it cannot do', (t) async {

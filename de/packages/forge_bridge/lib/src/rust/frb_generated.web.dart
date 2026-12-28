@@ -6,6 +6,7 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/admin.dart';
 import 'api/apps.dart';
 import 'api/ask.dart';
 import 'api/calc.dart';
@@ -36,6 +37,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<AdminNews> dco_decode_StreamSink_admin_news_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<AskEvent> dco_decode_StreamSink_ask_event_Sse(dynamic raw);
 
   @protected
@@ -57,6 +61,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccessKind dco_decode_access_kind(dynamic raw);
 
   @protected
+  AccessOrigin dco_decode_access_origin(dynamic raw);
+
+  @protected
   AccessQuestion dco_decode_access_question(dynamic raw);
 
   @protected
@@ -64,6 +71,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AccessUse dco_decode_access_use(dynamic raw);
+
+  @protected
+  AdminApp dco_decode_admin_app(dynamic raw);
+
+  @protected
+  AdminEntry dco_decode_admin_entry(dynamic raw);
+
+  @protected
+  AdminNews dco_decode_admin_news(dynamic raw);
+
+  @protected
+  AdminOutcome dco_decode_admin_outcome(dynamic raw);
+
+  @protected
+  AdminSetting dco_decode_admin_setting(dynamic raw);
+
+  @protected
+  AdminSnapshot dco_decode_admin_snapshot(dynamic raw);
+
+  @protected
+  AdminSource dco_decode_admin_source(dynamic raw);
 
   @protected
   Appearance dco_decode_appearance(dynamic raw);
@@ -222,6 +250,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AccessUse> dco_decode_list_access_use(dynamic raw);
 
   @protected
+  List<AdminApp> dco_decode_list_admin_app(dynamic raw);
+
+  @protected
+  List<AdminEntry> dco_decode_list_admin_entry(dynamic raw);
+
+  @protected
   List<AskTurn> dco_decode_list_ask_turn(dynamic raw);
 
   @protected
@@ -342,6 +376,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
+  Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
+
+  @protected
   OsdKind dco_decode_osd_kind(dynamic raw);
 
   @protected
@@ -446,6 +483,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<AdminNews> sse_decode_StreamSink_admin_news_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<AskEvent> sse_decode_StreamSink_ask_event_Sse(
     SseDeserializer deserializer,
   );
@@ -471,6 +513,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AccessKind sse_decode_access_kind(SseDeserializer deserializer);
 
   @protected
+  AccessOrigin sse_decode_access_origin(SseDeserializer deserializer);
+
+  @protected
   AccessQuestion sse_decode_access_question(SseDeserializer deserializer);
 
   @protected
@@ -478,6 +523,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AccessUse sse_decode_access_use(SseDeserializer deserializer);
+
+  @protected
+  AdminApp sse_decode_admin_app(SseDeserializer deserializer);
+
+  @protected
+  AdminEntry sse_decode_admin_entry(SseDeserializer deserializer);
+
+  @protected
+  AdminNews sse_decode_admin_news(SseDeserializer deserializer);
+
+  @protected
+  AdminOutcome sse_decode_admin_outcome(SseDeserializer deserializer);
+
+  @protected
+  AdminSetting sse_decode_admin_setting(SseDeserializer deserializer);
+
+  @protected
+  AdminSnapshot sse_decode_admin_snapshot(SseDeserializer deserializer);
+
+  @protected
+  AdminSource sse_decode_admin_source(SseDeserializer deserializer);
 
   @protected
   Appearance sse_decode_appearance(SseDeserializer deserializer);
@@ -646,6 +712,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<AccessUse> sse_decode_list_access_use(SseDeserializer deserializer);
 
   @protected
+  List<AdminApp> sse_decode_list_admin_app(SseDeserializer deserializer);
+
+  @protected
+  List<AdminEntry> sse_decode_list_admin_entry(SseDeserializer deserializer);
+
+  @protected
   List<AskTurn> sse_decode_list_ask_turn(SseDeserializer deserializer);
 
   @protected
@@ -784,6 +856,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
+  Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
   OsdKind sse_decode_osd_kind(SseDeserializer deserializer);
 
   @protected
@@ -892,6 +967,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_admin_news_Sse(
+    RustStreamSink<AdminNews> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_ask_event_Sse(
     RustStreamSink<AskEvent> self,
     SseSerializer serializer,
@@ -919,6 +1000,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_access_kind(AccessKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_access_origin(AccessOrigin self, SseSerializer serializer);
+
+  @protected
   void sse_encode_access_question(
     AccessQuestion self,
     SseSerializer serializer,
@@ -929,6 +1013,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_access_use(AccessUse self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_app(AdminApp self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_entry(AdminEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_news(AdminNews self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_outcome(AdminOutcome self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_setting(AdminSetting self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_snapshot(AdminSnapshot self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_admin_source(AdminSource self, SseSerializer serializer);
 
   @protected
   void sse_encode_appearance(Appearance self, SseSerializer serializer);
@@ -1129,6 +1234,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_admin_app(List<AdminApp> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_admin_entry(
+    List<AdminEntry> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_ask_turn(List<AskTurn> self, SseSerializer serializer);
 
   @protected
@@ -1313,6 +1427,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_prim_u_8_strict(
+    Uint8List? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_osd_kind(OsdKind self, SseSerializer serializer);

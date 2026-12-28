@@ -1,6 +1,5 @@
-//! The shell's side of Touchstone's broker (`touchstone::ipc`): a standing
-//! subscription for the questions and the "in use" list, and one-shot
-//! requests. Nothing polls: without a broker the thread sleeps in inotify
+//! This side of Touchstone's broker (`touchstone::ipc`), for the shell and
+//! for Temper: a standing subscription and one-shot requests. Nothing polls: without a broker the thread sleeps in inotify
 //! until its socket appears.
 
 use std::{
@@ -34,29 +33,34 @@ pub fn socket() -> Option<PathBuf> {
     runtime.is_absolute().then(|| runtime.join(format!("{}.sock", touchstone::NAME)))
 }
 
+/// What a standing subscription sees.
+pub enum Signal {
+    /// (Re)connected: whatever was read before may be out of date.
+    Connected,
+    Event(Event),
+    Disconnected,
+}
+
 /// Feeds `sink` until it returns false, reconnecting whenever the broker does.
-pub fn run(path: &Path, mut sink: impl FnMut(Msg) -> bool) {
+pub fn follow(path: &Path, mut sink: impl FnMut(Signal) -> bool) {
     let watch = Watch::new(path);
     loop {
         if let Some(w) = &watch {
             w.drain();
         }
         let started = Instant::now();
-        if let Ok(mut c) = Client::connect(path, "hearth-shell")
+        if let Ok(mut c) = Client::connect(path, "forge-bridge")
             && c.subscribe().is_ok()
         {
+            if !sink(Signal::Connected) {
+                return;
+            }
             while let Ok(event) = c.next_event() {
-                let msg = match event {
-                    Event::Ask(q) => Msg::Ask(q),
-                    Event::Withdrawn(id) => Msg::Withdrawn(id),
-                    Event::InUse(uses) => Msg::InUse(uses),
-                    _ => continue,
-                };
-                if !sink(msg) {
+                if !sink(Signal::Event(event)) {
                     return;
                 }
             }
-            if !sink(Msg::Disconnected) {
+            if !sink(Signal::Disconnected) {
                 return;
             }
             // One that lived a while is tried again at once; one that keeps
@@ -75,11 +79,27 @@ pub fn run(path: &Path, mut sink: impl FnMut(Msg) -> bool) {
     }
 }
 
+/// [`follow`], for the prompter: only what the shell draws.
+pub fn run(path: &Path, mut sink: impl FnMut(Msg) -> bool) {
+    follow(path, |signal| match signal {
+        Signal::Event(Event::Ask(q)) => sink(Msg::Ask(q)),
+        Signal::Event(Event::Withdrawn(id)) => sink(Msg::Withdrawn(id)),
+        Signal::Event(Event::InUse(uses)) => sink(Msg::InUse(uses)),
+        Signal::Disconnected => sink(Msg::Disconnected),
+        _ => true,
+    });
+}
+
 /// One request on a connection of its own.
 pub fn request(path: &Path, req: Request) -> Result<Reply, String> {
-    let mut c = Client::connect(path, "hearth-shell").map_err(|e| e.to_string())?;
+    request_within(path, req, Duration::from_secs(5))
+}
+
+/// [`request`] with its own limit: checking a password takes its time.
+pub fn request_within(path: &Path, req: Request, limit: Duration) -> Result<Reply, String> {
+    let mut c = Client::connect(path, "forge-bridge").map_err(|e| e.to_string())?;
     // A hung broker must not leave the person waiting for ever.
-    c.stream().set_read_timeout(Some(Duration::from_secs(5))).map_err(|e| e.to_string())?;
+    c.stream().set_read_timeout(Some(limit)).map_err(|e| e.to_string())?;
     c.request(req).map_err(|e| e.to_string())
 }
 

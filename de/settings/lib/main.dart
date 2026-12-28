@@ -10,6 +10,7 @@ import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'pages.dart';
+import 'permissions.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +26,8 @@ Future<void> main(List<String> args) async {
 /// The config being edited, the live system, and saving.
 class SettingsModel extends ChangeNotifier {
   late Config config;
+  /// Touchstone's side; it listens from when its page is first shown.
+  final permissions = PermissionsModel();
   String? loadError;
   CompState? compState;
   DaemonState? system;
@@ -84,6 +87,7 @@ class SettingsModel extends ChangeNotifier {
     _closed = true;
     _saveTimer?.cancel();
     _fileWatch?.cancel();
+    permissions.dispose();
     super.dispose();
   }
 
@@ -128,23 +132,75 @@ class SettingsModel extends ChangeNotifier {
     if (!broken) _saveTimer = Timer(const Duration(milliseconds: 400), save);
   }
 
+  /// The user asked for these settings to be on disk ("Overwrite with these
+  /// settings"): a file that doesn't parse is put aside first.
   Future<void> save() async {
+    if (await _write()) return;
+    if (await _setAside()) await _write();
+  }
+
+  /// Save what changed. False if the file doesn't parse, so was left alone.
+  Future<bool> _write() async {
+    final before = _text();
+    final handEdited = before != _disk;
     try {
       await saveConfig(config: config);
-      _disk = _text();
-      saved = true;
-      broken = false;
-      loadError = null;
-      _watchFile();
     } catch (e) {
+      final unparsed = '$e'.contains("doesn't parse");
+      broken = broken || unparsed;
       loadError = 'Couldn\'t save: $e';
+      notifyListeners();
+      return !unparsed;
+    }
+    // A change made meanwhile is still waiting for its own save.
+    final pending = _saveTimer?.isActive ?? false;
+    saved = !pending;
+    broken = false;
+    loadError = null;
+    _watchFile();
+    if (!handEdited) {
+      _disk = _text();
+    } else if (!pending) {
+      // Someone else's edit was merged in: show it. (With a save still to
+      // come, _disk stays old and that one reads it.)
+      await _read();
     }
     notifyListeners();
+    return true;
+  }
+
+  /// Keep the file that doesn't parse under a new name, then empty it where
+  /// it is (a link stays a link). Nothing is touched if the copy fails.
+  Future<bool> _setAside() async {
+    final file = File(configPath());
+    try {
+      var name = '${file.path}.broken';
+      for (var i = 1; FileSystemEntity.typeSync(name, followLinks: false) != FileSystemEntityType.notFound; i++) {
+        name = '${file.path}.broken.$i';
+      }
+      final copy = File(name)..createSync(exclusive: true);
+      try {
+        file.copySync(copy.path);
+      } catch (_) {
+        copy.deleteSync();
+        rethrow;
+      }
+      file.writeAsStringSync('');
+      _disk = '';
+      return true;
+    } catch (e) {
+      loadError = 'Couldn\'t keep a copy of the old file, so nothing was changed: $e';
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> resetAll() async {
-    config = await defaultConfig();
-    broken = false; // asked for: replace whatever is there
+    final fresh = await defaultConfig();
+    // Asked for: replace whatever is there, after keeping a broken file.
+    if (await configError() != null && !await _setAside()) return;
+    config = fresh;
+    broken = false;
     changed();
   }
 
@@ -205,6 +261,23 @@ class _SettingsHomeState extends State<SettingsHome> {
     return i < 0 ? 0 : i;
   }();
 
+  /// The page's head drags the window.
+  Widget _head(SettingsModel m) {
+    final p = m.palette;
+    return SizedBox(height: 68, child: Stack(children: [
+      const Positioned.fill(child: WindowDragArea()),
+      Positioned.fill(child: Row(children: [
+        Expanded(child: Text(pages[_page].title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text))),
+        if (!pages[_page].fills)
+          AnimatedOpacity(
+            opacity: m.saved ? 0.6 : 1,
+            duration: const Duration(milliseconds: 200),
+            child: Text(m.saved ? 'Saved · applies at once' : m.broken ? 'Not saved' : 'Saving…', style: TextStyle(color: p.dimText, fontSize: 12)),
+          ),
+      ])),
+    ]));
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = widget.model;
@@ -259,24 +332,18 @@ class _SettingsHomeState extends State<SettingsHome> {
                     actions: [TextButton(onPressed: m.save, child: const Text('Overwrite with these settings'))],
                   ),
                 Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(26, 0, 26, 26),
-                    children: [
-                      // The page's head drags the window.
-                      SizedBox(height: 68, child: Stack(children: [
-                        const Positioned.fill(child: WindowDragArea()),
-                        Positioned.fill(child: Row(children: [
-                        Expanded(child: Text(pages[_page].title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: p.text))),
-                        AnimatedOpacity(
-                          opacity: m.saved ? 0.6 : 1,
-                          duration: const Duration(milliseconds: 200),
-                          child: Text(m.saved ? 'Saved · applies at once' : m.broken ? 'Not saved' : 'Saving…', style: TextStyle(color: p.dimText, fontSize: 12)),
+                  child: pages[_page].fills
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(26, 0, 26, 0),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            _head(m),
+                            Expanded(child: pages[_page].build(m)),
+                          ]),
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(26, 0, 26, 26),
+                          children: [_head(m), pages[_page].build(m)],
                         ),
-                        ])),
-                      ])),
-                      pages[_page].build(m),
-                    ],
-                  ),
                 ),
               ]),
             ),

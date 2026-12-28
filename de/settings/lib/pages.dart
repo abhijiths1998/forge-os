@@ -10,13 +10,17 @@ import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'main.dart';
+import 'permissions.dart';
 
 class PageDef {
-  const PageDef(this.id, this.title, this.icon, this.build);
+  const PageDef(this.id, this.title, this.icon, this.build, {this.fills = false});
   final String id;
   final String title;
   final IconData icon;
   final Widget Function(SettingsModel m) build;
+  /// The page has the whole height and scrolls by itself; nothing of it goes
+  /// to forge.toml.
+  final bool fills;
 }
 
 final pages = <PageDef>[
@@ -28,6 +32,7 @@ final pages = <PageDef>[
   PageDef('panel', 'Panel', Icons.view_day_rounded, (m) => PanelPage(m: m)),
   PageDef('search', 'Search & Ask', Icons.search_rounded, (m) => SearchPage(m: m)),
   PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
+  PageDef('permissions', 'Permissions', Icons.shield_rounded, (m) => PermissionsPage(model: m.permissions, palette: m.palette), fills: true),
   PageDef('network', 'Network', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
   PageDef('bluetooth', 'Bluetooth', Icons.bluetooth_rounded, (m) => BluetoothPage(m: m)),
   PageDef('sound', 'Sound', Icons.volume_up_rounded, (m) => SoundPage(m: m)),

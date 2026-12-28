@@ -54,6 +54,8 @@ void main() {
     setEnv('FORGE_CONFIG', '${dir.path}/forge/forge.toml');
     setEnv('FORGE_SOCK', '${dir.path}/none.sock');
     setEnv('FORGE_DAEMON_SOCK', '${dir.path}/none-daemon.sock');
+    // Nor the session's permission broker (the Permissions page).
+    setEnv('XDG_RUNTIME_DIR', dir.path);
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
     expect(configPath(), startsWith(dir.path), reason: 'would write the real config');
     toml = File(configPath());
@@ -96,6 +98,56 @@ void main() {
       await m.save();
       expect(m.loadError, isNull);
       expect(toml.readAsStringSync(), contains('focus_follows_mouse = true'));
+    });
+
+    test('overwriting a broken file keeps it, numbered, and a link stays', () async {
+      const mine = '# my setup\n[panel\n';
+      final real = File('${dir.path}/dotfiles.toml')..writeAsStringSync(mine);
+      addTearDown(real.deleteSync);
+      Link(toml.path).createSync(real.path);
+      File('${toml.path}.broken').writeAsStringSync('older');
+      final m = await open();
+      expect(m.loadError, isNotNull);
+      await m.save();
+      expect(m.loadError, isNull);
+      expect(File('${toml.path}.broken').readAsStringSync(), 'older');
+      expect(File('${toml.path}.broken.1').readAsStringSync(), mine);
+      expect(FileSystemEntity.typeSync(toml.path, followLinks: false), FileSystemEntityType.link);
+      expect(real.readAsStringSync(), allOf(contains('[panel]'), isNot(contains('my setup'))));
+    });
+
+    test('no copy, no change', () async {
+      const mine = '[panel\n';
+      final m = await open(mine);
+      Process.runSync('chmod', ['500', toml.parent.path]);
+      addTearDown(() => Process.runSync('chmod', ['700', toml.parent.path]));
+      await m.save();
+      expect(toml.readAsStringSync(), mine);
+      expect(m.loadError, contains('nothing was changed'));
+      m.config.general.focusFollowsMouse = true;
+      await m.resetAll();
+      expect(toml.readAsStringSync(), mine);
+      expect(m.config.general.focusFollowsMouse, isTrue);
+    });
+
+    test('Reset on a broken file keeps a copy and writes the defaults', () async {
+      const mine = '[panel\n';
+      final m = await open(mine);
+      await m.resetAll();
+      await until(() => m.saved && toml.readAsStringSync() != mine);
+      expect(File('${toml.path}.broken').readAsStringSync(), mine);
+      expect(m.loadError, isNull);
+    });
+
+    test('a hand edit made while a change waits is kept and shown', () async {
+      final m = await open('[panel]\nstyle = "pills"\n');
+      m.config.general.hotCorner = false;
+      m.changed();
+      toml.writeAsStringSync('[panel]\nstyle = "minimal"\n');
+      await until(() => m.saved && m.config.panel.style == 'minimal');
+      expect(toml.readAsStringSync(), contains('style = "minimal"'));
+      expect(toml.readAsStringSync(), contains('hot_corner = false'));
+      expect(m.config.general.hotCorner, isFalse);
     });
 
     test('a broken file fixed by hand is picked up', () async {

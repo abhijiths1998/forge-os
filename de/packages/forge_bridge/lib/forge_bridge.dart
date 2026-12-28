@@ -2,6 +2,7 @@
 /// flutter_rust_bridge from de/crates/forge-bridge and forge-ipc).
 library;
 
+export 'src/rust/api/admin.dart';
 export 'src/rust/api/apps.dart';
 export 'src/rust/api/ask.dart';
 export 'src/rust/api/calc.dart';

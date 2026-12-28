@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1194490600;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -561788484;
 
 // Section: executor
 
@@ -182,6 +182,282 @@ fn wire__crate__api__permissions__access_stop_impl(
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok = crate::api::permissions::access_stop(api_app, api_permission)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_activity_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_activity",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::admin::admin_activity()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_events_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_events",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_sink = <StreamSink<
+                crate::api::admin::AdminNews,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::admin::admin_events(api_sink);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_reset_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_reset",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::admin::admin_reset()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_set_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_set",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app = <String>::sse_decode(&mut deserializer);
+            let api_permission = <String>::sse_decode(&mut deserializer);
+            let api_setting = <crate::api::admin::AdminSetting>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::admin::admin_set(api_app, api_permission, api_setting)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_set_flags_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_set_flags",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app = <String>::sse_decode(&mut deserializer);
+            let api_x11 = <bool>::sse_decode(&mut deserializer);
+            let api_userns = <bool>::sse_decode(&mut deserializer);
+            let api_gpu = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::admin::admin_set_flags(api_app, api_x11, api_userns, api_gpu)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_set_full_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_set_full",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app = <String>::sse_decode(&mut deserializer);
+            let api_full = <bool>::sse_decode(&mut deserializer);
+            let api_password = <Option<Vec<u8>>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::admin::admin_set_full(api_app, api_full, api_password)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_snapshot_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_snapshot",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::admin::admin_snapshot()?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__admin__admin_take_everything_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "admin_take_everything",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_app = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::admin::admin_take_everything(api_app)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -2208,6 +2484,16 @@ impl SseDecode
 }
 
 impl SseDecode
+    for StreamSink<crate::api::admin::AdminNews, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
     for StreamSink<crate::api::ask::AskEvent, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2293,6 +2579,22 @@ impl SseDecode for crate::api::permissions::AccessKind {
     }
 }
 
+impl SseDecode for crate::api::permissions::AccessOrigin {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::permissions::AccessOrigin::Unknown,
+            1 => crate::api::permissions::AccessOrigin::Package,
+            2 => crate::api::permissions::AccessOrigin::Flatpak,
+            3 => crate::api::permissions::AccessOrigin::Website,
+            4 => crate::api::permissions::AccessOrigin::DownloadedFile,
+            5 => crate::api::permissions::AccessOrigin::DownloadedPackage,
+            _ => unreachable!("Invalid variant for AccessOrigin: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::permissions::AccessQuestion {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2303,6 +2605,7 @@ impl SseDecode for crate::api::permissions::AccessQuestion {
         let mut var_permission = <String>::sse_decode(deserializer);
         let mut var_appWords = <Option<String>>::sse_decode(deserializer);
         let mut var_terms = <Vec<crate::api::permissions::AccessTerm>>::sse_decode(deserializer);
+        let mut var_origin = <crate::api::permissions::AccessOrigin>::sse_decode(deserializer);
         return crate::api::permissions::AccessQuestion {
             id: var_id,
             nonce: var_nonce,
@@ -2311,6 +2614,7 @@ impl SseDecode for crate::api::permissions::AccessQuestion {
             permission: var_permission,
             app_words: var_appWords,
             terms: var_terms,
+            origin: var_origin,
         };
     }
 }
@@ -2334,10 +2638,143 @@ impl SseDecode for crate::api::permissions::AccessUse {
         let mut var_app = <String>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_permission = <String>::sse_decode(deserializer);
+        let mut var_ending = <bool>::sse_decode(deserializer);
         return crate::api::permissions::AccessUse {
             app: var_app,
             name: var_name,
             permission: var_permission,
+            ending: var_ending,
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminApp {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <String>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_source = <crate::api::admin::AdminSource>::sse_decode(deserializer);
+        let mut var_full = <bool>::sse_decode(deserializer);
+        let mut var_flatpak = <bool>::sse_decode(deserializer);
+        let mut var_movable = <bool>::sse_decode(deserializer);
+        let mut var_needsPassword = <bool>::sse_decode(deserializer);
+        let mut var_running = <bool>::sse_decode(deserializer);
+        let mut var_camera = <crate::api::admin::AdminSetting>::sse_decode(deserializer);
+        let mut var_microphone = <crate::api::admin::AdminSetting>::sse_decode(deserializer);
+        let mut var_screen = <crate::api::admin::AdminSetting>::sse_decode(deserializer);
+        let mut var_location = <crate::api::admin::AdminSetting>::sse_decode(deserializer);
+        let mut var_notifications = <bool>::sse_decode(deserializer);
+        let mut var_network = <bool>::sse_decode(deserializer);
+        let mut var_folders = <Vec<String>>::sse_decode(deserializer);
+        let mut var_x11 = <bool>::sse_decode(deserializer);
+        let mut var_userns = <bool>::sse_decode(deserializer);
+        let mut var_gpu = <bool>::sse_decode(deserializer);
+        return crate::api::admin::AdminApp {
+            id: var_id,
+            name: var_name,
+            source: var_source,
+            full: var_full,
+            flatpak: var_flatpak,
+            movable: var_movable,
+            needs_password: var_needsPassword,
+            running: var_running,
+            camera: var_camera,
+            microphone: var_microphone,
+            screen: var_screen,
+            location: var_location,
+            notifications: var_notifications,
+            network: var_network,
+            folders: var_folders,
+            x11: var_x11,
+            userns: var_userns,
+            gpu: var_gpu,
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminEntry {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_at = <i64>::sse_decode(deserializer);
+        let mut var_app = <String>::sse_decode(deserializer);
+        let mut var_permission = <String>::sse_decode(deserializer);
+        let mut var_outcome = <crate::api::admin::AdminOutcome>::sse_decode(deserializer);
+        let mut var_seconds = <i64>::sse_decode(deserializer);
+        return crate::api::admin::AdminEntry {
+            at: var_at,
+            app: var_app,
+            permission: var_permission,
+            outcome: var_outcome,
+            seconds: var_seconds,
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminNews {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::admin::AdminNews::Changed,
+            1 => crate::api::admin::AdminNews::Gone,
+            _ => unreachable!("Invalid variant for AdminNews: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::admin::AdminOutcome::Allowed,
+            1 => crate::api::admin::AdminOutcome::Blocked,
+            2 => crate::api::admin::AdminOutcome::Used,
+            3 => crate::api::admin::AdminOutcome::TakenBack,
+            4 => crate::api::admin::AdminOutcome::FullAccess,
+            _ => unreachable!("Invalid variant for AdminOutcome: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminSetting {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::admin::AdminSetting::Ask,
+            1 => crate::api::admin::AdminSetting::Always,
+            2 => crate::api::admin::AdminSetting::Never,
+            _ => unreachable!("Invalid variant for AdminSetting: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_apps = <Vec<crate::api::admin::AdminApp>>::sse_decode(deserializer);
+        let mut var_storeBroken = <Option<String>>::sse_decode(deserializer);
+        return crate::api::admin::AdminSnapshot {
+            apps: var_apps,
+            store_broken: var_storeBroken,
+        };
+    }
+}
+
+impl SseDecode for crate::api::admin::AdminSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::admin::AdminSource::Package,
+            1 => crate::api::admin::AdminSource::Downloaded,
+            2 => crate::api::admin::AdminSource::DownloadedFile,
+            3 => crate::api::admin::AdminSource::Website,
+            4 => crate::api::admin::AdminSource::Flatpak,
+            5 => crate::api::admin::AdminSource::Program,
+            6 => crate::api::admin::AdminSource::Unknown,
+            _ => unreachable!("Invalid variant for AdminSource: {}", inner),
         };
     }
 }
@@ -3079,6 +3516,30 @@ impl SseDecode for Vec<crate::api::permissions::AccessUse> {
     }
 }
 
+impl SseDecode for Vec<crate::api::admin::AdminApp> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::admin::AdminApp>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::admin::AdminEntry> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::admin::AdminEntry>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::ask::AskTurn> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3618,6 +4079,17 @@ impl SseDecode for Option<Vec<String>> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<Vec<String>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<u8>>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -4580,46 +5052,56 @@ fn pde_ffi_dispatcher_primary_impl(
         2 => wire__crate__api__permissions__access_apps_impl(port, ptr, rust_vec_len, data_len),
         3 => wire__crate__api__permissions__access_events_impl(port, ptr, rust_vec_len, data_len),
         4 => wire__crate__api__permissions__access_stop_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__ask__ask_local_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__forge_ipc__msg__audio_default_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__forge_ipc__msg__battery_default_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__forge_ipc__msg__bluetooth_default_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__forge_ipc__msg__brightness_default_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__ipc__comp_events_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__ipc__comp_request_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__forge_ipc__msg__comp_state_default_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__ipc__config_error_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__ipc__daemon_events_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__ipc__daemon_request_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__forge_ipc__msg__daemon_state_default_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__ipc__default_config_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__apps__desktop_apps_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__mirror__glass_thickness_default_impl(
+        5 => wire__crate__api__admin__admin_activity_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__admin__admin_events_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__admin__admin_reset_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__admin__admin_set_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__admin__admin_set_flags_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__admin__admin_set_full_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__admin__admin_snapshot_impl(port, ptr, rust_vec_len, data_len),
+        12 => {
+            wire__crate__api__admin__admin_take_everything_impl(port, ptr, rust_vec_len, data_len)
+        }
+        13 => wire__crate__api__ask__ask_local_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__forge_ipc__msg__audio_default_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__forge_ipc__msg__battery_default_impl(port, ptr, rust_vec_len, data_len),
+        16 => wire__forge_ipc__msg__bluetooth_default_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__forge_ipc__msg__brightness_default_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__ipc__comp_events_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__ipc__comp_request_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__forge_ipc__msg__comp_state_default_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__ipc__config_error_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__ipc__daemon_events_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__ipc__daemon_request_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__forge_ipc__msg__daemon_state_default_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__ipc__default_config_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__apps__desktop_apps_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__mirror__glass_thickness_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__apps__icon_for_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__ipc__init_app_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__apps__launch_app_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__ipc__load_config_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__forge_ipc__msg__network_default_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__forge_ipc__msg__online_item_default_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__ask__open_at_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__forge_ipc__msg__power_profiles_default_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__ask__pull_model_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__ipc__save_config_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__apps__search_files_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__ask__search_text_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__forge_ipc__msg__system_stats_default_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__forge_ipc__msg__thermal_default_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__forge_ipc__msg__wallpaper_info_default_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__forge_ipc__msg__wallpaper_item_default_impl(port, ptr, rust_vec_len, data_len),
-        41 => {
+        32 => wire__crate__api__apps__icon_for_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__ipc__init_app_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__apps__launch_app_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__ipc__load_config_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__forge_ipc__msg__network_default_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__forge_ipc__msg__online_item_default_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__ask__open_at_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__forge_ipc__msg__power_profiles_default_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__ask__pull_model_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__ipc__save_config_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__apps__search_files_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__ask__search_text_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__forge_ipc__msg__system_stats_default_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__forge_ipc__msg__thermal_default_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__forge_ipc__msg__wallpaper_info_default_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__forge_ipc__msg__wallpaper_item_default_impl(port, ptr, rust_vec_len, data_len),
+        49 => {
             wire__forge_ipc__msg__wallpaper_palette_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        42 => {
+        50 => {
             wire__forge_ipc__msg__wallpaper_scheme_default_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -4634,11 +5116,11 @@ fn pde_ffi_dispatcher_sync_impl(
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        10 => wire__crate__api__calc__calculate_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__ask__cancel_ask_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__ask__cancel_text_search_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__ipc__config_path_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__apps__open_path_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__calc__calculate_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__ask__cancel_ask_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__ask__cancel_text_search_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__ipc__config_path_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__apps__open_path_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4736,6 +5218,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::permissions::AccessKind>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::permissions::AccessOrigin {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Unknown => 0.into_dart(),
+            Self::Package => 1.into_dart(),
+            Self::Flatpak => 2.into_dart(),
+            Self::Website => 3.into_dart(),
+            Self::DownloadedFile => 4.into_dart(),
+            Self::DownloadedPackage => 5.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::permissions::AccessOrigin
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::permissions::AccessOrigin>
+    for crate::api::permissions::AccessOrigin
+{
+    fn into_into_dart(self) -> crate::api::permissions::AccessOrigin {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::permissions::AccessQuestion {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -4746,6 +5253,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::permissions::AccessQuestion {
             self.permission.into_into_dart().into_dart(),
             self.app_words.into_into_dart().into_dart(),
             self.terms.into_into_dart().into_dart(),
+            self.origin.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4790,6 +5298,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::permissions::AccessUse {
             self.app.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.permission.into_into_dart().into_dart(),
+            self.ending.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4802,6 +5311,172 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::permissions::AccessUse>
     for crate::api::permissions::AccessUse
 {
     fn into_into_dart(self) -> crate::api::permissions::AccessUse {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminApp {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.full.into_into_dart().into_dart(),
+            self.flatpak.into_into_dart().into_dart(),
+            self.movable.into_into_dart().into_dart(),
+            self.needs_password.into_into_dart().into_dart(),
+            self.running.into_into_dart().into_dart(),
+            self.camera.into_into_dart().into_dart(),
+            self.microphone.into_into_dart().into_dart(),
+            self.screen.into_into_dart().into_dart(),
+            self.location.into_into_dart().into_dart(),
+            self.notifications.into_into_dart().into_dart(),
+            self.network.into_into_dart().into_dart(),
+            self.folders.into_into_dart().into_dart(),
+            self.x11.into_into_dart().into_dart(),
+            self.userns.into_into_dart().into_dart(),
+            self.gpu.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::admin::AdminApp {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminApp>
+    for crate::api::admin::AdminApp
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminApp {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminEntry {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.at.into_into_dart().into_dart(),
+            self.app.into_into_dart().into_dart(),
+            self.permission.into_into_dart().into_dart(),
+            self.outcome.into_into_dart().into_dart(),
+            self.seconds.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::admin::AdminEntry {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminEntry>
+    for crate::api::admin::AdminEntry
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminEntry {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminNews {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Changed => 0.into_dart(),
+            Self::Gone => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::admin::AdminNews {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminNews>
+    for crate::api::admin::AdminNews
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminNews {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminOutcome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Allowed => 0.into_dart(),
+            Self::Blocked => 1.into_dart(),
+            Self::Used => 2.into_dart(),
+            Self::TakenBack => 3.into_dart(),
+            Self::FullAccess => 4.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::admin::AdminOutcome
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminOutcome>
+    for crate::api::admin::AdminOutcome
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminOutcome {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminSetting {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Ask => 0.into_dart(),
+            Self::Always => 1.into_dart(),
+            Self::Never => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::admin::AdminSetting
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminSetting>
+    for crate::api::admin::AdminSetting
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminSetting {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminSnapshot {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.apps.into_into_dart().into_dart(),
+            self.store_broken.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::admin::AdminSnapshot
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminSnapshot>
+    for crate::api::admin::AdminSnapshot
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminSnapshot {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::admin::AdminSource {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Package => 0.into_dart(),
+            Self::Downloaded => 1.into_dart(),
+            Self::DownloadedFile => 2.into_dart(),
+            Self::Website => 3.into_dart(),
+            Self::Flatpak => 4.into_dart(),
+            Self::Program => 5.into_dart(),
+            Self::Unknown => 6.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::admin::AdminSource
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::admin::AdminSource>
+    for crate::api::admin::AdminSource
+{
+    fn into_into_dart(self) -> crate::api::admin::AdminSource {
         self
     }
 }
@@ -6636,6 +7311,15 @@ impl SseEncode
 }
 
 impl SseEncode
+    for StreamSink<crate::api::admin::AdminNews, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
     for StreamSink<crate::api::ask::AskEvent, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -6714,6 +7398,26 @@ impl SseEncode for crate::api::permissions::AccessKind {
     }
 }
 
+impl SseEncode for crate::api::permissions::AccessOrigin {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::permissions::AccessOrigin::Unknown => 0,
+                crate::api::permissions::AccessOrigin::Package => 1,
+                crate::api::permissions::AccessOrigin::Flatpak => 2,
+                crate::api::permissions::AccessOrigin::Website => 3,
+                crate::api::permissions::AccessOrigin::DownloadedFile => 4,
+                crate::api::permissions::AccessOrigin::DownloadedPackage => 5,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::permissions::AccessQuestion {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6724,6 +7428,7 @@ impl SseEncode for crate::api::permissions::AccessQuestion {
         <String>::sse_encode(self.permission, serializer);
         <Option<String>>::sse_encode(self.app_words, serializer);
         <Vec<crate::api::permissions::AccessTerm>>::sse_encode(self.terms, serializer);
+        <crate::api::permissions::AccessOrigin>::sse_encode(self.origin, serializer);
     }
 }
 
@@ -6750,6 +7455,123 @@ impl SseEncode for crate::api::permissions::AccessUse {
         <String>::sse_encode(self.app, serializer);
         <String>::sse_encode(self.name, serializer);
         <String>::sse_encode(self.permission, serializer);
+        <bool>::sse_encode(self.ending, serializer);
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminApp {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <crate::api::admin::AdminSource>::sse_encode(self.source, serializer);
+        <bool>::sse_encode(self.full, serializer);
+        <bool>::sse_encode(self.flatpak, serializer);
+        <bool>::sse_encode(self.movable, serializer);
+        <bool>::sse_encode(self.needs_password, serializer);
+        <bool>::sse_encode(self.running, serializer);
+        <crate::api::admin::AdminSetting>::sse_encode(self.camera, serializer);
+        <crate::api::admin::AdminSetting>::sse_encode(self.microphone, serializer);
+        <crate::api::admin::AdminSetting>::sse_encode(self.screen, serializer);
+        <crate::api::admin::AdminSetting>::sse_encode(self.location, serializer);
+        <bool>::sse_encode(self.notifications, serializer);
+        <bool>::sse_encode(self.network, serializer);
+        <Vec<String>>::sse_encode(self.folders, serializer);
+        <bool>::sse_encode(self.x11, serializer);
+        <bool>::sse_encode(self.userns, serializer);
+        <bool>::sse_encode(self.gpu, serializer);
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminEntry {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.at, serializer);
+        <String>::sse_encode(self.app, serializer);
+        <String>::sse_encode(self.permission, serializer);
+        <crate::api::admin::AdminOutcome>::sse_encode(self.outcome, serializer);
+        <i64>::sse_encode(self.seconds, serializer);
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminNews {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::admin::AdminNews::Changed => 0,
+                crate::api::admin::AdminNews::Gone => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminOutcome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::admin::AdminOutcome::Allowed => 0,
+                crate::api::admin::AdminOutcome::Blocked => 1,
+                crate::api::admin::AdminOutcome::Used => 2,
+                crate::api::admin::AdminOutcome::TakenBack => 3,
+                crate::api::admin::AdminOutcome::FullAccess => 4,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminSetting {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::admin::AdminSetting::Ask => 0,
+                crate::api::admin::AdminSetting::Always => 1,
+                crate::api::admin::AdminSetting::Never => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminSnapshot {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::admin::AdminApp>>::sse_encode(self.apps, serializer);
+        <Option<String>>::sse_encode(self.store_broken, serializer);
+    }
+}
+
+impl SseEncode for crate::api::admin::AdminSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::admin::AdminSource::Package => 0,
+                crate::api::admin::AdminSource::Downloaded => 1,
+                crate::api::admin::AdminSource::DownloadedFile => 2,
+                crate::api::admin::AdminSource::Website => 3,
+                crate::api::admin::AdminSource::Flatpak => 4,
+                crate::api::admin::AdminSource::Program => 5,
+                crate::api::admin::AdminSource::Unknown => 6,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -7251,6 +8073,26 @@ impl SseEncode for Vec<crate::api::permissions::AccessUse> {
     }
 }
 
+impl SseEncode for Vec<crate::api::admin::AdminApp> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::admin::AdminApp>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::admin::AdminEntry> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::admin::AdminEntry>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::ask::AskTurn> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -7676,6 +8518,16 @@ impl SseEncode for Option<Vec<String>> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <Vec<String>>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<Vec<u8>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<u8>>::sse_encode(value, serializer);
         }
     }
 }

@@ -57,12 +57,18 @@ class InUsePopup extends StatelessWidget {
                   Expanded(
                     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(u.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 15, color: style.ink, height: 1.35)),
-                      Text(joinWords([for (final p in u.permissions) useWords(p)]), maxLines: 2, overflow: TextOverflow.ellipsis, style: dim),
+                      if (u.permissions.isNotEmpty)
+                        Text(joinWords([for (final p in u.permissions) useWords(p)]), maxLines: 2, overflow: TextOverflow.ellipsis, style: dim),
+                      if (u.ending.isNotEmpty)
+                        Text('${joinWords([for (final p in u.ending) useWords(p)])}: ends when you close it',
+                            maxLines: 3, overflow: TextOverflow.ellipsis, style: dim),
                     ]),
                   ),
                   const SizedBox(width: 6),
+                  // Nothing left to take back: only closing the app ends it.
+                  if (u.permissions.isNotEmpty)
                   TextButton(
-                    onPressed: () => access.stop(u),
+                    onPressed: access.stopping.contains(u.app) ? null : () => access.stop(u),
                     style: TextButton.styleFrom(
                       foregroundColor: style.ink,
                       backgroundColor: style.selected,
@@ -70,12 +76,14 @@ class InUsePopup extends StatelessWidget {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                       textStyle: weighted(650, size: 14),
                     ).copyWith(side: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.focused) ? BorderSide(color: style.accent, width: 2) : null)),
-                    child: Text('Stop', semanticsLabel: 'Stop ${u.name}'),
+                    child: access.stopping.contains(u.app)
+                        ? Text('Stopping…', semanticsLabel: 'Stopping ${u.name}')
+                        : Text('Stop', semanticsLabel: 'Stop ${u.name}'),
                   ),
                 ]),
               ),
             ],
-            if (uses.isNotEmpty) ...[
+            if (uses.any((u) => u.permissions.isNotEmpty)) ...[
               const SizedBox(height: 12),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text('Stop takes the permission back. The app stays open.', style: dim)),
             ],
@@ -113,5 +121,5 @@ class InUseDot extends StatelessWidget {
 
 /// What a hover over the dot says.
 String inUseTip() => [
-      for (final u in Access.instance.byApp) '${u.name}: ${joinWords([for (final p in u.permissions) useWords(p)])}',
+      for (final u in Access.instance.byApp) '${u.name}: ${joinWords([for (final p in [...u.permissions, ...u.ending]) useWords(p)])}',
     ].join('\n');

@@ -5,7 +5,7 @@ use std::thread;
 
 use touchstone::{
     ipc::{Reply, Request},
-    types::{AppId, Effect, Kind, Permission, Term},
+    types::{AppId, Effect, Kind, Origin, Permission, Term},
 };
 
 use crate::{
@@ -20,6 +20,17 @@ pub enum AccessTerm {
     Always,
 }
 
+/// Where the broker worked out the app came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccessOrigin {
+    Unknown,
+    Package,
+    Flatpak,
+    Website,
+    DownloadedFile,
+    DownloadedPackage,
+}
+
 #[derive(Clone, Debug)]
 pub struct AccessQuestion {
     pub id: u64,
@@ -32,6 +43,7 @@ pub struct AccessQuestion {
     /// The app's own words, cleaned and cut by the broker.
     pub app_words: Option<String>,
     pub terms: Vec<AccessTerm>,
+    pub origin: AccessOrigin,
 }
 
 #[derive(Clone, Debug)]
@@ -39,6 +51,9 @@ pub struct AccessUse {
     pub app: String,
     pub name: String,
     pub permission: String,
+    /// Taken back, but nothing has said it is over: it ends when the app
+    /// is closed.
+    pub ending: bool,
 }
 
 pub enum AccessKind {
@@ -94,6 +109,14 @@ fn event(msg: Msg) -> AccessEvent {
                         Term::Always => AccessTerm::Always,
                     })
                     .collect(),
+                origin: match q.origin {
+                    Origin::Unknown => AccessOrigin::Unknown,
+                    Origin::Package => AccessOrigin::Package,
+                    Origin::Flatpak => AccessOrigin::Flatpak,
+                    Origin::Website => AccessOrigin::Website,
+                    Origin::DownloadedFile => AccessOrigin::DownloadedFile,
+                    Origin::DownloadedPackage => AccessOrigin::DownloadedPackage,
+                },
             });
         }
         Msg::Withdrawn(id) => {
@@ -102,7 +125,7 @@ fn event(msg: Msg) -> AccessEvent {
         }
         Msg::InUse(uses) => {
             out.kind = AccessKind::InUse;
-            out.uses = uses.into_iter().map(|u| AccessUse { app: u.app.to_string(), name: u.name, permission: u.permission.into() }).collect();
+            out.uses = uses.into_iter().map(|u| AccessUse { app: u.app.to_string(), name: u.name, permission: u.permission.into(), ending: u.ending }).collect();
         }
         Msg::Disconnected => {}
     }

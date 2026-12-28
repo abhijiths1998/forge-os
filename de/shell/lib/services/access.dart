@@ -2,15 +2,14 @@
 // what is in use. All of it comes from the broker's events (nothing polls),
 // and all of it goes when the broker does.
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 
 import 'access_words.dart';
 
 /// One app and everything it is using.
-typedef AppUse = ({String app, String name, List<String> permissions});
+/// `ending`: taken back, but still running until the app is closed.
+typedef AppUse = ({String app, String name, List<String> permissions, List<String> ending});
 
 /// What "Stop" did, in words.
 typedef Said = ({String title, String body});
@@ -40,24 +39,22 @@ class Access extends ChangeNotifier {
     final out = <AppUse>[];
     for (final u in _uses) {
       final at = out.indexWhere((a) => a.app == u.app);
-      if (at < 0) {
-        out.add((app: u.app, name: u.name, permissions: [u.permission]));
-      } else {
-        out[at].permissions.add(u.permission);
-      }
+      if (at < 0) out.add((app: u.app, name: u.name, permissions: [], ending: []));
+      final use = at < 0 ? out.last : out[at];
+      (u.ending ? use.ending : use.permissions).add(u.permission);
     }
     return out;
   }
 
   /// Everything in use, in one line: for surfaces to see whether it changed.
-  String get useKey => [for (final u in _uses) '${u.app} ${u.name} ${u.permission}'].join('\n');
+  String get useKey => [for (final u in _uses) '${u.app} ${u.name} ${u.permission} ${u.ending}'].join('\n');
 
   /// What the dot says beside itself.
   String get pillText {
     final all = byApp;
     if (all.isEmpty) return '';
     if (all.length > 1) return '${all.length} apps have access';
-    final p = all.single.permissions;
+    final p = [...all.single.permissions, ...all.single.ending];
     return p.length == 1 ? pillWords(p.single) : joinWords([for (final x in p) useWords(x)]);
   }
 
@@ -72,7 +69,6 @@ class Access extends ChangeNotifier {
         } else {
           _queue[at] = q;
         }
-        unawaited(refreshApps());
       case AccessKind.withdrawn:
         final before = _queue.length;
         _queue.removeWhere((q) => q.id == e.withdrawn);
@@ -91,7 +87,10 @@ class Access extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Where apps came from and which can't be held back.
+  /// Apps being stopped: the broker waits a moment to hear it is over.
+  final Set<String> stopping = {};
+
+  /// Which apps can't be held back.
   Future<void> refreshApps() async {
     try {
       final all = await accessApps();
@@ -119,19 +118,27 @@ class Access extends ChangeNotifier {
   /// Takes back everything the app is using, and says truthfully what that
   /// did.
   Future<void> stop(AppUse use) async {
+    if (!stopping.add(use.app)) return;
+    said = null;
+    notifyListeners();
     await refreshApps();
     final name = use.name;
     var worst = AccessEffect.now;
     var failed = false;
-    for (final p in [...use.permissions]) {
-      try {
-        final effect = await accessStop(app: use.app, permission: p);
-        if (effect.index > worst.index) worst = effect;
-      } catch (e) {
-        debugPrint('touchstone: $e');
-        failed = true;
-      }
-    }
+    // All at once: each may wait for its own gate.
+    await Future.wait([
+      for (final p in [...use.permissions])
+        () async {
+          try {
+            final effect = await accessStop(app: use.app, permission: p);
+            if (effect.index > worst.index) worst = effect;
+          } catch (e) {
+            debugPrint('touchstone: $e');
+            failed = true;
+          }
+        }(),
+    ]);
+    stopping.remove(use.app);
     if (failed) {
       said = (title: "Couldn't stop $name", body: 'It may still have access. Close it to be sure.');
     } else if (apps[use.app]?.full ?? false) {
@@ -160,6 +167,7 @@ class Access extends ChangeNotifier {
     _queue.clear();
     _uses = const [];
     apps = const {};
+    stopping.clear();
     said = null;
     _locked = false;
   }

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `event`, `request`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The questions and the in-use list, for as long as the shell listens.
 Stream<AccessEvent> accessEvents() =>
@@ -105,6 +105,16 @@ enum AccessKind {
   gone,
 }
 
+/// Where the broker worked out the app came from.
+enum AccessOrigin {
+  unknown,
+  package,
+  flatpak,
+  website,
+  downloadedFile,
+  downloadedPackage,
+}
+
 class AccessQuestion {
   final BigInt id;
   final BigInt nonce;
@@ -119,6 +129,7 @@ class AccessQuestion {
   /// The app's own words, cleaned and cut by the broker.
   final String? appWords;
   final List<AccessTerm> terms;
+  final AccessOrigin origin;
 
   const AccessQuestion({
     required this.id,
@@ -128,6 +139,7 @@ class AccessQuestion {
     required this.permission,
     this.appWords,
     required this.terms,
+    required this.origin,
   });
 
   @override
@@ -138,7 +150,8 @@ class AccessQuestion {
       name.hashCode ^
       permission.hashCode ^
       appWords.hashCode ^
-      terms.hashCode;
+      terms.hashCode ^
+      origin.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -151,7 +164,8 @@ class AccessQuestion {
           name == other.name &&
           permission == other.permission &&
           appWords == other.appWords &&
-          terms == other.terms;
+          terms == other.terms &&
+          origin == other.origin;
 }
 
 enum AccessTerm { once, whileOpen, always }
@@ -161,14 +175,20 @@ class AccessUse {
   final String name;
   final String permission;
 
+  /// Taken back, but nothing has said it is over: it ends when the app
+  /// is closed.
+  final bool ending;
+
   const AccessUse({
     required this.app,
     required this.name,
     required this.permission,
+    required this.ending,
   });
 
   @override
-  int get hashCode => app.hashCode ^ name.hashCode ^ permission.hashCode;
+  int get hashCode =>
+      app.hashCode ^ name.hashCode ^ permission.hashCode ^ ending.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -177,5 +197,6 @@ class AccessUse {
           runtimeType == other.runtimeType &&
           app == other.app &&
           name == other.name &&
-          permission == other.permission;
+          permission == other.permission &&
+          ending == other.ending;
 }

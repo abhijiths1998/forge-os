@@ -112,7 +112,8 @@ fn a_question_is_asked_answered_and_taken_down_and_use_is_listed() {
     let Msg::Ask(q) = next(&rx) else { panic!("no question") };
     assert_eq!((q.app.as_str(), q.permission), (app, Permission::Camera));
     assert_eq!(q.app_words.as_deref(), Some("Join the call"));
-    assert_eq!(q.terms, [Term::Once, Term::WhileOpen, Term::Always]);
+    // Nobody sees this app close, so nothing is offered "while open".
+    assert_eq!(q.terms, [Term::Once, Term::Always]);
 
     // Too soon is refused, and the question stays.
     let allow = Request::Answer { question: q.id, nonce: q.nonce, allow: Some(Term::Once) };
@@ -128,6 +129,11 @@ fn a_question_is_asked_answered_and_taken_down_and_use_is_listed() {
     assert_eq!(uses[0].app.as_str(), app);
     let stop = Request::Stop { app: uses[0].app.clone(), permission: Permission::Camera, close_app: false };
     assert!(matches!(request(&path, stop).unwrap(), Reply::Changed(_)));
+    // Taken back, and listed as ending until its gate says it is over.
+    let Msg::InUse(uses) = next(&rx) else { panic!("no use") };
+    assert!(uses[0].ending);
+    let over = Request::InUse { subject: Subject::Portal(app.into()), permission: Permission::Camera, on: false };
+    gate.request(over).unwrap();
     assert_eq!(next(&rx), Msg::InUse(Vec::new()));
 
     // The broker goes, and comes back.

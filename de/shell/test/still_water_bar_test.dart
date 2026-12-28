@@ -125,8 +125,8 @@ void main() {
   // The dot takes its room from the figures, never from the clock.
   testWidgets('the dot fits beside the widest clock', (t) async {
     Access.instance.apply(bridge.AccessEvent(kind: bridge.AccessKind.inUse, withdrawn: BigInt.zero, uses: const [
-      bridge.AccessUse(app: 'org.example.a', name: 'Huddle', permission: 'camera'),
-      bridge.AccessUse(app: 'org.example.a', name: 'Huddle', permission: 'microphone'),
+      bridge.AccessUse(app: 'org.example.a', name: 'Huddle', permission: 'camera', ending: false),
+      bridge.AccessUse(app: 'org.example.a', name: 'Huddle', permission: 'microphone', ending: false),
     ]));
     for (final temps in [true, false]) {
       for (final width in [1920.0, 1650.0, 1600.0, 1536.0, 1440.0, 1366.0, 1340.0, 1280.0, 1200.0]) {

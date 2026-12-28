@@ -73,15 +73,17 @@ DesktopApp? entryFor(String app, List<DesktopApp> apps) {
   return null;
 }
 
-/// "Video calls, installed on this computer".
-String cameFrom(String app, DesktopApp? entry, AccessApp? known) {
-  final origin = app.startsWith('file.')
-      ? 'from a downloaded file'
-      : (known?.downloaded ?? false)
-          ? 'from a downloaded program'
-          : entry != null
-              ? 'installed on this computer'
-              : app;
+/// "Video calls, installed on this computer". Where it came from is what the
+/// broker found, never a guess of ours.
+String cameFrom(String app, DesktopApp? entry, AccessOrigin from) {
+  final origin = switch (from) {
+    AccessOrigin.package => 'installed on this computer',
+    AccessOrigin.flatpak => 'installed as a Flatpak',
+    AccessOrigin.website => 'a website app',
+    AccessOrigin.downloadedFile => 'from a downloaded file',
+    AccessOrigin.downloadedPackage => 'from a downloaded package',
+    AccessOrigin.unknown => app,
+  };
   final kind = entry?.genericName ?? '';
   if (kind.isNotEmpty) return '$kind, $origin';
   return origin == app ? origin : '${origin[0].toUpperCase()}${origin.substring(1)}';
@@ -224,7 +226,7 @@ class _AskCardState extends State<AskCard> {
                     Expanded(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(q.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: weighted(650, size: 17, color: style.ink, height: 1.4)),
-                        Text(cameFrom(q.app, entry, Access.instance.apps[q.app]),
+                        Text(cameFrom(q.app, entry, q.origin),
                             maxLines: 2, overflow: TextOverflow.ellipsis, style: _dim(style)),
                       ]),
                     ),
