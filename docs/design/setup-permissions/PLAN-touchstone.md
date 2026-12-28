@@ -143,20 +143,6 @@ long time, so it must not block an event loop.
   nothing.
 - While locked a shared window or screen sends nothing, and goes on after
   unlocking.
-- **Open: a share can stay on its old picture after a window is resized**
-  (xdg-desktop-portal-wlr 0.8.4, PipeWire 1.6.12). Seen in most runs of a rig
-  that resizes over and over. hearth-comp sends the new size and `done`, then
-  answers the next frames `ready` with full damage; xdpw queues both of its
-  buffers into the renegotiated stream, the consumer receives neither, they
-  never come back, and xdpw logs "out of buffers" for good. The same with a
-  consumer that returns at once (`fakesink sync=false`), with `always-copy` and
-  with `min-buffers=8`, and with the frame not failed at all. So the loss is
-  between xdpw and PipeWire's renegotiation; the exact step is not found, and no
-  workaround in the compositor was found. Stopping the share and starting it
-  again recovers. The same "out of buffers" for good has also appeared at the
-  start of a share with no resize, also with a compositor from before these
-  changes. xdpw also segfaulted once while a session was being closed. Not
-  tried: a browser as the consumer.
 
 ### Who may have full access (changed in review)
 
@@ -282,8 +268,7 @@ its own box's instance; it receives `Revoked` for the microphone; a gate's
 `--call` rules for the four methods, with no broadcasts, and hearth-daemon
 serves them from a connection with nothing else on it. A boxed app (known by the
 `.flatpak-info` of its bus proxy) may replace or close only its own, and
-`ActionInvoked` and `NotificationClosed` go to the sender alone. The portals
-keep `--talk`: they are made to face sandboxed apps and tell them apart.
+`ActionInvoked` and `NotificationClosed` go to the sender alone.
 Descriptors the launcher was handed are closed for the box, the bus proxy and a
 full-access start alike.
 
@@ -295,6 +280,71 @@ once; so does running out of the grace (nothing is remembered against the app).
 New questions meanwhile are refused.
 
 ### Forgetting a removed app
+
+### Which portals a box may call
+
+No `--talk`: the portals tell sandboxed apps apart, but several act for one
+outside its box without asking. `launcher::portal_rules` lists what may be
+called; anything else, by any name, is refused by the bus proxy (which applies
+the same rules to the portal's unique name, and refuses a call that names no
+interface). Answers (`Request.Response`, `ActionInvoked`, `Session.Closed`) are
+sent to the box itself and need no rule; the signals sent to all have
+`--broadcast` rules: `SettingChanged`, `LowMemoryWarning`, `PropertiesChanged`,
+and `NetworkMonitor.changed` with the network.
+
+At `/org/freedesktop/portal/desktop`, whenever the portals are on:
+
+| Interface | Why in |
+|---|---|
+| FileChooser | The user picks each time. |
+| Settings | Read only: colours, fonts. |
+| Camera | The portal asks hearth-portal, which asks the broker; its note is set back to "ask". |
+| Screenshot (and PickColor) | hearth-portal asks the broker at every call. |
+| ScreenCast | hearth-portal asks the broker at every `Start`. |
+| MemoryMonitor, PowerProfileMonitor | A warning and a setting to read. |
+| `Request.Close`, `Session.Close` (below that path) | Ending its own requests and sessions. |
+| `Properties.Get`/`GetAll`, `Introspect` | Versions and what exists; apps' D-Bus libraries need them. |
+
+With "Internet" only: **OpenURI** (all of it: a web address or a local HTML
+file opened in the user's browser sends data as well as a socket does),
+NetworkMonitor (`CanReach` connects from the host), ProxyResolver (looks up the
+address it is given). With "Notifications" only: **Notification**.
+
+Documents and FileTransfer (name `org.freedesktop.portal.Documents`): in. The
+document portal gives a sandboxed caller only its own files and those it may
+already open.
+
+Out:
+
+| Interface | Why |
+|---|---|
+| RemoteDesktop, InputCapture, GlobalShortcuts, Clipboard | Types, takes input or reads the clipboard; no backend here asks the broker. |
+| Background, DynamicLauncher | Leaves something that starts outside the box, later. |
+| Email | Hands a message, attachments included, to a mail program or a web mail address outside. |
+| Print | Sends to any printer; that the dialog comes up every time was not shown. |
+| Location | The portal remembers the answer and doesn't ask again; hearth-portal doesn't reset it. |
+| Secret | Harmless to others, but Forge configures no backend for it. |
+| Trash | Not needed: a box can delete what it may write to. |
+| Account | Not needed to work; gives the user's name. |
+| Inhibit | Keeps the screen from locking without asking; Forge has no backend for it. |
+| Wallpaper, Usb, GameMode, Realtime, Flatpak, host Registry, anything unknown | Not needed to work. |
+
+A grant changed while the app runs: the rules are fixed when the box starts, as
+its network is, so OpenURI goes away (or appears) at the next start, and Temper
+says "close and reopen". Taking notifications away also sets the portal's note
+to "no" at once.
+
+The document portal is started (`GetMountPoint`) before the box is built: right
+after logging in nothing may have, and a mount made later never reaches the box.
+
+**Notifications through the portal** reach hearth-daemon from
+xdg-desktop-portal-gtk, saying whom for in `desktop-entry`. From that program
+only (by its path), and for an id that is a box's (`file.`/`unpacked.` ids, or a
+box running now), it counts as the box's: no paths, name and icon by identity.
+A box cannot set the hint (the portal passes no unknown keys on, and the backend
+writes it from the box's own id). Host apps through the portal have no such id
+and are shown as before. A host app sharing its id with a box that is running
+is taken for the box.
 
 `Forget { app }` (admin) drops the record and grants and sets the portal
 store's answers back to "ask"; the log stays. It is refused while a box of the
@@ -344,12 +394,11 @@ into" folder (a fresh `~/Videos/<App>`).
   apps (in an X11 terminal: run commands as the user), capture their windows,
   and use the clipboard while any X11 window has the keyboard. Temper says all
   of this where X11 is turned on (`_x11Risk`).
-- **GPU** (on by default, render and compute nodes only) exposes the driver
-  and much of `/sys`.
+- **GPU** (on by default, render and compute nodes only) exposes the driver,
+  with it the card's identifiers, and a few files of `/sys`.
 - **userns** (off by default; browsers and Electron need it) exposes far more of
   the kernel. Any kernel or bubblewrap bug is a way out: this is not a VM.
-- **Portals** are as trusting as for Flatpak: OpenURI opens host programs, and
-  Background or DynamicLauncher can add entries after a dialog.
+- **OpenURI with "Internet" on** opens host programs with what the box sends.
 - **Another sandbox** with its own namespaces can write a `.flatpak-info` naming
   any app and, if a gate asks by pid, get that app's Flatpak grants. Gates should
   prefer the security context.

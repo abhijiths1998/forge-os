@@ -1,6 +1,6 @@
 //! org.freedesktop.Notifications (spec 1.2) and the notification history.
 
-use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc, sync::atomic::Ordering};
+use std::{collections::BTreeMap, collections::HashMap, path::{Path, PathBuf}, sync::Arc, sync::atomic::Ordering};
 
 use forge_ipc::{Event, Notification, NotificationAction};
 use zbus::{
@@ -39,15 +39,49 @@ pub struct Owner {
 
 pub type Owners = BTreeMap<u32, Owner>;
 
+/// What shows notifications for apps that ask the portal to: it calls us for
+/// them, and says whom for in `desktop-entry`.
+const PORTAL_BACKEND: &str = "/usr/lib/xdg-desktop-portal-gtk";
+
+async fn pid_of(bus: &zbus::Connection, sender: &str) -> Option<u32> {
+    let dbus = "org.freedesktop.DBus";
+    let reply = bus.call_method(Some(dbus), "/org/freedesktop/DBus", Some(dbus), "GetConnectionUnixProcessID", &sender).await.ok()?;
+    reply.body().deserialize().ok()
+}
+
+async fn from_portal(bus: &zbus::Connection, sender: &str) -> bool {
+    let Some(pid) = pid_of(bus, sender).await else { return false };
+    // An upgrade leaves the running one at a path marked as gone.
+    std::fs::read_link(format!("/proc/{pid}/exe"))
+        .is_ok_and(|p| p.to_string_lossy().trim_end_matches(" (deleted)") == PORTAL_BACKEND)
+}
+
+/// The box the portal's backend is speaking for, if `entry` is one: an id only
+/// Touchstone makes, or an app with a box (Touchstone's or Flatpak's) running
+/// now. Anything else is a program of the user's own that uses the portal.
+/// Only what the backend says is asked about here.
+fn portal_box(entry: &str, runtime: &Path) -> Option<String> {
+    if entry.is_empty() || !entry.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+        return None;
+    }
+    let made = (entry.starts_with("file.") || entry.starts_with("unpacked."))
+        && entry.rsplit_once(".h").is_some_and(|(_, h)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    let named = format!("name={entry}");
+    let running = || {
+        ["ts", ".flatpak"].iter().any(|boxes| {
+            std::fs::read_dir(runtime.join(boxes)).into_iter().flatten().flatten().any(|instance| {
+                std::fs::read_to_string(instance.path().join("info")).is_ok_and(|info| info.lines().any(|l| l == named))
+            })
+        })
+    };
+    (made || running()).then(|| entry.to_string())
+}
+
 /// The sandboxed app behind a caller. Its bus proxy carries `.flatpak-info`;
 /// a caller that can't be looked at counts as an app of its own.
 pub async fn sandboxed(bus: &zbus::Connection, sender: &str) -> Option<String> {
     let unknown = || Some(sender.to_string());
-    let dbus = "org.freedesktop.DBus";
-    let Ok(reply) = bus.call_method(Some(dbus), "/org/freedesktop/DBus", Some(dbus), "GetConnectionUnixProcessID", &sender).await else {
-        return unknown();
-    };
-    let Ok(pid) = reply.body().deserialize::<u32>() else { return unknown() };
+    let Some(pid) = pid_of(bus, sender).await else { return unknown() };
     let root = format!("/proc/{pid}/root");
     match std::fs::read_to_string(format!("{root}/.flatpak-info")) {
         Ok(info) => info.lines().find_map(|l| l.strip_prefix("name=")).map(str::to_string).or_else(unknown),
@@ -261,7 +295,15 @@ impl Notifications {
         #[zbus(connection)] bus: &zbus::Connection,
     ) -> u32 {
         let sender = header.sender().map(ToString::to_string).unwrap_or_default();
-        let app = sandboxed(bus, &sender).await;
+        let mut app = sandboxed(bus, &sender).await;
+        // For a box that asked the portal, it is the box's notification.
+        if app.is_none()
+            && from_portal(bus, &sender).await
+            && let Some(entry) = hints.get("desktop-entry").and_then(|v| v.downcast_ref::<&str>().ok())
+            && let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        {
+            app = portal_box(entry, Path::new(&runtime));
+        }
         let hub = &self.ctx.hub;
         let exists = replaces_id != 0
             && hub.read(|s| s.notifications.iter().any(|n| n.id == replaces_id))
@@ -400,6 +442,22 @@ mod tests {
         let data = (2, 2, 8, true, 8, 4, vec![9u8; 16]);
         let hints = HashMap::from([("image-data".to_string(), OwnedValue::try_from(zbus::zvariant::Value::from(data)).unwrap())]);
         assert!(pictured(true, path, &hints).1.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_portal_says_of_a_box_and_of_a_host_app() {
+        let dir = std::env::temp_dir().join(format!("hearth-portal-boxes-{}", std::process::id()));
+        for (instance, name) in [("ts/1", "org.x.Boxed"), (".flatpak/2", "org.x.Flat")] {
+            std::fs::create_dir_all(dir.join(instance)).unwrap();
+            std::fs::write(dir.join(instance).join("info"), format!("[Application]\nname={name}\n")).unwrap();
+        }
+        for id in ["file.Reel.h0123456789abcdef", "unpacked.deb-hello.h0123456789abcdef", "org.x.Boxed", "org.x.Flat"] {
+            assert_eq!(portal_box(id, &dir).as_deref(), Some(id));
+        }
+        for id in ["", "org.x.Host", "org.x.Boxe", "file.notes", "../ts/1", "org.x.Boxed\n"] {
+            assert_eq!(portal_box(id, &dir), None, "{id:?}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

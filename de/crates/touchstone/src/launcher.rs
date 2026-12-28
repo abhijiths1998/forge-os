@@ -561,6 +561,67 @@ impl Drop for Proxy {
     }
 }
 
+const DESKTOP: &str = "org.freedesktop.portal.Desktop";
+const DOCUMENTS: &str = "org.freedesktop.portal.Documents";
+
+/// What a box may say to the portals, as rules for xdg-dbus-proxy. Never
+/// `--talk`: that opens every interface, and some act for the box outside it
+/// without asking anyone (OpenURI starts the user's browser with any address).
+/// What isn't listed can't be called, by whatever name; the list and the reason
+/// for each are in docs/design/setup-permissions/PLAN-touchstone.md.
+///
+/// The rules are fixed when the box starts.
+pub fn portal_rules(grants: &Grants) -> Vec<String> {
+    if !grants.portals {
+        return Vec::new();
+    }
+    const AT: &str = "/org/freedesktop/portal/desktop";
+    // Each either asks the user or the broker at every use, or does nothing
+    // that could reach beyond the box.
+    let mut desktop = vec!["FileChooser", "Settings", "Camera", "Screenshot", "ScreenCast", "MemoryMonitor", "PowerProfileMonitor"];
+    let mut signals = vec!["Settings.SettingChanged", "MemoryMonitor.LowMemoryWarning"];
+    if grants.network {
+        desktop.extend(["OpenURI", "NetworkMonitor", "ProxyResolver"]);
+        signals.push("NetworkMonitor.changed");
+    }
+    if grants.notifications {
+        desktop.push("Notification");
+    }
+    let call = |name: &str, what: String| format!("--call={name}={what}");
+    let mut rules: Vec<String> = desktop.iter().map(|i| call(DESKTOP, format!("org.freedesktop.portal.{i}.*@{AT}"))).collect();
+    // The request and session objects live below.
+    for close in ["Request.Close", "Session.Close"] {
+        rules.push(call(DESKTOP, format!("org.freedesktop.portal.{close}@{AT}/*")));
+    }
+    for i in ["Documents", "FileTransfer"] {
+        rules.push(call(DOCUMENTS, format!("org.freedesktop.portal.{i}.*@/org/freedesktop/portal/documents")));
+    }
+    for (name, at) in [(DESKTOP, AT), (DOCUMENTS, "/org/freedesktop/portal/documents")] {
+        for method in ["Properties.Get", "Properties.GetAll", "Introspectable.Introspect"] {
+            rules.push(call(name, format!("org.freedesktop.DBus.{method}@{at}")));
+        }
+    }
+    // Answers come to the box itself and need no rule; these are sent to all.
+    let signals = signals.iter().map(|s| format!("org.freedesktop.portal.{s}"));
+    for signal in signals.chain(["org.freedesktop.DBus.Properties.PropertiesChanged".into()]) {
+        rules.push(format!("--broadcast={DESKTOP}={signal}@{AT}"));
+    }
+    rules
+}
+
+/// The document portal mounts the files the user picks, and a box only sees a
+/// mount that was there when it was built. Right after logging in nothing may
+/// have started it yet.
+fn start_documents(bus: &str) {
+    let answered = Command::new("busctl")
+        .arg(format!("--address={bus}"))
+        .args(["--timeout=10", "call", DOCUMENTS, "/org/freedesktop/portal/documents", DOCUMENTS, "GetMountPoint"])
+        .output();
+    if !answered.is_ok_and(|o| o.status.success()) {
+        eprintln!("touchstone: the document portal didn't start: files picked in a dialog won't reach the box");
+    }
+}
+
 /// xdg-dbus-proxy, itself in a small box with the app's `.flatpak-info`: that
 /// is how xdg-desktop-portal learns it is a sandboxed app and which one.
 /// Without it the portals would take the box for the host and trust it.
@@ -588,9 +649,7 @@ fn start_proxy(session: &Session, app: &App, grants: &Grants, dir: &Path, instan
     for name in [id.to_string(), format!("{id}.*"), format!("org.mpris.MediaPlayer2.{id}")] {
         c.arg(format!("--own={name}"));
     }
-    if grants.portals {
-        c.arg("--talk=org.freedesktop.portal.Desktop").arg("--talk=org.freedesktop.portal.Documents");
-    }
+    c.args(portal_rules(grants));
     // Not --talk, which would open every object of whoever serves the name.
     // No --broadcast either: what a server broadcasts is about everyone's
     // notifications, and ours tells the sender alone.
@@ -747,6 +806,9 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
     }
 
     write_box_files(session, app, &grants, &dir, &instance)?;
+    if grants.portals && let Some(bus) = &session.bus {
+        start_documents(bus);
+    }
     let _proxy = match start_proxy(session, app, &grants, &dir, &instance) {
         Ok(p) => Some(p),
         Err(e) => {
