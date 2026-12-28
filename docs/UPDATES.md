@@ -52,3 +52,48 @@ updater. From 2.0 on it is the button.
 Make the signing key and keep it, and agree to every publication. A release is made
 by `utils/release.sh` (builds, tests, signs, shows what goes out, asks, then uploads).
 Without them everything is tested against a local server with a throw-away key.
+
+## Regular kernel and package updates (user, 2026-12-28)
+
+Two lanes behind the one button:
+
+| Lane | Comes from | Who has to do something |
+|---|---|---|
+| System: kernel, drivers, security fixes, programs | Arch's own servers, signed by Arch | nobody: it doesn't wait for a Forge release |
+| Forge: the desktop and its apps | the signed Forge release | the user approves each release |
+
+- Both go in one transaction. If a new Arch library no longer fits a Forge package, pacman's
+  resolution fails: Rekindle then installs nothing, says "waiting for a Forge update", and
+  never forces or leaves a package out by itself. Forge's packages must therefore name the library
+  versions they need (`libfoo.so=N`), checked by the release tool.
+- **Holding back.** `channel.json` can carry a signed list of package versions known to be
+  bad; Rekindle waits while one of them would be installed. It never removes or
+  changes pacman's `IgnorePkg`: this user's machine holds the NVIDIA packages there. Held packages are shown on
+  the page. A kernel that a held DKMS driver doesn't build for is not installed: check that
+  the module was built for every new kernel before the "good" mark can be given.
+- **Two kernels:** the current one and `linux-lts` as the spare in the start menu. Never both changed and unproven
+  at once: the spare is updated only after the current one has started well.
+- **Quick lane:** a fix marked urgent (signed, in `channel.json`) shows the notice at once
+  instead of at the daily look. It is still the user's click.
+- **Release robot** (`.github/workflows/`, not written yet): nightly against the day's Arch, build Forge, run the
+  tests and an update in a virtual machine, and open an issue when something no longer fits. It holds no key and
+  releases nothing.
+
+## A small image: everything else is downloaded at setup
+
+The user does not want all the programs in the ISO. Measured on 2026-12-28 from
+Arch's lists (compressed downloads, without Forge's own packages): everything in
+`packages.x86_64` 3.7 GB; without games, NVIDIA, editors, AI and Brave about 1.8 GB; a live system that can
+start, get online and run the setup about 0.9 GB. The ISO of November is 5.2 GB.
+
+- **On the image:** kernel, firmware, open graphics drivers, Wi-Fi, Hearth's
+  minimum, Crucible, and the keys. Aim: about 1 GB plus Forge's own parts.
+- **At setup** Crucible installs the newest packages straight into the new disk (pacman into the
+  target, the system from Arch and Forge from the signed release), so a new computer
+  starts up to date. Needs internet: the setup gets a network page first.
+- **The user chooses** groups, each with its size: Everyday (always), Gaming, Developer, Office, AI. NVIDIA is
+  picked by the hardware found. Everything can be added later in Bloomery or Settings.
+- Downloads are complete and verified before the disk is changed where memory allows; otherwise into the new
+  partition, resumable, and a broken connection can be continued.
+- Forge's packages must be served as a pacman repository (the feed above): the image no
+  longer carries them all.
