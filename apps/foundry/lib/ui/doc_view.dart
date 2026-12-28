@@ -19,6 +19,9 @@ class ViewState extends ChangeNotifier {
   Offset scroll = Offset.zero;
   Size size = Size.zero;
   double dpr = 1;
+
+  /// A sheet's frozen columns and rows, in twips; the headers work it out.
+  Size frozenTwips = Size.zero;
   bool fitted = false;
 
   /// Twips across one 512 px tile.
@@ -26,6 +29,18 @@ class ViewState extends ChangeNotifier {
 
   /// Logical pixels per twip.
   double get scale => 512 / (tileTwips * dpr);
+
+  /// The frozen band on screen; none that would leave no room to scroll in.
+  Size get frozen {
+    final f = frozenTwips * scale;
+    return Size(f.width < size.width - 80 ? f.width : 0, f.height < size.height - 60 ? f.height : 0);
+  }
+
+  void freeze(Size twips) {
+    if (twips == frozenTwips) return;
+    frozenTwips = twips;
+    notifyListeners();
+  }
 
   void setZoom(double z, {Offset? around}) {
     final old = scale;
@@ -141,10 +156,16 @@ class _DocViewState extends State<DocView> {
     final k = v.scale;
     final r = Rect.fromLTWH(twips.left * k, twips.top * k, twips.width * k, twips.height * k).shift(Offset(_margin, _margin));
     var x = v.scroll.dx, y = v.scroll.dy;
-    if (r.top < y) y = r.top - 8;
-    if (r.bottom > y + v.size.height) y = r.bottom - v.size.height + 8;
-    if (r.left < x) x = r.left - 8;
-    if (r.right > x + v.size.width) x = min(r.right - v.size.width + 8, r.left - 8);
+    final f = v.frozen;
+    // What is frozen is always in sight; the rest hides behind it.
+    if (r.top >= f.height) {
+      if (r.top < y + f.height) y = r.top - f.height - 8;
+      if (r.bottom > y + v.size.height) y = r.bottom - v.size.height + 8;
+    }
+    if (r.left >= f.width) {
+      if (r.left < x + f.width) x = r.left - f.width - 8;
+      if (r.right > x + v.size.width) x = min(r.right - v.size.width + 8, r.left - f.width - 8);
+    }
     if (x != v.scroll.dx || y != v.scroll.dy) v.scroll = _clamp(Offset(x, y));
   }
 
@@ -156,14 +177,19 @@ class _DocViewState extends State<DocView> {
   void _tell() {
     final k = v.scale * v.dpr; // physical pixels per twip
     final o = -_origin * v.dpr;
-    final next = <int>[v.tileTwips, max(0, o.dx.floor()), max(0, o.dy.floor()), (v.size.width * v.dpr).ceil(), (v.size.height * v.dpr).ceil(), s.part, s.engine.pid];
+    final f = v.frozen * v.dpr;
+    final next = <int>[v.tileTwips, max(0, o.dx.floor()), max(0, o.dy.floor()), (v.size.width * v.dpr).ceil(), (v.size.height * v.dpr).ceil(), f.width.ceil(), f.height.ceil(), s.part, s.engine.pid];
     assert(k > 0);
     if (_sent != null && List.generate(next.length, (i) => next[i] == _sent![i]).every((same) => same)) return;
     _sent = next;
-    s.engine.view(v.tileTwips, next[1], next[2], next[3], next[4]);
+    s.engine.view(v.tileTwips, next[1], next[2], next[3], next[4], next[5], next[6]);
   }
 
-  Offset _twips(Offset local) => (local - _origin) / v.scale;
+  /// Where on the document [local] is; a frozen band has not scrolled.
+  Offset _twips(Offset local) {
+    final o = _origin, f = v.frozen;
+    return Offset(local.dx - (local.dx < f.width ? 0 : o.dx), local.dy - (local.dy < f.height ? 0 : o.dy)) / v.scale;
+  }
 
   int get _modifiers {
     final k = HardwareKeyboard.instance;
@@ -185,6 +211,9 @@ class _DocViewState extends State<DocView> {
 
   void _down(PointerDownEvent e) {
     widget.focus.requestFocus();
+    // A scrollbar is being taken hold of, not what is under it.
+    final at = e.localPosition, c = _content;
+    if ((c.height > v.size.height + 1 && at.dx > v.size.width - 14) || (c.width > v.size.width + 1 && at.dy > v.size.height - 14)) return;
     if (e.buttons & kSecondaryMouseButton != 0) {
       // LibreOffice answers with what its menu would hold here (spelling
       // suggestions, table and picture commands); we show it as ours.
@@ -312,6 +341,47 @@ class _DocViewState extends State<DocView> {
       final placed = s.tiles.placed.values.where((t) => t.part ~/ 1 == s.part).toList()
         // Another zoom's tiles stand in underneath until these arrive.
         ..sort((a, b) => (a.twips == current ? 1 : 0) - (b.twips == current ? 1 : 0));
+      List<Widget> page(Offset origin) => [
+            // Page white until the first picture of each place arrives.
+            if (s.kind != DocKind.text)
+              Positioned(left: origin.dx, top: origin.dy, width: _content.width - 2 * _margin, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
+            for (final t in placed)
+              Positioned(
+                key: ValueKey(t.texture),
+                left: origin.dx + t.col * t.twips * k,
+                top: origin.dy + t.row * t.twips * k,
+                width: t.twips * k,
+                height: t.twips * k,
+                child: Texture(textureId: t.texture, filterQuality: t.twips == current ? FilterQuality.none : FilterQuality.medium),
+              ),
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _Overlay(
+                  origin: origin,
+                  scale: k,
+                  accent: p.accent,
+                  cursor: s.cursorVisible && _cursorOn && widget.focus.hasFocus ? s.cursor : null,
+                  selection: s.selection,
+                  graphic: s.graphic,
+                  cell: s.cell,
+                  handles: [for (final h in _handles()) h.$1],
+                  drag: _handleTo,
+                ),
+              ),
+            ),
+          ];
+      // A frozen band: the same page again, held still in one direction or both.
+      final f = v.frozen;
+      Widget held(Rect at, Offset shift) => Positioned.fromRect(
+            rect: at,
+            child: ClipRect(
+              child: ColoredBox(
+                color: Colors.white,
+                child: Stack(children: page(shift - at.topLeft)),
+              ),
+            ),
+          );
+      final rule = p.dimText.withValues(alpha: 0.8);
       return Listener(
         onPointerDown: _down,
         onPointerMove: _move,
@@ -325,33 +395,12 @@ class _DocViewState extends State<DocView> {
             child: ColoredBox(
               color: p.dark ? const Color(0x66000000) : const Color(0x22000000),
               child: Stack(children: [
-                // Page white until the first picture of each place arrives.
-                if (s.kind != DocKind.text)
-                  Positioned(left: origin.dx, top: origin.dy, width: _content.width - 2 * _margin, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
-                for (final t in placed)
-                  Positioned(
-                    key: ValueKey(t.texture),
-                    left: origin.dx + t.col * t.twips * k,
-                    top: origin.dy + t.row * t.twips * k,
-                    width: t.twips * k,
-                    height: t.twips * k,
-                    child: Texture(textureId: t.texture, filterQuality: t.twips == current ? FilterQuality.none : FilterQuality.medium),
-                  ),
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _Overlay(
-                      origin: origin,
-                      scale: k,
-                      accent: p.accent,
-                      cursor: s.cursorVisible && _cursorOn && widget.focus.hasFocus ? s.cursor : null,
-                      selection: s.selection,
-                      graphic: s.graphic,
-                      cell: s.cell,
-                      handles: [for (final h in _handles()) h.$1],
-                      drag: _handleTo,
-                    ),
-                  ),
-                ),
+                ...page(origin),
+                if (f.height > 0) held(Rect.fromLTWH(f.width, 0, v.size.width - f.width, f.height), Offset(origin.dx, 0)),
+                if (f.width > 0) held(Rect.fromLTWH(0, f.height, f.width, v.size.height - f.height), Offset(0, origin.dy)),
+                if (f.width > 0 && f.height > 0) held(Offset.zero & f, Offset.zero),
+                if (f.height > 0) Positioned(left: 0, right: 0, top: f.height - 0.5, height: 1.5, child: ColoredBox(color: rule)),
+                if (f.width > 0) Positioned(top: 0, bottom: 0, left: f.width - 0.5, width: 1.5, child: ColoredBox(color: rule)),
                 _scrollbar(Axis.vertical),
                 _scrollbar(Axis.horizontal),
               ]),

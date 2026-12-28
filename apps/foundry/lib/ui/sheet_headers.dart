@@ -49,6 +49,8 @@ class SheetFrame extends StatefulWidget {
 
 class _SheetFrameState extends State<SheetFrame> {
   List<Band> _columns = const [], _rows = const [];
+  // The frozen ones, which stay at the start of the strips.
+  List<Band> _heldColumns = const [], _heldRows = const [];
   String _asked = '';
   Timer? _wait;
   bool _busy = false;
@@ -86,19 +88,29 @@ class _SheetFrameState extends State<SheetFrame> {
     final x = (v.scroll.dx / k).floor(), y = (v.scroll.dy / k).floor();
     final w = (v.size.width / k).ceil(), h = (v.size.height / k).ceil();
     // Widths and heights change with the sheet's size, which is in the key.
-    final key = '$x $y $w $h ${v.tileTwips} ${s.part} ${s.width} ${s.height}';
+    final fc = s.frozenColumns, fr = s.frozenRows;
+    final key = '$x $y $w $h ${v.tileTwips} ${s.part} ${s.width} ${s.height} $fc $fr';
     if (key == _asked) return;
     _busy = true;
     try {
       final text = await s.engine.values('.uno:ViewRowColumnHeaders?x=$x&y=$y&width=$w&height=$h');
       final j = jsonDecode(text) as Map<String, dynamic>;
       final unit = v.tileTwips / 512;
+      var heldColumns = <Band>[], heldRows = <Band>[];
+      if (fc > 0 || fr > 0) {
+        final top = jsonDecode(await s.engine.values('.uno:ViewRowColumnHeaders?x=0&y=0&width=$w&height=$h')) as Map<String, dynamic>;
+        heldColumns = bands(top['columns'], unit).take(fc).toList();
+        heldRows = bands(top['rows'], unit).take(fr).toList();
+      }
       _asked = key;
       if (mounted) {
         setState(() {
           _columns = bands(j['columns'], unit);
           _rows = bands(j['rows'], unit);
+          _heldColumns = heldColumns;
+          _heldRows = heldRows;
         });
+        v.freeze(Size(heldColumns.isEmpty ? 0 : heldColumns.last.end, heldRows.isEmpty ? 0 : heldRows.last.end));
       }
     } catch (_) {
       // Asked again at the next change.
@@ -122,8 +134,17 @@ class _SheetFrameState extends State<SheetFrame> {
 
   Widget _strip(bool column) {
     final p = widget.palette;
-    final list = column ? _columns : _rows;
-    double twips(Offset local) => ((column ? local.dx + v.scroll.dx : local.dy + v.scroll.dy)) / v.scale;
+    final scrolled = column ? _columns : _rows, held = column ? _heldColumns : _heldRows;
+    final frozen = column ? v.frozen.width : v.frozen.height;
+    final scroll = column ? v.scroll.dx : v.scroll.dy;
+    // The frozen ones, then those in sight past them.
+    final list = frozen == 0
+        ? scrolled
+        : [...held, for (final b in scrolled) if (b.end * v.scale - scroll > frozen && !held.any((h) => h.label == b.label)) b];
+    double twips(Offset local) {
+      final at = column ? local.dx : local.dy;
+      return (at < frozen ? at : at + scroll) / v.scale;
+    }
     final selected = s.cell;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -163,7 +184,7 @@ class _SheetFrameState extends State<SheetFrame> {
         cursor: column ? SystemMouseCursors.resizeColumn : SystemMouseCursors.resizeRow,
         child: CustomPaint(
           size: Size.infinite,
-          painter: _Headers(list, column, column ? v.scroll.dx : v.scroll.dy, v.scale, p, selected, _resizing == null || _to == 0 ? null : _to),
+          painter: _Headers(list, column, scroll, frozen, v.scale, p, selected, _resizing == null || _to == 0 ? null : _to),
         ),
       ),
     );
@@ -197,11 +218,11 @@ class _SheetFrameState extends State<SheetFrame> {
 }
 
 class _Headers extends CustomPainter {
-  _Headers(this.list, this.column, this.scroll, this.scale, this.palette, this.selected, this.drag);
+  _Headers(this.list, this.column, this.scroll, this.frozen, this.scale, this.palette, this.selected, this.drag);
 
   final List<Band> list;
   final bool column;
-  final double scroll, scale;
+  final double scroll, frozen, scale;
   final ForgePalette palette;
   final Rect? selected;
   final double? drag;
@@ -210,7 +231,11 @@ class _Headers extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final line = Paint()..color = palette.dimText.withValues(alpha: 0.35);
     for (final b in list) {
-      final from = b.start * scale - scroll, to = b.end * scale - scroll;
+      final still = b.end * scale <= frozen + 0.5;
+      var from = b.start * scale - (still ? 0 : scroll);
+      final to = b.end * scale - (still ? 0 : scroll);
+      // Partly behind the frozen ones: only what shows.
+      if (!still && from < frozen) from = frozen;
       final r = column ? Rect.fromLTRB(from, 0, to, size.height) : Rect.fromLTRB(0, from, size.width, to);
       final c = selected;
       final on = c != null && (column ? b.start < c.right - 1 && b.end > c.left + 1 : b.start < c.bottom - 1 && b.end > c.top + 1);

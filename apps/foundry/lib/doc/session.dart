@@ -86,7 +86,7 @@ class DocSession extends ChangeNotifier {
   bool modified = false;
   bool _unsavedCopy = false;
   bool _saving = false;
-  Timer? _autosave;
+  Timer? _autosave, _soon;
 
   late final TileStore tiles = TileStore(engine.pid);
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -173,6 +173,10 @@ class DocSession extends ChangeNotifier {
 
   void touched() {
     _unsavedCopy = true;
+    // A copy shortly after the typing stops, so that an engine that dies takes
+    // seconds of work with it; the timer above covers typing that never stops.
+    _soon?.cancel();
+    _soon = Timer(const Duration(seconds: 4), autosave);
     thumbnail([part]);
     if (!modified) {
       modified = true;
@@ -253,6 +257,7 @@ class DocSession extends ChangeNotifier {
         if (i > 0) {
           final name = data.substring(0, i), value = data.substring(i + 1);
           states[name] = value;
+          _frozen(name, value);
           if (name == '.uno:ModifiedStatus' && value == 'true') touched();
         }
       case 12:
@@ -292,6 +297,24 @@ class DocSession extends ChangeNotifier {
       case 36:
         _window(data);
     }
+  }
+
+  /// Frozen rows and columns, per sheet: LibreOffice says "rows / sheet".
+  final _frozenRows = <int, int>{}, _frozenColumns = <int, int>{};
+
+  int get frozenRows => _frozenRows[part] ?? 0;
+  int get frozenColumns => _frozenColumns[part] ?? 0;
+
+  void _frozen(String name, String value) {
+    if (name == '.uno:FreezePanes' && value == 'false') {
+      _frozenRows.remove(part);
+      _frozenColumns.remove(part);
+      return;
+    }
+    final map = name == '.uno:FreezePanesRow' ? _frozenRows : name == '.uno:FreezePanesColumn' ? _frozenColumns : null;
+    if (map == null) return;
+    final n = value.split('/').map((v) => int.tryParse(v.trim())).toList();
+    if (n.length == 2 && n[0] != null && n[1] != null) map[n[1]!] = n[0]!;
   }
 
   void _window(String data) {
@@ -488,6 +511,7 @@ class DocSession extends ChangeNotifier {
     if (closed) return;
     closed = true;
     _autosave?.cancel();
+    _soon?.cancel();
     _thumbs?.cancel();
     for (final s in _subscriptions) {
       await s.cancel();

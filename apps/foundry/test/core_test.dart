@@ -39,7 +39,8 @@ void main() {
   test('the box has no network and only the work folder of the user\'s files', () {
     final line = const EngineSpec(binary: '/opt/e').command('/w', ['x.docx']);
     expect(line.first, '/usr/bin/bwrap');
-    expect(line, containsAll(['--unshare-all', '--die-with-parent', '--clearenv']));
+    expect(line, containsAll(['--unshare-all', '--clearenv']));
+      expect(line, isNot(contains('--die-with-parent')), reason: 'it kills engines when a VM thread retires');
     expect(line, isNot(contains('--share-net')));
     final home = Platform.environment['HOME']!;
     for (var i = 0; i < line.length; i++) {

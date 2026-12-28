@@ -12,10 +12,10 @@ what people use; it is not a survey.
 
 | App | Works | Partly | Missing | All | Works |
 |---|---|---|---|---|---|
-| Typecast | 40 | 2 | 10 | 52 | 77 % |
-| Lattice | 30 | 1 | 11 | 42 | 71 % |
-| Showpiece | 15 | 1 | 11 | 27 | 56 % |
-| **All** | 85 | 4 | 32 | 121 | **70 %** |
+| Typecast | 41 | 2 | 11 | 54 | 76 % |
+| Lattice | 31 | 2 | 10 | 43 | 72 % |
+| Showpiece | 16 | 1 | 11 | 28 | 57 % |
+| **All** | 88 | 5 | 32 | 125 | **70 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -44,6 +44,7 @@ what people use; it is not a survey.
 | Typecast | Insert table | works | in .docx, and still there after reopening |
 | Typecast | Table: add a row | works | in .docx, and still there after reopening |
 | Typecast | Picture | works | in .docx, and still there after reopening |
+| Typecast | Chart | works | in .docx, and still there after reopening |
 | Typecast | Link | works | in .docx, and still there after reopening |
 | Typecast | Page break | works | in .docx, and still there after reopening |
 | Typecast | Header | works | in .docx, and still there after reopening |
@@ -87,9 +88,10 @@ what people use; it is not a survey.
 | Lattice | Row height | works | in .xlsx, and still there after reopening |
 | Lattice | Find and replace | works | in .xlsx, and still there after reopening |
 | Lattice | Comment | works | in .xlsx, and still there after reopening |
-| Lattice | Chart | missing | not in the saved .xlsx |
+| Lattice | Freeze panes | works | in .xlsx, and still there after reopening |
+| Lattice | Chart | works | in .xlsx, and still there after reopening |
 | Lattice | Pivot table | missing | no dialog appeared |
-| Lattice | Conditional formatting | works | by hand: LibreOffice's dialog, a condition typed, OK; shown in the window and in the saved .xlsx |
+| Lattice | Conditional formatting | partly | LibreOffice's dialog opens inside the window; its result not tested |
 | Lattice | Cell borders | works | in .xlsx, and still there after reopening |
 | Lattice | Fill handle (series) | works | in .xlsx, and still there after reopening |
 | Lattice | Export CSV | works | a file was written |
@@ -107,7 +109,7 @@ what people use; it is not a survey.
 | Showpiece | Shapes: ellipse | works | in .pptx, and still there after reopening |
 | Showpiece | Shapes: line | works | in .pptx, and still there after reopening |
 | Showpiece | Table | works | in .pptx, and still there after reopening |
-| Showpiece | Chart | missing | not in the saved .pptx |
+| Showpiece | Chart | works | in .pptx, and still there after reopening |
 | Showpiece | Slide background | works | in .pptx, and still there after reopening |
 | Showpiece | Speaker notes | works | in .pptx, and still there after reopening |
 | Showpiece | Comment | works | in .pptx, and still there after reopening |
@@ -128,18 +130,20 @@ what people use; it is not a survey.
 | Typecast | Paste a picture from the clipboard | missing | not built |
 | Typecast | Watermark and page colour | missing | not built |
 | Typecast | Navigation by headings | missing | not built |
+| Typecast | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
 | Typecast | Print | partly | the arguments to `lp` are unit tested; nothing was printed |
 | Lattice | Custom number format | missing | not built |
-| Lattice | Freeze panes | missing | the engine can save it, but the window cannot hold the rows in place and the buttons saved nothing, so they were removed |
 | Lattice | Paste values only | missing | not built |
 | Lattice | Named ranges | missing | not built |
 | Lattice | Text to columns, remove duplicates | missing | not built |
 | Lattice | Hide rows and columns | missing | not built |
 | Lattice | Protect a sheet | missing | not built |
+| Lattice | Change a chart's type or data range | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; delete it, select other cells and insert again |
 | Lattice | Print area and page setup | missing | not built |
 | Lattice | Column letters and row numbers, resizing | works | by hand: click, drag a column and a row edge, double click to fit |
 | Lattice | Print | partly | nothing was printed |
 | Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
+| Showpiece | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
 | Showpiece | Presenter view on a second screen | missing | not built |
 | Showpiece | Play transitions | missing | not built |
 | Showpiece | SmartArt | missing | not built |
@@ -152,12 +156,13 @@ what people use; it is not a survey.
 
 ## Clicked by hand
 
-On a private test desktop, 28 December 2026: the toolbar buttons of the three
+On a private test desktop, 28 and 29 December 2026: the toolbar buttons of the three
 apps and their own dialogs, the File menu, the find bar, the start screen
 (open, recover, discard, templates), tabs, the comments and changes panel,
 column and row headers, sheet tabs, the slide show, a password file (wrong,
 then right), and killing the engine under an edited document and opening the
-kept copy.
+kept copy; on the 29th also the three freeze buttons (scrolled, saved, reopened)
+and Chart in all three apps (saved and reopened).
 
 Not clicked: the Report, Meeting notes, Invoice and Showpiece templates; the
 spelling button in Lattice and Showpiece; Reply, Resolve and Delete for a
@@ -172,8 +177,17 @@ Known faults seen there:
 - Slide comments open in LibreOffice's own small box and are not listed in the
   panel.
 - A link put on a slide outside a text box gets a very narrow box of its own.
-- Twice in about 16 runs of `tool/samples.dart` on a loaded machine the engine
-  was killed (exit -9). Eight further runs did not repeat it; cause unknown.
+- A new chart can be moved and resized, but its type and numbers cannot be
+  changed here; on a slide or page it can cover what was there.
+
+## Fixed on 29 December
+
+- Saving a file that held a chart or another embedded object dropped it: the
+  engine's "no active content" setting also stopped such objects loading.
+- The engine was killed at random (exit -9): `bwrap --die-with-parent` fires
+  when the thread that started it ends, and the Dart VM retires idle threads.
+  30 of 30 runs of `tool/samples.dart` afterwards ended cleanly, and no engine
+  was left running.
 
 ## Keeping formatting
 

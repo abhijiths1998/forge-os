@@ -180,6 +180,7 @@ final features = <Feature>[
     d.uno('.uno:InsertRowsAfter');
   }, '(<w:tr[ >].*?){3}'),
   text('Picture', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<w:drawing>'),
+  text('Chart', (d) async => d.uno('.uno:InsertObjectChart'), '<c:chart', r'word/(charts/chart\d+|document)\.xml'),
   text('Link', (d) async => d.uno('.uno:SetHyperlink', {'Hyperlink.Text': ('string', 'site'), 'Hyperlink.URL': ('string', 'https://example.org/')}), r'example\.org', r'word/_rels/document\.xml\.rels'),
   text('Page break', (d) async {
     d.type('a');
@@ -359,6 +360,10 @@ final features = <Feature>[
     d.go('A1');
     d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')});
   }, 'REMARK', r'xl/comments\d*\.xml'),
+  calc('Freeze panes', (d) async {
+    d.go('B2');
+    d.uno('.uno:FreezePanes');
+  }, 'state="frozen"', r'xl/worksheets/sheet1\.xml'),
   calc('Chart', (d) async {
     await table(d);
     d.uno('.uno:InsertObjectChart');

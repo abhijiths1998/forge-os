@@ -113,6 +113,28 @@ class Doer {
     }
   }
 
+  /// Freezes what is above and left of [at], wherever the cursor is, and puts
+  /// the cursor back. LibreOffice's own "first row" commands save nothing.
+  void freezeAt(String at) {
+    final back = session.cellAddress;
+    void go(String cell) => session.look('.uno:GoToCell', {'ToPoint': ('string', cell)});
+    if (session.isOn('.uno:FreezePanes')) run('.uno:FreezePanes');
+    go(at);
+    run('.uno:FreezePanes');
+    if (back.isNotEmpty) go(back);
+  }
+
+  /// A column chart: of the selected cells in a sheet, of sample numbers
+  /// elsewhere. LibreOffice starts its wizard, which a LibreOfficeKit window
+  /// cannot show, and leaves the chart open for editing: Escape puts it down.
+  Future<void> chart() async {
+    run('.uno:InsertObjectChart');
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (session.closed) return;
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+  }
+
   Future<void> insertSheet() async {
     var n = session.parts.length + 1;
     while (session.parts.contains('Sheet$n')) {
@@ -293,6 +315,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), key: 'Ctrl+Alt+M', text: true),
             _gap,
@@ -343,6 +366,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           ],
           'Insert': [
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
             _gap,
@@ -367,9 +391,12 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Hide group', Icons.visibility_off_outlined, '.uno:HideDetail', text: true),
             _u('Show group', Icons.visibility_outlined, '.uno:ShowDetail', text: true),
           ],
-          // No freeze panes: the engine's tiles do not hold a row in place,
-          // and nothing is saved by it either.
           'Review': _review(),
+          'View': [
+            _u('Freeze panes', Icons.grid_on_rounded, '.uno:FreezePanes', toggle: '.uno:FreezePanes', text: true),
+            Act('Freeze first row', Icons.horizontal_rule_rounded, (d) => d.freezeAt('A2'), text: true),
+            Act('Freeze first column', Icons.more_vert_rounded, (d) => d.freezeAt('B1'), text: true),
+          ],
         },
       DocKind.slides || DocKind.drawing => {
           'Home': [
@@ -386,6 +413,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
             _shape('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
             _shape('Line', Icons.horizontal_rule_rounded, '.uno:Line'),

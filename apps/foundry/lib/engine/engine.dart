@@ -84,7 +84,10 @@ class EngineSpec {
     final home = Platform.environment['HOME'] ?? '/nonexistent';
     return [
       '/usr/bin/bwrap',
-      '--unshare-all', '--die-with-parent', '--new-session', '--clearenv',
+      // Not --die-with-parent: it fires when the *thread* that started bwrap
+      // ends, and the Dart VM retires idle threads, which killed engines at
+      // random. The engine watches for the app closing its input instead.
+      '--unshare-all', '--new-session', '--clearenv',
       '--ro-bind', '/usr', '/usr',
       '--symlink', 'usr/lib', '/lib',
       '--symlink', 'usr/lib', '/lib64',
@@ -202,7 +205,10 @@ class Engine {
   void key(int type, int char, int code) => send(['key', type, char, code]);
   void mouse(int type, int x, int y, int count, int buttons, int modifiers) =>
       send(['mouse', type, x, y, count, buttons, modifiers]);
-  void view(int twipsPerTile, int x, int y, int width, int height) => send(['view', twipsPerTile, x, y, width, height]);
+  /// What is on screen, in pixels of this zoom; [frozenWidth] and
+  /// [frozenHeight] are a sheet's columns and rows that stay put beside it.
+  void view(int twipsPerTile, int x, int y, int width, int height, [int frozenWidth = 0, int frozenHeight = 0]) =>
+      send(['view', twipsPerTile, x, y, width, height, frozenWidth, frozenHeight]);
 
   /// Runs a LibreOffice command; [args] as {name: (type, value)}.
   void uno(String command, [Map<String, (String, Object)>? args]) {
@@ -242,11 +248,16 @@ class Engine {
     try {
       await _process.exitCode.timeout(const Duration(seconds: 2));
     } catch (_) {
-      _process.kill(ProcessSignal.sigkill);
+      kill();
     }
     await _events.close();
     await _tiles.close();
   }
 
-  void kill() => _process.kill(ProcessSignal.sigkill);
+  /// Ends a stuck engine. Killing bwrap alone would leave the boxed process
+  /// running; its input closing is what ends that.
+  void kill() {
+    unawaited(_process.stdin.close().catchError((_) {}));
+    _process.kill(ProcessSignal.sigkill);
+  }
 }

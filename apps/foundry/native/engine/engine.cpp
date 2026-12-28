@@ -33,6 +33,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -138,6 +139,7 @@ int g_nextSlot = 1;
 // What the app is looking at, in pixels of the document at `g_twips` per tile.
 struct View {
   int twips = 0, x = 0, y = 0, w = 0, h = 0;
+  int fw = 0, fh = 0;  // the frozen columns' width and rows' height
 } g_view;
 int g_part = 0, g_mode = 0;
 
@@ -148,18 +150,35 @@ void docSize(long& w, long& h) {
   if (g_doc) g_doc->pClass->getDocumentSize(g_doc, &w, &h);
 }
 
-/// The tiles that cover the view, plus `margin` around it. [dw, dh] is the
-/// document's size.
-void range(int margin, long dw, long dh, int& c0, int& c1, int& r0, int& r1) {
-  c0 = std::max(0, g_view.x / kTile - margin);
-  r0 = std::max(0, g_view.y / kTile - margin);
-  c1 = (g_view.x + std::max(1, g_view.w) - 1) / kTile + margin;
-  r1 = (g_view.y + std::max(1, g_view.h) - 1) / kTile + margin;
+struct Span {
+  int c0, c1, r0, r1;
+  bool has(int c, int r) const { return c >= c0 && c <= c1 && r >= r0 && r <= r1; }
+};
+
+/// The tiles that cover what is on screen, plus `margin` around it: the view,
+/// and, over it, a sheet's frozen rows and columns, which do not scroll. [dw,
+/// dh] is the document's size.
+std::vector<Span> spans(int margin, long dw, long dh) {
+  Span v{std::max(0, g_view.x / kTile - margin), (g_view.x + std::max(1, g_view.w) - 1) / kTile + margin,
+         std::max(0, g_view.y / kTile - margin), (g_view.y + std::max(1, g_view.h) - 1) / kTile + margin};
   // Beyond a text document or a slide there is nothing to draw; a sheet goes on.
   if (g_type != LOK_DOCTYPE_SPREADSHEET) {
-    c1 = std::min<long>(c1, std::max<long>(0, (dw - 1) / std::max(1, g_view.twips)));
-    r1 = std::min<long>(r1, std::max<long>(0, (dh - 1) / std::max(1, g_view.twips)));
+    v.c1 = std::min<long>(v.c1, std::max<long>(0, (dw - 1) / std::max(1, g_view.twips)));
+    v.r1 = std::min<long>(v.r1, std::max<long>(0, (dh - 1) / std::max(1, g_view.twips)));
+    return {v};
   }
+  std::vector<Span> out{v};
+  int left = (g_view.fw - 1) / kTile, top = (g_view.fh - 1) / kTile;
+  if (g_view.fh > 0) out.push_back({v.c0, v.c1, 0, top});
+  if (g_view.fw > 0) out.push_back({0, left, v.r0, v.r1});
+  if (g_view.fw > 0 && g_view.fh > 0) out.push_back({0, left, 0, top});
+  return out;
+}
+
+bool covered(const std::vector<Span>& list, int c, int r) {
+  for (const Span& s : list)
+    if (s.has(c, r)) return true;
+  return false;
 }
 
 void sendSlot(const char* ev, int slot) {
@@ -171,20 +190,18 @@ void wantTiles() {
   long dw, dh;
   docSize(dw, dh);
   std::lock_guard<std::mutex> hold(g_state);
-  int c0, c1, r0, r1;
-  range(kMargin, dw, dh, c0, c1, r0, r1);
-  for (int r = r0; r <= r1; ++r)
-    for (int c = c0; c <= c1; ++c) {
-      Key k{partKey(), g_view.twips, c, r};
-      if (!g_tiles.count(k)) g_tiles[k] = {g_nextSlot++, true};
-    }
+  for (const Span& s : spans(kMargin, dw, dh))
+    for (int r = s.r0; r <= s.r1; ++r)
+      for (int c = s.c0; c <= s.c1; ++c) {
+        Key k{partKey(), g_view.twips, c, r};
+        if (!g_tiles.count(k)) g_tiles[k] = {g_nextSlot++, true};
+      }
   // Drop what is far away. Another zoom's or slide's tiles go once this
   // view's are drawn (see dropStale), so zooming never flashes empty.
-  int kc0, kc1, kr0, kr1;
-  range(kKeepMargin, dw, dh, kc0, kc1, kr0, kr1);
+  auto keep = spans(kKeepMargin, dw, dh);
   for (auto it = g_tiles.begin(); it != g_tiles.end();) {
     auto [part, twips, c, r] = it->first;
-    if (part == partKey() && twips == g_view.twips && (c < kc0 || c > kc1 || r < kr0 || r > kr1)) {
+    if (part == partKey() && twips == g_view.twips && !covered(keep, c, r)) {
       sendSlot("drop", it->second.slot);
       it = g_tiles.erase(it);
     } else {
@@ -211,10 +228,8 @@ bool renderOne() {
   long dw, dh;
   docSize(dw, dh);
   std::unique_lock<std::mutex> hold(g_state);
-  int c0, c1, r0, r1;
-  range(0, dw, dh, c0, c1, r0, r1);
-  int m0, m1, n0, n1;
-  range(kMargin, dw, dh, m0, m1, n0, n1);
+  auto seen = spans(0, dw, dh), near = spans(kMargin, dw, dh);
+  int c0 = seen[0].c0, r0 = seen[0].r0;
   auto best = g_tiles.end();
   int bestScore = 0;
   bool visibleDirty = false, stale = false;
@@ -224,8 +239,8 @@ bool renderOne() {
       stale = true;
       continue;
     }
-    if (!it->second.dirty || c < m0 || c > m1 || r < n0 || r > n1) continue;
-    bool visible = c >= c0 && c <= c1 && r >= r0 && r <= r1;
+    if (!it->second.dirty || !covered(near, c, r)) continue;
+    bool visible = covered(seen, c, r);
     visibleDirty |= visible;
     int score = (visible ? 0 : 100000) + (r - r0) * 100 + (c - c0);
     if (best == g_tiles.end() || score < bestScore) best = it, bestScore = score;
@@ -370,7 +385,8 @@ void command(const std::vector<std::string>& a) {
   if (c == "view") {
     std::unique_lock<std::mutex> hold(g_state);
     g_view = {static_cast<int>(num(a, 1)), static_cast<int>(num(a, 2)), static_cast<int>(num(a, 3)),
-              static_cast<int>(num(a, 4)), static_cast<int>(num(a, 5))};
+              static_cast<int>(num(a, 4)), static_cast<int>(num(a, 5)), static_cast<int>(num(a, 6)),
+              static_cast<int>(num(a, 7))};
     if (g_view.twips <= 0) return;
     hold.unlock();
     k->setClientZoom(g_doc, kTile, kTile, g_view.twips, g_view.twips);
@@ -557,7 +573,9 @@ void writeProfile(const std::string& dir) {
   const char* sec = "/org.openoffice.Office.Common/Security/Scripting";
   item(sec, "MacroSecurityLevel", "3");
   item(sec, "DisableMacrosExecution", "true");
-  item(sec, "DisableActiveContent", "true");
+  // Not DisableActiveContent: it also stops charts and other embedded objects
+  // from loading, so that saving a file silently dropped them. Macros are off
+  // above, and the box has no network and no other programs' files.
   item(sec, "BlockUntrustedRefererLinks", "true");
   item(sec, "DisableOLEAutomation", "true");
   item("/org.openoffice.Office.Writer/Content/Update", "Link", "0");
@@ -638,6 +656,16 @@ int main(int argc, char** argv) {
     fprintf(stderr, "usage: foundry-engine <work-dir> <file|private:factory/…>\n");
     return 64;
   }
+  // The app gone (or done with this engine) closes its end of the input. Its
+  // own thread, so that a long LibreOffice call cannot outlive the app.
+  std::thread([] {
+    pollfd in{0, 0, 0};
+    for (;;)
+      if (::poll(&in, 1, -1) > 0 && (in.revents & (POLLHUP | POLLERR))) {
+        sleep(2);  // what was sent before closing is still being handled
+        _exit(0);
+      }
+  }).detach();
   g_work = argv[1];
   g_file = argv[2];
   // The password, empty if none, is the first command: a command line can be
