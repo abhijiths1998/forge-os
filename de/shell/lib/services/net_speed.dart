@@ -94,9 +94,14 @@ class NetSpeed {
     _shownKey = displayKey;
   }
 
+  /// Over less than this, the bytes are a burst and not a speed.
+  static const minWindow = Duration(seconds: 1);
+
   /// Reads `/proc/net/dev` and updates [rate]. Errors leave [rate] as null.
+  /// Daemon events come at any time: one close on the last keeps its figure.
   void sample({DateTime? at}) {
     final now = at ?? DateTime.now();
+    if (_prevAt != null && now.difference(_prevAt!) < minWindow) return;
     try {
       final raw = File('/proc/net/dev').readAsStringSync();
       final curr = parseNetDev(raw);

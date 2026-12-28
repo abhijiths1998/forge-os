@@ -17,6 +17,8 @@ const COALESCE: Duration = Duration::from_millis(50);
 pub struct Hub {
     state: Mutex<DaemonState>,
     dirty: Notify,
+    /// What the last `Event::Daemon` said, so that it isn't said twice.
+    sent: Mutex<Option<DaemonState>>,
     pub events: broadcast::Sender<Event>,
     /// Number of IPC clients that asked for events (stats only run for them).
     pub subscribers: watch::Sender<usize>,
@@ -32,6 +34,7 @@ impl Hub {
         Arc::new(Hub {
             state: Mutex::new(DaemonState::default()),
             dirty: Notify::new(),
+            sent: Mutex::default(),
             events: broadcast::channel(128).0,
             subscribers: watch::channel(0).0,
             bt_busy: Mutex::default(),
@@ -75,7 +78,14 @@ impl Hub {
 
     /// Announce a change made elsewhere (bt_busy, wifi_busy).
     pub fn touch(&self) {
+        self.forget();
         self.dirty.notify_one();
+    }
+
+    /// The next announcement goes out even if it repeats the last one: a new
+    /// subscriber got a snapshot of its own, maybe of something in between.
+    pub fn forget(&self) {
+        *self.sent.lock().unwrap() = None;
     }
 
     pub fn emit(&self, ev: Event) {
@@ -92,6 +102,14 @@ impl Hub {
             self.dirty.notified().await;
             tokio::time::sleep(COALESCE).await;
             let state = self.snapshot();
+            // A change made while this one waited has left a second mark.
+            {
+                let mut sent = self.sent.lock().unwrap();
+                if sent.as_ref() == Some(&state) {
+                    continue;
+                }
+                *sent = Some(state.clone());
+            }
             self.emit(Event::Daemon { state });
         }
     }
@@ -111,6 +129,27 @@ pub struct Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A second change inside the window must not repeat the whole state:
+    /// every event is work (and, in the shell, maybe a frame).
+    #[tokio::test]
+    async fn a_change_during_the_window_is_announced_once() {
+        let hub = Hub::new();
+        let mut rx = hub.events.subscribe();
+        tokio::spawn(hub.clone().broadcaster());
+        hub.set(|s| &mut s.dnd, true);
+        tokio::time::sleep(COALESCE / 5).await;
+        hub.set(|s| &mut s.dark, true);
+        assert!(matches!(next(&mut rx).await, Some(Event::Daemon { state }) if state.dnd && state.dark));
+        assert!(next(&mut rx).await.is_none());
+        // A touch says something outside the state changed.
+        hub.touch();
+        assert!(next(&mut rx).await.is_some());
+    }
+
+    async fn next(rx: &mut broadcast::Receiver<Event>) -> Option<Event> {
+        tokio::time::timeout(COALESCE * 4, rx.recv()).await.ok().map(Result::unwrap)
+    }
 
     #[tokio::test]
     async fn coalesces_and_dedups() {

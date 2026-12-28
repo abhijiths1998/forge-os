@@ -86,6 +86,7 @@ async fn client(ctx: Arc<Ctx>, mut stream: UnixStream) {
                                 ctx.hub.subscribers.send_modify(|n| *n += 1);
                                 _guard = Some(SubGuard(ctx.clone()));
                             }
+                            ctx.hub.forget();
                             let state = ctx.hub.snapshot();
                             if !send(&mut stream, &ServerMsg::Event(Event::Daemon { state })).await { return }
                         }

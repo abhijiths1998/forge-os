@@ -243,12 +243,13 @@ class ShellState extends ChangeNotifier {
       case Event_Daemon(:final state):
         StatsHistory.instance.add(state);
         NetSpeed.instance.sample();
+        final panel = config?.panel;
         // These show the numbers or the player's progress as they move. Any
         // other popup doesn't, and a repaint of the shell under open glass
         // blurs it again.
         const live = {Popup.quickSettings, Popup.widgets, Popup.notifications};
         final quiet = popup == Popup.none
-            ? _sameAtAGlance(_painted, state) && !NetSpeed.instance.changedSincePaint
+            ? _sameOnScreen(_painted, state, stats: panel?.showSystemStats ?? true, temps: panel?.showTemperature ?? true)
             // Under open glass the panel's CPU figure can wait.
             : !live.contains(popup) && system != null && _glance(system!) == _glance(state);
         if (state.media != system?.media) mediaAt = DateTime.now();
@@ -594,30 +595,38 @@ class ShellState extends ChangeNotifier {
 /// A file icon path as an ImageProvider-friendly check.
 bool iconUsable(String path) => path.isNotEmpty && (path.endsWith('.png') || path.endsWith('.svg')) && File(path).existsSync();
 
-/// The panel would look the same: only CPU/RAM/temperature moved, and by
-/// less than it's worth repainting for (idle CPU budget). The rest is
-/// compared by what the panel shows (frb's == compares lists by identity).
-bool _sameAtAGlance(DaemonState? a, DaemonState b) {
+/// The desktop would look the same. With the load figures on the panel
+/// ([stats]), they may have moved by less than it's worth repainting for
+/// (idle CPU budget); hidden, they don't count at all. The rest is compared
+/// by what is shown (frb's == compares lists by identity).
+bool _sameOnScreen(DaemonState? a, DaemonState b, {required bool stats, required bool temps}) {
   if (a == null) return false;
-  final sa = a.system, sb = b.system;
-  if ((sa.cpuPercent - sb.cpuPercent).abs() >= 3) return false;
-  if (((sa.gpuPercent ?? -1) - (sb.gpuPercent ?? -1)).abs() >= 3) return false;
-  if ((sa.memUsedMb - sb.memUsedMb).abs() >= 100) return false;
-  if (((a.thermal.cpuTemp ?? 0) - (b.thermal.cpuTemp ?? 0)).abs() >= 2) return false;
-  if (((a.thermal.gpuTemp ?? 0) - (b.thermal.gpuTemp ?? 0)).abs() >= 2) return false;
+  if (stats) {
+    final sa = a.system, sb = b.system;
+    if ((sa.cpuPercent - sb.cpuPercent).abs() >= 3) return false;
+    if (((sa.gpuPercent ?? -1) - (sb.gpuPercent ?? -1)).abs() >= 3) return false;
+    if ((sa.memUsedMb - sb.memUsedMb).abs() >= 100) return false;
+    if (temps) {
+      if (((a.thermal.cpuTemp ?? 0) - (b.thermal.cpuTemp ?? 0)).abs() >= 2) return false;
+      if (((a.thermal.gpuTemp ?? 0) - (b.thermal.gpuTemp ?? 0)).abs() >= 2) return false;
+    }
+    if (NetSpeed.instance.changedSincePaint) return false;
+  }
   return _glance(a) == _glance(b);
 }
 
 String _glance(DaemonState s) {
   final n = s.network, b = s.bluetooth, a = s.audio, bat = s.battery, m = s.media;
   return [
-    n.wifiEnabled, n.wired, n.ssid, n.signal ~/ 34, n.busy,
+    n.available, n.wifiEnabled, n.wired, n.ssid, n.signal ~/ 34, n.busy,
     b.available, b.enabled, b.devices.where((d) => d.connected).map((d) => d.name).join(','),
-    a.volume, a.muted, a.micMuted,
+    a.available, a.volume, a.muted, a.micMuted,
     s.brightness.percent,
     bat.available, bat.percent, bat.charging, bat.plugged,
     s.power.active, s.thermal.profile, s.thermal.heldByGame,
-    m?.title, m?.playing,
+    m?.title, m?.playing, m?.artist, m?.player, m?.artUrl, m?.lengthMs,
+    // Playing, the card carries the position forward itself.
+    if (m != null && !m.playing) m.positionMs,
     s.dnd, s.dark, s.notifications.length,
   ].join('|');
 }

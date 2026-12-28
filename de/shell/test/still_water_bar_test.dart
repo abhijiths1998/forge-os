@@ -14,13 +14,13 @@ import 'package:hearth_shell/services/surfaces.dart';
 import 'package:hearth_shell/surfaces/still_water_bar.dart';
 
 class _Panel extends Fake implements bridge.Panel {
-  _Panel(this.showTemperature);
+  _Panel(this.showTemperature, this.showSystemStats);
   @override
   final bool showTemperature;
   @override
   String get style => 'still-water';
   @override
-  bool get showSystemStats => true;
+  final bool showSystemStats;
   @override
   bool get clock24H => false;
   // The widest the clock gets.
@@ -29,16 +29,16 @@ class _Panel extends Fake implements bridge.Panel {
 }
 
 class _Config extends Fake implements bridge.Config {
-  _Config(bool temps) : panel = _Panel(temps);
+  _Config(bool temps, {bool stats = true}) : panel = _Panel(temps, stats);
   @override
   final bridge.Panel panel;
 }
 
 // Everything the pill can hold, at its widest.
-bridge.DaemonState _state({double? cpuTemp = 100, double? gpuTemp = 100, double cpu = 100}) => bridge.DaemonState(
+bridge.DaemonState _state({double? cpuTemp = 100, double? gpuTemp = 100, double cpu = 100, int volume = 60}) => bridge.DaemonState(
       network: const bridge.Network(available: true, wifiEnabled: true, wired: false, ssid: 'Home', signal: 80, networks: []),
       bluetooth: const bridge.Bluetooth(available: true, enabled: true, scanning: false, discoverable: false, name: 'pc', devices: []),
-      audio: const bridge.Audio(available: true, volume: 60, muted: false, micVolume: 50, micMuted: false, sinks: [], sources: []),
+      audio: bridge.Audio(available: true, volume: volume, muted: false, micVolume: 50, micMuted: false, sinks: const [], sources: const []),
       brightness: const bridge.Brightness(available: true, percent: 70, device: 'fake'),
       battery: const bridge.Battery(available: true, percent: 100, charging: false, plugged: false),
       power: const bridge.PowerProfiles(available: true, active: 'balanced', profiles: ['balanced']),
@@ -162,4 +162,31 @@ void main() {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 200)));
     }
   });
+
+  test('with the load figures hidden, their ticks rebuild nothing', () {
+    s.config = _Config(true, stats: false);
+    var builds = 0;
+    void count() => builds++;
+    final panel = surfaceChanges('panel')..addListener(count);
+    addTearDown(() => panel.removeListener(count));
+    s.daemonEvent(_state(cpu: 10));
+    builds = 0;
+    for (final cpu in [90.0, 5.0, 60.0]) {
+      s.daemonEvent(_state(cpu: cpu, cpuTemp: cpu, gpuTemp: cpu));
+    }
+    expect(builds, 0);
+    // What the panel does show still gets there.
+    s.daemonEvent(_state(volume: 0));
+    expect(builds, 1);
+  });
+
+  test('a network sample close on the last one keeps its figure', () {
+    final net = NetSpeed.instance;
+    final at = DateTime(2030);
+    net.sample(at: at);
+    net.rate = const NetRate(5, 5);
+    net.sample(at: at.add(const Duration(milliseconds: 50)));
+    expect(net.rate!.down, 5);
+  });
+
 }
