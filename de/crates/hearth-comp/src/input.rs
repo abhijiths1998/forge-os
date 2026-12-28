@@ -258,7 +258,7 @@ impl Forge {
             }
             InputEvent::PointerButton { event } => self.on_button(event.button_code(), event.state(), event.time_msec()),
             InputEvent::PointerAxis { event } => {
-                if self.lock.is_locked() && !self.lock.external {
+                if self.lock.is_locked() {
                     return;
                 }
                 let source = event.source();
@@ -300,7 +300,7 @@ impl Forge {
         let keyboard = self.seat.get_keyboard().unwrap();
         let mut super_tap = false;
         let mut alt_released = false;
-        let locked_internal = self.lock.is_locked() && !self.lock.external;
+        let locked = self.lock.is_locked();
         let inhibited = self.shortcuts_inhibited();
         let action = keyboard.input(self, code, state, serial, time, |forge, mods, handle| {
             let sym = handle.modified_sym();
@@ -324,7 +324,7 @@ impl Forge {
             if sym == Keysym::XF86_PowerOff {
                 return FilterResult::Intercept(if state == KeyState::Pressed { Act::PowerButton } else { Act::Lock(Keysym::NoSymbol, None) });
             }
-            if locked_internal {
+            if locked {
                 if state == KeyState::Pressed {
                     return FilterResult::Intercept(Act::Lock(sym, handle.modified_sym().key_char()));
                 }
@@ -341,7 +341,7 @@ impl Forge {
                 KeyState::Released if is_alt => alt_released = true,
                 KeyState::Released => {}
             }
-            if state != KeyState::Pressed || forge.lock.is_locked() {
+            if state != KeyState::Pressed {
                 return FilterResult::Forward;
             }
             // Hardware keys (with or without modifiers) work even in games.
@@ -591,8 +591,7 @@ impl Forge {
             }
         }
         if self.lock.is_locked() {
-            let focus = if self.lock.external { self.lock_surface_under(pos) } else { None };
-            pointer.motion(self, focus, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+            pointer.motion(self, None, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
             pointer.frame(self);
             self.request_redraw_all();
             return;
@@ -619,8 +618,7 @@ impl Forge {
                 }
                 if let Some(w) = self.window_for(&root) {
                     if self.focused_window().as_ref() != Some(&w) {
-                        let keyboard = self.seat.get_keyboard().unwrap();
-                        keyboard.set_focus(self, crate::win::focus(&w), SERIAL_COUNTER.next_serial());
+                        self.give_keyboard(crate::win::focus(&w));
                         self.ipc_changed();
                     }
                 }
@@ -654,10 +652,6 @@ impl Forge {
             self.buttons_down.push(button);
         }
         if self.lock.is_locked() {
-            if self.lock.external {
-                pointer.button(self, &ButtonEvent { button, state, serial, time });
-                pointer.frame(self);
-            }
             return;
         }
         if pressed && self.switcher.open {
@@ -745,16 +739,8 @@ impl Forge {
                 .is_some_and(|l| l.cached_state().keyboard_interactivity != KeyboardInteractivity::None)
         });
         if takes_keyboard {
-            let keyboard = self.seat.get_keyboard().unwrap();
-            keyboard.set_focus(self, Some(root.into()), SERIAL_COUNTER.next_serial());
+            self.give_keyboard(Some(root.into()));
         }
-    }
-
-    fn lock_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.lock.surfaces.iter().find_map(|(o, s)| {
-            let geo = self.space.output_geometry(o)?;
-            geo.to_f64().contains(pos).then(|| (s.wl_surface().clone(), geo.loc.to_f64()))
-        })
     }
 }
 

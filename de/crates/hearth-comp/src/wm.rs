@@ -172,8 +172,7 @@ impl Forge {
         }
         let id = win_data(window, |d| d.id);
         self.switcher.focused(id);
-        let keyboard = self.seat.get_keyboard().unwrap();
-        keyboard.set_focus(self, win::focus(window), SERIAL_COUNTER.next_serial());
+        self.give_keyboard(win::focus(window));
         for w in self.space.elements() {
             win::send(w);
         }
@@ -375,7 +374,7 @@ impl Forge {
         if let Some(surface) = surface.map(crate::focus::KbFocus::from) {
             let keyboard = self.seat.get_keyboard().unwrap();
             if keyboard.current_focus().as_ref() != Some(&surface) {
-                keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+                self.give_keyboard(Some(surface));
             }
         }
     }

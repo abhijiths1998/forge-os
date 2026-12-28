@@ -1,10 +1,11 @@
 //! Typing by another program (zwp_virtual_keyboard_v1: voice typing, wtype),
-//! and who may use it (wp-security-context).
+//! and who may use the privileged globals (wp-security-context). Programs that
+//! came in through a security context don't see this one, layer shell,
+//! screencopy, data control, the window list, or the security context manager.
 //!
 //! A virtual keyboard can write into whatever window has the keyboard, so:
-//! - programs that came in through a security context (Flatpak and other
-//!   sandboxes) don't see it, nor the security context manager itself;
-//!   XWayland doesn't either. A sandbox that connects to the plain socket
+//! - sandboxed programs (Flatpak and others) don't see it; XWayland sees none of
+//!   the privileged globals either. A sandbox that connects to the plain socket
 //!   can't be told apart from any other program;
 //! - while the session is locked its keys and modifiers go nowhere;
 //! - its keys go straight to the focused window: they never run a shortcut

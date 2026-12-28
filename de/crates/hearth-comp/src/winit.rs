@@ -309,11 +309,6 @@ impl Forge {
         for layer in layer_map_for_output(output).layers() {
             layer.send_frame(output, time, throttle, |_, _| Some(output.clone()));
         }
-        for (o, s) in &self.lock.surfaces {
-            if o == output {
-                smithay::desktop::utils::send_frames_surface_tree(s.wl_surface(), output, time, throttle, |_, _| Some(output.clone()));
-            }
-        }
         if let smithay::input::pointer::CursorImageStatus::Surface(s) = &self.cursor_status {
             smithay::desktop::utils::send_frames_surface_tree(s, output, time, throttle, |_, _| Some(output.clone()));
         }

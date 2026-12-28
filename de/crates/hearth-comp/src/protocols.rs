@@ -4,7 +4,10 @@
 //! games (pointer-constraints, relative-pointer, keyboard-shortcuts-
 //! inhibit), the taskbar (ext-foreign-toplevel-list), NVIDIA explicit sync
 //! (linux-drm-syncobj, real screens only), the clipboard manager protocol
-//! (wlr-data-control) and cursor-shape. The session lock is in lock.rs.
+//! (wlr-data-control) and cursor-shape.
+//!
+//! Every new global needs a decision: may a sandboxed app see it? If not,
+//! give it `vkeyboard::trusted` as its filter. (sandbox_tests.rs lists them.)
 
 use std::collections::HashMap;
 
@@ -80,7 +83,7 @@ impl Protocols {
             idle_notifier: IdleNotifierState::new(dh, handle.clone()),
             pointer_constraints: PointerConstraintsState::new::<Forge>(dh),
             relative_pointer: RelativePointerManagerState::new::<Forge>(dh),
-            foreign_toplevels: ForeignToplevelListState::new::<Forge>(dh),
+            foreign_toplevels: ForeignToplevelListState::new_with_filter::<Forge>(dh, crate::vkeyboard::trusted),
             foreign_handles: HashMap::new(),
             shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Forge>(dh),
             single_pixel: SinglePixelBufferState::new::<Forge>(dh),

@@ -94,6 +94,11 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, ()> for Forge {
     fn bind(_state: &mut Self, _dh: &DisplayHandle, _client: &Client, resource: New<ZwlrScreencopyManagerV1>, _data: &(), init: &mut DataInit<'_, Self>) {
         init.init(resource, ());
     }
+
+    // A sandboxed app asks the portal, which asks the user.
+    fn can_view(client: Client, _data: &()) -> bool {
+        crate::vkeyboard::trusted(&client)
+    }
 }
 
 impl Dispatch<ZwlrScreencopyManagerV1, ()> for Forge {

@@ -1040,18 +1040,9 @@ fn snap_elements(state: &mut Forge, output: &Output) -> Vec<ForgeElement> {
     out
 }
 
-/// Locked: only the lock screen (an external locker's surface, or ours over
-/// an opaque backdrop). Nothing of the session shows.
+/// Locked: only the lock screen, over an opaque backdrop. Nothing of the
+/// session shows.
 fn lock_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>) -> Vec<ForgeElement> {
-    let scale = output.current_scale().fractional_scale();
-    if state.lock.external {
-        if let Some((_, surface)) = state.lock.surfaces.iter().find(|(o, _)| o == output) {
-            return render_elements_from_surface_tree(renderer, surface.wl_surface(), (0, 0), scale, 1.0, Kind::Unspecified)
-                .into_iter()
-                .map(ForgeElement::Surface)
-                .collect();
-        }
-    }
     let speed = state.theme.theme.animations as f64;
     let now = Instant::now();
     // The wallpaper and backdrop are whole from the first frame: only the

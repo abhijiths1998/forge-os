@@ -32,6 +32,8 @@ mod motion_draw;
 mod panes;
 mod protocols;
 mod render;
+#[cfg(test)]
+mod sandbox_tests;
 mod rlimit;
 mod settings;
 mod shadow;

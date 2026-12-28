@@ -245,12 +245,12 @@ impl Forge {
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
         let xdg_decoration_state = XdgDecorationState::new::<Self>(&dh);
         let kde_decoration_state = KdeDecorationState::new::<Self>(&dh, DefaultMode::Server);
-        let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
+        let layer_shell_state = WlrLayerShellState::new_with_filter::<Self, _>(&dh, crate::vkeyboard::trusted);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
-        let data_control_state = DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), |_| true);
+        let data_control_state = DataControlState::new::<Self, _>(&dh, Some(&primary_selection_state), crate::vkeyboard::trusted);
         let mut seat_state = SeatState::new();
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, "seat0");
         let xkb = crate::input::xkb_config(&config.input);
@@ -337,7 +337,6 @@ impl Forge {
             safe_effects: false,
         };
         forge.rebuild_keybinds();
-        forge.init_session_lock();
         crate::vkeyboard::init(&dh);
         forge.apply_theme_overrides();
         forge
@@ -489,7 +488,7 @@ impl Forge {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
-    /// Came in through a security context: no typing into other windows.
+    /// Came in through a security context: see `vkeyboard::trusted`.
     pub sandboxed: bool,
 }
 

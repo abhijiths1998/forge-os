@@ -3,10 +3,8 @@
 //! (service `forge-lock`, else `login`) on a thread, so the screen keeps
 //! drawing while it runs.
 //!
-//! An external locker (swaylock, hyprlock) may lock through
-//! ext-session-lock instead; its surfaces are shown in place of ours. If it
-//! dies without unlocking, the session stays locked and our own lock screen
-//! takes over.
+//! This is the only locker: `ext-session-lock` is not offered, so no client can
+//! lock or unlock the session, and only the password here does.
 
 use std::{
     collections::HashMap,
@@ -15,23 +13,20 @@ use std::{
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    delegate_session_lock,
-    output::Output,
     reexports::{
         calloop::{
             channel::{Event as ChannelEvent, channel},
             timer::{TimeoutAction, Timer},
         },
-        wayland_server::protocol::wl_output::WlOutput,
     },
     utils::{SERIAL_COUNTER, Transform},
-    wayland::session_lock::{LockSurface, SessionLockHandler, SessionLockManagerState, SessionLocker},
 };
 use tiny_skia::{FillRule, PathBuilder, Pixmap, Transform as Tf};
 
 use crate::{
     deco::{draw_text_sized, font, paint, rounded_rect},
     state::Forge,
+    focus::KbFocus,
     theme::{Rgba, Theme},
 };
 
@@ -223,10 +218,6 @@ pub enum Piece {
 #[derive(Default)]
 pub struct LockState {
     locked: bool,
-    pub manager: Option<SessionLockManagerState>,
-    /// An ext-session-lock client holds the lock, with a surface per output.
-    pub external: bool,
-    pub surfaces: Vec<(Output, LockSurface)>,
     pub entry: Entry,
     /// By piece, output scale (bits) and whether its ink is light.
     drawn: HashMap<(Piece, u64, bool), MemoryRenderBuffer>,
@@ -279,11 +270,6 @@ impl LockState {
 }
 
 impl Forge {
-    pub fn init_session_lock(&mut self) {
-        // Any client may lock (screen lockers are ordinary clients).
-        self.lock.manager = Some(SessionLockManagerState::new::<Forge, _>(&self.display_handle, |_| true));
-    }
-
     /// Lock now, with Forge's own lock screen.
     pub fn lock_screen(&mut self) {
         if self.lock.locked {
@@ -295,7 +281,9 @@ impl Forge {
         self.lock.leaving = None;
         self.lock.entry = Entry::default();
         self.lock.generation += 1;
-        self.switcher.close();
+        // Keys, buttons and drags in progress are let go: a grab would keep
+        // the pointer on its window behind the lock.
+        self.reset_input();
         // No client's picture stays on the pointer.
         self.cursor_status = smithay::input::pointer::CursorImageStatus::default_named();
         // Nothing keeps the keyboard or pointer while locked.
@@ -325,25 +313,30 @@ impl Forge {
 
     fn unlock_now(&mut self) {
         tracing::info!("unlocked");
-        // Our own screen fades to the desktop; a locker's surface just goes.
-        self.lock.leaving = (!self.lock.external).then(Instant::now);
+        // The lock screen fades to the desktop.
+        self.lock.leaving = Some(Instant::now());
         self.lock.locked = false;
-        self.lock.external = false;
-        self.lock.surfaces.clear();
         self.lock.entry = Entry::default();
         self.ipc_event(forge_ipc::Event::Locked { locked: false });
         if let Some(top) = self.top_window() {
             self.focus_window(&top);
         }
+        // A launcher or the like that appeared behind the lock takes over.
+        self.focus_exclusive_layer();
         self.request_redraw_all();
     }
 
-    /// A key while our own lock screen is up.
+    /// Gives a surface the keyboard: nothing gets it while locked, not even a
+    /// window or layer that appears then.
+    pub fn give_keyboard(&mut self, focus: Option<KbFocus>) {
+        let focus = focus.filter(|_| !self.lock.locked);
+        let keyboard = self.seat.get_keyboard().unwrap();
+        keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+    }
+
+    /// A key while the lock screen is up.
     pub fn lock_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>) {
         use smithay::input::keyboard::Keysym as K;
-        if self.lock.external {
-            return;
-        }
         match sym {
             K::Return | K::KP_Enter => self.check_password(),
             K::BackSpace => self.lock.entry.pop(),
@@ -518,61 +511,6 @@ fn shape_path(shape: u8, x: f32, y: f32, r: f32) -> Option<tiny_skia::Path> {
         }
     }
     pb.finish()
-}
-
-// --- ext-session-lock: external lockers ------------------------------------------------
-
-impl SessionLockHandler for Forge {
-    fn lock_state(&mut self) -> &mut SessionLockManagerState {
-        self.lock.manager.as_mut().expect("session lock manager")
-    }
-
-    fn lock(&mut self, confirmation: SessionLocker) {
-        if !self.lock.locked {
-            self.lock_screen();
-        }
-        self.lock.external = true;
-        confirmation.lock();
-        self.request_redraw_all();
-    }
-
-    fn unlock(&mut self) {
-        // Only the locker that holds the lock can unlock (smithay checks it).
-        if self.lock.external {
-            self.unlock_now();
-        }
-    }
-
-    fn new_surface(&mut self, surface: LockSurface, wl_output: WlOutput) {
-        let Some(output) = Output::from_resource(&wl_output) else { return };
-        if let Some(mode) = output.current_mode() {
-            let scale = output.current_scale().fractional_scale();
-            let size: smithay::utils::Size<i32, smithay::utils::Logical> = mode.size.to_f64().to_logical(scale).to_i32_round();
-            surface.with_pending_state(|s| s.size = Some(smithay::utils::Size::<u32, smithay::utils::Logical>::from((size.w as u32, size.h as u32))));
-            surface.send_configure();
-        }
-        let keyboard = self.seat.get_keyboard().unwrap();
-        keyboard.set_focus(self, Some(surface.wl_surface().clone().into()), SERIAL_COUNTER.next_serial());
-        self.lock.surfaces.retain(|(o, _)| o != &output);
-        self.lock.surfaces.push((output, surface));
-        self.request_redraw_all();
-    }
-}
-delegate_session_lock!(Forge);
-
-impl Forge {
-    /// An external locker that went away leaves our own lock screen up.
-    pub fn check_lock_clients(&mut self) {
-        if !self.lock.external {
-            return;
-        }
-        self.lock.surfaces.retain(|(_, s)| s.alive());
-        if self.lock.surfaces.is_empty() {
-            tracing::warn!("the screen locker went away; Forge's lock screen takes over");
-            self.lock.external = false;
-            self.request_redraw_all();
-        }
-    }
 }
 
 #[cfg(test)]

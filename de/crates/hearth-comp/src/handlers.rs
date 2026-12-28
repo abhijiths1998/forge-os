@@ -112,7 +112,6 @@ impl CompositorHandler for Forge {
 
     fn commit(&mut self, surface: &WlSurface) {
         self.request_redraw_all();
-        self.check_lock_clients();
         // A shell layer taking its buffer away (a menu closing): keep what
         // it showed for its fade-out, before the textures go.
         self.layer_unmapping(surface);

@@ -8,7 +8,7 @@ Date: 2026-11-21 · Status: implemented, nested-tested; DRM untested since the p
 activation, fractional scale, viewporter, idle-inhibit/notify, pointer
 constraints, relative pointer, keyboard-shortcuts-inhibit, foreign toplevel
 list, drm-syncobj, data-control, cursor-shape, single-pixel), `lock`
-(PAM lock screen + ext-session-lock), `layout` (workspaces, snapping,
+(PAM lock screen), `layout` (workspaces, snapping,
 master-stack tiling), `switcher` (alt-tab), `wallpaper`, `idle`, `shadow`,
 `settings` (forge.toml hot reload, outputs), `ipc` (forge.sock),
 `udev`/`winit` backends, plus the ported `render`, `glass`, `deco`,
@@ -23,8 +23,12 @@ master-stack tiling), `switcher` (alt-tab), `wallpaper`, `idle`, `shadow`,
   eventfds, plus pre-commit blockers (acquire point, else dmabuf fence) so
   no buffer is drawn before the client's GPU work is done.
 - **Lock screen drawn by the compositor**, password via PAM (`forge-lock`
-  service, else `login`) on a thread. External lockers via
-  ext-session-lock; if one dies, Forge's own lock screen takes over.
+  service, else `login`) on a thread. It is the only locker:
+  ext-session-lock is not offered (since 2.0), because any client could take
+  the lock over and release it without the password. swaylock and hyprlock
+  don't work here.
+- **Sandboxed apps** (wp-security-context) don't see layer shell, screencopy,
+  data control, the window list, virtual keyboard or security context.
 - **XWayland: built-in X11 WM kept** (it already ran Steam games on 31 Oct)
   instead of xwayland-satellite (not packaged on Arch here). Revisit if X11
   bugs ever reach the compositor.
