@@ -185,6 +185,29 @@ async fn a_box_that_may_notify_reaches_notifications_and_nothing_else() {
     host.call_method(Some(N), NP, Some(N), "CloseNotification", &boxes).await.unwrap();
     assert!(!history().1.contains_key(&boxes));
 
+    // A file a box names is never looked at, and its icon is who it is. The
+    // same from the user's own program is read by the daemon, which hands the
+    // shell its own copy.
+    let picture = sandbox.root.join("picture.svg");
+    std::fs::write(&picture, "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='red'/></svg>").unwrap();
+    let path = picture.to_str().unwrap();
+    let shown = |id: u32| match desktop(DaemonRequest::DaemonState) {
+        DaemonReply::Daemon(s) => s.notifications.into_iter().find(|n| n.id == id).map(|n| (n.image, n.app_icon)).unwrap(),
+        other => panic!("{other:?}"),
+    };
+    let naming = async |bus: &Connection| -> u32 {
+        let hints: HashMap<&str, Value> = HashMap::from([("image-path", Value::from(format!("file://{path}")))]);
+        let body = ("app", 0u32, path, "picture", "body", Vec::<&str>::new(), hints, -1i32);
+        bus.call_method(Some(N), NP, Some(N), "Notify", &body).await.unwrap().body().deserialize().unwrap()
+    };
+    let (image, icon) = shown(naming(&boxed).await);
+    assert_eq!(image, None, "a box's path reached the shell");
+    assert!(icon.starts_with("file.hostile.h"), "{icon}");
+    let (image, icon) = shown(naming(&host).await);
+    let image = image.expect("the user's own picture");
+    assert!(image.starts_with(p.runtime.to_str().unwrap()) && image.ends_with(".png"), "{image}");
+    assert_eq!(icon, "");
+
     app.0.stdin.take().unwrap().write_all(b"\n").unwrap();
     app.0.wait().unwrap();
 }

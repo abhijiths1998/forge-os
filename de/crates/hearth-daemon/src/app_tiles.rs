@@ -114,7 +114,7 @@ fn checked_png(bytes: Vec<u8>) -> Option<Vec<u8>> {
 
 /// An SVG drawn to a PNG. Nothing outside the file is read: no linked or
 /// embedded pictures, no fonts.
-fn drawn_svg(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn drawn_svg(bytes: &[u8]) -> Option<Vec<u8>> {
     use resvg::{tiny_skia, usvg};
     // Compressed files can unpack to anything.
     if bytes.starts_with(&[0x1f, 0x8b]) {

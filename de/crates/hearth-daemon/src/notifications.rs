@@ -3,9 +3,14 @@
 use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, sync::Arc, sync::atomic::Ordering};
 
 use forge_ipc::{Event, Notification, NotificationAction};
-use zbus::{interface, message::Header, zvariant::{OwnedValue, Structure}};
+use zbus::{
+    interface,
+    message::Header,
+    zvariant::{Array, OwnedValue, Structure},
+};
 
 use crate::{
+    picture,
     state::{Ctx, Hub},
     util::{now_ms, runtime_forge_dir},
 };
@@ -13,6 +18,8 @@ use crate::{
 pub const PATH: &str = "/org/freedesktop/Notifications";
 pub const NAME: &str = "org.freedesktop.Notifications";
 const HISTORY_CAP: usize = 100;
+/// The longest image data looked at (`picture` checks it against its size).
+const MAX_DATA: usize = 16 << 20;
 
 // NotificationClosed reasons.
 pub const DISMISSED: u32 = 2;
@@ -34,7 +41,7 @@ pub type Owners = BTreeMap<u32, Owner>;
 
 /// The sandboxed app behind a caller. Its bus proxy carries `.flatpak-info`;
 /// a caller that can't be looked at counts as an app of its own.
-async fn sandboxed(bus: &zbus::Connection, sender: &str) -> Option<String> {
+pub async fn sandboxed(bus: &zbus::Connection, sender: &str) -> Option<String> {
     let unknown = || Some(sender.to_string());
     let dbus = "org.freedesktop.DBus";
     let Ok(reply) = bus.call_method(Some(dbus), "/org/freedesktop/DBus", Some(dbus), "GetConnectionUnixProcessID", &sender).await else {
@@ -57,55 +64,95 @@ fn image_path(id: u32) -> PathBuf {
     runtime_forge_dir().join(format!("notif-{id}.png"))
 }
 
-/// Raw `(iiibiiay)` image data to a PNG file.
-pub fn write_png(path: &std::path::Path, width: i32, height: i32, rowstride: i32, bits: i32, channels: i32, data: &[u8]) -> Result<(), String> {
-    if bits != 8 || width <= 0 || height <= 0 || !(3..=4).contains(&channels) {
-        return Err("unsupported image format".into());
+/// What is kept of other programs' words.
+const APP_NAME_CHARS: usize = 100;
+const SUMMARY_CHARS: usize = 500;
+const BODY_CHARS: usize = 4000;
+const ACTIONS: usize = 8;
+const ACTION_CHARS: usize = 100;
+/// Stored pictures: how many, and how large a side (so 26 MB at the very most).
+const IMAGES: usize = HISTORY_CAP;
+const IMAGE_SIDE: u32 = 256;
+
+pub fn clip(mut s: String, chars: usize) -> String {
+    if let Some((end, _)) = s.char_indices().nth(chars) {
+        s.truncate(end);
     }
-    let (w, h, c) = (width as usize, height as usize, channels as usize);
-    let stride = rowstride.max(0) as usize;
-    if stride < w * c || data.len() < stride * (h - 1) + w * c || w * h > 4096 * 4096 {
-        return Err("bad image data".into());
-    }
-    let mut pixels = Vec::with_capacity(w * h * c);
-    for row in 0..h {
-        pixels.extend_from_slice(&data[row * stride..row * stride + w * c]);
-    }
-    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), width as u32, height as u32);
-    enc.set_color(if c == 4 { png::ColorType::Rgba } else { png::ColorType::Rgb });
-    enc.set_depth(png::BitDepth::Eight);
-    enc.write_header().and_then(|mut w| w.write_image_data(&pixels)).map_err(|e| e.to_string())
+    s
 }
 
-fn hint_image(id: u32, hints: &HashMap<String, OwnedValue>) -> Option<String> {
-    for key in ["image-path", "image_path"] {
-        if let Some(Ok(p)) = hints.get(key).map(|v| v.downcast_ref::<&str>())
-            && !p.is_empty()
-        {
-            return Some(p.strip_prefix("file://").unwrap_or(p).to_string());
-        }
-    }
-    for key in ["image-data", "image_data", "icon_data"] {
-        let Some(v) = hints.get(key) else { continue };
-        let Ok(s) = v.downcast_ref::<&Structure>() else { continue };
+/// The pairs that fit. A key is what the app is told back, so a long one is
+/// left out rather than cut.
+fn actions_of(actions: Vec<String>) -> Vec<NotificationAction> {
+    let pairs = actions.as_chunks::<2>().0.iter();
+    pairs
+        .filter(|p| p[0].chars().count() <= ACTION_CHARS)
+        .take(ACTIONS)
+        .map(|p| NotificationAction { key: p[0].clone(), label: clip(p[1].clone(), ACTION_CHARS) })
+        .collect()
+}
+
+/// The pixels among the hints, made into our own PNG.
+fn hint_pixels(hints: &HashMap<String, OwnedValue>) -> Option<Vec<u8>> {
+    ["image-data", "image_data", "icon_data"].iter().find_map(|key| {
+        let s = hints.get(*key)?.downcast_ref::<&Structure>().ok()?;
         let f = s.fields();
         if f.len() != 7 {
-            continue;
+            return None;
         }
-        let ints: Vec<i32> = [0, 1, 2, 4, 5].iter().filter_map(|&i| f[i].downcast_ref::<i32>().ok()).collect();
-        let Ok(data) = Vec::<u8>::try_from(f[6].try_clone().ok()?) else { continue };
-        if ints.len() != 5 {
-            continue;
+        let int = |i: usize| f[i].downcast_ref::<i32>().ok();
+        // Asked how long before it is copied.
+        if f[6].downcast_ref::<&Array>().ok()?.len() > MAX_DATA {
+            return None;
         }
-        let path = image_path(id);
-        match write_png(&path, ints[0], ints[1], ints[2], ints[3], ints[4], &data) {
-            Ok(()) => return Some(path.to_string_lossy().into_owned()),
-            Err(e) => tracing::debug!("notification image: {e}"),
-        }
+        let data = Vec::<u8>::try_from(f[6].try_clone().ok()?).ok()?;
+        picture::from_pixels(int(0)?, int(1)?, int(2)?, int(4)?, int(5)?, &data, IMAGE_SIDE)
+    })
+}
+
+/// What a notification shows, and what it says its icon is.
+///
+/// A boxed app's paths are never looked at: only pixels it sends itself, and
+/// its icon is its own, by the id Touchstone knows it by. For the user's own
+/// programs a file is read here and copied; a theme's icon name is passed on.
+fn pictured(boxed: bool, app_icon: &str, hints: &HashMap<String, OwnedValue>) -> (Option<String>, Option<Vec<u8>>) {
+    if boxed {
+        return (None, hint_pixels(hints));
     }
-    None
+    let named = ["image-path", "image_path"]
+        .iter()
+        .find_map(|k| hints.get(*k).and_then(|v| v.downcast_ref::<&str>().ok()))
+        .filter(|p| !p.is_empty());
+    let copy = |p: &str| picture::local(p).and_then(|p| picture::from_file(&p, IMAGE_SIDE));
+    let found = named
+        .and_then(copy)
+        .or_else(|| hint_pixels(hints))
+        .or_else(|| copy(app_icon));
+    let name = named.filter(|p| found.is_none() && !p.contains('/') && !p.contains(':'));
+    (name.map(|n| clip(n.to_string(), ACTION_CHARS)), found)
+}
+
+/// The name a boxed app is known by: its menu entry's, else what its id says.
+fn identity_name(app: &str, data_dirs: &[PathBuf]) -> String {
+    // `unpacked.<name>.h<hash>` and `file.<name>.h<hash>`, or a desktop id.
+    let made = ["unpacked.", "file."].iter().find_map(|p| app.strip_prefix(p)).and_then(|r| r.rsplit_once(".h")).map(|r| r.0);
+    let mut entries = vec![format!("{app}.desktop")];
+    entries.extend(made.filter(|_| app.starts_with("unpacked.")).map(|m| format!("smelter-{m}.desktop")));
+    let named = entries.iter().filter(|e| !e.contains('/')).find_map(|entry| {
+        data_dirs.iter().find_map(|d| {
+            let text = std::fs::read_to_string(d.join("applications").join(entry)).ok()?;
+            text.lines().skip_while(|l| l.trim() != "[Desktop Entry]").find_map(|l| l.strip_prefix("Name=")).map(str::to_string)
+        })
+    });
+    clip(named.unwrap_or_else(|| made.unwrap_or(app).to_string()), APP_NAME_CHARS)
+}
+
+fn data_dirs() -> Vec<PathBuf> {
+    let home = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
+    let system = std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    home.into_iter().chain(std::env::split_paths(&system)).filter(|p| p.is_absolute()).collect()
 }
 
 /// A notification from the desktop itself (low battery and the like).
@@ -222,15 +269,43 @@ impl Notifications {
         let id = if exists { replaces_id } else { hub.next_notification_id.fetch_add(1, Ordering::Relaxed) };
         let urgency = hints.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()).map_or(1, |u| u.min(2) as u32);
         let transient = hints.get("transient").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
-        let image = hint_image(id, &hints).or_else(|| app_icon.starts_with('/').then(|| app_icon.clone()));
-        let actions = actions.as_chunks::<2>().0.iter().map(|p| NotificationAction { key: p[0].clone(), label: p[1].clone() }).collect();
+        // Reading and decoding stay off the bus's thread.
+        let boxed = app.is_some();
+        let icon = clip(app_icon, 4096);
+        let (given, pixels) = {
+            let icon = icon.clone();
+            tokio::task::spawn_blocking(move || pictured(boxed, &icon, &hints)).await.unwrap_or_default()
+        };
+        let path = image_path(id);
+        let image = match pixels.map(|p| picture::save(&path, &p)) {
+            Some(Ok(())) => {
+                picture::keep_newest(&runtime_forge_dir(), "notif-", IMAGES);
+                Some(path.to_string_lossy().into_owned())
+            }
+            _ => {
+                // A replaced notification's old picture goes with it.
+                let _ = std::fs::remove_file(&path);
+                given
+            }
+        };
+        // Who it is: for a boxed app, what Touchstone says; a caller that
+        // could not be looked at (its bus name) may be a box that hung up at once,
+        // so neither its icon nor the name it gives is believed.
+        let (app_name, app_icon) = match app.as_deref() {
+            Some(a) if a.starts_with(':') => ("Unknown app".to_string(), String::new()),
+            Some(a) => (identity_name(a, &data_dirs()), a.to_string()),
+            None => {
+                let name = if icon.contains('/') || icon.contains(':') { String::new() } else { icon };
+                (clip(app_name, APP_NAME_CHARS), name)
+            }
+        };
         let n = Notification {
             id,
             app_name,
             app_icon,
-            summary,
-            body,
-            actions,
+            summary: clip(summary, SUMMARY_CHARS),
+            body: clip(body, BODY_CHARS),
+            actions: actions_of(actions),
             urgency,
             time_ms: now_ms(),
             timeout_ms: expire_timeout,
@@ -272,7 +347,7 @@ pub fn clean_images() {
     if let Ok(d) = std::fs::read_dir(runtime_forge_dir()) {
         for e in d.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with("notif-") && n.ends_with(".png") {
+            if n.starts_with("notif-") || n.starts_with("art-") {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -304,12 +379,54 @@ mod tests {
     }
 
     #[test]
-    fn png_written() {
-        let p = std::env::temp_dir().join(format!("hearth-daemon-test-{}.png", std::process::id()));
-        write_png(&p, 2, 2, 8, 16, 4, &[0u8; 16]).unwrap_err();
-        let data = vec![200u8; 8 * 2];
-        write_png(&p, 2, 2, 8, 8, 4, &data).unwrap();
-        assert!(std::fs::read(&p).unwrap().starts_with(&[0x89, b'P', b'N', b'G']));
-        let _ = std::fs::remove_file(p);
+    fn a_boxed_apps_paths_are_never_read_and_the_users_are_copied() {
+        let dir = std::env::temp_dir().join(format!("hearth-notif-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("x.png");
+        std::fs::write(&file, picture::from_pixels(2, 2, 8, 8, 4, &[200; 16], 256).unwrap()).unwrap();
+        let path = file.to_str().unwrap();
+        let text = |v: &str| OwnedValue::try_from(zbus::zvariant::Value::from(v)).unwrap();
+        for key in ["image-path", "image_path"] {
+            for value in [path.to_string(), format!("file://{path}"), "firefox".into()] {
+                let hints = HashMap::from([(key.to_string(), text(&value))]);
+                assert_eq!(pictured(true, path, &hints), (None, None), "{key} {value}");
+            }
+            let hints = HashMap::from([(key.to_string(), text(&format!("file://{path}")))]);
+            let (name, copy) = pictured(false, "", &hints);
+            assert!(name.is_none() && copy.is_some());
+        }
+        assert!(pictured(false, path, &HashMap::new()).1.is_some());
+        assert_eq!(pictured(false, "/dev/zero", &HashMap::new()), (None, None));
+        let data = (2, 2, 8, true, 8, 4, vec![9u8; 16]);
+        let hints = HashMap::from([("image-data".to_string(), OwnedValue::try_from(zbus::zvariant::Value::from(data)).unwrap())]);
+        assert!(pictured(true, path, &hints).1.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn words_are_kept_short() {
+        assert_eq!(clip("é".repeat(600), SUMMARY_CHARS).chars().count(), SUMMARY_CHARS);
+        let many: Vec<String> = (0..100).flat_map(|i| [i.to_string(), "l".repeat(9000)]).collect();
+        let kept = actions_of([vec!["k".repeat(9000), "x".into()], many].concat());
+        assert_eq!((kept.len(), kept[0].key.as_str(), kept[0].label.len()), (ACTIONS, "0", ACTION_CHARS));
+    }
+
+    #[test]
+    fn a_boxed_app_is_named_by_who_it_is() {
+        let dir = std::env::temp_dir().join(format!("hearth-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("applications")).unwrap();
+        for (file, name) in [("org.x.App.desktop", "Real App"), ("smelter-deb-hello.desktop", "Hello")] {
+            std::fs::write(dir.join("applications").join(file), format!("[Desktop Entry]\nName={name}\n")).unwrap();
+        }
+        let dirs = [dir.clone()];
+        for (id, name) in [
+            ("org.x.App", "Real App"),
+            ("unpacked.deb-hello.h0123456789abcdef", "Hello"),
+            ("file.Reel.h0123456789abcdef", "Reel"),
+            ("org.y.Other", "org.y.Other"),
+        ] {
+            assert_eq!(identity_name(id, &dirs), name);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

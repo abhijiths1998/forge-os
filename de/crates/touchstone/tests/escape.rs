@@ -661,3 +661,39 @@ fn folders_that_may_not_be_handed_out() {
         assert_eq!(names(f), Vec::<String>::new(), "{f:?}");
     }
 }
+
+#[test]
+fn graphics_access_shows_only_the_cards_own_files() {
+    if !Path::new("/dev/dri/renderD128").exists() {
+        eprintln!("no render node here: not tried");
+        return;
+    }
+    const RENDERER: &str = "eglinfo -B -p surfaceless 2>/dev/null | grep -m1 'OpenGL core profile renderer'";
+    let mut world = World::new();
+    world.start_broker();
+    let script = world.sandbox.paths.home.join("gpu.sh");
+    put(&script, &format!("#!/bin/sh\nfind /sys -type f -o -type l\necho ==\n{RENDERER}\nnvidia-smi -L 2>/dev/null\ntrue\n"));
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let app = launcher::resolve(&world.sandbox.paths, script.to_str().unwrap(), &[]).unwrap().id;
+    let password = Some(touchstone::ipc::Secret(b"sesame".to_vec()));
+    world.admin().request(Request::SetRisks { app, x11: false, userns: false, gpu: true, password }).unwrap();
+    let out = world.env(TOUCHSTONE).arg("run").arg(&script).output().unwrap();
+    assert!(out.status.success());
+    let out = String::from_utf8(out.stdout).unwrap();
+    let (sys, driver) = out.split_once("==\n").unwrap();
+    assert!(sys.contains("/vendor\n") && sys.contains("/sys/dev/char/226:"), "{sys}");
+    let told: Vec<&str> = sys
+        .lines()
+        .filter(|l| !l.starts_with("/sys/devices/system/"))
+        .filter(|l| ["/net/", "edid", "serial", "card", "i2c", "/sys/class", "/sys/bus", "usb", "dmi"].iter().any(|w| l.contains(w)))
+        .collect();
+    assert!(told.is_empty(), "{} things a box need not know, such as {:?}", told.len(), &told[..told.len().min(5)]);
+    // And the card still draws, if it does outside.
+    let outside = Command::new("sh").args(["-c", RENDERER]).output().unwrap();
+    let outside = String::from_utf8(outside.stdout).unwrap();
+    assert!(driver.starts_with(&outside), "outside: {outside:?}, inside: {driver:?}");
+    if Command::new("nvidia-smi").arg("-L").output().is_ok_and(|o| o.status.success()) {
+        assert!(driver.contains("GPU 0:"), "{driver}");
+    }
+    eprintln!("inside: {driver}");
+}

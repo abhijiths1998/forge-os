@@ -395,8 +395,11 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
                 arg!("--dev-bind-try", d.path(), d.path());
             }
         }
-        for p in ["/sys/dev/char", "/sys/devices"] {
-            arg!("--ro-bind-try", p, p);
+        for part in gpu_sysfs(Path::new("/sys")) {
+            match part {
+                Sys::File(p) => arg!("--ro-bind-try", &p, &p),
+                Sys::Link(target, at) => arg!("--symlink", target, at),
+            }
         }
     }
     if grants.x11 && let Some((n, authority)) = &session.x11 {
@@ -411,6 +414,59 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     }
     arg!("--chdir", home);
     a
+}
+
+/// One thing of `/sys` a box with graphics gets.
+enum Sys {
+    File(PathBuf),
+    /// Its target and where it is.
+    Link(PathBuf, PathBuf),
+}
+
+/// What a graphics driver reads there: for each render node, the node and the
+/// identifying files of its own card; the processors, the memory layout and
+/// whether NVIDIA's modules are there.
+/// All of `/sys/devices` would also tell the box network addresses, serial
+/// numbers and, through the card's outputs, which monitors are attached.
+fn gpu_sysfs(sys: &Path) -> Vec<Sys> {
+    const CARD: [&str; 14] = [
+        "uevent", "vendor", "device", "subsystem_vendor", "subsystem_device", "revision", "class", "config", "boot_vga",
+        "numa_node", "local_cpulist", "local_cpus", "max_link_speed", "max_link_width",
+    ];
+    let mut out: Vec<Sys> = ["devices/system/cpu", "devices/system/node", "devices/system/memory/block_size_bytes"]
+        .iter()
+        .map(|p| Sys::File(sys.join(p)))
+        .collect();
+    // NVIDIA's libraries give up unless they see that the module is loaded.
+    for module in ["nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_uvm"] {
+        out.push(Sys::File(sys.join("module").join(module).join("initstate")));
+    }
+    let link = |out: &mut Vec<Sys>, at: PathBuf| {
+        if let Ok(target) = fs::read_link(&at) {
+            out.push(Sys::Link(target, at));
+        }
+    };
+    for entry in fs::read_dir(sys.join("class/drm")).into_iter().flatten().flatten() {
+        if !entry.file_name().as_bytes().starts_with(b"renderD") {
+            continue;
+        }
+        let (Ok(node), Ok(root)) = (fs::canonicalize(entry.path()), fs::canonicalize(sys)) else { continue };
+        let (Ok(number), Ok(below)) = (fs::read_to_string(node.join("dev")), node.strip_prefix(&root)) else { continue };
+        out.push(Sys::Link(Path::new("../..").join(below), sys.join("dev/char").join(number.trim())));
+        out.extend(["dev", "uevent"].map(|f| Sys::File(node.join(f))));
+        link(&mut out, node.join("device"));
+        link(&mut out, node.join("subsystem"));
+        let Ok(mut card) = fs::canonicalize(node.join("device")) else { continue };
+        // A virtual machine's card is a virtio device on a PCI one.
+        let virtio = fs::read_link(card.join("subsystem")).is_ok_and(|t| t.ends_with("virtio"));
+        for _ in 0..=usize::from(virtio) {
+            out.extend(CARD.map(|f| Sys::File(card.join(f))));
+            link(&mut out, card.join("subsystem"));
+            link(&mut out, card.join("driver"));
+            card.pop();
+        }
+    }
+    out
 }
 
 /// An unpacked package's `usr` or `opt`, laid under the system's: what it

@@ -137,6 +137,10 @@ fn value_len(b: &[u8]) -> Option<usize> {
 }
 
 /// A proplist's entries (key, the whole entry's bytes) and its length.
+///
+/// An entry is a string, a number and some bytes, and nothing else is measured:
+/// a proplist in an entry's place is refused unread, so that no depth of them
+/// can run the stack out.
 #[allow(clippy::type_complexity)]
 fn proplist(b: &[u8]) -> Option<(Vec<(&[u8], &[u8])>, usize)> {
     if b.first() != Some(&b'P') {
@@ -148,14 +152,14 @@ fn proplist(b: &[u8]) -> Option<(Vec<(&[u8], &[u8])>, usize)> {
             b'N' => return Some((entries, at + 1)),
             b't' => {
                 let key = value_len(b.get(at..)?)?;
+                if b.get(at + key) != Some(&b'L') {
+                    return None;
+                }
                 let size = value_len(b.get(at + key..)?)?;
-                if b[at + key] != b'L' {
+                if b.get(at + key + size) != Some(&b'x') {
                     return None;
                 }
                 let data = value_len(b.get(at + key + size..)?)?;
-                if b[at + key + size] != b'x' {
-                    return None;
-                }
                 entries.push((&b[at + 1..at + key - 1], &b[at..at + key + size + data]));
                 at += key + size + data;
             }
@@ -677,6 +681,19 @@ mod tests {
         // Hung up, with nothing more forwarded.
         assert!(next(&mut server).is_err());
         assert!(next(&mut client).is_err());
+    }
+
+    #[test]
+    fn proplists_in_proplists_are_refused_and_the_client_hung_up_on() {
+        // 3 MB of them, in each place an entry has: a stack frame each.
+        for open in [&b"Pt\0"[..], b"Pt\0L\0\0\0\0"] {
+            let deep = open.repeat(3 * (1 << 20) / open.len());
+            assert!(values(&deep).is_none());
+            let (mut client, mut server) = rig("deep");
+            client.write_all(&command(cmd::UPDATE_CLIENT_PROPLIST, 1, &deep)).unwrap();
+            assert!(next(&mut server).is_err(), "nothing forwarded");
+            assert!(next(&mut client).is_err(), "hung up");
+        }
     }
 
     #[test]

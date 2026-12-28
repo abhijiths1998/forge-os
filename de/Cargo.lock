@@ -1362,6 +1362,7 @@ dependencies = [
  "forge-wallpaper",
  "forge_ipc",
  "futures-util",
+ "image",
  "inotify",
  "libc",
  "libpulse-binding",

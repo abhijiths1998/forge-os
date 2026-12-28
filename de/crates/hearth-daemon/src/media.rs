@@ -1,15 +1,26 @@
 //! MPRIS: show the playing player, else the most recently active one.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::Path,
+    sync::Arc,
+    time::Duration,
+};
 
 use forge_ipc::{Media, MediaAction};
 use futures_util::StreamExt;
 use zbus::{Connection, MatchRule, MessageStream, message::Type as MsgType, zvariant::OwnedValue};
 
 use crate::{
+    notifications::{clip, sandboxed},
+    picture,
     state::Ctx,
-    util::{Props, get_all, pget},
+    util::{Props, get_all, pget, runtime_forge_dir},
 };
+
+const ART_SIDE: u32 = 512;
+const TEXT_CHARS: usize = 500;
 
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const OBJ: &str = "/org/mpris/MediaPlayer2";
@@ -60,10 +71,10 @@ fn pick(mut cands: Vec<Candidate>) -> Option<Candidate> {
 fn to_media(c: &Candidate) -> Media {
     let meta: HashMap<String, OwnedValue> = pget(&c.props, "Metadata").unwrap_or_default();
     Media {
-        player: c.identity.clone(),
-        title: pget::<String>(&meta, "xesam:title").unwrap_or_default(),
-        artist: pget::<Vec<String>>(&meta, "xesam:artist").map(|a| a.join(", ")).or_else(|| pget::<String>(&meta, "xesam:artist")).unwrap_or_default(),
-        album: pget::<String>(&meta, "xesam:album").unwrap_or_default(),
+        player: clip(c.identity.clone(), TEXT_CHARS),
+        title: clip(pget::<String>(&meta, "xesam:title").unwrap_or_default(), TEXT_CHARS),
+        artist: clip(pget::<Vec<String>>(&meta, "xesam:artist").map(|a| a.join(", ")).or_else(|| pget::<String>(&meta, "xesam:artist")).unwrap_or_default(), TEXT_CHARS),
+        album: clip(pget::<String>(&meta, "xesam:album").unwrap_or_default(), TEXT_CHARS),
         art_url: pget::<String>(&meta, "mpris:artUrl").unwrap_or_default(),
         playing: c.playing,
         can_next: pget::<bool>(&c.props, "CanGoNext").unwrap_or(false),
@@ -76,6 +87,34 @@ fn to_media(c: &Candidate) -> Media {
             .max(0)
             / 1000) as u64,
     }
+}
+
+/// The player's cover, as a copy of our own. A boxed player's paths are never
+/// looked at, and nothing is fetched from the web: both have no cover.
+async fn art(bus: &Connection, name: &str, url: String) -> String {
+    let Some(path) = picture::local(&url) else { return String::new() };
+    if sandboxed(bus, name).await.is_some() {
+        return String::new();
+    }
+    tokio::task::spawn_blocking(move || copy_art(&path, &runtime_forge_dir())).await.unwrap_or_default()
+}
+
+/// `dir/art-<which>.png` for the file at `path`, as a `file:` URL, or nothing.
+/// Made once for each state of the file.
+fn copy_art(path: &Path, dir: &Path) -> String {
+    let Ok(meta) = std::fs::metadata(path) else { return String::new() };
+    let mut which = DefaultHasher::new();
+    (path, meta.len(), meta.modified().ok()).hash(&mut which);
+    let copy = dir.join(format!("art-{:016x}.png", which.finish()));
+    if !copy.is_file() {
+        let Some(png) = picture::from_file(path, ART_SIDE) else { return String::new() };
+        if picture::save(&copy, &png).is_err() {
+            return String::new();
+        }
+        // A few, so that one being read stays while the next arrives.
+        picture::keep_newest(dir, "art-", 4);
+    }
+    format!("file://{}", copy.display())
 }
 
 pub async fn run(ctx: Arc<Ctx>) {
@@ -131,7 +170,14 @@ pub async fn run(ctx: Arc<Ctx>) {
             }
         }
         first = false;
-        let media = pick(candidates(&c, &recent).await).map(|c| to_media(&c));
+        let media = match pick(candidates(&c, &recent).await) {
+            Some(player) => {
+                let mut media = to_media(&player);
+                media.art_url = art(&c, &player.name, media.art_url).await;
+                Some(media)
+            }
+            None => None,
+        };
         ctx.hub.set(|s| &mut s.media, media);
     }
 }
@@ -154,5 +200,23 @@ impl Ctx {
             MediaAction::Stop => "Stop",
         };
         self.session.call_method(Some(name.as_str()), OBJ, Some(PLAYER), method, &()).await.map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn art_is_our_copy_of_a_real_picture() {
+        let dir = std::env::temp_dir().join(format!("hearth-art-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cover = dir.join("cover.png");
+        std::fs::write(&cover, picture::from_pixels(2, 2, 8, 8, 4, &[9; 16], 256).unwrap()).unwrap();
+        let url = copy_art(&cover, &dir);
+        assert!(url.starts_with("file://") && url.contains("/art-"), "{url}");
+        assert_eq!(copy_art(&cover, &dir), url);
+        assert_eq!(copy_art(Path::new("/dev/zero"), &dir), "");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

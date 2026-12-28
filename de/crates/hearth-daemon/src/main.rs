@@ -11,6 +11,7 @@ mod ipc;
 mod media;
 mod network;
 mod notifications;
+mod picture;
 mod power;
 mod power_policy;
 mod settings;
