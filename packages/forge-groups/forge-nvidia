@@ -17,6 +17,7 @@ ARCHIVE="https://archive.archlinux.org/packages"
 HELD=(nvidia-open-dkms nvidia-dkms nvidia-open nvidia nvidia-utils lib32-nvidia-utils opencl-nvidia nvidia-settings)
 PARAM="nvidia-drm.modeset=1"
 SYSFS="${FORGE_SYSFS:-/sys}"
+FIXES="${FORGE_NVIDIA_FIXES:-/usr/share/forge/nvidia}"
 PCI_IDS="${FORGE_PCI_IDS:-/usr/share/hwdata/pci.ids}"
 ROOT=/
 
@@ -203,6 +204,17 @@ kernel_parameter() {
     fi
 }
 
+# The tested version's fixes for newer kernels, where dkms looks for them. They
+# are there before the package, whose install already builds the modules.
+kernel_fixes() {
+    local v="${VERSION%-*}" p
+    [[ -f ${FIXES}/nvidia-${v}.conf ]] || return 0
+    install -Dm644 "${FIXES}/nvidia-${v}.conf" "$(at "/etc/dkms/nvidia-${v}.conf")"
+    for p in "${FIXES}"/*.patch; do
+        install -Dm644 "${p}" "$(at "/usr/src/nvidia-${v}/patches/${p##*/}")"
+    done
+}
+
 install_driver() {
     local ver base p have wanted conf failed pkgs headers=() files=() missing=() bad=() any=0
     find_card
@@ -245,6 +257,7 @@ install_driver() {
         say "Installing the kernel headers"
         in_root pacman -S --needed --noconfirm "${headers[@]}" || die "The kernel headers could not be installed."
     fi
+    kernel_fixes
     if ((${#files[@]})); then
         say "Installing the NVIDIA driver ${VERSION}"
         # A copy of pacman.conf that refuses a package without a good signature.

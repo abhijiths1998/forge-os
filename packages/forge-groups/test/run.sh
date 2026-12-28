@@ -115,7 +115,7 @@ cat >"${T}/bin/grub-mkconfig" <<'EOF'
 echo "grub-mkconfig $*" >>"${FAKE}/calls"
 EOF
 chmod +x "${T}"/bin/*
-export PATH="${T}/bin:${PATH}" FORGE_PCI_IDS="${T}/pci.ids"
+export FORGE_NVIDIA_FIXES="${HERE}/../nvidia" PATH="${T}/bin:${PATH}" FORGE_PCI_IDS="${T}/pci.ids"
 printf '10de  NVIDIA Corporation\n\t25ec  GA107BM [GeForce RTX 3050 6GB Laptop GPU]\n\t1b80  GP104 [GeForce GTX 1080]\n1002  AMD\n\t2786  wrong\n' >"${T}/pci.ids"
 
 # sysfs NAME CHASSIS vendor:device:class...
@@ -189,6 +189,8 @@ check "tested set installed" test "$(grep -c " ${V}\$" "${FAKE}/installed")" = 4
 check "archive urls and signatures" grep -qF "curl https://archive.archlinux.org/packages/l/lib32-nvidia-utils/lib32-nvidia-utils-${V}-x86_64.pkg.tar.zst.sig" "${FAKE}/calls"
 check "headers and extras" grep -q '^egl-wayland ' "${FAKE}/installed"
 check "headers before the driver" test "$(grep -n -m1 'S --needed --noconfirm linux-headers' "${FAKE}/calls" | cut -d: -f1)" -lt "$(grep -n -m1 ' -U ' "${FAKE}/calls" | cut -d: -f1)"
+D="${R_DIR}/etc/dkms/nvidia-${V%-*}.conf"
+check "kernel fixes where dkms looks" bash -c "source '${D}' && test -f '${R_DIR}/usr/src/nvidia-${V%-*}/patches/'\"\${PATCH[0]}\""
 check "held, others kept" grep -qx 'IgnorePkg = lib32-nvidia-utils mesa nvidia-open-dkms nvidia-settings nvidia-utils' "${R_DIR}/etc/pacman.conf"
 check "one IgnorePkg line" test "$(grep -c IgnorePkg "${R_DIR}/etc/pacman.conf")" = 1
 check "pacman.conf backup" test -f "${R_DIR}/etc/pacman.conf.before-nvidia-pin"
