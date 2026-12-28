@@ -26,5 +26,6 @@ class ForgeScheme : public QWebEngineUrlSchemeHandler {
   QByteArray wallpaper(const QString& variant);
 
   adblock::Blocker* blocker_;
-  QHash<QString, QByteArray> wallpapers_;  // scaled JPEGs, made once
+  QHash<QString, QByteArray> wallpapers_;      // scaled JPEGs, made once
+  QHash<QString, QString> wallpaperPaths_;  // the picture each was made from
 };

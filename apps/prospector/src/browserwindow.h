@@ -99,14 +99,12 @@ class BrowserWindow : public QMainWindow {
   QWebEngineProfile* profile_;
   adblock::Blocker* blocker_;
   glass::Theme glassTheme_;
-  QImage glassCache_;
-  QSize glassCacheSize_;
-  int glassCacheDpr_ = 0;
-  glass::TrafficLights* lights_ = nullptr;
+  glass::WindowDots* lights_ = nullptr;
   QToolButton* newTabBtn_ = nullptr;
   QToolButton* findPrevBtn_ = nullptr;
   QToolButton* findNextBtn_ = nullptr;
   QToolButton* findCloseBtn_ = nullptr;
+  QToolButton* noticeClose_ = nullptr;
   QWidget* content_ = nullptr;
   QLabel* security_;
   QTabBar* tabs_;

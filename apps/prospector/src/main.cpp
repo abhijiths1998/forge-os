@@ -1,6 +1,6 @@
 // Prospector: Forge OS's web browser. Qt WebEngine (Chromium) with
-// built-in ad and tracker blocking; Qt Widgets, themed by forge-theme-sync's
-// Forge Glass palette (qt6ct) like every Qt app on the desktop.
+// built-in ad and tracker blocking; Qt Widgets, in the desktop's theme
+// (theme.json, glass.cpp) as forge_ui's apps are.
 //
 // One process per user: `prospector URL...` from another app (or the
 // launcher) hands its URLs to the running browser over a local socket and

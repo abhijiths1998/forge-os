@@ -1,324 +1,387 @@
+// The desktop's look: theme.json, forge_ui's colours and stylesheets.
 #include "glass.h"
 
+#include <QApplication>
 #include <QDir>
+#include <QEnterEvent>
 #include <QFile>
-#include <QGuiApplication>
+#include <QFont>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QPixmap>
+#include <QRegularExpression>
 #include <QStandardPaths>
-#include <QtMath>
+#include <QStyleFactory>
+#include <QTime>
 
 #include <algorithm>
 #include <cmath>
 
 namespace glass {
+
 namespace {
 
-inline double sdRBox(double px, double py, double hw, double hh, double r) {
-  const double qx = std::abs(px) - hw + r;
-  const double qy = std::abs(py) - hh + r;
-  const double ox = qx > 0.0 ? qx : 0.0;
-  const double oy = qy > 0.0 ? qy : 0.0;
-  return std::min(std::max(qx, qy), 0.0) + std::hypot(ox, oy) - r;
+QString configDir() {
+  return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/forge";
 }
 
-inline double smooth(double e0, double e1, double x) {
-  const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
-  return t * t * (3.0 - 2.0 * t);
+QString stateFile() {
+  QString base = qEnvironmentVariable("XDG_STATE_HOME");
+  if (base.isEmpty()) base = QDir::homePath() + "/.local/state";
+  return base + "/forge/wallpaper";
 }
 
-inline void over(double& dr, double& dg, double& db, double& da,
-                 double sr, double sg, double sb, double sa) {
-  if (sa <= 0.0) return;
-  sa = std::min(sa, 1.0);
-  const double inv = 1.0 - sa;
-  dr = sr * sa + dr * inv;
-  dg = sg * sa + dg * inv;
-  db = sb * sa + db * inv;
-  da = sa + da * inv;
+QString readFile(const QString& path) {
+  QFile f(path);
+  return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
-QString rgbaCss(const QColor& c, double a) {
+QColor white(double a) { return QColor(255, 255, 255, qRound(a * 255)); }
+
+QColor withAlpha(QColor c, double a) {
+  c.setAlphaF(float(a));
+  return c;
+}
+
+double luminance(const QColor& c) {
+  auto lin = [](double v) {
+    return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+}
+
+QString css(const QColor& c) {
   return QString("rgba(%1,%2,%3,%4)")
       .arg(c.red())
       .arg(c.green())
       .arg(c.blue())
-      .arg(QString::number(a, 'f', 3));
+      .arg(QString::number(c.alphaF(), 'f', 3));
+}
+
+// `template` with each @name replaced by that colour.
+QString fill(QString out, const Theme& t, bool isPrivate) {
+  const std::pair<const char*, QColor> colors[] = {
+      {"@surface", t.surface()},
+      {"@tint", t.tint()},
+      {"@sidebar", t.sidebar()},
+      {"@card", isPrivate ? withAlpha(t.accent, 0.20) : t.card()},
+      {"@selected", t.selected()},
+      {"@faint", t.faint()},
+      {"@selection", withAlpha(t.accent, 0.35)},
+      {"@hover", t.hover()},
+      {"@text", t.text()},
+      {"@dim", t.dim()},
+      {"@onAccent", t.onAccent()},
+      {"@accent", t.accent},
+      {"@thumb", withAlpha(t.text(), t.dim().alphaF() * 0.4)},
+  };
+  for (const auto& [name, color] : colors) out.replace(name, css(color));
+  return out;
+}
+
+// Menus and tooltips are windows of their own: without this their rounded
+// corners are square black ones.
+class RoundPopups : public QObject {
+  using QObject::QObject;
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (event->type() == QEvent::Polish && watched->isWidgetType()) {
+      auto* w = static_cast<QWidget*>(watched);
+      if (qobject_cast<QMenu*>(w) || w->inherits("QComboBoxPrivateContainer") ||
+          w->inherits("QTipLabel")) {
+        w->setWindowFlags(w->windowFlags() | Qt::FramelessWindowHint |
+                          Qt::NoDropShadowWindowHint);
+        w->setAttribute(Qt::WA_TranslucentBackground);
+      }
+    }
+    return false;
+  }
+};
+
+// A wallpaper with light and dark pictures: the one for the mode.
+QString forMode(const QString& picture, bool dark) {
+  const QFileInfo info(picture);
+  QDir contents = info.dir();
+  const QString set = contents.dirName();
+  if ((set != "images" && set != "images_dark") || !contents.cdUp() ||
+      contents.dirName() != "contents") {
+    return picture;
+  }
+  const QString want = dark ? "images_dark" : "images";
+  if (set == want && info.isFile()) return picture;
+  for (const QString& name : {want, QString(dark ? "images" : "images_dark")}) {
+    QString best;
+    qint64 area = -1;
+    const QDir dir(contents.filePath(name));
+    for (const QFileInfo& f : dir.entryInfoList({"*.png", "*.jpg", "*.jpeg", "*.webp"}, QDir::Files)) {
+      const QStringList wh = f.completeBaseName().split('x');
+      const qint64 a = wh.size() == 2 ? wh[0].toLongLong() * wh[1].toLongLong() : 0;
+      if (a > area) {
+        area = a;
+        best = f.filePath();
+      }
+    }
+    if (!best.isEmpty()) return best;
+  }
+  return picture;
+}
+
+// A dynamic wallpaper's picture for this hour (forge-ipc's wallpapers.rs).
+QString dynamicPicture(const QString& folder) {
+  const QJsonObject times = QJsonDocument::fromJson(readFile(folder + "/metadata.json").toUtf8())
+                                .object()["X-Forge"].toObject()["times"].toObject();
+  const int hour = QTime::currentTime().hour();
+  const int now = hour >= 6 && hour < 11 ? 0 : hour >= 11 && hour < 17 ? 1
+                  : hour >= 17 && hour < 21 ? 2 : 3;
+  const char* parts[] = {"morning", "day", "evening", "night"};
+  for (int back = 0; back < 4; back++) {
+    const QString name = times[parts[(now + 4 - back) % 4]].toString();
+    if (name.isEmpty() || name.contains('/') || name.contains('.')) continue;
+    for (const char* ext : {"jpg", "png", "webp"}) {
+      const QString path = folder + "/contents/times/" + name + "." + ext;
+      if (QFile::exists(path)) return path;
+    }
+  }
+  return {};
 }
 
 }  // namespace
 
+QColor Theme::tint() const { return dark ? QColor(24, 28, 52) : QColor(244, 249, 246); }
+QColor Theme::window() const {
+  return onForgeGlass() ? QColor(0, 0, 0, 0) : withAlpha(tint(), dark ? 0.72 : 0.80);
+}
+QColor Theme::surface() const { return withAlpha(tint(), 0.95); }
+QColor Theme::sidebar() const { return white(dark ? 0.05 : 0.20); }
+QColor Theme::card() const { return white(dark ? 0.10 : 0.35); }
+QColor Theme::selected() const { return white(dark ? 0.18 : 0.55); }
+QColor Theme::hover() const { return white(dark ? 0.08 : 0.30); }
+QColor Theme::text() const { return dark ? QColor("#f3f1f6") : QColor("#14302f"); }
+QColor Theme::dim() const { return withAlpha(text(), dark ? 0.72 : 0.77); }
+QColor Theme::faint() const { return dark ? white(0.18) : withAlpha(text(), 0.2); }
+QColor Theme::onAccent() const {
+  return luminance(accent) > 0.35 ? QColor("#2a1a22") : QColor("#ffffff");
+}
+QColor Theme::negative() const { return dark ? QColor("#f28b9b") : QColor("#d9576e"); }
+QColor Theme::neutral() const { return dark ? QColor("#f6cfa8") : QColor("#d98a3e"); }
+
+bool onForgeGlass() { return qEnvironmentVariable("XDG_CURRENT_DESKTOP") == "Forge"; }
+
 Theme loadTheme() {
   Theme t;
-  const QString cfg = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-  QFile f(cfg + "/forge/theme.json");
-  bool hasJson = false;
-  if (f.open(QIODevice::ReadOnly)) {
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (doc.isObject()) {
-      hasJson = true;
-      const QJsonObject o = doc.object();
-      if (o.contains("dark") && o.value("dark").isBool()) {
-        t.dark = o.value("dark").toBool();
-      }
-      if (o.contains("accent") && o.value("accent").isString()) {
-        const QColor c(o.value("accent").toString());
-        if (c.isValid()) t.accent = c;
-      }
-    }
-  }
-  if (hasJson) {
-    if (t.dark) {
-      t.base = QColor::fromHslF(std::max(0.0, double(t.accent.hslHueF())),
-                                std::min(0.32, double(t.accent.hslSaturationF()) * 0.45),
-                                0.085);
-      t.text = QColor("#f3f1f6");
-      t.dim = QColor(243, 241, 246, 178);
-    } else {
-      t.base = QColor::fromHslF(std::max(0.0, double(t.accent.hslHueF())),
-                                std::min(0.18, double(t.accent.hslSaturationF()) * 0.25),
-                                0.94);
-      t.text = QColor("#14302f");
-      t.dim = QColor(20, 48, 47, 175);
-    }
-  } else {
-    // No theme.json (e.g. standalone Qt / qt6ct / tests): follow live QPalette.
-    const QPalette pal = QGuiApplication::palette();
-    t.base = pal.color(QPalette::Window);
-    t.text = pal.color(QPalette::WindowText);
-    t.dark = t.base.lightnessF() < 0.5;
-    t.dim = QColor(t.text.red(), t.text.green(), t.text.blue(), 178);
-  }
+  const QJsonObject o =
+      QJsonDocument::fromJson(readFile(configDir() + "/theme.json").toUtf8()).object();
+  t.dark = o["dark"].toBool(true);
+  const QString hex = o["accent"].toString();
+  static const QRegularExpression rgb("^#?([0-9a-fA-F]{6})$");
+  if (const auto m = rgb.match(hex); m.hasMatch()) t.accent = QColor('#' + m.captured(1));
+  t.radius = std::clamp(o["cornerRadius"].toInt(18), 0, 64);
+  t.motion = o["animations"].toDouble(1) != 0;
   return t;
 }
 
-QImage renderSlab(int lw, int lh, int dpr, double radius, double bevelW,
-                  const Theme& theme, bool isPill) {
-  if (lw <= 0 || lh <= 0) return {};
-  dpr = std::max(1, dpr);
-  const int pw = lw * dpr, ph = lh * dpr;
-  QImage img(pw, ph, QImage::Format_ARGB32_Premultiplied);
-  img.setDevicePixelRatio(dpr);
-
-  const double hw = lw * 0.5, hh = lh * 0.5;
-  const double r = std::min(radius, std::min(hw, hh));
-  double Lx = -0.55, Ly = -0.83;
-  const double invL = 1.0 / std::hypot(Lx, Ly);
-  Lx *= invL;
-  Ly *= invL;
-
-  const QColor b = theme.base;
-  const QColor ac = theme.accent;
-  const double acH = std::max(0.0, double(ac.hslHueF()));
-  const QColor c2 = QColor::fromHslF(std::fmod(acH + 0.11, 1.0),
-                                    std::min(0.85, double(ac.hslSaturationF()) + 0.10),
-                                    theme.dark ? 0.68 : 0.55);
-  const double coolR = ac.redF() * 0.65 + 0.35 * 0.45;
-  const double coolG = ac.greenF() * 0.65 + 0.35 * 0.88;
-  const double coolB = ac.blueF() * 0.65 + 0.35 * 1.00;
-  const double warmR = c2.redF() * 0.65 + 0.35 * 1.00;
-  const double warmG = c2.greenF() * 0.65 + 0.35 * 0.78;
-  const double warmB = c2.blueF() * 0.65 + 0.35 * 0.72;
-
-  const double centerA = isPill ? (theme.dark ? 0.32 : 0.46) : (theme.dark ? 0.52 : 0.62);
-  const double rimScale = isPill ? 1.0 : 1.05;
-
-  for (int py = 0; py < ph; py++) {
-    const double y = (py + 0.5) / dpr;
-    const double oy = y - hh;
-    const double nyDome = oy / std::max(hh, 1.0);
-    auto* row = reinterpret_cast<QRgb*>(img.scanLine(py));
-
-    for (int px = 0; px < pw; px++) {
-      const double x = (px + 0.5) / dpr;
-      const double ox = x - hw;
-      const double d = sdRBox(ox, oy, hw, hh, r);
-      if (d > 1.2) {
-        row[px] = 0;
-        continue;
-      }
-      const double cov = std::clamp(0.5 - d, 0.0, 1.0);
-
-      const double gx = sdRBox(ox + 1.0, oy, hw, hh, r) - sdRBox(ox - 1.0, oy, hw, hh, r);
-      const double gy = sdRBox(ox, oy + 1.0, hw, hh, r) - sdRBox(ox, oy - 1.0, hw, hh, r);
-      const double glen = std::hypot(gx, gy);
-      const double nx = glen > 1e-4 ? gx / glen : 0.0;
-      const double ny = glen > 1e-4 ? gy / glen : -1.0;
-      const double a = nx * Lx + ny * Ly;
-
-      const double t = std::clamp(-d / bevelW, 0.0, 1.0);
-      const double u = 1.0 - t;
-      const double curve = u * u * (1.6 - 0.6 * u);
-
-      // Porter-Duff premultiplied body tint.
-      double ca = centerA;
-      double cr = b.redF() * ca, cg = b.greenF() * ca, cb = b.blueF() * ca;
-
-      // Subtle glossy wet dome sheen across upper edge.
-      const double nxDome = ox / std::max(hw, 1.0);
-      const double diag = (-0.55 * nxDome - 0.83 * nyDome) * 0.5 + 0.5;
-      const double sheen = std::pow(std::clamp(diag, 0.0, 1.0), 4.0) * (isPill ? 0.14 : 0.10);
-      const double arcY = nyDome + (isPill ? 0.45 : 0.90 - 0.04 * nxDome * nxDome);
-      const double gloss = std::exp(-(arcY * arcY) / (isPill ? 0.12 : 0.014)) *
-                           (1.0 - 0.5 * nxDome * nxDome) * (isPill ? 0.18 : 0.12);
-      over(cr, cg, cb, ca, 1.0, 1.0, 1.0, sheen + gloss);
-
-      // Internal dark refraction trough just inside the lip.
-      const double troughPos = isPill ? 4.0 : 8.0;
-      const double troughW = isPill ? 2.2 : 4.0;
-      const double trough = std::exp(-std::pow((d + troughPos) / troughW, 2.0)) *
-                            (0.45 + 0.55 * std::max(a, 0.0)) * (theme.dark ? 0.22 : 0.10);
-      over(cr, cg, cb, ca, 0.0, 0.0, 0.02, trough);
-
-      // Chromatic prismatic dispersion inside the curved meniscus bevel.
-      if (u > 0.01) {
-        const double disp = curve * smooth(0.0, 0.55, u);
-        const double phase = 0.5 + 0.5 * std::sin(std::atan2(ny, nx) * 2.0 + 0.85);
-        const double pr = coolR + (warmR - coolR) * phase;
-        const double pg = coolG + (warmG - coolG) * phase;
-        const double pb = coolB + (warmB - coolB) * phase;
-        over(cr, cg, cb, ca, pr, pg, pb, disp * (0.12 + 0.22 * std::abs(a)) * rimScale);
-
-        const double spec = std::pow(std::max(a, 0.0), 2.1) +
-                            0.72 * std::pow(std::max(-a, 0.0), 2.8);
-        over(cr, cg, cb, ca, 1.0, 1.0, 1.0, disp * u * (0.05 + 0.30 * spec) * rimScale);
-      }
-
-      // Opposite inner caustic bounce glow.
-      const double cPos = isPill ? 7.0 : 14.0;
-      const double cW = isPill ? 2.6 : 4.4;
-      const double caustic = std::exp(-std::pow((d + cPos) / cW, 2.0)) *
-                             std::pow(std::max(-a, 0.0), 1.7) * 0.24;
-      over(cr, cg, cb, ca, 0.65 + 0.35 * c2.redF(), 0.65 + 0.35 * c2.greenF(),
-           0.65 + 0.35 * c2.blueF(), caustic);
-
-      // Sharp outer Fresnel specular rim.
-      const double rimEdge = smooth(2.0, 0.25, std::abs(d + 1.1));
-      if (rimEdge > 0.001) {
-        const double spec = std::pow(std::max(a, 0.0), 2.0) +
-                            0.78 * std::pow(std::max(-a, 0.0), 2.6);
-        const double rimA = rimEdge * (0.16 + 0.78 * spec) * rimScale;
-        const double wt = std::clamp(0.45 + 0.55 * spec, 0.0, 1.0);
-        double rr = (a > 0.15 ? coolR : warmR);
-        double rg = (a > 0.15 ? coolG : warmG);
-        double rb = (a > 0.15 ? coolB : warmB);
-        rr = rr + (1.0 - rr) * wt;
-        rg = rg + (1.0 - rg) * wt;
-        rb = rb + (1.0 - rb) * wt;
-        over(cr, cg, cb, ca, rr, rg, rb, rimA);
-      }
-
-      const double fa = std::clamp(ca, 0.0, 1.0) * cov;
-      if (fa <= 1e-4) {
-        row[px] = 0;
-      } else {
-        const int A = std::clamp(int(std::lrint(fa * 255.0)), 0, 255);
-        const int R = std::clamp(int(std::lrint(std::clamp(cr, 0.0, 1.0) * cov * 255.0)), 0, A);
-        const int G = std::clamp(int(std::lrint(std::clamp(cg, 0.0, 1.0) * cov * 255.0)), 0, A);
-        const int B = std::clamp(int(std::lrint(std::clamp(cb, 0.0, 1.0) * cov * 255.0)), 0, A);
-        row[px] = qRgba(R, G, B, A);
-      }
+QString wallpaperPath(bool dark) {
+  QString configured;
+  const QString toml = qEnvironmentVariable("FORGE_CONFIG", configDir() + "/forge.toml");
+  static const QRegularExpression setting(R"re(^wallpaper\s*=\s*"(.*)")re");
+  bool appearance = false;
+  for (const QString& line : readFile(toml).split('\n')) {
+    const QString l = line.trimmed();
+    if (l.startsWith('[')) {
+      appearance = l == "[appearance]";
+    } else if (const auto m = setting.match(l); appearance && m.hasMatch()) {
+      configured = m.captured(1);
     }
   }
-  return img;
+  const QString system = qEnvironmentVariable("FORGE_SYSTEM_WALLPAPERS", "/usr/share/wallpapers");
+  for (QString path : {configured, readFile(stateFile()).trimmed(),
+                       dynamicPicture(system + "/ForgeStillWater"),
+                       QString("/usr/share/backgrounds/forge-os/wallpaper.png")}) {
+    if (path.startsWith("~/")) path = QDir::homePath() + path.mid(1);
+    if (path.isEmpty()) continue;
+    path = forMode(path, dark);
+    if (QFileInfo(path).isFile()) return path;
+  }
+  return {};
+}
+
+void applyAppStyle(const Theme& t) {
+  static RoundPopups* popups = [] {
+    auto* filter = new RoundPopups(qApp);
+    qApp->installEventFilter(filter);
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    return filter;
+  }();
+  Q_UNUSED(popups);
+
+  QFont font("Plus Jakarta Sans");
+  font.setPixelSize(13);
+  font.setWeight(QFont::Medium);
+  QApplication::setFont(font);
+
+  QPalette pal;
+  const QColor opaque = t.tint();
+  pal.setColor(QPalette::Window, opaque);
+  pal.setColor(QPalette::Base, opaque);
+  pal.setColor(QPalette::AlternateBase, opaque);
+  pal.setColor(QPalette::Button, opaque);
+  pal.setColor(QPalette::ToolTipBase, opaque);
+  for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText,
+                    QPalette::ToolTipText, QPalette::BrightText}) {
+    pal.setColor(role, t.text());
+    pal.setColor(QPalette::Disabled, role, withAlpha(t.text(), 0.4));
+  }
+  pal.setColor(QPalette::PlaceholderText, t.dim());
+  pal.setColor(QPalette::Highlight, withAlpha(t.accent, 0.35));
+  pal.setColor(QPalette::HighlightedText, t.text());
+  pal.setColor(QPalette::Accent, t.accent);
+  pal.setColor(QPalette::Link, t.accent);
+  QApplication::setPalette(pal);
+
+  qApp->setStyleSheet(fill(
+      "QMenu { background: @surface; color: @text; border: none; border-radius: 14px; padding: 6px; }"
+      "QMenu::item { background: transparent; border-radius: 9px; padding: 8px 18px 8px 12px; }"
+      "QMenu::item:selected { background: @hover; }"
+      "QMenu::item:disabled { color: @dim; }"
+      "QMenu::icon { padding-left: 10px; }"
+      "QMenu::separator { height: 8px; background: transparent; }"
+      "QToolTip { background: @tint; color: @text; border: none; border-radius: 8px; padding: 5px 9px; }"
+      "QDialogButtonBox { dialogbuttonbox-buttons-have-icons: 0; }"
+      "QDialog QLabel { color: @text; background: transparent; }"
+      // The desktop's dialogs have no picture beside the question.
+      "QMessageBox QLabel#qt_msgboxex_icon_label { min-width: 0; max-width: 0; padding: 0; }"
+      "QMessageBox QLabel#qt_msgbox_label { min-width: 340px; }"
+      "QPushButton { background: @hover; color: @text; border: none; border-radius: 16px;"
+      "  padding: 8px 16px; min-width: 56px; font-weight: 600; }"
+      "QPushButton:hover { background: @selected; }"
+      "QPushButton:default { background: @accent; color: @onAccent; }"
+      "QPushButton:focus { border: 1.5px solid @accent; padding: 6px 14px; }"
+      "QLineEdit, QComboBox { background: @card; color: @text; border: 1.5px solid transparent;"
+      "  border-radius: 12px; padding: 6px 12px; min-height: 22px;"
+      "  selection-background-color: @selection; selection-color: @text; }"
+      "QLineEdit:focus, QComboBox:focus { border-color: @accent; }"
+      "QLineEdit:disabled { color: @dim; }"
+      "QComboBox::drop-down { border: none; width: 24px; }"
+      "QComboBox QAbstractItemView { background: @surface; color: @text; border: none;"
+      "  border-radius: 12px; padding: 6px; outline: none; selection-background-color: @hover; }"
+      "QCheckBox { color: @text; spacing: 10px; background: transparent; }"
+      "QCheckBox::indicator { width: 16px; height: 16px; border-radius: 5px; background: @faint;"
+      "  border: 1.5px solid transparent; }"
+      "QCheckBox::indicator:checked { background: @accent; }"
+      "QCheckBox::indicator:focus { border-color: @text; }"
+      "QTreeWidget { background: @card; color: @text; border: 1.5px solid transparent;"
+      "  border-radius: 12px; padding: 4px; outline: none; }"
+      "QTreeWidget:focus { border-color: @accent; }"
+      "QTreeWidget::item { padding: 5px 4px; }"
+      "QTreeWidget::item:selected { background: @selected; color: @text; }"
+      "QHeaderView { background: transparent; }"
+      "QHeaderView::section { background: transparent; color: @dim; border: none; padding: 5px 6px;"
+      "  font-weight: 600; }"
+      "QListView { selection-background-color: @hover; selection-color: @text; }"
+      "QAbstractItemView#forgeSuggestions { background: @tint; color: @text; border: none;"
+      "  padding: 4px; outline: none; }"
+      "QAbstractItemView#forgeSuggestions::item { padding: 6px 10px; }"
+      "QScrollBar { background: transparent; border: none; margin: 0; }"
+      "QScrollBar:vertical { width: 8px; } QScrollBar:horizontal { height: 8px; }"
+      "QScrollBar::handle { background: @thumb; border-radius: 4px; min-height: 28px; min-width: 28px; }"
+      "QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {"
+      "  width: 0; height: 0; background: transparent; }",
+      t, false));
 }
 
 QString chromeStyle(const Theme& theme, bool isPrivate) {
-  const QString txt = theme.text.name();
-  const QString dim = rgbaCss(theme.text, theme.dark ? 0.68 : 0.66);
-  const QString hoverBg = rgbaCss(theme.text, theme.dark ? 0.13 : 0.10);
-  const QString activeBg = rgbaCss(theme.text, theme.dark ? 0.17 : 0.14);
-  const QString activeRim = rgbaCss(theme.text, theme.dark ? 0.24 : 0.20);
-  const QString pillBg = isPrivate
-                             ? "rgba(86, 52, 128, 0.34)"
-                             : (theme.dark ? "rgba(8, 12, 26, 0.34)" : "rgba(255, 255, 255, 0.56)");
-  const QString pillBorder = rgbaCss(theme.text, theme.dark ? 0.18 : 0.16);
-  const QString focusBorder = rgbaCss(theme.accent, 0.85);
-  const QString sep = rgbaCss(theme.text, theme.dark ? 0.14 : 0.14);
-  const QString badge = isPrivate ? "rgba(182, 146, 255, 0.28)" : rgbaCss(theme.accent, 0.22);
+  return fill(
+      "QWidget#forgeChrome, QWidget#forgeTabStrip { background: transparent; color: @text; }"
+      "QWidget#forgeChrome QToolButton, QWidget#forgeFindBar QToolButton {"
+      "  background: transparent; border: none; border-radius: 10px;"
+      "  color: @text; padding: 5px; margin: 0; }"
+      "QWidget#forgeChrome QToolButton:hover, QWidget#forgeFindBar QToolButton:hover {"
+      "  background: @hover; }"
+      "QWidget#forgeChrome QToolButton:pressed { background: @selected; }"
+      "QWidget#forgeChrome QToolButton:focus, QWidget#forgeFindBar QToolButton:focus {"
+      "  border: 1.5px solid @accent; padding: 3.5px; }"
+      "QWidget#forgeChrome QToolButton::menu-indicator { image: none; width: 0; }"
+      "QLineEdit#forgeAddress, QLineEdit#forgeFindInput {"
+      "  background: @card; font-size: 13.5px; padding: 0 12px; min-height: 0; }"
+      "QLabel#security { color: @text; font-size: 12.5px; padding: 0 4px; }"
+      "QLabel#forgePrivateBadge { background: @accent; color: @onAccent;"
+      "  border-radius: 10px; padding: 3px 10px; font-size: 12px; font-weight: 700; }"
+      "QTabBar#forgeTabs { background: transparent; border: none; }"
+      "QTabBar#forgeTabs::tab { background: transparent; color: @dim; border: none;"
+      "  border-radius: 11px; padding: 6px 6px 6px 12px; margin: 0 3px 0 0;"
+      "  min-width: 80px; max-width: 220px; }"
+      "QTabBar#forgeTabs::tab:hover { background: @hover; color: @text; }"
+      "QTabBar#forgeTabs::tab:selected { background: @selected; color: @text; font-weight: 700; }"
+      "QWidget#forgeFindBar { background: @card; border-radius: 12px; }"
+      "QWidget#forgeFindBar QLabel { background: transparent; color: @text; }"
+      "QWidget#forgeSidebar { background: @sidebar; color: @text; }"
+      "QWidget#forgeSidebar QListWidget QWidget { color: @text; background: transparent; }"
+      "QWidget#forgeSidebar QListWidget { background: transparent; border: none; outline: none; }"
+      "QWidget#forgeSidebar QListWidget::item { border-radius: 11px; margin: 0 0 3px 0; }"
+      "QWidget#forgeSidebar QListWidget::item:hover { background: @hover; }"
+      "QWidget#forgeSidebar QListWidget::item:selected { background: @selected; }"
+      "QWidget#forgeSidebar QToolButton { background: transparent; border: none;"
+      "  border-radius: 10px; color: @text; padding: 4px; }"
+      "QWidget#forgeSidebar QToolButton:hover { background: @hover; }"
+      "QLabel#forgeHoverLink, QLabel#fullScreenNotice { background: @surface; color: @text;"
+      "  border-radius: 10px; font-size: 12.5px; }"
+      "QFrame#interstitial QLabel#interstitialTitle { font-size: 20px; font-weight: 700; }"
+      "QFrame#interstitial QLabel#interstitialText { color: @dim; font-size: 14px; }",
+      theme, isPrivate);
+}
 
-  return QString(
-             "QWidget#forgeChrome, QWidget#forgeFindBar, QWidget#forgeTabStrip {"
-             "  background: transparent; color: %1; font-family: \"Plus Jakarta Sans\", sans-serif;"
-             "}"
-             "QWidget#forgeChrome QToolButton, QWidget#forgeFindBar QToolButton {"
-             "  background: transparent; border: none; border-radius: 9px;"
-             "  color: %1; padding: 5px; margin: 0; font-size: 12px; font-weight: 500;"
-             "}"
-             "QWidget#forgeChrome QToolButton:hover, QWidget#forgeFindBar QToolButton:hover {"
-             "  background: %3;"
-             "}"
-             "QWidget#forgeChrome QToolButton:pressed {"
-             "  background: %4;"
-             "}"
-             "QWidget#forgeChrome QToolButton::menu-indicator { image: none; width: 0; }"
-             "QLineEdit#forgeAddress, QLineEdit#forgeFindInput {"
-             "  background: %6; color: %1;"
-             "  border: 1px solid %7; border-radius: 16px;"
-             "  padding: 0 14px; font-size: 13px; selection-background-color: %8;"
-             "}"
-             "QLineEdit#forgeAddress:focus, QLineEdit#forgeFindInput:focus {"
-             "  border: 1.5px solid %8;"
-             "  background: %9;"
-             "}"
-             "QLabel#security { color: %1; font-size: 12px; padding: 0 4px; }"
-             "QLabel#forgePrivateBadge {"
-             "  background: %10; color: %1; border: 1px solid %7;"
-             "  border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 600;"
-             "}"
-             "QTabBar#forgeTabs {"
-             "  background: transparent; border: none;"
-             "}"
-             "QTabBar#forgeTabs::tab {"
-             "  background: transparent; color: %2;"
-             "  border: 1px solid transparent; border-radius: 10px;"
-             "  padding: 5px 8px 5px 12px; margin: 2px 3px 2px 0;"
-             "  font-size: 12px; font-weight: 500; min-width: 80px; max-width: 220px;"
-             "}"
-             "QTabBar#forgeTabs::tab:hover {"
-             "  background: %3; color: %1;"
-             "}"
-             "QTabBar#forgeTabs::tab:selected {"
-             "  background: %4; color: %1;"
-             "  border: 1px solid %5;"
-             "}"
-             "QWidget#forgeFindBar {"
-             "  border-top: 1px solid %11;"
-             "}"
-             "QWidget#forgeSidebar {"
-             "  background: %12; border-right: 1px solid %11; color: %1;"
-             "}"
-             "QWidget#forgeSidebar QListWidget QWidget { color: %1; }"
-             "QWidget#forgeSidebar QListWidget {"
-             "  background: transparent; border: none; outline: none;"
-             "}"
-             "QWidget#forgeSidebar QListWidget::item {"
-             "  border-radius: 9px; margin: 1px 0;"
-             "}"
-             "QWidget#forgeSidebar QListWidget::item:hover {"
-             "  background: %3;"
-             "}"
-             "QWidget#forgeSidebar QListWidget::item:selected {"
-             "  background: %4;"
-             "}"
-             "QWidget#forgeSidebar QToolButton {"
-             "  background: transparent; border: none; border-radius: 8px; color: %1; padding: 4px;"
-             "}"
-             "QWidget#forgeSidebar QToolButton:hover { background: %3; }"
-             "QLabel#forgeHoverLink {"
-             "  background: %13; color: %1; border: 1px solid %7;"
-             "  border-radius: 8px; font-size: 11px; padding: 3px 9px;"
-             "}")
-      .arg(txt, dim, hoverBg, activeBg, activeRim, pillBg, pillBorder, focusBorder,
-           isPrivate ? "rgba(92, 56, 138, 0.46)"
-                     : (theme.dark ? "rgba(10, 16, 34, 0.50)" : "rgba(255, 255, 255, 0.78)"),
-           badge, sep,
-           theme.dark ? "rgba(10, 14, 28, 0.48)" : "rgba(244, 249, 246, 0.58)",
-           theme.dark ? "rgba(12, 16, 32, 0.86)" : "rgba(244, 249, 246, 0.90)");
+Watcher::Watcher(QObject* parent) : QObject(parent), files_(this) {
+  settle_.setSingleShot(true);
+  settle_.setInterval(50);  // a writer's several events are one change
+  connect(&settle_, &QTimer::timeout, this, &Watcher::check);
+  auto soon = [this] { settle_.start(); };
+  connect(&files_, &QFileSystemWatcher::fileChanged, this, soon);
+  connect(&files_, &QFileSystemWatcher::directoryChanged, this, soon);
+  watch();
+  seen_ = state();
+}
+
+// The files, and their folders for the ones that are renamed into place or
+// not there yet (the folder above until a folder exists).
+void Watcher::watch() {
+  QStringList want;
+  for (const QString& file :
+       {configDir() + "/theme.json", configDir() + "/forge.toml", stateFile()}) {
+    if (QFile::exists(file)) want << file;
+    QString dir = QFileInfo(file).path();
+    while (!QDir(dir).exists() && dir.size() > 1) dir = QFileInfo(dir).path();
+    want << dir;
+  }
+  want.removeDuplicates();
+  const QStringList have = files_.files() + files_.directories();
+  for (const QString& path : have) {
+    if (!want.contains(path)) files_.removePath(path);
+  }
+  for (const QString& path : want) {
+    if (!have.contains(path)) files_.addPath(path);
+  }
+}
+
+QString Watcher::state() const {
+  const Theme t = loadTheme();
+  return QString("%1 %2 %3 %4 %5")
+      .arg(t.dark)
+      .arg(t.accent.name())
+      .arg(t.radius)
+      .arg(t.motion)
+      .arg(wallpaperPath(t.dark));
+}
+
+void Watcher::check() {
+  watch();
+  const QString now = state();
+  if (now == seen_) return;
+  seen_ = now;
+  emit changed();
 }
 
 QIcon icon(const QString& name, const QColor& color, int size) {
@@ -390,6 +453,10 @@ QIcon icon(const QString& name, const QColor& color, int size) {
   } else if (name == "sidebar") {
     p.drawRoundedRect(QRectF(3.5, 4.5, 13, 11), 2.2, 2.2);
     p.drawLine(QPointF(8.0, 4.5), QPointF(8.0, 15.5));
+  } else if (name == "globe") {
+    p.drawEllipse(QPointF(10, 10), 6.8, 6.8);
+    p.drawEllipse(QPointF(10, 10), 3.0, 6.8);
+    p.drawLine(QPointF(3.2, 10), QPointF(16.8, 10));
   } else if (name == "lock") {
     p.drawRoundedRect(QRectF(5.5, 9.2, 9.0, 6.8), 1.8, 1.8);
     p.drawArc(QRectF(7.1, 4.4, 5.8, 7.4), 0, 180 * 16);
@@ -406,90 +473,80 @@ Qt::Edges resizeEdges(const QPoint& pos, const QSize& size, int margin) {
   return e;
 }
 
-// --- TrafficLights ---
+// --- WindowDots ---
 
-TrafficLights::TrafficLights(QWidget* window, QWidget* parent)
+WindowDots::WindowDots(QWidget* window, QWidget* parent)
     : QWidget(parent), window_(window) {
-  setFixedSize(62, 28);
+  setFixedSize(kHit + 2 * kPitch, kHit);
   setMouseTracking(true);
-  setCursor(Qt::ArrowCursor);
+  setObjectName("windowDots");
+  setAccessibleName("Close, minimise, maximise");
 }
 
-int TrafficLights::hitAt(const QPoint& p) const {
-  for (int i = 0; i < 3; i++) {
-    const QPointF c(10.0 + i * 20.0, height() * 0.5);
-    if (std::hypot(p.x() - c.x(), p.y() - c.y()) <= 8.5) return i;
-  }
-  return -1;
+void WindowDots::setTheme(const Theme& theme) {
+  theme_ = theme;
+  update();
 }
 
-void TrafficLights::enterEvent(QEnterEvent*) {
+// Hit areas are the row's height and reach half way to the next dot.
+int WindowDots::hitAt(const QPoint& p) const {
+  if (!rect().contains(p)) return -1;
+  return std::clamp((p.x() - (kHit - kPitch) / 2) / kPitch, 0, 2);
+}
+
+void WindowDots::enterEvent(QEnterEvent*) {
   hovered_ = true;
   update();
 }
 
-void TrafficLights::leaveEvent(QEvent*) {
+void WindowDots::leaveEvent(QEvent*) {
   hovered_ = false;
   pressed_ = -1;
   update();
 }
 
-void TrafficLights::mouseMoveEvent(QMouseEvent* e) {
+void WindowDots::mouseMoveEvent(QMouseEvent* e) {
+  const char* tips[] = {"Close window", "Minimise", "Maximise"};
   const int h = hitAt(e->position().toPoint());
-  if (h == 0) setToolTip("Close window");
-  else if (h == 1) setToolTip("Minimise");
-  else if (h == 2) setToolTip("Maximise");
-  else setToolTip({});
+  setToolTip(h < 0 ? QString() : QString(tips[h]));
 }
 
-void TrafficLights::mousePressEvent(QMouseEvent* e) {
-  if (e->button() != Qt::LeftButton) return;
-  pressed_ = hitAt(e->position().toPoint());
-  update();
+void WindowDots::mousePressEvent(QMouseEvent* e) {
+  if (e->button() == Qt::LeftButton) pressed_ = hitAt(e->position().toPoint());
 }
 
-void TrafficLights::mouseReleaseEvent(QMouseEvent* e) {
+void WindowDots::mouseReleaseEvent(QMouseEvent* e) {
   if (e->button() != Qt::LeftButton) return;
   const int hit = hitAt(e->position().toPoint());
   const int was = pressed_;
   pressed_ = -1;
-  update();
   if (hit < 0 || hit != was) return;
   if (hit == 0) emit closeClicked();
   else if (hit == 1) emit minimizeClicked();
   else emit maximizeClicked();
 }
 
-void TrafficLights::paintEvent(QPaintEvent*) {
+void WindowDots::paintEvent(QPaintEvent*) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
-  const bool active = !window_ || window_->isActiveWindow();
-  static const QColor fills[3] = {QColor("#ff5f57"), QColor("#febc2e"), QColor("#28c840")};
-  static const QColor hoverFills[3] = {QColor("#ff6e66"), QColor("#ffc84a"), QColor("#36d44e")};
-  static const QColor glyphs[3] = {QColor("#4d0000"), QColor("#6e4500"), QColor("#005200")};
-
+  const bool quiet = !hovered_ && window_ && !window_->isActiveWindow();
+  const QColor faint = theme_.faint();
   for (int i = 0; i < 3; i++) {
-    const QPointF c(10.0 + i * 20.0, height() * 0.5);
-    if (active || hovered_) {
-      p.setBrush(pressed_ == i ? fills[i].darker(115) : (hovered_ ? hoverFills[i] : fills[i]));
-      p.setPen(QPen(QColor(0, 0, 0, 72), 0.7));
+    QColor color = i == 0 ? theme_.accent : faint;
+    if (quiet) color.setAlphaF(color.alphaF() * (i == 0 ? 0.5f : 0.7f));
+    const QPointF c(kHit / 2.0 + i * kPitch, height() / 2.0);
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(c, kDot / 2.0, kDot / 2.0);
+    if (!hovered_) continue;
+    p.setPen(QPen(i == 0 ? theme_.onAccent() : theme_.text(), 1.2, Qt::SolidLine, Qt::RoundCap));
+    constexpr double r = 2.6;
+    if (i == 0) {
+      p.drawLine(c + QPointF(-r, -r), c + QPointF(r, r));
+      p.drawLine(c + QPointF(r, -r), c + QPointF(-r, r));
     } else {
-      p.setBrush(QColor(255, 255, 255, 62));
-      p.setPen(Qt::NoPen);
-    }
-    p.drawEllipse(c, 6.0, 6.0);
-
-    if (hovered_) {
-      p.setPen(QPen(glyphs[i], 1.35, Qt::SolidLine, Qt::RoundCap));
-      if (i == 0) {
-        p.drawLine(c + QPointF(-2.5, -2.5), c + QPointF(2.5, 2.5));
-        p.drawLine(c + QPointF(2.5, -2.5), c + QPointF(-2.5, 2.5));
-      } else if (i == 1) {
-        p.drawLine(c + QPointF(-3.0, 0), c + QPointF(3.0, 0));
-      } else {
-        p.drawLine(c + QPointF(-3.0, 0), c + QPointF(3.0, 0));
-        p.drawLine(c + QPointF(0, -3.0), c + QPointF(0, 3.0));
-      }
+      p.drawLine(c + QPointF(-r, 0), c + QPointF(r, 0));
+      if (i == 2) p.drawLine(c + QPointF(0, -r), c + QPointF(0, r));
     }
   }
 }

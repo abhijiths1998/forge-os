@@ -28,7 +28,7 @@ namespace {
 
 constexpr int kExpandedWidth = 240;
 constexpr int kCollapsedWidth = 52;
-constexpr int kRowHeight = 36;
+constexpr int kRowHeight = 37;  // as the desktop's sidebars, with the gap
 constexpr int kMargin = 6;
 constexpr int kIconSize = 16;
 // Icons sit in the middle of the collapsed strip, and stay there when it
@@ -38,14 +38,11 @@ constexpr int kButtonPadding = 4;  // as in glass::chromeStyle
 constexpr int kHeaderHeight = 28;
 constexpr int kEdgeWidth = 6;
 constexpr int kRollMs = 220;  // full collapsed <-> expanded roll
+constexpr int kSlideMs = 140;
 
-QIcon themed(const char* name, const char* fallback) {
-  return QIcon::fromTheme(name, QIcon::fromTheme(fallback));
-}
 
-QToolButton* headerButton(const QIcon& icon, const QString& tip) {
+QToolButton* headerButton(const QString& tip) {
   auto* b = new QToolButton;
-  b->setIcon(icon);
   b->setToolTip(tip);
   b->setAutoRaise(true);
   b->setIconSize(QSize(16, 16));
@@ -77,7 +74,7 @@ class ElidedLabel : public QWidget {
 class TabRow : public QWidget {
  public:
   TabRow(const QIcon& icon, const QString& title, bool collapsed, bool current,
-         std::function<void()> onClose)
+         const QColor& ink, std::function<void()> onClose)
       : current_(current) {
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(kIconInset, 0, collapsed ? 0 : 2, 0);
@@ -87,7 +84,7 @@ class TabRow : public QWidget {
     row->setSpacing(8);
     auto* iconLabel = new QLabel;
     iconLabel->setPixmap(
-        (icon.isNull() ? QIcon::fromTheme("text-html") : icon).pixmap(16, 16));
+        (icon.isNull() ? glass::icon("globe", ink, 16) : icon).pixmap(16, 16));
     iconLabel->setFixedSize(16, 16);
     row->addWidget(iconLabel);
     if (collapsed) {
@@ -96,7 +93,7 @@ class TabRow : public QWidget {
     }
     row->addWidget(new ElidedLabel(title), 1);
     close_ = new QToolButton;
-    close_->setIcon(QIcon::fromTheme("window-close"));
+    close_->setIcon(glass::icon("close", ink, 12));
     close_->setIconSize(QSize(12, 12));
     close_->setAutoRaise(true);
     close_->setToolTip("Close tab (Ctrl+W)");
@@ -144,10 +141,10 @@ TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
   layout->setContentsMargins(kMargin, kMargin, kMargin, kMargin);
   layout->setSpacing(4);
 
-  newTab_ = headerButton(QIcon::fromTheme("tab-new"), "New tab (Ctrl+T)");
+  newTab_ = headerButton("New tab (Ctrl+T)");
   newTab_->setText("New tab");
-  collapse_ = headerButton(QIcon(), QString());
-  pin_ = headerButton(QIcon(), QString());
+  collapse_ = headerButton(QString());
+  pin_ = headerButton(QString());
   auto* header = new QHBoxLayout;
   header->setContentsMargins(kIconInset - kButtonPadding, 0, 0, 0);
   header->setSpacing(2);
@@ -180,7 +177,7 @@ TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
           [this](const QVariant& w) { setFixedWidth(w.toInt()); });
 
   slide_ = new QPropertyAnimation(this, "pos", this);
-  slide_->setDuration(140);
+  slide_->setDuration(kSlideMs);
   slide_->setEasingCurve(QEasingCurve::OutCubic);
   hideTimer_ = new QTimer(this);
   hideTimer_->setSingleShot(true);
@@ -245,7 +242,7 @@ TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
             const int row = list_->indexAt(pos).row();
             if (row < 0) return;
             QMenu menu;
-            menu.addAction(QIcon::fromTheme("window-close"), "Close tab", this,
+            menu.addAction(glass::icon("close", theme_.text(), 16), "Close tab", this,
                            [this, row] { emit closeRequested(row); });
             menu.addAction("Close other tabs", this, [this, row] {
               for (int i = tabs_->count() - 1; i >= 0; i--) {
@@ -260,6 +257,14 @@ TabSidebar::TabSidebar(QTabBar* tabs, QWidget* host, QHBoxLayout* dock)
 
   updateButtons();
   hide();
+}
+
+void TabSidebar::applyTheme(const glass::Theme& theme) {
+  theme_ = theme;
+  slide_->setDuration(theme.motion ? kSlideMs : 0);
+  updateButtons();
+  refresh();
+  update();
 }
 
 void TabSidebar::refresh() { refreshTimer_->start(); }
@@ -278,7 +283,8 @@ void TabSidebar::rebuild() {
     list_->addItem(item);
     list_->setItemWidget(
         item, new TabRow(tabs_->tabIcon(i), tabs_->tabText(i), collapsed,
-                         i == current, [this, i] { emit closeRequested(i); }));
+                         i == current, theme_.dim(),
+                         [this, i] { emit closeRequested(i); }));
   }
   list_->setCurrentRow(current);
   list_->blockSignals(false);
@@ -348,9 +354,7 @@ void TabSidebar::place() {
 // those itself.
 void TabSidebar::paintEvent(QPaintEvent*) {
   QPainter p(this);
-  QColor base = host_->palette().color(QPalette::Window);
-  base.setAlpha(255);
-  p.fillRect(rect(), base);
+  p.fillRect(rect(), host_->palette().color(QPalette::Window));
   QStyleOption option;
   option.initFrom(this);
   style()->drawPrimitive(QStyle::PE_Widget, &option, &p, this);
@@ -409,7 +413,7 @@ void TabSidebar::rollTo(int target, std::function<void()> done) {
   const int from = width();
   // A partial roll (reversed halfway) takes proportionally less time.
   const int span = kExpandedWidth - kCollapsedWidth;
-  roll_->setDuration(std::max(60, kRollMs * std::abs(target - from) / span));
+  roll_->setDuration(theme_.motion ? std::max(60, kRollMs * std::abs(target - from) / span) : 0);
   roll_->setStartValue(from);
   roll_->setEndValue(target);
   connect(roll_, &QVariantAnimation::finished, this, std::move(done),
@@ -464,11 +468,10 @@ void TabSidebar::updateButtons() {
   collapse_->setVisible(mode_ != AutoHide && !collapsed);
   // By the setting, not the peek: while peeking it offers to keep it open.
   const bool narrow = mode_ == Collapsed;
-  collapse_->setIcon(narrow ? themed("sidebar-expand-left", "go-next")
-                            : themed("sidebar-collapse-left", "go-previous"));
+  newTab_->setIcon(glass::icon("plus", theme_.text(), 16));
+  collapse_->setIcon(glass::icon(narrow ? "forward" : "back", theme_.text(), 16));
   collapse_->setToolTip(narrow ? "Keep tab titles shown" : "Show icons only");
-  pin_->setIcon(mode_ == AutoHide ? themed("window-pin", "pin")
-                                  : themed("view-hidden", "visibility"));
+  pin_->setIcon(glass::icon("sidebar", mode_ == AutoHide ? theme_.accent : theme_.text(), 16));
   pin_->setToolTip(mode_ == AutoHide ? "Keep the tab sidebar open (Ctrl+\\)"
                                      : "Hide the tab sidebar until the pointer "
                                        "reaches the left edge (Ctrl+\\)");

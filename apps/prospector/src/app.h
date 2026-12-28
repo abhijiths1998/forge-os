@@ -11,6 +11,9 @@
 
 class BrowserWindow;
 class CookieVault;
+namespace glass {
+class Watcher;
+}
 class QLocalServer;
 class QWebEngineProfile;
 class SafetyList;
@@ -61,6 +64,7 @@ class App : public QObject {
   SafetyList* safety_;
   QLocalServer* server_ = nullptr;
   CookieVault* vault_;
+  glass::Watcher* theme_;  // theme.json and the wallpaper, followed live
   bool restoring_ = false;
   QString noticed_;  // the problem last shown
   QList<QStringList> queued_;  // windows asked for during the restore

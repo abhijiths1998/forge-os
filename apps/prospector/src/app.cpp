@@ -20,6 +20,7 @@
 #include "bookmarks.h"
 #include "browserwindow.h"
 #include "cookievault.h"
+#include "glass.h"
 #include "launch.h"
 #include "policy.h"
 #include "profile.h"
@@ -66,6 +67,11 @@ App::App(QObject* parent, launch::ProfileLock* lock) : QObject(parent) {
   profile_ = new QWebEngineProfile("default", this);
   configureProfile(profile_, this);
   qApp->installEventFilter(this);
+  glass::applyAppStyle(glass::loadTheme());  // before the first widget
+  theme_ = new glass::Watcher(this);
+  connect(theme_, &glass::Watcher::changed, this, [this] {
+    for (BrowserWindow* w : windows()) w->themeChanged();
+  });
 }
 
 App::~App() {
@@ -213,8 +219,6 @@ void App::clearData() {
   QSettings().remove("session/tabs");
 }
 
-// A theme change: widgets repaint themselves; the new tab page is re-made
-// from the new palette.
 bool App::eventFilter(QObject* watched, QEvent* event) {
   if ((event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress) &&
       watched->isWidgetType()) {
@@ -224,9 +228,6 @@ bool App::eventFilter(QObject* watched, QEvent* event) {
         break;
       }
     }
-  }
-  if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
-    for (BrowserWindow* w : windows()) w->themeChanged();
   }
   return false;
 }

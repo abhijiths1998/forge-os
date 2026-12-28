@@ -8,6 +8,8 @@
 
 #include <functional>
 
+#include "glass.h"
+
 class QHBoxLayout;
 class QListWidget;
 class QPropertyAnimation;
@@ -34,6 +36,9 @@ class TabSidebar : public QWidget {
   // Shown at all (vertical tabs on, not in full screen).
   void setActive(bool active);
 
+  // The desktop theme's colours for the icons, and whether it animates.
+  void applyTheme(const glass::Theme& theme);
+
   // Rebuild the rows from the tab bar (batched to the next event loop turn).
   void refresh();
 
@@ -56,6 +61,7 @@ class TabSidebar : public QWidget {
   void slideAway();
   void positionOverlay();
   void updateButtons();
+  glass::Theme theme_;
   // Collapsed strip only: open out to full width over the page on hover
   // (a placeholder keeps the page from moving), and back on leave.
   Q_INVOKABLE void peek();

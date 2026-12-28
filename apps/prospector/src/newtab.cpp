@@ -19,11 +19,6 @@
 
 namespace {
 
-constexpr const char* kStillWaterDir =
-    "/usr/share/wallpapers/ForgeStillWater/contents/";
-constexpr const char* kWallpaperDir =
-    "/usr/share/wallpapers/ForgeGlass/contents/";
-
 QString escaped(const QString& s) { return s.toHtmlEscaped(); }
 
 }  // namespace
@@ -121,48 +116,48 @@ QByteArray ForgeScheme::newTabPage() const {
   }
 
   const glass::Theme t = glass::loadTheme();
+  const auto css = [](const QColor& c) { return rgba(c, c.alphaF()); };
+  // Over the picture, the desktop's window glass.
+  QColor pane = t.tint();
+  pane.setAlphaF(t.dark ? 0.72f : 0.80f);
+  QColor shade = t.tint();
+  shade.setAlphaF(0.24f);
   const QString colors =
       QString("--text: %1; --dim: %2; --accent: %3; --on-accent: %4; --glass: %5; "
-              "--rim: %6; --shade: %7; --back: %8; color-scheme: %9;")
-          .arg(t.text.name(),
-               rgba(t.text, 0.72),
-               t.accent.name(),
-               t.dark ? "#161826" : "#ffffff",
-               rgba(t.base, t.dark ? 0.36 : 0.44),
-               rgba(t.text, 0.22),
-               t.dark ? "rgba(10, 14, 30, 0.24)" : "rgba(244, 249, 246, 0.14)",
-               t.base.name(), t.dark ? "dark" : "light");
+              "--card: %6; --hover: %7; --shade: %8; --back: %9;")
+          .arg(css(t.text()), css(t.dim()), t.accent.name(), t.onAccent().name(),
+               css(pane), css(t.card()), css(t.selected()), css(shade), t.tint().name()) +
+      QString(" --radius: %1px; color-scheme: %2;")
+          .arg(t.radius)
+          .arg(t.dark ? "dark" : "light");
   QByteArray random(16, 0);
   for (char& c : random) c = static_cast<char>(QRandomGenerator::system()->generate());
   html.replace("{{NONCE}}", QString::fromLatin1(random.toHex()));
   html.replace("{{COLORS}}", colors);
   // Last: titles from the web must not be read as placeholders.
   html.replace("{{SHIELD}}", escaped(shield));
-  html.replace("{{VARIANT}}", darkMode() ? "dark" : "light");
+  // A new name for a new picture, so the engine's cache can't serve the old.
+  const QString variant = t.dark ? "dark" : "light";
+  html.replace("{{VARIANT}}",
+               variant + "?v=" + QString::number(qHash(glass::wallpaperPath(t.dark))));
   html.replace("{{TILES}}", cards);
   return html.toUtf8();
 }
 
-// The 4K PNG would be slow to load in every new tab: scale it once.
+// The desktop's own wallpaper. A 4K picture would be slow to load in every
+// new tab: scale it once.
 QByteArray ForgeScheme::wallpaper(const QString& variant) {
-  if (wallpapers_.contains(variant)) return wallpapers_[variant];
-  QImage image;
-  const QStringList candidates = {
-      QString(kStillWaterDir) + (variant == "dark" ? "times/night.jpg" : "times/day.jpg"),
-      QString(kStillWaterDir) + (variant == "dark" ? "images_dark/3840x2160.png" : "images/3840x2160.png"),
-      QString(kWallpaperDir) + (variant == "dark" ? "images_dark/3840x2160.png" : "images/3840x2160.png"),
-      QString(kWallpaperDir) + "images/3840x2160.png",
-  };
-  for (const QString& path : candidates) {
-    if (QFile::exists(path) && image.load(path) && !image.isNull()) break;
+  const QString path = glass::wallpaperPath(variant == "dark");
+  if (path != wallpaperPaths_.value(variant)) {
+    QByteArray out;
+    QImage image;
+    if (!path.isEmpty() && image.load(path)) {
+      QBuffer buffer(&out);
+      buffer.open(QIODevice::WriteOnly);
+      image.scaledToWidth(1920, Qt::SmoothTransformation).save(&buffer, "JPEG", 88);
+    }
+    wallpaperPaths_[variant] = path;
+    wallpapers_[variant] = out;
   }
-  QByteArray out;
-  if (!image.isNull()) {
-    QBuffer buffer(&out);
-    buffer.open(QIODevice::WriteOnly);
-    image.scaledToWidth(1920, Qt::SmoothTransformation)
-        .save(&buffer, "JPEG", 88);
-  }
-  wallpapers_[variant] = out;
-  return out;
+  return wallpapers_[variant];
 }

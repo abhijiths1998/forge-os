@@ -1,3 +1,6 @@
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QSaveFile>
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -484,27 +487,45 @@ void PageTests::forgeScheme() {
 }
 
 void PageTests::themeChange() {
-  auto* w = window();
-  auto set = [](const QColor& back, const QColor& text) {
-    QPalette p = QApplication::palette();
-    p.setColor(QPalette::Window, back);
-    p.setColor(QPalette::WindowText, text);
-    QApplication::setPalette(p);
+  const QString file =
+      QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+      "/forge/theme.json";
+  QDir().mkpath(QFileInfo(file).path());
+  // As the desktop writes it: a new file renamed over the old one.
+  auto set = [&](const QByteArray& json) {
+    QSaveFile f(file);
+    return f.open(QIODevice::WriteOnly) && f.write(json) == json.size() && f.commit();
   };
-  set("#fbfbfe", "#1e2140");
+  QFile::remove(file);
+  auto* w = window();
   QVERIFY(load(w->current(), BrowserWindow::newTabUrl()));
   auto text = [&] {
     return js(page(w), "getComputedStyle(document.body).color").toString();
   };
-  QTRY_COMPARE(text(), "rgb(30, 33, 64)");
-  set("#10121f", "#e4e6f4");
-  QTRY_COMPARE(text(), "rgb(228, 230, 244)");
-  QCOMPARE(js(page(w), "getComputedStyle(document.documentElement).colorScheme").toString(), "dark");
+  auto scheme = [&] {
+    return js(page(w), "getComputedStyle(document.documentElement).colorScheme").toString();
+  };
+  auto native = [&](const QColor& ink) {
+    for (QWidget* child : w->findChildren<QWidget*>()) {
+      if (child->palette().color(QPalette::WindowText) != ink) return false;
+    }
+    return true;
+  };
+  // No theme.json: the desktop's own dark, whatever Qt's palette says.
+  QCOMPARE(scheme(), "dark");
+  QCOMPARE(text(), "rgb(243, 241, 246)");
+  QVERIFY(native(QColor("#f3f1f6")));
+  QVERIFY(set(R"({"dark": false, "accent": "#B57BEE"})"));
+  QTRY_COMPARE(text(), "rgb(20, 48, 47)");
+  QCOMPARE(scheme(), "light");
+  QCOMPARE(js(page(w), "getComputedStyle(document.documentElement)"
+                       ".getPropertyValue('--accent').trim()").toString(), "#b57bee");
   // Native parts follow too, the vertical tab sidebar included.
-  for (QWidget* child : w->findChildren<QWidget*>()) {
-    QVERIFY2(child->palette().color(QPalette::WindowText) == QColor("#e4e6f4"),
-             child->metaObject()->className());
-  }
+  QVERIFY(native(QColor("#14302f")));
+  QVERIFY(set(R"({"dark": true, "accent": "#B57BEE"})"));
+  QTRY_COMPARE(text(), "rgb(243, 241, 246)");
+  QVERIFY(native(QColor("#f3f1f6")));
+  QFile::remove(file);
 }
 
 // The engine's identity is the same in headers and in script, and nothing

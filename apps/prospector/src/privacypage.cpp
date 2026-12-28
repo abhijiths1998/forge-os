@@ -51,6 +51,8 @@ PrivacyPage::PrivacyPage(App* app, QWidget* parent) : QDialog(parent) {
   setWindowTitle("Privacy & security");
   resize(560, 620);
   auto* layout = new QVBoxLayout(this);
+  layout->setContentsMargins(22, 18, 22, 16);  // as the desktop's dialogs
+  layout->setSpacing(9);
   Policy* policy = Policy::instance();
 
   const std::pair<Policy::Setting, const char*> boxes[] = {
@@ -109,6 +111,7 @@ PrivacyPage::PrivacyPage(App* app, QWidget* parent) : QDialog(parent) {
   layout->addWidget(grants_, 1);
   auto* revoke = new QPushButton("Revoke selected");
   revoke->setObjectName("revoke");
+  revoke->setAutoDefault(false);  // not the dialog's main action
   connect(revoke, &QPushButton::clicked, this, [this] {
     if (auto* item = grants_->currentItem()) {
       Permissions::instance()->revoke(item->text(0), item->data(0, Qt::UserRole).toInt(),
@@ -121,6 +124,7 @@ PrivacyPage::PrivacyPage(App* app, QWidget* parent) : QDialog(parent) {
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
   auto* clear = buttons->addButton("Clear browsing data now", QDialogButtonBox::ResetRole);
+  clear->setAutoDefault(false);
   connect(clear, &QPushButton::clicked, this, [this, app] {
     if (QMessageBox::question(this, "Clear data",
                               "Clear browsing history, cookies and cache?") ==

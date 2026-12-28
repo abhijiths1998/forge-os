@@ -1,8 +1,9 @@
 # Prospector
 
-Forge OS's web browser: Qt WebEngine (Chromium) in a Qt Widgets window, so
-Darkly and the ForgeGlass colours give it the same translucent glass
-toolbar and tabs as the rest of the desktop.
+Forge OS's web browser: Qt WebEngine (Chromium) in a Qt Widgets window that
+looks like the rest of the desktop. Its colours, window dots and shapes are
+forge_ui's (`src/glass.cpp`), read from `~/.config/forge/theme.json` and
+followed live; under Hearth the compositor's glass is behind the window.
 
 - **Ad and tracker blocking, built in** (`src/adblock.cpp`): EasyList,
   EasyPrivacy and Peter Lowe's list, downloaded on first run and refreshed
@@ -15,15 +16,15 @@ toolbar and tabs as the rest of the desktop.
   filters (uBlock Origin's `+js()`, `:has-text()`...), so YouTube's own
   video ads can still get through.
 - **New tab page** (`forge://newtab`): clock, search and your bookmarks or
-  most visited sites over the Forge Glass wallpaper, in the desktop theme's
-  colours (it updates when the theme changes). Tiles are letters, not
+  most visited sites over the desktop's wallpaper, in the theme's colours
+  (both update when they change). Tiles are letters, not
   favicons fetched from a third party.
 - **Vertical tabs** (menu, or Ctrl+Shift+,): a tab sidebar on the left
   (`src/tabsidebar.cpp`) that is expanded (icon and title), collapsed
   (icons only; resting the pointer on the strip rolls it open over the page
   Brave-style, until the pointer leaves) or auto-hidden: hidden until the pointer reaches the
   window's left edge, then it slides out over the page and away again when
-  the pointer leaves (Ctrl+\ or the eye/pin button). Drag to reorder,
+  the pointer leaves (Ctrl+\ or the sidebar button). Drag to reorder,
   middle-click or right-click to close. The choice is remembered.
 - Tabs restore on restart; bookmarks (Ctrl+D) and history feed the address
   bar's suggestions; searches go to DuckDuckGo.

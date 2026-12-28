@@ -1,5 +1,6 @@
 #include "browserwindow.h"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
@@ -153,20 +154,21 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   newTabBtn_->setFixedSize(28, 28);
   connect(newTabBtn_, &QToolButton::clicked, this, [this] { addTab(); });
 
-  lights_ = new glass::TrafficLights(this);
-  connect(lights_, &glass::TrafficLights::closeClicked, this, &QWidget::close);
-  connect(lights_, &glass::TrafficLights::minimizeClicked, this, &QWidget::showMinimized);
-  connect(lights_, &glass::TrafficLights::maximizeClicked, this, [this] {
+  lights_ = new glass::WindowDots(this);
+  connect(lights_, &glass::WindowDots::closeClicked, this, &QWidget::close);
+  connect(lights_, &glass::WindowDots::minimizeClicked, this, &QWidget::showMinimized);
+  connect(lights_, &glass::WindowDots::maximizeClicked, this, [this] {
     if (isMaximized()) showNormal();
     else showMaximized();
   });
 
   tabStrip_ = new QWidget;
   tabStrip_->setObjectName("forgeTabStrip");
-  tabStrip_->setFixedHeight(40);
+  tabStrip_->setFixedHeight(44);
   tabStrip_->installEventFilter(this);
   tabRow_ = new QHBoxLayout(tabStrip_);
-  tabRow_->setContentsMargins(12, 6, 12, 2);
+  // The dots' first centre 28 px in, 26 down, as in the desktop's sidebars.
+  tabRow_->setContentsMargins(11, 10, 12, 2);
   tabRow_->setSpacing(4);
   tabRow_->addWidget(lights_, 0, Qt::AlignVCenter);
   tabRow_->addSpacing(6);
@@ -193,6 +195,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   completer_ = new QCompleter(suggestions_, this);
   completer_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
   completer_->setCaseSensitivity(Qt::CaseInsensitive);
+  completer_->popup()->setObjectName("forgeSuggestions");
   address_->setCompleter(completer_);
   address_->installEventFilter(this);
   // Walking the suggestions is the user's text too (the completer sets it as
@@ -222,7 +225,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   toolBar_ = new QWidget;
   toolBar_->installEventFilter(this);
   toolRow_ = new QHBoxLayout(toolBar_);
-  toolRow_->setContentsMargins(10, 4, 10, 8);
+  toolRow_->setContentsMargins(11, 2, 11, 8);
   toolRow_->setSpacing(4);
   for (QWidget* w : {static_cast<QWidget*>(back_), static_cast<QWidget*>(forward_),
                      static_cast<QWidget*>(reload_)}) {
@@ -248,21 +251,23 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   // --- Notice.
   notice_ = new QWidget;
   notice_->setObjectName("forgeFindBar");  // the same glass
+  notice_->setAttribute(Qt::WA_StyledBackground);
   auto* noticeRow = new QHBoxLayout(notice_);
   noticeRow->setContentsMargins(12, 5, 12, 5);
   noticeText_ = new QLabel;
   noticeText_->setObjectName("notice");
   noticeText_->setTextFormat(Qt::PlainText);
   noticeText_->setWordWrap(true);
-  auto* noticeClose = toolButton("window-close", "Dismiss");
+  noticeClose_ = toolButton("window-close", "Dismiss");
   noticeRow->addWidget(noticeText_, 1);
-  noticeRow->addWidget(noticeClose);
+  noticeRow->addWidget(noticeClose_);
   notice_->hide();
-  connect(noticeClose, &QToolButton::clicked, notice_, &QWidget::hide);
+  connect(noticeClose_, &QToolButton::clicked, notice_, &QWidget::hide);
 
   // --- Find bar.
   findBar_ = new QWidget;
   findBar_->setObjectName("forgeFindBar");
+  findBar_->setAttribute(Qt::WA_StyledBackground);
   auto* findRow = new QHBoxLayout(findBar_);
   findRow->setContentsMargins(12, 5, 12, 5);
   findText_ = new QLineEdit;
@@ -313,7 +318,7 @@ BrowserWindow::BrowserWindow(App* app, bool isPrivate)
   auto* central = new QWidget;
   central->setAttribute(Qt::WA_TranslucentBackground);
   auto* layout = new QVBoxLayout(central);
-  // Thin 3px inset keeps the liquid-glass outer rim crisp around pages.
+  // A thin edge around the page, to resize the frameless window by.
   layout->setContentsMargins(3, 0, 3, 3);
   layout->setSpacing(0);
   layout->addWidget(chrome_);
@@ -393,7 +398,7 @@ QWebEngineView* BrowserWindow::addTab(const QUrl& url, bool background,
   const bool plain = page == nullptr;  // not opened by a link or script
   if (plain) page = new WebPage(app_, profile_);
   page->setParent(view);
-  page->setBackgroundColor(glassTheme_.base);
+  page->setBackgroundColor(glassTheme_.tint());
   view->setPage(page);
 
   // Foreground tabs open next to the current one; background ones (restored
@@ -531,12 +536,12 @@ void BrowserWindow::updateChrome() {
   back_->setEnabled(v->history()->canGoBack());
   forward_->setEnabled(v->history()->canGoForward());
   const bool loading = v->page()->isLoading();
-  reload_->setIcon(glass::icon(loading ? "stop" : "reload", glassTheme_.text, 16));
+  reload_->setIcon(glass::icon(loading ? "stop" : "reload", glassTheme_.text(), 16));
   reload_->setToolTip(loading ? "Stop (Esc)" : "Reload (F5)");
   const bool web = url.scheme() == "http" || url.scheme() == "https";
   star_->setEnabled(web);
   star_->setIcon(glass::icon(Store::instance()->isBookmarked(url) ? "star-filled" : "star",
-                             Store::instance()->isBookmarked(url) ? glassTheme_.accent : glassTheme_.text,
+                             Store::instance()->isBookmarked(url) ? glassTheme_.accent : glassTheme_.text(),
                              16));
   setWindowTitle((v->title().isEmpty() ? "New Tab" : v->title()) +
                  (private_ ? " (Private) — Prospector" : " — Prospector"));
@@ -577,7 +582,7 @@ void BrowserWindow::updateShield() {
                                     policy->on(Shield::Https, host, private_) &&
                                     policy->on(Shield::Fingerprint, host, private_)));
   const int count = web ? blocker_->blockedCount(host) : 0;
-  const QColor sc = all ? glassTheme_.accent : (ads ? QColor("#febc2e") : QColor("#ff5f57"));
+  const QColor sc = all ? glassTheme_.accent : (ads ? glassTheme_.neutral() : glassTheme_.negative());
   shield_->setIcon(glass::icon(ads ? "shield" : "shield-off", sc, 16));
   shield_->setText(ads && count > 0 ? QString::number(count) : QString());
   shield_->setToolTip(QString("Shields%1: %2 requests blocked on this page")
@@ -587,13 +592,15 @@ void BrowserWindow::updateShield() {
 
 void BrowserWindow::setTabCloseButton(int index) {
   auto* close = new QToolButton;
-  close->setIcon(glass::icon("close", glassTheme_.dim, 12));
+  close->setIcon(glass::icon("close", glassTheme_.dim(), 12));
   close->setIconSize(QSize(12, 12));
   close->setFixedSize(18, 18);
   close->setAutoRaise(true);
   close->setToolTip("Close tab (Ctrl+W)");
-  close->setStyleSheet("QToolButton { background: transparent; border: none; border-radius: 9px; padding: 0; margin-right: 2px; }"
-                       "QToolButton:hover { background: rgba(255,255,255,0.22); }");
+  close->setStyleSheet(QString("QToolButton { background: transparent; border: none; "
+                               "border-radius: 9px; padding: 0; margin-right: 2px; }"
+                               "QToolButton:hover { background: rgba(255,255,255,%1); }")
+                           .arg(glassTheme_.selected().alphaF()));
   connect(close, &QToolButton::clicked, this, [this, close] {
     for (int i = 0; i < tabs_->count(); i++) {
       if (tabs_->tabButton(i, QTabBar::RightSide) == close) {
@@ -607,28 +614,25 @@ void BrowserWindow::setTabCloseButton(int index) {
 
 void BrowserWindow::applyGlass() {
   glassTheme_ = glass::loadTheme();
-  glassCache_ = {};
+  glass::applyAppStyle(glassTheme_);
   setStyleSheet(glass::chromeStyle(glassTheme_, private_));
-  const QColor fg = glassTheme_.text;
+  lights_->setTheme(glassTheme_);
+  const QColor fg = glassTheme_.text();
   back_->setIcon(glass::icon("back", fg, 16));
   forward_->setIcon(glass::icon("forward", fg, 16));
   reload_->setIcon(glass::icon("reload", fg, 16));
   newTabBtn_->setIcon(glass::icon("plus", fg, 15));
   downloads_->setIcon(glass::icon("download", fg, 16));
   menu_->setIcon(glass::icon("menu", fg, 16));
+  noticeClose_->setIcon(glass::icon("close", fg, 14));
   findPrevBtn_->setIcon(glass::icon("up", fg, 14));
   findNextBtn_->setIcon(glass::icon("down", fg, 14));
   findCloseBtn_->setIcon(glass::icon("close", fg, 14));
   for (int i = 0; i < tabs_->count(); i++) setTabCloseButton(i);
-  if (content_) {
-    QPalette pal = QGuiApplication::palette();
-    pal.setColor(QPalette::Window, glassTheme_.base);
-    pal.setColor(QPalette::WindowText, glassTheme_.text);
-    content_->setPalette(pal);
-  }
   for (int i = 0; i < stack_->count(); i++) {
-    if (auto* v = viewAt(i)) v->page()->setBackgroundColor(glassTheme_.base);
+    if (auto* v = viewAt(i)) v->page()->setBackgroundColor(glassTheme_.tint());
   }
+  sidebar_->applyTheme(glassTheme_);
   updateChrome();
   applyViewportMask();
   update();
@@ -641,7 +645,7 @@ void BrowserWindow::applyViewportMask() {
     return;
   }
   const QRectF r(content_->rect());
-  constexpr double rad = 15.0;
+  const double rad = std::max(0, glassTheme_.radius - 3);
   constexpr int segs = 24;
   QPolygon poly;
   poly << QPoint(int(r.left()), int(r.top()))
@@ -661,52 +665,18 @@ void BrowserWindow::applyViewportMask() {
   content_->setMask(QRegion(poly, Qt::WindingFill));
 }
 
+// On Forge the compositor's glass is behind a clear window; elsewhere the
+// window brings the desktop's tint. Nothing here repaints by itself.
 void BrowserWindow::paintEvent(QPaintEvent*) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing, true);
   p.setCompositionMode(QPainter::CompositionMode_Source);
   p.fillRect(rect(), Qt::transparent);
-  p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-  if (isFullScreen()) return;
-  const int dpr = std::max(1, int(std::ceil(devicePixelRatioF())));
-  const double rad = isMaximized() ? 0.0 : 18.0;
-  if (glassCache_.isNull() || glassCacheSize_ != size() || glassCacheDpr_ != dpr) {
-    glassCache_ = glass::renderSlab(width(), height(), dpr, rad, 24.0, glassTheme_, false);
-    glassCacheSize_ = size();
-    glassCacheDpr_ = dpr;
-  }
-  if (!glassCache_.isNull()) p.drawImage(QPoint(0, 0), glassCache_);
-
-  // Keep the web viewport backing store strictly opaque inside its rounded
-  // corners so Qt WebEngine pages never inherit the translucent chrome alpha.
-  if (content_ && content_->isVisible()) {
-    const QRect cr(content_->mapTo(this, QPoint(0, 0)), content_->size());
-    QPainterPath path;
-    if (isMaximized()) {
-      path.addRect(cr);
-    } else {
-      constexpr double innerRad = 15.0;
-      const QRectF rf(cr);
-      path.moveTo(rf.left(), rf.top());
-      path.lineTo(rf.right(), rf.top());
-      path.lineTo(rf.right(), rf.bottom() - innerRad);
-      path.arcTo(QRectF(rf.right() - 2 * innerRad, rf.bottom() - 2 * innerRad,
-                        2 * innerRad, 2 * innerRad),
-                 0, -90);
-      path.lineTo(rf.left() + innerRad, rf.bottom());
-      path.arcTo(QRectF(rf.left(), rf.bottom() - 2 * innerRad,
-                        2 * innerRad, 2 * innerRad),
-                 270, -90);
-      path.closeSubpath();
-    }
-    p.setCompositionMode(QPainter::CompositionMode_Source);
-    p.fillPath(path, glassTheme_.base);
-    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    // Subtle hairline separating liquid-glass chrome from the page surface.
-    p.setPen(QPen(QColor(255, 255, 255, glassTheme_.dark ? 32 : 70), 1.0));
-    p.drawLine(QPointF(cr.left(), cr.top() - 0.5),
-               QPointF(cr.right(), cr.top() - 0.5));
-  }
+  if (isFullScreen() || glass::onForgeGlass()) return;
+  p.setPen(Qt::NoPen);
+  p.setBrush(glassTheme_.window());
+  const double rad = isMaximized() ? 0 : glassTheme_.radius;
+  p.drawRoundedRect(rect(), rad, rad);
 }
 
 void BrowserWindow::resizeEvent(QResizeEvent* event) {
@@ -719,7 +689,6 @@ void BrowserWindow::changeEvent(QEvent* event) {
   QMainWindow::changeEvent(event);
   if (event->type() == QEvent::ActivationChange && lights_) lights_->update();
   if (event->type() == QEvent::WindowStateChange) {
-    glassCache_ = {};
     if (auto* l = centralWidget() ? centralWidget()->layout() : nullptr) {
       const bool flat = isMaximized() || isFullScreen();
       l->setContentsMargins(flat ? 0 : 3, 0, flat ? 0 : 3, flat ? 0 : 3);
@@ -1057,7 +1026,8 @@ void BrowserWindow::buildShieldMenu() {
       current()->reload();
     };
     if (!host.isEmpty()) {
-      m->addSection(urls::displayHost(urls::registrableDomain(host)));
+      // Whose shields these are (a section's title isn't drawn by every style).
+      m->addAction(urls::displayHost(urls::registrableDomain(host)))->setEnabled(false);
       auto toggle = [this, m](const QString& name, bool on, bool usable, auto fn) {
         auto* a = m->addAction(name);
         a->setCheckable(true);
@@ -1268,11 +1238,11 @@ void BrowserWindow::setVerticalTabs(bool vertical) {
   if (vertical) {
     tabRow_->removeWidget(lights_);
     toolRow_->insertWidget(0, lights_, 0, Qt::AlignVCenter);
-    toolRow_->setContentsMargins(12, 8, 12, 8);
+    toolRow_->setContentsMargins(11, 10, 11, 8);
   } else {
     toolRow_->removeWidget(lights_);
     tabRow_->insertWidget(0, lights_, 0, Qt::AlignVCenter);
-    toolRow_->setContentsMargins(10, 4, 10, 8);
+    toolRow_->setContentsMargins(11, 2, 11, 8);
   }
   lights_->show();
   sidebar_->setActive(vertical && !(isFullScreen() && chrome_->isHidden()));

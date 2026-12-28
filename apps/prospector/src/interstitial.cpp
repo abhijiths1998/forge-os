@@ -20,10 +20,6 @@ Interstitial::Interstitial(QWidget* view, const QString& title, const QString& t
   icon->setPixmap(QIcon::fromTheme("security-low").pixmap(48, 48));
   auto* heading = new QLabel(title);
   heading->setObjectName("interstitialTitle");
-  QFont f = heading->font();
-  f.setPointSizeF(f.pointSizeF() * 1.6);
-  f.setBold(true);
-  heading->setFont(f);
   auto* body = new QLabel(text);
   body->setObjectName("interstitialText");
   body->setTextFormat(Qt::PlainText);  // carries URLs
