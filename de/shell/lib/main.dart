@@ -1,5 +1,6 @@
 // hearth-shell: Hearth's desktop chrome, all in one Flutter engine with five
-// views, and a sixth while Touchstone has a question to ask (see linux/runner/my_application.cc): the panel along the top, the
+// views, and a sixth that is up while Touchstone has a question to ask (see
+// linux/runner/my_application.cc): the panel along the top, the
 // dock along the bottom, the now-playing card above it, the overlay for
 // everything that pops up, and the desktop widgets (on the wallpaper, under
 // the windows). Talks to hearth-comp and
@@ -77,7 +78,7 @@ class _ShellViewsState extends State<ShellViews> with WidgetsBindingObserver {
   void didChangeMetrics() => setState(() {});
 
   Widget _surface(ui.FlutterView view) {
-    // A view nobody has named yet (the question's, just made) stays empty;
+    // A view nobody has named (the question's, between questions) stays empty;
     // without the runner the one view is the panel.
     final role = view.viewId == ShellState.instance.askView.value ? 'ask' : widget.roles[view.viewId] ?? (widget.roles.isEmpty ? 'panel' : null);
     if (role == null) return const SizedBox.shrink();

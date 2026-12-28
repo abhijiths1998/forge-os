@@ -344,9 +344,9 @@ class ShellState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Makes the question's surface while there is a question, and takes it
-  /// away the moment there is none (it must not stay mapped: while it is, the
-  /// compositor holds back synthetic input).
+  /// Puts the question's surface up while there is a question, and back to its
+  /// 1x1 corner the moment there is none (while it is larger, the compositor
+  /// holds back synthetic input).
   void syncAsk() {
     final want = Access.instance.shown != null;
     if (want == _askUp) return;

@@ -15,12 +15,12 @@
 //   playing  Bottom layer, a card-sized surface above the dock: what's
 //            playing. A 1x1 corner when nothing is.
 //
-// and a sixth only while Touchstone has a question to ask:
+// and a sixth, for Touchstone's questions:
 //
-//   ask      Overlay layer, the whole screen, takes the keyboard. Made for the
-//            question and destroyed with it, never left mapped: hearth-comp
-//            draws "touchstone-ask" above everything and holds back synthetic
-//            input while it is there.
+//   ask      Overlay layer. While there is a question: the whole screen, with
+//            the keyboard; hearth-comp draws "touchstone-ask" above everything
+//            and holds back synthetic input. Otherwise a 1x1 corner. Never
+//            unmapped or destroyed (see create_ask).
 //
 // Dart steers it over the "forge/surfaces" method channel:
 //   roles                       -> {viewId: "panel" | "overlay" | "widgets" | "dock" | "playing"}
@@ -29,7 +29,7 @@
 //   widgets {visible, front, regions: [[x,y,w,h],…]}   front: over the windows (edit mode)
 //   dock    {visible, height, exclusive, regions: [[x,y,w,h],…]}
 //   playing {visible, width, height, bottom}
-//   ask     {visible, x?, y?} -> the new view's id    x,y: a point of the screen
+//   ask     {visible, x?, y?} -> its view's id        x,y: a point of the screen
 
 #include "my_application.h"
 
@@ -37,6 +37,7 @@
 #include <epoxy/gl.h>
 #include <flutter_linux/flutter_linux.h>
 #include <gtk-layer-shell.h>
+#include <wayland-client.h>
 
 #include <linux/close_range.h>
 #include <unistd.h>
@@ -75,7 +76,7 @@ G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 static const char* kTransparent = "#00000000";
 
 // Flutter draws each view into a subsurface of its own. It gives it the buffer
-// scale once, when the view is made, and resizing all five views at once while
+// scale once, when the view is made, and resizing all the views at once while
 // frames are in flight can deadlock the embedder (the GTK thread waits for the
 // raster thread's mutex while eglSwapBuffers waits for the GTK thread to commit
 // the parent; seen on NVIDIA going from scale 1.5 to 2). So when a screen
@@ -189,11 +190,36 @@ static GtkWindow* make_window(MyApplication* self, const char* title) {
 
 static FlView* add_view(GtkWindow* window, FlView* view);
 
-// Makes the question's surface on the screen at x,y (-1: the compositor's
-// choice) and returns its view. No scale watch: it comes and goes, and on a
-// screen of another scale that would start the shell over each time.
-static int64_t show_ask(MyApplication* self, int x, int y) {
-  if (self->ask != nullptr) return fl_view_get_id(self->ask_view);
+static void set_input(GtkWindow* window, cairo_region_t* region);
+static void set_input_regions(GtkWindow* window, FlValue* regions);
+
+// The question's surface. Like the overlay it is made once, stays mapped for
+// the life of the shell, and at rest is a 1x1 click-through corner without the
+// keyboard (hearth-comp counts it as a question only when wider than that).
+// Never destroyed: Flutter's embedder uses freed memory when a view goes while
+// the engine runs. Kept mapped rather than hidden, so that no EGL surface is
+// made or torn down per question. No scale watch: it comes and goes, and on a
+// screen of another scale that would start the shell over.
+static void set_ask_full(MyApplication* self, gboolean full) {
+  GtkWindow* w = self->ask;
+  if (!gtk_layer_is_supported()) {
+    // Only when run outside a session, for work on the card itself.
+    gtk_widget_set_visible(GTK_WIDGET(w), full);
+    return;
+  }
+  gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_BOTTOM, full);
+  gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_RIGHT, full);
+  gtk_layer_set_keyboard_mode(w, full ? GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE : GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+  gtk_widget_set_size_request(GTK_WIDGET(w), full ? -1 : 1, full ? -1 : 1);
+  if (!full) gtk_window_resize(w, 1, 1);
+  if (full) {
+    set_input(w, nullptr);
+  } else {
+    set_input_regions(w, nullptr);
+  }
+}
+
+static void create_ask(MyApplication* self) {
   GtkWindow* w = GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
   gtk_window_set_title(w, "forge-ask");
   gtk_window_set_decorated(w, FALSE);
@@ -204,32 +230,35 @@ static int64_t show_ask(MyApplication* self, int x, int y) {
     gtk_layer_init_for_window(w);
     gtk_layer_set_namespace(w, "touchstone-ask");
     gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_OVERLAY);
-    for (auto edge : {GTK_LAYER_SHELL_EDGE_TOP, GTK_LAYER_SHELL_EDGE_BOTTOM,
-                      GTK_LAYER_SHELL_EDGE_LEFT, GTK_LAYER_SHELL_EDGE_RIGHT}) {
-      gtk_layer_set_anchor(w, edge, TRUE);
-    }
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_TOP, TRUE);
+    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
     gtk_layer_set_exclusive_zone(w, -1);
-    gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
-    if (x >= 0 && y >= 0) {
-      GdkMonitor* monitor = gdk_display_get_monitor_at_point(gdk_display_get_default(), x + 1, y + 1);
-      if (monitor != nullptr) gtk_layer_set_monitor(w, monitor);
-    }
+    gtk_widget_set_size_request(GTK_WIDGET(w), 1, 1);
   } else {
     gtk_window_set_default_size(w, 1280, 800);
   }
   self->ask = w;
   self->ask_view = add_view(w, fl_view_new_for_engine(self->engine));
-  gtk_widget_show(GTK_WIDGET(w));
+  if (gtk_layer_is_supported()) {
+    gtk_widget_show(GTK_WIDGET(w));
+    set_input_regions(w, nullptr);
+  }
+}
+
+// Puts it up on the screen at x,y (-1: leave it where it is) and returns its
+// view. Moving it to another screen is the one thing that still gives it a new
+// surface: only done when there is another screen to go to.
+static int64_t show_ask(MyApplication* self, int x, int y) {
+  if (gtk_layer_is_supported() && x >= 0 && y >= 0 && gdk_display_get_n_monitors(gdk_display_get_default()) > 1) {
+    GdkMonitor* monitor = gdk_display_get_monitor_at_point(gdk_display_get_default(), x + 1, y + 1);
+    if (monitor != nullptr && monitor != gtk_layer_get_monitor(self->ask)) gtk_layer_set_monitor(self->ask, monitor);
+  }
+  set_ask_full(self, TRUE);
   gtk_widget_grab_focus(GTK_WIDGET(self->ask_view));
   return fl_view_get_id(self->ask_view);
 }
 
-static void hide_ask(MyApplication* self) {
-  if (self->ask == nullptr) return;
-  gtk_widget_destroy(GTK_WIDGET(self->ask));
-  self->ask = nullptr;
-  self->ask_view = nullptr;
-}
+static void hide_ask(MyApplication* self) { set_ask_full(self, FALSE); }
 
 static void place_panel(MyApplication* self) {
   GtkWindow* w = self->panel;
@@ -518,7 +547,49 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   fl_method_call_respond(call, response, nullptr);
 }
 
+// Flutter draws each view on a synchronized subsurface (fl_subsurface.cc):
+// what its raster thread swaps is applied only when the GTK thread commits the
+// window. That thread takes the view's frame mutex whenever the view is sized,
+// and the raster thread holds it across eglSwapBuffers, so once the swap waits
+// for a buffer back, both wait for ever (the shell froze, more often the more
+// views were resized or made). Desynchronized, what is swapped is applied at
+// once and the swap never depends on the GTK thread; the price is that a resize
+// may show one frame at the old size. The engine has no setting for it, so the
+// subsurface is read out of its private structs, every step checked, and again
+// whenever the engine may have made a new one.
+static void desync_subsurface(GtkWidget* renderer, gpointer) {
+  // FlViewRendererSubsurface: its parent, engine, sized_to_content, subsurface.
+  GTypeQuery parent;
+  g_type_query(g_type_parent(G_OBJECT_TYPE(renderer)), &parent);
+  G_STATIC_ASSERT(sizeof(gpointer) == 8);
+  GObject* subsurface = *reinterpret_cast<GObject**>(reinterpret_cast<char*>(renderer) + parent.instance_size + 2 * sizeof(gpointer));
+  if (subsurface == nullptr) return;  // not realized yet
+  // FlSubsurface: GObject, wl_surface, wl_subsurface.
+  wl_proxy* proxy = nullptr;
+  if (G_IS_OBJECT(subsurface) && g_strcmp0(G_OBJECT_TYPE_NAME(subsurface), "FlSubsurface") == 0) {
+    proxy = *reinterpret_cast<wl_proxy**>(reinterpret_cast<char*>(subsurface) + sizeof(GObject) + sizeof(gpointer));
+  }
+  if (proxy == nullptr || g_strcmp0(wl_proxy_get_class(proxy), "wl_subsurface") != 0) {
+    g_warning("Flutter's view is not laid out as expected: the shell may freeze");
+    return;
+  }
+  wl_subsurface_set_desync(reinterpret_cast<wl_subsurface*>(proxy));
+}
+
+static void watch_renderer(GtkWidget* widget, gpointer) {
+  if (g_strcmp0(G_OBJECT_TYPE_NAME(widget), "FlViewRendererSubsurface") == 0) {
+    // After the class handlers, which make the subsurface, and before Flutter's
+    // own size_allocate handler, which waits for a frame on it.
+    for (const char* signal : {"realize", "map"}) g_signal_connect(widget, signal, G_CALLBACK(desync_subsurface), nullptr);
+    g_signal_connect(widget, "size-allocate",
+                     G_CALLBACK(+[](GtkWidget* w, GdkRectangle*, gpointer) { desync_subsurface(w, nullptr); }), nullptr);
+  } else if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), watch_renderer, nullptr);
+  }
+}
+
 static FlView* add_view(GtkWindow* window, FlView* view) {
+  watch_renderer(GTK_WIDGET(view), nullptr);
   GdkRGBA bg;
   gdk_rgba_parse(&bg, kTransparent);
   fl_view_set_background_color(view, &bg);
@@ -584,6 +655,8 @@ static void my_application_activate(GApplication* application) {
   self->playing_view = add_view(self->playing, fl_view_new_for_engine(engine));
   set_playing(self, FALSE, 1, 1, 0);
   gtk_widget_show(GTK_WIDGET(self->playing));
+
+  create_ask(self);
 
   views_scale = gtk_widget_get_scale_factor(GTK_WIDGET(self->panel));
   GPtrArray* args = g_ptr_array_new();
