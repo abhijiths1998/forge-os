@@ -54,6 +54,7 @@ fn main() {
         times.push(secs);
         n += 1;
         let got: Vec<String> = match &verdict {
+            Ok(Verdict::Answered) => vec!["answered".into()],
             Ok(Verdict::Do(a)) => a.iter().map(|a: &Action| format!("{a:?}")).collect(),
             Ok(Verdict::Ask(_)) => vec!["ask".into()],
             Ok(Verdict::Question) => vec!["question".into()],

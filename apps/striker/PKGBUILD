@@ -10,7 +10,10 @@ url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
 # libnotify sends the reminders; xdg-utils opens files.
 depends=('gtk3' 'glib2' 'gtk-layer-shell' 'libnotify' 'xdg-utils')
-optdepends=('ollama: understands requests the built-in rules do not, on this computer')
+# The assistant's model is optional and set up by Mettle: see docs/COLIBRI.md.
+optdepends=('colibri: the assistant and questions, with a model on this computer'
+            'bubblewrap: the box colibri runs in'
+            'ollama: an Ollama set up before keeps working')
 makedepends=('flutter-bin' 'cargo' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 
@@ -28,6 +31,8 @@ package() {
     ln -s "/usr/lib/${pkgname}/striker" "${pkgdir}/usr/bin/striker"
     install -Dm644 data/org.forgeos.striker.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.striker.desktop"
+    install -Dm644 data/org.forgeos.striker.assistant.desktop \
+        "${pkgdir}/usr/share/applications/org.forgeos.striker.assistant.desktop"
     install -d "${pkgdir}/usr/share/icons"
     cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
 }

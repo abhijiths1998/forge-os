@@ -4,7 +4,6 @@
 use std::{
     net::SocketAddr,
     path::Path,
-    process::{Command, Stdio},
     time::Duration,
 };
 
@@ -17,7 +16,7 @@ use crate::{
     rules,
 };
 
-const MB: u64 = 1024 * 1024;
+use forge_engine::{settings::Settings, system::{self, MB}};
 pub const MAX_ACTIONS: usize = 5;
 
 #[derive(Clone)]
@@ -33,37 +32,14 @@ pub struct Config {
 }
 
 impl Config {
-    /// As Forge Mind's: /etc/forge/mind.conf, then the user's, then the
-    /// environment.
+    /// As Forge Mind's (mind.conf, then the environment). The panel always
+    /// uses the small model: it has to answer at once.
     pub fn real() -> Self {
-        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        let user = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home.join(".config")).join("forge/mind.conf");
-        let (mut model, mut host) = ("qwen3:4b".to_string(), "127.0.0.1:11434".to_string());
-        for file in [std::path::PathBuf::from("/etc/forge/mind.conf"), user] {
-            let Ok(text) = std::fs::read_to_string(file) else { continue };
-            for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
-                match (k.trim(), v.trim()) {
-                    ("model", v) if !v.is_empty() => model = v.into(),
-                    ("ollama", v) if !v.is_empty() => host = v.into(),
-                    _ => {}
-                }
-            }
-        }
-        if let Ok(m) = std::env::var("FORGE_MIND_MODEL")
-            && !m.is_empty()
-        {
-            model = m;
-        }
-        let mut hosts = vec![host];
-        if let Ok(h) = std::env::var("OLLAMA_HOST")
-            && !h.trim().is_empty()
-        {
-            hosts.insert(0, h);
-        }
-        Config { hosts, model, game: gamemode, card_free, memory_free, keep_alive: "2m" }
+        let s = Settings::load();
+        Config { hosts: s.hosts, model: s.model, game: system::gamemode, card_free: system::card_free, memory_free: system::memory_free, keep_alive: "2m" }
     }
 
-    fn address(&self) -> Result<SocketAddr, String> {
+    pub(crate) fn address(&self) -> Result<SocketAddr, String> {
         let mut out = None;
         for h in &self.hosts {
             let a = ollama::local_address(h).ok_or_else(|| "Ollama is set to another computer, and I only use this one.".to_string())?;
@@ -72,7 +48,7 @@ impl Config {
         out.ok_or_else(|| "Ollama is not set up.".into())
     }
 
-    fn full_name(&self) -> String {
+    pub(crate) fn full_name(&self) -> String {
         let m = &self.model;
         if m.rsplit('/').next().unwrap_or(m).contains(':') { m.clone() } else { format!("{m}:latest") }
     }
@@ -162,6 +138,8 @@ pub enum Verdict {
     Question,
     /// Ask the user instead.
     Ask(String),
+    /// It answered, and the answer has been passed on.
+    Answered,
 }
 
 fn instructions() -> String {
@@ -254,7 +232,7 @@ pub fn judge(request: &str, reply: &str) -> Verdict {
 }
 
 /// Some word of `name` was in the request.
-fn mentioned(name: &str, said: &str) -> bool {
+pub(crate) fn mentioned(name: &str, said: &str) -> bool {
     let said: Vec<&str> = said.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     name.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
@@ -263,7 +241,7 @@ fn mentioned(name: &str, said: &str) -> bool {
 }
 
 /// A model's numbers and names must come from the request, not from itself.
-fn grounded(a: &Action, said: &str, original: &str) -> Result<(), String> {
+pub(crate) fn grounded(a: &Action, said: &str, original: &str) -> Result<(), String> {
     let number = |n: u32| rules::number(said) == Some(n) || said.split(|c: char| !c.is_ascii_digit()).any(|w| w.parse() == Ok(n));
     let ok = |b: bool, q: &str| if b { Ok(()) } else { Err(q.to_string()) };
     let window = |t: &Target| match t {
@@ -287,53 +265,3 @@ fn grounded(a: &Action, said: &str, original: &str) -> Result<(), String> {
     }
 }
 
-/// The output of a command given at most `limit`.
-fn output(program: &str, args: &[&str], limit: Duration) -> Option<String> {
-    use std::io::Read;
-    let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut out = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = out.read_to_string(&mut s);
-        s
-    });
-    let end = std::time::Instant::now() + limit;
-    while child.try_wait().ok()?.is_none() {
-        if std::time::Instant::now() > end {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    reader.join().ok()
-}
-
-fn gamemode() -> bool {
-    output("gamemoded", &["-s"], Duration::from_secs(3)).is_some_and(|o| o.contains("is active"))
-}
-
-/// The most free memory any graphics card has.
-fn card_free() -> Option<u64> {
-    let mut best: Option<u64> = None;
-    for e in std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten() {
-        let read = |f: &str| std::fs::read_to_string(e.path().join("device").join(f)).ok()?.trim().parse::<u64>().ok();
-        if let (Some(total), Some(used)) = (read("mem_info_vram_total"), read("mem_info_vram_used"))
-            && total > 1024 * MB
-        {
-            best = best.max(Some(total.saturating_sub(used)));
-        }
-    }
-    if Path::new("/proc/driver/nvidia/version").exists() {
-        let free = output("nvidia-smi", &["--query-gpu=memory.free", "--format=csv,noheader,nounits"], Duration::from_secs(5));
-        best = best.max(free.and_then(|o| o.lines().filter_map(|l| l.trim().parse::<u64>().ok()).max()).map(|m| m * MB));
-    }
-    best
-}
-
-fn memory_free() -> u64 {
-    std::fs::read_to_string("/proc/meminfo")
-        .ok()
-        .and_then(|t| t.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.trim().split(' ').next()?.parse::<u64>().ok()))
-        .map_or(0, |kb| kb * 1024)
-}

@@ -438,7 +438,8 @@ forge-groups
 # Stockpile (apps/stockpile): backups and clean-up
 stockpile
 #held: foundry the office suite is still being built
-#held: mettle until the new Striker, which runs its models, is finished
+# Mettle (apps/mettle): the models of the AI assistant (Striker)
+mettle
 
 # Rekindle (apps/rekindle): signed updates over the air
 rekindle

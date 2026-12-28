@@ -227,11 +227,12 @@ fn find_window(d: &dyn Desktop, target: &Target, opened: &[u32]) -> Result<Tople
         Target::Opened => opened.first().and_then(|id| all.iter().find(|t| t.id == *id)).cloned(),
         // Striker's panel holds the keyboard itself, so "this window" is the
         // focused one or else the one on top (they come top first).
-        Target::Current => all
-            .iter()
-            .find(|t| t.focused)
-            .or_else(|| all.iter().find(|t| !t.minimized && t.workspace == state.active_workspace))
-            .cloned(),
+        // Nor is the assistant's own window meant.
+        Target::Current => {
+            let others: Vec<&Toplevel> = all.iter().filter(|t| !t.app_id.starts_with("org.forgeos.striker")).collect();
+            others.iter().find(|t| t.focused).or_else(|| others.iter().find(|t| !t.minimized && t.workspace == state.active_workspace)).map(|t| (*t).clone())
+        }
+        Target::Named(name) if name.starts_with('#') => all.iter().find(|t| name[1..].parse() == Ok(t.id)).cloned(),
         Target::Named(name) => {
             let want = words(name);
             if want.is_empty() {
@@ -596,8 +597,56 @@ fn question(d: &dyn Desktop, action: &Action, opened: &[u32]) -> Result<(String,
         Action::Bluetooth(_) => ("Turn Bluetooth off? Wireless keyboards and headphones disconnect.".into(), action.clone()),
         Action::Lock => ("Lock the screen?".into(), action.clone()),
         Action::Power(p) => (format!("{}?", sentence(POWER.iter().find(|x| x.1 == *p).map_or("", |x| x.0))), action.clone()),
-        _ => ("Go ahead?".into(), action.clone()),
+        _ => {
+            // The yes is for the window that was meant when it was asked.
+            let pin = |t: &Target| find_window(d, t, opened).map(|w| (Target::Named(format!("#{}", w.id)), format!("\"{}\"", window_name(&w))));
+            let (title, fixed) = match action {
+                Action::Snap(t, edge) => pin(t).map(|(t, n)| (format!("Move {n}: {}", edge_name(*edge)), Action::Snap(t, *edge)))?,
+                Action::Move(t, n) => pin(t).map(|(t, name)| (format!("Send {name} to workspace {n}"), Action::Move(t, *n)))?,
+                Action::Focus(t) => pin(t).map(|(t, n)| (format!("Switch to {n}"), Action::Focus(t)))?,
+                _ => (wanted(action), action.clone()),
+            };
+            (format!("{title}?"), fixed)
+        }
     })
+}
+
+/// An action in words, for a question.
+fn wanted(action: &Action) -> String {
+    let on = |b: bool| if b { "on" } else { "off" };
+    let level = |what: &str, l: &Level| match l {
+        Level::Set(n) => format!("Set the {what} to {n}%"),
+        Level::Change(n) => format!("Turn the {what} {}", if *n > 0 { "up" } else { "down" }),
+    };
+    match action {
+        Action::Theme(ThemeMode::Light) => "Switch to the light appearance".into(),
+        Action::Theme(ThemeMode::Dark) => "Switch to the dark appearance".into(),
+        Action::Theme(_) => "Change the appearance".into(),
+        Action::Accent(c) => format!("Make the accent colour {c}"),
+        Action::Wallpaper(_) => "Change the wallpaper".into(),
+        Action::Volume(l) => level("volume", l),
+        Action::Brightness(l) => level("brightness", l),
+        Action::Mute(b) => format!("Turn mute {}", on(*b)),
+        Action::MicMute(b) => format!("Turn the microphone mute {}", on(*b)),
+        Action::Dnd(b) => format!("Turn do not disturb {}", on(*b)),
+        Action::Wifi(b) => format!("Turn Wi-Fi {}", on(*b)),
+        Action::Bluetooth(b) => format!("Turn Bluetooth {}", on(*b)),
+        Action::PowerProfile(p) => format!("Use the {p} power profile"),
+        Action::Tiling(_) => "Change the tiling".into(),
+        Action::Workspace(Spot::Number(n)) => format!("Go to workspace {n}"),
+        Action::Workspace(_) => "Go to another workspace".into(),
+        Action::OpenApp(n) => format!("Open {}", clip(n)),
+        Action::OpenPath(p) => format!("Open {}", clip(p)),
+        Action::OpenSettings(_) => "Open Settings".into(),
+        Action::Screenshot => "Take a screenshot".into(),
+        Action::KeepAwake(b) => format!("Turn keep awake {}", on(*b)),
+        Action::Timer { secs, message } => {
+            let what = if message.is_empty() { "a timer".into() } else { format!("a reminder \"{}\"", clip(message)) };
+            format!("Set {what} for {}", duration(*secs))
+        }
+        Action::Media(_) => "Control music and video".into(),
+        other => title_of(other),
+    }
 }
 
 /// Already off: nothing to ask.
@@ -630,6 +679,11 @@ fn title_of(action: &Action) -> String {
 
 /// Runs one request's actions in order. Disruptive ones wait for a yes.
 pub fn run(d: &dyn Desktop, actions: &[Action], emit: &mut dyn FnMut(Note)) -> Result<Vec<Card>, String> {
+    run_asking(d, actions, false, emit)
+}
+
+/// As [`run`]; with `ask`, every one of them waits for a yes.
+pub fn run_asking(d: &dyn Desktop, actions: &[Action], ask: bool, emit: &mut dyn FnMut(Note)) -> Result<Vec<Card>, String> {
     let mut store = open_store(d)?;
     store.history.next += 1;
     let group = store.history.next;
@@ -659,7 +713,7 @@ pub fn run(d: &dyn Desktop, actions: &[Action], emit: &mut dyn FnMut(Note)) -> R
             before: Value::Null,
             after: Value::Null,
         };
-        if action.disruptive() && !nothing_to_do(d, action) {
+        if ask || action.disruptive() && !nothing_to_do(d, action) {
             match question(d, action, &opened) {
                 Ok((title, fixed)) => {
                     card.title = title;

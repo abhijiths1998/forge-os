@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Striker Assistant
+GenericName=Assistant
+Comment=A conversation with a model that runs on this computer
+Exec=striker assistant
+Icon=org.forgeos.striker
+Categories=Utility;
+Keywords=assistant;ai;chat;ask;model;local;

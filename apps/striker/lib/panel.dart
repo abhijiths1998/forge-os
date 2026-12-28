@@ -6,7 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'cards.dart';
 import 'core.dart';
+
+export 'cards.dart' show CardData;
 
 const _window = MethodChannel('forge/striker');
 
@@ -16,20 +19,6 @@ Future<void> panelWindow(String method) async {
   } on MissingPluginException {
     // Tests.
   }
-}
-
-/// A change, or a question about one, as the core describes it.
-class CardData {
-  CardData(this.map);
-  final Map<String, dynamic> map;
-
-  int get id => map['id'] as int? ?? 0;
-  String get title => map['title'] as String? ?? '';
-  String get from => map['from'] as String? ?? '';
-  String get to => map['to'] as String? ?? '';
-  String get note => map['note'] as String? ?? '';
-  String get state => map['state'] as String? ?? 'failed';
-  bool get undoable => map['undoable'] == true && state == 'done';
 }
 
 sealed class Entry {}
@@ -70,6 +59,7 @@ class _PanelState extends State<Panel> {
   bool _busy = false;
   bool _thinking = false;
   Said? _answer;
+  int? _loading;
 
   ForgePalette get p => widget.palette;
 
@@ -103,8 +93,13 @@ class _PanelState extends State<Panel> {
           _entries.insertAll(0, cards.where((c) => !shown.contains(c.card.id)));
         case 'thinking':
           _thinking = true;
+          _loading = null;
+        case 'loading':
+          _thinking = true;
+          _loading = m['seconds'] as int? ?? 0;
         case 'chunk':
           _thinking = false;
+          _loading = null;
           if (_answer == null) _entries.add(_answer = Said('answer', ''));
           _answer!.text += m['text'] as String? ?? '';
         case 'message':
@@ -121,6 +116,7 @@ class _PanelState extends State<Panel> {
         case 'done':
           _busy = _thinking = false;
           _answer = null;
+          _loading = null;
           panelWindow('show');
       }
     });
@@ -145,6 +141,20 @@ class _PanelState extends State<Panel> {
     _focus.requestFocus();
     widget.core.send({'type': 'ask', 'text': text});
     _toEnd();
+  }
+
+  /// The conversation so far, for the assistant to carry on.
+  void _continue() {
+    final turns = [
+      for (final e in _entries)
+        if (e is Asked)
+          {'role': 'user', 'text': e.text}
+        else if (e is Said && e.kind != 'warn')
+          {'role': 'assistant', 'text': e.text}
+        else if (e is Change && e.card.state != 'pending')
+          {'role': 'assistant', 'text': '${e.card.title}${e.card.to.isEmpty ? '' : ': ${e.card.from} → ${e.card.to}'} (${e.card.state})'},
+    ];
+    widget.core.send({'type': 'continue', 'turns': turns});
   }
 
   void _close() {
@@ -198,36 +208,19 @@ class _PanelState extends State<Panel> {
     );
   }
 
-  /// A button that can be seen on the glass, dark or light.
-  Widget _button(String label, VoidCallback onTap, {IconData? icon, bool filled = false}) {
-    final ink = filled ? textOn(p.accent) : p.text;
-    return Pressable(
-      palette: p,
-      child: Material(
-        color: filled ? p.accent : p.selected,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          focusColor: p.accent.withValues(alpha: 0.45),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (icon != null) ...[Icon(icon, size: 15, color: ink), const SizedBox(width: 5)],
-              Text(label, style: weighted(650, size: 13, color: ink)),
-            ]),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _head() => Row(children: [
         const SizedBox(width: 4),
         Icon(Icons.bolt_rounded, color: p.dark ? p.accent : p.text, size: 22),
         const SizedBox(width: 6),
         Text('Striker', style: weighted(700, size: 17, color: p.text)),
-        const Spacer(),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Button(p, _entries.any((e) => e is Asked) ? 'Continue in the assistant' : 'Assistant', _continue, icon: Icons.open_in_new_rounded),
+          ),
+        ),
+        const SizedBox(width: 4),
         IconButton(
           tooltip: 'Close (Esc)',
           onPressed: _close,
@@ -274,7 +267,7 @@ class _PanelState extends State<Panel> {
           SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent)),
           const SizedBox(width: 8),
         ],
-        Text('Thinking… (Esc stops)', style: weighted(500, size: 12.5, color: p.dimText)),
+        Text(_loading == null ? 'Thinking… (Esc stops)' : 'Loading the model… $_loading s (Esc stops)', style: weighted(500, size: 12.5, color: p.dimText)),
       ]);
 
   Widget _entry(Entry e) => switch (e) {
@@ -299,69 +292,13 @@ class _PanelState extends State<Panel> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             child: SelectableText(text, style: weighted(500, size: 13.5, color: kind == 'error' ? p.negative : p.text, height: 1.45)),
           ),
-        Change(:final card) => _card(card),
+        Change(:final card) => ChangeCard(
+            palette: p,
+            card: card,
+            onUndo: () => widget.core.send({'type': 'undo', 'card': card.id}),
+            onAnswer: (yes) => _answerCard(card, yes),
+          ),
       };
-
-  Widget _card(CardData c) {
-    final pending = c.state == 'pending';
-    final faded = c.state == 'undone' || c.state == 'cancelled';
-    final (icon, colour) = switch (c.state) {
-      'done' => (Icons.check_circle_rounded, p.positive),
-      'pending' => (Icons.help_rounded, p.accent),
-      'undone' => (Icons.undo_rounded, p.dimText),
-      'cancelled' => (Icons.do_not_disturb_on_rounded, p.dimText),
-      _ => (Icons.error_rounded, p.negative),
-    };
-    final value = weighted(650, size: 13, color: faded ? p.dimText : p.text);
-    final old = weighted(500, size: 13, color: p.dimText);
-    return Semantics(
-      container: true,
-      child: GlassCard(
-        key: ValueKey('card-${c.id}'),
-        palette: p,
-        selected: !faded,
-        radius: 16,
-        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Icon(icon, size: 17, color: colour),
-            const SizedBox(width: 9),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.title, style: weighted(700, size: 13.5, color: p.text)),
-                if (c.to.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text.rich(TextSpan(children: [
-                      if (c.from.isNotEmpty) TextSpan(text: '${c.from}  →  ', style: old),
-                      TextSpan(text: c.to, style: value),
-                    ])),
-                  ),
-              ]),
-            ),
-            if (c.undoable) ...[
-              const SizedBox(width: 8),
-              _button('Undo', () => widget.core.send({'type': 'undo', 'card': c.id}), icon: Icons.undo_rounded),
-            ],
-          ]),
-          if (c.note.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 26, top: 4),
-              child: Text(c.note, style: weighted(500, size: 12, color: p.dimText, height: 1.35)),
-            ),
-          if (pending)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                _button('No', () => _answerCard(c, false)),
-                const SizedBox(width: 8),
-                _button('Yes', () => _answerCard(c, true), filled: true),
-              ]),
-            ),
-        ]),
-      ),
-    );
-  }
 
   void _answerCard(CardData c, bool yes) {
     widget.core.send({'type': 'confirm', 'card': c.id, 'yes': yes});

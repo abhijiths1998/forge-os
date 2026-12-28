@@ -1,0 +1,11 @@
+# The local model Forge's apps talk to: the small one (Ollama) or the strong one
+# (colibri, boxed and started only when needed). Striker uses it; Ask and Etch
+# can next.
+[package]
+name = "forge-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"

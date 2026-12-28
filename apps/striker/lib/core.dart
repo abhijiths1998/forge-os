@@ -1,5 +1,5 @@
-// The panel's line to the brain: `striker serve`, one JSON object a line each
-// way.
+// A window's line to the brain: `striker serve` for the panel, `striker chat`
+// for the assistant, one JSON object a line each way.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -11,10 +11,11 @@ abstract class Core {
 }
 
 class ProcessCore implements Core {
-  ProcessCore() {
+  ProcessCore([this.mode = 'serve']) {
     _start();
   }
 
+  final String mode;
   final _events = StreamController<Map<String, dynamic>>();
   Process? _process;
   final _waiting = <String>[];
@@ -30,7 +31,7 @@ class ProcessCore implements Core {
 
   Future<void> _start() async {
     try {
-      final p = await Process.start(program, ['serve']);
+      final p = await Process.start(program, [mode]);
       if (_closed) {
         p.kill();
         return;
@@ -44,14 +45,21 @@ class ProcessCore implements Core {
         } catch (_) {}
       }, onDone: () {
         _process = null;
-        if (!_closed) _events.add({'type': 'message', 'kind': 'error', 'text': 'Striker stopped. Close the panel and open it again.'});
+        if (!_closed) _stopped('Striker stopped. Close the window and open it again.');
       });
       _waiting.forEach(p.stdin.writeln);
       _waiting.clear();
     } on ProcessException {
-      _events.add({'type': 'message', 'kind': 'error', 'text': 'I couldn\'t start Striker\'s engine ($program).'});
+      _stopped('I couldn\'t start Striker\'s engine ($program).');
     }
   }
+
+  void _stopped(String text) => _events.add(mode == 'serve'
+      ? {'type': 'message', 'kind': 'error', 'text': text}
+      : {
+          'type': 'entry',
+          'entry': {'kind': 'note', 'note': 'error', 'text': text}
+        });
 
   @override
   Stream<Map<String, dynamic>> get events => _events.stream;

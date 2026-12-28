@@ -6,9 +6,15 @@ use std::{
     sync::{Arc, mpsc},
 };
 
+use forge_engine::{
+    host,
+    settings::{Settings, Size},
+    strong,
+};
 use serde::Deserialize;
 use striker::{
     desktop::{self, Desktop, Real},
+    models,
     engine::{self, Card, State},
     model::Config,
     ollama::Cancel,
@@ -22,16 +28,28 @@ macro_rules! say {
 }
 
 const HELP: &str = "striker                    show or hide the panel
+striker assistant          open the assistant window
+striker engine status|start|stop|speed [medium|large]
 striker \"turn on dark mode\"  do what is asked
 striker undo               put back what the last request changed
 striker actions            what Striker can do
 striker history            what was done this session";
 
 fn main() -> ExitCode {
+    let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    match raw.first().and_then(|a| a.to_str()) {
+        // The box's one way in; runs inside it.
+        Some(strong::RELAY) => return ExitCode::from(strong::relay(&raw[1..]) as u8),
+        Some(host::HOST) => return if host::serve_real().is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE },
+        _ => {}
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => panel(),
+        [] => panel(&[]),
+        ["assistant"] => panel(&["--assistant"]),
         ["serve"] => serve(),
+        ["chat"] => striker::chat::serve(),
+        ["engine", rest @ ..] => engine_command(rest),
         ["__timer", file, secs] => {
             desktop::run_timer(file, secs.parse().unwrap_or(0));
             ExitCode::SUCCESS
@@ -53,20 +71,51 @@ fn main() -> ExitCode {
         ["undo"] => terminal(|emit| session::undo(&Real, None, emit)),
         _ => {
             let text = args.join(" ");
-            let mut model = Config::real();
+            let mut model = models::Panel { ollama: Config::real() };
             // Nobody stays to watch for a game starting, so let go early.
-            model.keep_alive = "30s";
+            model.ollama.keep_alive = "30s";
             terminal(move |emit| session::ask(&Real, &model, &text, &Cancel::default(), emit))
         }
     }
 }
 
+/// Mettle's view of the engine: JSON, one object a line.
+fn engine_command(args: &[&str]) -> ExitCode {
+    let out = |v: serde_json::Value| say!("{v}");
+    let size = args.get(1).and_then(|s| Size::parse(s));
+    let result = match (args.first().copied(), size) {
+        (Some("status"), _) => {
+            out(host::status(&Settings::load()));
+            Ok(())
+        }
+        (Some("stop"), _) => {
+            host::stop();
+            out(serde_json::json!({"state": "off"}));
+            Ok(())
+        }
+        (Some("start"), Some(size)) => {
+            let program = std::env::current_exe().unwrap_or_else(|_| "striker".into());
+            let loading = |seconds, said: &str| out(serde_json::json!({"state": "loading", "model": size.name(), "loading_seconds": seconds, "said": said}));
+            host::lease(&program, size, &Cancel::default(), loading).map(|l| out(serde_json::json!({"state": "ready", "model": size.name(), "loading_seconds": l.loading_seconds})))
+        }
+        (Some("speed"), Some(size)) => models::speed(size, &mut |v| out(v)),
+        _ => Err("striker engine status | stop | start medium|large | speed medium|large".into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            out(serde_json::json!({"error": e}));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// The panel is a program of its own, beside this one.
-fn panel() -> ExitCode {
+fn panel(args: &[&str]) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("striker-panel")));
     let program = std::env::var_os("STRIKER_PANEL").map(Into::into).or(beside.filter(|p| p.exists())).unwrap_or_else(|| "striker-panel".into());
-    let error = std::process::Command::new(&program).exec();
+    let error = std::process::Command::new(&program).args(args).exec();
     eprintln!("striker: I couldn't open the panel ({}): {error}", program.display());
     ExitCode::FAILURE
 }
@@ -120,6 +169,7 @@ fn terminal(run: impl FnOnce(&mut dyn FnMut(Event))) -> ExitCode {
             say!("{text}");
         }
         Event::Thinking => eprintln!("(thinking…)"),
+        Event::Loading { seconds } => eprintln!("(loading the model, {seconds} s)"),
         Event::Hide | Event::Done => {}
     };
     run(&mut print);
@@ -142,6 +192,8 @@ enum In {
     Undo { card: Option<u32> },
     History,
     Cancel,
+    /// Carry this conversation on in the assistant window.
+    Continue { turns: Vec<striker::chat::Turn> },
 }
 
 fn send(value: &impl serde::Serialize) {
@@ -156,6 +208,7 @@ fn send(value: &impl serde::Serialize) {
 fn serve() -> ExitCode {
     let desktop: Arc<dyn Desktop> = Arc::new(Real);
     let model = Config::real();
+    let brain = models::Panel { ollama: model.clone() };
     let cancel = Arc::new(Cancel::default());
     let (tx, rx) = mpsc::channel::<In>();
     let worker = {
@@ -166,13 +219,14 @@ fn serve() -> ExitCode {
                 match msg {
                     In::Ask { text } => {
                         cancel.reset();
-                        session::ask(desktop.as_ref(), &model, &text, &cancel, &mut emit);
+                        session::ask(desktop.as_ref(), &brain, &text, &cancel, &mut emit);
                         watch_games(&model);
                     }
                     In::Confirm { card, yes } => session::confirm(desktop.as_ref(), card, yes, &mut emit),
                     In::Undo { card } => session::undo(desktop.as_ref(), card, &mut emit),
                     In::History => send(&serde_json::json!({"type": "history", "cards": engine::history(desktop.as_ref())})),
                     In::Cancel => {}
+                    In::Continue { turns } => hand_over(&turns),
                 }
             }
         })
@@ -197,6 +251,19 @@ fn serve() -> ExitCode {
     drop(tx);
     let _ = worker.join();
     ExitCode::SUCCESS
+}
+
+/// Leaves the conversation where the assistant will find it, and opens it.
+fn hand_over(turns: &[striker::chat::Turn]) {
+    use std::os::unix::fs::DirBuilderExt;
+    let file = striker::chat::handoff_file();
+    let written = file.parent().is_some_and(|d| std::fs::DirBuilder::new().recursive(true).mode(0o700).create(d).is_ok())
+        && serde_json::to_vec(turns).is_ok_and(|v| striker::access::write_private(&file, &v).is_ok());
+    let exe = std::env::current_exe().unwrap_or_else(|_| "striker".into());
+    if written && let Ok(mut c) = std::process::Command::new(exe).arg("assistant").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).spawn() {
+        std::thread::spawn(move || c.wait());
+    }
+    send(&Event::Hide);
 }
 
 /// While the model may still be on the card, a game starting takes it off.

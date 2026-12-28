@@ -7,29 +7,53 @@ was and what it is now, with an Undo.
     striker                      show or hide the panel
     striker "turn on dark mode"  from a terminal
     striker undo                 put back what the last request changed
+    striker assistant            open the assistant window
+    striker engine status        the model in memory (also start, stop, speed)
     striker actions              what it can do
     striker history              this session's changes
 
 In the panel: Enter sends, Ctrl+Z (empty field) undoes, Tab and Shift+Tab reach
 the buttons, Esc stops a request and then closes.
 
+## The assistant
+
+A window for conversations with a model on this computer: streamed answers,
+stop, answer again, copy, code blocks and tables, conversations kept in
+`~/.local/share/striker/chats` (0600) with search, delete and "don't keep this
+one", files attached by picking or dropping. The panel's "Continue in the
+assistant" carries its conversation over.
+
+Keys: Enter sends (Shift+Enter a new line), Esc stops, Ctrl+N new, Ctrl+F
+search, Ctrl+O attach, Ctrl+R answer again, Ctrl+Shift+C copy the answer,
+Ctrl+, settings, Del deletes the focused conversation.
+
+The model may ask for the desktop actions (same limits, questions and Undo),
+for finding and reading files in folders you allow (none at first; hidden,
+private and secret files never), and for the calendar, notes (both asked once)
+and system facts, all read-only. There is no shell, writing, deleting,
+installing, sending or web. Once a conversation holds text from a file, a note,
+the calendar or a window's title, every desktop action waits for your click,
+typed quick commands too.
+
 ## How it works
 
-`core/` (Rust) is the brain, `lib/` (Flutter) the panel; the panel runs
-`striker serve` and talks JSON lines with it.
+`core/` (Rust) is the brain, `lib/` (Flutter) the windows; the panel runs
+`striker serve`, the assistant `striker chat`, and both talk JSON lines.
 
 1. Instant rules (`core/src/rules.rs`): common phrasings, typos, "undo that".
-2. Only what they can't place goes to the local Ollama model (Forge Mind's,
-   `/etc/forge/mind.conf`), loopback only. It can only name actions from the
-   list in `core/src/action.rs`; unknown names, out-of-range values and numbers
-   or names that weren't in the request make Striker ask back.
+2. The rest goes to the model: colibri, boxed, started when first needed and
+   stopped after 10 idle minutes, for a game, or by Stop. See
+   `docs/COLIBRI.md`. Medium answers the panel; the assistant offers Medium or
+   Large and never switches by itself. An Ollama set up before there was a
+   choice keeps working. With no model, a question gets one line saying Mettle
+   can set one up.
 3. `core/src/engine.rs` reads the old value, changes it through forge-ipc (the
    accent and "automatic" appearance through theme.json, as Patina does),
    reads it back, and records both.
 
-The model is sent the request and nothing else: no window titles, file names or
-file contents. It isn't used while a game runs under GameMode or when there
-isn't memory for it; the rules still work.
+The panel's model is sent the request and nothing else. No model is loaded
+while a game runs under GameMode or when there isn't memory for it; the rules
+still work.
 
 Closing a window, turning Wi-Fi or Bluetooth off, locking, sleeping and ending
 the session ask first. There is nothing that deletes, installs, sends or buys.
@@ -42,6 +66,10 @@ History and timers live in `$XDG_RUNTIME_DIR/striker` and end with the session.
 - No night light, microphone level, clock-time alarms or scheduled changes.
 - The desktop doesn't say where a window is, so Undo after a snap returns it to
   where Striker last put it, or to its free position.
+- A plain password written in an allowed text file is read with it: the filter
+  leaves out files holding keys and tokens, and secret names.
+- colibri takes no penalty settings, so the models' cards are followed only in
+  temperature, top-p and top-k.
 - Closing a window, skipping a track, locking and sleep can't be undone.
 
 ## Build and test

@@ -5,18 +5,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'assistant.dart';
 import 'core.dart';
 import 'panel.dart';
 
-void main() {
+void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(StrikerApp(core: ProcessCore()));
+  final assistant = args.contains('--assistant');
+  // A caret that blinks would redraw an idle window twice a second.
+  if (assistant) EditableText.debugDeterministicCursor = true;
+  runApp(StrikerApp(core: ProcessCore(assistant ? 'chat' : 'serve'), assistant: assistant));
 }
 
 class StrikerApp extends StatefulWidget {
-  const StrikerApp({super.key, required this.core});
+  const StrikerApp({super.key, required this.core, this.assistant = false});
 
   final Core core;
+  final bool assistant;
 
   @override
   State<StrikerApp> createState() => _StrikerAppState();
@@ -52,6 +57,7 @@ class _StrikerAppState extends State<StrikerApp> {
         debugShowCheckedModeBanner: false,
         theme: _palette.materialTheme(),
         color: Colors.transparent,
-        home: Scaffold(body: Panel(core: widget.core, palette: _palette)),
+        home: Scaffold(
+            body: widget.assistant ? Assistant(core: widget.core, palette: _palette) : Panel(core: widget.core, palette: _palette)),
       );
 }

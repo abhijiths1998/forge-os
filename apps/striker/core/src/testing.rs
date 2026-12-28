@@ -42,7 +42,7 @@ fn app(id: &str, name: &str, exec: &str, generic: &str) -> App {
 }
 
 pub fn window(id: u32, app_id: &str, title: &str) -> Toplevel {
-    Toplevel { id, app_id: app_id.into(), title: title.into(), workspace: 1, focused: false, minimized: false, maximized: false, fullscreen: false, xwayland: false }
+    Toplevel { id, app_id: app_id.into(), title: title.into(), workspace: 1, focused: false, minimized: false, maximized: false, fullscreen: false, xwayland: false, attention: false, boxed: None }
 }
 
 impl Fake {
