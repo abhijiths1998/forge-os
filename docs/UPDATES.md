@@ -114,3 +114,13 @@ start, get online and run the setup about 0.9 GB. The ISO of November is 5.2 GB.
   the next time it is opened. Unsure means restart.
 - The page says what it is: which parts, how large, and whether a restart is needed. The snapshot is
   made in both cases.
+
+### What fills the ISO of November (4976 MB, looked into on 2026-12-28)
+
+- System (squashfs) 3922 MB; the rest is start-up files: two kernels with an
+  initramfs of about 240 MB each, stored twice (once for BIOS, once in the 529 MB EFI partition).
+- The initramfs is that large mostly because of NVIDIA firmware (107 of 302 MB unpacked), pulled in by the graphics modules.
+- So the small image has two more savings: one kernel instead of two (about 520 MB), and an
+  initramfs without the graphics firmware (load it from the system instead; test on NVIDIA and AMD).
+  The aim of about 1 GB above did not count the start-up files: expect about 1.2 to 1.5 GB until that is measured.
+- Bare Arch, compressed: base 122 MB, with a kernel 274 MB, with all firmware 693 MB.
