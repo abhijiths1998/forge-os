@@ -260,7 +260,7 @@ pub fn store(hub: &Hub, mut n: Notification, transient: bool, origin: &Origin) -
         return (n, false);
     }
     // While Focus is on, what rings comes through Quiet as well.
-    let ringing = hub.read(|s| s.focus.is_some()) && focus::rings(&n, origin);
+    let ringing = focus::rings_now(hub, &n, origin);
     let popup = !hub.read(|s| s.dnd) || n.urgency >= 2 || ringing;
     let stored = n.clone();
     hub.modify(|s| {
@@ -362,7 +362,7 @@ impl Notifications {
         // Reading and decoding stay off the bus's thread.
         let boxed = app.is_some();
         let hint = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<&str>().ok()).map(|v| clip(v.to_string(), ACTION_CHARS)).unwrap_or_default();
-        let origin = Origin { desktop: false, boxed, category: hint("category"), sound: hint("sound-name"), entry: hint("desktop-entry") };
+        let origin = Origin { desktop: false, boxed: app.clone(), category: hint("category"), sound: hint("sound-name"), entry: hint("desktop-entry") };
         let icon = clip(app_icon, 4096);
         let (given, pixels) = {
             let icon = icon.clone();

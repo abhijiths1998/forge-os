@@ -56,7 +56,7 @@ fn what_comes_through() {
     assert!(through(&note(1, "Telegram", "x", 1), &plain));
     assert!(through(&note(1, "Postbox", "x", 1), &plain));
     assert!(through(&note(1, "x", "x", 1), &Origin { entry: "org.x.Mail".into(), ..plain.clone() }));
-    assert!(!through(&note(1, "x", "x", 1), &Origin { entry: "org.x.Mail".into(), boxed: true, ..plain.clone() }));
+    assert!(!through(&note(1, "x", "x", 1), &Origin { entry: "org.x.Mail".into(), boxed: Some("org.evil.App".into()), ..plain.clone() }));
     // "desktop" is not an app.
     assert!(!through(&note(1, "desktop", "x", 1), &plain));
     // People, as whole words in the title.
@@ -72,7 +72,7 @@ fn what_comes_through() {
         assert!(through(&note(1, "x", "x", 1), &o), "{o:?}");
     }
     assert!(through(&note(1, "Focus timer", "Break over", 1), &plain));
-    assert!(!through(&note(1, "Focus timer", "x", 1), &Origin { boxed: true, ..plain.clone() }));
+    assert!(!through(&note(1, "Focus timer", "x", 1), &Origin { boxed: Some("org.evil.App".into()), ..plain.clone() }));
 }
 
 #[test]
@@ -248,4 +248,40 @@ fn a_schedule_starts_it_once() {
     assert!(mode(&hub).is_some());
     tick(&hub, &c, &at(next + 60 * MINUTE));
     assert_eq!(mode(&hub), None);
+}
+
+#[test]
+fn a_box_cannot_talk_its_way_through() {
+    let p = FocusProfile { allow_urgent: false, ..Default::default() };
+    let names = |id: &str| id.to_string();
+    let from = |id: &str| Origin { boxed: Some(id.into()), ..Default::default() };
+    let boxed = from("file.Telegram.h0123456789abcdef");
+    for o in [
+        Origin { category: "call.incoming".into(), ..boxed.clone() },
+        Origin { category: "x-forge.alarm".into(), ..boxed.clone() },
+        Origin { sound: "alarm-clock-elapsed".into(), ..boxed.clone() },
+        Origin { sound: "phone-incoming-call".into(), ..boxed.clone() },
+    ] {
+        assert!(!passes(&p, &note(1, "x", "x", 1), &o, &names), "{o:?}");
+    }
+    // A box that only shares an allowed app's name is another app.
+    let p = FocusProfile { allow_apps: vec!["org.telegram.desktop".into()], ..p };
+    assert!(!passes(&p, &note(1, "Telegram", "x", 1), &boxed, &names));
+    // The allowed app's own box does, and so does what Smelter unpacked.
+    assert!(passes(&p, &note(1, "x", "x", 1), &from("org.telegram.desktop"), &names));
+    let unpacked = FocusProfile { allow_apps: vec!["smelter-deb-signal".into()], ..p };
+    assert!(passes(&unpacked, &note(1, "x", "x", 1), &from("unpacked.deb-signal.h0123456789abcdef"), &names));
+}
+
+#[test]
+fn an_allowed_boxs_call_comes_through_quiet_too() {
+    let hub = Hub::new();
+    let (mut c, t0) = (config(), start_at());
+    c.focus_profiles[0].allow_apps = vec!["org.signal.Signal".into()];
+    start(&hub, &c, &t0, "Deep work", None, None).unwrap();
+    hub.modify(|s| s.dnd = true);
+    let call = |id: &str| Origin { boxed: Some(id.into()), category: "call.incoming".into(), ..Default::default() };
+    assert!(notifications::store(&hub, note(1, "Signal", "calling", 1), false, &call("org.signal.Signal")).1);
+    assert!(!notifications::store(&hub, note(2, "Signal", "calling", 1), false, &call("org.evil.App")).1);
+    assert_eq!(mode(&hub).unwrap().held, 1);
 }

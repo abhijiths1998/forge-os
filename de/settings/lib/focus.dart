@@ -150,7 +150,7 @@ class _FocusPageState extends State<FocusPage> {
       ]),
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Text('Alarms, calls, low battery, permission questions and the lock screen are never held back.', style: dim),
+        child: Text('Alarms, calls, low battery, permission questions and the lock screen are never held back. Sandboxed apps must be allowed above for theirs.', style: dim),
       ),
     ]);
   }
@@ -201,7 +201,7 @@ class _Profile extends StatelessWidget {
         ),
         choice(m, 'Lasts', f.minutes, lengths(const [0, 25, 45, 60, 90, 120, 180], f.minutes), (v) => f.minutes = v),
         toggle(m, 'Urgent notifications come through', null, f.allowUrgent, (v) => f.allowUrgent = v),
-        _Apps(page: page, title: 'Apps that may notify', list: f.allowApps, set: (v) => page._set(() => f.allowApps = v)),
+        _Apps(page: page, title: 'Apps that may notify', subtitle: 'A sandboxed app\'s calls and alarms get through only if it is here.', list: f.allowApps, set: (v) => page._set(() => f.allowApps = v)),
         _Field(
           title: 'People who may notify',
           value: f.allowPeople.join(', '),

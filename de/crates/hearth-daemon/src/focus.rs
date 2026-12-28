@@ -63,8 +63,9 @@ impl Now {
 pub struct Origin {
     /// The desktop's own (low battery, Focus itself).
     pub desktop: bool,
-    /// From a box: its `category`, sound and `desktop-entry` are its own words.
-    pub boxed: bool,
+    /// The box it comes from, as Flatpak or Touchstone knows it. Its
+    /// `category`, sound, `desktop-entry` and names are its own words.
+    pub boxed: Option<String>,
     pub category: String,
     pub sound: String,
     pub entry: String,
@@ -73,13 +74,25 @@ pub struct Origin {
 /// Programs whose business is to ring.
 const RINGERS: [&str; 6] = ["org.gnome.clocks", "org.kde.kclock", "org.gnome.Calls", "org.forgeos.daymark", "Daymark", "Focus timer"];
 
+/// Whether the box `id` is one of `apps`: by that id alone, never by what it
+/// calls itself.
+fn box_among(apps: &[String], id: &str) -> bool {
+    // Smelter's menu entry for what it unpacked (`unpacked.<name>.h<hash>`).
+    let made = id.strip_prefix("unpacked.").and_then(|r| r.rsplit_once(".h")).map(|(name, _)| format!("smelter-{name}"));
+    apps.iter().any(|a| a == id || a.strip_suffix(".desktop") == Some(id) || Some(a) == made.as_ref())
+}
+
 /// An alarm or an incoming call, by the freedesktop category and sound names
-/// or by who sends it.
-pub fn rings(n: &Notification, o: &Origin) -> bool {
+/// or by who sends it. A box says what it likes, so its word counts only if
+/// it is one of `apps`, the ones allowed.
+pub fn rings(apps: &[String], n: &Notification, o: &Origin) -> bool {
     let category = o.category.as_str();
-    category.starts_with("call") || category.starts_with("alarm") || category.starts_with("x-forge.alarm")
-        || matches!(o.sound.as_str(), "alarm-clock-elapsed" | "phone-incoming-call")
-        || !o.boxed && RINGERS.iter().any(|r| [&n.app_name, &n.app_icon, &o.entry].iter().any(|s| s.eq_ignore_ascii_case(r)))
+    let says = category.starts_with("call") || category.starts_with("alarm") || category.starts_with("x-forge.alarm")
+        || matches!(o.sound.as_str(), "alarm-clock-elapsed" | "phone-incoming-call");
+    match &o.boxed {
+        Some(id) => says && box_among(apps, id),
+        None => says || RINGERS.iter().any(|r| [&n.app_name, &n.app_icon, &o.entry].iter().any(|s| s.eq_ignore_ascii_case(r))),
+    }
 }
 
 /// The ways one app is written: "org.telegram.desktop" is also "telegram".
@@ -92,8 +105,10 @@ fn spellings(id: &str) -> Vec<String> {
 
 /// Whether `n` is from one of `apps`; `name_of` gives a desktop id's shown name.
 fn from_app(apps: &[String], n: &Notification, o: &Origin, name_of: &dyn Fn(&str) -> String) -> bool {
-    let entry = if o.boxed { "" } else { o.entry.as_str() };
-    let said: Vec<String> = [n.app_name.as_str(), n.app_icon.as_str(), entry].iter().flat_map(|s| spellings(s)).collect();
+    if let Some(id) = &o.boxed {
+        return box_among(apps, id);
+    }
+    let said: Vec<String> = [n.app_name.as_str(), n.app_icon.as_str(), o.entry.as_str()].iter().flat_map(|s| spellings(s)).collect();
     apps.iter().any(|a| {
         let mut wanted = spellings(a);
         wanted.push(name_of(a.strip_suffix(".desktop").unwrap_or(a)).to_lowercase());
@@ -114,7 +129,7 @@ fn names(title: &str, person: &str) -> bool {
 /// Whether a notification comes through while `p` is on.
 pub fn passes(p: &FocusProfile, n: &Notification, o: &Origin, name_of: &dyn Fn(&str) -> String) -> bool {
     o.desktop
-        || rings(n, o)
+        || rings(&p.allow_apps, n, o)
         || p.allow_urgent && n.urgency >= 2
         || from_app(&p.allow_apps, n, o, name_of)
         || p.allow_people.iter().any(|x| names(&n.summary, x))
@@ -497,6 +512,12 @@ pub fn tick(hub: &Hub, config: &Config, now: &Now) -> Option<i64> {
         notifications::post_focus(hub, summary, &body);
     }
     wake
+}
+
+/// Whether `n` rings for the session that is on, so Quiet lets it by too.
+pub fn rings_now(hub: &Hub, n: &Notification, o: &Origin) -> bool {
+    let g = hub.focus.inner.lock().unwrap();
+    g.saved.session.as_ref().is_some_and(|s| rings(&s.profile.allow_apps, n, o))
 }
 
 /// Holds `n` for the end if Focus says so (true), else forgets any held copy
