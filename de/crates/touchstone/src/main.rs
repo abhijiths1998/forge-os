@@ -1,6 +1,13 @@
 //! touchstone broker | run [--contained] <desktop id | file> [-- args] …
 
-use std::{ffi::OsString, os::unix::process::CommandExt, path::PathBuf, process::Command, process::ExitCode};
+use std::{
+    ffi::OsString,
+    io::{self, IsTerminal},
+    os::unix::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+    process::ExitCode,
+};
 
 use touchstone::{
     Paths,
@@ -10,6 +17,7 @@ use touchstone::{
     log::Log,
     password::UnixChkpwd,
     portal_store::{Busctl, NoPortalStore, PortalStore},
+    refusal,
     server::{Roles, Server},
     store::Store,
 };
@@ -68,8 +76,17 @@ fn run(args: &[OsString]) -> Outcome {
         _ => &args[1..],
     };
     let session = launcher::Session::from_env().ok_or("HOME and XDG_RUNTIME_DIR must be set")?;
-    let app = launcher::resolve(&session.paths, target, rest)?;
-    Ok(launcher::run(&session, &app, force)? as u8)
+    let started = launcher::resolve(&session.paths, target, rest).and_then(|app| launcher::run(&session, &app, force));
+    match started {
+        Ok(code) => Ok(code as u8),
+        Err(e) => {
+            // Started from a menu, nothing would show.
+            if !io::stderr().is_terminal() {
+                refusal::tell(&session.paths, target, &e.to_string(), Path::new("/usr/bin/busctl"));
+            }
+            Err(e.into())
+        }
+    }
 }
 
 /// The id a program will run under, so that it can be set up beforehand.

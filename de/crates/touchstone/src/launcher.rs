@@ -27,6 +27,7 @@ use crate::{
     audio::{self, Microphone},
     engine::{Grants, Launch, random_u64},
     identity::ini_value,
+    install::{self, Install},
     ipc::{Client, Event, Reply, Request, Subject},
     seccomp,
     types::{AppId, Folder, Kind, Permission, element},
@@ -40,6 +41,9 @@ pub struct App {
     pub argv: Vec<OsString>,
     /// A program given as a file: bound into the box, read-only.
     pub file: Option<PathBuf>,
+    /// A program unpacked from a package: its folder, and `argv` starts it
+    /// there.
+    pub install: Option<Install>,
     pub downloaded: bool,
     pub contained_by_default: bool,
     /// Flatpak boxes its own apps; they are only started.
@@ -98,12 +102,26 @@ fn err(text: impl Into<String>) -> io::Error {
 
 /// A desktop id, or (with a `/` in it) a program file.
 pub fn resolve(paths: &Paths, target: &str, args: &[OsString]) -> io::Result<App> {
-    let mut app = if target.contains('/') { from_file(Path::new(target))? } else { from_desktop(paths, target)? };
+    let mut app = if target.contains('/') { from_file(paths, Path::new(target))? } else { from_desktop(paths, target)? };
     app.argv.extend(args.iter().cloned());
     Ok(app)
 }
 
-fn from_file(path: &Path) -> io::Result<App> {
+fn from_file(paths: &Paths, path: &Path) -> io::Result<App> {
+    let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    if let Some((id, found, _)) = install::find(paths, path)? {
+        let path = fs::canonicalize(path)?;
+        return Ok(App {
+            id,
+            name: install::display_name(paths, &path).or_else(|| name_of(&path)).ok_or_else(|| err("no file name"))?,
+            argv: vec![path.into()],
+            file: None,
+            install: Some(found),
+            downloaded: true,
+            contained_by_default: true,
+            flatpak: false,
+        });
+    }
     let path = fs::canonicalize(path)?;
     let meta = fs::metadata(&path)?;
     if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
@@ -121,8 +139,9 @@ fn from_file(path: &Path) -> io::Result<App> {
     Ok(App {
         id,
         argv: vec![Path::new("/app").join(&name).into()],
-        name,
+        name: install::display_name(paths, &path).unwrap_or(name),
         file: Some(path),
+        install: None,
         downloaded: true,
         contained_by_default: true,
         flatpak: false,
@@ -163,6 +182,7 @@ fn from_desktop(paths: &Paths, id: &str) -> io::Result<App> {
         name: get("Name").unwrap_or(stem).to_string(),
         argv,
         file: None,
+        install: None,
         downloaded,
         contained_by_default: outside,
         flatpak,
@@ -216,7 +236,7 @@ pub struct Bind {
 
 /// Whether a granted path may really be handed over. A link from an innocent
 /// name to the keyring must not work.
-fn may_hand_out(paths: &Paths, real: &Path) -> bool {
+pub(crate) fn may_hand_out(paths: &Paths, real: &Path) -> bool {
     let Ok(home) = fs::canonicalize(&paths.home) else { return false };
     let private = [&paths.data, &paths.state, &paths.config, &paths.runtime];
     if home.starts_with(real) || private.iter().any(|p| fs::canonicalize(p).is_ok_and(|p| p.starts_with(real) || real.starts_with(&p))) {
@@ -299,7 +319,17 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     }
     arg!("--die-with-parent", "--new-session", "--hostname", "box", "--cap-drop", "ALL", "--clearenv");
 
-    arg!("--ro-bind", "/usr", "/usr", "--ro-bind-try", "/opt", "/opt");
+    // An unpacked package's `usr` and `opt` are laid under the system's: what
+    // it brought is where it expects, and nothing of the system's is replaced.
+    for top in ["usr", "opt"] {
+        let system = format!("/{top}");
+        let brought = app.install.as_ref().map(|i| i.held().join(top)).filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()));
+        match brought {
+            Some(dir) if Path::new(&system).is_dir() => arg!("--overlay-src", dir, "--overlay-src", system, "--ro-overlay", system),
+            Some(dir) => arg!("--ro-bind", dir, system),
+            None => arg!("--ro-bind-try", system, system),
+        }
+    }
     for (link, to) in [("/bin", "usr/bin"), ("/sbin", "usr/bin"), ("/lib", "usr/lib"), ("/lib64", "usr/lib")] {
         arg!("--symlink", to, link);
     }
@@ -326,6 +356,10 @@ pub fn box_args(session: &Session, app: &App, grants: &Grants, dir: &Path, folde
     }
     if let (Some(file), Some(inside)) = (&app.file, app.argv.first()) {
         arg!("--ro-bind", file, inside);
+    }
+    // After the overlays: bubblewrap closes the descriptor here.
+    if let Some(i) = &app.install {
+        arg!("--ro-bind-fd", i.root.as_raw_fd().to_string(), i.dir);
     }
     arg!("--ro-bind", session.init, "/run/touchstone/init");
     arg!("--ro-bind", dir.join("info"), "/.flatpak-info");
@@ -600,8 +634,8 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
 
     let folders: Vec<(Folder, Vec<Bind>)> = grants.folders.iter().map(|f| (*f, folder_binds(paths, *f))).collect();
     let binds: Vec<Bind> = folders.iter().flat_map(|(_, b)| b.clone()).collect();
-    for b in &binds {
-        if let Ok(relative) = b.dest.strip_prefix(&paths.home) {
+    for dest in binds.iter().map(|b| &b.dest).chain(app.install.as_ref().map(|i| &i.dir)) {
+        if let Ok(relative) = dest.strip_prefix(&paths.home) {
             clear_links(&app_home, relative)?;
         }
     }
@@ -636,8 +670,14 @@ pub fn run(session: &Session, app: &App, force_contained: bool) -> io::Result<i3
     c.arg("--seccomp").arg(filter.as_raw_fd().to_string());
     c.arg("--info-fd").arg(info_write.as_raw_fd().to_string());
     c.arg("--block-fd").arg(block_read.as_raw_fd().to_string());
-    c.args(["--", "/run/touchstone/init", "box-init", "--"]).args(&app.argv);
-    pass(&mut c, vec![filter.as_raw_fd(), info_write.as_raw_fd(), block_read.as_raw_fd()]);
+    let mut argv = app.argv.clone();
+    if let (Some(i), Some(first)) = (&app.install, argv.first_mut()) {
+        *first = i.inside.clone().into();
+    }
+    c.args(["--", "/run/touchstone/init", "box-init", "--"]).args(&argv);
+    let mut fds = vec![filter.as_raw_fd(), info_write.as_raw_fd(), block_read.as_raw_fd()];
+    fds.extend(app.install.as_ref().map(|i| i.root.as_raw_fd()));
+    pass(&mut c, fds);
     let mut child = c.spawn()?;
     drop((info_write, block_read, filter));
     let (inside, _) = child_pid(info_read)?;

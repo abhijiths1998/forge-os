@@ -141,6 +141,8 @@ long time, so it must not block an event loop.
   (`SourceGone`). The pointer is not drawn into a share.
 - Every share asks, programs of the user's included; without a shell an app gets
   nothing.
+- While locked a shared window or screen sends nothing, and goes on after
+  unlocking.
 
 ### Who may have full access (changed in review)
 
@@ -219,6 +221,31 @@ Activity from `Activity`. Flatpaks that were never asked come from
   `Restart=on-failure`) wanted by the Hearth session, started after the bus.
 - ISO: the same, and a check that Landlock ABI is at least 6.
 
+### Unpacked .deb and .rpm (built: `install.rs`, Smelter not yet wired)
+
+`touchstone run <data>/smelter/apps/<id>/root/<program>` boxes the whole
+`root`. It must be a real folder under Smelter's apps folder (no link at
+`<id>` or `root`, the program inside it, Smelter's folder nowhere a box can
+write), else it is refused. The folder is opened once; that descriptor is what
+is hashed (names, kinds, run bits, link targets, bytes) and mounted. The id is
+`unpacked.<id>.h<hash>`, so any change asks again.
+
+- Smelter writes `Exec=/usr/bin/touchstone run <data>/smelter/apps/<id>/root/<exec>
+  -- <args> [%F]` and `manifests/<id>.json` with `name` (the name questions use,
+  for AppImages too). `boxable` can include deb and rpm.
+- Works: programs expecting `/opt/<name>`, `/usr/share/<name>`,
+  `/usr/lib/<name>`, extra programs in `/usr/bin`. The package's `usr` and `opt`
+  lie *under* the system's: a file the system also has is the system's.
+- Won't work: anything in `/etc` or `/var` (not unpacked), libraries only in a
+  folder the loader doesn't search (Debian's `usr/lib/x86_64-linux-gnu`)
+  without an rpath or the program's own path setting, setuid helpers, and
+  packages that need their own version of a system file. The host's `/opt` and
+  `/usr` stay visible as before.
+
+A menu entry that `touchstone run` can't start now says so: one notification
+(`busctl`), only when not started from a terminal, at most one per program a
+minute and one of any every five seconds, never from inside a box.
+
 ### Sound (built: `audio.rs`)
 
 A box never gets the sound server's socket. `touchstone run` serves its own
@@ -235,9 +262,7 @@ its own box's instance; it receives `Revoked` for the microphone; a gate's
 ### Later
 
 `passt` networking, the per-app clipboard and input gate, a write-only "save
-into" folder (a fresh `~/Videos/<App>`). For Smelter: a box for an unpacked
-.deb/.rpm folder, a display name for a file app, and a message when
-`touchstone run` refuses a menu entry.
+into" folder (a fresh `~/Videos/<App>`).
 
 ## What this can't stop
 
