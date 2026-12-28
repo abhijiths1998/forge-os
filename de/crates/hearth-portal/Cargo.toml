@@ -9,10 +9,20 @@ description = "Hearth's xdg-desktop-portal backend (Access, Screenshot, ScreenCa
 forge-ipc.workspace = true
 touchstone = { path = "../touchstone" }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
-tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync", "process", "io-util"] }
 png = "0.17"
+libc = "0.2"
+pipewire = "0.10"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 serde = "1"
 
 [dev-dependencies]
 futures-util = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# Not used here. pipewire's bindgen turns clang-sys to loading libclang at run
+# time for the whole build; PAM's older bindgen then has to know to load it, or
+# a build of the workspace fails in pam-sys.
+[build-dependencies]
+bindgen_pam = { package = "bindgen", version = "0.69", default-features = false, features = ["runtime"] }

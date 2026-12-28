@@ -1,11 +1,10 @@
 //! Sharing a window or a screen: ext-image-copy-capture (what
-//! xdg-desktop-portal-wlr uses for "share a window", and then for screens
-//! too), and the list of what can be shared, with small pictures, for the
-//! question the shell draws.
+//! hearth-portal's producers use), and the list of what can be shared, with
+//! small pictures, for the question the shell draws.
 //!
 //! A window is drawn by itself: its surfaces and its menus, nothing that is
 //! above or below it, covered or on another workspace all the same. A frame
-//! is given out only once something in the window changed. Only the portal
+//! is given out only once something in the window changed. Only hearth-portal
 //! and the shell see these globals.
 
 use std::{
@@ -17,7 +16,7 @@ use std::{
 
 use smithay::{
     backend::renderer::{damage::OutputDamageTracker, element::RenderElement, gles::GlesRenderer},
-    desktop::Window,
+    desktop::{Window, find_popup_root_surface},
     output::Output,
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
@@ -40,22 +39,24 @@ use smithay::{
             protocol::{wl_buffer::WlBuffer, wl_output, wl_shm, wl_surface::WlSurface},
         },
     },
-    utils::{Physical, Size, Transform},
-    wayland::{foreign_toplevel_list::ForeignToplevelHandle, seat::WaylandFocus, shm::with_buffer_contents},
+    utils::{Logical, Physical, Point, Size, Transform},
+    wayland::{compositor::get_parent, foreign_toplevel_list::ForeignToplevelHandle, seat::WaylandFocus, shm::with_buffer_contents},
 };
 use touchstone::{engine::Source, ipc::Request};
 
 use crate::{
     capture,
+    cursor::Cursors,
     glass::Glass,
-    render,
+    render::{self, ForgeElement},
+    wm::Hit,
     state::{ClientState, Forge},
     state::win_data,
 };
 
-/// Where xdg-desktop-portal-wlr is installed: the program that streams what
-/// the user picked.
-pub const CAPTURE_PORTAL: &str = "/usr/lib/xdg-desktop-portal-wlr";
+/// Where hearth-portal is installed: its producer processes stream what the
+/// user picked. The path Touchstone takes it as a gate by.
+pub const PRODUCER: &str = "/usr/bin/hearth-portal";
 /// Previews are this wide at most, in pixels.
 const PREVIEW: i32 = 320;
 /// How often a window nobody sees is asked for its next frame, at most.
@@ -70,12 +71,8 @@ impl Allowed {
     }
 }
 
-pub fn init(dh: &DisplayHandle, shells: &[PathBuf]) {
-    let allowed = || {
-        let mut v = shells.to_vec();
-        v.push(PathBuf::from(CAPTURE_PORTAL));
-        Allowed(v)
-    };
+pub fn init(dh: &DisplayHandle, shells: &[PathBuf], producers: &[PathBuf]) {
+    let allowed = || Allowed([shells, producers].concat());
     dh.create_global::<Forge, SourceManager, Allowed>(1, allowed());
     dh.create_global::<Forge, OutputManager, Allowed>(1, allowed());
     dh.create_global::<Forge, CopyManager, Allowed>(1, allowed());
@@ -88,6 +85,8 @@ pub struct WindowCaptures {
     /// Lists the broker asked for: (its number, the portal's source types).
     listing: Vec<(u64, u32)>,
     pacing: bool,
+    /// The theme's pointer images, once a capture has asked for the pointer.
+    cursors: Option<Cursors>,
 }
 
 /// What a session shows.
@@ -102,6 +101,8 @@ struct Session {
     resource: CaptureSession,
     /// `None` once it is gone.
     target: Option<Target>,
+    /// The pointer is drawn in: asked for when the session was made.
+    pointer: bool,
     size: Size<i32, Physical>,
     /// What the last frame given out showed.
     seen: Option<OutputDamageTracker>,
@@ -151,14 +152,14 @@ impl Forge {
         }
     }
 
-    fn new_session(&mut self, client_session: New<CaptureSession>, target: Option<Target>, init: &mut DataInit<'_, Self>) {
+    fn new_session(&mut self, client_session: New<CaptureSession>, target: Option<Target>, pointer: bool, init: &mut DataInit<'_, Self>) {
         let key = self.window_captures.next;
         self.window_captures.next += 1;
         let resource = init.init(client_session, Key(key));
         match target.and_then(|t| Some((self.capture_size(&t)?.0, t))) {
             Some((size, target)) => {
                 constraints(&resource, size);
-                self.window_captures.sessions.insert(key, Session { resource, target: Some(target), size, seen: None, filled: Vec::new(), frame: None });
+                self.window_captures.sessions.insert(key, Session { resource, target: Some(target), pointer, size, seen: None, filled: Vec::new(), frame: None });
             }
             None => resource.stopped(),
         }
@@ -229,24 +230,62 @@ impl Forge {
             return;
         }
         let Some((size, scale)) = self.capture_size(&target) else { return };
+        let pointer = session.pointer;
         match &target {
             Target::Window(id, _) => {
                 let Some(window) = self.window_by_id(*id) else { return };
-                let elements = render::window_only(renderer, &window, scale);
+                let mut elements = Vec::new();
+                // Only while it is over this window: where else it goes is
+                // not the app's to know.
+                if pointer && self.pointer_over(&window)
+                    && let Some(at) = self.space.element_location(&window)
+                {
+                    elements = self.capture_pointer(renderer, at.to_f64(), scale);
+                }
+                elements.extend(render::window_only(renderer, &window, scale).into_iter().map(ForgeElement::Surface));
                 self.give_frame(renderer, key, size, scale, &elements, [0.0, 0.0, 0.0, 1.0]);
             }
             Target::Screen(output) => {
-                let elements = render::elements(self, renderer, output, glass);
+                let mut elements = Vec::new();
+                if pointer
+                    && let Some(geo) = self.space.output_geometry(output).map(|g| g.to_f64())
+                    && self.seat.get_pointer().is_some_and(|p| geo.contains(p.current_location()))
+                {
+                    elements = self.capture_pointer(renderer, geo.loc, scale);
+                }
+                elements.extend(render::elements(self, renderer, output, glass));
                 let clear = crate::winit::clear_colour(self);
                 self.give_frame(renderer, key, size, scale, &elements, clear);
             }
         }
     }
 
+    fn capture_pointer(&mut self, renderer: &mut GlesRenderer, origin: Point<f64, Logical>, scale: f64) -> Vec<ForgeElement> {
+        let mut cursors = self.window_captures.cursors.take().unwrap_or_else(Cursors::new);
+        let elements = self.pointer_elements(renderer, &mut cursors, origin, scale);
+        self.window_captures.cursors = Some(cursors);
+        elements
+    }
+
+    /// Is what the pointer is on a part of this window: its content or one of
+    /// its menus, with nothing above it there.
+    fn pointer_over(&self, window: &Window) -> bool {
+        let Some(pointer) = self.seat.get_pointer() else { return false };
+        let Hit::Surface(mut root, _) = self.under(pointer.current_location()) else { return false };
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        if let Some(popup) = self.popups.find_popup(&root) {
+            let Ok(of) = find_popup_root_surface(&popup) else { return false };
+            root = of;
+        }
+        window.wl_surface().is_some_and(|s| *s == root)
+    }
+
     /// Whether the waiting frame can take a picture of `size`. A new size is
     /// told to the client; a buffer of another one, also one asked for before
-    /// the client had heard, fails for that reason and nothing worse
-    /// (xdg-desktop-portal-wlr ends the share on an unknown failure).
+    /// the client had heard, fails for that reason and nothing worse (an
+    /// unknown failure ends a share).
     pub fn frame_fits(&mut self, key: u64, size: Size<i32, Physical>) -> bool {
         let Some(session) = self.window_captures.sessions.get_mut(&key) else { return false };
         if session.size != size {
@@ -465,7 +504,8 @@ impl Dispatch<ExtImageCaptureSourceV1, SourceData> for Forge {
 impl Dispatch<CopyManager, ()> for Forge {
     fn request(state: &mut Self, client: &Client, _: &CopyManager, request: copy_manager::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, Self>) {
         match request {
-            copy_manager::Request::CreateSession { session, source, options: _ } => {
+            copy_manager::Request::CreateSession { session, source, options } => {
+                let pointer = options.into_result().is_ok_and(|o| o.contains(copy_manager::Options::PaintCursors));
                 let target = match source.data::<SourceData>() {
                     Some(SourceData::Window(Some(i))) => state.window_of(i).map(|id| Target::Window(id, i.clone())),
                     Some(SourceData::Screen(o)) => o.clone().map(Target::Screen),
@@ -473,10 +513,11 @@ impl Dispatch<CopyManager, ()> for Forge {
                 };
                 // Reported like any capture, unless it is the portal's.
                 let target = target.filter(|_| state.screen_captured(client));
-                state.new_session(session, target, init);
+                state.new_session(session, target, pointer, init);
             }
             copy_manager::Request::CreatePointerCursorSession { session, .. } => {
-                // No cursor is drawn into a shared window: it never enters.
+                // The pointer goes into the picture or not at all: a cursor
+                // session never sees it enter.
                 init.init(session, ());
             }
             _ => {}
@@ -487,7 +528,7 @@ impl Dispatch<CopyManager, ()> for Forge {
 impl Dispatch<CursorSession, ()> for Forge {
     fn request(state: &mut Self, _: &Client, _: &CursorSession, request: cursor_session::Request, _: &(), _: &DisplayHandle, init: &mut DataInit<'_, Self>) {
         if let cursor_session::Request::GetCaptureSession { session } = request {
-            state.new_session(session, None, init);
+            state.new_session(session, None, false, init);
         }
     }
 }
@@ -496,9 +537,9 @@ impl Dispatch<CaptureSession, Key> for Forge {
     fn request(state: &mut Self, _: &Client, _: &CaptureSession, request: capture_session::Request, key: &Key, _: &DisplayHandle, init: &mut DataInit<'_, Self>) {
         if let capture_session::Request::CreateFrame { frame } = request {
             let frame = init.init(frame, Key(key.0));
-            // xdg-desktop-portal-wlr 0.8.4 asks for a new frame, without
-            // closing the one still waiting, when its consumer pauses and
-            // resumes. The protocol's error would end the share, so the newer
+            // Some clients ask for a new frame without closing the one still
+            // waiting (xdg-desktop-portal-wlr did when its consumer paused and
+            // resumed). The protocol's error would end the share, so the newer
             // frame replaces the older, which never hears from us again (a
             // failure would make it drop the new one).
             match state.window_captures.sessions.get_mut(&key.0).filter(|s| s.target.is_some()) {

@@ -50,8 +50,8 @@ const SHELL: &str = "/usr/lib/hearth/shell/hearth-shell";
 /// The programs that may draw the question: the installed shell. A
 /// compositor that isn't itself installed, told it is under test
 /// (FORGE_TEST_INPUT=1), also takes the build it is pointed at.
-fn shell_programs(comp: Option<&Path>, testing: bool, built: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut v = vec![PathBuf::from(SHELL)];
+fn programs(installed: &str, comp: Option<&Path>, testing: bool, built: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut v = vec![PathBuf::from(installed)];
     if testing && comp.is_some_and(|c| !c.starts_with("/usr")) {
         v.extend(built);
     }
@@ -85,14 +85,21 @@ pub struct Permissions {
     ticking: bool,
     /// Programs that may map the question surface.
     pub shells: Vec<PathBuf>,
+    /// The programs that may capture for a share the user picked.
+    pub producers: Vec<PathBuf>,
 }
 
 impl Permissions {
     pub fn new() -> Self {
         let comp = std::env::current_exe().ok();
         let testing = std::env::var_os("FORGE_TEST_INPUT").is_some_and(|v| v == "1");
-        let built = std::env::var_os("HEARTH_SHELL_BIN").and_then(|p| std::fs::canonicalize(p).ok());
-        Permissions { shells: shell_programs(comp.as_deref(), testing, built), ..Default::default() }
+        let built = |name| std::env::var_os(name).and_then(|p| std::fs::canonicalize(p).ok());
+        let comp = comp.as_deref();
+        Permissions {
+            shells: programs(SHELL, comp, testing, built("HEARTH_SHELL_BIN")),
+            producers: programs(crate::window_capture::PRODUCER, comp, testing, built("HEARTH_PORTAL_BIN")),
+            ..Default::default()
+        }
     }
 }
 
@@ -277,7 +284,7 @@ impl Forge {
         let Some(exe) = program(pid) else { return true };
         // The shell's own previews aren't news, and a portal cast is
         // reported by hearth-portal under the app it is for.
-        if self.permissions.shells.contains(&exe) || exe == Path::new(crate::window_capture::CAPTURE_PORTAL) {
+        if self.permissions.shells.contains(&exe) || self.permissions.producers.contains(&exe) {
             return true;
         }
         let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -390,9 +397,9 @@ mod tests {
     fn an_installed_compositor_takes_only_the_installed_shell() {
         let build = || Some(PathBuf::from("/home/u/build/hearth-shell"));
         let installed = [PathBuf::from(SHELL)];
-        assert_eq!(shell_programs(Some(Path::new("/usr/bin/hearth-comp")), true, build()), installed);
-        assert_eq!(shell_programs(Some(Path::new("/home/u/target/hearth-comp")), false, build()), installed);
-        assert_eq!(shell_programs(None, true, build()), installed);
-        assert_eq!(shell_programs(Some(Path::new("/home/u/target/hearth-comp")), true, build()).len(), 2);
+        assert_eq!(programs(SHELL, Some(Path::new("/usr/bin/hearth-comp")), true, build()), installed);
+        assert_eq!(programs(SHELL, Some(Path::new("/home/u/target/hearth-comp")), false, build()), installed);
+        assert_eq!(programs(SHELL, None, true, build()), installed);
+        assert_eq!(programs(SHELL, Some(Path::new("/home/u/target/hearth-comp")), true, build()).len(), 2);
     }
 }

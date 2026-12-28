@@ -1,264 +1,184 @@
 #!/usr/bin/env bash
-# Sharing one window for real, in the headless rig: hearth-comp, the broker,
-# hearth-portal, the installed xdg-desktop-portal-wlr and a private PipeWire.
-# The test is the portal calling, and the user picking. Run it through the
-# sandbox wrapper.
+# Sharing a window for real, in the headless rig: hearth-comp, the broker,
+# hearth-portal with its producers, the installed xdg-desktop-portal and a
+# private PipeWire. The consumers (cast_watch) ask the portal as apps do, one
+# as the host and two in Touchstone's boxes; the user is rig_pick. Run it
+# through the sandbox wrapper.
 #
-#   rig_share.sh OUT.png      (writes OUT-*.png beside it)
+#   rig_share.sh OUT.png
 #
-# Needs a debug build of hearth-comp, hearth-daemon, hearthctl, hearth-portal
-# and touchstone's rig_broker and rig_pick examples, a build of the shell,
-# zenity, weston-simple-shm, grim, gst-launch-1.0, and GTK 4 for Python (the
-# window that grows and opens a popup).
-#
-# The lock steps type a password, so they run only against the test build of
-# the compositor, which has no PAM and takes "forge":
-#   cargo build -p hearth-comp --features fake-auth
-#   cp target/debug/hearth-comp /somewhere/ && cargo build -p hearth-comp
-#   FAKE_COMP=/somewhere/hearth-comp rig_share.sh OUT.png
-# With a compositor that could ask PAM they are left out: a wrong try there
-# counts against the real account (faillock).
+# Needs a debug build of hearth-comp, hearth-daemon, hearthctl, hearth-portal,
+# touchstone, the cast_watch, rig_broker and rig_pick examples, a build of the
+# shell, zenity, jq, xdg-desktop-portal and GTK 4 for Python.
 set -eu
 out=$(realpath -m "$1")
 de=$(cd "$(dirname "$0")/../../.." && pwd)
 debug=${CARGO_TARGET_DIR:-$de/target}/debug
-rig=$de/target/rig
-# A copy of the compositor of its own: a build in the same tree may replace the
-# one in $debug at any moment, between the check below and the run.
+rig=$de/target/rig-share
 bin=$rig/share
-mkdir -p "$bin/release"
+mkdir -p "$bin/release" "$rig/portals" "$rig/data/applications"
 ln -sfn "$debug/hearth-daemon" "$bin/release/hearth-daemon"
 ln -sfn "$debug/hearthctl" "$bin/release/hearthctl"
-rm -f "$bin/release/hearth-comp"
-cp "${FAKE_COMP:-$debug/hearth-comp}" "$bin/release/hearth-comp"
-lock=yes
-if grep -q pam_start "$bin/release/hearth-comp"; then lock=; fi
+cp --remove-destination "$debug/hearth-comp" "$bin/release/hearth-comp"
+cp "$de/session/portals/forge.portal" "$de/session/portals/forge-portals.conf" "$rig/portals/"
 
-# A window that does as it is told, by the files put beside it: "popup" opens a
-# popup inside it, "blue" turns it from green to blue, "red" then to red.
-cat >"$rig/grows.py" <<'PY'
-import os, sys, gi
+entry() { # id, command
+    printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$1" "$2" >"$rig/data/applications/$1.desktop"
+}
+entry org.example.cast "/opt/cast_watch portal 2 1"
+entry org.example.other "/usr/bin/sh /opt/probe.sh"
+
+# A second boxed app: what it finds without the portal, then its own share.
+cat >"$rig/probe.sh" <<'PROBE'
+echo "sockets: $(ls $XDG_RUNTIME_DIR | tr '\n' ' ')"
+echo "pw-cli: $(timeout 3 pw-cli ls Node 2>&1 | head -2 | tr '\n' ' ')"
+echo "nodes without the portal: $(timeout 3 pw-dump 2>/dev/null | grep -c PipeWire:Interface:Node)"
+exec /opt/cast_watch portal 2 1
+PROBE
+
+cat >"$rig/colour.py" <<'PY'
+import sys, gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
-win = Gtk.Window(title="GROWS", resizable=True)
+win = Gtk.Window(title="CAST", resizable=True)
 win.set_default_size(400, 260)
-win.add_css_class("green")
+win.add_css_class("cast")
 css = Gtk.CssProvider()
-css.load_from_string("window.green{background:#0f0;} window.blue{background:#00f;} window.red{background:#f00;} popover contents{background:#f0f;}")
+css.load_from_string("window.cast{background:#00ff00;}")
 Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, 800)
-box = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
-win.set_child(box)
-pop = Gtk.Popover(autohide=False, has_arrow=False)
-pop.set_child(Gtk.Label(label="POPUP", width_request=160, height_request=60))
-pop.set_parent(box)
-done = set()
+now = ""
 
 def look():
-    for word, do in (("popup", pop.popup), ("blue", lambda: (win.remove_css_class("green"), win.add_css_class("blue"))),
-                     ("red", lambda: (win.remove_css_class("blue"), win.remove_css_class("green"), win.add_css_class("red")))):
-        if word not in done and os.path.exists(os.path.join(sys.argv[1], "grows." + word)):
-            done.add(word)
-            do()
+    global now
+    try:
+        colour = open(sys.argv[1]).read().strip()
+    except OSError:
+        return True
+    if len(colour) == 6 and colour != now:
+        now = colour
+        css.load_from_string("window.cast{background:#%s;}" % colour)
     return True
 
-GLib.timeout_add(100, look)
+GLib.timeout_add(20, look)
 win.present()
 GLib.MainLoop().run()
 PY
 
-cat >"$rig/share-hook.sh" <<'HOOK'
+cat >"$rig/hook.sh" <<'HOOK'
 set -u
-W=$(dirname "$HOME")
-log=$W/comp.log
-"$EXAMPLES/rig_broker" "gate=$COMP" "gate=$PORTAL" "prompter=$EXAMPLES/rig_pick" >"$RIG/share-broker.log" 2>&1 &
-# A sound and video server of its own, with no devices to find.
+/usr/lib/xdg-permission-store >"$RIG/store.log" 2>&1 &
+sleep 0.5
+RIG_STORE=1 "$BROKER" "launcher=$TS" "gate=$COMP" "gate=$PORTAL" "prompter=$PICK" >"$RIG/broker.log" 2>&1 &
+# Forge's WirePlumber rule, as installed (RIG_WITHOUT_RULE: to see why).
+if [ -z "${RIG_WITHOUT_RULE:-}" ]; then
+    mkdir -p "$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d" "$XDG_DATA_HOME/wireplumber/scripts/forge"
+    cp "$DE/session/wireplumber/50-forge-screen-share.conf" "$XDG_CONFIG_HOME/wireplumber/wireplumber.conf.d/"
+    cp "$DE/session/wireplumber/keep-portal-access.lua" "$XDG_DATA_HOME/wireplumber/scripts/forge/"
+    # RIG_BROKEN_RULE: a rule that won't load must not stop WirePlumber.
+    [ -z "${RIG_BROKEN_RULE:-}" ] || echo "no lua (" >"$XDG_DATA_HOME/wireplumber/scripts/forge/keep-portal-access.lua"
+fi
 for d in pipewire wireplumber; do
+    export WIREPLUMBER_DEBUG=s-client:3
     bwrap --die-with-parent --bind / / --dev /dev -- /usr/bin/$d >"$RIG/$d.log" 2>&1 &
     sleep 1
 done
-printf '[screencast]\nchooser_type=simple\nchooser_cmd=%s choose\n' "$PORTAL" >"$RIG/xdpw.conf"
-"$PORTAL" >"$RIG/portal.log" 2>&1 &
-/usr/lib/xdg-desktop-portal-wlr --config="$RIG/xdpw.conf" --loglevel=DEBUG >"$RIG/xdpw.log" 2>&1 &
-
-zenity --info --title=SECRET --width=500 --text="<span size='xx-large' background='red'>SECRET SECRET SECRET</span>" >/dev/null 2>&1 &
+portal() { HEARTH_CAST_DEBUG=1 "$PORTAL" >"$RIG/portal.log" 2>&1 & backend=$!; }
+portal
+sleep 0.5
+XDG_DESKTOP_PORTAL_DIR="$RIG/portals" /usr/lib/xdg-desktop-portal --verbose >"$RIG/frontend.log" 2>&1 &
 sleep 1
-zenity --question --title=SHARED --width=420 --text="<span size='xx-large' background='lime'>only this is shared</span>" >/dev/null 2>&1 &
-shared=$!
-sleep 1
-weston-simple-shm >/dev/null 2>&1 &
-moving=$!
-sleep 1
-# The window to share goes out of sight: the others stay here.
-hearthctl workspace 2 >/dev/null
-sleep 1
-
-N=org.freedesktop.impl.portal.desktop.forge
-O=/org/freedesktop/portal/desktop
-I=org.freedesktop.impl.portal.ScreenCast
-call() { gdbus call --session --dest $N --object-path $O --method "$I.$1" "${@:2}"; }
-share() { # name, part of the title
-    "$EXAMPLES/rig_pick" "$2" "$RIG" >"$RIG/pick-$1.log" 2>&1 &
-    pick=$!
-    sleep 1
-    s=/org/freedesktop/portal/desktop/session/1_1/$1
-    echo "create: $(call CreateSession $O/request/1_1/c$1 $s org.example.cast '{}')"
-    echo "select: $(call SelectSources $O/request/1_1/s$1 $s org.example.cast "{'types': <uint32 3>}")"
-    started=$(call Start $O/request/1_1/t$1 $s org.example.cast '' '{}')
-    echo "start: $started"
-    kill $pick 2>/dev/null
-    cat "$RIG/pick-$1.log"
-    node=$(sed -n 's/.*\[(uint32 \([0-9]*\),.*/\1/p; s/.*\[(\([0-9]*\), *{.*/\1/p' <<<"$started" | head -1)
-}
-source_of() { pw-dump "$node" | jq -r 'map(select(.info.props["media.class"] == "Video/Source"))[0].info.props["object.serial"]'; }
-# A consumer that stays, so that frames are asked for all along. It prints a
-# line for each picture it gets.
-consume() { # seconds, log
-    exec timeout "$1" gst-launch-1.0 -v pipewiresrc target-object="$(source_of)" always-copy=true ! videoconvert ! fakesink silent=false sync=false enable-last-sample=false >"$2" 2>&1
-}
-got() { grep -c 'chain ' "$1"; }
-frame() { # file: one picture from the stream
-    timeout 8 gst-launch-1.0 -q pipewiresrc target-object="$(source_of)" num-buffers=1 ! videoconvert ! pngenc snapshot=true ! filesink location="$1" 2>&1 | tail -3
-}
-frames() { grep -c 'shared frame' "$log"; }
-
-share still SHARED
-sleep 2
-consume 40 "$RIG/gst-still.log" &
-consumer=$!
-sleep 3
-a=$(frames); sleep 5; b=$(frames)
-echo "still window: $b frames drawn, $((b - a)) more in 5 s of nothing changing; the consumer got $(got "$RIG/gst-still.log")"
-kill $consumer 2>/dev/null
-sleep 1
-sleep 1
-frame "${OUT%.png}-shared.png"
-echo "a new consumer of the still window got $(stat -c %s "${OUT%.png}-shared.png") bytes of picture"
-echo "capture globals for another program: $(grim -T nothing /dev/null 2>&1 | head -1)"
-# The window closes: the session must go with it.
-kill $shared
-sleep 2
-echo "after closing: $(gdbus introspect --session --dest $N --object-path $O/session/1_1/still 2>&1 | grep -c 'impl.portal.Session') session objects left"
-
-share moving simple-shm
-sleep 2
-consume 12 "$RIG/gst-moving.log" &
-sleep 2
-a=$(frames); sleep 2; b=$(frames)
-echo "moving window on another workspace: $((b - a)) frames in 2 s; the consumer got $(got "$RIG/gst-moving.log")"
-frame "${OUT%.png}-moving.png"
-gdbus call --session --dest $N --object-path $O/session/1_1/moving --method org.freedesktop.impl.portal.Session.Close >/dev/null
-sleep 2
-a=$(frames); sleep 3; b=$(frames)
-echo "after the app closes its session: $((b - a)) frames in 3 s"
-kill $moving 2>/dev/null
-rm -f "$RIG/grows.popup" "$RIG/grows.blue" "$RIG/grows.red"
-python3 "$RIG/grows.py" "$RIG" >"$RIG/grows.log" 2>&1 &
-grows=$!
-sleep 3
-share grows GROWS
-sleep 1
-# One consumer stays, and saves each picture it gets as raw pixels: what it
-# saved last is what it sees now.
-kept=$RIG/grows-frames
-mkdir -p "$kept"
-find "$kept" -type f -delete
-timeout 60 gst-launch-1.0 -v pipewiresrc target-object="$(source_of)" always-copy=true ! queue ! videoconvert ! video/x-raw,format=RGBx ! multifilesink location="$kept/%05d.raw" >"$RIG/gst-grows.log" 2>&1 &
-consumer=$!
-sleep 3
-kept_count() { ls "$kept" | wc -l; }
-# The size the compositor drew last, and the colour near the bottom left corner
-# and left of the middle in the consumer's last picture.
-picture() {
-    size=$(sed -n 's/.*shared frame \([0-9]*x[0-9]*\).*/\1/p' "$log" | tail -1)
-    w=${size%x*} h=${size#*x}
-    last=$kept/$(ls "$kept" | tail -1)
-    at() { od -An -tx1 -j $((($2 * w + $1) * 4)) -N3 "$last" | tr -d ' \n'; }
-    popup=$(perl -0777 -ne 'print scalar grep { substr($_, 0, 3) eq "\xff\x00\xff" } unpack "(a4)*", $_' "$last")
-    echo "$size, $(($(stat -c %s "$last") / 4)) pixels, corner #$(at 20 $((h - 20))), $popup of the popup's colour"
-}
-echo "grows, as shared: $(picture)"
-touch "$RIG/grows.popup"
-sleep 2
-echo "with a popup: $(picture)"
-# The size of the newest picture the consumer holds, and whether it has moved
-# from `$1`: a new size is agreed with it first, so it is given some seconds.
-held() { stat -c %s "$kept/$(ls "$kept" | tail -1)"; }
-moved_from() {
-    for _ in $(seq 20); do
-        [ "$(held)" != "$1" ] && { echo yes; return; }
-        sleep 0.5
-    done
-    echo NO
-}
-# The user's own way of resizing it.
-resize() { hearthctl maximize "$(hearthctl state | sed -n '/GROWS/s/^[^0-9]*\([0-9]*\).*/\1/p' | head -1)" >/dev/null; sleep 2; }
-resizes=0 stale=0
-for _ in 1 2 3 4 5 6; do
-    was=$(held)
-    resize
-    resizes=$((resizes + 1))
-    [ "$(moved_from "$was")" = yes ] || stale=$((stale + 1))
+echo 00ff00 >"$RIG/colour"
+python3 -I "$RIG/colour.py" "$RIG/colour" >"$RIG/window.log" 2>&1 &
+zenity --info --title=SECRET --width=500 --text=SECRET >/dev/null 2>&1 &
+for _ in $(seq 100); do
+    sleep 0.2
+    id=$(hearthctl state | sed -n '/CAST/s/^[^0-9]*\([0-9]*\).*/\1/p' | head -1)
+    [ -n "$id" ] && break
 done
-echo "resized $resizes times; the consumer stayed on the old picture after $stale"
-was=$(held)
-resize
-echo "maximised: caught up $(moved_from "$was"), $(picture)"
-if [ -n "$LOCK" ]; then
-hearthctl lock
-sleep 2
-a=$(frames); n=$(kept_count)
-touch "$RIG/grows.blue"
-sleep 4
-# Blue was only ever on screen behind the lock. Looked for on the 50th row.
-blue() {
-    w=$(sed -n 's/.*shared frame \([0-9]*\)x.*/\1/p' "$log" | tail -1)
-    for f in $(ls "$kept" | tail -n +$((n + 1))); do od -An -tx1 -j $((w * 200)) -N3 "$kept/$f" | tr -d ' \n'; echo; done | grep -c '^0000ff'
-}
-echo "pictures with the change made while locked: $(blue)"
-echo "locked, and the window changed: $(($(frames) - a)) frames drawn, $(($(kept_count) - n)) more for the consumer"
-rm -f "${OUT%.png}-locked.png"
-frame "${OUT%.png}-locked.png" >/dev/null
-echo "a new consumer while locked got $(stat -c %s "${OUT%.png}-locked.png" 2>/dev/null || echo 0) bytes"
-unlock() { for key in 33 24 19 34 18 28; do hearthctl test key $key >/dev/null; done; sleep 3; }
-unlock
-echo "unlocked: $(($(frames) - a)) frames drawn, $(($(kept_count) - n)) more for the consumer"
-echo "after unlocking the maximised window: $(picture)"
-# And a window that changes size behind the lock, for certain.
-hearthctl lock
-sleep 2
-n=$(kept_count)
-was=$(held)
-resize
-echo "resized while locked: $(($(kept_count) - n)) more pictures for the consumer"
-unlock
-echo "after unlocking: caught up $(moved_from "$was"), $(picture)"
-was=$(held)
-resize
-echo "resized again: caught up $(moved_from "$was"), $(picture)"
-else
-    echo "lock: not tried (this compositor would ask PAM)"
-fi
-echo "the staying consumer negotiated widths: $(grep -o 'width=(int)[0-9]*' "$RIG/gst-grows.log" | sort -u | tr '\n' ' ')"
-touch "$RIG/grows.red"
-sleep 3
-echo "and after one more change: $(picture)"
-echo "session objects still there: $(gdbus introspect --session --dest $N --object-path $O/session/1_1/grows 2>&1 | grep -c 'impl.portal.Session')"
-hearthctl state | grep GROWS
-kill $consumer 2>/dev/null
-gdbus call --session --dest $N --object-path $O/session/1_1/grows --method org.freedesktop.impl.portal.Session.Close >/dev/null
-kill $grows 2>/dev/null
+sleep 1
+"$PICK" CAST "$RIG" >"$RIG/pick.log" 2>&1 &
+sleep 1 # until it is there to be asked
 
-share screen nested
+last() { grep '^pic' "$1" | tail -n 1; }
+count() { grep -c '^pic' "$1"; }
+pictured() { # log: waits for a picture
+    for _ in $(seq 150); do grep -q '^pic' "$1" 2>/dev/null && return 0; sleep 0.1; done
+    echo "no picture in ${1##*/}: $(tail -n 5 "$1")"
+}
+box() { # entry, log
+    bwrap --die-with-parent --dev-bind / / --tmpfs /opt --ro-bind "$WATCH" /opt/cast_watch --ro-bind "$RIG/probe.sh" /opt/probe.sh -- "$TS" run --contained "$1" >"$RIG/$2" 2>&1 &
+}
+"$WATCH" portal 2 1 >"$RIG/host.log" 2>&1 &
+host=$!
+pictured "$RIG/host.log"
+box org.example.cast boxed.log
+pictured "$RIG/boxed.log"
+box org.example.other other.log
+pictured "$RIG/other.log"
+echo "host: $(last "$RIG/host.log")"
+echo "boxed: $(last "$RIG/boxed.log")"
+echo "other: $(last "$RIG/other.log")"
+nodes=$(pw-dump | jq -r '.[] | select(.type == "PipeWire:Interface:Node") | .info.props["node.name"] | select(startswith("hearth-cast"))' | tr '\n' ' ')
+echo "WirePlumber: $(pgrep -xc wireplumber) running"
+echo "producers: $(pgrep -fc "^hearth-portal cast$"); their nodes, to an unboxed program: $nodes"
+for who in boxed other; do
+    echo "$who is handed node $(sed -n 's/^node //p' "$RIG/$who.log") and sees nodes: $(grep '^sees PipeWire:Interface:Node' "$RIG/$who.log" | awk '{print $3, $4}' | tr '\n' ' ')"
+    echo "$who sees: $(grep '^sees' "$RIG/$who.log" | awk '{print $2}' | sed 's/PipeWire:Interface://' | sort | uniq -c | tr '\n' ' ')"
+done
+grep -E '^(sockets|pw-cli|nodes without)' "$RIG/other.log"
+pw-dump | jq -c '.[] | select(.type == "PipeWire:Interface:Client") | [.id, .info.props["pipewire.access"], .info.props["pipewire.access.effective"], .info.props["pipewire.access.portal.app_id"], .info.props["application.process.binary"], .permissions]' >"$RIG/clients.json"
+echo 0000ff >"$RIG/colour"
+sleep 1
+echo "a change, 1 s later: host $(last "$RIG/host.log" | awk '{print $3}'), boxed $(last "$RIG/boxed.log" | awk '{print $3}'), other $(last "$RIG/other.log" | awk '{print $3}')"
+# One consumer gone or stopped is nobody else's matter: each has its own stream.
+kill -STOP $host
+echo ff0000 >"$RIG/colour"
+sleep 1
+echo "host stopped: boxed $(last "$RIG/boxed.log" | awk '{print $3}'), other $(last "$RIG/other.log" | awk '{print $3}')"
+kill -CONT $host
+sleep 1
+echo "host again: $(last "$RIG/host.log" | awk '{print $3}')"
+kill $host
 sleep 2
-frame "${OUT%.png}-screen.png"
-echo "a whole screen: $(stat -c %s "${OUT%.png}-screen.png") bytes of picture"
-grep -iE "error|warn" "$RIG/xdpw.log" | head -5
-grep -iE "warn|error" "$log" | grep -iv "client communication" | head -5
-tail -3 "$RIG/portal.log"
+echo "host gone: producers left $(pgrep -fc "^hearth-portal cast$")"
+# The portal dies: its producers end, and the pictures with them.
+kill -9 $backend
+sleep 1
+a=$(count "$RIG/boxed.log")
+echo ffff00 >"$RIG/colour"
+sleep 1
+echo "portal killed: producers left $(pgrep -fc "^hearth-portal cast$"), boxed got $(($(count "$RIG/boxed.log") - a)) more pictures"
+pkill -f "^/opt/cast_watch" || true
+portal
+sleep 1
+# The window closing ends the share.
+"$WATCH" portal 2 1 >"$RIG/last.log" 2>&1 &
+watcher=$!
+pictured "$RIG/last.log"
+echo "after the restart: $(last "$RIG/last.log") (a new question: $(grep -c '^asked' "$RIG/pick.log") asked in all)"
+sleep 2
+n=$(count "$RIG/last.log")
+sleep 3
+echo "nothing changing for 3 s: $(($(count "$RIG/last.log") - n)) more pictures"
+hearthctl lock >/dev/null
+sleep 1
+n=$(count "$RIG/last.log")
+echo 00ffff >"$RIG/colour"
+"$WATCH" portal 2 1 >"$RIG/locked.log" 2>&1 &
+asking=$!
+sleep 3
+echo "locked: $(($(count "$RIG/last.log") - n)) more pictures; a new share: $(tail -n 1 "$RIG/locked.log" | cut -c1-90), pictures $(count "$RIG/locked.log")"
+kill $asking 2>/dev/null
+hearthctl close "$id" >/dev/null
+sleep 1
+echo "window closed: producers left $(pgrep -fc "^hearth-portal cast$")"
+kill $watcher 2>/dev/null
+echo "--- activity"
+head -c 900 "$XDG_STATE_HOME/touchstone/activity.json"; echo
 HOOK
 
 export CARGO_TARGET_DIR="$bin" TMPDIR=${RIG_TMP:-/tmp}
-"$de/tools/shot.sh" --out "$out" --env "RUST_LOG=hearth_comp::window_capture=debug,hearth_comp=info,warn" --env FORGE_TEST_INPUT=1 --wait 4 \
-    --hook "RIG='$rig' OUT='$out' EXAMPLES='$debug/examples' COMP='$bin/release/hearth-comp' LOCK='$lock' PORTAL='$debug/hearth-portal' bash '$rig/share-hook.sh'"
+"$de/tools/shot.sh" --out "$out" --data "$rig/data" --env "RUST_LOG=hearth_comp=info,warn" --env FORGE_TEST_INPUT=1 --env "HEARTH_PORTAL_BIN=$debug/hearth-portal" --env HEARTH_SHELL_BIN=/usr/bin/true --wait 4 \
+    --hook "RIG_WITHOUT_RULE='${RIG_WITHOUT_RULE:-}' RIG_BROKEN_RULE='${RIG_BROKEN_RULE:-}' DE='$de' RIG='$rig' TS='$debug/touchstone' PORTAL='$debug/hearth-portal' WATCH='$debug/examples/cast_watch' BROKER='$debug/examples/rig_broker' PICK='$debug/examples/rig_pick' COMP='$bin/release/hearth-comp' bash '$rig/hook.sh'"

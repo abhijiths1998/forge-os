@@ -1,5 +1,5 @@
 //! Capturing the screen: Forge's own wlr-screencopy (what grim, Hallmark,
-//! OBS and xdg-desktop-portal-wlr's screen sharing use), and the IPC
+//! OBS use), and the IPC
 //! screenshot. Both draw the output again into an offscreen texture and
 //! read it back, so they never disturb what's on screen.
 //!

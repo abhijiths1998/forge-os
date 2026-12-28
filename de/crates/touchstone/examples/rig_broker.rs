@@ -11,7 +11,7 @@ use touchstone::{
     ipc::Role,
     log::Log,
     password::PasswordCheck,
-    portal_store::NoPortalStore,
+    portal_store::{Busctl, NoPortalStore, PortalStore},
     server::{Roles, Server},
     store::Store,
 };
@@ -43,7 +43,12 @@ fn main() {
         Store::open(&paths.store()),
         Log::open(&paths.log(), 0),
         Box::new(SystemClock::default()),
-        Box::new(NoPortalStore),
+        // With RIG_STORE, the portals' own store on the rig's bus: without it
+        // a box doesn't get to speak to the portals.
+        match std::env::var("DBUS_SESSION_BUS_ADDRESS") {
+            Ok(bus) if std::env::var_os("RIG_STORE").is_some() => Box::new(Busctl(bus)) as Box<dyn PortalStore>,
+            _ => Box::new(NoPortalStore),
+        },
         Box::new(Nobody),
     );
     Server::bind(&paths.socket(), Roles(roles), engine).expect("bind").run(None).expect("run");

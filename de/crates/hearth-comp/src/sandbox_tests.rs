@@ -233,15 +233,15 @@ fn a_sandboxed_app_cannot_bind_a_hidden_global_by_its_number() {
 fn capture_is_for_the_portal_and_the_shell_alone() {
     let mut server = Server::new();
     let program = |sandboxed, exe: &str| ClientState { sandboxed, exe: Some(exe.into()), ..Default::default() };
-    let portal = server.connect(program(false, crate::window_capture::CAPTURE_PORTAL));
+    let portal = server.connect(program(false, crate::window_capture::PRODUCER));
     for name in CAPTURE {
         assert!(portal.names().contains(name), "the portal doesn't see {name}");
     }
     // Some other program, one with the portal's file name, and a box.
     let others = [
         program(false, "/usr/bin/grim"),
-        program(false, "/tmp/xdg-desktop-portal-wlr"),
-        program(true, crate::window_capture::CAPTURE_PORTAL),
+        program(false, "/tmp/hearth-portal"),
+        program(true, crate::window_capture::PRODUCER),
         ClientState::default(),
     ];
     for other in others {
@@ -639,7 +639,7 @@ fn typing_by_another_program_does_not_reach_the_question() {
 #[test]
 fn a_buffer_of_the_old_size_is_refused_for_its_size() {
     let mut server = Server::new();
-    let mut portal = server.connect(ClientState { exe: Some(crate::window_capture::CAPTURE_PORTAL.into()), ..Default::default() });
+    let mut portal = server.connect(ClientState { exe: Some(crate::window_capture::PRODUCER.into()), ..Default::default() });
     let output = portal.bind("wl_output");
     let sources = portal.bind("ext_output_image_capture_source_manager_v1");
     let copies = portal.bind("ext_image_copy_capture_manager_v1");

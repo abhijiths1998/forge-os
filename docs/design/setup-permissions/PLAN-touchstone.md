@@ -87,7 +87,7 @@ long time, so it must not block an event loop.
 
 - A non-blocking connection to the broker, found again by watching for its
   socket. It sends `Locked`, and `InUse{Pid, Screen}` while a program other than
-  the shell (or xdg-desktop-portal-wlr, see unit 4) takes screencopy frames; it
+  the shell and the share producer takes screencopy frames; it
   ends 2 s after the last frame. `Revoked(screen)` fails that connection's frames.
 - The question: namespace `touchstone-ask`, mapped only by the shell (paths
   below); anyone else's is closed. It is drawn over everything but
@@ -131,14 +131,25 @@ long time, so it must not block an event loop.
   is); Don't share sends `Answer{allow: None}`. For the app
   `local.program.hearth-portal` there is no app to name: "What do you want to
   share?". forge-bridge must pass `pick` through and offer `choose`.
-- hearth-portal then forwards to xdg-desktop-portal-wlr, whose chooser is
-  `hearth-portal choose` (`session/portals/xdg-desktop-portal-wlr.conf`, used
-  only under Hearth). The stream stays xdpw's own.
+- hearth-portal streams what was picked itself (`producer.rs`): for each share
+  a process (`hearth-portal cast`), a PipeWire connection, one node and its own
+  buffers, never shared by two consumers, so a consumer that stops holds up only
+  itself. The process ends with the share and with the portal (its input closes,
+  and the kernel kills it when the portal dies), and the picture with it. If no
+  buffer comes back for 2 s while someone consumes, it asks for new ones.
+- **Who sees the node.** The app gets PipeWire through the portal's
+  `OpenPipeWireRemote`, which xdg-desktop-portal limits to that node.
+  WirePlumber 0.5.19 then gave such a connection all of PipeWire again (every
+  other share included): `session/wireplumber/` keeps the portal's limit, for
+  connections that are not a camera's. It is installed for every session.
+  A WirePlumber that can't load it starts without it (sound matters more), and
+  boxed apps that share then see other shares again.
 - hearth-comp: `ext-image-copy-capture` with window and output sources, shown only
-  to the shell and `/usr/lib/xdg-desktop-portal-wlr`. A window is drawn from its
-  own surfaces and popups, wherever it is. Frames only when it changes (or into a
-  buffer never filled); none while locked. Closing it ends the session
-  (`SourceGone`). The pointer is not drawn into a share.
+  to the shell and `/usr/bin/hearth-portal`. A window is drawn from its own
+  surfaces and popups, wherever it is. Frames only when it changes (or into a
+  buffer never filled); none while locked. Closing it, or unplugging a shared
+  screen, ends the session. The pointer is in the picture only when asked for,
+  and for a window only while over it.
 - Every share asks, programs of the user's included; without a shell an app gets
   nothing.
 - While locked a shared window or screen sends nothing, and goes on after
@@ -180,8 +191,8 @@ itself. A program on PulseAudio's side is named by what it says its pid is.
   answer the portal store's note is set back to "ask". xdg-desktop-portal 1.22
   has no microphone dialog: the microphone is asked by the box's sound filter.
 - Screenshot, PickColor: `Check(screen)`; no broker means no, for an app.
-- ScreenCast: `Check(screen)` at every `Start`, then xdg-desktop-portal-wlr
-  streams what was picked (above). `InUse` while the session lives, closed on
+- ScreenCast: `Check(screen)` at every `Start`, then a producer of ours streams
+  what was picked (above). `InUse` while the session lives, closed on
   `Revoked`.
 - FileChooser is GTK's (`default=gtk`). xdg-desktop-portal registers the file
   with the document portal under the box's id itself:
@@ -272,15 +283,6 @@ serves them from a connection with nothing else on it. A boxed app (known by the
 Descriptors the launcher was handed are closed for the box, the bus proxy and a
 full-access start alike.
 
-### A shell that restarts
-
-Open questions wait 15 s (`GRACE_MS`) for a trusted prompter to come back and
-are then asked again with a new nonce and arming time. The lock refuses at
-once; so does running out of the grace (nothing is remembered against the app).
-New questions meanwhile are refused.
-
-### Forgetting a removed app
-
 ### Which portals a box may call
 
 No `--talk`: the portals tell sandboxed apps apart, but several act for one
@@ -346,6 +348,15 @@ writes it from the box's own id). Host apps through the portal have no such id
 and are shown as before. A host app sharing its id with a box that is running
 is taken for the box.
 
+### A shell that restarts
+
+Open questions wait 15 s (`GRACE_MS`) for a trusted prompter to come back and
+are then asked again with a new nonce and arming time. The lock refuses at
+once; so does running out of the grace (nothing is remembered against the app).
+New questions meanwhile are refused.
+
+### Forgetting a removed app
+
 `Forget { app }` (admin) drops the record and grants and sets the portal
 store's answers back to "ask"; the log stays. It is refused while a box of the
 app runs (a full-access program can't be seen to run). The reply's `data_kept`
@@ -376,6 +387,9 @@ into" folder (a fresh `~/Videos/<App>`).
 - **Full-access programs.** They run as the user: they can read and edit the
   store, preload code into Temper or the shell and answer for the user, kill the
   broker, or ignore all of it. The role check only raises the bar.
+- **A shared screen, to a full-access program**: it can reach PipeWire itself
+  and watch another program's share while it runs, or run its own copy of the
+  portal. Only boxed apps are held to their own share.
 - **Shared network**: with "Internet" on, a box reaches the local network and
   services listening on this computer. It ends at the next start, not at once.
 - **A granted folder** can be filled with things the user later runs outside the
@@ -416,7 +430,8 @@ into" folder (a fresh `~/Videos/<App>`).
 `crates/touchstone/tests/rig.sh` runs the real compositor, shell, broker and a
 boxed Flutter app (Etch) in a headless weston with a private PipeWire, and
 `rig_ask.sh` the shell's question there (held key, keys that answer, lock). Not tried:
-a real session, xdg-desktop-portal-wlr,
+a real session, a share in one (the headless rigs
+`hearth-portal/tests/rig_{share,cast,prospector}.sh` only),
 the document portal, a real sound or camera device, a real password
 (`unix_chkpwd`), a real AppImage, a real Flatpak.
 

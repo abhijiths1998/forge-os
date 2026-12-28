@@ -7,11 +7,13 @@
 //!   dialogs, and the host's, go to the GTK backend as before.
 //! - Screenshot and PickColor: the broker first, then hearth-comp takes a PNG.
 //! - ScreenCast (`screencast.rs`): the user picks a screen or window in the
-//!   broker's question, then xdg-desktop-portal-wlr streams it.
+//!   broker's question, then a process of our own (`producer.rs`) streams it
+//!   through PipeWire.
 //!
 //! D-Bus name org.freedesktop.impl.portal.desktop.forge, object
 //! /org/freedesktop/portal/desktop (D-Bus activated, see forge.portal).
 
+mod producer;
 mod screencast;
 
 use std::collections::HashMap;
@@ -218,15 +220,14 @@ fn centre_pixel(path: &str) -> Option<(u8, u8, u8)> {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("choose") {
-        return screencast::choose().await;
+    if std::env::args().nth(1).as_deref() == Some("cast") {
+        return producer::run();
     }
     let cast = screencast::ScreenCast::default();
     let _conn = zbus::connection::Builder::session()?
         .name("org.freedesktop.impl.portal.desktop.forge")?
         .serve_at("/org/freedesktop/portal/desktop", Screenshot)?
         .serve_at("/org/freedesktop/portal/desktop", Access)?
-        .serve_at("/org/freedesktop/portal/desktop", cast.chooser())?
         .serve_at("/org/freedesktop/portal/desktop", cast)?
         .build()
         .await?;

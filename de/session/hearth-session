@@ -14,7 +14,6 @@
 # D-Bus name, so Hearth's portals are chosen only while its compositor runs:
 #   hearth-session portal-env FILE   for xdg-desktop-portal.service
 #   hearth-session portal-backend    for the D-Bus name ...portal.desktop.forge
-#   hearth-session portal-wlr        for xdg-desktop-portal-wlr.service
 set -u
 
 here=$(dirname "$(readlink -f "$0")")
@@ -36,14 +35,6 @@ case ${1:-} in
         old="$here/forge-portal"
         if ! running && [[ -f $old && ! -L $old && -x $old ]]; then exec "$old"; fi
         exec "$here/hearth-portal"
-        ;;
-    portal-wlr)
-        # The streamer of screen and window shares repeats what was picked in
-        # the permission question. It reads no XDG_CONFIG_DIRS, so its
-        # configuration is named here.
-        conf="$here/../lib/hearth/xdg/xdg-desktop-portal-wlr/config"
-        if running && [[ -f $conf ]]; then exec /usr/lib/xdg-desktop-portal-wlr --config="$conf"; fi
-        exec /usr/lib/xdg-desktop-portal-wlr
         ;;
 esac
 
@@ -91,7 +82,7 @@ fi
 systemctl --user reset-failed "$ours" hearth-daemon.service hearth-shell.service 2>/dev/null || true
 # The startup command runs inside hearth-comp's environment, so it hands the
 # session's display to systemd and D-Bus first, then starts the units.
-startup="systemctl --user import-environment PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user try-restart xdg-desktop-portal.service xdg-desktop-portal-wlr.service; systemctl --user start $ours"
+startup="systemctl --user import-environment PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE; dbus-update-activation-environment --systemd PATH WAYLAND_DISPLAY FORGE_SOCK DISPLAY XDG_CURRENT_DESKTOP; systemctl --user try-restart xdg-desktop-portal.service; systemctl --user start $ours"
 # The older desktop keeps its own services and display while it runs.
 ((elsewhere)) && startup=true
 hearth-comp --startup "$startup" >"$log_dir/session.log" 2>&1
@@ -99,7 +90,7 @@ status=$?
 if ((!elsewhere)); then
     systemctl --user stop "$ours" 2>/dev/null || true
     # It was set up for Hearth; the next desktop starts its own.
-    systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-wlr.service 2>/dev/null || true
+    systemctl --user stop xdg-desktop-portal.service 2>/dev/null || true
     systemctl --user unset-environment WAYLAND_DISPLAY FORGE_SOCK DISPLAY 2>/dev/null || true
 fi
 exit $status

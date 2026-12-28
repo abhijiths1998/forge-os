@@ -5,11 +5,26 @@
 use std::collections::{HashMap, HashSet};
 
 use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
-    utils::{Logical, Point, Transform},
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            element::{
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                surface::render_elements_from_surface_tree,
+            },
+            gles::GlesRenderer,
+        },
+    },
+    input::pointer::{CursorIcon, CursorImageStatus},
+    reexports::wayland_server::Resource,
+    utils::{IsAlive, Logical, Point, Transform},
+    wayland::compositor::with_states,
 };
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform as Tf};
 use xcursor::{CursorTheme, parser::parse_xcursor};
+
+use crate::{render::ForgeElement, state::Forge};
 
 /// Does what a client asked the pointer to look like (its own image, or
 /// none) still count? Only while its surface lives and the pointer is its:
@@ -103,6 +118,59 @@ impl Cursors {
         let loaded = (buffer, Point::from((image.xhot as i32, image.yhot as i32)));
         self.cache.insert(name.to_string(), Some(loaded.clone()));
         Some(loaded)
+    }
+}
+
+impl Forge {
+    /// The pointer as a picture: the client's own cursor surface, or the
+    /// theme's image for the named cursor. `origin` is the point (logical,
+    /// global) that lands at the picture's top left.
+    pub fn pointer_elements(&mut self, renderer: &mut GlesRenderer, cursors: &mut Cursors, origin: Point<f64, Logical>, scale: f64) -> Vec<ForgeElement> {
+        let Some(pointer) = self.seat.get_pointer() else { return Vec::new() };
+        let local = pointer.current_location() - origin;
+        let focus = pointer.current_focus();
+        let (alive, has_pointer) = match &self.cursor_status {
+            CursorImageStatus::Surface(s) => (s.alive(), focus.as_ref().is_some_and(|f| f.id().same_client_as(&s.id()))),
+            _ => (true, focus.is_some()),
+        };
+        if !matches!(self.cursor_status, CursorImageStatus::Named(_)) && !client_still_decides(alive, has_pointer, pointer.is_grabbed()) {
+            self.cursor_status = CursorImageStatus::default_named();
+        }
+        let icon = match &self.cursor_status {
+            // A client that asked for no pointer gets none.
+            CursorImageStatus::Hidden => return Vec::new(),
+            CursorImageStatus::Surface(surface) => {
+                let hotspot = with_states(surface, |s| {
+                    s.data_map
+                        .get::<std::sync::Mutex<smithay::input::pointer::CursorImageAttributes>>()
+                        .map(|a| a.lock().unwrap().hotspot)
+                        .unwrap_or_default()
+                });
+                let at = (local - hotspot.to_f64()).to_physical(scale).to_i32_round();
+                let drawn: Vec<ForgeElement> = render_elements_from_surface_tree(renderer, surface, at, scale, 1.0, Kind::Cursor)
+                    .into_iter()
+                    .map(ForgeElement::Surface)
+                    .collect();
+                if !drawn.is_empty() {
+                    return drawn;
+                }
+                // No buffer, or one that wouldn't import.
+                cursors.warn_once("a client's cursor has nothing to draw; showing the arrow");
+                CursorIcon::Default
+            }
+            CursorImageStatus::Named(icon) => *icon,
+        };
+        let mut names = vec![icon.name()];
+        names.extend(icon.alt_names());
+        let Some((buffer, hotspot)) = cursors.get(&names) else { return Vec::new() };
+        let at = (local - Point::from((hotspot.x as f64, hotspot.y as f64))).to_physical(scale);
+        match MemoryRenderBufferRenderElement::from_buffer(renderer, at, &buffer, None, None, None, Kind::Cursor) {
+            Ok(e) => vec![ForgeElement::Bar(e)],
+            Err(_) => {
+                cursors.warn_once("the pointer's image would not import");
+                Vec::new()
+            }
+        }
     }
 }
 

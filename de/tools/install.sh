@@ -84,6 +84,10 @@ rm -f "$r/bin/forgede-kwin-session" "$r/bin/forge-kwin" \
     "$r/share/wayland-sessions/forgede-kwin.desktop" "$r/share/applications/org.forgeos.kwin.desktop" \
     "$r/lib/qt6/plugins/org.kde.kdecoration3/org.forgeos.decoration.so"
 rm -rf "$r/share/plasma/shells/org.forgeos.lockscreen"
+# Shares were streamed by xdg-desktop-portal-wlr once; an earlier install left
+# it Hearth's setup.
+rm -f "$r/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf" \
+    "$r/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
 # The theme everywhere. The package build copies it into session/bin (above);
 # from the repo it's the ISO's.
 if [[ ! -f "$D/session/bin/forge-theme-sync" ]]; then
@@ -120,6 +124,10 @@ ln -sf ../forge-wallpaper-rotate.timer "$r/lib/systemd/user/timers.target.wants/
 install -Dm644 "$D/session/pam/forge-lock" "${dest}/etc/pam.d/forge-lock"
 install -Dm644 "$D/session/udev/70-forge-battery-care.rules" "$r/lib/udev/rules.d/70-forge-battery-care.rules"
 install -Dm644 "$D/session/portals/forge.portal" "$r/share/xdg-desktop-portal/portals/forge.portal"
+# A shared screen stays what the portal made of it (for every session: there
+# is one WirePlumber, and it only ever narrows what a shared screen can see).
+install -Dm644 "$D/session/wireplumber/50-forge-screen-share.conf" "$r/share/wireplumber/wireplumber.conf.d/50-forge-screen-share.conf"
+install -Dm644 "$D/session/wireplumber/keep-portal-access.lua" "$r/share/wireplumber/scripts/forge/keep-portal-access.lua"
 # An older ForgeDE's forge-portals.conf is under share/ and stays its own:
 # Hearth's is read from lib/hearth, in a Hearth session only.
 install -Dm644 "$D/session/portals/forge-portals.conf" "$r/lib/hearth/xdg/xdg-desktop-portal/forge-portals.conf"
@@ -131,19 +139,6 @@ cat >"$r/lib/systemd/user/xdg-desktop-portal.service.d/50-hearth.conf" <<CONF
 [Service]
 ExecStartPre=-$prefix/bin/hearth-session portal-env %t/hearth-portal.env
 EnvironmentFile=-%t/hearth-portal.env
-CONF
-# Screen and window shares are streamed by xdg-desktop-portal-wlr, told (in a
-# Hearth session only) to share what was picked in the permission question.
-install -d "$r/lib/hearth/xdg/xdg-desktop-portal-wlr"
-sed "s#/usr/bin/#$prefix/bin/#" "$D/session/portals/xdg-desktop-portal-wlr.conf" >"$r/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
-chmod 644 "$r/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
-install -d "$r/lib/systemd/user/xdg-desktop-portal-wlr.service.d"
-cat >"$r/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf" <<CONF
-# Under Hearth's compositor this names Hearth's configuration; otherwise the
-# same program starts as it always does.
-[Service]
-ExecStart=
-ExecStart=$prefix/bin/hearth-session portal-wlr
 CONF
 # The backend's D-Bus name is shared with that ForgeDE too.
 s=org.freedesktop.impl.portal.desktop.forge.service

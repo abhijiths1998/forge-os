@@ -356,7 +356,7 @@ impl Forge {
         };
         forge.rebuild_keybinds();
         crate::vkeyboard::init(&dh);
-        crate::window_capture::init(&dh, &forge.permissions.shells);
+        crate::window_capture::init(&dh, &forge.permissions.shells, &forge.permissions.producers);
         forge.apply_theme_overrides();
         forge
     }

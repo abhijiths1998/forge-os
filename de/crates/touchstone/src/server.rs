@@ -658,7 +658,9 @@ impl Server {
     }
 
     fn in_use(&mut self, conn: u64, subject: Subject, permission: Permission, on: bool) {
-        let at = self.held.iter().position(|h| h.subject == subject && h.permission == permission);
+        // Each connection's report is its own: an app may have two shares, and
+        // the end of one is not the end of the other.
+        let at = self.held.iter().position(|h| h.conn == conn && h.subject == subject && h.permission == permission);
         if !on {
             match at.map(|i| self.held.remove(i)) {
                 Some(h) => self.let_go(&h.app, permission),
@@ -682,9 +684,8 @@ impl Server {
         };
         let Some(app) = app else { return };
         self.engine.used(&app, permission, true);
-        match at {
-            Some(i) => self.held[i].conn = conn,
-            None => self.held.push(Held { conn, subject, permission, app }),
+        if at.is_none() {
+            self.held.push(Held { conn, subject, permission, app });
         }
     }
 

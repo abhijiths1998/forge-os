@@ -53,7 +53,7 @@ for app in shell settings; do
 done
 for f in etc/pam.d/forge-lock etc/gamemode.ini usr/bin/forge-gpu-env usr/bin/forge-logout usr/bin/forge-record \
     usr/share/xdg-desktop-portal/portals/forge.portal usr/bin/temper \
-    usr/lib/hearth/xdg/xdg-desktop-portal-wlr/config usr/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf; do
+    usr/share/wireplumber/wireplumber.conf.d/50-forge-screen-share.conf usr/share/wireplumber/scripts/forge/keep-portal-access.lua; do
     [[ -e $W/root/$f || -L $W/root/$f ]] || { echo "     missing $f"; ok=0; }
 done
 ((ok)) && pass "the Hearth session: its files all there" || fail "session"

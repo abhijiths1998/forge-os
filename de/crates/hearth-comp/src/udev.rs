@@ -15,7 +15,6 @@ use std::{
 };
 
 use smithay::{
-    input::pointer::CursorIcon,
     backend::{
         allocator::{
             Fourcc,
@@ -32,13 +31,11 @@ use smithay::{
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
             ImportDma, ImportEgl, ImportMemWl,
-            element::{Kind, memory::MemoryRenderBufferRenderElement, surface::render_elements_from_surface_tree},
             gles::GlesRenderer,
         },
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu},
     },
-    input::pointer::CursorImageStatus,
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
         calloop::{
@@ -48,11 +45,10 @@ use smithay::{
         drm::control::{Mode as DrmMode, ModeTypeFlags, connector, crtc},
         input::{DeviceCapability, Libinput},
         rustix::fs::OFlags,
-        wayland_server::{Resource, backend::GlobalId},
+        wayland_server::backend::GlobalId,
     },
-    utils::{DeviceFd, IsAlive, Point, Transform},
+    utils::{DeviceFd, Transform},
     wayland::{
-        compositor::with_states,
         dmabuf::{DmabufFeedbackBuilder, DmabufState},
     },
 };
@@ -60,7 +56,7 @@ use smithay::reexports::drm::Device as _;
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
 use crate::{
-    cursor::{self, Cursors},
+    cursor::Cursors,
     glass::Glass,
     recovery::{self, Watch},
     render::{self, ForgeElement},
@@ -698,60 +694,14 @@ impl Forge {
         feedback.presented::<_, smithay::utils::Monotonic>(now, refresh, 0, Pf::Vsync);
     }
 
-    /// The pointer, front-most: the client's own cursor surface, or the
-    /// theme's image for the named cursor.
+    /// The pointer on `output`, if it is there.
     fn cursor_elements(&mut self, renderer: &mut GlesRenderer, cursors: &mut Cursors, output: &Output) -> Vec<ForgeElement> {
         let Some(geo) = self.space.output_geometry(output) else { return Vec::new() };
         let Some(pointer) = self.seat.get_pointer() else { return Vec::new() };
-        let pos = pointer.current_location();
-        if !geo.to_f64().contains(pos) {
+        if !geo.to_f64().contains(pointer.current_location()) {
             return Vec::new();
         }
-        let scale = output.current_scale().fractional_scale();
-        let local = pos - geo.loc.to_f64();
-        let focus = pointer.current_focus();
-        let (alive, has_pointer) = match &self.cursor_status {
-            CursorImageStatus::Surface(s) => (s.alive(), focus.as_ref().is_some_and(|f| f.id().same_client_as(&s.id()))),
-            _ => (true, focus.is_some()),
-        };
-        if !matches!(self.cursor_status, CursorImageStatus::Named(_)) && !cursor::client_still_decides(alive, has_pointer, pointer.is_grabbed()) {
-            self.cursor_status = CursorImageStatus::default_named();
-        }
-        let icon = match &self.cursor_status {
-            // A client that asked for no pointer gets none.
-            CursorImageStatus::Hidden => return Vec::new(),
-            CursorImageStatus::Surface(surface) => {
-                let hotspot = with_states(surface, |s| {
-                    s.data_map
-                        .get::<std::sync::Mutex<smithay::input::pointer::CursorImageAttributes>>()
-                        .map(|a| a.lock().unwrap().hotspot)
-                        .unwrap_or_default()
-                });
-                let at = (local - hotspot.to_f64()).to_physical(scale).to_i32_round();
-                let drawn: Vec<ForgeElement> = render_elements_from_surface_tree(renderer, surface, at, scale, 1.0, Kind::Cursor)
-                    .into_iter()
-                    .map(ForgeElement::Surface)
-                    .collect();
-                if !drawn.is_empty() {
-                    return drawn;
-                }
-                // No buffer, or one that wouldn't import.
-                cursors.warn_once("a client's cursor has nothing to draw; showing the arrow");
-                CursorIcon::Default
-            }
-            CursorImageStatus::Named(icon) => *icon,
-        };
-        let mut names = vec![icon.name()];
-        names.extend(icon.alt_names());
-        let Some((buffer, hotspot)) = cursors.get(&names) else { return Vec::new() };
-        let at = (local - Point::from((hotspot.x as f64, hotspot.y as f64))).to_physical(scale);
-        match MemoryRenderBufferRenderElement::from_buffer(renderer, at, &buffer, None, None, None, Kind::Cursor) {
-            Ok(e) => vec![ForgeElement::Bar(e)],
-            Err(_) => {
-                cursors.warn_once("the pointer's image would not import");
-                Vec::new()
-            }
-        }
+        self.pointer_elements(renderer, cursors, geo.loc.to_f64(), output.current_scale().fractional_scale())
     }
 }
 
