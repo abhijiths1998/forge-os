@@ -122,6 +122,16 @@ Future<Info> analyse(String path, String base, Env env) async {
 
 // --- AppImage ----------------------------------------------------------------
 
+/// unsquashfs killed (-9: its time limit, or the kernel short of memory) or
+/// refused a thread or memory says nothing about the image.
+void _checkStopped(ProcessResult r) {
+  if (r.exitCode == -9 || r.exitCode == -15) throw Refused(stoppedEarly);
+  if (r.exitCode != 0 &&
+      RegExp(r'^FATAL ERROR: ?(?:Out of memory|Failed to create thread)', multiLine: true).hasMatch('${r.stderr}')) {
+    throw Refused(shortOfResources);
+  }
+}
+
 /// The squashfs inside an AppImage. The listing is only used to count and size
 /// what is there (a file name with a newline can forge lines of it); names and
 /// links are read from the real files after extracting them.
@@ -139,6 +149,7 @@ class SquashFs {
   static Future<SquashFs> open(Env env, String path, int offset, int fileSize, Directory work) async {
     final r = await env.run('unsquashfs', ['-no-progress', '-offset', '$offset', '-lln', path],
         cap: 32 << 20, timeout: env.limits.time);
+    _checkStopped(r);
     if (r.exitCode != 0) throw Refused('The AppImage is damaged: its file system cannot be read.');
     final seen = <String>{};
     var total = 0, started = false;
@@ -185,6 +196,8 @@ class SquashFs {
       path,
       ...names,
     ], cap: 1 << 20);
+    // Killed half way, what is there is not what is in the image.
+    _checkStopped(r);
     // A large program at the top is cut off at the size limit; that is fine.
     if (r.exitCode != 0 && !Directory(to).existsSync()) {
       throw Refused('The AppImage is damaged: its file system cannot be read.');

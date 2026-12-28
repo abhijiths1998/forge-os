@@ -177,8 +177,13 @@ Future<BoxResult> runBox(Env env, List<String> command,
         out.add(d);
       }
     }),
+    // Only the end of it is kept: that is where the reason for stopping is.
     p.stderr.forEach((d) {
-      if (err.length < 8192) err.add(d);
+      err.add(d);
+      if (err.length > 16384) {
+        final all = err.takeBytes();
+        err.add(all.sublist(all.length - 8192));
+      }
     }),
   ]);
   final code = await p.exitCode;
@@ -187,7 +192,7 @@ Future<BoxResult> runBox(Env env, List<String> command,
   await watch;
   // It may have written it all between two looks.
   if (filled || await _used(work, cap) > cap) throw Refused('It filled far more disk than a real package would, so it was stopped.');
-  if (late) throw Refused('Reading it took too long, so it was stopped.');
+  if (late) throw Refused('Reading it took too long, so it was stopped. If the computer is busy, try again later.');
   if (over) throw Refused('It produced far more output than a real package would.');
   return BoxResult(code, out.takeBytes(), utf8.decode(err.takeBytes(), allowMalformed: true));
 }

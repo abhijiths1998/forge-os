@@ -177,7 +177,8 @@ class Engine {
     } finally {
       removeTree(env, work.path);
     }
-    if (meta.sha256 != info.sha256 || meta.refusal.isNotEmpty) throw Refused('The file changed. Open it again.');
+    if (meta.sha256 != info.sha256) throw Refused('The file changed. Open it again.');
+    if (meta.refusal.isNotEmpty) throw Refused(meta.refusal);
     final svg = meta.extra['svg'];
     final iconName = meta.icon != null ? 'icon.png' : (svg != null ? 'icon.svg' : null);
     final dir = appDir(info.id);

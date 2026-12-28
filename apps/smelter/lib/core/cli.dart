@@ -56,6 +56,12 @@ Future<int> boxedCli(List<String> args, Env outer, StringSink out) async {
     }
   } on Refused catch (e) {
     out.writeln(jsonEncode({'refusal': e.reason}));
+  } on ProcessException catch (e) {
+    // EAGAIN, ENOMEM: a tool could not be started for want of room.
+    if (e.errorCode != 11 && e.errorCode != 12) rethrow;
+    out.writeln(jsonEncode({'short': true}));
+  } on OutOfMemoryError {
+    out.writeln(jsonEncode({'short': true}));
   }
   return 0;
 }
@@ -111,6 +117,7 @@ Future<int> cli(List<String> args, Env env, {required StringSink out, required S
     return 0;
   } on Refused catch (e) {
     err.writeln(e.reason);
+    if (e is ReaderFailed) err.writeln(e.detail);
   } on FileSystemException catch (e) {
     err.writeln('${e.message}: ${clean(e.path, 200)}');
   }

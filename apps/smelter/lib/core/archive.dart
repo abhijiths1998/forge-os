@@ -83,6 +83,7 @@ Future<void> pipeCapped(Env env, String tool, List<String> args, File out,
   final code = await p.exitCode;
   await feed;
   if (late) throw Refused('Unpacking took too long.');
+  if (code == -9 || code == -15) throw Refused(stoppedEarly);
   if (code != 0) throw Refused('The archive is damaged ($tool could not read it).');
 }
 

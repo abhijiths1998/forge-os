@@ -35,11 +35,50 @@ Future<Object?> boxed(Env env, String mode, String file, String work, List<Strin
       file: file,
       work: work);
   try {
-    if (r.code == 0) return jsonDecode(utf8.decode(r.out));
+    if (r.code == 0) {
+      final answer = jsonDecode(utf8.decode(r.out));
+      if (answer is Map && answer['short'] == true) throw readerFailed(r, shortage: true);
+      return answer;
+    }
   } on FormatException {
     // Falls through: not an answer.
   }
-  throw Refused('The file could not be read safely: its reader stopped. It is damaged, or made to break things.');
+  final failed = readerFailed(r);
+  stderr.writeln('smelter: reader failed: ${failed.detail}');
+  throw failed;
+}
+
+/// Why the reader gave no answer, blaming the file no more than can be shown.
+ReaderFailed readerFailed(BoxResult r, {bool shortage = false}) {
+  // Below zero the box itself was killed; bwrap passes a signal inside on as
+  // 128 and up.
+  final signal = r.code < 0 ? -r.code : (r.code > 128 && r.code < 128 + 65 ? r.code - 128 : 0);
+  final tail = r.err.length > 600 ? r.err.substring(r.err.length - 600) : r.err;
+  final detail = '${signal != 0 ? 'signal $signal' : 'exit ${r.code}'}, ${r.out.length} bytes of answer, '
+      'stderr: ${clean(tail, 600)}';
+  // What the sandbox's starters and the Dart runtime say when the system will
+  // not give them a process, a thread or memory.
+  final starter = RegExp(r'^(?:bwrap|smelter-box|prlimit|systemd-run|Failed to \S.*scope)\b').hasMatch(r.err);
+  final short = shortage ||
+      (r.code != 0 &&
+          (starter || signal == 6 || r.code == 255) &&
+          RegExp(r'Resource temporarily unavailable|Cannot allocate memory|Out of [Mm]emory|OutOfMemory|'
+                  r'errno ?= ?(?:11|12)\b|Could not start thread|Failed to (?:start|create) thread')
+              .hasMatch(r.err));
+  final String reason;
+  if (short) {
+    reason = shortOfResources;
+  } else if (starter) {
+    reason = 'Smelter\'s sandbox could not be started, so the file was not read. Try again.';
+  } else if (signal == 9 || signal == 15) {
+    reason = stoppedEarly;
+  } else if (signal == 24) {
+    reason = 'Reading it used more processor time than Smelter allows, so it was stopped.';
+  } else {
+    reason = 'The file could not be read safely: its reader stopped unexpectedly. '
+        'The file may be damaged, or made to break things.';
+  }
+  return ReaderFailed(reason, detail);
 }
 
 Future<Info> inspect(String path, Env env) async {

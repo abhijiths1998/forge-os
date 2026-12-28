@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smelter/core/archive.dart';
 import 'package:smelter/core/base.dart';
+import 'package:smelter/core/box.dart';
 import 'package:smelter/core/cli.dart';
 import 'package:smelter/core/desktop.dart';
 import 'package:smelter/core/inspect.dart';
@@ -39,6 +40,51 @@ void main() {
     final r = Process.runSync('desktop-file-validate', [desktopFile]);
     expect(r.exitCode, 0, reason: '${r.stdout}${File(desktopFile).readAsStringSync()}');
   }
+
+  group('a reader that gave no answer', () {
+    String why(int code, [String err = '']) => readerFailed(BoxResult(code, Uint8List(0), err)).reason;
+
+    test('blames the computer, the sandbox or the file only as far as it can tell', () {
+      expect(why(137), stoppedEarly);
+      expect(why(-9), stoppedEarly);
+      expect(why(134, 'Could not start thread: 11 (Resource temporarily unavailable)'), shortOfResources);
+      expect(why(255, 'ProcessException: Cannot allocate memory'), shortOfResources);
+      expect(why(1, 'bwrap: Creating new namespace failed: Resource temporarily unavailable'), shortOfResources);
+      expect(why(1, 'bwrap: No permissions to create new namespace'), contains('sandbox could not be started'));
+      expect(why(125, 'smelter-box: dup: Bad file descriptor'), contains('sandbox could not be started'));
+      expect(why(152), contains('processor time'));
+      for (final code in [0, 1, 139, 255]) {
+        expect(why(code), contains('damaged'));
+      }
+    });
+
+    test('keeps the exit and the last words for diagnosis, made safe, out of the reason', () {
+      final f = readerFailed(BoxResult(139, Uint8List(0), '${'x' * 2000}\n\x1b[31mlast \u202ewords'));
+      expect(f.detail, startsWith('signal 11, 0 bytes of answer, stderr: '));
+      expect(f.detail, endsWith('[31mlast words'));
+      expect(f.detail.length, lessThan(700));
+      expect(f.detail, isNot(matches(RegExp(r'[\x00-\x1f\u202e]'))));
+      expect(f.reason, isNot(contains('words')));
+    });
+
+    test('a box short of threads or memory does not call a good AppImage damaged', () async {
+      final path = await appImage(box, 'Hello.AppImage', helloRoot);
+      for (final limits in const [BoxLimits(tasks: 10), BoxLimits(memory: 32 << 20)]) {
+        final work = box.env.stage();
+        final r = await runBox(
+            box.env,
+            ['/smelter-cli', 'boxed', 'analyse', jsonEncode({'name': 'Hello.AppImage', 'libDirs': <String>[], 'maxTotal': 1 << 30,
+              'maxFiles': 1000, 'maxRatio': 200, 'ratioFloor': 64 << 20, 'seconds': 300, 'more': <String>[]})],
+            file: path,
+            work: work.path,
+            limits: limits);
+        final said = r.code == 0 ? utf8.decode(r.out) : readerFailed(r).reason;
+        expect(said, contains('short of memory'), reason: '${r.code} ${r.err}');
+        expect(said, isNot(contains('is damaged:')));
+        work.deleteSync(recursive: true);
+      }
+    });
+  });
 
   group('AppImage', () {
     test('reads name, version and icon, installs, launches and removes', () async {

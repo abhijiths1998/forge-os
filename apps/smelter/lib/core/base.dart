@@ -15,6 +15,24 @@ class Refused implements Exception {
   String toString() => reason;
 }
 
+/// The reader in the box ended without an answer. [detail] is for whoever looks
+/// into it, never for the window: it ends with what the reader last wrote,
+/// which can quote the file (made safe as by [clean]).
+class ReaderFailed extends Refused {
+  ReaderFailed(super.reason, this.detail);
+  final String detail;
+  @override
+  String toString() => '$reason [$detail]';
+}
+
+/// Said when the computer, not the file, was the trouble.
+const shortOfResources = 'The computer was short of memory or processes, so the file could not be read. '
+    'This does not show that the file is damaged. Close other programs and try again.';
+
+/// Said when a program reading the file was killed before it finished.
+const stoppedEarly = 'Reading was stopped before it finished, because it took too long or memory ran out. '
+    'This does not show that the file is damaged. Close other programs and try again.';
+
 class Limits {
   const Limits({
     this.maxTotal = 8 << 30,
