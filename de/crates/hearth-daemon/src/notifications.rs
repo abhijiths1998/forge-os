@@ -65,7 +65,8 @@ fn portal_box(entry: &str, runtime: &Path) -> Option<String> {
         return None;
     }
     let made = (entry.starts_with("file.") || entry.starts_with("unpacked."))
-        && entry.rsplit_once(".h").is_some_and(|(_, h)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        && entry.rsplit_once(".h").is_some_and(|(_, h)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        || entry.starts_with("app.local.");
     let named = format!("name={entry}");
     let running = || {
         ["ts", ".flatpak"].iter().any(|boxes| {
@@ -452,7 +453,7 @@ mod tests {
             std::fs::create_dir_all(dir.join(instance)).unwrap();
             std::fs::write(dir.join(instance).join("info"), format!("[Application]\nname={name}\n")).unwrap();
         }
-        for id in ["file.Reel.h0123456789abcdef", "unpacked.deb-hello.h0123456789abcdef", "org.x.Boxed", "org.x.Flat"] {
+        for id in ["file.Reel.h0123456789abcdef", "unpacked.deb-hello.h0123456789abcdef", "app.local.gimp", "org.x.Boxed", "org.x.Flat"] {
             assert_eq!(portal_box(id, &dir).as_deref(), Some(id));
         }
         for id in ["", "org.x.Host", "org.x.Boxe", "file.notes", "../ts/1", "org.x.Boxed\n"] {
