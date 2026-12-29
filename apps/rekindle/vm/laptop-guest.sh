@@ -271,7 +271,10 @@ F:start)
     say "sessions: $(loginctl list-sessions --no-legend | tr '\n' ';') display=$(loginctl show-user me -p Display --value) $(for i in $(loginctl show-user me -p Sessions --value); do loginctl show-session "$i" -p Id -p State -p Class -p Leader -p Scope | tr '\n' ' '; done)"
     say "someone: $(systemctl show someone.service -p ActiveState -p SubState -p Result | tr '\n' ' ') $(journalctl -b -u someone.service -u systemd-logind --no-pager -o cat | tail -12 | tr '\n' '|')"
     say "installing now: one click"
-    json update >"$D/click.log" 2>&1 || fail "update: $(cat "$D/click.log")"
+    # As the Updates page does, from the person's own service manager: runuser
+    # opens a session of its own, which is over when it returns.
+    me env XDG_RUNTIME_DIR="/run/user/$(id -u me)" systemd-run --user --quiet --collect --wait --pipe -p KillMode=process \
+        rekindle --json update >"$D/click.log" 2>&1 || fail "update: $(cat "$D/click.log")"
     seen=""
     for _ in $(seq 300); do
         now=$(json status)
