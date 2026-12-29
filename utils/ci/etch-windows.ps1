@@ -18,7 +18,8 @@ New-Item -ItemType Directory -Force $tmp, "$root\dist", "$root\screenshots" | Ou
 function Step($name) { Write-Host "==> $name  ($(Get-Date -Format HH:mm:ss))" }
 function Get-File($url, $to) { Invoke-WebRequest -UseBasicParsing $url -OutFile $to }
 # Programs do not stop a script when they fail.
-function Run { $cmd, $rest = $args; & $cmd @rest; if ($LASTEXITCODE) { throw "$cmd $rest exited with $LASTEXITCODE" } }
+# ($rest stays a list: a lone argument would be passed letter by letter.)
+function Run { $cmd = $args[0]; $rest = @($args | Select-Object -Skip 1); & $cmd @rest; if ($LASTEXITCODE) { throw "$cmd $rest exited with $LASTEXITCODE" } }
 function Save-Screen($to) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -109,7 +110,7 @@ if ($txt -notmatch 'country') { throw 'unexpected transcript' }
 Step 'Try it: mixed languages'
 if (!(Test-Path "$rel\tools\whisper\fn-transcribe.exe")) { throw 'fn-transcribe.exe is missing' }
 $env:FORGE_NOTES_MODEL = "$t\tiny-multi.bin"
-Run "$rel\etch-rec.exe" import "$t\notes\Mixed" "$t\jfk.wav" --langs en,ml
+Run "$rel\etch-rec.exe" import "$t\notes\Mixed" "$t\jfk.wav" --langs 'en,ml'
 $rec = (Get-ChildItem "$t\notes\Mixed\recordings" | Select-Object -First 1).FullName
 $meta = Get-Content "$rec\meta" -Raw
 $txt = Get-Content "$rec\transcript.txt" -Raw
