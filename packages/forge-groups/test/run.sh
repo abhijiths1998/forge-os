@@ -27,7 +27,9 @@ cat >"${T}/bin/arch-chroot" <<'EOF'
 #!/usr/bin/env bash
 export R=$1
 shift
+case "$*" in *rekindle-root*) echo "$*" >>"${FAKE}/calls"; exit 1 ;; esac
 exec "$@"
+
 EOF
 cat >"${T}/bin/pacman-conf" <<'EOF'
 #!/usr/bin/env bash
@@ -254,6 +256,18 @@ run laptop install --root "${R_DIR}"
 check "newer headers than kernel: stops first" bash -c "[[ ${RC} == 1 ]] && ! grep -qE '^curl| -U ' '${FAKE}/calls'"
 
 run laptop install --bogus; check "usage" test "${RC}" = 2
+
+# Asked from inside pacman under pkexec, rekindle-root must not take itself for
+# the one somebody asked for.
+fresh zen
+S="${R_DIR}/usr/src/nvidia-${V%-*}"
+mkdir -p "${S}" "${R_DIR}/usr/lib/modules/6.20.1-zen/build"
+: >"${S}/dkms.conf"
+echo linux-zen >"${R_DIR}/usr/lib/modules/6.20.1-zen/pkgbase"
+run laptop fixes --root "${R_DIR}"
+check "removal is asked without PKEXEC_UID" grep -qF '/usr/bin/env -u PKEXEC_UID /usr/lib/rekindle/rekindle-root removes linux-zen' "${FAKE}/calls"
+
+
 
 # --- groups.json ---------------------------------------------------------------
 G="${HERE}/../groups.json"

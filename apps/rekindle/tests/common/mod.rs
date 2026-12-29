@@ -51,6 +51,8 @@ die() {
 }
 args="$*"
 echo "$name $*" >>$D/calls
+# A shutdown's signal, while this program runs.
+[ -f $D/term ] && case "$name $*" in *"$(cat $D/term)"*) kill -TERM $PPID; sleep 0.3 ;; esac
 boot_images() {
     for m in $REKINDLE_ROOT/usr/lib/modules/*/; do
         [ -f $m/vmlinuz ] || continue
@@ -459,7 +461,7 @@ impl Computer {
             "manifest", dir.to_str().unwrap(),
             &format!("version={version}"), "min-from=2.0", &format!("tag={tag}"),
             &format!("notes={}", self.dir.join("notes").display()),
-            "optional=smithy", "live=etch cinder newapp",
+            "optional=smithy", "live=etch cinder newapp rekindle",
             &format!("previous={previous}"),
             &format!("built={}", self.dir.join("built").display()),
             &format!("keep={}", self.dir.join("keep").display()),
@@ -565,6 +567,15 @@ impl Computer {
         let mut child = c.spawn().unwrap();
         let _ = child.stdin.take().unwrap().write_all(input);
         child.wait_with_output().unwrap()
+    }
+
+    /// A hook's `Exec` line as pacman would run it, with `env` added.
+    pub fn hook_exec(&self, line: &str, env: &[(&str, &str)]) -> Output {
+        let line = line.replace("/usr/lib/rekindle/rekindle-root", HELPER);
+        let mut words = line.split_whitespace();
+        let mut c = Command::new(words.next().unwrap());
+        self.env(&mut c);
+        c.args(words).envs(env.iter().copied()).output().unwrap()
     }
 
     pub fn root_state(&self) -> serde_json::Value {

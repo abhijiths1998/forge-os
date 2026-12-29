@@ -607,7 +607,11 @@ pub fn watch(sys: &Sys, long_enough: Duration, poll: Duration, give_up: Duration
         Phase::Prepared if state.tonight => sys.run("systemctl", &["start", TONIGHT]).map(|_| ()),
         _ => {
             let good = state.phase == Phase::Good;
+            if good && let Ok(_lock) = lock(sys) {
+                cleanup::settle(sys);
+            }
             tidy(sys, state);
+
             // Left over from an earlier start. Once somebody is in, the network is up.
             let from = Instant::now();
             while good && cleanup::pending(sys) && from.elapsed() < give_up {

@@ -649,7 +649,10 @@ impl Found {
         let (images, biggest) = boot_images(sys);
         let new_images = worked.coming.iter().map(|l| plan::name_of(l)).any(|n| {
             n.starts_with("linux") || n.starts_with("nvidia") || n.ends_with("-ucode") || n == "mkinitcpio" || n == "systemd"
+                // Its hooks make every start-up image again.
+                || n == "rekindle"
         });
+
         // Images may grow, and one is written beside its old self.
         let need = if new_images { images / 10 + biggest + biggest / 2 + (16 << 20) } else { 16 << 20 };
         // GRUB can read the old kernel from the system disk itself, unless that

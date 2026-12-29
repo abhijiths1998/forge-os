@@ -39,6 +39,9 @@ pub struct Record {
     pub kernel_why: String,
     pub removed: Vec<String>,
     pub packages_why: String,
+    /// pacman is removing for the clean-up: a lock that outlives the computer's
+    /// start was left by us.
+    pub removing: bool,
 }
 
 fn file(sys: &Sys, name: &str) -> PathBuf {
@@ -62,6 +65,44 @@ pub fn parse(bytes: &[u8]) -> Result<Choices, String> {
         Some(other) => Err(format!("{other:?} is not something a clean-up may remove")),
         None => Ok(c),
     }
+}
+
+/// After the first good start since an update the homes are not asked again:
+/// root's copy is written, also where nobody chose anything.
+pub(super) fn settle(sys: &Sys) {
+    clear_our_lock(sys);
+    let own = file(sys, "choices.json");
+    if choices(sys) == Choices::default()
+        && !own.exists()
+        && let Err(e) = write_atomic(&own, br#"{"newest_kernel":false,"remove":[]}"#)
+    {
+        println!("The clean-up choices could not be kept: {e}");
+    }
+}
+
+/// pacman's lock after a power cut in the middle of the clean-up. Nobody else
+/// takes it away, and no update or removal gets past it.
+fn clear_our_lock(sys: &Sys) {
+    let mut note = record(sys);
+    if !note.removing {
+        return;
+    }
+    let lock = sys.path("var/lib/pacman/db.lck");
+    let up = std::fs::read_to_string("/proc/uptime")
+        .ok()
+        .and_then(|u| u.split(['.', ' ']).next()?.parse::<u64>().ok());
+    let age = lock.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    match (up, age) {
+        // Made since this start: somebody may be holding it.
+        (Some(up), Some(age)) if age.as_secs() <= up => return,
+        (Some(_), Some(_)) => {
+            println!("Removing pacman's lock, left when the computer stopped during the clean-up.");
+            let _ = std::fs::remove_file(&lock);
+        }
+        _ => {}
+    }
+    note.removing = false;
+    keep(sys, &note);
 }
 
 /// Root's copy. The first time there is none, it is taken from what an
@@ -276,6 +317,7 @@ fn switch(sys: &Sys) -> Result<(), String> {
     if !sys.path("boot/grub/grub.cfg").exists() {
         return Err("this computer does not start through GRUB".into());
     }
+    first_entry_starts(sys)?;
     // A driver built just now is not in the image made before it. The output is
     // kept to ourselves: an older Rekindle reads errors in pacman's as its own.
     sys.run("mkinitcpio", &["-p", "linux"]).map_err(|_| "the start-up image of the new kernel could not be made")?;
@@ -284,14 +326,72 @@ fn switch(sys: &Sys) -> Result<(), String> {
             return Err(format!("/boot/{f} is missing"));
         }
     }
+    top_level(sys, LINUX)
+}
+
+/// GRUB_TOP_LEVEL says which entry comes first; that one starts by itself only
+/// where GRUB_DEFAULT is 0 or not set.
+fn first_entry_starts(sys: &Sys) -> Result<(), String> {
+    let conf = std::fs::read_to_string(sys.path("etc/default/grub")).map_err(|e| format!("/etc/default/grub: {e}"))?;
+    let set = conf.lines().rev().find_map(|l| l.trim().strip_prefix("GRUB_DEFAULT="));
+    match set.map(|v| v.trim_matches(['"', '\''])) {
+        None | Some("0") => Ok(()),
+        Some(other) => Err(format!("GRUB_DEFAULT is {other}, so the start menu does not start its first entry")),
+    }
+}
+
+/// Puts `image` first in the start menu, or leaves everything as it was.
+fn top_level(sys: &Sys, image: &str) -> Result<(), String> {
     let conf = sys.path("etc/default/grub");
     let was = std::fs::read_to_string(&conf).map_err(|e| format!("/etc/default/grub: {e}"))?;
     let mut now: String = was.lines().filter(|l| !l.trim_start().starts_with(TOP)).map(|l| format!("{l}\n")).collect();
-    now.push_str(&format!("{TOP}\"/boot/{LINUX}\"\n"));
+    now.push_str(&format!("{TOP}\"/boot/{image}\"\n"));
     write_atomic(&conf, now.as_bytes()).map_err(|e| e.to_string())?;
-    menu(sys, Some(LINUX)).inspect_err(|_| {
+    menu(sys, Some(image)).inspect_err(|_| {
         let _ = write_atomic(&conf, was.as_bytes());
     })
+}
+
+/// Before Zen's images go: the start menu must be GRUB's and must start another
+/// kernel by itself. Else it is made to, with the kernel the person runs, or
+/// with `linux`.
+fn start_without_zen(sys: &Sys) -> Result<(), String> {
+    let menu = std::fs::read_to_string(sys.path("boot/grub/grub.cfg")).map_err(|_| "this computer does not start through GRUB")?;
+    first_entry_starts(sys)?;
+    if images(&menu).first().is_some_and(|f| *f != "vmlinuz-linux-zen") {
+        return Ok(());
+    }
+    let running = running_kernel(sys);
+    let fits = |base: &str| {
+        base != "linux-zen"
+            && drivers::kernels(sys).iter().any(|(release, b)| {
+                b == base && (!drivers::uses_nvidia(sys) || drivers::has_module(&sys.path("usr/lib/modules").join(release)))
+            })
+            && [format!("vmlinuz-{base}"), format!("initramfs-{base}.img")]
+                .iter()
+                .all(|f| sys.path("boot").join(f).metadata().is_ok_and(|m| m.len() > 0))
+    };
+    let base = [running.as_str(), "linux"]
+        .into_iter()
+        .find(|b| fits(b))
+        .ok_or("no other kernel is complete enough to start by default")?;
+    top_level(sys, &format!("vmlinuz-{base}"))
+}
+
+/// Holds off the signal a shutdown sends, until dropped. Programs started
+/// meanwhile do not see it either.
+struct Uncut(libc::sighandler_t);
+
+impl Uncut {
+    fn new() -> Uncut {
+        Uncut(unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) })
+    }
+}
+
+impl Drop for Uncut {
+    fn drop(&mut self) {
+        unsafe { libc::signal(libc::SIGTERM, self.0) };
+    }
 }
 
 /// The kernels a start menu names, in its order.
@@ -360,15 +460,17 @@ fn stale_menu(sys: &Sys, chosen: &Choices) -> bool {
 /// Run by the watch service once the new system is good, under its lock.
 /// Whatever goes wrong is noted and tried again at the next start.
 pub(super) fn after_update(sys: &Sys) {
-    kernel_default(sys);
+    settle(sys);
+    {
+        // mkinitcpio and grub-mkconfig are not to be cut off half way.
+        let _whole = Uncut::new();
+        kernel_default(sys);
+    }
     let chosen = choices(sys);
     if chosen.remove.is_empty() {
         return;
     }
-    // A shutdown waits for pacman rather than cutting it off.
-    let before = unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
     let done = tidy(sys, &chosen);
-    unsafe { libc::signal(libc::SIGTERM, before) };
     let mut record = record(sys);
     match done {
         Ok(why) => record.packages_why = why,
@@ -405,7 +507,7 @@ fn config(sys: &Sys) -> Result<PathBuf, String> {
 fn tidy(sys: &Sys, chosen: &Choices) -> Result<String, String> {
     let mut targets: Vec<&str> = chosen.remove.iter().map(String::as_str).filter(|n| installed(sys, n)).collect();
     let mut stays = String::new();
-    if targets.iter().any(|n| ZEN.contains(n)) {
+    if targets.contains(&"linux-zen") || targets.contains(&"linux-zen-headers") {
         let running = running_kernel(sys);
         // Never the running kernel, and never the last that has the driver.
         let another = drivers::kernels(sys).iter().any(|(release, base)| {
@@ -415,13 +517,29 @@ fn tidy(sys: &Sys, chosen: &Choices) -> Result<String, String> {
         if running.is_empty() || running == "linux-zen" || !another {
             targets.retain(|n| !ZEN.contains(n));
             stays = if another { "Zen is the kernel in use, so it stays for now" } else { "No other kernel has the driver, so Zen stays" }.into();
+        } else if targets.contains(&"linux-zen") {
+            let _whole = Uncut::new();
+            if let Err(why) = start_without_zen(sys) {
+                targets.retain(|n| !ZEN.contains(n));
+                stays = format!("Zen stays: {why}");
+            }
         }
     }
     if !targets.is_empty() {
-        remove(sys, &targets)?;
+        let mark = |on: bool| {
+            let mut note = record(sys);
+            note.removing = on;
+            keep(sys, &note);
+        };
+        mark(true);
+        let done = remove(sys, &targets);
+        mark(false);
+        done?;
     }
+
     if stale_menu(sys, chosen) {
-        menu(sys, record(sys).kernel_done.then_some(LINUX))?;
+        let _whole = Uncut::new();
+        menu(sys, None)?;
     }
     Ok(stays)
 }
@@ -440,6 +558,23 @@ fn remove(sys: &Sys, targets: &[&str]) -> Result<(), String> {
         if version(pacman(&["-Si", "ollama-vulkan"]).map_err(|_| "ollama-vulkan is not known yet")?) != ours {
             return Err("ollama-vulkan does not match the installed Ollama until the next update".into());
         }
+        // Fetched first, which a shutdown may cut off: with a database folder
+        // of its own, so that no lock of the system's is left behind.
+        let own = file(sys, "fetch-db");
+        let link = |name: &str| match std::os::unix::fs::symlink(db.join(name), own.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(e.to_string()),
+            _ => Ok(()),
+        };
+        std::fs::create_dir_all(&own).map_err(|e| e.to_string())?;
+        link("local")?;
+        link("sync")?;
+        let _ = std::fs::remove_file(own.join("db.lck"));
+        output(pacman_command(sys, &config, &own).args(["-Sw", "--needed", "--noconfirm", "ollama-vulkan"]))
+            .map_err(|_| "ollama-vulkan could not be downloaded or installed")?;
+    }
+    // From here on the system changes, and a shutdown waits for pacman.
+    let _whole = Uncut::new();
+    if targets.contains(&"ollama-cuda") && !installed(sys, "ollama-vulkan") {
         pacman(&["-S", "--needed", "--noconfirm", "ollama-vulkan"])
             .map_err(|_| "ollama-vulkan could not be downloaded or installed")?;
     }

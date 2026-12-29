@@ -236,7 +236,7 @@ fixes() {
         [[ -n ${ver} && -e $(at "/usr/lib/modules/${ver}/build") ]] || continue
         ! module_built "${ver}" || continue
         # Nothing is built for a kernel that Updates is about to remove.
-        [[ ${base} != linux-zen ]] || ! in_root /usr/lib/rekindle/rekindle-root removes linux-zen >/dev/null 2>&1 || continue
+        [[ ${base} != linux-zen ]] || ! in_root /usr/bin/env -u PKEXEC_UID /usr/lib/rekindle/rekindle-root removes linux-zen >/dev/null 2>&1 || continue
         say "==> dkms install nvidia/${v} -k ${ver}"
         code=0
         in_root dkms install "nvidia/${v}" -k "${ver}" >/dev/null || code=$?

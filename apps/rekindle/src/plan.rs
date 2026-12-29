@@ -231,10 +231,12 @@ pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
         }
     }
     // Only applications, all from Forge, need no restart. Anything else, and
-    // anything unsure, does.
+    // anything unsure, does. So does Rekindle, whatever a release says: its
+    // hooks make the start-up images again.
     w.restart = !w.coming.iter().all(|l| {
-        is_ours(l) && ask.release.packages.iter().any(|p| p.live && p.name == name_of(l))
+        is_ours(l) && name_of(l) != "rekindle" && ask.release.packages.iter().any(|p| p.live && p.name == name_of(l))
     });
+
     Ok(w)
 }
 

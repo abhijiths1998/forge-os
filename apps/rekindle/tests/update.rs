@@ -1700,7 +1700,7 @@ fn forge_nvidia_puts_the_fixes_in_place_once() {
     let pc = Computer::new("fixes");
     let (root, bin) = (pc.dir.join("target"), pc.dir.join("bin"));
     write(bin.join("arch-chroot"), format!(
-        "#!/bin/sh\nshift\n# Updates' root part, as far as forge-nvidia asks it.\ncase $1 in */rekindle-root) [ -e {0}/leaving ]; exit ;; esac\nexec \"$@\"\n",
+        "#!/bin/sh\nshift\n# Updates' root part, as far as forge-nvidia asks it.\ncase \"$*\" in *'rekindle-root removes'*) [ -e {0}/leaving ]; exit ;; esac\nexec \"$@\"\n",
         pc.dir.display()
     ));
     write(bin.join("dkms"), format!("#!/bin/sh\necho \"$*\" >>{}/built\n[ ! -e {0}/fail ]\n", pc.dir.display()));
@@ -1924,7 +1924,8 @@ fn without_a_choices_file_nothing_changes() {
     s.pc.next_start();
     untouched(&s.pc);
     assert_eq!(called(&s.pc, "grub-mkconfig") + called(&s.pc, "mkinitcpio"), 0);
-    assert!(!s.pc.root().join("var/lib/rekindle/choices.json").exists());
+    // Root's copy says "nothing", so that no home is asked later.
+    assert_eq!(s.pc.root_choices(), Some(serde_json::json!({"newest_kernel": false, "remove": []})));
     assert_eq!(s.pc.client(&["status"]).1["cleanup"], serde_json::json!({"done": "", "waiting": ""}));
 }
 
@@ -1977,7 +1978,8 @@ fn a_request_that_cannot_be_trusted_is_not_taken() {
         assert!(said.contains(why), "{name}: {said}");
         s.pc.next_start();
         untouched(&s.pc);
-        assert!(!s.pc.root().join("var/lib/rekindle/choices.json").exists(), "{name}");
+        assert_eq!(s.pc.root_choices(), Some(serde_json::json!({"newest_kernel": false, "remove": []})), "{name}");
+
     }
 }
 
@@ -2458,7 +2460,8 @@ fn a_choice_goes_to_root_with_the_update_and_its_password() {
     s.pc.hook();
     s.pc.updated_by_the_old_engine();
     s.pc.next_start();
-    assert_eq!(s.pc.root_choices(), None);
+    // The home was not asked, and after a good start it never is again.
+    assert_eq!(s.pc.root_choices(), Some(serde_json::json!({"newest_kernel": false, "remove": []})));
     untouched(&s.pc);
     std::fs::remove_file(s.pc.root().join("var/lib/rekindle/state.json")).unwrap();
 
@@ -2525,4 +2528,175 @@ fn root_takes_no_name_outside_the_set() {
     s.pc.next_start();
     assert!(there(&s.pc.installed(), "linux-lts"));
     assert_eq!(s.pc.default_grub(), LTS_GRUB);
+}
+
+// What a review found (29 Dec 2026).
+
+const ZEN_FIRST: &str = "linux /vmlinuz-linux-zen root=x\nlinux /vmlinuz-linux-lts root=x\nlinux /vmlinuz-linux root=x\nsource $prefix/custom.cfg\n";
+const ZEN_ONLY: &str = r#"{"remove": ["linux-zen", "linux-zen-headers"]}"#;
+
+fn zen_starts(name: &str, grub: &str) -> Start {
+    let s = laptop(name);
+    write(s.pc.root().join("etc/default/grub"), grub);
+    write(s.pc.dir.join("boot/grub/grub.cfg"), ZEN_FIRST);
+    write(s.pc.request(), ZEN_ONLY);
+    s.pc.updated_by_the_old_engine();
+    s
+}
+
+#[test]
+fn zen_goes_only_once_something_else_starts_by_default() {
+    // The person runs LTS and chose nothing about the kernel: LTS, not linux.
+    let s = zen_starts("zen-first", "GRUB_DEFAULT=0\n");
+    s.pc.next_start();
+    assert!(!there(&s.pc.installed(), "linux-zen"), "{}", s.pc.cleanup());
+    assert_eq!(s.pc.default_grub(), "GRUB_DEFAULT=0\nGRUB_TOP_LEVEL=\"/boot/vmlinuz-linux-lts\"\n");
+    assert_eq!(s.pc.first_kernel(), "vmlinuz-linux-lts");
+    let calls = read(s.pc.dir.join("calls"));
+    let at = |what: &str| calls.lines().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}: {calls}"));
+    assert!(at("grub-mkconfig ") < at("-Rs --noconfirm"), "{calls}");
+
+    for (name, grub, trouble) in [
+        ("zen-nomenu", "GRUB_DEFAULT=0\n", "mkconfig-fail"),
+        ("zen-nogrub", "GRUB_DEFAULT=0\n", "no-grub"),
+        ("zen-saved", "GRUB_DEFAULT=saved\n", ""),
+    ] {
+        let s = zen_starts(name, grub);
+        if trouble == "no-grub" {
+            std::fs::remove_file(s.pc.dir.join("boot/grub/grub.cfg")).unwrap();
+        } else if !trouble.is_empty() {
+            write(s.pc.dir.join(trouble), "");
+        }
+        s.pc.next_start();
+        assert!(there(&s.pc.installed(), "linux-zen"), "{name}: {}", s.pc.cleanup());
+        assert_eq!(s.pc.default_grub(), grub, "{name}");
+        assert!(s.pc.cleanup()["packages_why"].as_str().unwrap().contains("Zen"), "{name}: {}", s.pc.cleanup());
+    }
+}
+
+#[test]
+fn a_new_rekindle_alone_restarts_and_needs_room_on_boot() {
+    let s = start("own-update");
+    let rekindle = |v: &str| package(&s.pk, "rekindle", v, &[("usr/share/rekindle-test", v.as_bytes())], &[]);
+    s.pc.install(&[rekindle("1-1")]);
+    s.pc.publish("2.1", &[rekindle("1-2")], &["etch", "cinder", "hearth"], Some("2.0"));
+    s.ready();
+    assert_eq!(s.pc.client(&["status"]).1["available"]["restart"], true);
+    // Its hooks make every start-up image again.
+    let boot = s.pc.dir.join("boot");
+    let kept = s.pc.dir.join("boot-kept");
+    write(boot.join("initramfs-linux.img"), vec![1u8; 12 << 20]);
+    assert!(Command::new("cp").arg("-a").arg(&boot).arg(&kept).status().unwrap().success());
+    assert!(Command::new("mount").args(["-t", "tmpfs", "-o", "size=40m", "tmpfs"]).arg(&boot).status().unwrap().success());
+    assert!(Command::new("cp").arg("-a").arg(kept.join(".")).arg(&boot).status().unwrap().success());
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(Command::new("umount").arg(&boot).status().unwrap().success());
+    assert!(!ok && st["error"].as_str().unwrap().contains("/boot"), "{st}");
+}
+
+#[test]
+fn the_home_is_read_no_more_after_the_first_good_start() {
+    for installed in [true, false] {
+        let s = laptop(if installed { "window" } else { "window-live" });
+        s.pc.updated_by_the_old_engine();
+        if !installed {
+            write(s.pc.root().join("var/lib/rekindle/state.json"), r#"{"phase":"good","version":"2.0.2","undo":false}"#);
+        }
+        s.pc.next_start();
+        assert_eq!(s.pc.root_choices(), Some(serde_json::json!({"newest_kernel": false, "remove": []})));
+        write(s.pc.request(), WANTS);
+        s.pc.hook();
+        s.pc.next_start();
+        untouched(&s.pc);
+    }
+}
+
+#[test]
+fn the_hooks_work_under_pkexec() {
+    let s = laptop("hook-env");
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
+    for hook in ["80-rekindle-screen.hook", "95-rekindle-kernel.hook"] {
+        let text = read(data.join(hook));
+        let exec = text.lines().find_map(|l| l.strip_prefix("Exec = ")).unwrap();
+        // pacman started through pkexec, as Anvil does, hands its own on.
+        let out = s.pc.hook_exec(exec, &[("PKEXEC_UID", "1000")]);
+        assert!(out.status.success(), "{hook}: {}", self::text(&out));
+    }
+    // Asked for through pkexec itself, it is still refused.
+    let exec = "/usr/lib/rekindle/rekindle-root kernel-default";
+    let out = s.pc.hook_exec(exec, &[("PKEXEC_UID", "1000")]);
+    assert_eq!(out.status.code(), Some(2), "{}", self::text(&out));
+}
+
+#[test]
+fn a_shutdown_waits_for_the_kernel_switch_and_cuts_only_a_download() {
+    let s = laptop("term-kernel");
+    write(s.pc.request(), r#"{"newest_kernel": true}"#);
+    s.pc.updated_by_the_old_engine();
+    write(s.pc.dir.join("term"), "mkinitcpio -p");
+    s.pc.next_start();
+    assert_eq!(s.pc.first_kernel(), "vmlinuz-linux");
+
+    let s = laptop("term-remove");
+    write(s.pc.request(), WANTS);
+    s.pc.updated_by_the_old_engine();
+    write(s.pc.dir.join("term"), "-Sw ");
+    write(s.pc.dir.join("session"), "");
+    let out = s.pc.helper(&["watch"], b"");
+    assert_eq!(std::os::unix::process::ExitStatusExt::signal(&out.status), Some(15), "{}", text(&out));
+    assert!(GONE.iter().all(|n| there(&s.pc.installed(), n)));
+    // The download locks a database of its own, never the system's.
+    let calls = read(s.pc.dir.join("calls"));
+    let download = calls.lines().find(|l| l.contains("-Sw ")).unwrap();
+    assert!(!download.contains(&format!("--dbpath {}/var/lib/pacman ", s.pc.root().display())), "{download}");
+    write(s.pc.dir.join("term"), "-S --needed");
+    s.pc.next_start();
+    let got = s.pc.installed();
+    assert!(GONE.iter().all(|n| !there(&got, n)) && there(&got, "ollama-vulkan"), "{got}");
+}
+
+#[test]
+fn a_grub_that_does_not_start_the_first_entry_is_left_alone() {
+    let s = laptop("grub-default");
+    write(s.pc.root().join("etc/default/grub"), "GRUB_DEFAULT=saved\n");
+    write(s.pc.request(), r#"{"newest_kernel": true}"#);
+    s.pc.updated_by_the_old_engine();
+    let said = s.pc.hook();
+    assert!(said.contains("GRUB_DEFAULT"), "{said}");
+    assert_eq!(s.pc.default_grub(), "GRUB_DEFAULT=saved\n");
+    assert_ne!(s.pc.cleanup()["kernel_done"], true);
+}
+
+/// Found by the VM (29 Dec 2026): the power goes while pacman removes, its lock
+/// stays, and neither the clean-up nor any update ever gets past it.
+#[test]
+fn a_lock_left_by_a_cut_clean_up_is_cleared_at_the_next_start() {
+    let s = laptop("clean-lock");
+    write(s.pc.request(), WANTS);
+    s.pc.updated_by_the_old_engine();
+    let record = s.pc.root().join("var/lib/rekindle/cleanup.json");
+    let lock = s.pc.root().join("var/lib/pacman/db.lck");
+    let held = |age: Option<u64>| {
+        write(&lock, "");
+        if let Some(at) = age {
+            let file = std::fs::File::options().write(true).open(&lock).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(at)).unwrap();
+        }
+    };
+    // Not ours to take: no removal of ours was under way.
+    held(Some(1000));
+    s.pc.next_start();
+    assert!(lock.exists() && there(&s.pc.installed(), "cuda"));
+    // Ours was, but this lock was made since the computer started.
+    write(&record, r#"{"removing": true}"#);
+    held(None);
+    s.pc.next_start();
+    assert!(lock.exists() && there(&s.pc.installed(), "cuda"));
+    // Ours, and from before this start.
+    write(&record, r#"{"removing": true}"#);
+    held(Some(1000));
+    s.pc.next_start();
+    let got = s.pc.installed();
+    assert!(!lock.exists() && GONE.iter().all(|n| !there(&got, n)), "{got} {}", s.pc.cleanup());
+    assert_ne!(s.pc.cleanup()["removing"], true);
 }

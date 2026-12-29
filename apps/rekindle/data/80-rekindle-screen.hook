@@ -10,4 +10,5 @@ Target = rekindle
 [Action]
 Description = Updating the restart screen
 When = PostTransaction
-Exec = /usr/lib/rekindle/rekindle-root screen
+# pacman started through pkexec hands PKEXEC_UID on, which the helper refuses.
+Exec = /usr/bin/env -u PKEXEC_UID /usr/lib/rekindle/rekindle-root screen
