@@ -158,8 +158,16 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     match undo::possible(sys) {
         Ok(()) => {
             undo::make_before(sys, state).inspect_err(|_| undo::forget(sys))?;
-            state.undo = true;
-            undo::arm(sys, "tried");
+            if undo::arm(sys, "tried") {
+                state.undo = true;
+            } else {
+                // Without the start-up entry nothing would bring the old one back.
+                undo::disarm(sys);
+                undo::forget(sys);
+                if !state.without_undo {
+                    return Err("The way back could not be set up at start-up. Nothing was installed.".into());
+                }
+            }
         }
         Err(why) if !state.without_undo => return Err(why),
         Err(_) => {}
@@ -393,7 +401,11 @@ pub fn watch(sys: &Sys, long_enough: Duration, poll: Duration, give_up: Duration
             let from = Instant::now();
             while from.elapsed() < give_up {
                 if someone_is_in(sys, long_enough) && drivers_present(sys) {
-                    let _lock = lock(sys)?;
+                    // Busy is not broken: try again.
+                    let Ok(_lock) = lock(sys) else {
+                        std::thread::sleep(poll);
+                        continue;
+                    };
                     let mut s = State::load(sys);
                     if s.phase == Phase::Installed {
                         s.phase = Phase::Good;
@@ -430,8 +442,8 @@ fn tidy(sys: &Sys, mut state: State) {
         if home(sys).join("boot-before").exists() {
             undo::forget(sys);
         }
-        if let Ok(top) = Top::mount(sys) {
-            top.sweep();
-        }
+    }
+    if let Ok(top) = Top::mount(sys) {
+        top.sweep(false);
     }
 }

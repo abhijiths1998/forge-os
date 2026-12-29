@@ -1,0 +1,37 @@
+{
+  "checked": 1798507249,
+  "serial": {
+    "stable": 102
+  },
+  "available": {
+    "version": "2.1",
+    "forge": true,
+    "notes": [
+      {
+        "title": "Better",
+        "text": "Things are better."
+      }
+    ],
+    "download_bytes": 40980,
+    "forge_packages": [
+      "etch",
+      "hearth"
+    ],
+    "system_packages": 1,
+    "kernel": "6.2-1",
+    "restart": true,
+    "urgent": "",
+    "set": "0103754e974e6d32"
+  },
+  "ready": true,
+  "offline": false,
+  "refused": "",
+  "failed": "",
+  "waiting": "",
+  "held": [],
+  "step": "",
+  "skipped": "",
+  "notified": "",
+  "urgent_told": "",
+  "welcomed": 0
+}

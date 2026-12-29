@@ -7,9 +7,10 @@
 //!   rekindle-release plan-build REPO PREVIOUS|- NAME...
 //!   rekindle-release libraries DIR
 //!   rekindle-release manifest DIR KEY=VALUE...
-//!   rekindle-release channel DIR NAME SERIAL DAYS TAG RELEASE-JSON BAD-FILE URGENT
+//!   rekindle-release channel DIR NAME SERIAL DAYS TAG RELEASE-JSON BAD-FILE URGENT [PREVIOUS-CHANNEL]
+//!     ("-" for BAD-FILE or URGENT keeps what PREVIOUS-CHANNEL says)
 //!   rekindle-release sign SECRET-KEY-FILE FILE...
-//!   rekindle-release check-signature PUBLIC-KEY-FILE FILE...
+//!   rekindle-release check-previous DIR NAME PUBLIC-KEY-FILE...
 //!   rekindle-release verify PUBLIC-KEY-FILE DIR NAME INSTALLED-VERSION
 
 use minisign::{KeyPair, SecretKeyBox};
@@ -28,11 +29,11 @@ fn main() {
         ["plan-build", repo, previous, names @ ..] => plan_build(Path::new(repo), previous, names),
         ["libraries", dir] => libraries(Path::new(dir)),
         ["manifest", dir, rest @ ..] => manifest(Path::new(dir), rest),
-        ["channel", dir, name, serial, days, tag, release, bad, urgent] => {
-            channel(Path::new(dir), name, serial, days, tag, Path::new(release), Path::new(bad), urgent)
+        ["channel", dir, name, serial, days, tag, release, bad, urgent, previous @ ..] => {
+            channel(Path::new(dir), name, serial, days, tag, Path::new(release), Path::new(bad), urgent, previous.first())
         }
         ["sign", key, files @ ..] if !files.is_empty() => sign(Path::new(key), files),
-        ["check-signature", key, files @ ..] => check_signature(Path::new(key), files),
+        ["check-previous", dir, name, keys @ ..] if !keys.is_empty() => check_previous(Path::new(dir), name, keys),
         ["verify", key, dir, name, installed] => verify(Path::new(key), Path::new(dir), name, installed),
         _ => Err("usage: keygen | sources | plan-build | libraries | manifest | channel | sign | verify".into()),
     };
@@ -101,12 +102,32 @@ fn sign(key: &Path, files: &[&str]) -> Res {
 }
 
 /// Each FILE against the signature beside it.
-fn check_signature(key: &Path, files: &[&str]) -> Res {
-    let keys = vec![std::fs::read_to_string(key).map_err(s)?];
-    for f in files {
-        let data = std::fs::read(f).map_err(|e| format!("{f}: {e}"))?;
-        let sig = std::fs::read_to_string(format!("{f}.minisig")).map_err(|e| format!("{f}.minisig: {e}"))?;
-        feed::signed(&keys, &data, &sig).map_err(|e| format!("{f}: {e}"))?;
+/// What was fetched of the release computers are on: both lists signed by one
+/// of `keys`, the channel's naming this channel and exactly this description,
+/// and the database the one the description lists.
+fn check_previous(dir: &Path, name: &str, keys: &[&str]) -> Res {
+    let keys = keys.iter().map(|k| std::fs::read_to_string(k).map_err(|e| format!("{k}: {e}"))).collect::<Result<Vec<_>, _>>()?;
+    let signed = |file: &str| -> Result<Vec<u8>, String> {
+        let read = |n: &str| std::fs::read(dir.join(n)).map_err(|e| format!("{n}: {e}"));
+        let data = read(file)?;
+        let sig = String::from_utf8_lossy(&read(&format!("{file}.minisig"))?).into_owned();
+        feed::signed(&keys, &data, &sig).map_err(|e| format!("{file}: {e}"))?;
+        Ok(data)
+    };
+    let list: Channel = serde_json::from_slice(&signed(&format!("channel-{name}.json"))?).map_err(s)?;
+    if list.channel != name {
+        return Err(format!("the list is for {}, not for {name}", list.channel));
+    }
+    let data = signed("release.json")?;
+    if feed::sha256(&data) != list.release_sha256 {
+        return Err("release.json is not the one the list names".into());
+    }
+    let release: Release = serde_json::from_slice(&data).map_err(s)?;
+    let db = format!("{REPO}.db");
+    let listed = release.files.iter().find(|f| f.name == db).ok_or_else(|| format!("{db} is not listed"))?;
+    let file = std::fs::File::open(dir.join(&db)).map_err(|e| format!("{db}: {e}"))?;
+    if file.metadata().map_err(s)?.len() != listed.size || feed::sha256_of(file).map_err(s)? != listed.sha256 {
+        return Err(format!("{db} is not as release.json lists it"));
     }
     Ok(())
 }
@@ -454,7 +475,16 @@ fn libraries(dir: &Path) -> Res {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn channel(dir: &Path, name: &str, serial: &str, days: &str, tag: &str, release: &Path, bad: &Path, urgent: &str) -> Res {
+fn channel(dir: &Path, name: &str, serial: &str, days: &str, tag: &str, release: &Path, bad: &Path, urgent: &str, previous: Option<&&str>) -> Res {
+    let previous: Option<Channel> = match previous {
+        Some(p) => Some(serde_json::from_slice(&std::fs::read(p).map_err(|e| format!("{p}: {e}"))?).map_err(s)?),
+        None => None,
+    };
+    let carried = bad == Path::new("-");
+    let urgent = match urgent {
+        "-" => previous.as_ref().map_or("", |p| p.urgent.as_str()),
+        given => given,
+    };
     let data = std::fs::read(release).map_err(s)?;
     let r: Release = serde_json::from_slice(&data).map_err(s)?;
     let days: u64 = days.parse().map_err(s)?;
@@ -469,6 +499,10 @@ fn channel(dir: &Path, name: &str, serial: &str, days: &str, tag: &str, release:
             Ok(Bad { name: name.into(), version: version.into(), why: w.next().unwrap_or("").into() })
         })
         .collect::<Result<_, String>>()?;
+    let bad = match &previous {
+        Some(p) if carried => p.bad.clone(),
+        _ => bad,
+    };
     let c = Channel {
         format: 1,
         channel: name.into(),

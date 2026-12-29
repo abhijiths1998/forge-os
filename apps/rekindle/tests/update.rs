@@ -5,6 +5,7 @@
 mod common;
 use common::*;
 use std::path::PathBuf;
+use std::process::Command;
 
 /// Forge 2.0 as installed: two applications, the shell, a kernel, a library.
 struct Start {
@@ -126,6 +127,11 @@ fn a_system_that_nobody_gets_into_goes_back() {
     // Not offered by itself again, and no restart loop.
     let (_, st) = s.pc.client(&["check"]);
     assert_eq!(st["state"], "went-back", "{st}");
+    // A later refusal does not replace the reason it went back.
+    let why = s.pc.root_state()["message"].clone();
+    let out = s.pc.helper(&["install", "stable"], b"nonsense");
+    assert!(!out.status.success(), "{}", text(&out));
+    assert_eq!(s.pc.root_state()["message"], why);
 }
 
 #[test]
@@ -226,6 +232,41 @@ fn a_card_on_nvidia_keeps_its_driver_or_keeps_its_kernel() {
     s.pc.install(&[package(&s.pk, "nvidia-open", "1-1", &[("usr/share/old-module", b"m")], &[])]);
     s.pc.arch(&[kernel(&s.pk, "6.2-1", false), package(&s.pk, "nvidia-open", "1-2", &module, &[])]);
     s.prepared();
+}
+
+/// Version A from the feed, then version B with one changed application: only
+/// that one file comes over the network. What the client said on the way is
+/// kept for Temper's page test (page/test/two_versions.json).
+#[test]
+fn from_one_version_to_the_next_only_the_changed_app_is_downloaded() {
+    let s = start("two");
+    let packages = |asked: &[String]| -> Vec<String> { asked.iter().filter(|p| p.contains(".pkg.")).cloned().collect() };
+    let a = [app(&s.pk, "etch", "1.0-2", &[]), app(&s.pk, "cinder", "1.0-2", &[]), app(&s.pk, "hearth", "1.0-2", &[])];
+    s.pc.publish("2.1", &a, &[], Some("2.0"));
+    s.prepared();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    write(s.pc.dir.join("session"), "");
+    s.pc.helper(&["watch"], b"");
+    assert_eq!(s.pc.client(&["welcome"]).1["installed"], "2.1");
+    assert!(s.pc.installed().contains("etch 1.0-2"));
+
+    s.pc.publish("2.2", &[app(&s.pk, "etch", "1.0-3", &[])], &["cinder", "hearth"], Some("2.1"));
+    s.pc.feed.log.lock().unwrap().clear();
+    let found = s.pc.client(&["check"]).1;
+    assert_eq!(found["available"]["forge_packages"], serde_json::json!(["etch"]), "{found}");
+    assert_eq!(found["available"]["restart"], false, "{found}");
+    let ready = s.pc.client(&["download"]).1;
+    let done = s.pc.client(&["apply"]).1;
+    let asked = s.pc.feed.log.lock().unwrap().clone();
+    assert_eq!(packages(&asked), ["v2.2/etch-1.0-3-any.pkg.tar.zst"], "{asked:?}");
+    assert_eq!(done["installed"], "2.2", "{done}");
+    let got = s.pc.installed();
+    assert!(got.contains("etch 1.0-3") && got.contains("cinder 1.0-2") && got.contains("hearth 1.0-2"), "{got}");
+    let kept = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("page/test/two_versions.json");
+    if std::env::var_os("REKINDLE_KEEP").is_some() {
+        write(kept, serde_json::to_vec_pretty(&serde_json::json!({"check": found, "download": ready, "apply": done})).unwrap());
+    }
 }
 
 #[test]
@@ -667,4 +708,126 @@ impl Start {
         let (ok, st) = self.pc.client(&["apply", "--no-restart"]);
         assert!(ok && st["state"] == "needs-restart", "{st}");
     }
+}
+
+/// Going back replaces the whole root, so with the user's files in it there is
+/// no way back to offer.
+#[test]
+fn a_home_inside_the_system_disk_means_no_way_back() {
+    let s = start("nohome");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    write(s.pc.dir.join("nohome"), "");
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("/home"), "{st}");
+    old_system(&s.pc);
+    let (ok, st) = s.pc.client(&["apply", "--no-restart", "--without-undo"]);
+    assert!(ok, "{st}");
+    s.pc.helper(&["boot-apply"], b"");
+    assert_eq!(s.pc.root_state()["undo"], false);
+    assert!(!s.pc.client(&["back"]).0);
+}
+
+/// Every copy of `name` anywhere on the system disk.
+fn copies(pc: &Computer, name: &str) -> Vec<PathBuf> {
+    let out = Command::new("find").arg(pc.dir.join("pool")).args(["-name", name]).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().map(PathBuf::from).collect()
+}
+
+fn gone_back(name: &str) -> Start {
+    let s = start(name);
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    write(s.pc.dir.join("session"), "");
+    s.pc.helper(&["watch"], b"");
+    write(s.pc.root().join("var/lib/libvirt/images/vm.qcow2"), "disk");
+    let (ok, st) = s.pc.client(&["back"]);
+    assert!(ok, "{st}");
+    // The next start.
+    s.pc.helper(&["watch"], b"");
+    s
+}
+
+#[test]
+fn what_was_saved_since_the_update_is_kept_for_a_while() {
+    let s = gone_back("kept");
+    let kept = copies(&s.pc, "vm.qcow2");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    let st = s.pc.client(&["status"]).1;
+    let name = st["kept"]["name"].as_str().unwrap_or_else(|| panic!("{st}")).to_string();
+    assert!(kept[0].starts_with(s.pc.dir.join("pool").join(&name)), "{kept:?}");
+    assert_eq!(st["kept"]["device"], "/dev/vda2");
+    // Fourteen days later.
+    let pool = s.pc.dir.join("pool");
+    std::fs::rename(pool.join(&name), pool.join("@rekindle-broken-1000")).unwrap();
+    s.pc.helper(&["watch"], b"");
+    assert!(copies(&s.pc, "vm.qcow2").is_empty());
+}
+
+#[test]
+fn the_kept_system_gives_way_when_an_update_needs_the_room() {
+    let s = gone_back("kept-room");
+    assert_eq!(copies(&s.pc, "vm.qcow2").len(), 1);
+    // More than any disk holds.
+    let huge = package(&s.pk, "libfoo", "2-1", &[("usr/lib/libfoo.so.1", b"2")], &["size = 1000000000000000"]);
+    s.pc.arch(&[huge]);
+    s.pc.client(&["check"]);
+    s.pc.client(&["download"]);
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("GB free"), "{st}");
+    assert!(copies(&s.pc, "vm.qcow2").is_empty(), "{st}");
+}
+
+/// The lock is root's alone, and a step that finds it taken waits: busy is not
+/// the same as a system that does not work.
+#[test]
+fn a_held_lock_does_not_bring_the_old_system_back() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::PermissionsExt;
+    let s = start("locked");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    write(s.pc.dir.join("session"), "");
+    let path = s.pc.root().join("var/lib/rekindle/lock");
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    let f = std::fs::File::open(&path).unwrap();
+    assert_eq!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) }, 0);
+    let held = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        drop(f);
+    });
+    let out = s.pc.helper(&["watch"], b"");
+    held.join().unwrap();
+    assert_eq!(s.pc.root_state()["phase"], "good", "{}", text(&out));
+}
+
+#[test]
+fn without_grub_there_is_no_way_back_and_it_is_said_first() {
+    let s = start("nogrub");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.ready();
+    std::fs::remove_file(s.pc.dir.join("boot/grub/grub.cfg")).unwrap();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("GRUB"), "{st}");
+    old_system(&s.pc);
+}
+
+#[test]
+fn a_start_up_entry_that_cannot_be_written_stops_the_install() {
+    let s = start("grubfail");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    write(s.pc.dir.join("grub-fail"), "");
+    s.pc.helper(&["boot-apply"], b"");
+    old_system(&s.pc);
+    let st = s.pc.root_state();
+    assert_eq!(st["phase"], "failed", "{st}");
+    assert!(st["message"].as_str().unwrap().contains("Nothing was installed"), "{st}");
 }

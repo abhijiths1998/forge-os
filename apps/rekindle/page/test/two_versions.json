@@ -1,0 +1,107 @@
+{
+  "apply": {
+    "available": null,
+    "back_until": 1799690732,
+    "back_version": "2.1",
+    "can_go_back": true,
+    "checked": 1798481132,
+    "downloaded_bytes": 0,
+    "held": [],
+    "installed": "2.2",
+    "message": "",
+    "needs_no_undo_consent": false,
+    "new_config_files": [],
+    "other_programs": [],
+    "settings": {
+      "download": true,
+      "early": false,
+      "look": "daily"
+    },
+    "state": "updated",
+    "tonight": false,
+    "updated_at": 1798481132,
+    "without_restart": true
+  },
+  "check": {
+    "available": {
+      "download_bytes": 20326,
+      "forge": true,
+      "forge_packages": [
+        "etch"
+      ],
+      "kernel": null,
+      "notes": [
+        {
+          "text": "Things are better.",
+          "title": "Better"
+        }
+      ],
+      "restart": false,
+      "set": "2c87b031c751b36b",
+      "system_packages": 0,
+      "urgent": "",
+      "version": "2.2"
+    },
+    "back_until": 1799690731,
+    "back_version": "2.0",
+    "can_go_back": true,
+    "checked": 1798481132,
+    "downloaded_bytes": 519,
+    "held": [],
+    "installed": "2.1",
+    "message": "",
+    "needs_no_undo_consent": false,
+    "new_config_files": [],
+    "other_programs": [],
+    "settings": {
+      "download": true,
+      "early": false,
+      "look": "daily"
+    },
+    "state": "available",
+    "tonight": false,
+    "updated_at": 1798481131,
+    "without_restart": false
+  },
+  "download": {
+    "available": {
+      "download_bytes": 20326,
+      "forge": true,
+      "forge_packages": [
+        "etch"
+      ],
+      "kernel": null,
+      "notes": [
+        {
+          "text": "Things are better.",
+          "title": "Better"
+        }
+      ],
+      "restart": false,
+      "set": "2c87b031c751b36b",
+      "system_packages": 0,
+      "urgent": "",
+      "version": "2.2"
+    },
+    "back_until": 1799690731,
+    "back_version": "2.0",
+    "can_go_back": true,
+    "checked": 1798481132,
+    "downloaded_bytes": 41171,
+    "held": [],
+    "installed": "2.1",
+    "message": "",
+    "needs_no_undo_consent": false,
+    "new_config_files": [],
+    "other_programs": [],
+    "settings": {
+      "download": true,
+      "early": false,
+      "look": "daily"
+    },
+    "state": "ready",
+    "tonight": false,
+    "updated_at": 1798481131,
+    "without_restart": false
+  }
+}

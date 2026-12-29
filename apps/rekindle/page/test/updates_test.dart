@@ -1,5 +1,6 @@
 // Every state of the page, from a stand-in `rekindle`; with PICTURES=1 also a
 // picture of each in test/pictures (dark, light and another accent).
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -185,6 +186,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  // What the real client said going from version A to B (tests/update.rs writes
+  // the file): the page names the one app and its size, and says when it is in.
+  testWidgets('the page reports the one changed app', (tester) async {
+    screen(tester);
+    final said = (jsonDecode(File('test/two_versions.json').readAsStringSync()) as Map<String, dynamic>)
+        .map((k, v) => MapEntry(k, v as Map<String, dynamic>));
+    final fake = Fake(said['check']!)
+      ..replies['download'] = said['download']!
+      ..replies['apply'] = said['apply']!;
+    await tester.pumpWidget(app(fake, 'dark'));
+    await tester.pump();
+    expect(find.text('1 app has an update'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Etch, \d+ MB in all\. No restart needed\.')), findsOneWidget);
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(fake.asked, ['download', 'apply']);
+    expect(find.textContaining('Etch was updated just now'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('after going back it says where the newer files are', (tester) async {
+    screen(tester);
+    final fake = Fake({
+      ...states['undone']!,
+      'kept': {'name': '@rekindle-broken-7', 'device': '/dev/sda2', 'until': at(DateTime(2027, 1, 11))},
+    });
+    await tester.pumpWidget(app(fake, 'dark'));
+    await tester.pump();
+    expect(find.textContaining('sudo mount -o subvol=@rekindle-broken-7 /dev/sda2 /mnt'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a system with no way back is asked about; going back says what goes', (tester) async {
     screen(tester);
     final fake = Fake(states['ready']!)
@@ -205,6 +238,8 @@ void main() {
     await tester.tap(find.text('Go back to 2.0'));
     await tester.pumpAndSettle();
     expect(find.textContaining('a new password, a new user, a printer'), findsOneWidget);
+    // The dialog says what goes, not only what stays.
+    expect(find.textContaining('what programs keep in /var'), findsOneWidget);
     await tester.tap(find.text('Restart and go back'));
     await tester.pumpAndSettle();
     expect(back.asked, ['back']);

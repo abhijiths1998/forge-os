@@ -1,0 +1,18 @@
+{
+  "checked": 1798507422,
+  "serial": {
+    "stable": 102
+  },
+  "available": null,
+  "ready": false,
+  "offline": false,
+  "refused": "",
+  "failed": "",
+  "waiting": "Waiting: a driver on this computer does not build for linux 6.2-1.",
+  "held": [],
+  "step": "",
+  "skipped": "",
+  "notified": "",
+  "urgent_told": "",
+  "welcomed": 0
+}

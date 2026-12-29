@@ -1,0 +1,66 @@
+{
+  "format": 1,
+  "version": "2.1",
+  "min_from": "2.0",
+  "notes": [
+    {
+      "title": "Better",
+      "text": "Things are better."
+    }
+  ],
+  "files": [
+    {
+      "name": "forge-os.db",
+      "size": 526,
+      "sha256": "9926dd7d98eda88d2ad7b3f247049ef361fd441f84bd71df532bcb5bd2284abb",
+      "tag": "v2.1"
+    },
+    {
+      "name": "etch-1.0-2-any.pkg.tar.zst",
+      "size": 20326,
+      "sha256": "59cae401eb442f064246b0b5baf1ad383e253bd4b5b7379ad58c59a4f4bccee4",
+      "tag": "v2.1"
+    },
+    {
+      "name": "hearth-1.0-2-any.pkg.tar.zst",
+      "size": 20328,
+      "sha256": "c7bc936faf15a4fbc4afa3c83985a398806da8f8e7b25235b0704d4e0acf0aa5",
+      "tag": "v2.1"
+    },
+    {
+      "name": "cinder-1.0-1-any.pkg.tar.zst",
+      "size": 20328,
+      "sha256": "9ddc8d257fba4e812e772b55a6418577dbd88a7d7f1973dc7f6789d2f94b7da2",
+      "tag": "v2.0"
+    }
+  ],
+  "packages": [
+    {
+      "name": "cinder",
+      "version": "1.0-1",
+      "file": "cinder-1.0-1-any.pkg.tar.zst",
+      "optional": false,
+      "live": true,
+      "source": "hash-2.0",
+      "libs": []
+    },
+    {
+      "name": "etch",
+      "version": "1.0-2",
+      "file": "etch-1.0-2-any.pkg.tar.zst",
+      "optional": false,
+      "live": true,
+      "source": "hash-2.1",
+      "libs": []
+    },
+    {
+      "name": "hearth",
+      "version": "1.0-2",
+      "file": "hearth-1.0-2-any.pkg.tar.zst",
+      "optional": false,
+      "live": false,
+      "source": "hash-2.1",
+      "libs": []
+    }
+  ]
+}

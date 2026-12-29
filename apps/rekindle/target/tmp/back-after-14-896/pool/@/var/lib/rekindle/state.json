@@ -1,0 +1,33 @@
+{
+  "phase": "went-back",
+  "serial": {
+    "stable": 102
+  },
+  "version": "2.1",
+  "from": "2.0",
+  "message": "You went back.",
+  "when": 1798507296,
+  "starts": 0,
+  "tonight": false,
+  "without_undo": false,
+  "undo": false,
+  "packages": [
+    "cinder",
+    "etch",
+    "hearth"
+  ],
+  "pacnew": [],
+  "foreign": [],
+  "system_packages": 1,
+  "held": [],
+  "set": "0103754e974e6d32",
+  "blocked": {
+    "packages": [],
+    "held": [],
+    "drivers": []
+  },
+  "kept": "@rekindle-broken-1798507296",
+  "kept_device": "/dev/vda2",
+  "live": false,
+  "installed": ""
+}

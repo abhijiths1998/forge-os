@@ -161,9 +161,10 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final old = _s['back_version'];
     final yes = await _ask(
         'Go back to Forge $old?',
-        'The computer restarts into version $old. Programs installed since the update, and system settings changed '
-            'since then (a new password, a new user, a printer), go back too. Your files, Wi-Fi networks and '
-            'Bluetooth devices stay.',
+        'The computer restarts into version $old. Your home folder, Wi-Fi networks and Bluetooth devices stay. '
+            'The rest of the system disk goes back to how it was before the update: installed programs, settings '
+            'in /etc (a new password, a new user, a printer) and what programs keep in /var, such as databases and '
+            'virtual machine disks. What is there now is kept for 14 days, or until an update needs the room.',
         'Restart and go back');
     if (yes && mounted) await _do(['back'], busy: 'Going back to Forge $old');
   }
@@ -259,7 +260,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
       case 'failed':
         return _Card('The update did not work', message, button: 'Try again', act: check);
       case 'went-back':
-        return _Card('You are back on Forge $installed', '$message Your files are as they were.',
+        return _Card('You are back on Forge $installed', '$message Your home folder is as it was.',
             button: a == null ? 'Look now' : 'Try $version again',
             act: a == null ? check : () => _do(['download'], busy: 'Downloading'),
             second: a == null ? null : 'Wait for the next version',
@@ -397,11 +398,20 @@ class _UpdatesPageState extends State<UpdatesPage> {
         if (held.isNotEmpty) _tile('Held back by your settings', '${held.join(', ')} (IgnorePkg in pacman.conf)', null),
         if (merged.isNotEmpty) _tile('New settings files were put beside yours', merged.join('\n'), null),
       ],
+      if (_s['kept'] case final Map<String, dynamic> kept) ...[
+        const SizedBox(height: 16),
+        _tile(
+          'The system as it was before going back',
+          'Kept until ${_day(kept['until']).replaceFirst('on ', '')}, or until an update needs the room. To get files out '
+              'of it, run: sudo mount -o subvol=${kept['name']} ${kept['device']} /mnt',
+          null,
+        ),
+      ],
       if (_s['can_go_back'] == true) ...[
         const SizedBox(height: 16),
         _tile(
           'Something not right?',
-          'Version ${_s['back_version']} is kept until ${_day(_s['back_until']).replaceFirst('on ', '')}. Your files stay as they are.',
+          'Version ${_s['back_version']} is kept until ${_day(_s['back_until']).replaceFirst('on ', '')}. Your home folder stays as it is.',
           PillButton(palette: p, label: 'Go back to ${_s['back_version']}', onTap: _busy == null ? _goBack : null),
         ),
       ],

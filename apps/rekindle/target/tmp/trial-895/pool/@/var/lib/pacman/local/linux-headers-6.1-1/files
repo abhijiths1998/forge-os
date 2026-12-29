@@ -1,0 +1,8 @@
+%FILES%
+usr/
+usr/lib/
+usr/lib/modules/
+usr/lib/modules/6.1/
+usr/lib/modules/6.1/build/
+usr/lib/modules/6.1/build/Makefile
+

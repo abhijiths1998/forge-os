@@ -1,0 +1,35 @@
+{
+  "phase": "good",
+  "serial": {
+    "stable": 101
+  },
+  "version": "2.0",
+  "from": "2.0",
+  "message": "",
+  "when": 1798507261,
+  "starts": 1,
+  "tonight": false,
+  "without_undo": false,
+  "undo": true,
+  "packages": [
+    "cinder",
+    "etch",
+    "hearth"
+  ],
+  "pacnew": [],
+  "foreign": [],
+  "system_packages": 1,
+  "held": [
+    "heldpkg"
+  ],
+  "set": "56495856d5605f34",
+  "blocked": {
+    "packages": [],
+    "held": [],
+    "drivers": []
+  },
+  "kept": "",
+  "kept_device": "",
+  "live": false,
+  "installed": "2.0"
+}

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "channel": "stable",
+  "serial": 102,
+  "expires": 1801099261,
+  "version": "2.0",
+  "tag": "v2.0",
+  "release_sha256": "1bcb14b7787736284bcff2bf7a86b69159c910d6d68d79dc4a219760a843101e",
+  "bad": [
+    {
+      "name": "libfoo",
+      "version": "1-3",
+      "why": "It breaks sound."
+    }
+  ],
+  "urgent": ""
+}

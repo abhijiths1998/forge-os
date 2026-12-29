@@ -38,8 +38,19 @@ pub fn locked(sys: &Sys) -> bool {
     sys.run("lsblk", &["-ndo", "TYPE", "--", &device]).is_ok_and(|t| t.trim() == "crypt")
 }
 
+/// Whether an update could be undone here, all of it: going back replaces the
+/// whole root, so the user's files must not be in it, and something has to
+/// choose the old system when the new one does not start.
 pub fn possible(sys: &Sys) -> Result<(), String> {
-    root_mount(sys).map(|_| ())
+    root_mount(sys)?;
+    let mounted = |field: &str, at: &str| sys.run("findmnt", &["-nvo", field, at]).is_ok_and(|s| !s.trim().is_empty());
+    if !mounted("FSROOT", "/home") {
+        return Err("Your files are not on a part of the disk of their own (/home), so there is no way back from this update.".into());
+    }
+    if !sys.path("boot/grub/grub.cfg").exists() || !mounted("UUID", "/boot") {
+        return Err("This computer does not start through GRUB from a /boot of its own, so there is no way back from this update.".into());
+    }
+    Ok(())
 }
 
 pub fn running_from_before(sys: &Sys) -> bool {
@@ -76,15 +87,21 @@ impl<'a> Top<'a> {
         self.sys.run("btrfs", &["subvolume", "snapshot", &from.to_string_lossy(), &to.to_string_lossy()]).map(|_| ())
     }
 
-    /// Removes roots that were gone back from.
-    pub fn sweep(&self) {
+    /// Removes roots that were gone back from: they hold whatever was saved
+    /// into the system since the update, so only after `KEEP_DAYS`, or at once
+    /// when the disk needs the room. Never the running one.
+    pub fn sweep(&self, need_room: bool) -> bool {
+        let running = root_mount(self.sys).map(|(_, s)| s).unwrap_or_default();
+        let mut removed = false;
         for e in fs::read_dir(&self.at).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with(BROKEN) || name == NEW {
-                // Fails while it is the running root; the next start gets it.
-                let _ = self.delete(&name);
+            let kept_for = |t: u64| feed::now() <= t + super::KEEP_DAYS * 86400;
+            let old = name.strip_prefix(BROKEN).and_then(|t| t.parse().ok()).is_some_and(|t| need_room || !kept_for(t));
+            if name != running && (old || name == NEW) {
+                removed |= self.delete(&name).is_ok() && old;
             }
         }
+        removed
     }
 }
 
@@ -130,6 +147,22 @@ pub fn make_before(sys: &Sys, state: &State) -> Result<(), String> {
     Ok(())
 }
 
+/// Until when the root in `name` is kept; its name says when it was put aside.
+pub fn kept_until(name: &str) -> u64 {
+    name.strip_prefix(BROKEN).and_then(|t| t.parse::<u64>().ok()).map_or(0, |t| t + super::KEEP_DAYS * 86400)
+}
+
+/// Removes every root that was gone back from. True if there was one.
+pub fn make_room(sys: &Sys) -> bool {
+    let Ok(top) = Top::mount(sys) else { return false };
+    let removed = top.sweep(true);
+    if removed {
+        // btrfs frees the space after the delete returns.
+        let _ = sys.run("btrfs", &["subvolume", "sync", &top.at.to_string_lossy()]);
+    }
+    removed
+}
+
 pub fn forget(sys: &Sys) {
     let _ = fs::remove_dir_all(home(sys).join("boot-before"));
     if let Ok(top) = Top::mount(sys) {
@@ -153,35 +186,47 @@ pub fn restore(sys: &Sys, why: &str) -> Result<(), String> {
     // From here to the end, a start without us comes up in the old system.
     let armed = arm(sys, "tried");
 
-    top.snapshot(BEFORE, NEW)?;
-    let new = top.at.join(NEW);
-    let mut state = State::load(sys);
-    state.phase = Phase::WentBack;
-    state.message = why.into();
-    state.when = feed::now();
-    state.tonight = false;
-    state.undo = false;
-    let target = Sys { root: new.clone() };
-    // The state in the snapshot is from before: its version is the true one.
-    state.installed = State::load(&target).installed;
-    state.save(&target)?;
-    let _ = fs::remove_file(new.join("system-update"));
-    // Networks and paired devices joined since are not the update's doing.
-    for keep in ["etc/NetworkManager/system-connections", "var/lib/bluetooth"] {
-        let from = sys.path(keep);
-        if from.is_dir() {
-            let _ = copy_tree_keeping_modes(sys, &from, &new.join(keep));
+    let current = top.at.join(sub);
+    // A second run after a power cut: the old system is already in place, and
+    // the root that was kept is the one the first run put aside.
+    if !(current.is_dir() && State::load(&Sys { root: current.clone() }).phase == Phase::WentBack) {
+        // The copy takes the name the broken root is kept under, so that the
+        // exchange leaves it there in the same step.
+        let aside = current.exists();
+        let now = feed::now();
+        let name = if aside { format!("{BROKEN}{now}") } else { NEW.into() };
+        top.snapshot(BEFORE, &name)?;
+        let new = top.at.join(&name);
+        let mut state = State::load(sys);
+        state.phase = Phase::WentBack;
+        state.message = why.into();
+        state.when = now;
+        state.tonight = false;
+        state.undo = false;
+        if aside {
+            state.kept = name;
+            state.kept_device = root_mount(sys)?.0;
         }
+        let target = Sys { root: new.clone() };
+        // The state in the snapshot is from before: its version is the true one.
+        state.installed = State::load(&target).installed;
+        state.save(&target)?;
+        let _ = fs::remove_file(new.join("system-update"));
+        // Networks and paired devices joined since are not the update's doing.
+        for keep in ["etc/NetworkManager/system-connections", "var/lib/bluetooth"] {
+            let from = sys.path(keep);
+            if from.is_dir() {
+                let _ = copy_tree_keeping_modes(sys, &from, &new.join(keep));
+            }
+        }
+        sync_disks();
+        if aside {
+            exchange(&new, &current).map_err(|e| format!("the old system could not be put in place: {e}"))?;
+        } else {
+            fs::rename(&new, &current).map_err(|e| e.to_string())?;
+        }
+        sync_disks();
     }
-    sync_disks();
-
-    if top.at.join(sub).exists() {
-        exchange(&new, &top.at.join(sub)).map_err(|e| format!("the old system could not be put in place: {e}"))?;
-        let _ = fs::rename(&new, top.at.join(format!("{BROKEN}{}", feed::now())));
-    } else {
-        fs::rename(&new, top.at.join(sub)).map_err(|e| e.to_string())?;
-    }
-    sync_disks();
     restore_boot(sys).map_err(|e| {
         format!("/boot could not be put back ({e}). Restart and choose \"Forge as it was before the last update\".")
     })?;

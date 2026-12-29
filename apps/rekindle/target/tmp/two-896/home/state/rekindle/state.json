@@ -1,0 +1,18 @@
+{
+  "checked": 1798507257,
+  "serial": {
+    "stable": 103
+  },
+  "available": null,
+  "ready": false,
+  "offline": false,
+  "refused": "",
+  "failed": "",
+  "waiting": "",
+  "held": [],
+  "step": "",
+  "skipped": "",
+  "notified": "",
+  "urgent_told": "",
+  "welcomed": 1798507258
+}

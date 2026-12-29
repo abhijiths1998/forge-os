@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "channel": "stable",
+  "serial": 1798507410,
+  "expires": 1803691410,
+  "version": "2.0",
+  "tag": "v2.0",
+  "release_sha256": "7de2b6f5216261ccd131295a12cb36aae48e0228c592432785e5aa1977249fbc",
+  "bad": [
+    {
+      "name": "linux",
+      "version": "9.9-1",
+      "why": "does not start"
+    }
+  ],
+  "urgent": "Do it now"
+}

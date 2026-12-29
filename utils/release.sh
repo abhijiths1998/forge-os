@@ -30,7 +30,7 @@ LIVE="etch daymark cinder bloomery prospector ingot patina quench diecast weld s
 die() { echo "release: $*" >&2; exit 1; }
 
 version="" channel=stable key="$HOME/.config/forge-release/forge.key" min_from=2.0
-urgent="" bad="" notes="" rebuild=0 libcheck=1 dry=0 refresh=0 previous="" public="" days=60
+urgent=- bad="" notes="" rebuild=0 libcheck=1 dry=0 refresh=0 previous="" public="" days=60
 while (($#)); do
     case $1 in
         --channel) channel=$2; shift ;;
@@ -65,9 +65,14 @@ if ((!dry)); then
         die "the public key has to be committed, or computers would not have it"
 fi
 
-cargo build --quiet --release --locked --features release --bin rekindle-release \
-    --manifest-path "$ROOT/apps/rekindle/Cargo.toml" --target-dir "$ROOT/apps/rekindle/build/cargo"
-tool="$ROOT/apps/rekindle/build/cargo/release/rekindle-release"
+if [[ -n ${FORGE_RELEASE_TOOL:-} ]]; then
+    ((dry)) || die "FORGE_RELEASE_TOOL is for --dry-run"
+    tool="$FORGE_RELEASE_TOOL"
+else
+    cargo build --quiet --release --locked --features release --bin rekindle-release \
+        --manifest-path "$ROOT/apps/rekindle/Cargo.toml" --target-dir "$ROOT/apps/rekindle/build/cargo"
+    tool="$ROOT/apps/rekindle/build/cargo/release/rekindle-release"
+fi
 
 mkdir -p "$OUT"
 prev="$OUT/previous"
@@ -93,9 +98,11 @@ elif ((!dry)); then
         fi
     fi
 fi
+# Nothing from GitHub is taken on trust: what is not signed must be what a
+# signed file names. Any committed key will do, so that keys can be changed.
 if ((have_previous)); then
-    "$tool" check-signature "$public" "$prev/release.json" "$prev/channel-$channel.json" ||
-        die "the previous release does not carry this key's signature"
+    "$tool" check-previous "$prev" "$channel" "$public" "$ROOT"/apps/rekindle/data/keys/*.pub ||
+        die "the previous release is not the one that was signed"
 fi
 
 upload_channel() { # dir
@@ -121,7 +128,8 @@ if ((refresh)); then
     rm -rf "$new"
     mkdir -p "$new"
     tag=$(sed -n 's/^ *"tag": "\([A-Za-z0-9._-]*\)",\?$/\1/p' "$prev/channel-$channel.json" | head -1)
-    "$tool" channel "$new" "$channel" "$serial" "$days" "$tag" "$prev/release.json" "${bad:-/dev/null}" "$urgent"
+    "$tool" channel "$new" "$channel" "$serial" "$days" "$tag" "$prev/release.json" "${bad:--}" "$urgent" \
+        "$prev/channel-$channel.json"
     "$tool" sign "$key" "$new/channel-$channel.json"
     echo "Would upload to the release \"feed\" of $REPO_NAME:"
     cat "$new/channel-$channel.json"
@@ -218,7 +226,7 @@ fi
 [[ -n $notes ]] || { notes="$OUT/notes"; echo "Forge $version: Fixes and updates." >"$notes"; }
 "$tool" manifest "$new" "version=$version" "min-from=$min_from" "tag=$tag" "notes=$notes" \
     "optional=${editors[*]}" "live=$LIVE" "previous=$before" "built=$OUT/built" "keep=$OUT/keep"
-"$tool" channel "$new" "$channel" "$serial" "$days" "$tag" "$new/release.json" "${bad:-/dev/null}" "$urgent"
+"$tool" channel "$new" "$channel" "$serial" "$days" "$tag" "$new/release.json" "${bad:-/dev/null}" "${urgent#-}"
 "$tool" sign "$key" "$new/release.json" "$new/channel-$channel.json"
 "$tool" verify "$public" "$new" "$channel" "$min_from"
 

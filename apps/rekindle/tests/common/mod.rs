@@ -75,6 +75,7 @@ findmnt)
     "FSTYPE /") cat $D/fstype ;;
     "SOURCE /") echo /dev/vda2 ;;
     "FSROOT /") echo /$(cat $D/rootsub) ;;
+    "FSROOT /home") [ -f $D/nohome ] && exit 1; echo /@home ;;
     "UUID /boot") echo B007-0001 ;;
     "UUID /") echo 0f0f-root ;;
     esac ;;
@@ -87,6 +88,7 @@ btrfs)
     delete) rm -rf "$4" ;;
     esac ;;
 grub-editenv)
+    [ -f $D/grub-fail ] && exit 1
     case $2 in
     create) : >"$1" ;;
     set) grep -v "^${3%%=*}=" "$1" >"$1.n"; echo "$3" >>"$1.n"; mv "$1.n" "$1" ;;

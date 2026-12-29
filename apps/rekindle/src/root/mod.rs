@@ -9,7 +9,7 @@ mod update;
 
 pub use prepare::{Fail, Ready, prepare, stage};
 pub use undo::arm;
-pub use undo::{back, restore, running_from_before};
+pub use undo::{back, kept_until, restore, running_from_before};
 pub use update::{at_shutdown, boot_apply, cancel, tonight, watch};
 
 pub(crate) use update::cancel_trigger;
@@ -66,6 +66,10 @@ pub struct State {
     /// Names the set of changes this state is about.
     pub set: String,
     pub blocked: crate::plan::Blocked,
+    /// The root that was gone back from, kept under this name on this device
+    /// for `KEEP_DAYS` from `when` of going back.
+    pub kept: String,
+    pub kept_device: String,
     /// Applied without a restart.
     pub live: bool,
     /// The Forge version installed by the updater; empty before the first one.

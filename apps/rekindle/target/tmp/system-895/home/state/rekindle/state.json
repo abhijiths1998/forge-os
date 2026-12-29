@@ -1,0 +1,20 @@
+{
+  "checked": 1798507446,
+  "serial": {
+    "stable": 102
+  },
+  "available": null,
+  "ready": false,
+  "offline": false,
+  "refused": "",
+  "failed": "",
+  "waiting": "Waiting: libfoo 1-3 is known to be bad. It breaks sound.",
+  "held": [
+    "heldpkg"
+  ],
+  "step": "",
+  "skipped": "",
+  "notified": "",
+  "urgent_told": "",
+  "welcomed": 0
+}

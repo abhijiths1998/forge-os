@@ -1,0 +1,31 @@
+{
+  "phase": "installing",
+  "serial": {
+    "stable": 102
+  },
+  "version": "2.1",
+  "from": "2.0",
+  "message": "",
+  "when": 1798507252,
+  "starts": 0,
+  "tonight": false,
+  "without_undo": false,
+  "undo": true,
+  "packages": [],
+  "pacnew": [],
+  "foreign": [],
+  "system_packages": 1,
+  "held": [],
+  "set": "0103754e974e6d32",
+  "blocked": {
+    "packages": [
+      "linux 6.2-1"
+    ],
+    "held": [],
+    "drivers": []
+  },
+  "kept": "",
+  "kept_device": "",
+  "live": false,
+  "installed": ""
+}

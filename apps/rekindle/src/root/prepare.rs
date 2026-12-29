@@ -98,10 +98,10 @@ pub fn prepare(sys: &Sys, channel: &str, without_undo: bool, input: &mut impl Re
     let dir = stage(sys);
     let _ = std::fs::remove_dir_all(&dir);
     let result = work(sys, &mut state, channel, without_undo, input, &dir);
-    if let Err(e) = &result {
+    if result.is_err() {
         let _ = std::fs::remove_dir_all(&dir);
-        let (Fail::Forged(s) | Fail::Other(s)) = e;
-        state.message = s.clone();
+        // Not into `message`: that says why an update was undone or failed at
+        // start-up, and a refusal now must not replace it.
         state.save(sys)?;
     }
     result
@@ -193,7 +193,9 @@ fn work(
     found.file_conflicts(sys, &config, &db, &worked)?;
     // Something replaced or removed on the way is not a small matter.
     let restart = worked.restart || found.removes_something(sys, &config, &db)?;
-    found.room(sys, &worked, restart, without_undo)?;
+    if found.room(sys, &worked, restart, without_undo)? {
+        state.kept.clear();
+    }
     let installed_kernels = super::drivers::built(sys);
     let kernels: Vec<String> = worked
         .coming
@@ -514,9 +516,11 @@ impl Found {
 
     /// Room for the installed files and the snapshot on the system disk, and
     /// for new kernel images on /boot.
-    fn room(&self, sys: &Sys, worked: &Worked, restart: bool, without_undo: bool) -> Result<(), Fail> {
+    fn room(&self, sys: &Sys, worked: &Worked, restart: bool, without_undo: bool) -> Result<bool, Fail> {
         // The old files stay in the snapshot, so the new ones are all extra.
         let need = self.says("size").filter_map(|s| s.parse::<u64>().ok()).sum::<u64>() + (1 << 30);
+        // A root kept from going back gives way to an update.
+        let cleared = free_space(&sys.root) < need && super::undo::make_room(sys);
         if free_space(&sys.root) < need {
             return Err(Fail::Other(format!(
                 "The system disk needs {} GB free for this update and its way back.",
@@ -524,7 +528,7 @@ impl Found {
             )));
         }
         if !restart {
-            return Ok(());
+            return Ok(cleared);
         }
         let (images, biggest) = boot_images(sys);
         let new_images = worked.coming.iter().map(|l| plan::name_of(l)).any(|n| {
@@ -550,7 +554,7 @@ impl Found {
                 need.div_ceil(1 << 20)
             )));
         }
-        Ok(())
+        Ok(cleared)
     }
 }
 

@@ -1,0 +1,18 @@
+{
+  "checked": 1798507259,
+  "serial": {
+    "stable": 900
+  },
+  "available": null,
+  "ready": false,
+  "offline": false,
+  "refused": "",
+  "failed": "Version 2.0 is older than the installed 2.1.",
+  "waiting": "",
+  "held": [],
+  "step": "",
+  "skipped": "",
+  "notified": "",
+  "urgent_told": "",
+  "welcomed": 0
+}

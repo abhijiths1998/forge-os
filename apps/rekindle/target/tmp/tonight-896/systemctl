@@ -1,0 +1,5 @@
+start rekindle-tonight.service
+list-jobs --no-legend
+list-jobs --no-legend
+--no-block --job-mode=replace-irreversibly start reboot.target
+--no-block poweroff

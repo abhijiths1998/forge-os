@@ -27,10 +27,16 @@ impl Sys {
     }
 
     /// A program by its name, with a clean environment. In a test root, a
-    /// stand-in under `<root>/usr/bin` wins over the real program.
+    /// stand-in under `<root>/usr/bin` wins over the real program, and those
+    /// that act on the computer are never the real ones: a test whose stand-ins
+    /// were gone once restarted a developer's computer.
     pub fn command(&self, name: &str) -> Command {
         let ours = self.path("usr/bin").join(name);
-        let bin = if !self.is_real() && ours.exists() { ours } else { Path::new("/usr/bin").join(name) };
+        const ACTS: [&str; 15] = [
+            "systemctl", "loginctl", "busctl", "pacman", "mount", "umount", "btrfs", "snapper", "grub-editenv", "grub-mkconfig",
+            "mkinitcpio", "dkms", "plymouth", "pkexec", "notify-send",
+        ];
+        let bin = if !self.is_real() && (ours.exists() || ACTS.contains(&name)) { ours } else { Path::new("/usr/bin").join(name) };
         let mut c = Command::new(bin);
         c.env_clear()
             .env("PATH", "/usr/bin")
@@ -121,7 +127,10 @@ pub fn lock(path: &Path) -> Option<std::fs::File> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok()?;
     }
-    let f = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
+    // Only the owner may open it: whoever can open a file can lock it.
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path).ok()?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600)).ok()?;
     (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(f)
 }
 

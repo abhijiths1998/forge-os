@@ -710,6 +710,10 @@ impl Client {
             "held": mine.held,
             "can_go_back": can_undo,
             "back_version": root.from,
+            // What was on the system disk before going back.
+            "kept": (root::kept_until(&root.kept) > now).then(|| serde_json::json!({
+                "name": root.kept, "device": root.kept_device, "until": root::kept_until(&root.kept),
+            })),
             "back_until": root.when + root::KEEP_DAYS * 86400,
             "updated_at": root.when,
             "without_restart": root.live,
@@ -795,7 +799,13 @@ impl Client {
         }
         self.save(&mine)?;
         match root.phase {
-            Phase::WentBack => self.notify(&format!("You are back on Forge {}", self.sys.installed_version()), &root.message),
+            Phase::WentBack => {
+                let mut text = root.message.clone();
+                if root::kept_until(&root.kept) > feed::now() {
+                    text.push_str(" Anything saved on the system disk since the update is kept for 14 days: see Updates.");
+                }
+                self.notify(&format!("You are back on Forge {}", self.sys.installed_version()), &text)
+            }
             Phase::Failed => self.notify("The update was not installed", &root.message),
             // Applications applied at once were seen being applied.
             _ if root.live => Ok(()),

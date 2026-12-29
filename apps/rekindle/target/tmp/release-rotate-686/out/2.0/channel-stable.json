@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "channel": "stable",
+  "serial": 1798507210,
+  "expires": 1803691211,
+  "version": "2.0",
+  "tag": "v2.0",
+  "release_sha256": "afa37a780f5f686e1cab8259f17897f78d8fffe63dd784de5c3aa57dbd613979",
+  "bad": [],
+  "urgent": ""
+}

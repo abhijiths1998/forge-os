@@ -1,0 +1,2 @@
+linux
+BOOT_IMAGE=/vmlinuz-linux root=UUID=0f0f-root rw rootflags=subvol=@ quiet

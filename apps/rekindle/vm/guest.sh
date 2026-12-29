@@ -49,10 +49,9 @@ new_system() {
     case $kernel in 7.*) ;; *) fail "not the new kernel: $kernel" ;; esac
     pacman -Q hearth | grep -q "1.0-2" || fail "not the new packages: $(pacman -Q hearth linux)"
 }
-fill_boot() { # leave less than a kernel and its image need
+fill_boot() { # room for the update, none for a second copy of the old kernel
     free=$(df --output=avail -B1M /boot | tail -1)
-    img=$(du -cm /boot/vmlinuz-linux /boot/initramfs-linux.img | tail -1 | cut -f1)
-    dd if=/dev/zero of=/boot/filler bs=1M count=$((free - img / 2)) status=none
+    dd if=/dev/zero of=/boot/filler bs=1M count=$((free - 100)) status=none
 }
 
 case $step in
@@ -80,14 +79,19 @@ after-good)
     # Somebody logs in on the screen.
     systemd-run --unit=someone -p PAMName=login -p User=root -p TTYPath=/dev/tty2 -p StandardInput=tty \
         -E XDG_SESSION_TYPE=wayland -E XDG_SESSION_CLASS=user -E XDG_SEAT=seat0 -E XDG_VTNR=2 sleep 600
-    chvt 2
+    timeout 20 chvt 2 || say "chvt did not return"
     for _ in $(seq 40); do
+        say "waiting $(cut -d' ' -f1 /proc/uptime): someone is $(systemctl is-active someone), $(loginctl list-sessions --no-legend | wc -l) sessions"
         grep -q '"phase": *"good"' /var/lib/rekindle/state.json && break
-        sleep 3
+        for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
+            say "waiting $(cut -d' ' -f1 /proc/uptime) session $s $(loginctl show-session "$s" -pClass -pType -pState -pTimestampMonotonic | tr '\n' ' ')"
+        done
+        sleep 5
     done
     grep -q '"phase": *"good"' /var/lib/rekindle/state.json || fail "not marked good: $(loginctl list-sessions)"
     grep -q '^rekindle=' /boot/grub/grubenv && fail "GRUB still prefers the old system"
     say "OK the good update is marked good"
+    echo "a week of work" >/var/lib/since-update
     next after-back
     json back >$D/back.log || fail "back: $(cat $D/back.log)"
     say "going back by choice"
@@ -96,7 +100,14 @@ after-good)
     ;;
 after-back)
     old_system
+    [ -e /var/lib/since-update ] && fail "/var did not go back"
+    name=$(json status | grep -o '"name":"[^"]*"' | cut -d\" -f4)
+    device=$(json status | grep -o '"device":"[^"]*"' | cut -d\" -f4)
+    mount -o subvol="$name" "$device" /mnt || fail "the kept system does not mount: $(json status)"
+    grep -q "a week of work" /mnt/var/lib/since-update || fail "what was written since the update is gone"
+    umount /mnt
     say "OK went back by choice"
+    say "OK what was written since the update is in $name on $device"
     arch good
     update --tonight
     json status | grep -q '"tonight":true' || fail "not waiting for tonight"

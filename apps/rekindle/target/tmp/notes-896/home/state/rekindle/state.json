@@ -1,0 +1,37 @@
+{
+  "checked": 1798507259,
+  "serial": {
+    "stable": 103
+  },
+  "available": {
+    "version": "2.1",
+    "forge": true,
+    "notes": [
+      {
+        "title": "Better",
+        "text": "Things are better."
+      }
+    ],
+    "download_bytes": 0,
+    "forge_packages": [
+      "etch",
+      "hearth"
+    ],
+    "system_packages": 0,
+    "kernel": null,
+    "restart": true,
+    "urgent": "A hole in the browser is closed.",
+    "set": "5a6303f0d2567597"
+  },
+  "ready": true,
+  "offline": false,
+  "refused": "",
+  "failed": "",
+  "waiting": "",
+  "held": [],
+  "step": "",
+  "skipped": "",
+  "notified": "forge 2.1",
+  "urgent_told": "A hole in the browser is closed.",
+  "welcomed": 0
+}

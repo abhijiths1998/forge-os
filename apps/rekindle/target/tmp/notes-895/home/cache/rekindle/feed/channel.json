@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "channel": "stable",
+  "serial": 103,
+  "expires": 1801099437,
+  "version": "2.1",
+  "tag": "v2.1",
+  "release_sha256": "a10d734dd12a3a3be4cbfe152ca12ab6d8e0cde8e6e390b357716cd1e1195358",
+  "bad": [],
+  "urgent": "A hole in the browser is closed."
+}

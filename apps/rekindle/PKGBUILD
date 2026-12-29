@@ -8,7 +8,8 @@ pkgdesc="Forge OS updates: signed releases, installed at restart, with a way bac
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('pacman' 'curl' 'polkit' 'fakeroot' 'libarchive' 'systemd' 'util-linux' 'coreutils' 'btrfs-progs' 'libnotify')
+depends=('pacman' 'curl' 'polkit' 'fakeroot' 'libarchive' 'systemd' 'util-linux' 'coreutils' 'btrfs-progs' 'libnotify'
+    'libgcc_s.so')
 optdepends=('grub: the old system in the start menu if a new one does not start'
             'snapper: the snapshot before an update, in its list'
             'plymouth: the progress screen'
