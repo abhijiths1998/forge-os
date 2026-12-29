@@ -218,6 +218,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('says why the system part is left for later', (tester) async {
+    screen(tester);
+    final why = 'Etch still needs libepoxy.so.0; the system part waits for a new Etch.';
+    await tester.pumpWidget(app(Fake({...states['small']!, 'system_waits': why}), 'dark'));
+    await tester.pump();
+    expect(find.text(why), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a system with no way back is asked about; going back says what goes', (tester) async {
     screen(tester);
     final fake = Fake(states['ready']!)

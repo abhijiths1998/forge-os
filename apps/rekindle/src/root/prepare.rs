@@ -27,6 +27,9 @@ pub struct Plan {
     /// "name version" of each new kernel.
     pub kernels: Vec<String>,
     pub drivers: Vec<String>,
+    /// Only Forge's packages: the system's part waits.
+    #[serde(default)]
+    pub alone: bool,
 }
 
 pub enum Fail {
@@ -170,27 +173,41 @@ fn work(
     upgrade_keyrings(sys, &config, &db, &cache)?;
 
     let run = |args: &[&str]| pacman(sys, &config, &db, args);
-    let ask = Ask {
-        release: &release,
-        channel: &channel,
-        previous: &state.packages,
-        blocked: &state.blocked,
+    let mut waits = state.waits.clone();
+    let (worked, found) = loop {
+        let ask = Ask {
+            release: &release,
+            channel: &channel,
+            previous: &state.packages,
+            blocked: &state.blocked,
+            waits: &waits,
+        };
+        let worked = plan::work_out(&run, &ask).map_err(|w| match w {
+            Why::Waiting(s) | Why::Other(s) => Fail::Other(s),
+        })?;
+        if worked.coming.is_empty() {
+            return Err(Fail::Other("There is nothing to install.".into()));
+        }
+
+        step("downloading-system");
+        let caches = [cache.to_string_lossy().into_owned(), sys.path(SYSTEM_CACHE).to_string_lossy().into_owned()];
+        let fetch = [worked.operation(true), "--noconfirm", "--cachedir", &caches[0], "--cachedir", &caches[1]];
+        pacman(sys, &config, &db, &worked.arguments(&fetch)).map_err(failed)?;
+
+        step("checking-files");
+        let found = Found::new(sys, &config, &db, &cache, &worked)?;
+        let Some(why) = found.lost_library(sys, &config, &db, &release)? else {
+            found.file_conflicts(sys, &config, &db, &worked)?;
+            break (worked, found);
+        };
+        if !worked.system_waits.is_empty() || worked.system() == 0 {
+            return Err(Fail::Other(why));
+        }
+        // The system's part waits; see whether Forge's goes without it.
+        waits = plan::Waits { key: worked.system_key(&release), why };
+        state.waits = waits.clone();
+        state.save(sys)?;
     };
-    let worked = plan::work_out(&run, &ask).map_err(|w| match w {
-        Why::Waiting(s) | Why::Other(s) => Fail::Other(s),
-    })?;
-    if worked.coming.is_empty() {
-        return Err(Fail::Other("There is nothing to install.".into()));
-    }
-
-    step("downloading-system");
-    let caches = [cache.to_string_lossy().into_owned(), sys.path(SYSTEM_CACHE).to_string_lossy().into_owned()];
-    let fetch = ["-Suw", "--noconfirm", "--cachedir", &caches[0], "--cachedir", &caches[1]];
-    pacman(sys, &config, &db, &worked.arguments(&fetch)).map_err(failed)?;
-
-    step("checking-files");
-    let found = Found::new(sys, &config, &db, &cache, &worked)?;
-    found.file_conflicts(sys, &config, &db, &worked)?;
     // Something replaced or removed on the way is not a small matter.
     let restart = worked.restart || found.removes_something(sys, &config, &db)?;
     if found.room(sys, &worked, restart, without_undo)? {
@@ -249,6 +266,7 @@ fn work(
         held: worked.held.clone(),
         kernels,
         drivers: plan::driver_packages(&worked.coming),
+        alone: !worked.system_waits.is_empty(),
     };
     write_atomic(&dir.join("plan.json"), &serde_json::to_vec(&plan).map_err(|e| e.to_string())?).map_err(io)?;
     write_atomic(&dir.join("release.json"), &meta[2]).map_err(io)?;
@@ -356,6 +374,11 @@ fn receive(input: &mut impl Read, release: &Release, repo: &Path, cache: &Path) 
 
 fn pkginfo(path: &Path) -> Result<String, String> {
     output(Command::new("/usr/bin/bsdtar").env("LC_ALL", "C.UTF-8").arg("-xOqf").arg(path).arg(".PKGINFO"))
+}
+
+fn capital(word: &str) -> String {
+    let mut c = word.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn write_config(sys: &Sys, dir: &Path) -> Result<PathBuf, String> {
@@ -512,6 +535,62 @@ impl Found {
                 blocked.join("; ")
             )))
         }
+    }
+
+    /// A library that a Forge program loads and the update would take away, as
+    /// a sentence about it. Only the default library folders count, and what
+    /// was missing before is no reason to wait.
+    fn lost_library(&self, sys: &Sys, config: &Path, db: &Path, release: &Release) -> Result<Option<String>, Fail> {
+        if release.packages.iter().all(|p| p.needs.is_empty()) {
+            return Ok(None);
+        }
+        let library = |path: &str| -> Option<String> {
+            let name = path.strip_prefix("usr/lib/").or_else(|| path.strip_prefix("usr/lib32/"))?;
+            (!name.is_empty() && !name.contains('/')).then(|| name.to_string())
+        };
+        let changing: HashSet<&str> = self.files.iter().map(|(n, _)| n.as_str()).collect();
+        let replaced = self.replaced();
+        let stays = |p: &str| !changing.contains(p) && !replaced.contains(p);
+        let (mut before, mut after) = (HashSet::new(), HashSet::new());
+        let mut installed = HashSet::new();
+        for line in pacman(sys, config, db, &["-Ql"]).map_err(failed)?.lines() {
+            let Some((package, path)) = line.split_once(' ') else { continue };
+            installed.insert(package.to_string());
+            let path = if sys.is_real() { path } else { path.strip_prefix(&*sys.root.to_string_lossy()).unwrap_or(path) };
+            let Some(name) = library(path.trim_start_matches('/')) else { continue };
+            if stays(package) {
+                after.insert(name.clone());
+            }
+            before.insert(name);
+        }
+        for (_, file) in &self.files {
+            let members = output(Command::new("/usr/bin/bsdtar").env("LC_ALL", "C.UTF-8").arg("-tf").arg(file))
+                .map_err(|e| Fail::Other(format!("{} cannot be read: {e}", file.display())))?;
+            after.extend(members.lines().filter_map(library));
+        }
+        // `libx.so.1` is also there as `libx.so.1.2`, its link made by ldconfig.
+        let has = |set: &HashSet<String>, so: &str| {
+            set.iter().any(|f| f.strip_prefix(so).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+        };
+        for p in &release.packages {
+            let changes = changing.contains(p.name.as_str());
+            if !changes && (!installed.contains(&p.name) || replaced.contains(&p.name)) {
+                continue;
+            }
+            for so in p.needs.iter().filter(|so| !has(&after, so)) {
+                let name = p.name.split('-').map(capital).collect::<Vec<_>>().join(" ");
+                if has(&before, so) {
+                    return Ok(Some(format!("{name} still needs {so}; the system part waits for a new {name}.")));
+                }
+                // A new version of it that wants another number of a library
+                // that is here would not start.
+                let stem = so.find(".so").map_or(so.as_str(), |i| &so[..i + 3]);
+                if changes && before.iter().any(|f| f.starts_with(stem)) {
+                    return Ok(Some(format!("The new {name} needs {so}, which this computer would not have; it waits.")));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Room for the installed files and the snapshot on the system disk, and

@@ -64,6 +64,8 @@ pub struct Mine {
     pub failed: String,
     /// Why the newest updates are not to be installed yet.
     pub waiting: String,
+    /// Why only Forge's part of the offered update is installed.
+    pub system_waits: String,
     pub held: Vec<String>,
     pub step: String,
     /// A set of changes the user would rather not be offered again.
@@ -287,7 +289,7 @@ impl Client {
         self.pacman(&config, &["-Sy"]).map_err(|s| Why::Other(plan::plain(&s)))?;
         let root = State::load(&self.sys);
         let run = |args: &[&str]| self.pacman(&config, args);
-        let ask = Ask { release, channel, previous: &root.packages, blocked: &root.blocked };
+        let ask = Ask { release, channel, previous: &root.packages, blocked: &root.blocked, waits: &root.waits };
         let worked = plan::work_out(&run, &ask)?;
         Ok((config, worked))
     }
@@ -314,6 +316,7 @@ impl Client {
         mine.refused.clear();
         mine.failed.clear();
         mine.waiting.clear();
+        mine.system_waits.clear();
         let installed = self.sys.installed_version();
         let worked = match self.work_out(&channel, &release) {
             Ok((_, w)) => w,
@@ -330,6 +333,7 @@ impl Client {
             }
         };
         mine.held = worked.held.clone();
+        mine.system_waits = worked.system_waits.clone();
         if worked.coming.is_empty() {
             mine.available = None;
             mine.ready = false;
@@ -453,7 +457,7 @@ impl Client {
             }
         }
         let caches = [seed.to_string_lossy().into_owned(), self.sys.path(SYSTEM_CACHE).to_string_lossy().into_owned()];
-        let fetch = ["-Suw", "--cachedir", &caches[0], "--cachedir", &caches[1]];
+        let fetch = [worked.operation(true), "--cachedir", &caches[0], "--cachedir", &caches[1]];
         if let Err(e) = self.pacman(&config, &worked.arguments(&fetch)) {
             let why = plan::plain(&e);
             return self.trouble(&mut mine, Err(if e.contains("failed retrieving") { Get::Offline(why) } else { Get::Failed(why) }));
@@ -708,6 +712,7 @@ impl Client {
             "tonight": root.tonight,
             "checked": mine.checked,
             "held": mine.held,
+            "system_waits": mine.system_waits,
             "can_go_back": can_undo,
             "back_version": root.from,
             // What was on the system disk before going back.

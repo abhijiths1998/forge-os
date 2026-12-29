@@ -458,3 +458,16 @@ pub fn bytes(path: impl AsRef<Path>) -> Vec<u8> {
     std::fs::File::open(path).unwrap().read_to_end(&mut v).unwrap();
     v
 }
+
+/// A real program file that loads `soname`, to put into a package.
+pub fn loads(into: &Path, soname: &str) -> Vec<u8> {
+    let work = into.join(format!(".cc-{soname}"));
+    write(work.join("empty.c"), "");
+    let lib = work.join(soname);
+    let program = work.join("program");
+    ok(Command::new("/usr/bin/cc").args(["-shared", "-nostdlib"]).arg(format!("-Wl,-soname,{soname}")).arg("-o").arg(&lib).arg(work.join("empty.c")));
+    ok(Command::new("/usr/bin/cc").args(["-shared", "-nostdlib", "-Wl,--no-as-needed"]).arg("-o").arg(&program).arg(work.join("empty.c")).arg(&lib));
+    let data = bytes(&program);
+    std::fs::remove_dir_all(&work).unwrap();
+    data
+}

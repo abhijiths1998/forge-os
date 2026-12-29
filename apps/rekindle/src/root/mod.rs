@@ -66,6 +66,7 @@ pub struct State {
     /// Names the set of changes this state is about.
     pub set: String,
     pub blocked: crate::plan::Blocked,
+    pub waits: crate::plan::Waits,
     /// The root that was gone back from, kept under this name on this device
     /// for `KEEP_DAYS` from `when` of going back.
     pub kept: String,

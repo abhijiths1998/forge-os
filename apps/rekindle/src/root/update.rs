@@ -184,7 +184,7 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     }
 
     let mut c = pacman_command(sys, &config, &sys.path("var/lib/pacman"));
-    c.args(["-Su", "--noconfirm", "--cachedir"]).arg(dir.join("cache")).arg("--cachedir").arg(sys.path(SYSTEM_CACHE));
+    c.args([if plan.alone { "-S" } else { "-Su" }, "--noconfirm", "--cachedir"]).arg(dir.join("cache")).arg("--cachedir").arg(sys.path(SYSTEM_CACHE));
     c.args(&plan.targets);
     let (ok, log) = run_logged(sys, c, &what);
     let _ = std::fs::remove_file(synced.join(format!("{}.db", feed::REPO)));

@@ -389,13 +389,26 @@ fn nothing_that_is_not_genuine_is_taken() {
         ("\"name\": \"forge-os.db\"", "\"name\": \"../../etc/passwd\""),
         ("\"tag\": \"v2.1\"", "\"tag\": \"..\""),
         ("\"size\": ", "\"size\": 99999999999999"),
-        ("\"format\": 1", "\"format\": 1, \"run\": \"rm -rf /\""),
     ] {
         write(&release, original.replacen(from, to, 1));
         s.pc.sign(&release);
         s.pc.point_at_anything("2.1");
         refused(to);
     }
+    // For an updater that knows more than this one.
+    write(&release, original.replacen("\"format\": 1", "\"format\": 2", 1));
+    s.pc.sign(&release);
+    s.pc.point_at_anything("2.1");
+    failed("newer format");
+    // A field it does not know, signed by the right key: passed over, never
+    // acted on, or a computer could not update past the first new field.
+    let ran = s.pc.dir.join("ran");
+    write(&release, original.replacen("\"format\": 1", &format!("\"format\": 1, \"run\": \"touch {}\"", ran.display()), 1));
+    s.pc.sign(&release);
+    s.pc.point_at_anything("2.1");
+    let (ok, st) = s.pc.client(&["check"]);
+    assert!(ok && st["state"] == "available" && !st.to_string().contains("touch"), "{st}");
+    assert!(!ran.exists());
     write(&release, &original);
     s.pc.sign(&release);
     // Expired.
@@ -853,4 +866,69 @@ fn going_back_is_said_even_when_arch_moved_on_in_between() {
     old_system(&s.pc);
     let st = s.pc.client(&["status"]).1;
     assert_eq!(st["state"], "went-back", "{st}");
+}
+
+/// Forge 2.0 on a system with a library `epoxy` that Etch loads.
+fn with_a_library(name: &str, soname: &str) -> Start {
+    let s = start(name);
+    let lib = package(&s.pk, "libepoxy", "1-1", &[("usr/lib/libepoxy.so.0", b"0")], &[]);
+    let etch = package(&s.pk, "etch", "1.0-2", &[("usr/bin/forge-etch", &loads(&s.pk, soname))], &[]);
+    s.pc.arch(std::slice::from_ref(&lib));
+    s.pc.install(std::slice::from_ref(&lib));
+    s.pc.install(std::slice::from_ref(&etch));
+    s.pc.publish("2.0.1", std::slice::from_ref(&etch), &["cinder", "hearth"], Some("2.0"));
+    s
+}
+
+/// Arch renames the library and has a new kernel; Forge 2.1 has a new shell.
+fn arch_moves_the_library(s: &Start, hearth_extra: &[&str]) {
+    let lib = package(&s.pk, "libepoxy", "2-1", &[("usr/lib/libepoxy.so.1", b"1")], &[]);
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false), lib]);
+    let hearth = app(&s.pk, "hearth", "1.0-2", hearth_extra);
+    s.pc.publish("2.1", &[hearth], &["cinder", "etch"], Some("2.0.1"));
+}
+
+#[test]
+fn a_system_update_that_would_take_a_library_away_waits_and_forge_goes_on() {
+    let s = with_a_library("soname", "libepoxy.so.0");
+    arch_moves_the_library(&s, &[]);
+    s.prepared();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    let got = s.pc.installed();
+    assert!(got.contains("hearth 1.0-2") && got.contains("libepoxy 1-1") && got.contains("linux 6.1-1"), "{got}{}", text(&out));
+    let why = "Etch still needs libepoxy.so.0; the system part waits for a new Etch.";
+    s.pc.helper(&["watch"], b"");
+    let st = s.pc.client(&["check"]).1;
+    assert!(st["state"] == "waiting" && st["message"] == why, "{st}");
+
+    // A new Etch for the new library: now all of it goes.
+    let etch = package(&s.pk, "etch", "1.0-3", &[("usr/bin/forge-etch", &loads(&s.pk, "libepoxy.so.1"))], &[]);
+    s.pc.publish("2.2", &[etch], &["cinder", "hearth"], Some("2.1"));
+    write(s.pc.dir.join("session"), "");
+    s.pc.helper(&["watch"], b"");
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    let got = s.pc.installed();
+    assert!(got.contains("etch 1.0-3") && got.contains("libepoxy 2-1") && got.contains("linux 6.2-1"), "{got}");
+}
+
+#[test]
+fn a_forge_part_that_cannot_stand_alone_waits_with_the_system() {
+    let s = with_a_library("soname-both", "libepoxy.so.0");
+    arch_moves_the_library(&s, &["depend = libepoxy>=2"]);
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("Etch still needs libepoxy.so.0"), "{st}");
+    let got = s.pc.installed();
+    assert!(got.contains("hearth 1.0-1") && got.contains("libepoxy 1-1"), "{got}");
+}
+
+#[test]
+fn a_library_that_was_missing_already_holds_nothing_back() {
+    let s = with_a_library("soname-gone", "libneverwas.so.9");
+    arch_moves_the_library(&s, &[]);
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    let got = s.pc.installed();
+    assert!(got.contains("libepoxy 2-1") && got.contains("linux 6.2-1"), "{got}");
 }

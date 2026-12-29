@@ -13,7 +13,8 @@
 #   --urgent TEXT             tell computers at once, with this line
 #   --bad FILE                "package version why" lines: updates holding one wait
 #   --rebuild                 build every package, changed or not
-#   --without-library-check   publish although packages don't name library versions
+#   --without-library-check   publish although this computer lacks a library that
+#                             a package loads
 #   --dry-run                 do everything but upload; gh is never called
 #   --previous DIR            the release before this one is in DIR, not on GitHub
 #   --public FILE             the public key, if not the committed one
@@ -122,6 +123,23 @@ confirm() { # word
 # A serial that only ever rises.
 serial=$(date +%s)
 
+# What was last published from here, so that an older list put back on GitHub
+# is never built on. Kept beside the key, which outlives the build folders.
+record="$(dirname "$key")/signed-$channel"
+remember() { echo "$serial $1" >"$record"; }
+if ((have_previous)); then
+    listed=$(sed -n 's/^ *"serial": \([0-9]*\),\?$/\1/p' "$prev/channel-$channel.json" | head -1)
+    if [[ -r $record ]]; then
+        read -r last last_tag <"$record"
+        ((listed >= last)) || die "the published $channel list (serial $listed) is older than the last one \
+published from here ($last_tag, serial $last): someone may have put an old one back. If it is right after all, \
+delete $record and run this again."
+    else
+        echo "note: nothing was published to $channel from this computer yet. Check that the published list" \
+            "is the newest one (serial $listed, $(date -d "@$listed" '+%F %R')); it is recorded in $record from now on."
+    fi
+fi
+
 if ((refresh)); then
     ((have_previous)) || die "there is no release to sign again"
     new="$OUT/refresh"
@@ -133,9 +151,10 @@ if ((refresh)); then
     "$tool" sign "$key" "$new/channel-$channel.json"
     echo "Would upload to the release \"feed\" of $REPO_NAME:"
     cat "$new/channel-$channel.json"
-    ((!dry)) || { echo "dry run: nothing was uploaded"; exit 0; }
-    confirm refresh
-    upload_channel "$new"
+    ((!dry)) || [[ -n ${FORGE_RELEASE_REMEMBER:-} ]] || { echo "dry run: nothing was uploaded"; exit 0; }
+    ((dry)) || confirm refresh
+    ((dry)) || upload_channel "$new"
+    remember "$tag"
     exit 0
 fi
 
@@ -241,7 +260,10 @@ fi
 [[ -n $notes ]] || { notes="$OUT/notes"; echo "Forge $version: Fixes and updates." >"$notes"; }
 "$tool" manifest "$new" "version=$version" "min-from=$min_from" "tag=$tag" "notes=$notes" \
     "optional=${editors[*]}" "live=$LIVE" "previous=$before" "built=$OUT/built" "keep=$OUT/keep"
-"$tool" channel "$new" "$channel" "$serial" "$days" "$tag" "$new/release.json" "${bad:-/dev/null}" "${urgent#-}"
+# The list of bad versions goes on to the new version unless --bad replaces it.
+carry=()
+((!have_previous)) || carry=("$prev/channel-$channel.json")
+"$tool" channel "$new" "$channel" "$serial" "$days" "$tag" "$new/release.json" "${bad:--}" "${urgent#-}" "${carry[@]}"
 "$tool" sign "$key" "$new/release.json" "$new/channel-$channel.json"
 "$tool" verify "$public" "$new" "$channel" "$min_from"
 
@@ -254,10 +276,13 @@ echo "  release feed (replaced): channel-$channel.json, channel-$channel.json.mi
 sed 's/^/    /' "$new/channel-$channel.json"
 echo
 echo "Everything is in $new."
-((!dry)) || { echo "dry run: nothing was uploaded"; exit 0; }
-confirm "$version"
+((!dry)) || [[ -n ${FORGE_RELEASE_REMEMBER:-} ]] || { echo "dry run: nothing was uploaded"; exit 0; }
+((dry)) || confirm "$version"
 # The version first, complete; only then the list that points at it.
-gh release create "$tag" --repo "$REPO_NAME" --title "Forge $version" --notes-file "$notes" \
-    --target "$(git -C "$ROOT" rev-parse HEAD)" "${assets[@]}"
-upload_channel "$new"
+if ((!dry)); then
+    gh release create "$tag" --repo "$REPO_NAME" --title "Forge $version" --notes-file "$notes" \
+        --target "$(git -C "$ROOT" rev-parse HEAD)" "${assets[@]}"
+    upload_channel "$new"
+fi
+remember "$tag"
 echo "Forge $version is out on $channel. The list expires in $days days: utils/release.sh --refresh renews it."

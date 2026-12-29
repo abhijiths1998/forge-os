@@ -54,8 +54,39 @@ fill_boot() { # room for the update, none for a second copy of the old kernel
     dd if=/dev/zero of=/boot/filler bs=1M count=$((free - 100)) status=none
 }
 
+# SCENARIO=soname (vm/build.sh): Arch renames a library that Etch loads.
+if [ "$(cat $D/scenario)" = soname ]; then
+    why="Etch still needs libforgetest.so.0; the system part waits for a new Etch."
+    case $step in
+    broken)
+        pacman -Q etch libforgetest | tr '\n' ' ' | grep -q "etch 1.0-1 libforgetest 1-1" || fail "not as built"
+        arch good
+        update --no-restart
+        want_state needs-restart
+        next after-soname
+        say "installing while Arch would take a library away"
+        systemctl reboot
+        ;;
+    after-soname)
+        case $kernel in 6.18*) ;; *) fail "the system part was installed: $kernel" ;; esac
+        pacman -Q etch hearth libforgetest | tr '\n' ' ' | grep -q "etch 1.0-1 hearth 1.0-2 libforgetest 1-1" ||
+            fail "wrong packages: $(pacman -Q etch hearth libforgetest)"
+        [ -e /usr/lib/libforgetest.so.0 ] || fail "the library is gone"
+        say "OK Forge's part was installed alone, the system part waits"
+        json check >/dev/null || fail "check: $(json status)"
+        want_state waiting
+        json status | grep -qF "$why" || fail "not said why: $(json status)"
+        say "OK said why: $why"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
 case $step in
-broken) # A kernel update after which the system does not start.
+broken)
+ # A kernel update after which the system does not start.
     arch broken
     update --no-restart
     want_state needs-restart

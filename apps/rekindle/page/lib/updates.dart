@@ -351,6 +351,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final settings = _s['settings'] as Map<String, dynamic>? ?? const {};
     final held = [for (final n in _s['held'] as List? ?? const []) '$n'];
     final merged = [for (final n in _s['new_config_files'] as List? ?? const []) '$n'];
+    final waits = '${_s['system_waits'] ?? ''}';
     Widget toggle(String key, String title, String text) => _tile(
           title,
           text,
@@ -393,8 +394,9 @@ class _UpdatesPageState extends State<UpdatesPage> {
         toggle('download', 'Download by itself', 'Never on a phone hotspot or another metered connection'),
         toggle('early', 'Early versions', 'New things sooner, with more rough edges'),
       ],
-      if (held.isNotEmpty || merged.isNotEmpty) ...[
+      if (held.isNotEmpty || merged.isNotEmpty || waits.isNotEmpty) ...[
         SectionLabel('Worth knowing', palette: p),
+        if (waits.isNotEmpty) _tile('System updates are waiting', waits, null),
         if (held.isNotEmpty) _tile('Held back by your settings', '${held.join(', ')} (IgnorePkg in pacman.conf)', null),
         if (merged.isNotEmpty) _tile('New settings files were put beside yours', merged.join('\n'), null),
       ],

@@ -296,7 +296,7 @@ fn plan_build(repo: &Path, previous: &str, names: &[&str]) -> Res {
         let pkgver = setting(&text, "pkgver").ok_or_else(|| format!("{name}: no pkgver"))?;
         let mut pkgrel: u32 = setting(&text, "pkgrel").and_then(|v| v.parse().ok()).unwrap_or(1);
         if let Some(old) = old {
-            if old.source == hash && old.libs.iter().all(|l| provided.contains(l)) {
+            if old.source == hash && old.libs.iter().all(|l| provided.contains(l)) && old.needs.iter().all(|so| here(so)) {
                 println!("{name} keep {hash}");
                 continue;
             }
@@ -379,6 +379,7 @@ fn manifest(dir: &Path, rest: &[&str]) -> Res {
         let name = one(&info, "pkgname", &path)?;
         let hash = built.get(&name).ok_or_else(|| format!("{name} was not asked for"))?;
         let libs = info.get("depend").into_iter().flatten().filter(|d| d.contains(".so=")).cloned().collect();
+        let needs = needs(&path, &dir.join(".libraries"))?;
         packages.push(Package {
             version: one(&info, "pkgver", &path)?,
             file: add(path, tag)?,
@@ -386,6 +387,7 @@ fn manifest(dir: &Path, rest: &[&str]) -> Res {
             live: live.contains(&name.as_str()),
             source: hash.clone(),
             libs,
+            needs,
             name,
         });
     }
@@ -416,61 +418,59 @@ fn manifest(dir: &Path, rest: &[&str]) -> Res {
     std::fs::write(dir.join("release.json"), serde_json::to_vec_pretty(&release).map_err(s)?).map_err(s)
 }
 
-/// Every system library a Forge program loads must be named in its package's
-/// depends with its version (`libfoo.so=N-64`), so that a newer Arch makes
-/// pacman refuse the pair instead of installing a program that can't start.
-fn libraries(dir: &Path) -> Res {
-    let provided = provided_libraries()?;
-    let scratch = dir.join(".libraries");
-    let mut missing = BTreeSet::new();
-    for pkg in packages_in(dir)? {
-        let info = pkginfo(&pkg)?;
-        let name = one(&info, "pkgname", &pkg)?;
-        let depends: HashSet<&String> = info.get("depend").into_iter().flatten().collect();
-        let _ = std::fs::remove_dir_all(&scratch);
-        std::fs::create_dir_all(&scratch).map_err(s)?;
-        output(Command::new("/usr/bin/bsdtar").arg("-xf").arg(&pkg).arg("-C").arg(&scratch))?;
-        let mut left = vec![scratch.clone()];
-        let (mut own, mut needed) = (HashSet::new(), HashSet::new());
-        while let Some(d) = left.pop() {
-            for e in std::fs::read_dir(d).map_err(s)?.flatten() {
-                let kind = e.file_type().map_err(s)?;
-                if kind.is_dir() {
-                    left.push(e.path());
-                    continue;
-                }
-                own.insert(e.file_name().to_string_lossy().into_owned());
-                let mut magic = [0; 4];
-                let elf = kind.is_file()
-                    && std::fs::File::open(e.path()).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic)).is_ok()
-                    && magic == *b"\x7fELF";
-                if !elf {
-                    continue;
-                }
-                let dynamic = output(Command::new("/usr/bin/readelf").env("LC_ALL", "C").arg("-d").arg(e.path()))?;
-                for l in dynamic.lines().filter(|l| l.contains("(NEEDED)")) {
-                    if let Some(n) = l.split(['[', ']']).nth(1) {
-                        needed.insert(n.to_string());
-                    }
-                }
+/// The sonames the programs in a package load and it does not bring itself.
+fn needs(pkg: &Path, scratch: &Path) -> Result<Vec<String>, String> {
+    let _ = std::fs::remove_dir_all(scratch);
+    std::fs::create_dir_all(scratch).map_err(s)?;
+    output(Command::new("/usr/bin/bsdtar").arg("-xf").arg(pkg).arg("-C").arg(scratch))?;
+    let mut left = vec![scratch.to_path_buf()];
+    let (mut own, mut needed) = (BTreeSet::new(), BTreeSet::new());
+    while let Some(d) = left.pop() {
+        for e in std::fs::read_dir(d).map_err(s)?.flatten() {
+            let kind = e.file_type().map_err(s)?;
+            if kind.is_dir() {
+                left.push(e.path());
+                continue;
             }
-        }
-        for n in needed.difference(&own) {
-            if let Some(d) = provided.get(n)
-                && !depends.contains(d)
-            {
-                missing.insert(format!("{name}: '{}' (it loads {n})", d.split('=').next().unwrap_or(d)));
+            own.insert(e.file_name().to_string_lossy().into_owned());
+            let mut magic = [0; 4];
+            let elf = kind.is_file()
+                && std::fs::File::open(e.path()).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic)).is_ok()
+                && magic == *b"\x7fELF";
+            if !elf {
+                continue;
+            }
+            let dynamic = output(Command::new("/usr/bin/readelf").env("LC_ALL", "C").arg("-d").arg(e.path()))?;
+            for l in dynamic.lines().filter(|l| l.contains("(NEEDED)")) {
+                if let Some(n) = l.split(['[', ']']).nth(1) {
+                    needed.insert(n.to_string());
+                }
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&scratch);
+    let _ = std::fs::remove_dir_all(scratch);
+    Ok(needed.difference(&own).cloned().collect())
+}
+
+/// In one of the default library folders of the computer this runs on.
+fn here(soname: &str) -> bool {
+    ["/usr/lib", "/usr/lib32"].iter().any(|d| Path::new(d).join(soname).exists())
+}
+
+/// A release is not made from programs that could not start on the computer
+/// that makes it.
+fn libraries(dir: &Path) -> Res {
+    let mut missing = Vec::new();
+    for pkg in packages_in(dir)? {
+        let name = one(&pkginfo(&pkg)?, "pkgname", &pkg)?;
+        for so in needs(&pkg, &dir.join(".libraries"))?.iter().filter(|so| !here(so)) {
+            missing.push(format!("{name} needs {so}"));
+        }
+    }
     if missing.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "packages do not name the library versions they need; add these to depends=() in their PKGBUILD:\n  {}",
-            missing.into_iter().collect::<Vec<_>>().join("\n  ")
-        ))
+        Err(format!("this computer does not have these libraries:\n  {}", missing.join("\n  ")))
     }
 }
 

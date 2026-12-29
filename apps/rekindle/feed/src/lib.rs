@@ -1,5 +1,7 @@
 //! The signed files of a release, and the rules for believing them. Nothing is
-//! parsed before its signature has been checked.
+//! parsed before its signature has been checked. Fields a later release adds are
+//! passed over, so that this version can still read it and update; what an older
+//! one must not install gets a higher `format`.
 
 use minisign_verify::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
@@ -16,7 +18,6 @@ pub const REPO: &str = "forge-os";
 /// `channel-<name>.json`: which version is the newest one. Re-signed with a
 /// higher serial and a later expiry even when the version stays.
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct Channel {
     pub format: u32,
     pub channel: String,
@@ -35,7 +36,6 @@ pub struct Channel {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct Bad {
     pub name: String,
     pub version: String,
@@ -44,7 +44,6 @@ pub struct Bad {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct File {
     pub name: String,
     pub size: u64,
@@ -56,7 +55,6 @@ pub struct File {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct Package {
     pub name: String,
     pub version: String,
@@ -74,10 +72,13 @@ pub struct Package {
     /// The versioned libraries it names, for the release tool.
     #[serde(default)]
     pub libs: Vec<String>,
+    /// The library sonames its programs load and it does not bring itself. A
+    /// system update that would take one of them away waits.
+    #[serde(default)]
+    pub needs: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct Note {
     pub title: String,
     pub text: String,
@@ -85,7 +86,6 @@ pub struct Note {
 
 /// `release.json`: everything a version consists of.
 #[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct Release {
     pub format: u32,
     pub version: String,
@@ -289,4 +289,18 @@ pub fn sha256_of(mut r: impl Read) -> std::io::Result<String> {
 
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+#[cfg(test)]
+mod later {
+    /// A computer that has not updated for a while must still read what a newer
+    /// release says, or it could never update again.
+    #[test]
+    fn fields_added_later_are_passed_over() {
+        let c = r#"{"format":1,"channel":"stable","serial":7,"expires":9,"version":"3.0","tag":"v3.0","release_sha256":"","new":{"a":[1]}}"#;
+        assert_eq!(serde_json::from_str::<super::Channel>(c).unwrap().serial, 7);
+        let p = r#"{"name":"etch","new":true}"#;
+        let e = serde_json::from_str::<super::Package>(p).unwrap_err().to_string();
+        assert!(e.contains("missing field"), "{e}");
+    }
 }

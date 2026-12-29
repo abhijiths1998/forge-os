@@ -4,6 +4,8 @@
 # packages come from the computer's pacman cache, or are downloaded.
 # "Old" is linux-lts repackaged as linux, "new" is linux: two real kernels.
 #   vm/build.sh DIR PORT      then  vm/run.sh DIR PORT
+# SCENARIO=soname makes the machine for an Arch update that would take a library
+# away from a Forge program, instead of the one for going back.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -78,6 +80,25 @@ app() { # name version into
 }
 app hearth 1.0-1 "$D/pkg/old"
 app hearth 1.0-2 "$D/pkg/new"
+if [[ ${SCENARIO:-} == soname ]]; then
+    lib() { # version soname-number into
+        local w
+        w=$(mktemp -d "$D/pkg/work.XXXXXX")
+        mkdir -p "$w/usr/lib"
+        echo "$1" >"$w/usr/lib/libforgetest.so.$2"
+        printf 'pkgname = libforgetest\npkgbase = libforgetest\npkgver = %s\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = any\n' "$1" >"$w/.PKGINFO"
+        bsdtar --zstd -cf "$3/libforgetest-$1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+    }
+    lib 1-1 0 "$D/pkg/old"
+    # An application whose program loads the library's first number.
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    mkdir -p "$w/usr/bin"
+    : >"$w/empty.c"
+    cc -shared -nostdlib -Wl,-soname,libforgetest.so.0 -o "$w/so" "$w/empty.c"
+    cc -shared -nostdlib -Wl,--no-as-needed -o "$w/usr/bin/forge-etch" "$w/empty.c" "$w/so"
+    printf 'pkgname = etch\npkgbase = etch\npkgver = 1.0-1\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = any\n' >"$w/.PKGINFO"
+    bsdtar --zstd -cf "$D/pkg/old/etch-1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+fi
 
 # The root.
 R="$D/root"
@@ -111,17 +132,24 @@ release() { # version previous packages...
     shift 2
     mkdir -p "$dir"
     cp "$@" "$dir/"
+    [[ $prev == - ]] || cp "${prev%/*}/forge-os.db" "$dir/forge-os.db.tar.gz"
     repo-add --quiet "$dir/forge-os.db.tar.gz" "$dir"/*.pkg.tar.zst >/dev/null
     cp --remove-destination "$dir/forge-os.db.tar.gz" "$dir/forge-os.db"
     rm -f "${dir:?}"/forge-os.db.tar.gz* "${dir:?}"/forge-os.files*
     for f in "$dir"/*.pkg.tar.zst; do bsdtar -xOf "$f" .PKGINFO | sed -n "s/^pkgname = \(.*\)/\1 hash-$v/p"; done >"$D/built"
     : >"$D/keep"
+    [[ $prev == - ]] || echo "etch hash-2.0.1" >"$D/keep"
     echo "Test: An update for the test machine." >"$D/notes"
     "$tool" manifest "$dir" "version=$v" min-from=2.0 "tag=v$v" "notes=$D/notes" optional= live= \
         "previous=$prev" "built=$D/built" "keep=$D/keep"
     REKINDLE_KEY_PASSWORD= "$tool" sign "$D/secret.key" "$dir/release.json"
 }
-release 2.1 - "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
+if [[ ${SCENARIO:-} == soname ]]; then
+    release 2.0.1 - "$D"/pkg/old/{etch,hearth}-*.pkg.tar.zst
+    release 2.1 "$D/feed/releases/download/v2.0.1/release.json" "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
+else
+    release 2.1 - "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
+fi
 "$tool" channel "$D/feed/releases/download/feed" stable 100 30 v2.1 "$D/feed/releases/download/v2.1/release.json" /dev/null ""
 REKINDLE_KEY_PASSWORD= "$tool" sign "$D/secret.key" "$D/feed/releases/download/feed/channel-stable.json"
 
@@ -135,8 +163,10 @@ for kind in broken good; do
     else
         as_linux "$(locate linux)" 7.0-2 "$a" '# as good as ever'
     fi
+    [[ ${SCENARIO:-} != soname ]] || lib 2-1 1 "$a"
     repo-add --quiet "$a/core.db.tar.gz" "$a"/*.pkg.tar.zst >/dev/null
 done
+echo "${SCENARIO:-}" >"$R/var/log/vmtest/scenario"
 
 # Rekindle, as its PKGBUILD lays it out.
 (

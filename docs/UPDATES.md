@@ -32,12 +32,22 @@ connection); stable or early versions.
 4. **Installing** happens at start-up, outside the desktop, by systemd's offline update
    (`system-update.target`), with a progress screen. A failure there ends in a restart into
    the old system, never in a loop: the trigger link is removed first.
-5. **Going back.** Before the first change: a snapper snapshot of the root and a copy of
-   `/boot` (kernels are on a separate partition, which the snapshot does not hold; a
-   root without its kernel's modules does not start). The home folder is never rolled back.
-   After the update a check at login says "good"; without it, the next start offers or
-   takes the old system. Without btrfs or snapper: say so before the update, and
-   continue only if the user agrees.
+5. **Going back.** Before the first change: a snapshot of the root and a copy of `/boot` (kernels are on a
+   separate partition, which the snapshot does not hold; a root without its kernel's modules does not start).
+   The new system is "good" once somebody has been logged in to the desktop for a moment; without that, the
+   third start takes the old one. "Go back" is offered for 14 days. What was on the system disk before going back
+   is kept for 14 days too, or until an update needs the room.
+
+   Going back needs both of these:
+   - **`/home` on a subvolume or partition of its own.** Going back replaces the whole root, so it must not
+     hold the user's files.
+   - **GRUB, with `/boot` on a partition of its own.** GRUB is what starts the old system when the new one does
+     not start.
+
+   Without either (or without btrfs) Rekindle says so before the update and installs only if the user agrees:
+   then there is no snapshot, no automatic way back and no "Go back", and an update that goes wrong has to be
+   repaired by hand. If the start-up entry cannot be written at install time, nothing is installed. `/var` and
+   `/etc` go back with the system, except where they are subvolumes of their own.
 6. **Privacy.** The only requests are for the public files. No id, no counts, a
    generic user agent.
 7. Power: at least 30 % battery or plugged in. Room: checked for download, snapshot and /boot.
@@ -64,8 +74,10 @@ Two lanes behind the one button:
 
 - Both go in one transaction. If a new Arch library no longer fits a Forge package, pacman's
   resolution fails: Rekindle then installs nothing, says "waiting for a Forge update", and
-  never forces or leaves a package out by itself. Forge's packages must therefore name the library
-  versions they need (`libfoo.so=N`), checked by the release tool.
+  never forces or leaves a package out by itself. The release therefore lists, per package, the
+  library names (sonames) its programs load. Before installing, Rekindle checks that each one that is there now
+  will still be there. If not, the whole of Arch's part waits (never a partial upgrade) with a sentence naming
+  the app and the library, and Forge's part is installed alone if it can be.
 - **Holding back.** `channel.json` can carry a signed list of package versions known to be
   bad; Rekindle waits while one of them would be installed. It never removes or
   changes pacman's `IgnorePkg`: this user's machine holds the NVIDIA packages there. Held packages are shown on

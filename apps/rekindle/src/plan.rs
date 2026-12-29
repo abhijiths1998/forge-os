@@ -23,12 +23,21 @@ pub struct Blocked {
     pub drivers: Vec<String>,
 }
 
+/// The system packages that would take a library away from a Forge program,
+/// and why, as root found when it last looked at them.
+#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
+pub struct Waits {
+    pub key: String,
+    pub why: String,
+}
+
 pub struct Ask<'a> {
     pub release: &'a Release,
     pub channel: &'a Channel,
     /// The package names of the release this computer has, to tell new ones.
     pub previous: &'a [String],
     pub blocked: &'a Blocked,
+    pub waits: &'a Waits,
 }
 
 #[derive(Debug, Default)]
@@ -41,6 +50,8 @@ pub struct Worked {
     pub held: Vec<String>,
     /// Something in use by the running session changes, or may.
     pub restart: bool,
+    /// Set when this is Forge's part on its own: why the system's waits.
+    pub system_waits: String,
 }
 
 /// The name in a "repo name version size" line.
@@ -57,6 +68,25 @@ pub fn is_ours(line: &str) -> bool {
 }
 
 impl Worked {
+    /// The whole system upgrade, or Forge's own packages by name. The first
+    /// word of the arguments for downloading (`-Suw`) and installing (`-Su`).
+    pub fn operation(&self, download: bool) -> &'static str {
+        match (self.system_waits.is_empty(), download) {
+            (true, false) => "-Su",
+            (true, true) => "-Suw",
+            (false, false) => "-S",
+            (false, true) => "-Sw",
+        }
+    }
+
+    /// Names the system packages of one release's update.
+    pub fn system_key(&self, release: &Release) -> String {
+        let mut set: Vec<String> =
+            self.coming.iter().filter(|l| !is_ours(l)).map(|l| format!("{} {}", name_of(l), version_of(l))).collect();
+        set.sort();
+        feed::sha256(format!("{}\n{}", release.version, set.join("\n")).as_bytes())
+    }
+
     pub fn arguments<'a>(&'a self, first: &[&'a str]) -> Vec<&'a str> {
         let mut args = first.to_vec();
         args.extend(self.targets.iter().map(String::as_str));
@@ -112,9 +142,26 @@ pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
             .collect(),
         ..Worked::default()
     };
-    let args = w.arguments(&["-Su", "--print", "--print-format", "%r %n %v %s"]);
+    const PRINT: [&str; 3] = ["--print", "--print-format", "%r %n %v %s"];
+    let list = |out: String| out.lines().filter(|l| l.split(' ').count() == 4).map(str::to_string).collect();
+    let args = w.arguments(&[&["-Su"], &PRINT[..]].concat());
     let out = pacman(&args).map_err(|e| unfit(ask.release, &e))?;
-    w.coming = out.lines().filter(|l| l.split(' ').count() == 4).map(str::to_string).collect();
+    w.coming = list(out);
+    // All of the system's part or none of it: without it, Forge's own packages
+    // go alone, if they need nothing that is not here.
+    if !ask.waits.key.is_empty() && ask.waits.key == w.system_key(ask.release) {
+        let why = ask.waits.why.clone();
+        w.targets = w.coming.iter().filter(|l| is_ours(l)).map(|l| format!("{REPO}/{}", name_of(l))).collect();
+        if w.targets.is_empty() {
+            return Err(Why::Waiting(why));
+        }
+        w.system_waits = why.clone();
+        let args = w.arguments(&[&["-S"], &PRINT[..]].concat());
+        w.coming = list(pacman(&args).map_err(|_| Why::Waiting(why.clone()))?);
+        if !w.coming.iter().all(|l| is_ours(l)) {
+            return Err(Why::Waiting(why));
+        }
+    }
     let drivers = driver_packages(&w.coming);
     for l in &w.coming {
         let (name, version) = (name_of(l), version_of(l));

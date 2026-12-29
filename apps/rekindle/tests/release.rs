@@ -139,3 +139,61 @@ fn the_release_before_may_be_signed_with_any_committed_key() {
     let out = r.release("other", &["2.2", "--previous", first.to_str().unwrap()]);
     assert!(!out.status.success(), "{}", text(&out));
 }
+
+#[test]
+fn a_release_is_not_made_with_a_library_this_computer_lacks() {
+    let r = Repo::new("soname");
+    std::fs::remove_file(r.dir.join("built/etch-1.0-1-any.pkg.tar.zst")).unwrap();
+    package(&r.dir.join("built"), "etch", "1.0-1", &[("usr/bin/etch", &loads(&r.dir, "libnotthere.so.9"))], &[]);
+    let out = r.release("key", &["2.0"]);
+    assert!(!out.status.success() && text(&out).contains("etch needs libnotthere.so.9"), "{}", text(&out));
+    let out = r.release("key", &["2.0", "--without-library-check"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let release = read(r.dir.join("out/2.0/release.json"));
+    assert!(release.contains("libnotthere.so.9"), "{release}");
+}
+
+#[test]
+fn a_list_older_than_the_last_one_published_from_here_is_not_built_on() {
+    let r = Repo::new("replay");
+    let first = r.first(&[]);
+    let record = r.dir.join("signed-stable");
+    let refresh = || {
+        run(Command::new("bash")
+            .arg(r.dir.join("repo/utils/release.sh"))
+            .args(["--refresh", "--dry-run", "--previous"])
+            .arg(&first)
+            .arg("--key").arg(r.dir.join("key"))
+            .arg("--public").arg(r.dir.join("key.pub"))
+            .env("FORGE_RELEASE_OUT", r.dir.join("out"))
+            .env("FORGE_RELEASE_REMEMBER", "1")
+            .env("FORGE_RELEASE_TOOL", RELEASE))
+    };
+    // A computer with no record goes on, and keeps one.
+    let out = refresh();
+    assert!(out.status.success() && text(&out).contains("nothing was published"), "{}", text(&out));
+    assert!(read(&record).ends_with("v2.0\n"), "{}", read(&record));
+    // Something newer was published since: the list in `first` is an old one.
+    write(&record, "99999999999 v2.5\n");
+    let out = refresh();
+    assert!(!out.status.success() && text(&out).contains("is older than the last one"), "{}", text(&out));
+    let out = r.release("key", &["2.1", "--previous", first.to_str().unwrap()]);
+    assert!(!out.status.success(), "{}", text(&out));
+}
+
+#[test]
+fn a_new_release_keeps_the_list_of_bad_versions() {
+    let r = Repo::new("carry");
+    write(r.dir.join("bad"), "linux 9.9-1 does not start\n");
+    let first = r.first(&["--bad", r.dir.join("bad").to_str().unwrap(), "--urgent", "Do it now"]);
+    let next = |extra: &[&str]| {
+        let out = r.release("key", &[&["2.1", "--previous", first.to_str().unwrap()], extra].concat());
+        assert!(out.status.success(), "{}", text(&out));
+        serde_json::from_str::<serde_json::Value>(&read(r.dir.join("out/2.1/channel-stable.json"))).unwrap()
+    };
+    let list = next(&[]);
+    assert!(list["bad"][0]["name"] == "linux" && list["urgent"] == "", "{list}");
+    write(r.dir.join("none"), "");
+    let list = next(&["--bad", r.dir.join("none").to_str().unwrap()]);
+    assert_eq!(list["bad"], serde_json::json!([]), "{list}");
+}
