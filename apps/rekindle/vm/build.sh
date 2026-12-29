@@ -7,6 +7,7 @@
 # SCENARIO=soname makes the machine for an Arch update that would take a library
 # away from a Forge program, instead of the one for going back. SCENARIO=dkms
 # makes one with three kernels and a driver that builds for the running one only.
+# SCENARIO=repo: the signed [forge-os] repository beside Rekindle.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -173,6 +174,9 @@ install -m644 "$D/guest-pacman.conf" "$R/etc/pacman.conf"
 
 # The key and a feed with one release.
 REKINDLE_KEY_PASSWORD= "$tool" keygen "$D/secret.key" "$D/public.pub" >/dev/null
+if [[ ${SCENARIO:-} == repo ]]; then
+    app hearth 1.0-3 "$D/pkg"
+fi
 release() { # version previous packages...
     local v=$1 dir="$D/feed/releases/download/v$1" prev=$2
     shift 2
@@ -184,7 +188,7 @@ release() { # version previous packages...
     rm -f "${dir:?}"/forge-os.db.tar.gz* "${dir:?}"/forge-os.files*
     for f in "$dir"/*.pkg.tar.zst; do bsdtar -xOf "$f" .PKGINFO | sed -n "s/^pkgname = \(.*\)/\1 hash-$v/p"; done >"$D/built"
     : >"$D/keep"
-    [[ $prev == - ]] || echo "etch hash-2.0.1" >"$D/keep"
+    [[ ${SCENARIO:-} != soname || $prev == - ]] || echo "etch hash-2.0.1" >"$D/keep"
     echo "Test: An update for the test machine." >"$D/notes"
     "$tool" manifest "$dir" "version=$v" min-from=2.0 "tag=v$v" "notes=$D/notes" optional= live= \
         "previous=$prev" "built=$D/built" "keep=$D/keep"
@@ -196,7 +200,12 @@ if [[ ${SCENARIO:-} == soname ]]; then
 else
     release 2.1 - "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
 fi
-"$tool" channel "$D/feed/releases/download/feed" stable 100 30 v2.1 "$D/feed/releases/download/v2.1/release.json" /dev/null ""
+pointed=2.1
+if [[ ${SCENARIO:-} == repo ]]; then
+    release 2.2 "$D/feed/releases/download/v2.1/release.json" "$D"/pkg/hearth-1.0-3-any.pkg.tar.zst
+    pointed=2.2
+fi
+"$tool" channel "$D/feed/releases/download/feed" stable 100 30 "v$pointed" "$D/feed/releases/download/v$pointed/release.json" /dev/null ""
 REKINDLE_KEY_PASSWORD= "$tool" sign "$D/secret.key" "$D/feed/releases/download/feed/channel-stable.json"
 
 # Arch, twice: with a kernel that will not start (its start-up image
@@ -214,6 +223,42 @@ for kind in broken good; do
     repo-add --quiet "$a/core.db.tar.gz" "$a"/*.pkg.tar.zst >/dev/null
 done
 echo "${SCENARIO:-}" >"$R/var/log/vmtest/scenario"
+
+if [[ ${SCENARIO:-} == repo ]]; then
+    v="$R/var/log/vmtest"
+    g=$(mktemp -d /tmp/fk-vm.XXXXXX)
+    gpg --homedir "$g" --batch --quiet --passphrase '' --quick-generate-key "Test <test@forge-os.invalid>" ed25519 sign never
+    print=$(gpg --homedir "$g" --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+    # forge-keyring, as its PKGBUILD makes it, with a key of the test's own.
+    k="$D/pkg/keyring"
+    cp -r "$APP/../../packages/forge-keyring" "$k"
+    gpg --homedir "$g" --batch --export "$print" >"$k/forge.gpg"
+    echo "$print:4:" >"$k/forge-trusted"
+    (
+        pkgdir="$k/tree" startdir="$k"
+        # shellcheck source=/dev/null
+        source "$k/PKGBUILD"
+        package
+    )
+    printf 'pkgname = forge-keyring\npkgbase = forge-keyring\npkgver = 1.0.0-1\npkgdesc = test\nbuilddate = 1\nsize = 1\narch = any\nbackup = etc/pacman.d/forge-mirrorlist\n' >"$k/tree/.PKGINFO"
+    cp "$k/forge-keyring.install" "$k/tree/.INSTALL"
+    bsdtar --zstd -cf "$v/forge-keyring.pkg.tar.zst" -C "$k/tree" .PKGINFO .INSTALL etc usr
+    # What "latest" holds after each release, signed; and one without the
+    # database's signature.
+    for version in 2.1 2.2 unsigned; do
+        to="$D/feed/releases/download/latest-$version"
+        from="$D/feed/releases/download/v${version/unsigned/2.2}"
+        mkdir -p "$to"
+        cp "$from"/*.pkg.tar.zst "$from/forge-os.db" "$to/"
+        for f in "$to"/*; do gpg --homedir "$g" --batch --detach-sign "$f"; done
+    done
+    rm "$D/feed/releases/download/latest-unsigned/forge-os.db.sig"
+    echo "$PORT" >"$v/port"
+    mkdir -p "$v/arch-none"
+    bsdtar -czf "$v/arch-none/core.db" -T /dev/null
+    gpgconf --homedir "$g" --kill all
+    rm -rf "${g:?}"
+fi
 
 # Rekindle, as its PKGBUILD lays it out.
 (

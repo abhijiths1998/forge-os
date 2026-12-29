@@ -18,6 +18,15 @@
 #   --dry-run                 do everything but upload; gh is never called
 #   --previous DIR            the release before this one is in DIR, not on GitHub
 #   --public FILE             the public key, if not the committed one
+#   --gpg-home DIR            the key packages are signed with
+#                             (~/.config/forge-release/gnupg, made once by
+#                             utils/make-package-key.sh)
+#   --keyring DIR             its public half, if not packages/forge-keyring
+#
+# Every release holds every package of its database, each with its signature,
+# so that pacman can take them all from the newest one. It is uploaded as a
+# draft, checked, and only then published; after an interrupted upload, run the
+# same command again.
 #
 # Notes are lines of "Title: text". The first release needs no previous one.
 set -euo pipefail
@@ -32,6 +41,7 @@ die() { echo "release: $*" >&2; exit 1; }
 
 version="" channel=stable key="$HOME/.config/forge-release/forge.key" min_from=2.0
 urgent=- bad="" notes="" rebuild=0 libcheck=1 dry=0 refresh=0 previous="" public="" days=60
+gpg_home="" keyring=""
 while (($#)); do
     case $1 in
         --channel) channel=$2; shift ;;
@@ -45,9 +55,11 @@ while (($#)); do
         --dry-run) dry=1 ;;
         --previous) previous=$2; shift ;;
         --public) public=$2; shift ;;
+        --gpg-home) gpg_home=$2; shift ;;
+        --keyring) keyring=$2; shift ;;
         --days) days=$2; shift ;;
         --refresh) refresh=1 ;;
-        -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,31p' "$0"; exit 0 ;;
         -*) die "unknown option $1" ;;
         *) [[ -z $version ]] || die "one version"; version=$1 ;;
     esac
@@ -66,8 +78,31 @@ if ((!dry)); then
         die "the public key has to be committed, or computers would not have it"
 fi
 
+# Tests publish to a "test/" repository, with a stand-in for gh.
+testing=0
+((!dry)) && [[ $REPO_NAME != test/* ]] || testing=1
+
+# Without the package key nothing new can be published (--refresh signs no package).
+if ((!refresh)); then
+    command -v jq >/dev/null || die "jq is needed (sudo pacman -S jq)"
+    gpg_home=${gpg_home:-$HOME/.config/forge-release/gnupg}
+    keyring=${keyring:-$ROOT/packages/forge-keyring}
+    [[ -s $keyring/forge.gpg && -s $keyring/forge-trusted ]] ||
+        die "no package key in $keyring: run utils/make-package-key.sh once and commit what it writes"
+    fingerprint=$(head -1 "$keyring/forge-trusted" | cut -d: -f1)
+    [[ -d $gpg_home ]] && gpg --homedir "$gpg_home" --batch --list-secret-keys "$fingerprint" >/dev/null 2>&1 ||
+        die "the secret half of the package key $fingerprint is not in $gpg_home"
+    if ((!dry)); then
+        for f in forge.gpg forge-trusted; do
+            git -C "$ROOT" cat-file -e "HEAD:packages/forge-keyring/$f" 2>/dev/null &&
+                git -C "$ROOT" diff --quiet HEAD -- "packages/forge-keyring/$f" ||
+                die "packages/forge-keyring/$f has to be committed, or computers would not have it"
+        done
+    fi
+fi
+
 if [[ -n ${FORGE_RELEASE_TOOL:-} ]]; then
-    ((dry)) || die "FORGE_RELEASE_TOOL is for --dry-run"
+    ((testing)) || die "FORGE_RELEASE_TOOL is for --dry-run"
     tool="$FORGE_RELEASE_TOOL"
 else
     cargo build --quiet --release --locked --features release --bin rekindle-release \
@@ -159,8 +194,11 @@ if ((refresh)); then
 fi
 
 tag="v$version"
-((dry)) || ! gh release view "$tag" --repo "$REPO_NAME" >/dev/null 2>&1 ||
-    die "$tag is already published; a release is never changed"
+# A draft is an upload that was interrupted: it is finished, not refused.
+if ((!dry)); then
+    draft=$(gh release view "$tag" --repo "$REPO_NAME" --json isDraft --jq .isDraft 2>/dev/null || true)
+    [[ $draft != false ]] || die "$tag is already published; a release is never changed"
+fi
 
 [[ -z $(git -C "$ROOT" status --porcelain -- apps packages de games) ]] ||
     echo "note: uncommitted changes are NOT in this release"
@@ -231,7 +269,7 @@ SHIM
 chmod +x "$OUT/shim/makepkg"
 if [[ -n ${FORGE_RELEASE_PREBUILT:-} ]]; then
     # Tests hand in ready-made packages instead of building for half an hour.
-    ((dry)) || die "FORGE_RELEASE_PREBUILT is for --dry-run"
+    ((testing)) || die "FORGE_RELEASE_PREBUILT is for --dry-run"
     built_dir="$FORGE_RELEASE_PREBUILT"
 else
     PATH="$OUT/shim:$PATH" REKINDLE_PKGRELS="$OUT/pkgrels" FORGE_VERSION="$version" FORGE_2_REUSE="$((!rebuild))" \
@@ -268,7 +306,62 @@ carry=()
 "$tool" sign "$key" "$new/release.json" "$new/channel-$channel.json"
 "$tool" verify "$public" "$new" "$channel" "$min_from"
 
-assets=("$new"/*.pkg.tar.zst "$new/forge-os.db" "$new/release.json" "$new/release.json.minisig")
+# pacman looks for every package in the newest release, so the ones that did
+# not change go into it too: the very same files, from an earlier run's folder
+# or from the release that first had them.
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+mkdir -p "$new/kept" "$OUT/signatures"
+while read -r name hash from; do
+    found=""
+    for f in "$OUT"/*/"$name" "$OUT"/*/kept/"$name" "$OUT"/build/pkgs/"$name" ${previous:+"$previous/$name"}; do
+        [[ -f $f && $(sum "$f") == "$hash" ]] || continue
+        found=$f
+        break
+    done
+    if [[ -n $found ]]; then
+        cp --reflink=auto "$found" "$new/kept/$name"
+    else
+        ((!dry)) || die "$name (unchanged, from $from) is not on this computer"
+        echo "==> fetching $name from $from"
+        gh release download "$from" --repo "$REPO_NAME" --dir "$new/kept" --pattern "$name"
+        [[ $(sum "$new/kept/$name") == "$hash" ]] || die "$name in $from is not the file that was published"
+    fi
+done < <(jq -r --arg tag "$tag" '.files[] | select(.tag != $tag and .tag != "") | "\(.name) \(.sha256) \(.tag)"' "$new/release.json")
+packages=("$new"/*.pkg.tar.zst "$new"/kept/*.pkg.tar.zst)
+
+# One signature per file, kept and used again as long as it verifies.
+# gpgv trusts the committed key and nothing else.
+good_signature() { # file
+    [[ -f $1.sig ]] && gpgv --keyring "$(readlink -f "$keyring/forge.gpg")" --status-fd 1 "$1.sig" "$1" 2>/dev/null |
+        awk -v f="$fingerprint" '$2 == "VALIDSIG" && $NF == f { ok = 1 } END { exit !ok }'
+}
+GPG_TTY=$(tty || true)
+export GPG_TTY
+sign_file() { # file
+    local kept
+    kept="$OUT/signatures/$(sum "$1").sig"
+    if [[ -f $kept ]]; then
+        cp "$kept" "$1.sig"
+        ! good_signature "$1" || return 0
+    fi
+    rm -f "$1.sig"
+    gpg --homedir "$gpg_home" --local-user "$fingerprint" --detach-sign --output "$1.sig" "$1" ||
+        die "$(basename "$1") could not be signed"
+    good_signature "$1" || die "the signature of $(basename "$1") does not fit the public key in $keyring"
+    cp "$1.sig" "$kept"
+}
+for f in "${packages[@]}" "$new/forge-os.db"; do sign_file "$f"; done
+
+# The database must list exactly the files that are there.
+listed=$(bsdtar -xOf "$new/forge-os.db" '*/desc' | awk 'f { print; f = 0 } /^%FILENAME%$/ { f = 1 }' | sort)
+there=$(for f in "${packages[@]}"; do basename "$f"; done | sort)
+[[ $listed == "$there" ]] || die "the database and the packages do not match:
+$(diff <(echo "$listed") <(echo "$there"))"
+
+# Packages first and the database last.
+assets=()
+for f in "${packages[@]}"; do assets+=("$f" "$f.sig"); done
+assets+=("$new/release.json" "$new/release.json.minisig" "$new/forge-os.db" "$new/forge-os.db.sig")
 echo
 echo "Would publish on github.com/$REPO_NAME, from commit $(git -C "$ROOT" rev-parse --short HEAD):"
 echo "  new release $tag:"
@@ -279,11 +372,43 @@ echo
 echo "Everything is in $new."
 ((!dry)) || [[ -n ${FORGE_RELEASE_REMEMBER:-} ]] || { echo "dry run: nothing was uploaded"; exit 0; }
 ((dry)) || confirm "$version"
-# The version first, complete; only then the list that points at it.
+# A draft, which nobody is given, takes the files; only when all of them are
+# there is it published, in one step, and only then the list that points at it.
+on_github() { gh release view "$tag" --repo "$REPO_NAME" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'; }
+publish() {
+    local f name line have want=" " latest=--latest
+    [[ -n $draft ]] || gh release create "$tag" --repo "$REPO_NAME" --draft --title "Forge $version" --notes-file "$notes" \
+        --target "$(git -C "$ROOT" rev-parse HEAD)"
+    have=$(on_github)
+    for f in "${assets[@]}"; do
+        name=$(basename "$f")
+        want+="$name "
+        line="$name $(stat -c %s "$f") sha256:$(sum "$f")"
+        ! grep -qxF "$line" <<<"$have" || continue
+        gh release upload "$tag" --repo "$REPO_NAME" --clobber "$f" ||
+            die "the upload stopped. $tag is still a draft: run the same command again to finish it"
+    done
+    # What an earlier try left and this one has no use for.
+    while read -r name _; do
+        [[ -z $name || $want == *" $name "* ]] || gh release delete-asset "$tag" "$name" --repo "$REPO_NAME" --yes
+    done <<<"$have"
+    have=$(on_github)
+    for f in "${assets[@]}"; do
+        name=$(basename "$f")
+        line="$name $(stat -c %s "$f")"
+        # GitHub does not give a checksum for every asset; the size is given.
+        grep -qxF -e "$line sha256:$(sum "$f")" -e "$line null" -e "$line " <<<"$have" ||
+            die "$name is not right on GitHub. $tag is still a draft: run the same command again"
+    done
+    (($(grep -c . <<<"$have") == ${#assets[@]})) || die "$tag has other files than these. It is still a draft"
+    # pacman takes its packages from Latest: only what every computer gets.
+    [[ $channel == stable ]] || latest=--latest=false
+    gh release edit "$tag" --repo "$REPO_NAME" --draft=false "$latest"
+}
 if ((!dry)); then
-    gh release create "$tag" --repo "$REPO_NAME" --title "Forge $version" --notes-file "$notes" \
-        --target "$(git -C "$ROOT" rev-parse HEAD)" "${assets[@]}"
-    upload_channel "$new"
+    publish
+    upload_channel "$new" || die "$tag is published, but the update list is not. Upload it with:
+  gh release upload feed --repo $REPO_NAME --clobber $new/channel-$channel.json $new/channel-$channel.json.minisig"
 fi
 remember "$tag"
 echo "Forge $version is out on $channel. The list expires in $days days: utils/release.sh --refresh renews it."

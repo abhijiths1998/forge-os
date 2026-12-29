@@ -1125,3 +1125,47 @@ fn several_files_are_downloaded_at_once_and_each_is_still_checked() {
         assert_eq!(bytes(&got), bytes(dir.join(format!("{n}-1.0-2-any.pkg.tar.zst"))), "{n}");
     }
 }
+
+#[test]
+fn an_upgrade_by_pacman_is_neither_offered_again_nor_undone() {
+    let s = start("byhand");
+    s.release_21();
+    s.pc.install(&[app(&s.pk, "hearth", "1.0-2", &[]), app(&s.pk, "etch", "1.0-2", &[])]);
+    // The new `rekindle` package says so.
+    write(s.pc.root().join("usr/share/rekindle/version"), "2.1\n");
+    let (ok, st) = s.pc.client(&["check"]);
+    assert!(ok && st["state"] == "up-to-date" && st["installed"] == "2.1", "{st}");
+
+    // Upgraded by hand between preparing and restarting: the plan is old.
+    let s = start("between");
+    s.release_21();
+    s.prepared();
+    s.pc.install(&[app(&s.pk, "hearth", "1.0-3", &[])]);
+    s.pc.helper(&["boot-apply"], b"");
+    let got = s.pc.installed();
+    assert!(got.contains("hearth 1.0-3") && got.contains("etch 1.0-1"), "{got}");
+    let st = s.pc.root_state();
+    assert!(st["message"].as_str().unwrap().contains("changed by pacman"), "{st}");
+    let (_, st) = s.pc.client(&["check"]);
+    assert_eq!(st["available"]["forge_packages"], serde_json::json!(["etch"]), "{st}");
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(ok, "{st}");
+    // Root's own pacman runs say that they are Rekindle's, for the note.
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(ok, "{st}");
+    let calls = read(s.pc.dir.join("inside"));
+    assert!(!calls.is_empty() && calls.lines().all(|l| l.starts_with("1 ")), "{calls}");
+}
+
+#[test]
+fn a_signature_left_by_pacman_does_not_stop_the_install() {
+    let s = start("leftsig");
+    s.release_21();
+    s.prepared();
+    // `pacman -Sy` by hand leaves the signature of the database it fetched.
+    write(s.pc.root().join("var/lib/pacman/sync/forge-os.db.sig"), "of another database");
+    s.pc.helper(&["boot-apply"], b"");
+    let st = s.pc.root_state();
+    assert_eq!(st["phase"], "installed", "{st}");
+    assert!(!s.pc.root().join("var/lib/pacman/sync/forge-os.db.sig").exists());
+}

@@ -443,3 +443,5 @@ mettle
 
 # Rekindle (apps/rekindle): signed updates over the air
 rekindle
+# Forge's package signing key and repository, for pacman (docs/UPDATES.md)
+forge-keyring

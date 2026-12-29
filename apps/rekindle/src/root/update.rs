@@ -133,6 +133,15 @@ fn installed_list(sys: &Sys, config: &Path) -> String {
     crate::sys::output(pacman_command(sys, config, &db).arg("-Q")).unwrap_or_default()
 }
 
+/// "name version" of each installed package that the release has too.
+pub(super) fn forge_installed(sys: &Sys, config: &Path, release: &Release) -> Vec<String> {
+    installed_list(sys, config)
+        .lines()
+        .filter(|l| l.split_once(' ').is_some_and(|(n, _)| release.packages.iter().any(|p| p.name == n)))
+        .map(str::to_string)
+        .collect()
+}
+
 fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     let dir = stage(sys);
     let e = |e: std::io::Error| e.to_string();
@@ -151,6 +160,10 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     let _ = std::fs::remove_file(sys.path("var/lib/pacman/db.lck"));
     let config = dir.join("pacman.conf");
     let before = installed_list(sys, &config);
+    if !plan.forge.is_empty() && plan.forge != forge_installed(sys, &config, &release) {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err("Forge was changed by pacman after this update was prepared. Nothing was done; look for updates again.".into());
+    }
 
     let had = drivers::built(sys);
     state.undo = false;
@@ -180,6 +193,13 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     // The databases the transaction was worked out with become the system's.
     let synced = sys.path("var/lib/pacman/sync");
     std::fs::create_dir_all(&synced).map_err(e)?;
+    // A signature that `pacman -Sy` left here is of the database before; beside
+    // the new one pacman would call that invalid.
+    for f in std::fs::read_dir(dir.join("db/sync")).map_err(e)?.flatten() {
+        let mut sig = synced.join(f.file_name()).into_os_string();
+        sig.push(".sig");
+        let _ = std::fs::remove_file(sig);
+    }
     for f in std::fs::read_dir(dir.join("db/sync")).map_err(e)?.flatten() {
         std::fs::copy(f.path(), synced.join(f.file_name())).map_err(e)?;
     }
@@ -188,6 +208,7 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     c.args([if plan.alone { "-S" } else { "-Su" }, "--noconfirm", "--cachedir"]).arg(dir.join("cache")).arg("--cachedir").arg(sys.path(SYSTEM_CACHE));
     c.args(&plan.targets);
     let (ok, log) = run_logged(sys, c, &what);
+    // The next `pacman -Sy` fetches the signed database and its signature.
     let _ = std::fs::remove_file(synced.join(format!("{}.db", feed::REPO)));
     let mut trouble = if !ok {
         Some(format!("Installing stopped: {}", last_error(&log)))

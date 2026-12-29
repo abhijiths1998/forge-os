@@ -1,0 +1,13 @@
+# Scriptlets and not a step of the updater: they come with the package whoever
+# installs it (the ISO, Rekindle, pacman by hand) and leave with it.
+post_install() {
+    /usr/lib/forge-keyring/repo add || true
+}
+
+post_upgrade() {
+    post_install
+}
+
+pre_remove() {
+    /usr/lib/forge-keyring/repo remove || true
+}

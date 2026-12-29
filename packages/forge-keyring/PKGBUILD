@@ -1,0 +1,25 @@
+# forge-keyring: trusts the key Forge's packages are signed with and points
+# pacman at them, so that `pacman -Syu` also updates Forge (docs/UPDATES.md).
+# The public key (forge.gpg, forge-trusted) is written here once by
+# utils/make-package-key.sh. Until then the package brings no key, adds
+# nothing to pacman.conf, and utils/release.sh refuses to publish.
+pkgname=forge-keyring
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS's package signing key and repository"
+arch=('any')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('pacman' 'gnupg' 'coreutils' 'gawk' 'grep' 'sed')
+install=forge-keyring.install
+backup=('etc/pacman.d/forge-mirrorlist')
+
+package() {
+    cd "${startdir}"
+    install -Dm755 repo "${pkgdir}/usr/lib/forge-keyring/repo"
+    install -Dm644 forge-mirrorlist "${pkgdir}/etc/pacman.d/forge-mirrorlist"
+    if [[ -f forge.gpg && -f forge-trusted ]]; then
+        install -Dm644 -t "${pkgdir}/usr/share/pacman/keyrings" forge.gpg forge-trusted
+        : >"${pkgdir}/usr/share/pacman/keyrings/forge-revoked"
+    fi
+}

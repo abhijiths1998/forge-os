@@ -136,6 +136,8 @@ rm -f /etc/systemd/system/pacman-init.service /etc/systemd/system/etc-pacman.d-g
 rm -rf /etc/pacman.d/gnupg
 pacman-key --init
 pacman-key --populate
+# Forge's own repository, now that there is a keyring that can trust its key.
+[[ ! -x /usr/lib/forge-keyring/repo ]] || /usr/lib/forge-keyring/repo add || true
 # gpg-agent would otherwise keep the target busy and fail Calamares' umount.
 gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
 

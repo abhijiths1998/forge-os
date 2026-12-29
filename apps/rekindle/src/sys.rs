@@ -59,12 +59,11 @@ impl Sys {
     /// updater knows which release they add up to).
     pub fn installed_version(&self) -> String {
         let updated = crate::root::State::load(self).installed;
-        if !updated.is_empty() {
-            return updated;
-        }
-        std::fs::read_to_string(self.path("usr/share/rekindle/version"))
+        let packaged = std::fs::read_to_string(self.path("usr/share/rekindle/version"))
             .map(|s| s.trim().to_string())
-            .unwrap_or_else(|_| "0".into())
+            .unwrap_or_else(|_| "0".into());
+        // `pacman -Syu` by hand brings a newer `rekindle` than the last update.
+        if updated.is_empty() || crate::feed::compare(&packaged, &updated).is_gt() { packaged } else { updated }
     }
 
     /// The public halves of the keys a release may be signed with.

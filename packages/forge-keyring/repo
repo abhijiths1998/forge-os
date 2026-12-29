@@ -1,0 +1,77 @@
+#!/usr/bin/bash
+# Puts Forge's repository into /etc/pacman.conf, or takes it out again.
+#   repo add | remove
+# It is added only when the key is trusted by pacman's keyring: a repository
+# whose signatures can't be checked would stop every `pacman -Sy`. Every other
+# line of the file stays as it is. For tests: FORGE_ROOT.
+set -euo pipefail
+export LC_ALL=C
+
+root="${FORGE_ROOT:-}"
+root="${root%/}"
+conf="$root/etc/pacman.conf"
+gpg="$root/etc/pacman.d/gnupg"
+keyrings="$root/usr/share/pacman/keyrings"
+begin="# >>> forge-keyring"
+end="# <<< forge-keyring"
+
+[[ -f $conf ]] || exit 0
+conf=$(readlink -f "$conf")
+
+# The new text is written beside the file and renamed over it.
+new=""
+trap '[[ -z $new ]] || rm -f "$new"' EXIT
+beside() {
+    new=$(mktemp "$conf.XXXXXX")
+    cp -p "$conf" "$new"
+}
+place() {
+    [[ -e $conf.before-forge ]] || cp -p "$conf" "$conf.before-forge"
+    sync "$new"
+    mv -f "$new" "$conf"
+    new=""
+}
+
+case ${1:-} in
+    add)
+        # Already there, or commented out by someone who does not want it.
+        ! grep -Eq '^[[:space:]]*#?[[:space:]]*\[forge-os\]' "$conf" || exit 0
+        [[ -f $root/etc/pacman.d/forge-mirrorlist && -s $keyrings/forge-trusted ]] || exit 0
+        # No keyring yet, as while the installation image is built.
+        [[ -f $gpg/trustdb.gpg ]] || exit 0
+        pacman-key --gpgdir "$gpg" --populate-from "$keyrings" --populate forge >/dev/null 2>&1 || true
+        fingerprint=$(cut -d: -f1 "$keyrings/forge-trusted" | head -1)
+        # Fully or ultimately valid: known, signed here, not expired or revoked.
+        trust=$(gpg --homedir "$gpg" --batch --with-colons --list-keys "$fingerprint" 2>/dev/null |
+            awk -F: '$1 == "pub" { print $2; exit }') || true
+        gpgconf --homedir "$gpg" --kill all >/dev/null 2>&1 || true
+        if [[ $trust != [fu] ]]; then
+            echo "forge-keyring: pacman's keyring does not trust the Forge key; [forge-os] was not added." >&2
+            exit 1
+        fi
+        # Before the first repository, so that Forge's own packages come first.
+        at=$(grep -nE '^[[:space:]]*\[[^]]+\]' "$conf" | grep -vF '[options]' | head -1 | cut -d: -f1) || true
+        beside
+        {
+            if [[ -n $at ]]; then
+                head -n $((at - 1)) "$conf"
+            else
+                cat "$conf"
+            fi
+            printf '%s\n[forge-os]\nSigLevel = Required DatabaseRequired\nInclude = /etc/pacman.d/forge-mirrorlist\n\n%s\n' "$begin" "$end"
+            [[ -z $at ]] || tail -n +"$at" "$conf"
+        } >"$new"
+        place
+        ;;
+    remove)
+        # Only what was put in by `add`, and only if it is whole.
+        grep -qxF "$begin" "$conf" && grep -qxF "$end" "$conf" || exit 0
+        beside
+        sed "/^$begin\$/,/^$end\$/d" "$conf" >"$new"
+        place
+        ;;
+    *)
+        echo "usage: repo add | remove" >&2
+        exit 2
+        ;;
+esac

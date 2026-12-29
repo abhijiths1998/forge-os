@@ -29,7 +29,7 @@ pub fn read(path: impl AsRef<Path>) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-fn ok(c: &mut Command) -> String {
+pub fn ok(c: &mut Command) -> String {
     let out = c.output().unwrap();
     assert!(out.status.success(), "{c:?}\n{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
@@ -62,6 +62,7 @@ boot_images() {
 die before
 case $name in
 pacman)
+    case "$*" in *"--root"*" -Su"* | *"--root"*" -U "*) echo "$REKINDLE_RUN $*" >>$D/inside ;; esac
     /usr/bin/pacman "$@"
     r=$?
     # What Arch's mkinitcpio hook does after a kernel is installed.
@@ -515,4 +516,47 @@ pub fn loads(into: &Path, soname: &str) -> Vec<u8> {
     let data = bytes(&program);
     std::fs::remove_dir_all(&work).unwrap();
     data
+}
+
+/// gpg as the scripts call it, with the password a person would type, and
+/// homes short enough for gpg's sockets.
+pub struct Gpg {
+    pub dir: PathBuf,
+}
+
+impl Gpg {
+    pub fn new(name: &str) -> Gpg {
+        let dir = PathBuf::from(format!("/tmp/fk-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write(dir.join("bin/gpg"), "#!/bin/sh\nexec /usr/bin/gpg --batch --pinentry-mode loopback --passphrase test \"$@\"\n");
+        ok(Command::new("chmod").arg("+x").arg(dir.join("bin/gpg")));
+        Gpg { dir }
+    }
+
+    pub fn path(&self) -> String {
+        format!("{}:{}", self.dir.join("bin").display(), std::env::var("PATH").unwrap())
+    }
+
+    /// The private half, as utils/make-package-key.sh leaves it.
+    pub fn home(&self) -> PathBuf {
+        self.dir.join("home")
+    }
+
+    /// A repository with the script that makes the key, run.
+    pub fn make_key(&self, repo: &Path) {
+        let utils = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../utils");
+        write(repo.join("utils/make-package-key.sh"), read(utils.join("make-package-key.sh")));
+        std::fs::create_dir_all(repo.join("packages/forge-keyring")).unwrap();
+        ok(Command::new("bash")
+            .arg(repo.join("utils/make-package-key.sh"))
+            .env("PATH", self.path())
+            .env("FORGE_PACKAGE_KEY_HOME", self.home()));
+    }
+}
+
+impl Drop for Gpg {
+    fn drop(&mut self) {
+        let _ = Command::new("gpgconf").arg("--homedir").arg(self.home()).args(["--kill", "all"]).status();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }

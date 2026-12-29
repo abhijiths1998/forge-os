@@ -34,6 +34,8 @@ package() {
     install -Dm755 "$out/rekindle-root" "${pkgdir}/usr/lib/rekindle/rekindle-root"
     install -Dm644 data/org.forgeos.rekindle.policy \
         "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.rekindle.policy"
+    install -Dm644 data/90-rekindle-note.hook "${pkgdir}/usr/share/libalpm/hooks/90-rekindle-note.hook"
+    install -Dm755 data/pacman-note "${pkgdir}/usr/lib/rekindle/pacman-note"
     install -Dm644 data/feed "${pkgdir}/usr/share/rekindle/feed"
     install -d "${pkgdir}/usr/share/rekindle/keys"
     local key

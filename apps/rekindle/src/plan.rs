@@ -293,6 +293,13 @@ mod tests {
         );
         assert!(!got.contains("forge-os-local") && !got.contains("/gone") && !got.contains("DBPath"));
         assert!(got.find("[forge-os]").unwrap() < got.find("[core]").unwrap());
+        // The system's own block, as forge-keyring writes it, gives way to ours.
+        let theirs = config(
+            "[options]\n# >>> forge-keyring\n[forge-os]\nSigLevel = Required DatabaseRequired\nInclude = /etc/pacman.d/forge-mirrorlist\n\n# <<< forge-keyring\n[core]\n",
+            Path::new("/s"),
+        );
+        assert!(!theirs.contains("forge-mirrorlist") && !theirs.contains("Required"), "{theirs}");
+        assert_eq!(theirs.matches("[forge-os]").count(), 1, "{theirs}");
         assert!(got.contains("CheckSpace") && got.contains("IgnorePkg = a"));
         assert!(got.contains("ParallelDownloads = 5"));
         let theirs = config("[options]\nParallelDownloads = 2\n", Path::new("/s"));

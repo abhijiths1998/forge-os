@@ -8,6 +8,7 @@ use std::process::{Command, Output};
 
 struct Repo {
     dir: PathBuf,
+    gpg: Gpg,
 }
 
 fn run(c: &mut Command) -> Output {
@@ -25,7 +26,8 @@ impl Repo {
         }
         write(repo.join("apps/etch/PKGBUILD"), "pkgname=etch\npkgver=1.0\npkgrel=1\n");
         write(repo.join("apps/rekindle/PKGBUILD"), "pkgname=rekindle\npkgver=2.0\npkgrel=1\n");
-        let r = Repo { dir };
+        let r = Repo { dir, gpg: Gpg::new(name) };
+        r.gpg.make_key(&repo);
         r.keys("key");
         write(repo.join("apps/rekindle/data/keys/forge.pub"), read(r.dir.join("key.pub")));
         for n in ["etch", "rekindle"] {
@@ -58,6 +60,8 @@ impl Repo {
             .arg("--dry-run")
             .arg("--key").arg(self.dir.join(key))
             .arg("--public").arg(self.dir.join(format!("{key}.pub")))
+            .arg("--gpg-home").arg(self.gpg.home())
+            .env("PATH", self.gpg.path())
             .env("FORGE_RELEASE_OUT", self.dir.join("out"))
             .env("FORGE_RELEASE_PACKAGES", "etch rekindle")
             .env("FORGE_RELEASE_PREBUILT", self.dir.join("built"))

@@ -30,6 +30,10 @@ pub struct Plan {
     /// Only Forge's packages: the system's part waits.
     #[serde(default)]
     pub alone: bool,
+    /// Forge's installed packages when this was worked out: a plan made before
+    /// pacman upgraded them would put them back.
+    #[serde(default)]
+    pub forge: Vec<String>,
 }
 
 pub enum Fail {
@@ -267,6 +271,7 @@ fn work(
         kernels,
         drivers: plan::driver_packages(&worked.coming),
         alone: !worked.system_waits.is_empty(),
+        forge: super::update::forge_installed(sys, &config, &release),
     };
     write_atomic(&dir.join("plan.json"), &serde_json::to_vec(&plan).map_err(|e| e.to_string())?).map_err(io)?;
     write_atomic(&dir.join("release.json"), &meta[2]).map_err(io)?;
@@ -397,6 +402,8 @@ pub(super) fn running_kernel(sys: &Sys) -> String {
 
 pub(super) fn pacman_command(sys: &Sys, config: &Path, db: &Path) -> Command {
     let mut c = sys.command("pacman");
+    // Read by the note that pacman prints about upgrades made outside Updates.
+    c.env("REKINDLE_RUN", "1");
     c.arg("--config").arg(config).arg("--dbpath").arg(db);
     if !sys.is_real() {
         c.arg("--root").arg(&sys.root).arg("--logfile").arg(sys.path("var/log/pacman.log"));

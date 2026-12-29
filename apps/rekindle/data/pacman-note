@@ -1,0 +1,6 @@
+#!/bin/sh
+# Silent inside Rekindle's own runs.
+[ -n "${REKINDLE_RUN:-}" ] || cat <<'NOTE'
+Forge was upgraded with pacman. Updates (in Settings) is the safer way: it
+keeps a way back to the version before.
+NOTE

@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = hearth
+Target = rekindle
+
+[Action]
+Description = A note about Forge upgraded outside Updates
+When = PostTransaction
+Exec = /usr/lib/rekindle/pacman-note

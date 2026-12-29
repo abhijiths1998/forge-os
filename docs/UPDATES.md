@@ -55,6 +55,32 @@ connection); stable or early versions.
   that driver stops nothing.
 7. Power: at least 30 % battery or plugged in. Room: checked for download, snapshot and /boot.
 
+## [forge-os]: the same packages for pacman (2.0.1)
+
+The package `forge-keyring` trusts Forge's package key and puts this above the first repository of
+`/etc/pacman.conf`, so that `pacman -Syu` also updates Forge:
+
+    [forge-os]
+    SigLevel = Required DatabaseRequired
+    Include = /etc/pacman.d/forge-mirrorlist
+
+- **Its own scriptlet does it**, not the updater: so it comes with the package however that is installed
+  (ISO, Rekindle, pacman) and leaves with it. It is added only when pacman's keyring trusts the key; every
+  other line stays byte for byte; the first change keeps `/etc/pacman.conf.before-forge`. Comment the
+  section out (`#[forge-os]`) to keep it off. Hearth depends on the package.
+- **The server is the newest release** (`releases/latest/download`). So every release holds every package of
+  its database, unchanged ones byte for byte as before (about 290 MB a release), each with a `.sig`. A release
+  is a draft until all of it is there; only stable ones become "Latest". Never publish a release by hand that
+  is marked Latest: it would stop `pacman -Sy` on every computer.
+- **Rekindle does not depend on it.** It drops the section from its own pacman configuration and trusts its
+  minisign signatures as before. After `pacman -Syu` it shows the new version and offers nothing twice; an
+  update prepared before that is refused rather than putting older packages back. pacman prints a short note
+  that Updates keeps a way back.
+- **Once, by the publisher:** `utils/make-package-key.sh`, commit the two files it writes, back up
+  `~/.config/forge-release/gnupg`. The key has no expiry. Until then nothing can be published.
+- **ISO:** the installer adds the section after it has made the keyring. Publish the first signed release
+  before shipping such an image.
+
 ## First step from ForgeDE 1.x
 
 `utils/install-forge-2.sh` stays the way to 2.0, because the old desktop has no

@@ -23,7 +23,9 @@ depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-s
          'python' 'qt6ct' 'adw-gtk-theme' 'wireplumber' 'brightnessctl' 'playerctl' 'xdg-utils'
          # Touchstone, the permission broker: the boxes apps run in, their bus
          # filter, and the sound server whose protocol its filter speaks.
-         'bubblewrap' 'xdg-dbus-proxy' 'pipewire-pulse')
+         'bubblewrap' 'xdg-dbus-proxy' 'pipewire-pulse'
+         # Forge's signing key and repository, so that pacman updates Forge too.
+         'forge-keyring')
 makedepends=('rust' 'cargo' 'flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 # No LTO: makepkg's -flto turns ring's C code (rustls) into GCC LTO objects
 # the linker can't read (undefined ring_core_* symbols). No strip: the Flutter

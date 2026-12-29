@@ -84,7 +84,71 @@ if [ "$(cat $D/scenario)" = soname ]; then
     exit 0
 fi
 
-# SCENARIO=dkms (vm/build.sh): three kernels, and a driver that only ever
+# SCENARIO=repo (vm/build.sh): pacman beside Rekindle, on the signed [forge-os].
+if [ "$(cat $D/scenario)" = repo ]; then
+    server() { echo "Server = http://10.0.2.2:$(cat $D/port)/releases/download/latest-$1" >/etc/pacman.d/forge-mirrorlist; }
+    block() { grep -B1 -A3 '^\[forge-os\]' /etc/pacman.conf | grep -q 'Required DatabaseRequired' || fail "no block: $(cat /etc/pacman.conf)"; }
+    synced() { rm -f /var/lib/pacman/sync/forge-os.db*; pacman -Sy >$D/sync.log 2>&1 || fail "pacman -Sy: $(cat $D/sync.log)"; }
+    case $step in
+    broken)
+        arch none
+        pacman-key --init >/dev/null 2>&1 || fail "no keyring"
+        cp /etc/pacman.conf $D/conf.before
+        pacman -U --noconfirm $D/forge-keyring.pkg.tar.zst >$D/keyring.log 2>&1 || fail "$(cat $D/keyring.log)"
+        block
+        [ "$(grep -n '^\[' /etc/pacman.conf | grep -v options | head -1 | cut -d: -f2)" = "[forge-os]" ] || fail "not first: $(cat /etc/pacman.conf)"
+        say "OK the package added its repository"
+        server unsigned
+        rm -f /var/lib/pacman/sync/forge-os.db*
+        pacman -Sy >$D/sync.log 2>&1 && fail "an unsigned database was taken"
+        say "OK an unsigned database is refused"
+        server 2.1
+        synced
+        pacman -Su --noconfirm >$D/su.log 2>&1 || fail "pacman -Su: $(cat $D/su.log)"
+        pacman -Q hearth | grep -q "1.0-2" || fail "not upgraded: $(cat $D/su.log)"
+        grep -q "safer way" $D/su.log || fail "no note: $(cat $D/su.log)"
+        say "OK upgraded by pacman, signatures checked, with the note"
+        arch good
+        update --no-restart
+        want_state needs-restart
+        next after-pacman
+        systemctl reboot
+        ;;
+    after-pacman)
+        case $kernel in 7.*) ;; *) fail "not the new kernel: $kernel" ;; esac
+        pacman -Q hearth | grep -q "1.0-3" || fail "not updated: $(pacman -Q hearth)"
+        grep -q "safer way" /var/log/rekindle.log && fail "the note was printed inside Rekindle"
+        block
+        server 2.2
+        synced
+        [ -z "$(pacman -Qu)" ] || fail "pacman still sees upgrades: $(pacman -Qu)"
+        say "OK after Rekindle pacman has nothing to do"
+        json back >$D/back.log || fail "back: $(cat $D/back.log)"
+        next after-back
+        say "going back"
+        sleep 5
+        systemctl reboot
+        ;;
+    after-back)
+        case $kernel in 6.18*) ;; *) fail "not the old kernel: $kernel" ;; esac
+        pacman -Q hearth | grep -q "1.0-2" || fail "not the version from before: $(pacman -Q hearth)"
+        block
+        server 2.2
+        synced
+        say "OK went back to what pacman had installed; pacman -Sy still works"
+        pacman -R --noconfirm forge-keyring >$D/remove.log 2>&1 || fail "$(cat $D/remove.log)"
+        cmp -s /etc/pacman.conf $D/conf.before || fail "pacman.conf not as before: $(diff $D/conf.before /etc/pacman.conf)"
+        pacman -Sy >$D/sync.log 2>&1 || fail "pacman -Sy without the package: $(cat $D/sync.log)"
+        say "OK removing the package restores pacman.conf"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
+# SCENARIO=dkms (vm/build.sh):
+ three kernels, and a driver that only ever
 # compiled for the running one, as NVIDIA's on a laptop with LTS beside others.
 if [ "$(cat $D/scenario)" = dkms ]; then
     has() { dkms status | grep -q "^$1/1.0, $2, .*: installed"; }
