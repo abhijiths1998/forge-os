@@ -14,7 +14,8 @@ version=$1 channel=$2 repo=$3
 FLUTTER_URL=https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz
 FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
 
-pacman -Syu --noconfirm --needed git jq curl rust bubblewrap unzip which
+# github-cli: the publishing tests run release.sh, which wants it there.
+pacman -Syu --noconfirm --needed git jq curl rust bubblewrap unzip which github-cli
 useradd -m builder
 cp -a /src /work/repo
 mkdir -p /work/dist /work/previous
