@@ -85,9 +85,11 @@ fn run(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
             }
         }
         ["cancel"] => told(client, "cancel", || client.cancel()),
-        ["restart"] => told(client, "restart", || client.restart()),
+        [word @ ("restart" | "later")] => client.answer(word, None),
+        // From the countdown's notification.
+        [word @ ("restart" | "later"), "--for", update] => client.answer(word, Some(update)),
         ["tonight"] => told(client, "tonight", || client.tonight()),
-        [word @ ("later" | "resume" | "without-undo")] => told(client, word, || Ok(())),
+        [word @ ("resume" | "without-undo")] => told(client, word, || Ok(())),
         // The helper restarts by itself: the running system is no longer the one on disk.
         ["back"] => client.back(),
         ["skip"] => client.skip(),

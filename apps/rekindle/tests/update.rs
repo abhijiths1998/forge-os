@@ -1444,3 +1444,76 @@ fn an_application_alone_needs_no_restart_and_no_countdown() {
     assert_eq!((restarts(&s.pc), called(&s.pc, "pkexec ")), (0, 1));
     assert_eq!(s.pc.client(&["status"]).1["state"], "updated");
 }
+
+// A notification left on the screen answers for the update it spoke of only.
+
+/// What the last countdown notification would answer for.
+fn notified_update(pc: &Computer) -> String {
+    let all = read(pc.dir.join("notified"));
+    let line = all.lines().rfind(|l| l.starts_with("Restarting in")).unwrap();
+    line.rsplit(' ').next().unwrap().to_string()
+}
+
+fn refused(pc: &Computer, update: &str) {
+    let had = restarts(pc);
+    for word in ["restart", "later"] {
+        let (worked, st) = pc.client(&[word, "--for", update]);
+        assert!(!worked && st["error"].as_str().unwrap().contains("no longer waiting"), "{st}");
+    }
+    assert_eq!(restarts(pc), had);
+}
+
+#[test]
+fn an_old_notification_after_a_cancel_restarts_nothing() {
+    let s = start("oldcancel");
+    s.release_21();
+    let run = s.pc.spawn(&["update", "--here"], 30);
+    until(&s.pc, "countdown");
+    let update = notified_update(&s.pc);
+    s.pc.client(&["cancel"]);
+    assert!(finished(run).0);
+    assert!(read(s.pc.dir.join("calls")).contains("CloseNotification u 7"));
+    refused(&s.pc, &update);
+    assert!(!s.pc.client(&["restart"]).0);
+    not_prepared(&s);
+}
+
+#[test]
+fn an_old_notification_after_the_install_restarts_nothing() {
+    let s = start("oldinstalled");
+    s.release_21();
+    let (ok, said) = finished(s.pc.spawn(&["update", "--here"], 1));
+    assert!(ok, "{said}");
+    let update = notified_update(&s.pc);
+    assert!(read(s.pc.dir.join("calls")).contains("CloseNotification u 7"));
+    assert!(s.pc.helper(&["boot-apply"], b"").status.success());
+    refused(&s.pc, &update);
+    assert!(!s.pc.client(&["restart"]).0);
+    assert_eq!(restarts(&s.pc), 1);
+}
+
+#[test]
+fn an_old_notification_does_not_answer_for_the_next_run() {
+    let s = start("oldrun");
+    s.release_21();
+    let run = s.pc.spawn(&["update", "--here"], 30);
+    until(&s.pc, "countdown");
+    let old = notified_update(&s.pc);
+    s.pc.client(&["cancel"]);
+    assert!(finished(run).0);
+    let run = s.pc.spawn(&["update", "--here"], 30);
+    until(&s.pc, "countdown");
+    let new = notified_update(&s.pc);
+    assert_ne!(old, new);
+    refused(&s.pc, &old);
+    assert_eq!(s.pc.client(&["status"]).1["state"], "countdown");
+    let closed = called(&s.pc, "busctl --user");
+    let (worked, st) = s.pc.client(&["later", "--for", &new]);
+    assert!(worked, "{st}");
+    until(&s.pc, "needs-restart");
+    // Put off, the notification goes too.
+    assert_eq!(called(&s.pc, "busctl --user"), closed + 1);
+    s.pc.client(&["restart", "--for", &new]);
+    assert!(finished(run).0);
+    assert_eq!(restarts(&s.pc), 1);
+}

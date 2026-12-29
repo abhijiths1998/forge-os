@@ -18,21 +18,15 @@ connection); stable or early versions.
 closing the window does not stop it. It asks polkit first, by starting `rekindle-root install`,
 which touches nothing until the download arrives on its input, checks it exactly as before,
 and then stays for one word about that one prepared update: `restart`, `tonight` or `cancel`.
-Its input closes when the run is cancelled, fails or the person logs out, and it ends. The
-countdown does not start while the screen is locked, nobody has touched the computer for two
-minutes (ext-idle-notify), or a program blocks shutdown or sleep (`systemd-inhibit`). "Later"
-keeps the update prepared; "Install when I shut down" then needs no password as long as the
-run is there. Applications alone need no restart and get no countdown.
-
-**"Update", one password.** The click starts `rekindle update`, a process of its own, so
-closing the window does not stop it. It asks polkit first, by starting `rekindle-root install`,
-which touches nothing until the download arrives on its input, checks it exactly as before,
-and then stays for one word about that one prepared update: `restart`, `tonight` or `cancel`.
 Its input closes when the run is cancelled or fails, or the person logs out, and it ends. The
 countdown does not start while the screen is locked, nobody has touched the computer for two
 minutes (ext-idle-notify), or a program blocks shutdown or sleep (`systemd-inhibit`). "Later"
 keeps the update prepared; "Install when I shut down" then needs no password as long as the
 run is there. Applications alone need no restart and get no countdown.
+
+Answers to a run (restart, cancel, and the yes to updating with no way back) are not protected
+against other programs of the same user, which can write them or act as the page does; root
+still installs only what it has verified itself, and only after that user's password.
 
 ## How
 

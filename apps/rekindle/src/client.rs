@@ -684,8 +684,33 @@ impl Client {
         self.root_step(&["cancel"])
     }
 
+    /// Names the update that is prepared, if one is.
+    fn prepared_id(&self) -> Option<String> {
+        let root = State::load(&self.sys);
+        (root.phase == Phase::Prepared).then(|| root.stamp.to_string())
+    }
+
+    /// "restart" or "later". `about` is the update a notification spoke of: one
+    /// that has been left on the screen must not restart a computer for an
+    /// update that was cancelled, installed or replaced since.
+    pub fn answer(&self, word: &str, about: Option<&str>) -> Result<(), String> {
+        let ready = self.prepared_id();
+        if ready.is_none() || about.is_some_and(|a| ready.as_deref() != Some(a)) {
+            let Some(_) = about else {
+                return Err("Nothing is ready to install, so nothing was done.".into());
+            };
+            let why = "That notification was about an update that is no longer waiting. Nothing was done.";
+            let _ = self.notify("Nothing was restarted", why);
+            return Err(why.into());
+        }
+        if self.tell_run(word)? || word != "restart" {
+            return Ok(());
+        }
+        self.restart()
+    }
+
     /// Restarts into the prepared update, when no run is there to do it.
-    pub fn restart(&self) -> Result<(), String> {
+    fn restart(&self) -> Result<(), String> {
         // Kept for tonight, it has to be asked for again before a restart.
         if State::load(&self.sys).tonight {
             self.root_step(&["restart"])?;

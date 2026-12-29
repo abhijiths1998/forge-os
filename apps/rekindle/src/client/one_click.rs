@@ -30,6 +30,20 @@ pub struct Progress {
 const WORDS: [&str; 7] = ["restart", "later", "tonight", "cancel", "pause", "resume", "without-undo"];
 const CANCELLED: &str = "cancelled";
 
+/// The countdown's notification, which goes when the countdown does: cancelled,
+/// put off, held up or run out.
+struct Notice<'a> {
+    client: &'a Client,
+    /// Where the notification's number is written.
+    at: PathBuf,
+}
+
+impl Drop for Notice<'_> {
+    fn drop(&mut self) {
+        self.client.withdraw(&self.at);
+    }
+}
+
 /// The root part, waiting for us.
 struct Helper {
     child: Child,
@@ -133,6 +147,8 @@ impl Client {
     pub fn update(&self, without_undo: bool) -> Result<(), String> {
         let _held = lock(&self.state.join("update.lock")).ok_or("An update is already under way.")?;
         let _ = std::fs::remove_file(self.state.join("run.command"));
+        // What a run that was killed left is not what this one is doing.
+        let _ = std::fs::remove_file(self.state.join("run.json"));
         let mut at = Progress::default();
         self.show(&mut at, "updating", "Looking for updates", Some(1), 0);
         let mut mine = self.mine();
@@ -142,6 +158,7 @@ impl Client {
         self.save(&mine)?;
         let done = self.run_update(&mut at, without_undo);
         let _ = std::fs::remove_file(self.state.join("run.command"));
+        let _ = std::fs::remove_file(self.state.join("run.json"));
         match done {
             Ok(()) => Ok(()),
             Err(why) if why == CANCELLED => Ok(()),
@@ -442,19 +459,27 @@ impl Client {
             return Err(CANCELLED.into());
         }
         let countdown = Duration::from_secs(seconds("COUNTDOWN", 60));
+        let Some(update) = self.prepared_id() else { return Ok(()) };
         // None while waiting, or after "Later".
-        let mut until: Option<Instant> = None;
+        let mut until: Option<(Instant, Notice)> = None;
         let mut later = false;
         let mut told = String::new();
         let mut looked = Instant::now() - Duration::from_secs(60);
         let mut busy = None;
         loop {
+            // Cancelled from elsewhere, installed, or another one prepared.
+            if self.prepared_id().as_ref() != Some(&update) {
+                return Ok(());
+            }
             match self.command_word().as_deref() {
                 Some("cancel") => {
                     helper.tell("cancel")?;
                     return helper.end().map_err(|(_, why)| why);
                 }
-                Some("restart") => return self.restart_into(helper),
+                Some("restart") => {
+                    drop(until.take());
+                    return self.restart_into(helper);
+                }
                 Some("later") => {
                     later = true;
                     until = None;
@@ -469,10 +494,6 @@ impl Client {
             // Logged out: the helper's input closes with this process, and the
             // prepared update installs at the next restart.
             if session.ended() || helper.gone() {
-                return Ok(());
-            }
-            // Cancelled from elsewhere, or installed.
-            if State::load(&self.sys).phase != Phase::Prepared {
                 return Ok(());
             }
             if looked.elapsed() >= Duration::from_secs(seconds("POLL", 3)) {
@@ -490,15 +511,15 @@ impl Client {
                 }
                 self.show(at, "waiting-restart", why, Some(100), 0);
             } else {
-                let end = *until.get_or_insert_with(|| {
-                    let _ = self.announce_restart(countdown.as_secs());
-                    Instant::now() + countdown
-                });
+                let end = until
+                    .get_or_insert_with(|| (Instant::now() + countdown, self.announce_restart(countdown.as_secs(), &update)))
+                    .0;
                 let left = end.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     // Looked at once more, at the last moment.
                     busy = session.busy();
                     if busy.is_none() {
+                        drop(until.take());
                         return self.restart_into(helper);
                     }
                     continue;
@@ -520,24 +541,52 @@ impl Client {
     }
 
     /// A countdown nobody can see is no warning: a notification with both
-    /// answers, and the page if it is not open.
-    fn announce_restart(&self, seconds: u64) -> Result<(), String> {
+    /// answers, and the page if it is not open. The answers name the update.
+    fn announce_restart(&self, seconds: u64, update: &str) -> Notice<'_> {
         let head = format!("Restarting in {seconds} seconds");
         let text = "Save your work to let the update install.";
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let notice = Notice { client: self, at: self.state.join(format!("countdown.{now}")) };
         if !self.sys.is_real() {
-            return self.sys.run("notify-send", &[&head, text]).map(|_| ());
+            let _ = self.sys.run("notify-send", &[&head, text, "--for", update]);
+            let _ = std::fs::write(&notice.at, "7\n");
+            return notice;
         }
-        let script = "a=$(notify-send -a Forge -i org.forgeos.temper -u critical -t \"$3\" -A restart='Restart now' -A later='Later' -- \"$1\" \"$2\") && [ -n \"$a\" ] && exec rekindle \"$a\"";
+        // The first line is the notification's number, the second the answer.
+        let script = "notify-send -p -a Forge -i org.forgeos.temper -u critical -t \"$3\" -A restart='Restart now' -A later='Later' -- \"$1\" \"$2\" >\"$4\"; a=$(sed -n 2p \"$4\" 2>/dev/null); [ -n \"$a\" ] && exec rekindle \"$a\" --for \"$5\"";
         let mut c = Command::new("/usr/bin/systemd-run");
-        c.args(["--user", "--collect", "--quiet", "--", "/usr/bin/sh", "-c", script, "sh", &head, text, &(seconds * 1000).to_string()]);
-        output(&mut c)?;
+        c.args(["--user", "--collect", "--quiet", "--", "/usr/bin/sh", "-c", script, "sh", &head, text])
+            .arg((seconds * 1000).to_string())
+            .arg(&notice.at)
+            .arg(update);
+        let _ = output(&mut c);
         let seen = std::fs::metadata(self.state.join("seen")).and_then(|m| m.modified()).ok();
         if seen.is_none_or(|t| t.elapsed().is_ok_and(|e| e > Duration::from_secs(5))) {
             let mut c = Command::new("/usr/bin/systemd-run");
             c.args(["--user", "--collect", "--quiet", "--property=KillMode=process", "--", "/usr/bin/temper", "--page", "updates"]);
             let _ = output(&mut c);
         }
-        Ok(())
+        notice
+    }
+
+    /// Takes a countdown's notification off the screen.
+    fn withdraw(&self, at: &Path) {
+        // Its number may still be on the way.
+        let mut number = None;
+        for _ in 0..20 {
+            number = std::fs::read_to_string(at).ok().and_then(|s| s.lines().next()?.trim().parse::<u32>().ok());
+            if number.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_file(at);
+        let Some(number) = number else { return };
+        let mut c = if self.sys.is_real() { Command::new("/usr/bin/busctl") } else { self.sys.command("busctl") };
+        let _ = output(c.args([
+            "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "CloseNotification", "u", &number.to_string(),
+        ]));
     }
 
     /// The page's poll: it is open.

@@ -276,6 +276,9 @@ fn work(
     write_atomic(&dir.join("plan.json"), &serde_json::to_vec(&plan).map_err(|e| e.to_string())?).map_err(io)?;
     write_atomic(&dir.join("release.json"), &meta[2]).map_err(io)?;
     state.phase = Phase::Prepared;
+    state.stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
     state.save(sys)?;
     step("prepared");
     Ok(Ready::ForRestart)

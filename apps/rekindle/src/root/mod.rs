@@ -48,6 +48,8 @@ pub struct State {
     pub from: String,
     pub message: String,
     pub when: u64,
+    /// Tells one prepared update from every other, for answers that come late.
+    pub stamp: u64,
     /// Starts of the new system that nobody has yet logged in to.
     pub starts: u32,
     pub tonight: bool,
