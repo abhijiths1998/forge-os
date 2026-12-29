@@ -241,6 +241,17 @@ check "large is gone, medium stays, nothing in use" bash -c "[[ ! -e '${MODEL}' 
 run remove medium --yes
 check "the last one takes colibri with it" bash -c "[[ ! -e '${DATA}' && ! -e '${STATE}' && ! -e '${XDG_DATA_HOME}/colibri' ]]"
 
+# --- a whole file that was checked under another name (a drive that came back) -------
+fresh again
+run install large
+check "installed" wait_phase "done"
+: >"${XDG_STATE_HOME:-${HOME}/.local/state}/forge-assistant/verified"
+rm -rf "${DATA}/installed" "${XDG_STATE_HOME:-${HOME}/.local/state}/forge-assistant/job.json"
+: >"${T}/ctl/requests"
+run install large
+check "whole files already there are checked" wait_phase "done"
+check "and not downloaded again" bash -c "! grep -q gguf '${T}/ctl/requests'"
+
 # --- check its files, move it to another drive -----------------------------------
 fresh move
 run install large
@@ -287,7 +298,7 @@ check "every file whole, checked, no part" whole "${MODEL}"
 check "the cut download went on where it stopped" grep -qE 'GET .*\.gguf|GET /colibri/install.sh bytes=' "${T}/ctl/requests"
 check "with a Range request" grep -qE 'bytes=[1-9]' "${T}/ctl/requests"
 check "the importer got the first part and the MTP head" grep -qF "import ${MODEL}/Q/m-00001-of-00002.gguf ${DATA}/model-large --mode link --mtp ${MODEL}/MTP/mtp-m.gguf" "${FAKE}/colibri"
-check "colibri is set up apart from the user's own, on the pinned feed" grep -qF "setup --model-dir ${DATA}/model-large --no-start --yes --no-browser home=${DATA}/colibri feed=${URL}/colibri" "${FAKE}/colibri"
+check "colibri is set up apart from the user's own, on the pinned feed" grep -qF "setup --model-dir ${DATA}/model-large --no-start --yes --no-browser home=${DATA}/colibri feed=${URL}/colibri/colibri-components.json" "${FAKE}/colibri"
 check "mind.conf: choice and model, the rest kept" test "$(cat "${CONF}")" = "model=qwen3:4b
 large_model=${DATA}/model-large
 assistant=large"

@@ -354,6 +354,18 @@ fetch() {
         return 0
     fi
     need_drive
+    # Whole, but not checked under this name: a drive that came back as another
+    # folder, say. Checked now, and only fetched again if it is wrong.
+    if [[ -f ${final} && $(size_of "${final}") == "${size}" ]]; then
+        job_set --argjson d $((before + size)) '.phase = "verifying" | .done = $d | .rate = 0'
+        sha_of "${final}"
+        need_drive
+        if [[ ${SHA} == "${sha}" ]]; then
+            record "${final}"
+            printf '%s  %s\n' "${sha}" "${final}" >>"${STATE}/verified"
+            return 0
+        fi
+    fi
     mkdir -p "$(dirname "${final}")" 2>/dev/null || fail "Couldn't write to $(dirname "${final}")."
     record "${part}"
     while :; do
@@ -424,7 +436,7 @@ install_colibri() {
 }
 
 colibri() {
-    COLI_SETUP_HOME="${SETUP_HOME}" COLIBRI_FEED="$(cat_ .colibri.base)" "${COLIBRI_HOME}/terminal/bin/colibri" "$@"
+    COLI_SETUP_HOME="${SETUP_HOME}" COLIBRI_FEED="$(cat_ .colibri.base)/colibri-components.json" "${COLIBRI_HOME}/terminal/bin/colibri" "$@"
 }
 
 # A colibri model folder over the GGUF files, which stay where they are.
