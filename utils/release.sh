@@ -166,7 +166,8 @@ tag="v$version"
     echo "note: uncommitted changes are NOT in this release"
 
 # The package names, from the build script itself; the editors are optional.
-list() { sed -n "/^$1=(/,/)/p" "$ROOT/utils/build-forge-2.sh" | sed "s/^$1=(//; s/).*//"; }
+# The list ends at the first ")", which may be on the line it starts on.
+list() { awk -v n="$1=(" 'index($0, n) == 1 { on = 1; $0 = substr($0, length(n) + 1) } on { e = sub(/\).*/, ""); print; if (e) exit }' "$ROOT/utils/build-forge-2.sh"; }
 read -r -d '' -a all < <(list all) || true
 read -r -d '' -a editors < <(list editors) || true
 [[ " ${all[*]} " == *" rekindle "* ]] || all+=(rekindle)
