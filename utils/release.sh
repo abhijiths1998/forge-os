@@ -153,7 +153,22 @@ read -r -d '' -a editors < <(list editors) || true
 [[ " ${all[*]} " == *" rekindle "* ]] || all+=(rekindle)
 names=("${all[@]}")
 [[ -z ${FORGE_RELEASE_PACKAGES:-} ]] || read -r -a names <<<"$FORGE_RELEASE_PACKAGES"
-[[ -z ${FORGE_RELEASE_PACKAGES:-} ]] && names+=("${editors[@]}")
+if [[ -z ${FORGE_RELEASE_PACKAGES:-} ]]; then
+    # An editor this computer cannot build is left out, unless computers have it
+    # already: then it has to stay, and build-forge-2.sh says what is missing.
+    for e in "${editors[@]}"; do
+        case $e in
+            smithy) needs=nvim ;;
+            drophammer) needs=emacs ;;
+            *) needs=true ;;
+        esac
+        if command -v "$needs" >/dev/null || { ((have_previous)) && grep -q "\"name\": \"$e\"" "$prev/release.json"; }; then
+            names+=("$e")
+        else
+            echo "note: $e is NOT in this release: building it needs $needs"
+        fi
+    done
+fi
 
 new="$OUT/$version"
 rm -rf "$new"
