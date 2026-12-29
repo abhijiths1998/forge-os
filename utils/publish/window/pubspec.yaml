@@ -1,0 +1,22 @@
+name: forge_publish
+description: "Publishing a release of Forge OS, for the publisher only. Not part of any package."
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.5
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  forge_ui:
+    path: ../../../apps/forge_ui
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

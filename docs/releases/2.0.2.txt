@@ -1,0 +1,2 @@
+# Shown in Updates and on the release page. One "Title: text" a line.
+One-click updates: Click Update and enter your password once. Forge downloads, checks and prepares everything by itself, even with the window closed, then counts down before it restarts. Choose Later if you are in the middle of something.

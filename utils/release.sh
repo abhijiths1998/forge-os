@@ -22,6 +22,12 @@
 #                             (~/.config/forge-release/gnupg, made once by
 #                             utils/make-package-key.sh)
 #   --keyring DIR             its public half, if not packages/forge-keyring
+#   --build-only DIR          what GitHub runs (utils/publish/ci-build.sh): build
+#                             and list into DIR, sign and upload nothing
+#   --from-github             publish what GitHub built from this commit, signed
+#                             by the helper with the stored passwords; started
+#                             by utils/publish.sh (docs/PUBLISHING.md)
+#   --yes                     do not ask again (only with --from-github)
 #
 # Every release holds every package of its database, each with its signature,
 # so that pacman can take them all from the newest one. It is uploaded as a
@@ -38,10 +44,130 @@ OUT="${FORGE_RELEASE_OUT:-$ROOT/de/target/release-feed}"
 LIVE="etch daymark cinder bloomery prospector ingot patina quench diecast weld smelter striker firstheat meniscus forge-games"
 
 die() { echo "release: $*" >&2; exit 1; }
+# >>> shared with the publishing helper
+# What turns built packages into what gets signed, and the checks of a build
+# from GitHub. utils/publish/install.sh copies this block, up to "<<<", to where
+# only root can change it, for the helper.
+
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+
+# The database: the previous one with the new packages in and the dropped out.
+assemble_db() { # dir-with-the-new-packages previous-release-dir-or-empty name...
+    local new=$1 prev=$2 n
+    shift 2
+    if [[ -n $prev ]]; then cp "$prev/forge-os.db" "$new/forge-os.db.tar.gz"; fi
+    repo-add --quiet "$new/forge-os.db.tar.gz" "$new"/*.pkg.tar.zst
+    if [[ -n $prev ]]; then
+        for n in $(jq -r '.packages[].name' "$prev/release.json"); do
+            [[ " $* " == *" $n "* ]] || repo-remove --quiet "$new/forge-os.db.tar.gz" "$n" 2>/dev/null || true
+        done
+    fi
+    cp --remove-destination "$new/forge-os.db.tar.gz" "$new/forge-os.db"
+    rm -f "$new"/forge-os.db.tar.gz* "$new"/forge-os.files*
+}
+
+# The database must list exactly these package files.
+db_matches() { # database file...
+    local db=$1 listed there
+    shift
+    listed=$(bsdtar -xOf "$db" '*/desc' | awk 'f { print; f = 0 } /^%FILENAME%$/ { f = 1 }' | sort)
+    there=$(for f in "$@"; do basename "$f"; done | sort)
+    [[ $listed == "$there" ]] && return 0
+    echo "the database and the packages do not match:" >&2
+    diff <(echo "$listed") <(echo "$there") >&2
+}
+
+# Whether FILE.sig is a signature of FILE by exactly that key. gpgv trusts the
+# committed key and nothing else.
+good_signature() { # keyring.gpg fingerprint file
+    [[ -f $3.sig ]] && gpgv --keyring "$(readlink -f "$1")" --status-fd 1 "$3.sig" "$3" 2>/dev/null |
+        awk -v f="$2" '$2 == "VALIDSIG" && $NF == f { ok = 1 } END { exit !ok }'
+}
+
+WORKFLOW=.github/workflows/release.yml
+
+# Whether GitHub attests that FILE was made by the release workflow of exactly
+# this commit of this repository, on GitHub's own runner. Offline but for
+# GitHub's signing roots: no login is needed.
+verify_attestation() { # gh file bundle repository commit
+    "$1" attestation verify "$2" --bundle "$3" --repo "$4" --signer-workflow "$4/$WORKFLOW" \
+        --source-digest "$5" --signer-digest "$5" --deny-self-hosted-runners >/dev/null
+}
+
+# DIR holds a build as release.sh --build-only left it, and nothing else: it
+# says what was asked for, and every file is there unchanged.
+check_build() { # dir version commit repository channel
+    local dir=$1 there listed
+    jq -e --arg version "$2" --arg commit "$3" --arg repo "$4" --arg channel "$5" '
+        def name: type == "string" and test("^[a-z0-9][a-z0-9._+-]*$");
+        def hash: type == "string" and test("^[0-9a-f]{64}$");
+        .format == 1 and .repository == $repo and .version == $version and .commit == $commit
+        and .channel == $channel and (.min_from | type == "string" and test("^[0-9]+(\\.[0-9]+)*$"))
+        and (.names | length > 0 and all(name)) and (.optional | all(name)) and (.live | all(name))
+        and (.built | length > 0 and all(hash)) and (.keep | all(hash))
+        and ((.built + .keep | keys) == (.names | unique)) and ((.built | keys) - (.keep | keys) == (.built | keys))
+        and (.files | all(hash) and (keys | all(. == "notes.txt" or test("^[A-Za-z0-9][A-Za-z0-9._+-]*\\.pkg\\.tar\\.zst$"))))
+        and (.files | has("notes.txt"))' "$dir/build.json" >/dev/null || {
+        echo "build.json is not a build of Forge $2 from commit ${3:0:12} of $4 for $5" >&2
+        return 1
+    }
+    there=$(cd "$dir" && find . -mindepth 1 -printf '%P\n' | LC_ALL=C sort)
+    listed=$(jq -r '.files + {"build.json": ""} | keys[]' "$dir/build.json" | LC_ALL=C sort)
+    [[ $there == "$listed" ]] || {
+        echo "the build's files are not the ones it lists (< listed, > there):" >&2
+        diff <(echo "$listed") <(echo "$there") >&2 || true
+        return 1
+    }
+    (cd "$dir" && jq -r '.files | to_entries[] | "\(.value)  \(.key)"' build.json | sha256sum --status --strict -c -) || {
+        echo "a file of the build was changed: its checksum does not fit" >&2
+        return 1
+    }
+}
+
+# The build's new packages are the ones it says, each newer than the release
+# before had it, and what it keeps is unchanged since that release.
+check_fits() { # dir previous-release.json-or-empty
+    local dir=$1 prev=$2 p info name new old seen=" "
+    for p in "$dir"/*.pkg.tar.zst; do
+        info=$(bsdtar -xOqf "$p" .PKGINFO)
+        name=$(sed -n 's/^pkgname = //p' <<<"$info")
+        new=$(sed -n 's/^pkgver = //p' <<<"$info")
+        if [[ $seen == *" $name "* ]] || ! jq -e --arg n "$name" '.built | has($n)' "$dir/build.json" >/dev/null; then
+            echo "${p##*/} is not a package the build was to make" >&2
+            return 1
+        fi
+        seen+="$name "
+        [[ -n $prev ]] || continue
+        old=$(jq -r --arg n "$name" '.packages[] | select(.name == $n) | .version' "$prev")
+        [[ -z $old ]] || (($(vercmp "$new" "$old") > 0)) || {
+            echo "$name $new is not newer than the released $old: build again" >&2
+            return 1
+        }
+    done
+    (($(jq '.built | length' "$dir/build.json") == $(wc -w <<<"$seen"))) || {
+        echo "a package the build was to make is not there" >&2
+        return 1
+    }
+    [[ -n $prev ]] || { jq -e '.keep == {}' "$dir/build.json" >/dev/null || { echo "the build keeps packages of a release that is not there" >&2; return 1; }; return 0; }
+    jq -e --slurpfile prev "$prev" '
+        . as $b | $b.keep | to_entries | all(. as $k |
+            any($prev[0].packages[]; .name == $k.key and .source == $k.value))' "$dir/build.json" >/dev/null || {
+        echo "the build keeps a package that changed since the release before: build again" >&2
+        return 1
+    }
+}
+
+# "file sha256 tag" of every package the build keeps from earlier releases.
+kept_files() { # build.json previous-release.json
+    jq -r --slurpfile b "$1" '
+        . as $r | $r.packages[] | select(.name as $n | $b[0].keep | has($n)) | .file as $f
+        | $r.files[] | select(.name == $f) | "\(.name) \(.sha256) \(.tag)"' "$2"
+}
+# <<< shared
 
 version="" channel=stable key="$HOME/.config/forge-release/forge.key" min_from=2.0
 urgent=- bad="" notes="" rebuild=0 libcheck=1 dry=0 refresh=0 previous="" public="" days=60
-gpg_home="" keyring=""
+gpg_home="" keyring="" build_only="" from_github=0 yes=0
 while (($#)); do
     case $1 in
         --channel) channel=$2; shift ;;
@@ -59,7 +185,10 @@ while (($#)); do
         --keyring) keyring=$2; shift ;;
         --days) days=$2; shift ;;
         --refresh) refresh=1 ;;
-        -h | --help) sed -n '2,31p' "$0"; exit 0 ;;
+        --build-only) build_only=$2; shift ;;
+        --from-github) from_github=1 ;;
+        --yes) yes=1 ;;
+        -h | --help) sed -n '2,37p' "$0"; exit 0 ;;
         -*) die "unknown option $1" ;;
         *) [[ -z $version ]] || die "one version"; version=$1 ;;
     esac
@@ -67,11 +196,19 @@ while (($#)); do
 done
 [[ $channel == stable || $channel == early ]] || die "--channel is stable or early"
 ((refresh)) || [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "give the version, like 2.1 (or --refresh)"
-[[ -r $key ]] || die "no secret key at $key (make one: see apps/rekindle/data/keys/README)"
+[[ -n $build_only ]] || ((from_github)) || [[ -r $key ]] || die "no secret key at $key (make one: see apps/rekindle/data/keys/README)"
+[[ -z $build_only || -n $notes ]] || notes="$ROOT/docs/releases/$version.txt"
 [[ -z $notes || -r $notes ]] || die "cannot read $notes"
 public=${public:-$ROOT/apps/rekindle/data/keys/forge.pub}
 [[ -r $public ]] || die "no public key at $public"
-if ((!dry)); then
+[[ -z $build_only ]] || ((!dry && !refresh && !from_github)) || die "--build-only goes without --dry-run, --refresh and --from-github"
+if ((from_github)); then
+    ((!dry && !refresh && !rebuild)) || die "--from-github goes without --dry-run, --refresh and --rebuild"
+    [[ -z $notes$bad$previous && $urgent == - ]] ||
+        die "--from-github takes the notes from the build and keeps the list's warnings: no --notes, --bad, --urgent or --previous"
+fi
+((!yes || from_github)) || die "--yes is for --from-github"
+if ((!dry)) && [[ -z $build_only ]]; then
     command -v gh >/dev/null || die "gh is needed to publish"
     [[ -z $previous ]] || die "--previous is for --dry-run"
     git -C "$ROOT" cat-file -e "HEAD:apps/rekindle/data/keys/$(basename "$public")" 2>/dev/null ||
@@ -81,18 +218,29 @@ fi
 # Tests publish to a "test/" repository, with a stand-in for gh.
 testing=0
 ((!dry)) && [[ $REPO_NAME != test/* ]] || testing=1
+# There, gh and pkexec are stand-ins, and the real ones are never used.
+if ((from_github && testing)); then
+    [[ -x ${FORGE_PUBLISH_TEST_BIN:-}/gh && -x $FORGE_PUBLISH_TEST_BIN/pkexec ]] || die "no stand-ins for gh and pkexec (FORGE_PUBLISH_TEST_BIN)"
+    PATH="$FORGE_PUBLISH_TEST_BIN:$PATH"
+fi
 
 # Without the package key nothing new can be published (--refresh signs no package).
 if ((!refresh)); then
     command -v jq >/dev/null || die "jq is needed (sudo pacman -S jq)"
+    keyring=${keyring:-$ROOT/packages/forge-keyring}
+fi
+# The secret halves are needed only where the signing is done here.
+if ((!refresh && !from_github)) && [[ -z $build_only ]]; then
     gpg_home=${gpg_home:-$HOME/.config/forge-release/gnupg}
     keyring=${keyring:-$ROOT/packages/forge-keyring}
     [[ -s $keyring/forge.gpg && -s $keyring/forge-trusted ]] ||
         die "no package key in $keyring: run utils/make-package-key.sh once and commit what it writes"
     fingerprint=$(head -1 "$keyring/forge-trusted" | cut -d: -f1)
+    # shellcheck disable=SC2015
     [[ -d $gpg_home ]] && gpg --homedir "$gpg_home" --batch --list-secret-keys "$fingerprint" >/dev/null 2>&1 ||
         die "the secret half of the package key $fingerprint is not in $gpg_home"
     if ((!dry)); then
+        # shellcheck disable=SC2015
         for f in forge.gpg forge-trusted; do
             git -C "$ROOT" cat-file -e "HEAD:packages/forge-keyring/$f" 2>/dev/null &&
                 git -C "$ROOT" diff --quiet HEAD -- "packages/forge-keyring/$f" ||
@@ -121,7 +269,7 @@ if [[ -n $previous ]]; then
     cp "$previous"/release.json "$previous"/release.json.minisig "$previous"/forge-os.db \
         "$previous/channel-$channel.json" "$previous/channel-$channel.json.minisig" "$prev/"
     have_previous=1
-elif ((!dry)); then
+elif ((!dry)) && [[ -z $build_only ]]; then
     if gh release view feed --repo "$REPO_NAME" >/dev/null 2>&1; then
         gh release download feed --repo "$REPO_NAME" --dir "$prev" \
             --pattern "channel-$channel.json" --pattern "channel-$channel.json.minisig"
@@ -162,7 +310,7 @@ serial=$(date +%s)
 # is never built on. Kept beside the key, which outlives the build folders.
 record="$(dirname "$key")/signed-$channel"
 remember() { echo "$serial $1" >"$record"; }
-if ((have_previous)); then
+if ((have_previous)) && [[ -z $build_only ]]; then
     listed=$(sed -n 's/^ *"serial": \([0-9]*\),\?$/\1/p' "$prev/channel-$channel.json" | head -1)
     if [[ -r $record ]]; then
         read -r last last_tag <"$record"
@@ -174,6 +322,118 @@ delete $record and run this again."
             "is the newest one (serial $listed, $(date -d "@$listed" '+%F %R')); it is recorded in $record from now on."
     fi
 fi
+
+# The unchanged files, "name sha256 tag" on standard input, into $new/kept: from
+# an earlier run's folder or from the release that first had them.
+fetch_kept() {
+    local name hash from found f
+    while read -r name hash from; do
+        found=""
+        for f in "$OUT"/*/"$name" "$OUT"/*/kept/"$name" "$OUT"/build/pkgs/"$name" ${previous:+"$previous/$name"}; do
+            [[ $f != "$new/"* && -f $f && $(sum "$f") == "$hash" ]] || continue
+            found=$f
+            break
+        done
+        if [[ -n $found ]]; then
+            cp --reflink=auto "$found" "$new/kept/$name"
+        else
+            ((!dry)) || die "$name (unchanged, from $from) is not on this computer"
+            echo "==> fetching $name from $from"
+            gh release download "$from" --repo "$REPO_NAME" --dir "$new/kept" --pattern "$name"
+            [[ $(sum "$new/kept/$name") == "$hash" ]] || die "$name in $from is not the file that was published"
+        fi
+    done
+}
+
+# Whether GitHub has that commit, on a branch or under a tag.
+on_origin() { # repository-folder commit
+    git -C "$1" fetch --quiet origin || die "GitHub cannot be reached"
+    [[ -n $(git -C "$1" branch -r --contains "$2" --list 'origin/*') ]] ||
+        git -C "$1" ls-remote origin | grep -q "^$2"
+}
+
+# What the build hands to the publisher: the new packages, the notes, and
+# build.json naming every package of the release and every file's checksum.
+# GitHub attests it, and the helper signs nothing that is not in it.
+write_build() {
+    local f
+    [[ -f $notes ]] || die "no notes: write docs/releases/$version.txt first (or --notes FILE)"
+    [[ ! -e $build_only ]] || [[ -z $(ls -A "$build_only") ]] || die "$build_only is not empty"
+    mkdir -p "$build_only"
+    cp "$new"/*.pkg.tar.zst "$build_only/"
+    cp "$notes" "$build_only/notes.txt"
+    (cd "$build_only" && sha256sum -- *.pkg.tar.zst notes.txt) |
+        jq -Rn --arg repo "$REPO_NAME" --arg version "$version" --arg channel "$channel" \
+            --arg commit "$(git -C "$ROOT" rev-parse HEAD)" --arg min_from "$min_from" \
+            --arg optional "${editors[*]}" --arg live "$LIVE" --arg names "${names[*]}" \
+            --rawfile built "$OUT/built" --rawfile keep "$OUT/keep" '
+            def words: split(" ") | map(select(length > 0));
+            def pairs: split("\n") | map(select(length > 0) | split(" ") | {(.[0]): .[1]}) | add // {};
+            {format: 1, repository: $repo, version: $version, channel: $channel, commit: $commit,
+             min_from: $min_from, names: ($names | words), optional: ($optional | words),
+             live: ($live | words), built: ($built | pairs), keep: ($keep | pairs),
+             files: ([inputs | capture("^(?<h>[0-9a-f]{64})  (?<n>.+)$") | {(.n): .h}] | add)}' \
+            >"$build_only/build.json"
+    echo "==> built into $build_only"
+}
+
+# What is in $new with its packages, shown, asked about and uploaded.
+ship() {
+    # Packages first and the database last.
+    assets=()
+    for f in "${packages[@]}"; do assets+=("$f" "$f.sig"); done
+    assets+=("$new/release.json" "$new/release.json.minisig" "$new/forge-os.db" "$new/forge-os.db.sig")
+    echo
+    echo "Would publish on github.com/$REPO_NAME, from commit $(git -C "$ROOT" rev-parse --short HEAD):"
+    echo "  new release $tag:"
+    for f in "${assets[@]}"; do printf '    %10s  %s\n' "$(numfmt --to=iec "$(stat -c %s "$f")")" "$(basename "$f")"; done
+    echo "  release feed (replaced): channel-$channel.json, channel-$channel.json.minisig"
+    sed 's/^/    /' "$new/channel-$channel.json"
+    echo
+    echo "Everything is in $new."
+    ((!dry)) || [[ -n ${FORGE_RELEASE_REMEMBER:-} ]] || { echo "dry run: nothing was uploaded"; exit 0; }
+    ((dry || yes)) || confirm "$version"
+    # A draft, which nobody is given, takes the files; only when all of them are
+    # there is it published, in one step, and only then the list that points at it.
+    on_github() { gh release view "$tag" --repo "$REPO_NAME" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'; }
+    publish() {
+        local f name line have want=" " latest=--latest
+        [[ -n $draft ]] || gh release create "$tag" --repo "$REPO_NAME" --draft --title "Forge $version" --notes-file "$notes" \
+            --target "$(git -C "$ROOT" rev-parse HEAD)"
+        have=$(on_github)
+        for f in "${assets[@]}"; do
+            name=$(basename "$f")
+            want+="$name "
+            line="$name $(stat -c %s "$f") sha256:$(sum "$f")"
+            ! grep -qxF "$line" <<<"$have" || continue
+            gh release upload "$tag" --repo "$REPO_NAME" --clobber "$f" ||
+                die "the upload stopped. $tag is still a draft: run the same command again to finish it"
+        done
+        # What an earlier try left and this one has no use for.
+        while read -r name _; do
+            [[ -z $name || $want == *" $name "* ]] || gh release delete-asset "$tag" "$name" --repo "$REPO_NAME" --yes
+        done <<<"$have"
+        have=$(on_github)
+        for f in "${assets[@]}"; do
+            name=$(basename "$f")
+            line="$name $(stat -c %s "$f")"
+            # GitHub does not give a checksum for every asset; the size is given.
+            grep -qxF -e "$line sha256:$(sum "$f")" -e "$line null" -e "$line " <<<"$have" ||
+                die "$name is not right on GitHub. $tag is still a draft: run the same command again"
+        done
+        (($(grep -c . <<<"$have") == ${#assets[@]})) || die "$tag has other files than these. It is still a draft"
+        # pacman takes its packages from Latest: only what every computer gets.
+        [[ $channel == stable ]] || latest=--latest=false
+        gh release edit "$tag" --repo "$REPO_NAME" --draft=false "$latest"
+    }
+    if ((!dry)); then
+        publish
+        upload_channel "$new" || die "$tag is published, but the update list is not. Upload it with:
+  gh release upload feed --repo $REPO_NAME --clobber $new/channel-$channel.json $new/channel-$channel.json.minisig"
+    fi
+    remember "$tag"
+    echo "Forge $version is out on $channel. The list expires in $days days: utils/release.sh --refresh renews it."
+}
 
 if ((refresh)); then
     ((have_previous)) || die "there is no release to sign again"
@@ -195,9 +455,16 @@ fi
 
 tag="v$version"
 # A draft is an upload that was interrupted: it is finished, not refused.
-if ((!dry)); then
+if ((!dry)) && [[ -z $build_only ]]; then
     draft=$(gh release view "$tag" --repo "$REPO_NAME" --json isDraft --jq .isDraft 2>/dev/null || true)
     [[ $draft != false ]] || die "$tag is already published; a release is never changed"
+fi
+
+if ((from_github)); then
+    # shellcheck source=utils/publish/github.sh
+    source "$ROOT/utils/publish/github.sh"
+    ship
+    exit 0
 fi
 
 [[ -z $(git -C "$ROOT" status --porcelain -- apps packages de games) ]] ||
@@ -281,16 +548,15 @@ for p in "$built_dir"/*.pkg.tar.zst; do
     [[ " ${build[*]} " != *" $n "* ]] || cp "$p" "$new/"
 done
 
-# The database: the previous one with the new packages in and the dropped out.
-if ((have_previous)); then cp "$prev/forge-os.db" "$new/forge-os.db.tar.gz"; fi
-repo-add --quiet "$new/forge-os.db.tar.gz" "$new"/*.pkg.tar.zst
-if ((have_previous)); then
-    for n in $(sed -n 's/^ *"name": "\([a-z0-9._+-]*\)",\?$/\1/p' "$prev/release.json" | grep -v '\.'); do
-        [[ " ${names[*]} " == *" $n "* ]] || repo-remove --quiet "$new/forge-os.db.tar.gz" "$n" 2>/dev/null || true
-    done
+if [[ -n $build_only ]]; then
+    "$tool" libraries "$new" || die "see above"
+    write_build
+    exit 0
 fi
-cp --remove-destination "$new/forge-os.db.tar.gz" "$new/forge-os.db"
-rm -f "$new"/forge-os.db.tar.gz* "$new"/forge-os.files*
+
+dir=""
+((!have_previous)) || dir=$prev
+assemble_db "$new" "$dir" "${names[@]}"
 
 if ! "$tool" libraries "$new"; then
     ((!libcheck)) || die "see above (or --without-library-check)"
@@ -307,34 +573,12 @@ carry=()
 "$tool" verify "$public" "$new" "$channel" "$min_from"
 
 # pacman looks for every package in the newest release, so the ones that did
-# not change go into it too: the very same files, from an earlier run's folder
-# or from the release that first had them.
-sum() { sha256sum "$1" | cut -d' ' -f1; }
+# not change go into it too: the very same files.
 mkdir -p "$new/kept" "$OUT/signatures"
-while read -r name hash from; do
-    found=""
-    for f in "$OUT"/*/"$name" "$OUT"/*/kept/"$name" "$OUT"/build/pkgs/"$name" ${previous:+"$previous/$name"}; do
-        [[ -f $f && $(sum "$f") == "$hash" ]] || continue
-        found=$f
-        break
-    done
-    if [[ -n $found ]]; then
-        cp --reflink=auto "$found" "$new/kept/$name"
-    else
-        ((!dry)) || die "$name (unchanged, from $from) is not on this computer"
-        echo "==> fetching $name from $from"
-        gh release download "$from" --repo "$REPO_NAME" --dir "$new/kept" --pattern "$name"
-        [[ $(sum "$new/kept/$name") == "$hash" ]] || die "$name in $from is not the file that was published"
-    fi
-done < <(jq -r --arg tag "$tag" '.files[] | select(.tag != $tag and .tag != "") | "\(.name) \(.sha256) \(.tag)"' "$new/release.json")
+fetch_kept < <(jq -r --arg tag "$tag" '.files[] | select(.tag != $tag and .tag != "") | "\(.name) \(.sha256) \(.tag)"' "$new/release.json")
 packages=("$new"/*.pkg.tar.zst "$new"/kept/*.pkg.tar.zst)
 
 # One signature per file, kept and used again as long as it verifies.
-# gpgv trusts the committed key and nothing else.
-good_signature() { # file
-    [[ -f $1.sig ]] && gpgv --keyring "$(readlink -f "$keyring/forge.gpg")" --status-fd 1 "$1.sig" "$1" 2>/dev/null |
-        awk -v f="$fingerprint" '$2 == "VALIDSIG" && $NF == f { ok = 1 } END { exit !ok }'
-}
 GPG_TTY=$(tty || true)
 export GPG_TTY
 sign_file() { # file
@@ -342,73 +586,17 @@ sign_file() { # file
     kept="$OUT/signatures/$(sum "$1").sig"
     if [[ -f $kept ]]; then
         cp "$kept" "$1.sig"
-        ! good_signature "$1" || return 0
+        ! good_signature "$keyring/forge.gpg" "$fingerprint" "$1" || return 0
     fi
     rm -f "$1.sig"
     gpg --homedir "$gpg_home" --local-user "$fingerprint" --detach-sign --output "$1.sig" "$1" ||
         die "$(basename "$1") could not be signed"
-    good_signature "$1" || die "the signature of $(basename "$1") does not fit the public key in $keyring"
+    good_signature "$keyring/forge.gpg" "$fingerprint" "$1" || die "the signature of $(basename "$1") does not fit the public key in $keyring"
     cp "$1.sig" "$kept"
 }
 for f in "${packages[@]}" "$new/forge-os.db"; do sign_file "$f"; done
 
 # The database must list exactly the files that are there.
-listed=$(bsdtar -xOf "$new/forge-os.db" '*/desc' | awk 'f { print; f = 0 } /^%FILENAME%$/ { f = 1 }' | sort)
-there=$(for f in "${packages[@]}"; do basename "$f"; done | sort)
-[[ $listed == "$there" ]] || die "the database and the packages do not match:
-$(diff <(echo "$listed") <(echo "$there"))"
+db_matches "$new/forge-os.db" "${packages[@]}" || die "nothing was uploaded"
 
-# Packages first and the database last.
-assets=()
-for f in "${packages[@]}"; do assets+=("$f" "$f.sig"); done
-assets+=("$new/release.json" "$new/release.json.minisig" "$new/forge-os.db" "$new/forge-os.db.sig")
-echo
-echo "Would publish on github.com/$REPO_NAME, from commit $(git -C "$ROOT" rev-parse --short HEAD):"
-echo "  new release $tag:"
-for f in "${assets[@]}"; do printf '    %10s  %s\n' "$(numfmt --to=iec "$(stat -c %s "$f")")" "$(basename "$f")"; done
-echo "  release feed (replaced): channel-$channel.json, channel-$channel.json.minisig"
-sed 's/^/    /' "$new/channel-$channel.json"
-echo
-echo "Everything is in $new."
-((!dry)) || [[ -n ${FORGE_RELEASE_REMEMBER:-} ]] || { echo "dry run: nothing was uploaded"; exit 0; }
-((dry)) || confirm "$version"
-# A draft, which nobody is given, takes the files; only when all of them are
-# there is it published, in one step, and only then the list that points at it.
-on_github() { gh release view "$tag" --repo "$REPO_NAME" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'; }
-publish() {
-    local f name line have want=" " latest=--latest
-    [[ -n $draft ]] || gh release create "$tag" --repo "$REPO_NAME" --draft --title "Forge $version" --notes-file "$notes" \
-        --target "$(git -C "$ROOT" rev-parse HEAD)"
-    have=$(on_github)
-    for f in "${assets[@]}"; do
-        name=$(basename "$f")
-        want+="$name "
-        line="$name $(stat -c %s "$f") sha256:$(sum "$f")"
-        ! grep -qxF "$line" <<<"$have" || continue
-        gh release upload "$tag" --repo "$REPO_NAME" --clobber "$f" ||
-            die "the upload stopped. $tag is still a draft: run the same command again to finish it"
-    done
-    # What an earlier try left and this one has no use for.
-    while read -r name _; do
-        [[ -z $name || $want == *" $name "* ]] || gh release delete-asset "$tag" "$name" --repo "$REPO_NAME" --yes
-    done <<<"$have"
-    have=$(on_github)
-    for f in "${assets[@]}"; do
-        name=$(basename "$f")
-        line="$name $(stat -c %s "$f")"
-        # GitHub does not give a checksum for every asset; the size is given.
-        grep -qxF -e "$line sha256:$(sum "$f")" -e "$line null" -e "$line " <<<"$have" ||
-            die "$name is not right on GitHub. $tag is still a draft: run the same command again"
-    done
-    (($(grep -c . <<<"$have") == ${#assets[@]})) || die "$tag has other files than these. It is still a draft"
-    # pacman takes its packages from Latest: only what every computer gets.
-    [[ $channel == stable ]] || latest=--latest=false
-    gh release edit "$tag" --repo "$REPO_NAME" --draft=false "$latest"
-}
-if ((!dry)); then
-    publish
-    upload_channel "$new" || die "$tag is published, but the update list is not. Upload it with:
-  gh release upload feed --repo $REPO_NAME --clobber $new/channel-$channel.json $new/channel-$channel.json.minisig"
-fi
-remember "$tag"
-echo "Forge $version is out on $channel. The list expires in $days days: utils/release.sh --refresh renews it."
+ship

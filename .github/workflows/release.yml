@@ -1,0 +1,105 @@
+# Builds what a release of Forge OS needs on GitHub's runners and attests it.
+# It signs and publishes nothing and holds no secret: the publisher's computer
+# does that, after checking the attestation (docs/PUBLISHING.md).
+#
+# Started by a tag like build-2.0.2 (build-2.1-early for the early channel;
+# "+2" and up name a second try), or by hand.
+name: Release
+
+run-name: Release ${{ github.event_name == 'push' && github.ref_name || format('build-{0}{1}', inputs.version, inputs.channel == 'early' && '-early' || '') }}
+
+on:
+  push:
+    tags: ['build-*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, like 2.1
+        required: true
+      channel:
+        description: stable or early
+        type: choice
+        options: [stable, early]
+        default: stable
+
+permissions: {}
+
+jobs:
+  # Runs the build scripts of the commit and of its dependencies, so it gets
+  # nothing that could sign or attest.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.what.outputs.name }}
+
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: What to build
+        id: what
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          if [[ -n $TAG ]]; then
+            VERSION=${TAG#build-}
+            VERSION=${VERSION%%+*}
+            CHANNEL=stable
+            if [[ $VERSION == *-early ]]; then VERSION=${VERSION%-early} CHANNEL=early; fi
+          fi
+          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*$ && $CHANNEL =~ ^(stable|early)$ ]] ||
+            { echo "not a version: use a tag like build-2.1"; exit 1; }
+          echo "version=$VERSION" >>"$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >>"$GITHUB_OUTPUT"
+          echo "name=forge-$VERSION-$CHANNEL" >>"$GITHUB_OUTPUT"
+
+      - name: Room for the build, and sandboxes for the tests
+        run: |
+          sudo mkdir -p /mnt/forge
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w kernel.unprivileged_userns_clone=1 || true
+
+      # The image is pinned; the packages are Arch's of the day, as they are on
+      # the computers that will run them.
+      - name: Build and test
+        env:
+          IMAGE: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
+          VERSION: ${{ steps.what.outputs.version }}
+          CHANNEL: ${{ steps.what.outputs.channel }}
+        run: |
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v /mnt/forge:/work \
+            "$IMAGE" bash /src/utils/publish/ci-build.sh "$VERSION" "$CHANNEL" "$GITHUB_REPOSITORY"
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.what.outputs.name }}
+          path: /mnt/forge/dist/*
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+  # Runs no code of the repository: it only attests what was built.
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.build.outputs.name }}
+          path: dist
+
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/*

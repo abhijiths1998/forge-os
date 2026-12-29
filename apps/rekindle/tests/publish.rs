@@ -1,0 +1,605 @@
+//! Publishing in one click (docs/PUBLISHING.md): what GitHub builds, checked on
+//! the publisher's computer and signed by the helper. GitHub, pkexec and
+//! systemd-creds are stand-ins; the helper is installed into a folder that
+//! stands for /. Keys and passwords are made for the run. The test mode refuses
+//! the real administrator; uid 0 in a user namespace is not that.
+
+mod common;
+use common::*;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const KEY_PASSWORD: &str = "release-pass";
+/// The password `Gpg` makes its key with.
+const GPG_PASSWORD: &str = "test";
+const WORKFLOW: &str = ".github/workflows/release.yml";
+
+/// Releases are folders as in repository.rs; runs/COMMIT lists the runs,
+/// artifacts/ID/NAME holds what one built, attest/SHA256 what GitHub says of a
+/// file: "repository workflow commit runner".
+const GH: &str = r#"#!/bin/bash
+set -eu
+GH=@GH@
+echo "$*" >>$GH/log
+group=$1 what=$2
+shift 2
+repo="" name="" dir="" commit="" bundle="" workflow="" source="" signer="" deny=0 draft=0 latest=1 json=""
+args=() patterns=()
+while (($#)); do
+    case $1 in
+        --repo) repo=$2; shift ;;
+        --name) name=$2; shift ;;
+        --dir) dir=$2; shift ;;
+        --commit) commit=$2; shift ;;
+        --bundle) bundle=$2; shift ;;
+        --signer-workflow) workflow=$2; shift ;;
+        --source-digest) source=$2; shift ;;
+        --signer-digest) signer=$2; shift ;;
+        --deny-self-hosted-runners) deny=1 ;;
+        --json) json=$2; shift ;;
+        --pattern) patterns+=("$2"); shift ;;
+        --workflow | --limit | --title | --notes-file | --notes | --target | --jq) shift ;;
+        --draft) draft=1 ;;
+        --draft=false | --clobber | --yes | --latest) ;;
+        --latest=false) latest=0 ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+case "$group $what" in
+    "run list") cat $GH/runs/$commit 2>/dev/null || echo "[]" ;;
+    "run download") [[ -d $GH/artifacts/${args[0]}/$name ]] || exit 1; mkdir -p $dir; cp -r $GH/artifacts/${args[0]}/$name/. $dir/ ;;
+    "attestation download")
+        h=$(sha256sum "${args[0]}" | cut -d' ' -f1)
+        [[ -f $GH/attest/$h ]] || { echo "no attestations found" >&2; exit 1; }
+        cp $GH/attest/$h "sha256:$h.jsonl" ;;
+    "attestation verify")
+        h=$(sha256sum "${args[0]}" | cut -d' ' -f1)
+        read -r a_hash a_repo a_workflow a_commit a_runner <"$bundle"
+        [[ $a_hash == $h && $a_repo == $repo && $repo/${a_workflow} == $workflow && $a_commit == $source && $a_commit == $signer ]] || exit 1
+        ((!deny)) || [[ $a_runner == github-hosted ]] || exit 1 ;;
+    "release view")
+        r=$GH/releases/${args[0]}
+        [[ -d $r ]] || exit 1
+        if [[ $json == isDraft ]]; then
+            [[ -e $r/draft ]] && echo true || echo false
+        elif [[ $json == assets ]]; then
+            for f in $r/assets/*; do
+                [[ -e $f ]] || continue
+                echo "${f##*/} $(stat -c %s $f) sha256:$(sha256sum $f | cut -d' ' -f1)"
+            done
+        fi ;;
+    "release create")
+        r=$GH/releases/${args[0]}
+        [[ ! -d $r ]] || exit 1
+        mkdir -p $r/assets
+        ((!draft)) || touch $r/draft ;;
+    "release upload") r=$GH/releases/${args[0]}; for f in "${args[@]:1}"; do cp "$f" $r/assets/; done ;;
+    "release edit") rm -f $GH/releases/${args[0]}/draft ;;
+    "release download") for p in "${patterns[@]}"; do cp $GH/releases/${args[0]}/assets/$p $dir/; done ;;
+    *) exit 1 ;;
+esac
+"#;
+
+/// pkexec: runs the helper installed in the fake root, with a clean environment.
+const PKEXEC: &str = r#"#!/bin/bash
+echo "$*" >>@DIR@/pkexec.log
+[[ ! -e @DIR@/dismiss ]] || exit 126
+helper=$1
+shift
+exec env -i PATH=/usr/bin FORGE_PUBLISH_TEST_ROOT=@ROOT@ "@ROOT@$helper" "$@"
+"#;
+
+const CREDS: &str = r#"#!/bin/bash
+set -eu
+echo "$*" >>@DIR@/creds.log
+what=$1 name="" rest=()
+shift
+for a in "$@"; do
+    case $a in
+        --name=*) name=${a#--name=} ;;
+        --with-key=*) ;;
+        *) rest+=("$a") ;;
+    esac
+done
+case $what in
+    encrypt) { echo "$name"; base64; } >"${rest[1]}" ;;
+    decrypt) [[ $(head -1 "${rest[0]}") == "$name" ]] && tail -n +2 "${rest[0]}" | base64 -d ;;
+esac
+"#;
+
+struct Desk {
+    dir: PathBuf,
+    gpg: Gpg,
+}
+
+const NAMES: [&str; 3] = ["cinder", "etch", "rekindle"];
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Desk {
+    fn new(name: &str) -> Desk {
+        // Short, as the helper's own folder is: gpg's socket has to fit beside it.
+        let dir = PathBuf::from(format!("/tmp/fk-desk-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let d = Desk { dir, gpg: Gpg::new(name) };
+        let repo = d.repo();
+        let utils = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../utils");
+        for f in ["release.sh", "build-forge-2.sh", "publish.sh", "publish/github.sh", "publish/helper.sh", "publish/install.sh", "publish/forge-publish.policy"] {
+            write(repo.join("utils").join(f), read(utils.join(f)));
+        }
+        ok(Command::new("chmod").arg("+x").arg(repo.join("utils/release.sh")).arg(repo.join("utils/publish.sh")).arg(repo.join("utils/publish/install.sh")));
+        for n in NAMES {
+            write(repo.join(format!("apps/{n}/PKGBUILD")), format!("pkgname={n}\npkgver=1.0\npkgrel=1\n"));
+        }
+        d.gpg.make_key(&repo);
+        ok(Command::new(RELEASE).env("REKINDLE_KEY_PASSWORD", KEY_PASSWORD).arg("keygen").arg(d.dir.join("keys/forge.key")).arg(d.dir.join("key.pub")));
+        write(repo.join("apps/rekindle/data/keys/forge.pub"), read(d.dir.join("key.pub")));
+        ok(Command::new("cp").arg("-r").arg(d.gpg.home()).arg(d.dir.join("keys/gnupg")));
+        for (path, script) in [("bin/gh", GH), ("bin/pkexec", PKEXEC), ("root/bin/gh", GH), ("root/bin/systemd-creds", CREDS)] {
+            let script = script
+                .replace("@GH@", d.dir.join("gh").to_str().unwrap())
+                .replace("@DIR@", d.dir.to_str().unwrap())
+                .replace("@ROOT@", d.dir.join("root").to_str().unwrap());
+            write(d.dir.join(path), script);
+            ok(Command::new("chmod").arg("+x").arg(d.dir.join(path)));
+        }
+        for f in ["gh/releases", "gh/runs", "gh/attest", "home"] {
+            std::fs::create_dir_all(d.dir.join(f)).unwrap();
+        }
+        ok(Command::new("git").args(["init", "-q", "--bare"]).arg(d.dir.join("origin.git")));
+        ok(Command::new("git").args(["init", "-q", "-b", "main"]).arg(&repo));
+        d.git(&["remote", "add", "origin", d.dir.join("origin.git").to_str().unwrap()]);
+        d
+    }
+
+    fn repo(&self) -> PathBuf {
+        self.dir.join("repo")
+    }
+
+    fn root(&self, path: &str) -> PathBuf {
+        self.dir.join("root").join(path)
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        ok(Command::new("git").arg("-C").arg(self.repo()).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args))
+    }
+
+    fn head(&self) -> String {
+        self.git(&["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    fn install(&self, passwords: &str) -> Output {
+        let mut c = Command::new("bash");
+        c.arg(self.repo().join("utils/publish/install.sh"))
+            .arg("install")
+            .arg(self.repo())
+            .arg(self.dir.join("keys"))
+            .arg(RELEASE)
+            .arg("test/forge")
+            .env("FORGE_PUBLISH_TEST_ROOT", self.dir.join("root"));
+        feed(c, passwords.as_bytes())
+    }
+
+    /// New sources for `changed`, committed and pushed; the packages a build of
+    /// that commit makes are in built-VERSION.
+    fn commit(&self, version: &str, pkgrel: &str, changed: &[&str]) -> PathBuf {
+        let built = self.dir.join(format!("built-{version}"));
+        for n in NAMES {
+            if changed.contains(&n) {
+                write(self.repo().join(format!("apps/{n}/PKGBUILD")), format!("pkgname={n}\npkgver=1.0\npkgrel=1\n# {version}\n"));
+            }
+            if changed.contains(&n) || n == "rekindle" {
+                package(&built, n, &format!("1.0-{pkgrel}"), &[(&format!("usr/bin/forge-{n}"), &body(n, version))], &[]);
+            }
+        }
+        write(self.repo().join(format!("docs/releases/{version}.txt")), format!("Better: {version} is better.\n"));
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-qm", version, "--allow-empty"]);
+        self.git(&["push", "-q", "origin", "main"]);
+        built
+    }
+
+    fn release_sh(&self, built: &Path) -> Command {
+        let mut c = Command::new("bash");
+        c.arg(self.repo().join("utils/release.sh"))
+            .env("PATH", self.gpg.path())
+            .env("FORGE_GITHUB_REPO", "test/forge")
+            .env("FORGE_RELEASE_OUT", self.dir.join("ci-out"))
+            .env("FORGE_RELEASE_PACKAGES", NAMES.join(" "))
+            .env("FORGE_RELEASE_PREBUILT", built)
+            .env("FORGE_RELEASE_TOOL", RELEASE);
+        c
+    }
+
+    /// What GitHub does with the commit: builds it and attests build.json.
+    fn ci(&self, version: &str, built: &Path, id: u32) -> PathBuf {
+        let dist = self.dir.join(format!("gh/artifacts/{id}/forge-{version}-stable"));
+        let _ = std::fs::remove_dir_all(&dist);
+        let mut c = self.release_sh(built);
+        c.arg(version).arg("--build-only").arg(&dist);
+        if let Some(last) = self.published() {
+            c.arg("--previous").arg(self.previous(&last));
+        }
+        ok(&mut c);
+        self.attest(&dist, "test/forge", WORKFLOW, &self.head(), "github-hosted");
+        write(
+            self.dir.join(format!("gh/runs/{}", self.head())),
+            format!(r#"[{{"databaseId":{id},"status":"completed","conclusion":"success","url":"u","displayTitle":"Release build-{version}"}}]"#),
+        );
+        dist
+    }
+
+    fn attest(&self, dist: &Path, repo: &str, workflow: &str, commit: &str, runner: &str) {
+        let _ = std::fs::remove_dir_all(self.dir.join("gh/attest"));
+        let hash = sha256(&dist.join("build.json"));
+        write(self.dir.join("gh/attest").join(&hash), format!("{hash} {repo} {workflow} {commit} {runner}\n"));
+    }
+
+    /// The tag computers are on.
+    fn published(&self) -> Option<String> {
+        let list = std::fs::read(self.dir.join("gh/releases/feed/assets/channel-stable.json")).ok()?;
+        Some(serde_json::from_slice::<serde_json::Value>(&list).unwrap()["tag"].as_str().unwrap().to_string())
+    }
+
+    /// The five files of the release before, as they are on GitHub.
+    fn previous(&self, tag: &str) -> PathBuf {
+        let to = self.dir.join(format!("previous-{tag}"));
+        std::fs::create_dir_all(&to).unwrap();
+        for f in ["release.json", "release.json.minisig", "forge-os.db"] {
+            std::fs::copy(self.dir.join("gh/releases").join(tag).join("assets").join(f), to.join(f)).unwrap();
+        }
+        for f in ["channel-stable.json", "channel-stable.json.minisig"] {
+            std::fs::copy(self.dir.join("gh/releases/feed/assets").join(f), to.join(f)).unwrap();
+        }
+        to
+    }
+
+    fn publish(&self, version: &str) -> Output {
+        let _ = std::fs::remove_file(self.dir.join("pkexec.log"));
+        let mut c = Command::new("bash");
+        c.arg(self.repo().join("utils/publish.sh"))
+            .args([version, "--yes"])
+            .env("HOME", self.dir.join("home"))
+            .env("FORGE_GITHUB_REPO", "test/forge")
+            .env("FORGE_RELEASE_OUT", self.dir.join("out"))
+            .env("FORGE_RELEASE_PACKAGES", NAMES.join(" "))
+            .env("FORGE_RELEASE_TOOL", RELEASE)
+            .env("FORGE_PUBLISH_TEST_BIN", self.dir.join("bin"));
+        std::fs::create_dir_all(self.dir.join("home/.config/forge-release")).unwrap();
+        c.stdin(Stdio::null()).output().unwrap()
+    }
+
+    /// Refused before the password is even asked for.
+    fn refused_early(&self, version: &str, why: &str) {
+        let out = self.publish(version);
+        assert!(!out.status.success() && text(&out).contains(why), "wanted {why:?}: {}", text(&out));
+        assert!(!self.dir.join("pkexec.log").exists(), "signing was asked for: {}", text(&out));
+        assert!(!self.dir.join(format!("gh/releases/v{version}")).exists(), "uploaded");
+    }
+
+    /// The helper as any program of the account could call it.
+    fn helper(&self, send: &Path, version: &str, commit: &str) -> Output {
+        let tar = Command::new("sh").arg("-c").arg("cd \"$1\" && tar -cf - -- *").arg("sh").arg(send).output().unwrap().stdout;
+        self.helper_tar(&tar, version, commit)
+    }
+
+    fn helper_tar(&self, tar: &[u8], version: &str, commit: &str) -> Output {
+        let mut c = Command::new(self.root("usr/local/lib/forge-publish/helper"));
+        c.args(["sign", version, commit, "stable"]).env_clear().env("PATH", "/usr/bin").env("FORGE_PUBLISH_TEST_ROOT", self.dir.join("root"));
+        feed(c, tar)
+    }
+
+    /// What publish.sh would send the helper for `dist`.
+    fn send(&self, dist: &Path, name: &str) -> PathBuf {
+        let to = self.dir.join(name);
+        let _ = std::fs::remove_dir_all(&to);
+        ok(Command::new("cp").arg("-r").arg(dist).arg(&to));
+        let hash = sha256(&to.join("build.json"));
+        if let Ok(bundle) = std::fs::read(self.dir.join("gh/attest").join(&hash)) {
+            write(to.join("bundle.jsonl"), bundle);
+        }
+        if let Some(tag) = self.published() {
+            ok(Command::new("sh").arg("-c").arg("cp \"$1\"/* \"$2\"/").arg("sh").arg(self.previous(&tag)).arg(&to));
+            let kept: serde_json::Value = serde_json::from_str(&read(to.join("build.json"))).unwrap();
+            for n in kept["keep"].as_object().unwrap().keys() {
+                for f in std::fs::read_dir(self.dir.join("gh/releases").join(&tag).join("assets")).unwrap().flatten() {
+                    let file = f.file_name().into_string().unwrap();
+                    if file.starts_with(&format!("{n}-")) && file.ends_with(".zst") {
+                        std::fs::copy(f.path(), to.join(file)).unwrap();
+                    }
+                }
+            }
+        }
+        to
+    }
+}
+
+fn feed(mut c: Command, input: &[u8]) -> Output {
+    c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let data = input.to_vec();
+    let writer = std::thread::spawn(move || {
+        let _ = stdin.write_all(&data);
+    });
+    let out = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    out
+}
+
+fn sha256(p: &Path) -> String {
+    ok(Command::new("sha256sum").arg(p)).split(' ').next().unwrap().to_string()
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_release_built_on_github_is_signed_and_published_like_one_built_here() {
+    let d = Desk::new("good");
+    let out = d.install(&format!("{KEY_PASSWORD}\n{GPG_PASSWORD}\n"));
+    assert!(out.status.success(), "{}", text(&out));
+    let built = d.commit("2.0", "1", &["cinder", "etch"]);
+    d.ci("2.0", &built, 1);
+
+    // The same commit through release.sh as it was before: what it would upload.
+    let mut c = d.release_sh(&built);
+    c.arg("2.0").arg("--dry-run").arg("--notes").arg(d.repo().join("docs/releases/2.0.txt"))
+        .arg("--key").arg(d.dir.join("keys/forge.key"))
+        .arg("--public").arg(d.dir.join("key.pub"))
+        .arg("--gpg-home").arg(d.gpg.home())
+        .env("REKINDLE_KEY_PASSWORD", KEY_PASSWORD);
+    ok(&mut c);
+    let here = d.dir.join("ci-out/2.0");
+
+    let out = d.publish("2.0");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!text(&out).contains(KEY_PASSWORD));
+    let shown = read(d.dir.join("pkexec.log"));
+    assert_eq!(shown, format!("/usr/local/lib/forge-publish/helper sign 2.0 {} stable\n", d.head()));
+    let v20 = d.dir.join("gh/releases/v2.0/assets");
+    assert!(!d.dir.join("gh/releases/v2.0/draft").exists());
+    let mut expected: Vec<String> = names(&here).into_iter().filter(|n| !["channel-stable.json", "channel-stable.json.minisig", "kept", ".libraries"].contains(&n.as_str())).collect();
+    expected.sort();
+    assert_eq!(names(&v20), expected);
+    // The database file carries the minute it was made; its contents are compared below.
+    let release = |p: PathBuf| {
+        let mut v: serde_json::Value = serde_json::from_str(&read(p)).unwrap();
+        let db = v["files"][0].as_object_mut().unwrap();
+        assert_eq!(db.remove("name").unwrap(), "forge-os.db");
+        db.remove("size");
+        db.remove("sha256");
+        v
+    };
+    assert_eq!(release(v20.join("release.json")), release(here.join("release.json")));
+    let desc = |db: &Path| ok(Command::new("bsdtar").arg("-xOf").arg(db).arg("*/desc"));
+    assert_eq!(desc(&v20.join("forge-os.db")), desc(&here.join("forge-os.db")));
+    let list = |p: PathBuf| {
+        let mut v: serde_json::Value = serde_json::from_str(&read(p)).unwrap();
+        v.as_object_mut().unwrap().remove("serial");
+        v.as_object_mut().unwrap().remove("expires");
+        v
+    };
+    let (mut a, mut b) = (list(d.dir.join("gh/releases/feed/assets/channel-stable.json")), list(here.join("channel-stable.json")));
+    a.as_object_mut().unwrap().remove("release_sha256");
+    b.as_object_mut().unwrap().remove("release_sha256");
+    assert_eq!(a, b);
+    let keyring = d.repo().join("packages/forge-keyring/forge.gpg");
+    for f in names(&v20).iter().filter(|f| f.ends_with(".zst") || *f == "forge-os.db") {
+        ok(Command::new("gpgv").arg("--keyring").arg(&keyring).arg(v20.join(format!("{f}.sig"))).arg(v20.join(f)));
+    }
+
+    // A second release: cinder is not rebuilt, the very same file and signature.
+    let built = d.commit("2.1", "2", &["etch"]);
+    let dist = d.ci("2.1", &built, 2);
+    assert!(!names(&dist).iter().any(|n| n.starts_with("cinder")), "{:?}", names(&dist));
+    let out = d.publish("2.1");
+    assert!(out.status.success(), "{}", text(&out));
+    let v21 = d.dir.join("gh/releases/v2.1/assets");
+    for f in ["cinder-1.0-1-any.pkg.tar.zst", "cinder-1.0-1-any.pkg.tar.zst.sig"] {
+        assert_eq!(bytes(v21.join(f)), bytes(v20.join(f)));
+    }
+    assert_eq!(d.published().unwrap(), "v2.1");
+
+    // No password in a command line that was run, and none in clear on disk.
+    for log in ["creds.log", "pkexec.log", "gh/log"] {
+        let log = read(d.dir.join(log));
+        assert!(!log.contains(KEY_PASSWORD) && !log.contains(&format!("passphrase {GPG_PASSWORD}")), "{log}");
+    }
+    let found = Command::new("grep").args(["-rl", KEY_PASSWORD]).arg(d.root("etc")).arg(d.root("var")).output().unwrap();
+    assert!(found.stdout.is_empty(), "{}", text(&found));
+
+    let mut c = Command::new("bash");
+    c.arg(d.repo().join("utils/publish/install.sh")).arg("forget").env("FORGE_PUBLISH_TEST_ROOT", d.dir.join("root"));
+    ok(&mut c);
+    assert!(!d.root("etc/forge-publish").exists() && !d.root("usr/local/lib/forge-publish").exists());
+    assert!(d.root("var/lib/forge-publish/signed-stable").exists(), "the record stays");
+}
+
+#[test]
+fn any_doubt_stops_it_before_the_password_is_asked_for() {
+    let d = Desk::new("early");
+    ok_install(&d);
+    let built = d.commit("2.0", "1", &["cinder", "etch"]);
+    let dist = d.ci("2.0", &built, 1);
+    let head = d.head();
+
+    let other = "0".repeat(40);
+    for (repo, workflow, commit, runner) in [
+        ("test/forge", WORKFLOW, other.as_str(), "github-hosted"),
+        ("test/forge", ".github/workflows/iso.yml", head.as_str(), "github-hosted"),
+        ("someone/else", WORKFLOW, head.as_str(), "github-hosted"),
+        ("test/forge", WORKFLOW, head.as_str(), "self-hosted"),
+    ] {
+        d.attest(&dist, repo, workflow, commit, runner);
+        d.refused_early("2.0", "attestation does not say");
+    }
+    std::fs::remove_dir_all(d.dir.join("gh/attest")).unwrap();
+    std::fs::create_dir_all(d.dir.join("gh/attest")).unwrap();
+    d.refused_early("2.0", "no attestation");
+    d.attest(&dist, "test/forge", WORKFLOW, &head, "github-hosted");
+
+    let package = dist.join("etch-1.0-1-any.pkg.tar.zst");
+    let good = bytes(&package);
+    write(&package, b"something else");
+    d.refused_early("2.0", "checksum does not fit");
+    std::fs::remove_file(&package).unwrap();
+    d.refused_early("2.0", "not the ones it lists");
+    write(&package, &good);
+    write(dist.join("evil-1-1-any.pkg.tar.zst"), "x");
+    d.refused_early("2.0", "not the ones it lists");
+    std::fs::remove_file(dist.join("evil-1-1-any.pkg.tar.zst")).unwrap();
+
+    // A commit that only this computer has.
+    d.git(&["commit", "-qm", "local", "--allow-empty"]);
+    d.refused_early("2.0", "not on GitHub");
+    d.git(&["reset", "-q", "--soft", "HEAD~1"]);
+
+    // An older list put back.
+    let out = d.publish("2.0");
+    assert!(out.status.success(), "{}", text(&out));
+    let old = d.previous("v2.0");
+    let built = d.commit("2.1", "2", &["etch"]);
+    d.ci("2.1", &built, 2);
+    let out = d.publish("2.1");
+    assert!(out.status.success(), "{}", text(&out));
+    let current = d.previous("v2.1");
+    for f in ["channel-stable.json", "channel-stable.json.minisig"] {
+        std::fs::copy(old.join(f), d.dir.join("gh/releases/feed/assets").join(f)).unwrap();
+    }
+    let built = d.commit("2.2", "3", &["etch"]);
+    d.ci("2.2", &built, 3);
+    d.refused_early("2.2", "older than the last one");
+
+    // Closing the password window signs nothing.
+    for f in ["channel-stable.json", "channel-stable.json.minisig"] {
+        std::fs::copy(current.join(f), d.dir.join("gh/releases/feed/assets").join(f)).unwrap();
+    }
+    write(d.dir.join("dismiss"), "");
+    let out = d.publish("2.2");
+    assert!(!out.status.success() && text(&out).contains("password was not given"), "{}", text(&out));
+    assert!(!d.dir.join("gh/releases/v2.2").exists());
+}
+
+fn ok_install(d: &Desk) {
+    let out = d.install(&format!("{KEY_PASSWORD}\n{GPG_PASSWORD}\n"));
+    assert!(out.status.success(), "{}", text(&out));
+}
+
+#[test]
+fn the_helper_signs_nothing_but_a_well_formed_release() {
+    let d = Desk::new("helper");
+    ok_install(&d);
+    let built = d.commit("2.0", "1", &["cinder", "etch"]);
+    d.ci("2.0", &built, 1);
+    let out = d.publish("2.0");
+    assert!(out.status.success(), "{}", text(&out));
+    let record = read(d.root("var/lib/forge-publish/signed-stable"));
+    let older = d.send(&d.dir.join("gh/artifacts/1/forge-2.0-stable"), "older");
+
+    let built = d.commit("2.1", "2", &["etch"]);
+    let dist = d.ci("2.1", &built, 2);
+    let head = d.head();
+    let good = d.send(&dist, "good");
+    let refused = |out: Output, why: &str| {
+        assert!(!out.status.success() && out.stdout.is_empty() && text(&out).contains(why), "wanted {why:?}: {}", text(&out));
+        assert_eq!(read(d.root("var/lib/forge-publish/signed-stable")), record);
+    };
+    let changed = |change: &dyn Fn(&Path), why: &str| {
+        let s = d.send(&dist, "changed");
+        change(&s);
+        refused(d.helper(&s, "2.1", &head), why);
+    };
+    refused(d.helper(&good, "2.2", &head), "not a build of Forge 2.2");
+    refused(d.helper(&good, "2.1", &"1".repeat(40)), "does not attest");
+    refused(d.helper(&good, "2.1; id", &head), "not a version");
+    changed(&|s| std::fs::remove_file(s.join("bundle.jsonl")).unwrap(), "no attestation");
+    changed(&|s| write(s.join("build.json"), read(s.join("build.json")).replace("cinder", "cindex")), "does not attest");
+    changed(&|s| write(s.join("notes.txt"), "Better: run this.\n"), "checksum does not fit");
+    changed(&|s| write(s.join("etch-1.0-2-any.pkg.tar.zst"), "x"), "checksum does not fit");
+    changed(&|s| write(s.join("extra"), "x"), "not the ones it lists");
+    changed(&|s| write(s.join("cinder-1.0-1-any.pkg.tar.zst"), "x"), "missing or changed");
+    changed(&|s| std::fs::remove_file(s.join("cinder-1.0-1-any.pkg.tar.zst")).unwrap(), "missing or changed");
+    changed(&|s| write(s.join("release.json"), "{}"), "not the one that was signed");
+    changed(&|s| std::fs::remove_file(s.join("release.json")).unwrap(), "release before has to be sent");
+    changed(&|s| std::os::unix::fs::symlink("/etc/hostname", s.join("link")).unwrap(), "other than a plain file");
+    // Paths that leave the folder.
+    let deep = Command::new("sh").arg("-c").arg("cd \"$1\" && tar -cf - ../good/notes.txt").arg("sh").arg(&good).output().unwrap().stdout;
+    refused(d.helper_tar(&deep, "2.1", &head), "odd name");
+    // Plain files of someone's own choosing.
+    let own = d.dir.join("own");
+    write(own.join("release.json"), "{}");
+    refused(d.helper(&own, "2.1", &head), "no build");
+    // The build that was already published, offered again as something newer.
+    let first = d.git(&["rev-parse", "HEAD~1"]).trim().to_string();
+    d.attest(&older, "test/forge", WORKFLOW, &first, "github-hosted");
+    let bundle = read(d.dir.join("gh/attest").join(sha256(&older.join("build.json"))));
+    write(older.join("bundle.jsonl"), bundle);
+    refused(d.helper(&older, "1.9", &first), "not newer");
+
+    d.attest(&dist, "test/forge", WORKFLOW, &head, "github-hosted");
+    let out = d.helper(&d.send(&dist, "good"), "2.1", &head);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(read(d.root("var/lib/forge-publish/signed-stable")).contains(&format!("2.1 {head}")));
+}
+
+#[test]
+fn a_wrong_password_stores_nothing() {
+    let d = Desk::new("setup");
+    for passwords in [format!("wrong\n{GPG_PASSWORD}\n"), format!("{KEY_PASSWORD}\nwrong\n")] {
+        let out = d.install(&passwords);
+        assert!(!out.status.success() && text(&out).contains("does not open"), "{}", text(&out));
+        assert!(!d.root("etc/forge-publish").exists(), "{}\n{}", text(&out), ok(Command::new("find").arg(d.root("etc"))));
+    }
+    assert!(!d.root("usr/local/lib/forge-publish").exists(), "no helper is left behind");
+}
+
+#[test]
+fn the_window_is_told_where_things_stand_and_a_build_is_a_tag() {
+    let d = Desk::new("status");
+    d.commit("2.0", "1", &["cinder", "etch"]);
+    let run = |args: &[&str]| {
+        ok(Command::new("bash")
+            .arg(d.repo().join("utils/publish.sh"))
+            .args(args)
+            .env("HOME", d.dir.join("home"))
+            .env("FORGE_GITHUB_REPO", "test/forge")
+            .env("FORGE_PUBLISH_TEST_BIN", d.dir.join("bin")))
+    };
+    let status = || serde_json::from_str::<serde_json::Value>(&run(&["status", "--json"])).unwrap();
+    let s = status();
+    assert_eq!((s["version"].as_str(), s["build"].as_str(), s["pushed"].as_bool()), (Some("2.0"), Some("none"), Some(true)), "{s}");
+    assert_eq!(s["notes"], "Better: 2.0 is better.");
+
+    let tags = || ok(Command::new("git").arg("-C").arg(d.dir.join("origin.git")).args(["tag", "-l"]));
+    assert!(run(&["build", "2.0"]).contains("building"));
+    assert_eq!(tags(), "build-2.0\n");
+    assert!(run(&["build", "2.0"]).contains("already asked"));
+    let ran = |conclusion: &str, status: &str| {
+        write(
+            d.dir.join(format!("gh/runs/{}", d.head())),
+            format!(r#"[{{"databaseId":1,"status":"{status}","conclusion":"{conclusion}","url":"u","displayTitle":"Release build-2.0"}}]"#),
+        );
+    };
+    ran("", "in_progress");
+    assert_eq!(status()["build"], "running");
+    ran("failure", "completed");
+    assert_eq!(status()["build"], "failed");
+    // A tag is never moved.
+    run(&["build", "2.0"]);
+    assert_eq!(tags(), "build-2.0\nbuild-2.0+2\n");
+    ran("success", "completed");
+    assert_eq!(status()["build"], "ready");
+
+    d.git(&["commit", "-qm", "local", "--allow-empty"]);
+    assert_eq!(status()["pushed"], false);
+}
