@@ -171,8 +171,9 @@ pub fn forget(sys: &Sys) {
 }
 
 /// Puts the root and /boot back as they were before the update. The caller
-/// restarts. Safe to run again after a power cut.
-pub fn restore(sys: &Sys, why: &str) -> Result<(), String> {
+/// restarts. Safe to run again after a power cut. `kernel_too`: the new system
+/// was tried and not wanted, so a chosen change of kernel is off as well.
+pub fn restore(sys: &Sys, why: &str, kernel_too: bool) -> Result<(), String> {
     let home = home(sys);
     let sub = fs::read_to_string(home.join("rootsub")).map_err(|_| "there is nothing to go back to".to_string())?;
     let sub = sub.trim();
@@ -215,6 +216,10 @@ pub fn restore(sys: &Sys, why: &str) -> Result<(), String> {
         state.installed = before.installed;
         state.packages = before.packages;
         state.save(&target)?;
+        // Else the next update would choose that kernel all over again.
+        if kernel_too {
+            super::cleanup::stay(sys, &target);
+        }
         let _ = fs::remove_file(new.join("system-update"));
         // Networks and paired devices joined since are not the update's doing.
         for keep in ["etc/NetworkManager/system-connections", "var/lib/bluetooth"] {
@@ -251,7 +256,7 @@ pub fn back(sys: &Sys) -> Result<(), String> {
     if feed::now() > state.when + super::KEEP_DAYS * 86400 {
         return Err("The version from before is no longer kept.".into());
     }
-    restore(sys, "You went back.")
+    restore(sys, "You went back.", true)
 }
 
 fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {

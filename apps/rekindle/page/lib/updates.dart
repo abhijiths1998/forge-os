@@ -157,6 +157,11 @@ class _UpdatesPageState extends State<UpdatesPage> {
     'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'
   ];
 
+  static String _time(int seconds) {
+    final t = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
   String _day(Object? seconds) {
     final t = DateTime.fromMillisecondsSinceEpoch(((seconds as num?)?.toInt() ?? 0) * 1000);
     final now = _now;
@@ -285,6 +290,34 @@ class _UpdatesPageState extends State<UpdatesPage> {
     }
   }
 
+  /// Under the bar: how far, which step, how long, and whether to worry. An
+  /// older rekindle says only how far.
+  List<Widget> _progress(StillWater s) {
+    final step = _s['step'], steps = _s['steps'];
+    final elapsed = (_s['elapsed'] as num?)?.toInt();
+    final quiet = (_s['quiet_since'] as num?)?.toInt();
+    final where = [
+      if (step is num && steps is num) 'Step $step of $steps',
+      if (elapsed != null) elapsed < 60 ? 'under a minute so far' : '${elapsed ~/ 60} min so far',
+    ].join(', ');
+    return [
+      const SizedBox(height: 8),
+      if (where.isNotEmpty) Text(where, style: s.small),
+      if (quiet != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Semantics(
+              liveRegion: true,
+              child: Text('Still working. Nothing has moved since ${_time(quiet)}. Keep the computer plugged in.', style: s.small)),
+        )
+      else if (_s['long'] == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('This can take several minutes. Keep the computer plugged in.', style: s.small),
+        ),
+    ];
+  }
+
   Widget _top() {
     final s = StillWater.of(p);
     var card = _card();
@@ -296,6 +329,9 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final note = '${_s['note'] ?? ''}';
     final error = _s['state'] == 'refused' || _s['state'] == 'failed' ? null : _error ?? (note.isEmpty ? null : note);
     final percent = (_s['percent'] as num?)?.toDouble();
+    final double? fraction = _s['state'] == 'downloading'
+        ? (total > 0 ? (done / total).clamp(0, 1).toDouble() : null)
+        : (percent == null ? null : percent / 100);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
       decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(18)),
@@ -306,7 +342,9 @@ class _UpdatesPageState extends State<UpdatesPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(card.big, style: s.body.copyWith(fontSize: 28, fontWeight: FontWeight.w300, letterSpacing: -0.5, height: 1.2)),
               const SizedBox(height: 6),
-              Text(card.small, style: s.body.copyWith(color: p.dimText)),
+              Semantics(
+                  liveRegion: _s['state'] == 'updating',
+                  child: Text(card.small, style: s.body.copyWith(color: p.dimText))),
               if (error != null) ...[const SizedBox(height: 6), Text(error, style: s.body.copyWith(color: p.negative))],
             ]),
           ),
@@ -316,18 +354,24 @@ class _UpdatesPageState extends State<UpdatesPage> {
             if (card.button != null) PillButton(palette: p, label: card.button!, filled: card.filled, onTap: card.act),
           ]),
         ]),
-        if (const {'downloading', 'updating', 'paused'}.contains(_s['state'])) ...[
+        if (const {'downloading', 'preparing', 'updating', 'paused'}.contains(_s['state'])) ...[
           const SizedBox(height: 18),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
+          // A node of its own, so that a screen reader can come back to it.
+          Semantics(
+            container: true,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
                 minHeight: 6,
-                value: _s['state'] == 'downloading'
-                    ? (total > 0 ? (done / total).clamp(0, 1) : null)
-                    : (percent == null ? null : percent / 100),
+                semanticsLabel: 'Progress',
+                semanticsValue: fraction == null ? null : '${(fraction * 100).floor()} %',
+                // With motion turned off, nothing slides where nothing is known.
+                value: fraction ?? (MediaQuery.of(context).disableAnimations ? 0 : null),
                 color: p.accent,
-                backgroundColor: p.selected),
+                  backgroundColor: p.selected),
+            ),
           ),
+          if (_s['state'] != 'downloading') ..._progress(s),
         ],
       ]),
     );

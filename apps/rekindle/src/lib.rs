@@ -4,6 +4,7 @@
 pub mod bundle;
 pub mod client;
 pub mod plan;
+pub mod progress;
 pub mod root;
 pub mod session;
 pub mod sys;

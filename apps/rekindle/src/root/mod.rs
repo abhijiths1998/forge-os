@@ -5,11 +5,13 @@
 mod cleanup;
 mod drivers;
 mod prepare;
+mod screen;
 mod undo;
 mod update;
 
 pub use cleanup::{Record, kernel_default, record, removes};
 pub use prepare::{Fail, Ready, prepare, stage};
+pub use screen::{THEME, screen};
 pub use undo::arm;
 pub use undo::{back, kept_until, restore, running_from_before};
 pub use update::{at_shutdown, boot_apply, cancel, tonight, watch};

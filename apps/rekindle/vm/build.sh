@@ -10,7 +10,9 @@
 # SCENARIO=cleanup makes one with linux-lts, linux and a stand-in Zen and CUDA,
 # for the clean-up that an update does.
 # SCENARIO=repo: the signed [forge-os] repository beside Rekindle. SCENARIO=click:
-# "Update", once, from click to the new version.
+# "Update", once, from click to the new version. SCENARIO=screen makes one with
+# Plymouth, Forge's theme and a driver that takes a while to build: run.sh takes
+# pictures of the restart screen into DIR/shots.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -49,6 +51,7 @@ fetch() { pacman --config "$D/fetch.conf" --dbpath "$D/db" --logfile /dev/null -
 fetch -Sy >/dev/null
 more=()
 [[ ${SCENARIO:-} != dkms ]] || more=(dkms)
+[[ ${SCENARIO:-} != screen ]] || more=(dkms plymouth ttf-dejavu)
 fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}" >/dev/null
 locate() { # package name
     local f
@@ -183,6 +186,20 @@ if [[ ${SCENARIO:-} == dkms ]]; then
     bsdtar --zstd -cf "$D/pkg/old/standin-dkms-1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
 fi
 
+# A graphics driver as dkms builds it, with make taking its time.
+if [[ ${SCENARIO:-} == screen ]]; then
+    headers linux "$(release_in "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst")" 6.18-1 "$D/pkg/old"
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    one=$(bsdtar -tf "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst" | grep -m1 '\.ko\.zst$')
+    s="$w/usr/src/standin-1.0"
+    mkdir -p "$s"
+    bsdtar -xOf "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst" "$one" | zstd -dc >"$s/real"
+    printf 'PACKAGE_NAME=standin\nPACKAGE_VERSION=1.0\nBUILT_MODULE_NAME[0]=standin\nDEST_MODULE_LOCATION[0]=/kernel/extra\nSTRIP[0]=no\nAUTOINSTALL=yes\nMAKE[0]="sh make.sh"\nCLEAN=true\n' >"$s/dkms.conf"
+    printf 'i=0\nwhile [ $i -lt 300 ]; do i=$((i + 1)); echo "  CC [M]  file$i.o"; sleep 0.1; done\ncp real standin.ko\n' >"$s/make.sh"
+    printf 'pkgname = standin-dkms\npkgbase = standin-dkms\npkgver = 1.0-1\npkgdesc = test\nbuilddate = 1\nsize = 1\narch = any\n' >"$w/.PKGINFO"
+    bsdtar --zstd -cf "$D/pkg/old/standin-dkms-1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+fi
+
 # The root.
 R="$D/root"
 mkdir -p "$R"/{var/lib/pacman,var/log,etc/mkinitcpio.conf.d,boot,dev,proc,sys,run,tmp}
@@ -191,6 +208,8 @@ cat >"$R/etc/mkinitcpio.conf.d/test.conf" <<'CONF'
 MODULES=(virtio_blk virtio_pci btrfs vfat)
 HOOKS=(base udev modconf block btrfs filesystems)
 CONF
+[[ ${SCENARIO:-} != screen ]] ||
+    printf 'MODULES+=(bochs)\nHOOKS=(base udev plymouth modconf block btrfs filesystems)\n' >>"$R/etc/mkinitcpio.conf.d/test.conf"
 others=()
 for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}"); do
     [[ -f $D/cache/$f ]] && others+=("$D/cache/$f") || others+=("/var/cache/pacman/pkg/$f")
@@ -261,9 +280,19 @@ for kind in broken good; do
         stand ollama-vulkan "$a" ollama
     fi
     [[ ${SCENARIO:-} != dkms || $kind != good ]] || more_kernels "$a/linux-7.0-2-x86_64.pkg.tar.zst" 7.0-2 "$a"
+    [[ ${SCENARIO:-} != screen ]] || headers linux "$(release_in "$(locate linux)")" 7.0-2 "$a"
     repo-add --quiet "$a/core.db.tar.gz" "$a"/*.pkg.tar.zst >/dev/null
 done
 echo "${SCENARIO:-}" >"$R/var/log/vmtest/scenario"
+# Forge's theme as it was shipped before, which the update is to replace.
+if [[ ${SCENARIO:-} == screen ]]; then
+    theme="$R/usr/share/plymouth/themes/forge-os"
+    mkdir -p "$theme"
+    cp "$APP/../../profile/airootfs/usr/share/plymouth/themes/forge-os"/* "$theme/"
+    cp "$APP/tests/common/forge-os.script.2026-10" "$theme/forge-os.script"
+    printf '[Daemon]\nTheme=forge-os\nShowDelay=0\n' >"$R/etc/plymouth/plymouthd.conf"
+    mkdir -p "$D/shots"
+fi
 
 if [[ ${SCENARIO:-} == repo ]]; then
     v="$R/var/log/vmtest"
@@ -373,6 +402,8 @@ mkdir -p "$D/esp/EFI/BOOT" "$D/esp/grub"
 # As grub-install leaves them.
 cp -r /usr/lib/grub/x86_64-efi "$D/esp/grub/"
 cp "$D"/boot/vmlinuz-* "$D"/boot/initramfs-* "$D/esp/"
+splash=""
+[[ ${SCENARIO:-} != screen ]] || splash=" quiet splash plymouth.ignore-serial-consoles"
 cat >"$D/esp/grub/grub.cfg" <<CFG
 set default=0
 set timeout=1
@@ -381,7 +412,7 @@ terminal_input serial
 terminal_output serial
 menuentry "Forge" {
     search --no-floppy --fs-uuid --set=root $ESP_UUID
-    linux /vmlinuz-linux root=UUID=$ROOT_UUID rw rootflags=subvol=@ console=ttyS0 loglevel=4 systemd.mask=serial-getty@ttyS0.service
+    linux /vmlinuz-linux root=UUID=$ROOT_UUID rw rootflags=subvol=@ console=ttyS0 loglevel=4 systemd.mask=serial-getty@ttyS0.service$splash
     initrd /initramfs-linux.img
 }
 if [ -f \$prefix/custom.cfg ]; then source \$prefix/custom.cfg; fi

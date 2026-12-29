@@ -7,11 +7,13 @@ use super::drivers::{self, Built};
 use super::undo::{self, Top, running_from_before};
 use super::{KEEP_DAYS, Phase, State, home, lock, sync_disks};
 use crate::feed::{self, Release};
+use crate::progress::{self, Builds, Model, Step};
 use crate::sys::{Sys, plugged_in, power_ok};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant, SystemTime};
 
 const TRIGGER: &str = "system-update";
@@ -167,6 +169,8 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     }
 
     let had = drivers::built(sys);
+    let mut screen = Screen::new(sys, &plan, &had);
+    screen.show(Step::Install, 0.0);
     state.undo = false;
     // An entry left from last time holds a kernel older than today's.
     undo::disarm(sys);
@@ -211,7 +215,10 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
         c.args(["--ignore", name]);
     }
     c.args(&plan.targets);
-    let (ok, log) = run_logged(sys, c, &what);
+    let (ok, log) = run_logged(sys, c, &mut screen);
+    if ok {
+        screen.show(Step::Finish, 0.0);
+    }
     // The next `pacman -Sy` fetches the signed database and its signature.
     let _ = std::fs::remove_file(synced.join(format!("{}.db", feed::REPO)));
     let mut trouble = if !ok {
@@ -242,7 +249,7 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
             return Err(format!("{why} Nothing was changed."));
         }
         say(sys, "Something went wrong. Going back.");
-        undo::restore(sys, &why)?;
+        undo::restore(sys, &why, false)?;
         state.phase = Phase::WentBack;
         state.undo = false;
         return Err(why);
@@ -263,11 +270,93 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     if state.undo {
         undo::arm(sys, "new");
     }
+    screen.builds.learn(sys);
+    screen.done();
     Ok(())
 }
 
+/// The restart screen: the same steps and number as the page had.
+struct Screen<'a> {
+    sys: &'a Sys,
+    what: String,
+    model: Model,
+    builds: Builds,
+    /// How many times a driver gets built in this update, as far as known.
+    expected: u32,
+    graphics: bool,
+    kernels: usize,
+    images: usize,
+    shown: (u8, Option<Step>),
+}
+
+impl<'a> Screen<'a> {
+    fn new(sys: &'a Sys, plan: &Plan, had: &Built) -> Screen<'a> {
+        // A driver that changes is built for every kernel, a kernel that
+        // changes gets every driver.
+        let changing = |base: &str| !plan.drivers.is_empty() || plan.kernels.iter().any(|k| crate::plan::name_of(k) == base);
+        let expected = had.iter().filter(|(k, _)| changing(k)).map(|(_, d)| d.len() as u32).sum::<u32>();
+        Screen {
+            sys,
+            what: format!("Updating to Forge {}", plan.version),
+            model: Model::new(true, progress::has_drivers(sys)),
+            builds: Builds::new(sys.path("var/lib/dkms")),
+            expected: expected.max(1),
+            graphics: had.values().flatten().any(|(n, _)| n.starts_with("nvidia")),
+            kernels: drivers::kernels(sys).len().max(1),
+            images: 0,
+            shown: (0, None),
+        }
+    }
+
+    fn show(&mut self, step: Step, fraction: f64) {
+        let at = self.model.at(step, fraction);
+        self.say(at.percent, step);
+    }
+
+    fn say(&mut self, percent: u8, step: Step) {
+        if self.shown == (percent, Some(step)) {
+            return;
+        }
+        self.shown = (percent, Some(step));
+        plymouth(self.sys, &["system-update", &format!("--progress={percent}")]);
+        let text = format!("{}: {} ({percent} %)", self.what, step.sentence(self.graphics));
+        plymouth(self.sys, &["display-message", &format!("--text={text}")]);
+    }
+
+    fn done(&mut self) {
+        let at = self.model.done();
+        self.say(at.percent, Step::Finish);
+    }
+
+    /// One line of what pacman and its hooks say.
+    fn line(&mut self, line: &str) {
+        // A hook's line by its whole name: before the packages, pacman has hooks
+        // that remove drivers and start-up images.
+        let hook = |name: &str| line.starts_with('(') && line.split_once(") ").is_some_and(|(_, d)| d.starts_with(name));
+        if let Some((n, m)) = percent(line) {
+            self.show(Step::Install, f64::from(n) / f64::from(m));
+        } else if line.starts_with("==> dkms install ") || hook("Install DKMS modules") {
+            self.show(Step::Build, 0.0);
+        } else if hook("Updating linux initcpios") {
+            self.show(Step::Images, 0.0);
+        } else if line.starts_with("==> Building image from preset") {
+            self.images += 1;
+            self.show(Step::Images, (self.images - 1) as f64 / self.kernels as f64);
+        }
+    }
+
+    /// A driver that is being built says so only in its own log.
+    fn look(&mut self) {
+        let (finished, current) = self.builds.look(self.sys);
+        let Some((driver, share)) = current else { return };
+        self.graphics = driver.starts_with("nvidia");
+        let all = self.expected.max(finished + 1);
+        self.show(Step::Build, (f64::from(finished) + share) / f64::from(all));
+    }
+}
+
 /// Runs pacman, keeping what it says and moving the progress screen.
-fn run_logged(sys: &Sys, mut c: std::process::Command, what: &str) -> (bool, String) {
+fn run_logged(sys: &Sys, mut c: std::process::Command, screen: &mut Screen) -> (bool, String) {
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(sys.path("var/log/rekindle.log")).ok();
     let mut said = String::new();
     // One pipe for both, so that the order is kept.
@@ -280,34 +369,45 @@ fn run_logged(sys: &Sys, mut c: std::process::Command, what: &str) -> (bool, Str
         Ok(c) => c,
         Err(e) => return (false, format!("error: {e}")),
     };
-    let mut shown = 0;
-    for line in BufReader::new(read).split(b'\n').map_while(Result::ok) {
-        let line = String::from_utf8_lossy(&line).into_owned();
-        println!("{line}");
-        if let Some(f) = log.as_mut() {
-            let _ = writeln!(f, "{line}");
+    // Read apart: minutes can pass with nothing said, while a driver is built.
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(read).split(b'\n').map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
         }
-        // Minutes can pass with nothing else said.
-        if line.starts_with("==> dkms install ") {
-            plymouth(sys, &["display-message", &format!("--text={what}: building drivers, this takes a while")]);
+    });
+    let mut looked = Instant::now();
+    loop {
+        match lines.recv_timeout(Duration::from_millis(500)) {
+            Ok(line) => {
+                let line = String::from_utf8_lossy(&line).into_owned();
+                println!("{line}");
+                if let Some(f) = log.as_mut() {
+                    let _ = writeln!(f, "{line}");
+                }
+                screen.line(&line);
+                said.push_str(&line);
+                said.push('\n');
+                if said.len() > 1 << 20 {
+                    let cut = said.ceil_char_boundary(said.len() / 2);
+                    said.drain(..cut);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
         }
-        if let Some(pct) = percent(&line).filter(|p| *p > shown) {
-            shown = pct;
-            plymouth(sys, &["system-update", &format!("--progress={pct}")]);
-            plymouth(sys, &["display-message", &format!("--text={what} ({pct} %)")]);
-        }
-        said.push_str(&line);
-        said.push('\n');
-        if said.len() > 1 << 20 {
-            let cut = said.ceil_char_boundary(said.len() / 2);
-            said.drain(..cut);
+        if looked.elapsed() >= Duration::from_secs(1) {
+            looked = Instant::now();
+            screen.look();
         }
     }
     (child.wait().is_ok_and(|s| s.success()), said)
 }
 
-/// "(3/10) upgrading hearth" is 30.
-fn percent(line: &str) -> Option<u32> {
+/// "(3/10) upgrading hearth" is 3 of 10.
+fn percent(line: &str) -> Option<(u32, u32)> {
     let (n, rest) = line.trim_start().strip_prefix('(')?.split_once('/')?;
     let (m, rest) = rest.split_once(')')?;
     let rest = rest.trim_start();
@@ -315,7 +415,7 @@ fn percent(line: &str) -> Option<u32> {
         return None;
     }
     let (n, m): (u32, u32) = (n.trim().parse().ok()?, m.parse().ok()?);
-    (m > 0).then(|| (n * 100 / m).min(100))
+    (m > 0).then_some((n.min(m), m))
 }
 
 fn last_error(log: &str) -> String {
@@ -448,9 +548,11 @@ fn someone_is_in(sys: &Sys, long_enough: Duration) -> bool {
 /// The service that runs at every start.
 pub fn watch(sys: &Sys, long_enough: Duration, poll: Duration, give_up: Duration) -> Result<(), String> {
     let state = State::load(sys);
+    // A power cut while installing says nothing about the kernel.
+    let tried = state.phase != Phase::Installing;
     let back = |why: &str| -> Result<(), String> {
         let _lock = lock(sys)?;
-        undo::restore(sys, why)?;
+        undo::restore(sys, why, tried)?;
         finish(sys, false)
     };
     // Started from the old entry: the new system did not come up.

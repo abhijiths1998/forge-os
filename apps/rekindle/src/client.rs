@@ -627,9 +627,12 @@ impl Client {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
                 if let Some(step) = v["step"].as_str() {
-                    mine.step = step.into();
-                    let _ = self.save(&mine);
-                    progress(step);
+                    // A driver's build says its step again and again.
+                    if mine.step != step {
+                        mine.step = step.into();
+                        let _ = self.save(&mine);
+                        progress(step);
+                    }
                 } else if let Some(why) = v["refused"].as_str() {
                     said = why.into();
                     refused = true;
@@ -812,6 +815,12 @@ impl Client {
             // Where a run of "Update" is.
             "percent": run.as_ref().and_then(|r| r.percent),
             "seconds": run.as_ref().map_or(0, |r| r.seconds),
+            // Step x of y, what takes long, and how long it has been.
+            "step": run.as_ref().filter(|r| r.steps > 0).map(|r| r.step),
+            "steps": run.as_ref().filter(|r| r.steps > 0).map(|r| r.steps),
+            "long": run.as_ref().is_some_and(|r| r.long),
+            "elapsed": run.as_ref().filter(|r| r.started > 0).map(|r| now.saturating_sub(r.started)),
+            "quiet_since": run.as_ref().and_then(|r| quiet_since(r, now)),
             "run": run.is_some(),
             "note": if run.is_some() { "" } else { mine.note.as_str() },
             "downloaded_bytes": done,
@@ -949,6 +958,12 @@ impl Default for Client {
     }
 }
 
+/// Since when nothing has moved, once that is two minutes: only while the run
+/// is working, not while it waits for an answer or a restart.
+fn quiet_since(r: &Progress, now: u64) -> Option<u64> {
+    (r.state == "updating" && r.moved > 0 && now.saturating_sub(r.moved) >= 120).then_some(r.moved)
+}
+
 /// Why Rekindle itself keeps these back, for the page.
 fn kept_why(names: &[String]) -> String {
     if names.is_empty() {
@@ -982,4 +997,22 @@ fn running_kernel(sys: &Sys) -> String {
     std::fs::read_to_string(sys.path("usr/lib/modules").join(release.trim()).join("pkgbase"))
         .map(|s| s.trim().to_string())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_is_said_after_two_minutes_and_only_while_working() {
+        let run = |state: &str, moved| {
+            let mut r = Progress::default();
+            (r.state, r.moved) = (state.into(), moved);
+            r
+        };
+        assert_eq!(quiet_since(&run("updating", 1000), 1119), None);
+        assert_eq!(quiet_since(&run("updating", 1000), 1120), Some(1000));
+        assert_eq!(quiet_since(&run("countdown", 1000), 5000), None);
+        assert_eq!(quiet_since(&run("updating", 0), 5000), None);
+    }
 }

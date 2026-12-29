@@ -1289,7 +1289,8 @@ fn the_countdown_can_be_cancelled() {
     let run = s.pc.spawn(&["update", "--here"], 30);
     let st = until(&s.pc, "countdown");
     assert!(st["seconds"].as_u64().unwrap() > 20, "{st}");
-    assert!(st["run"] == true && st["percent"] == 100, "{st}");
+    // Ready, not finished: the installing at the restart is still to come.
+    assert!(st["run"] == true && st["percent"] == 50 && st["step"] == 3 && st["steps"] == 6, "{st}");
     let (worked, st) = s.pc.client(&["cancel"]);
     assert!(worked, "{st}");
     let (worked, said) = finished(run);
@@ -2124,7 +2125,14 @@ fn going_back_brings_the_old_default_back() {
         }
         assert_eq!(s.pc.root_state()["phase"], "went-back");
         untouched(&s.pc);
-        assert_eq!(s.pc.cleanup(), serde_json::Value::Null);
+        // And it stays so: the next update does not switch the kernel again,
+        // while what was chosen to go still goes.
+        assert!(s.pc.cleanup()["kernel_why"].as_str().unwrap().contains("went back"), "{}", s.pc.cleanup());
+        assert!(s.pc.helper(&["kernel-default"], b"").status.success());
+        untouched(&s.pc);
+        let kept: serde_json::Value = serde_json::from_str(&read(s.pc.root().join("var/lib/rekindle/choices.json"))).unwrap();
+        assert_eq!(kept["newest_kernel"], false);
+        assert_eq!(kept["remove"].as_array().unwrap().len(), 5, "{kept}");
     }
 }
 
@@ -2136,4 +2144,123 @@ fn the_kernel_hook_runs_after_drivers_and_images() {
     for earlier in ["69-forge-nvidia.hook", "70-dkms-install.hook", "70-dkms-upgrade.hook", "90-mkinitcpio-install.hook"] {
         assert!(earlier < "95-rekindle-kernel.hook");
     }
+}
+
+// --- how far it is ------------------------------------------------------------
+
+/// A computer with an NVIDIA driver built by dkms, and a new kernel coming.
+fn with_a_driver(name: &str) -> Start {
+    let s = start(name);
+    nvidia_card(&s.pc);
+    s.release_21();
+    let headers = package(&s.pk, "linux-headers", "6.1-1", &[("usr/lib/modules/6.1/build/Makefile", b"old")], &[]);
+    s.pc.install(&[headers]);
+    s.pc.arch(&[
+        kernel(&s.pk, "6.2-1", false),
+        package(&s.pk, "linux-headers", "6.2-1", &[("usr/lib/modules/6.2/build/Makefile", b"new")], &[]),
+    ]);
+    write(s.pc.dir.join("dkms"), "nvidia/550, 6.1, x86_64: installed\n");
+    write(s.pc.root().join("usr/src/nvidia-550/dkms.conf"), "x");
+    std::fs::create_dir_all(s.pc.root().join("var/lib/dkms/nvidia")).unwrap();
+    // What the last successful build of it compiled.
+    write(s.pc.root().join("var/lib/rekindle/builds.json"), r#"{"nvidia":120}"#);
+    s
+}
+
+#[test]
+fn a_driver_build_moves_the_number_while_it_runs() {
+    let s = with_a_driver("trial-slow");
+    write(s.pc.dir.join("dkms-slow"), "");
+    let run = s.pc.spawn(&["update", "--here"], 30);
+    let mut seen: Vec<(u64, String)> = vec![];
+    let mut st = serde_json::Value::Null;
+    for _ in 0..600 {
+        st = s.pc.client(&["status"]).1;
+        if st["state"] == "countdown" {
+            break;
+        }
+        if let (Some(p), Some(m)) = (st["percent"].as_u64(), st["message"].as_str()) {
+            seen.push((p, m.to_string()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(st["state"], "countdown", "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "went back: {seen:?}");
+    let trying: std::collections::BTreeSet<u64> =
+        seen.iter().filter(|(_, m)| m == "Trying the graphics driver with the new kernel").map(|(p, _)| *p).collect();
+    assert!(trying.len() >= 3, "no movement during the build: {seen:?}");
+    // Ready: the steps of the restart are still to come.
+    assert!(st["percent"] == 55 && st["step"] == 4 && st["steps"] == 8 && st["elapsed"].as_u64().is_some(), "{st}");
+    // What it took is kept for the next time.
+    let builds: serde_json::Value = serde_json::from_str(&read(s.pc.root().join("var/lib/rekindle/builds.json"))).unwrap();
+    assert_eq!(builds["nvidia"], 100, "{builds}");
+    s.pc.client(&["cancel"]);
+    finished(run);
+}
+
+#[test]
+fn the_restart_screen_goes_on_from_there_through_the_driver_build() {
+    let s = with_a_driver("boot-slow");
+    s.prepared();
+    write(s.pc.dir.join("boot-build"), "");
+    write(s.pc.dir.join("dkms-after"), "nvidia/550, 6.1, x86_64: installed\nnvidia/550, 6.2, x86_64: installed\n");
+    write(s.pc.dir.join("hook-says"), ":: Running pre-transaction hooks...\n(1/2) Removing linux initcpios...\n(2/2) Remove upgraded DKMS modules\n(1/2) upgrading hearth\n(2/2) upgrading linux\n(1/2) Install DKMS modules\n");
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    let calls = read(s.pc.dir.join("calls"));
+    let numbers: Vec<u32> =
+        calls.lines().filter_map(|l| l.strip_prefix("plymouth system-update --progress=")?.parse().ok()).collect();
+    assert_eq!(numbers.first(), Some(&55), "{numbers:?}");
+    assert_eq!(numbers.last(), Some(&100), "{numbers:?}");
+    assert!(numbers.windows(2).all(|w| w[0] <= w[1]) && numbers.iter().filter(|n| **n == 100).count() == 1, "{numbers:?}");
+    let building = "Building the graphics driver for the new kernel";
+    let during: std::collections::BTreeSet<&str> = calls.lines().filter(|l| l.contains(building)).collect();
+    assert!(during.len() >= 3, "the screen stood still during the build: {calls}");
+    // What pacman takes away beforehand is not the step it is named like.
+    assert!(!calls.lines().any(|l| l.contains("start-up images")) && numbers[1] < 75, "{numbers:?}");
+    let builds: serde_json::Value = serde_json::from_str(&read(s.pc.root().join("var/lib/rekindle/builds.json"))).unwrap();
+    assert_eq!(builds["nvidia"], 100, "{builds}");
+}
+
+#[test]
+fn progress_that_cannot_be_kept_or_shown_does_not_stop_the_update() {
+    let s = with_a_driver("boot-deaf");
+    s.prepared();
+    write(s.pc.dir.join("boot-build"), "");
+    write(s.pc.dir.join("dkms-after"), "nvidia/550, 6.1, x86_64: installed\nnvidia/550, 6.2, x86_64: installed\n");
+    // No plymouth, and nowhere to write what the build took.
+    std::fs::remove_file(s.pc.root().join("usr/bin/plymouth")).unwrap();
+    let kept = s.pc.root().join("var/lib/rekindle/builds.json");
+    std::fs::remove_file(&kept).unwrap();
+    std::fs::create_dir_all(kept.join("in-the-way")).unwrap();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(s.pc.root_state()["phase"], "installed", "{}", text(&out));
+}
+
+#[test]
+fn the_restart_screen_learns_to_show_it_unless_it_was_changed() {
+    let s = start("theme");
+    let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data");
+    let new = read(data.join("forge-os.script"));
+    // One source: what the setup installs is what an update puts there.
+    let setup = data.join("../../../profile/airootfs/usr/share/plymouth/themes/forge-os/forge-os.script");
+    assert_eq!(read(setup), new);
+    assert!(new.contains("SetSystemUpdateFunction") && new.contains("SetDisplayMessageFunction"));
+    let at = s.pc.root().join("usr/share/plymouth/themes/forge-os/forge-os.script");
+    let screen = || assert!(s.pc.helper(&["screen"], b"").status.success());
+    screen();
+    assert!(!at.exists(), "a computer without the theme got one");
+    write(&at, "my own\n");
+    screen();
+    assert_eq!(read(&at), "my own\n");
+    write(&at, read(data.join("../tests/common/forge-os.script.2026-10")));
+    screen();
+    assert_eq!(read(&at), new);
+    // The images that hold the screen are made after it: rekindle brings a
+    // file that mkinitcpio's hook watches, and runs before that hook.
+    let build = read(data.join("../PKGBUILD"));
+    assert!(build.contains("usr/lib/initcpio/install/rekindle-screen") && build.contains("80-rekindle-screen.hook"));
+    assert!("80-rekindle-screen.hook" < "90-mkinitcpio-install.hook");
+    assert!(read(data.join("80-rekindle-screen.hook")).contains("rekindle-root screen"));
 }

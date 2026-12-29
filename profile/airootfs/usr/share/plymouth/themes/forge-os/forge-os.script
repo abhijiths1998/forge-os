@@ -43,9 +43,49 @@ progress_bar.x = Window.GetX() + Window.GetWidth() / 2 - progress_bar.original_i
 progress_bar.y = progress_box.y + (progress_box.image.GetHeight() - progress_bar.original_image.GetHeight()) / 2;
 progress_bar.sprite.SetPosition(progress_bar.x, progress_bar.y, 1);
 
-fun progress_callback(duration, progress) {
-    progress_bar.image = progress_bar.original_image.Scale(progress_bar.original_image.GetWidth() * progress, progress_bar.original_image.GetHeight());
+fun show_progress(progress) {
+    width = Math.Int(progress_bar.original_image.GetWidth() * progress);
+    if (width < 1) width = 1;
+    progress_bar.image = progress_bar.original_image.Scale(width, progress_bar.original_image.GetHeight());
     progress_bar.sprite.SetImage(progress_bar.image);
 }
 
+# While an update installs, only the update says how far it is: the guess of
+# how far starting up has got would move the bar back and forth.
+updating = 0;
+
+fun progress_callback(duration, progress) {
+    if (!updating && Plymouth.GetMode() != "system-upgrade") show_progress(progress);
+}
+
+# "plymouth system-update --progress=N", from the updater (rekindle).
+fun update_callback(percent) {
+    updating = 1;
+    show_progress(percent / 100);
+}
+
 Plymouth.SetBootProgressFunction(progress_callback);
+Plymouth.SetSystemUpdateFunction(update_callback);
+
+# ------------------------------- Messages -------------------------------
+
+# Under the bar: what the updater says it is doing, and during an update to
+# leave the computer alone.
+fun text_line(text, row, shade) {
+    line.image = Image.Text(text, shade * 0.7, shade * 0.85, shade * 1.3);
+    line.sprite = Sprite(line.image);
+    line.sprite.SetPosition(Window.GetX() + Window.GetWidth() / 2 - line.image.GetWidth() / 2,
+                            progress_box.y + progress_box.image.GetHeight() + row, 2);
+    return line.sprite;
+}
+
+message_sprite = Sprite();
+note_sprite = Sprite();
+
+fun message_callback(text) {
+    message_sprite = text_line(text, 24, 0.26);
+    if (Plymouth.GetMode() == "system-upgrade")
+        note_sprite = text_line("Please leave the computer on and plugged in.", 52, 0.4);
+}
+
+Plymouth.SetDisplayMessageFunction(message_callback);

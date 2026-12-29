@@ -7,6 +7,7 @@
 //! Its permission ends when this process does: its input closes.
 
 use super::*;
+use crate::progress::{self, Model, Step};
 use crate::session::Session;
 use crate::sys::power_ok;
 use std::process::{Child, ChildStdin};
@@ -25,10 +26,31 @@ pub struct Progress {
     pub percent: Option<u8>,
     /// Left until the restart.
     pub seconds: u32,
+    /// Step `step` of `steps`; both 0 where there are none to speak of.
+    pub step: u8,
+    pub steps: u8,
+    /// This step can take minutes.
+    pub long: bool,
+    /// When the run began, and when its number or words last changed.
+    pub started: u64,
+    pub moved: u64,
+    #[serde(skip)]
+    model: Model,
+    #[serde(skip)]
+    written: (u8, u8),
 }
 
 const WORDS: [&str; 7] = ["restart", "later", "tonight", "cancel", "pause", "resume", "without-undo"];
 const CANCELLED: &str = "cancelled";
+
+impl Progress {
+    /// Sets the step and gives the number to show for it.
+    fn reach(&mut self, step: Step, fraction: f64) -> Option<u8> {
+        let at = if step == Step::Finish && fraction >= 1.0 { self.model.done() } else { self.model.at(step, fraction) };
+        (self.step, self.steps, self.long) = (at.step, at.of, step.long());
+        Some(at.percent)
+    }
+}
 
 /// The countdown's notification, which goes when the countdown does: cancelled,
 /// put off, held up or run out.
@@ -128,15 +150,21 @@ impl Client {
 
     /// Writes where the run is. The number never goes back.
     fn show(&self, at: &mut Progress, state: &str, line: &str, percent: Option<u8>, left: u32) {
-        let new = Progress {
+        let mut new = Progress {
             state: state.into(),
             line: line.into(),
             percent: percent.map(|p| p.max(at.percent.unwrap_or(0))),
             seconds: left,
+            ..at.clone()
         };
-        if new == *at {
+        let moved = new.line != at.line || new.state != at.state || new.step != at.written.0 || new.percent.is_some_and(|p| Some(p) != at.percent);
+        if !moved && new.seconds == at.seconds && new.percent.is_some() {
             return;
         }
+        if moved {
+            new.moved = feed::now();
+        }
+        new.written = (new.step, new.steps);
         // Kept, so that the number after an unnumbered step goes on from here.
         let kept = new.percent.or(at.percent);
         let _ = write_json(&self.state.join("run.json"), &new);
@@ -149,8 +177,8 @@ impl Client {
         let _ = std::fs::remove_file(self.state.join("run.command"));
         // What a run that was killed left is not what this one is doing.
         let _ = std::fs::remove_file(self.state.join("run.json"));
-        let mut at = Progress::default();
-        self.show(&mut at, "updating", "Looking for updates", Some(1), 0);
+        let mut at = Progress { started: feed::now(), ..Progress::default() };
+        self.show(&mut at, "updating", "Looking for updates", Some(0), 0);
         let mut mine = self.mine();
         mine.note.clear();
         mine.failed.clear();
@@ -204,13 +232,17 @@ impl Client {
             return Err(format!("The system disk needs at least {} GB free for this update.", system.div_ceil(1 << 30)));
         }
 
-        self.show(at, "updating", "Waiting for your password", Some(3), 0);
+        at.model = Model::new(available.restart, progress::has_drivers(&self.sys));
+        let percent = at.reach(Step::Download, 0.0);
+        self.show(at, "updating", "Waiting for your password", percent, 0);
         let mut helper = self.start_helper(without_undo, &session)?;
         self.fetch_all(at, &mut helper, &session)?;
         self.hand_over(at, &mut helper, &session)?;
         let Some(prepared) = self.prepare_with(at, &mut helper, &session)? else {
             // Applications only: done already.
             helper.end().map_err(|(code, why)| self.root_failed(code, why))?;
+            let percent = at.reach(Step::Finish, 1.0);
+            self.show(at, "updating", "Finished", percent, 0);
             let mut mine = self.mine();
             self.installed(&mut mine);
             mine.welcomed = State::load(&self.sys).when;
@@ -233,7 +265,7 @@ impl Client {
     fn wait_for_download(&self, at: &mut Progress, session: &Session) -> Result<(), String> {
         let held = self.cache.join("download.lock");
         while held.exists() && lock(&held).is_none() {
-            self.show(at, "updating", "Waiting for the download that is running", Some(2), 0);
+            self.show(at, "updating", "Waiting for the download that is running", Some(0), 0);
             self.stopped(session, self.command_word().as_deref())?;
             std::thread::sleep(Duration::from_millis(500));
         }
@@ -306,9 +338,9 @@ impl Client {
                     break status;
                 }
                 let done = self.downloaded().saturating_sub(start).min(total);
-                let percent = 5 + (65 * done).checked_div(total).unwrap_or(0) as u8;
                 let line = format!("Downloading: {} MB of {} MB", done.div_ceil(1_000_000), total.div_ceil(1_000_000));
-                self.show(at, "updating", &line, Some(percent), 0);
+                let percent = at.reach(Step::Download, done as f64 / total.max(1) as f64);
+                self.show(at, "updating", &line, percent, 0);
                 let word = self.command_word();
                 paused |= word.as_deref() == Some("pause");
                 let stop = self.stopped(session, word.as_deref()).and_then(|()| {
@@ -368,7 +400,8 @@ impl Client {
 
     fn hand_over(&self, at: &mut Progress, helper: &mut Helper, session: &Session) -> Result<(), String> {
         self.stopped(session, self.command_word().as_deref())?;
-        self.show(at, "updating", "Handing over the download", Some(70), 0);
+        let percent = at.reach(Step::Check, 0.0);
+        self.show(at, "updating", "Handing over the download", percent, 0);
         let mut stdin = helper.stdin.take().ok_or("no pipe")?;
         // A helper that stops early breaks the pipe, and says why itself.
         let _ = self.send(&mut stdin);
@@ -435,19 +468,21 @@ impl Client {
                 continue;
             }
             let Some(step) = v["step"].as_str() else { continue };
-            let (line, percent) = match step {
-                "checking" => ("Checking the download", Some(71)),
-                "keys" => ("Updating the signing keys", Some(73)),
-                "working-out" => ("Working out what changes", Some(75)),
-                "downloading-system" => ("Getting the rest of the download", Some(78)),
-                "checking-files" => ("Checking the files", Some(83)),
-                "trying-drivers" => ("Trying the graphics drivers with the new kernel: this can take several minutes", None),
-                "snapshot" => ("Keeping a way back", Some(90)),
-                "installing" => ("Installing", Some(93)),
-                "prepared" => ("Ready to install", Some(100)),
+            let graphics = v["driver"].as_str().is_none_or(|d| d.starts_with("nvidia"));
+            let (line, step, fraction) = match step {
+                "checking" => ("Checking the download", Step::Check, 0.1),
+                "keys" => ("Updating the signing keys", Step::Check, 0.3),
+                "working-out" => ("Working out what changes", Step::Check, 0.4),
+                "downloading-system" => ("Getting the rest of the download", Step::Check, 0.6),
+                "checking-files" => ("Checking the files", Step::Check, 0.8),
+                "trying-drivers" => (Step::Trial.sentence(graphics), Step::Trial, v["fraction"].as_f64().unwrap_or(0.0)),
+                "snapshot" => ("Keeping a way back", Step::Prepare, 0.5),
+                "installing" => ("Installing", Step::Install, 0.0),
+                "prepared" => ("Ready to install", Step::Prepare, 1.0),
                 "applied" => return Ok(None),
                 _ => continue,
             };
+            let percent = at.reach(step, fraction);
             self.show(at, "updating", line, percent, 0);
         }
     }
@@ -501,7 +536,7 @@ impl Client {
                 busy = if later { None } else { session.busy() };
             }
             if later {
-                self.show(at, "later", "", Some(100), 0);
+                self.show(at, "later", "", at.percent, 0);
             } else if let Some(why) = &busy {
                 until = None;
                 // Without a notification the page still says it.
@@ -509,7 +544,7 @@ impl Client {
                     told = why.clone();
                     let _ = self.notify("The update is ready; the restart waits", why);
                 }
-                self.show(at, "waiting-restart", why, Some(100), 0);
+                self.show(at, "waiting-restart", why, at.percent, 0);
             } else {
                 let end = until
                     .get_or_insert_with(|| (Instant::now() + countdown, self.announce_restart(countdown.as_secs(), &update)))
@@ -526,7 +561,7 @@ impl Client {
                 }
                 told.clear();
                 let left = left.as_secs_f64().ceil() as u32;
-                self.show(at, "countdown", "Restarting to finish the update. Save your work", Some(100), left);
+                self.show(at, "countdown", "Restarting to finish the update. Save your work", at.percent, left);
             }
             std::thread::sleep(Duration::from_millis(250));
         }

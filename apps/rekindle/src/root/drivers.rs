@@ -2,6 +2,7 @@
 //! kernel they don't build for is not installed: they are built for it once,
 //! aside, before anything is restarted, and looked for again afterwards.
 
+use crate::progress::Builds;
 use crate::sys::{Sys, output};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -102,11 +103,18 @@ fn release_of(files: &[String]) -> Option<String> {
 /// that is new must get one, built or ready-made; another kernel only if it has
 /// one now. `packages` are the files about to be installed. An error names what
 /// would be missing.
-pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path, running: &str) -> Result<(), String> {
+pub fn trial(
+    sys: &Sys,
+    packages: &[(String, PathBuf)],
+    scratch: &Path,
+    running: &str,
+    progress: &mut dyn FnMut(f64, &str),
+) -> Result<(), String> {
     let nvidia = uses_nvidia(sys);
     let built = built(sys);
     let installed = kernels(sys);
     let ready: Vec<String> = packages.iter().filter(|(n, _)| n.contains("nvidia")).flat_map(|(_, p)| contents(p)).collect();
+    let mut jobs = Vec::new();
     for (base, package) in packages {
         let known = built.get(base);
         // Only kernels: the installed ones, and whatever new one is coming.
@@ -145,6 +153,11 @@ pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path, running:
         if wanted.is_empty() {
             continue;
         }
+        jobs.push((base, kernel, wanted));
+    }
+    let builds: usize = jobs.iter().map(|j| j.2.len()).sum();
+    let mut built_so_far = 0;
+    for (base, kernel, wanted) in jobs {
         let headers = format!("{base}-headers");
         let Some((_, headers)) = packages.iter().find(|(n, _)| *n == headers) else {
             return Err(format!("The drivers could not be tried: the headers of the new kernel {kernel} are not coming with it."));
@@ -169,7 +182,27 @@ pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path, running:
             c.env("SYSSRC", &build).env("SYSOUT", &build);
             c.arg("--dkmstree").arg(&tree).arg("--sourcetree").arg(&src).arg("--kernelsourcedir").arg(&build);
             c.args(["build", &format!("{name}/{version}"), "-k", &kernel]);
-            output(&mut c).map_err(|_| format!("The driver {name} {version} does not build for the new kernel {kernel}."))?;
+            let mut watch = Builds::new(tree.clone());
+            let before = built_so_far as f64;
+            let of_all = |share: f64| (before + share) / builds.max(1) as f64;
+            progress(of_all(0.0), name);
+            let done = std::thread::scope(|s| {
+                let build = s.spawn(move || output(&mut c));
+                let mut waited = 0u32;
+                while !build.is_finished() {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    waited += 1;
+                    // make.log is long: once a second is enough.
+                    if waited.is_multiple_of(10) && let (_, Some((_, share))) = watch.look(sys) {
+                        progress(of_all(share), name);
+                    }
+                }
+                build.join().unwrap_or_else(|_| Err("dkms".into()))
+            });
+            done.map_err(|_| format!("The driver {name} {version} does not build for the new kernel {kernel}."))?;
+            watch.learn(sys);
+            built_so_far += 1;
+            progress(of_all(0.0), name);
         }
     }
     let _ = std::fs::remove_dir_all(scratch);

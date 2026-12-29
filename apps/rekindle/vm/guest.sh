@@ -84,6 +84,41 @@ if [ "$(cat $D/scenario)" = soname ]; then
     exit 0
 fi
 
+# SCENARIO=screen (vm/build.sh): the restart screen while a driver is built.
+if [ "$(cat $D/scenario)" = screen ]; then
+    built() { cat /var/lib/rekindle/builds.json 2>/dev/null; }
+    case $step in
+    broken)
+        /usr/lib/rekindle/rekindle-root screen >$D/screen.log || fail "$(cat $D/screen.log)"
+        grep -q SetSystemUpdateFunction /usr/share/plymouth/themes/forge-os/forge-os.script || fail "the theme is the old one: $(cat $D/screen.log)"
+        mkinitcpio -P >$D/images.log 2>&1 || fail "$(cat $D/images.log)"
+        say "OK the theme was replaced and the start-up images made again"
+        mkdir -p /var/lib/rekindle
+        echo '{"standin":300}' >/var/lib/rekindle/builds.json
+        # So that the trial is seen to write it.
+        rm /var/lib/rekindle/builds.json
+        arch good
+        update --no-restart
+        want_state needs-restart
+        built | grep -q '"standin":300' || fail "the trial build was not followed: $(built)"
+        say "OK the trial build was counted from its make.log: $(built)"
+        next after-screen
+        say "installing with the screen"
+        sync
+        systemctl reboot
+        ;;
+    after-screen)
+        new_system
+        built | grep -q '"standin":300' || fail "$(built)"
+        dkms status | grep -q "^standin/1.0, $kernel, .*: installed" || fail "drivers: $(dkms status)"
+        say "OK updated, the driver built at the restart"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
 # SCENARIO=cleanup (vm/build.sh): the chosen clean-up, done as an older Rekindle
 # would leave it to: real pacman, its hooks, mkinitcpio, grub-mkconfig and GRUB.
 # No NVIDIA card here.

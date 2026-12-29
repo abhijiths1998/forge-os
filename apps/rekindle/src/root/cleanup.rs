@@ -162,6 +162,22 @@ fn request(home: &Path, uid: u32) -> Result<Option<Choices>, String> {
     parse(&text).map(Some)
 }
 
+/// Going back: `target`, the system gone back to, does not change its kernel
+/// again. Removing what was chosen stays. Errors must not stop going back.
+pub(super) fn stay(sys: &Sys, target: &Sys) {
+    let mut chosen = choices(sys);
+    let mut record = record(target);
+    if !chosen.newest_kernel || record.kernel_done {
+        return;
+    }
+    chosen.newest_kernel = false;
+    record.kernel_why = "you went back to the version before, so the kernel is left as it is".into();
+    if let Ok(data) = serde_json::to_vec(&chosen) {
+        let _ = write_atomic(&file(target, "choices.json"), &data);
+    }
+    keep(target, &record);
+}
+
 /// Whether this package is about to go, so that nothing is built for it.
 pub fn removes(sys: &Sys, name: &str) -> bool {
     choices(sys).remove.iter().any(|n| n == name) && !(ZEN.contains(&name) && running_kernel(sys) == "linux-zen")

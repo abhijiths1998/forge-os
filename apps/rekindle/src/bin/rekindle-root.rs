@@ -7,7 +7,7 @@
 //! From its own services only:
 //!   rekindle-root boot-apply | watch | at-shutdown
 //! From pacman hooks only:
-//!   rekindle-root kernel-default | removes PACKAGE
+//!   rekindle-root kernel-default | removes PACKAGE | screen
 //!
 //! Nothing here takes a path, a package name or a command from the caller.
 
@@ -27,7 +27,7 @@ fn main() {
         eprintln!("rekindle-root: run me through pkexec");
         std::process::exit(2);
     }
-    let service = matches!(args.first(), Some(&("boot-apply" | "watch" | "at-shutdown" | "kernel-default" | "removes")));
+    let service = matches!(args.first(), Some(&("boot-apply" | "watch" | "at-shutdown" | "kernel-default" | "removes" | "screen")));
     if service && std::env::var_os("PKEXEC_UID").is_some() {
         eprintln!("rekindle-root: that is for the system itself");
         std::process::exit(2);
@@ -48,6 +48,10 @@ fn main() {
         ["boot-apply"] => root::boot_apply(&sys),
         ["at-shutdown"] => root::at_shutdown(&sys),
         ["watch"] => root::watch(&sys, secs("GOOD", 45), secs("POLL", 5), secs("WAIT", 3600 * 24 * 7)),
+        ["screen"] => {
+            root::screen(&sys);
+            Ok(())
+        }
         ["kernel-default"] => {
             root::kernel_default(&sys);
             Ok(())

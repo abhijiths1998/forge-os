@@ -59,6 +59,21 @@ boot_images() {
     done
     true
 }
+# A driver build as dkms does it: what make says goes into its own log, never
+# to whoever asked, and moves aside when the build is done.
+slow_build() { # dkms-tree driver version kernel
+    at=$1/$2/$3
+    mkdir -p $at/build $at/$4/x86_64/log
+    log=$at/build/make.log
+    echo "DKMS make.log for $2/$3 for kernel $4 (x86_64)" >$log
+    i=0
+    while [ $i -lt 10 ]; do
+        i=$((i + 1))
+        for n in 1 2 3 4 5 6 7 8 9 10; do echo " [ $2 ]  CC           file$i-$n.c" >>$log; done
+        sleep 0.4
+    done
+    mv $log $at/$4/x86_64/log/make.log
+}
 die before
 case $name in
 pacman)
@@ -73,6 +88,7 @@ pacman)
         # What the dkms and mkinitcpio hooks say, and the drivers they leave.
         case " $* " in *" -Su "*)
             cat $D/hook-says 2>/dev/null
+            [ -f $D/boot-build ] && slow_build $REKINDLE_ROOT/var/lib/dkms nvidia 550 6.2
             [ -f $D/dkms-after ] && cp $D/dkms-after $D/dkms ;;
         esac
         # forge-groups' and rekindle's hooks run inside the transaction.
@@ -144,6 +160,15 @@ dkms)
             prev=$a
         done
         source=$tree/${module%/*}-${module#*/}
+        if [ -f $D/dkms-slow ]; then
+            prev=; kernel=; out=
+            for a in "$@"; do
+                [ "$prev" = --dkmstree ] && out=$a
+                [ "$prev" = -k ] && kernel=$a
+                prev=$a
+            done
+            slow_build $out ${module%/*} ${module#*/} $kernel
+        fi
         cat $source/dkms.conf $source/patches/* >>$D/dkms-saw 2>/dev/null
         if [ -f $D/dkms-fail ]; then
             [ -s $D/dkms-fail ] || exit 1

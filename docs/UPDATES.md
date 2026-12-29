@@ -217,8 +217,39 @@ Nothing happens on a computer without a choices file. Two choices:
   module. `GRUB_TOP_LEVEL` is set and the new start menu takes the old one's place only if it starts `linux`, still
   lists LTS and still reads `custom.cfg`. Otherwise everything stays and the page says why. Done once: a later
   change by hand stays. "Go back" and the automatic return restore the old default with the rest of the system.
+- **Going back cancels the kernel choice** (user's "Go back", or after failed starts; not a power cut or a failure
+  while installing): the system gone back to gets a root copy of the choices with `newest_kernel` off, and the page
+  says why. Removing stays chosen. The Rekindle that installs 2.0.2 cannot do this: going back from that one
+  update, the next update switches the kernel again. To ask for it again, root edits the root copy.
 - **Packages** (the watch service, only after the new system is marked good and somebody is logged in):
   `ollama-vulkan` replaces `ollama-cuda`; `ollama` and `opencl-nvidia` are marked as wanted; nothing is removed if
   pacman would take anything else along. The running kernel and the last one with the driver stay. Without a
   network or with pacman busy it is tried again at the next start; it never marks the update bad.
 - What was done is in `/var/lib/rekindle/cleanup.json` and on the page.
+
+## How far it is (2.0.2)
+
+One list of steps with weights (`apps/rekindle/src/progress.rs`), used by the user's side while the update is made
+ready and by root at the restart, so both say the same number:
+
+| Step | Weight |
+|---|---|
+| Download, check | 20, 5 |
+| Try the drivers with the new kernel (only with dkms) | 25 |
+| Get ready | 5 |
+| Install, build drivers (only with dkms), start-up images, finish | 20, 15, 7, 3 |
+
+- The number never goes down and is 100 only when the update is finished, so "ready to restart" is about 55.
+  Applications alone have four steps (download, check, install, finish).
+- **Driver builds** are followed in `make.log` (dkms sends make's output there, not to its caller): compiled and
+  linked files against what the last build of that driver took (`/var/lib/rekindle/builds.json`; else 1500 for
+  NVIDIA, 100 for others). Past nine tenths the estimate slows down and never arrives.
+- **Page** (`rekindle status --json`: `percent`, `message`, `step`, `steps`, `long`, `elapsed`, `quiet_since`):
+  bar, sentence, step x of y, time so far; after two minutes without a change, that it is still working and since
+  when. Missing fields (an older rekindle) leave only the bar; an older page ignores the new ones.
+- **Restart screen:** `plymouth system-update --progress` and `display-message`. The theme Forge shipped up to 2.0.1
+  showed neither. `rekindle-root screen` (`80-rekindle-screen.hook`) replaces that theme where it is unchanged, and
+  `usr/lib/initcpio/install/rekindle-screen` makes pacman rebuild the start-up images that hold it. During the
+  2.0.2 update itself the old theme and the old Rekindle are running, so the bar appears from the next update on.
+- Reporting cannot fail an update: what cannot be read, written or shown is skipped. Root reads only its own files
+  and dkms's trees; nothing from the user's side reaches it.

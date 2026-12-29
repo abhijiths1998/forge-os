@@ -18,8 +18,20 @@ trap 'kill $http $qemu 2>/dev/null || true' EXIT
 log="$D/serial.log"
 : >"$log"
 : >"$D/boot.log"
+# Pictures of the screen, where the machine has one to show (vm/build.sh).
+screen=(-monitor none)
+if [[ -d $D/shots ]]; then
+    rm -f "$D/monitor.in" "$D/monitor.out"
+    mkfifo "$D/monitor.in" "$D/monitor.out"
+    screen=(-vga std -monitor "pipe:$D/monitor")
+fi
+shot=0
+# A machine with a splash screen says nothing while it installs.
+patience=100
+[[ ! -d $D/shots ]] || patience=300
 start() {
-    qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 2 -m 2048 -display none -monitor none \
+    [[ ! -d $D/shots ]] || { cat "$D/monitor.out" >/dev/null & }
+    qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 2 -m 2048 -display none "${screen[@]}" \
         -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
         -drive if=pflash,format=raw,file="$D/vars.fd" \
         -drive file="$D/esp.img",format=raw,if=virtio -drive file="$D/disk.img",format=raw,if=virtio \
@@ -31,6 +43,9 @@ start
 deadline=$((SECONDS + ${VM_LIMIT:-1500}))
 while ((SECONDS < deadline)); do
     sleep 1
+    if [[ -d $D/shots ]] && kill -0 "$qemu" 2>/dev/null && grep -aq "installing with the screen" "$log" "$D/boot.log"; then
+        printf 'screendump %s/shots/%03d.png -f png\n' "$D" $((++shot)) >"$D/monitor.in"
+    fi
     now=$(stat -c %s "$D/boot.log" 2>/dev/null || echo 0)
     if ((now == size)); then quiet=$((quiet + 1)); else quiet=0 size=$now; fi
     again=""
@@ -40,7 +55,7 @@ while ((SECONDS < deadline)); do
     elif ((!pulled)) && grep -aq "installing, and the power will go" "$log" "$D/boot.log" &&
         cat "$log" "$D/boot.log" | sed -n '/installing, and the power will go/,$p' | grep -aqE "(upgrading|installing) (hearth|linux)"; then
         pulled=1 again="POWER CUT while pacman was writing"
-    elif ((quiet > 100)); then
+    elif ((quiet > patience)); then
         again="nothing for 100 seconds: somebody pulls the plug"
     fi
     if [[ -n $again ]]; then

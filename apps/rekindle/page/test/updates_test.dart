@@ -65,6 +65,8 @@ final states = <String, Map<String, dynamic>>{
   'failed': status('failed', {'message': 'There is not enough room on the disk.'}),
   'updating': status('updating', {'available': available(), 'run': true, 'percent': 83, 'message': 'Checking the files'}),
   'fetching': status('updating', {'available': available(), 'run': true, 'percent': 40, 'message': 'Downloading: 340 MB of 640 MB'}),
+  'building': status('updating', {'available': available(), 'run': true, 'percent': 24, 'message': 'Trying the graphics driver with the new kernel', 'step': 3, 'steps': 8, 'long': true, 'elapsed': 260}),
+  'quiet': status('updating', {'available': available(), 'run': true, 'percent': 47, 'message': 'Trying the graphics driver with the new kernel', 'step': 3, 'steps': 8, 'long': true, 'elapsed': 730, 'quiet_since': at(DateTime(2026, 12, 28, 20, 9))}),
   'paused': status('paused', {'available': available(), 'run': true, 'percent': 40}),
   'consent': status('consent', {'available': available(), 'run': true, 'message': 'There is no way back from this update.'}),
   'countdown': status('countdown',
@@ -212,6 +214,56 @@ void main() {
     await tester.pump();
     expect(find.textContaining('several minutes'), findsOneWidget);
     expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('progress says the step, how long, and when it is quiet', (tester) async {
+    screen(tester);
+    Future<void> show(String state) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(app(Fake(states[state]!), 'dark'));
+      await tester.pump();
+    }
+
+    double? bar() => tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value;
+    const several = 'This can take several minutes. Keep the computer plugged in.';
+
+    // An older rekindle says only how far: no step, no empty line.
+    await show('updating');
+    expect(bar(), 0.83);
+    expect(find.textContaining('Step '), findsNothing);
+    expect(find.text(several), findsNothing);
+
+    await show('building');
+    expect(bar(), 0.24);
+    expect(find.textContaining('Trying the graphics driver with the new kernel. 24 %'), findsOneWidget);
+    expect(find.text('Step 3 of 8, 4 min so far'), findsOneWidget);
+    expect(find.text(several), findsOneWidget);
+    expect(find.textContaining('Still working'), findsNothing);
+    final semantics = tester.ensureSemantics();
+    final spoken = tester.getSemantics(find.byType(LinearProgressIndicator));
+    expect((spoken.label, spoken.value), ('Progress', '24 %'));
+    semantics.dispose();
+
+    await show('quiet');
+    expect(bar(), 0.47);
+    expect(find.text('Still working. Nothing has moved since 20:09. Keep the computer plugged in.'), findsOneWidget);
+
+    await show('failed');
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.textContaining('Still working'), findsNothing);
+    expect(find.text('There is not enough room on the disk.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('with motion turned off nothing slides', (tester) async {
+    screen(tester);
+    final fake = Fake({...states['updating']!, 'percent': null});
+    await tester.pumpWidget(Builder(
+        builder: (c) => MediaQuery(
+            data: MediaQueryData.fromView(View.of(c)).copyWith(disableAnimations: true), child: app(fake, 'dark'))));
+    await tester.pump();
+    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 0);
     await tester.pumpWidget(const SizedBox());
   });
 

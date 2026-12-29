@@ -36,6 +36,8 @@ package() {
         "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.rekindle.policy"
     install -Dm644 data/90-rekindle-note.hook "${pkgdir}/usr/share/libalpm/hooks/90-rekindle-note.hook"
     install -Dm644 data/95-rekindle-kernel.hook "${pkgdir}/usr/share/libalpm/hooks/95-rekindle-kernel.hook"
+    install -Dm644 data/80-rekindle-screen.hook "${pkgdir}/usr/share/libalpm/hooks/80-rekindle-screen.hook"
+    install -Dm644 data/rekindle-screen.initcpio "${pkgdir}/usr/lib/initcpio/install/rekindle-screen"
     install -Dm755 data/pacman-note "${pkgdir}/usr/lib/rekindle/pacman-note"
     install -Dm644 data/feed "${pkgdir}/usr/share/rekindle/feed"
     install -d "${pkgdir}/usr/share/rekindle/keys"

@@ -85,6 +85,14 @@ fn step(name: &str) {
     let _ = std::io::stdout().flush();
 }
 
+/// How far the drivers' trial builds are, for the user's side to show.
+fn building(fraction: f64, driver: &str) {
+    let said = serde_json::json!({ "step": "trying-drivers", "fraction": fraction, "driver": driver });
+    // Not `println!`, which panics when nobody listens any more.
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{said}").and_then(|()| out.flush());
+}
+
 /// `channel` is "stable" or "early"; `without_undo` is the user's yes to
 /// updating a system that cannot be gone back on.
 pub fn prepare(sys: &Sys, channel: &str, without_undo: bool, input: &mut impl Read) -> Result<Ready, Fail> {
@@ -230,7 +238,7 @@ fn work(
         .collect();
     if restart {
         step("trying-drivers");
-        if let Err(why) = super::drivers::trial(sys, &found.files, &dir.join("try"), &running_kernel(sys)) {
+        if let Err(why) = super::drivers::trial(sys, &found.files, &dir.join("try"), &running_kernel(sys), &mut building) {
             state.blocked = plan::Blocked {
                 packages: kernels,
                 held: worked.held.clone(),
