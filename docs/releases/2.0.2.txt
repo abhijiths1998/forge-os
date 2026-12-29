@@ -4,4 +4,6 @@ How far it is: One bar shows how far an update is, with the step in plain words,
 Forge and Arch apart: Updates shows Forge's part and the system's (Arch) part separately, with what each still has to download. Arch's updates alone are fetched at most once a week.
 Graphics drivers: If something new would not fit your NVIDIA driver, Forge handles it by itself. It puts the driver's known fixes in place, and keeps the X server back until the driver fits it.
 Clean-up, if you want it: Updates can make Arch's newest kernel the default and remove the extra kernel and CUDA packages you don't need. Both stay off unless you choose them.
+Typing beside Striker: With Striker's panel open you can click any other window and type there. Before, everything you typed went to the panel.
+Models that finish installing: Mettle now sets a model up to the end after downloading it, and doesn't download it again when its drive comes back under another name.
 From the next update on: This update is still installed by the updater you have now, so its new steps and bar show from the one after.
