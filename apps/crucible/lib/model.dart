@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'backend.dart';
 import 'names.dart';
 
-enum Screen { welcome, disk, partitions, you, check, install, done, failed }
+enum Screen { start, welcome, disk, partitions, you, check, install, done, failed }
 
 const gb = 1000000000;
 
@@ -23,18 +23,27 @@ String sizeText(num bytes) {
 
 /// The same rules crucible-run holds (core/src/choice.rs, secrets.rs): here so
 /// that they are said while typing.
-String? passwordProblem(String password, String again, {required bool encrypt}) {
+/// Signs a disk password must not hold, by keyboard, and how they are named.
+/// The same list as AWKWARD_AT_UNLOCK in core/src/choice.rs, where the reason
+/// is told.
+const awkwardAtUnlock = {'de/': ('~', '~'), 'fr/': ('`~^', '` ~ or ^'), 'it/': ('`~{}', '` ~ { or }'), 'se/': ('^~', '^ or ~')};
+
+String? passwordProblem(String password, String again, {required bool encrypt, String layout = 'us', String variant = ''}) {
   if (password.runes.length < 8) return 'Use at least 8 characters.';
   if (encrypt && password.codeUnits.any((c) => c < 0x20 || c > 0x7e)) {
     return 'To lock the disk, use letters, digits and signs found on an English keyboard.';
   }
+  final awkward = awkwardAtUnlock['$layout/$variant'];
+  if (encrypt && awkward != null && password.split('').any(awkward.$1.contains)) {
+    return 'With this keyboard the unlock screen may not type ${awkward.$2} the same way. Leave it out of a disk password.';
+  }
   return password != again ? 'The two passwords are different.' : null;
 }
 
-String? accountProblem(String name, String user, String host) {
+String? accountProblem(String name, String user, String host, {List<Object?> taken = const []}) {
   if (name.trim().isEmpty || name.contains(RegExp(r'[:,]'))) return 'Enter your name, without : or ,';
   if (!RegExp(r'^[a-z_][a-z0-9_-]{0,31}$').hasMatch(user)) return 'A username starts with a small letter and holds small letters, digits, - and _.';
-  if (const ['root', 'liveuser', 'nobody', 'sddm', 'http', 'mail', 'git'].contains(user)) return 'That username is used by the system. Choose another.';
+  if (const ['root', 'liveuser', 'nobody', 'sddm', 'http', 'mail', 'git'].contains(user) || taken.contains(user)) return 'That username is used by the system. Choose another.';
   if (!RegExp(r'^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$').hasMatch(host) || host.toLowerCase() == 'localhost') {
     return 'A computer name holds letters, digits and dashes.';
   }
@@ -68,7 +77,9 @@ class Model extends ChangeNotifier {
 
   final Backend backend;
 
-  Screen screen = Screen.welcome;
+  Screen screen = Screen.start;
+  bool largeText = false;
+  String? wifiProblem;
   Json? info;
   String? problem;
   Machine machine = const Machine();
@@ -101,6 +112,8 @@ class Model extends ChangeNotifier {
 
   int percent = 0, group = 0;
   String? recoveryKey;
+  /// What went wrong after the new system had passed its check.
+  String? doneNote;
   String failure = '', diskState = '', logPath = '';
   String? log;
   DateTime? _began;
@@ -300,6 +313,23 @@ class Model extends ChangeNotifier {
     await lookAtWindows();
   }
 
+  // --- the first screen
+
+  void toggleLargeText() {
+    largeText = !largeText;
+    notifyListeners();
+  }
+
+  Future<void> openWifi() async {
+    try {
+      await backend.openWifi();
+      wifiProblem = null;
+    } on BackendError catch (e) {
+      wifiProblem = e.message;
+    }
+    notifyListeners();
+  }
+
   // --- language, clock, keyboard
 
   Future<void> setLanguage(String l) async {
@@ -353,7 +383,7 @@ class Model extends ChangeNotifier {
 
   /// Which of the six marks the screen is.
   int get step => switch (screen) {
-        Screen.welcome => 0,
+        Screen.start || Screen.welcome => 0,
         Screen.disk || Screen.partitions => 1,
         Screen.you => 2,
         Screen.check => 3,
@@ -361,7 +391,7 @@ class Model extends ChangeNotifier {
         Screen.done => 5,
       };
 
-  String? get youProblem => passwordProblem(password, again, encrypt: encrypt) ?? accountProblem(name, username, hostname);
+  String? get youProblem => passwordProblem(password, again, encrypt: encrypt, layout: layout, variant: variant) ?? accountProblem(name, username, hostname, taken: info?['taken'] as List? ?? const []);
 
   String? get partitionsProblem {
     final uefi = info?['firmware'] != 'bios';
@@ -371,24 +401,29 @@ class Model extends ChangeNotifier {
   }
 
   /// What Calamares asked for: 2 GB, less what the firmware keeps.
+  /// Why setup can't go on with Secure Boot on; null when it is off.
+  String? get secureBoot => info?['secure_boot'] as String?;
+
   bool get enoughMemory => (info?['memory'] as int? ?? 0) >= 1800 * (1 << 20);
 
   bool get canNext => switch (screen) {
-        Screen.welcome => disks.isNotEmpty && enoughMemory,
+        Screen.start => true,
+        Screen.welcome => disks.isNotEmpty && enoughMemory && secureBoot == null,
         Screen.disk => chosen != null && (mode != 'beside' || besideBlocked == null),
         Screen.partitions => partitionsProblem == null,
         Screen.you => youProblem == null,
         Screen.check => confirmed && plan != null && !planning,
-        Screen.done => recoveryKey == null || keptKey,
-        Screen.failed => true,
+        Screen.done || Screen.failed => recoveryKey == null || keptKey,
         Screen.install => false,
       };
 
-  bool get canBack => const [Screen.disk, Screen.partitions, Screen.you, Screen.check].contains(screen);
+  bool get canBack => const [Screen.welcome, Screen.disk, Screen.partitions, Screen.you, Screen.check].contains(screen);
 
   Future<void> next() async {
     if (!canNext) return;
     switch (screen) {
+      case Screen.start:
+        await go(Screen.welcome);
       case Screen.welcome:
         await go(Screen.disk);
       case Screen.disk:
@@ -408,6 +443,7 @@ class Model extends ChangeNotifier {
 
   Future<void> back() async {
     final to = switch (screen) {
+      Screen.welcome => Screen.start,
       Screen.disk => Screen.welcome,
       Screen.partitions => Screen.disk,
       Screen.you => mode == 'own' ? Screen.partitions : Screen.disk,
@@ -474,6 +510,8 @@ class Model extends ChangeNotifier {
     if (screen != Screen.check || !confirmed || p == null) return;
     screen = Screen.install;
     percent = group = 0;
+    recoveryKey = doneNote = null;
+    keptKey = false;
     _began = clock();
     notifyListeners();
     _events = backend.install(p, password).listen(_event);
@@ -485,8 +523,12 @@ class Model extends ChangeNotifier {
         group = e['group'] as int;
       case 'progress':
         percent = e['percent'] as int;
-      case 'done':
+      // Told as soon as it works, so that it is shown however setup ends.
+      case 'key':
         recoveryKey = e['recovery_key'] as String?;
+      case 'done':
+        recoveryKey = e['recovery_key'] as String? ?? recoveryKey;
+        doneNote = e['note'] as String?;
         percent = 100;
         screen = Screen.done;
         password = again = '';
@@ -506,6 +548,10 @@ class Model extends ChangeNotifier {
 
   /// From a failure, back to the beginning with what was typed kept.
   Future<void> startOver() async {
+    // A key that was never written down is not thrown away.
+    if (!canNext) return;
+    recoveryKey = null;
+    keptKey = false;
     screen = Screen.welcome;
     log = null;
     await rescan();

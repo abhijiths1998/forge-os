@@ -14,7 +14,7 @@ import 'fake.dart';
 
 const walls = '../../de/session/wallpapers/ForgeStillWater/contents/times';
 
-Future<(Model, FakeBackend)> open(WidgetTester tester, {Size size = const Size(1280, 800), bool dark = true, bool? still}) async {
+Future<(Model, FakeBackend)> open(WidgetTester tester, {Size size = const Size(1280, 800), bool dark = true, bool? still, bool atStart = false, int? accent}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -26,7 +26,7 @@ Future<(Model, FakeBackend)> open(WidgetTester tester, {Size size = const Size(1
     // Loaded before the first frame: a load begun on the test's own clock
     // can't be waited for.
     await tester.runAsync(() async {
-      for (final name in ['night', 'dawn']) {
+      for (final name in ['night', 'dawn', 'day']) {
         final loaded = Completer<void>();
         ResizeImage(FileImage(File('$walls/$name.jpg')), width: 1920)
             .resolve(ImageConfiguration.empty)
@@ -35,8 +35,18 @@ Future<(Model, FakeBackend)> open(WidgetTester tester, {Size size = const Size(1
       }
     });
   }
-  await tester.pumpWidget(CrucibleApp(model: model, palette: ForgePalette.of(forgeGlass.copyWith(dark: dark)), wallpapers: walls, still: still));
+  Widget app = CrucibleApp(model: model, palette: ForgePalette.of(forgeGlass.copyWith(dark: dark, accent: accent == null ? null : Color(accent))), wallpapers: walls, still: still);
+  if (Platform.environment['CRUCIBLE_SHOTS'] != null && ForgePalette.onForgeGlass) {
+    // In the pictures, stand in for the compositor, which puts the wallpaper
+    // behind the window.
+    app = Stack(textDirection: TextDirection.ltr, fit: StackFit.expand, children: [Image.file(File('$walls/${dark ? 'night' : 'day'}.jpg'), fit: BoxFit.cover, cacheWidth: 1920), app]);
+  }
+  await tester.pumpWidget(app);
   await tester.pumpAndSettle();
+  if (!atStart) {
+    await model.next();
+    await tester.pumpAndSettle();
+  }
   return (model, backend);
 }
 
@@ -96,6 +106,32 @@ void main() {
     expect(m.screen, Screen.install);
     expect(b.installs.single.$2, 'stillwater9');
     expect(b.installs.single.$1.toString(), isNot(contains('stillwater9')));
+  });
+
+  testWidgets('the first screen: install, or try it first', (tester) async {
+    final (m, b) = await open(tester, atStart: true);
+    expect(m.screen, Screen.start);
+    expect(find.text('Next'), findsNothing);
+    expect(find.text('Try it first'), findsOneWidget);
+    await tester.tap(find.text('Connect to Wi-Fi'));
+    await tester.tap(find.text('Larger text'));
+    await tester.pumpAndSettle();
+    expect(b.wifiOpened, 1);
+    expect(MediaQuery.textScalerOf(tester.element(find.text('Try it first'))).scale(10), 12.5);
+    await tester.tap(find.text('Install Forge OS'));
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.welcome);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.start);
+  });
+
+  testWidgets('larger text still fits a small screen', (tester) async {
+    final (m, _) = await open(tester, size: const Size(1024, 600), atStart: true);
+    m.toggleLargeText();
+    await toCheckFromStart(m, tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('This is right. Start installing.').hitTestable(), findsOneWidget);
   });
 
   testWidgets('the last tick is never scrolled out of sight', (tester) async {
@@ -202,6 +238,47 @@ void main() {
     expect(find.textContaining('exit 23'), findsOneWidget);
   });
 
+  testWidgets('a failure after the disk was locked still shows the recovery key', (tester) async {
+    final (m, b) = await open(tester);
+    await toCheck(m, tester);
+    m.setConfirmed(true);
+    await m.next();
+    b.events.add({'type': 'key', 'recovery_key': 'K7QD-M2XR-9HTA-WB4N-E3JV-C8PL-T6GF-R5YZ'});
+    b.events.add({'type': 'failed', 'message': 'rsync failed: no space', 'disk_state': 'What was on it is gone.', 'log': '/var/log/crucible.log'});
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.failed);
+    expect(find.text('R5YZ'), findsOneWidget);
+    // Neither way off the screen until it is written down.
+    expect(m.canNext, isFalse);
+    await m.next();
+    await m.startOver();
+    expect((b.restarts, m.screen), (0, Screen.failed));
+    await tester.ensureVisible(find.text('I have written it down'));
+    await tester.tap(find.text('I have written it down'));
+    await tester.pumpAndSettle();
+    await m.next();
+    expect(b.restarts, 1);
+  });
+
+  testWidgets('a disk that would not close after the check is still installed', (tester) async {
+    final (m, b) = await open(tester);
+    await toCheck(m, tester);
+    m.setConfirmed(true);
+    await m.next();
+    b.events.add({'type': 'done', 'recovery_key': null, 'note': 'Forge OS is installed, but the disk would not close. Restart now.'});
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.done);
+    expect(find.text('Forge OS is installed, but the disk would not close. Restart now.'), findsOneWidget);
+  });
+
+  test('a log only root can read is asked for through crucible-run', () async {
+    final stand = File('${Directory.systemTemp.createTempSync('crucible').path}/run')..writeAsStringSync('#!/bin/sh\necho "asked for \$1"\n');
+    Process.runSync('chmod', ['700', stand.path]);
+    final b = LiveBackend(environment: {'CRUCIBLE_RUN': stand.path});
+    expect(await b.readLog('${stand.parent.path}/not-readable'), 'asked for log\n');
+    stand.parent.deleteSync(recursive: true);
+  });
+
   testWidgets('own partitions are chosen by name', (tester) async {
     final (m, _) = await open(tester);
     await m.next();
@@ -217,6 +294,32 @@ void main() {
     });
     expect(m.canNext, isTrue);
     expect(m.choice['mode'], {'kind': 'own', 'root': '/dev/nvme0n1p3', 'esp': '/dev/nvme0n1p1', 'boot': null, 'home': null});
+  });
+
+  testWidgets('Secure Boot on stops at the first screen with how to turn it off', (tester) async {
+    final (model, backend) = await open(tester);
+    expect(model.canNext, isTrue);
+    backend.secureBoot = 'Secure Boot is on. Restart and turn it off.';
+    await model.load(poll: false);
+    await tester.pumpAndSettle();
+    // The page's own numbered steps (docs/design/crucible).
+    expect(find.text('Turn off Secure Boot first'), findsOneWidget);
+    expect(find.text('2. Turn Secure Boot off and save.'), findsOneWidget);
+    expect(model.canNext, isFalse);
+    await model.next();
+    expect(model.screen, Screen.welcome);
+  });
+
+  testWidgets('a name the system uses is refused while typing', (tester) async {
+    final (model, _) = await open(tester);
+    await model.next();
+    await model.next();
+    await fillAccount(model, tester);
+    expect(model.youProblem, isNull);
+    model.edit(() => model.username = 'power');
+    await tester.pumpAndSettle();
+    expect(model.youProblem, contains('used by the system'));
+    expect(model.canNext, isFalse);
   });
 
   testWidgets('language brings its likely keyboard and time zone, until chosen', (tester) async {
@@ -273,6 +376,13 @@ void main() {
     expect(passwordProblem('pässwörter', 'pässwörter', encrypt: false), isNull);
     expect(passwordProblem('pässwörter', 'pässwörter', encrypt: true), isNotNull);
     expect(passwordProblem('stillwater9', 'stillwater8', encrypt: true), 'The two passwords are different.');
+    expect(passwordProblem('stillwater~9', 'stillwater~9', encrypt: true, layout: 'de'), contains('~'));
+    expect(passwordProblem('stillwater~9', 'stillwater~9', encrypt: true), isNull);
+    // The same signs, keyboard by keyboard, as the part that runs as root.
+    final rust = File('core/src/choice.rs').readAsStringSync();
+    final list = rust.substring(rust.indexOf('AWKWARD_AT_UNLOCK'), rust.indexOf('RESERVED_USERS'));
+    final theirs = {for (final m in RegExp(r'\("(\w+)", "(\w*)", "([^"]*)",').allMatches(list)) '${m[1]}/${m[2]}': m[3]};
+    expect({for (final e in awkwardAtUnlock.entries) e.key: e.value.$1}, theirs);
     expect(accountProblem('Asha', 'root', 'x'), isNotNull);
     expect(accountProblem('Asha', 'asha', 'a b'), isNotNull);
     expect(usernameFrom('Asha Rao'), 'asha');
@@ -300,6 +410,55 @@ void main() {
     expect(sent, jsonDecode(File('core/tests/choices.json').readAsStringSync()));
   });
 
+  test('lib/ holds no colour of its own', () {
+    final literal = RegExp(r'Color\(\s*0x|Color\.from|\bColors\.(?!transparent\b)\w+|HSLColor|HSVColor');
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      final found = [for (final (i, line) in file.readAsLinesSync().indexed) if (literal.hasMatch(line)) '${file.path}:${i + 1}: ${line.trim()}'];
+      expect(found, isEmpty);
+    }
+  });
+
+  test('lib/ holds no colour of its own', () {
+    final literal = RegExp(r'Color\(\s*0x|Color\.from|\bColors\.(?!transparent\b)\w+|HSLColor|HSVColor');
+    for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      final found = [for (final (i, line) in file.readAsLinesSync().indexed) if (literal.hasMatch(line)) '${file.path}:${i + 1}: ${line.trim()}'];
+      expect(found, isEmpty);
+    }
+  });
+
+  test('off the live medium nothing real is started, with or without stand-ins', () async {
+    final root = Directory.systemTemp.createTempSync('crucible-root');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final started = <String>[];
+    Future<void> spy(String program, List<String> arguments) async => started.add([program, ...arguments].join(' '));
+    LiveBackend backend() => LiveBackend(environment: {}, root: root.path, launch: spy);
+    Future<void> refused() async {
+      final b = backend();
+      await b.restart();
+      await b.openPartitionEditor();
+      await expectLater(b.openWifi(), throwsA(isA<BackendError>()));
+      await expectLater(b.probe(), throwsA(isA<BackendError>()));
+      await expectLater(b.inspect(), throwsA(isA<BackendError>()));
+      await expectLater(b.plan({}, []), throwsA(isA<BackendError>()));
+      final events = await b.install({}, 'x').toList();
+      expect(events.single['message'], LiveBackend.offMedium);
+      expect(started, isEmpty);
+    }
+
+    await refused();
+    // Another Arch live stick is not ours.
+    Directory('${root.path}/run/archiso/airootfs').createSync(recursive: true);
+    File('${root.path}/proc/cmdline')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('archisobasedir=arch quiet\n');
+    await refused();
+    File('${root.path}/proc/cmdline').writeAsStringSync('archisobasedir=forge quiet\n');
+    await backend().restart();
+    await backend().openPartitionEditor();
+    await backend().openWifi();
+    expect(started, ['systemctl reboot', 'gparted', 'temper --page network']);
+  });
+
   test('crucible-run that dies silently is a failure', () async {
     final b = LiveBackend(environment: {'CRUCIBLE_RUN': '/bin/true'});
     final events = await b.install({'x': 1}, 'pw').toList();
@@ -322,13 +481,22 @@ void main() {
 
     // Tests draw shadows as solid shapes; the pictures want the real ones.
     debugDisableShadows = false;
-    for (final (tag, size, dark) in const [('dark', Size(1280, 800), true), ('light', Size(1280, 800), false), ('small', Size(1024, 600), true)]) {
-      final (m, b) = await open(tester, size: size, dark: dark, still: true);
+    // The desktop's themes: dusk, day and a violet accent.
+    for (final (tag, size, dark, accent) in const [
+      ('dusk', Size(1280, 800), true, 0xFFF4B08F),
+      ('day', Size(1280, 800), false, 0xFF1F6D6B),
+      ('violet', Size(1280, 800), true, 0xFF7F8EF5),
+      ('small', Size(1024, 600), true, 0xFFF4B08F),
+    ]) {
+      final (m, b) = await open(tester, size: size, dark: dark, accent: accent, still: true, atStart: true);
       Future<void> shot(String name) async {
         await tester.pumpAndSettle();
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('$shots/$tag-$name.png'));
       }
 
+      await shot('00-start');
+      await m.next();
+      await tester.pumpAndSettle();
       await m.setLanguage('en_IN.UTF-8');
       await tester.pumpAndSettle();
       await shot('0-welcome');
@@ -361,7 +529,7 @@ void main() {
       await shot('5-done');
       await tester.pumpWidget(const SizedBox());
 
-      final (f, g) = await open(tester, size: size, dark: dark, still: true);
+      final (f, g) = await open(tester, size: size, dark: dark, accent: accent, still: true);
       g.shrink = {'state': 'hibernated'};
       await f.next();
       await tester.pumpAndSettle();
@@ -385,6 +553,12 @@ void main() {
     }
     debugDisableShadows = true;
   });
+}
+
+Future<void> toCheckFromStart(Model m, WidgetTester tester) async {
+  await m.next();
+  await tester.pumpAndSettle();
+  await toCheck(m, tester);
 }
 
 Future<void> toCheckFromDisk(Model m, WidgetTester tester) async {

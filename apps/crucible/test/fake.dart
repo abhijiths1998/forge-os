@@ -24,6 +24,8 @@ Json _disk(String path, String name, int size, String text, List<Json> parts, {S
 
 class FakeBackend implements Backend {
   String firmware = 'uefi64';
+  String? secureBoot;
+  List<String> taken = ['power', 'kvm'];
   Json shrink = {'state': 'possible', 'keep': 570 * gb};
   String? planError;
   final installs = <(Json, String)>[];
@@ -35,6 +37,8 @@ class FakeBackend implements Backend {
   @override
   Future<Json> probe() async => {
         'firmware': firmware,
+        'secure_boot': secureBoot,
+        'taken': taken,
         'memory': 16 * (1 << 30),
         'min_beside': 60 * gb,
         'languages': [
@@ -108,6 +112,11 @@ class FakeBackend implements Backend {
   Future<void> setKeyboard(String layout, String variant) async => keyboards.add('$layout:$variant');
   @override
   Future<void> openPartitionEditor() async {}
+
+  int wifiOpened = 0;
+
+  @override
+  Future<void> openWifi() async => wifiOpened++;
   @override
   Future<String> readLog(String path) async => '\$ rsync -aHAX\n  exit 23: pretend\n== stopped';
   @override

@@ -2,6 +2,8 @@
 //! an argument, a file or the log: `Secret` prints as stars and can't be
 //! serialised.
 
+use crate::choice::{AWKWARD_AT_UNLOCK, Keyboard};
+
 /// Characters of the recovery key: no 0/O, 1/I to misread.
 const ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 pub const KEY_GROUPS: usize = 8;
@@ -44,7 +46,8 @@ pub fn recovery_key() -> Result<Secret, String> {
 }
 
 /// Why this password can't be used, if it can't.
-pub fn password_problem(password: &str, encrypt: bool) -> Option<&'static str> {
+pub fn password_problem(password: &str, encrypt: bool, keyboard: &Keyboard) -> Option<&'static str> {
+    let awkward = AWKWARD_AT_UNLOCK.iter().find(|a| a.0 == keyboard.layout && a.1 == keyboard.variant);
     if password.chars().count() < 8 {
         Some("Use at least 8 characters.")
     } else if password.chars().any(char::is_control) || password.len() > 500 {
@@ -53,6 +56,6 @@ pub fn password_problem(password: &str, encrypt: bool) -> Option<&'static str> {
         // The unlock screen has only the plain keyboard map.
         Some("To lock the disk, use letters, digits and signs found on an English keyboard.")
     } else {
-        None
+        awkward.filter(|a| encrypt && password.chars().any(|c| a.2.contains(c))).map(|a| a.3)
     }
 }

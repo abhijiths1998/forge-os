@@ -1,80 +1,47 @@
-// The design's colours and controls (docs/design/setup-permissions/Main.dc.html),
-// in dark and light. Every control takes the keyboard and shows where it is.
-import 'dart:ui';
-
+// The desktop's own look: every colour and type here is forge_ui's Still Water,
+// following theme.json. What is added is only what forge_ui lacks. Every
+// control takes the keyboard and shows where it is.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 class Look extends InheritedWidget {
-  const Look({super.key, required this.dark, required super.child});
+  const Look({super.key, required this.palette, required super.child});
 
-  final bool dark;
+  final ForgePalette palette;
 
   static Look of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<Look>()!;
 
-  static const peach = Color(0xFFF4B08F);
-  static const onPeach = Color(0xFF2A1A22);
+  StillWater get _s => StillWater.of(palette);
 
-  Color get ink => dark ? const Color(0xFFF3F1F6) : const Color(0xFF1C1E33);
-  Color get dim => dark ? const Color(0xFFD6D3E2) : const Color(0xFF454860);
+  Color get ink => _s.ink;
+  Color get dim => _s.dim;
+  Color get accent => palette.accent;
+  Color get onAccent => _s.onAccent;
 
-  /// Peach where it is read as a line or letter: deeper on light glass.
-  Color get accentInk => dark ? peach : const Color(0xFF9C4A26);
-  Color get tile => dark ? const Color(0x17FFFFFF) : const Color(0x8CFFFFFF);
-  Color get tileHover => dark ? const Color(0x24FFFFFF) : const Color(0xBFFFFFFF);
-  Color get tileOn => dark ? const Color(0x30FFFFFF) : const Color(0xE6FFFFFF);
-  Color get line => dark ? const Color(0x2EFFFFFF) : const Color(0x33202340);
-  Color get field => dark ? const Color(0x660C1022) : const Color(0xB3FFFFFF);
-  Color get free => dark ? const Color(0x26FFFFFF) : const Color(0x1F202340);
+  /// Tiles and fields, the one the pointer is on, and the chosen one.
+  Color get fill => _s.fill;
+  Color get hover => palette.hover;
+  Color get selected => _s.selected;
 
-  TextStyle get body => weighted(500, size: 15, color: ink, height: 1.45).copyWith(fontFeatures: tabularFigures);
-  TextStyle get strong => weighted(600, size: 15, color: ink, height: 1.45).copyWith(fontFeatures: tabularFigures);
-  TextStyle get small => weighted(500, size: 13.5, color: dim, height: 1.45).copyWith(fontFeatures: tabularFigures);
+  /// The ink, thinned: tracks, empty space, the steps still to come.
+  Color wash(double opacity) => ink.withValues(alpha: opacity);
 
-  @override
-  bool updateShouldNotify(Look old) => old.dark != dark;
-}
+  /// The theme's window corners.
+  double get radius => palette.cornerRadius.toDouble();
 
-/// The liquid glass panel.
-class Glass extends StatelessWidget {
-  const Glass({super.key, required this.radius, required this.child, this.padding = EdgeInsets.zero});
-
-  final double radius;
-  final EdgeInsets padding;
-  final Widget child;
+  TextStyle get body => _s.body.copyWith(fontFeatures: tabularFigures);
+  TextStyle get strong => _s.strong.copyWith(fontFeatures: tabularFigures);
+  TextStyle get small => _s.small.copyWith(fontFeatures: tabularFigures);
 
   @override
-  Widget build(BuildContext context) {
-    final dark = Look.of(context).dark;
-    final shape = BorderRadius.circular(radius);
-    return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: shape, boxShadow: const [BoxShadow(color: Color(0x660A0E22), blurRadius: 50, offset: Offset(0, 18), spreadRadius: -12)]),
-      child: ClipRRect(
-        borderRadius: shape,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: dark ? const Color(0xB8181C34) : const Color(0xE0F6F4FB)),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: shape,
-                border: Border.all(color: dark ? const Color(0x3DFFFFFF) : const Color(0x99FFFFFF)),
-                gradient: const LinearGradient(begin: Alignment(-0.3, -1), end: Alignment(0.3, 1), stops: [0, 0.38], colors: [Color(0x21FFFFFF), Color(0x05FFFFFF)]),
-              ),
-              child: Padding(padding: padding, child: Material(type: MaterialType.transparency, child: child)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  bool updateShouldNotify(Look old) => !identical(old.palette, palette);
 }
 
 /// Anything that can be pressed: by pointer, Enter or Space, with a ring
 /// round it while the keyboard is on it.
 class Tap extends StatefulWidget {
-  const Tap({super.key, required this.onTap, required this.builder, this.radius = 15, this.selected, this.checked, this.label, this.autofocus = false});
+  const Tap({super.key, required this.onTap, required this.builder, this.radius = 12, this.selected, this.checked, this.label, this.autofocus = false});
 
   final VoidCallback? onTap;
   final Widget Function(bool hover) builder;
@@ -114,7 +81,7 @@ class _TapState extends State<Tap> {
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(widget.radius + 3),
-              border: _focus ? Border.all(color: Look.of(context).accentInk, width: 2, strokeAlign: BorderSide.strokeAlignOutside) : null,
+              border: _focus ? Border.all(color: Look.of(context).accent, width: 2, strokeAlign: BorderSide.strokeAlignOutside) : null,
             ),
             child: widget.builder(_hover && on),
           ),
@@ -124,48 +91,26 @@ class _TapState extends State<Tap> {
   }
 }
 
-enum Kind { plain, primary, link }
-
+/// forge_ui's pill, with the keyboard's ring and autofocus round it.
 class Btn extends StatelessWidget {
-  const Btn(this.text, {super.key, required this.onTap, this.kind = Kind.plain, this.autofocus = false, this.label});
+  const Btn(this.text, {super.key, required this.onTap, this.primary = false, this.autofocus = false, this.label, this.selected});
 
   final String text;
   final String? label;
   final VoidCallback? onTap;
-  final Kind kind;
-  final bool autofocus;
+  final bool primary, autofocus;
+  final bool? selected;
 
   @override
-  Widget build(BuildContext context) {
-    final l = Look.of(context);
-    final off = onTap == null;
-    return Tap(
-      onTap: onTap,
-      label: label,
-      autofocus: autofocus,
-      builder: (hover) {
-        final fill = switch (kind) {
-          Kind.primary when off => l.dark ? const Color(0x14FFFFFF) : const Color(0x14202340),
-          Kind.primary => hover ? const Color(0xFFFFC4A7) : Look.peach,
-          Kind.plain => hover ? l.tileOn : (l.dark ? const Color(0x1FFFFFFF) : const Color(0x99FFFFFF)),
-          Kind.link => hover ? l.tileHover : Colors.transparent,
-        };
-        final ink = switch (kind) {
-          Kind.primary when off => l.ink.withValues(alpha: 0.62),
-          Kind.primary => Look.onPeach,
-          Kind.link => l.dark ? const Color(0xFFFFC4A7) : l.accentInk,
-          Kind.plain => l.ink,
-        };
-        return Container(
-          height: kind == Kind.link ? 44 : 46,
-          padding: EdgeInsets.symmetric(horizontal: kind == Kind.link ? 14 : 24),
-          decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(15)),
-          // As wide as its words, unless it is told to be wider.
-          child: Center(widthFactor: 1, child: Text(text, style: l.strong.copyWith(color: ink))),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => Tap(
+        onTap: onTap,
+        label: label,
+        radius: 20,
+        autofocus: autofocus,
+        selected: selected,
+        // One stop for the keyboard: the ring's.
+        builder: (_) => ExcludeFocus(child: PillButton(palette: Look.of(context).palette, label: text, filled: primary || (selected ?? false), onTap: onTap)),
+      );
 }
 
 /// A tile to choose: a disk or what to do with it.
@@ -181,16 +126,12 @@ class Option extends StatelessWidget {
     final l = Look.of(context);
     return Tap(
       onTap: onTap,
-      radius: 18,
+      radius: l.radius,
       selected: selected,
       autofocus: autofocus,
       builder: (hover) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(
-          color: selected ? l.tileOn : (hover ? l.tileHover : l.tile),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: selected ? l.accentInk : Colors.transparent, width: 1.5),
-        ),
+        decoration: BoxDecoration(color: selected ? l.selected : (hover ? l.hover : l.fill), borderRadius: BorderRadius.circular(l.radius)),
         child: child,
       ),
     );
@@ -211,19 +152,14 @@ class Tick extends StatelessWidget {
       onTap: () => onChanged(!value),
       checked: value,
       autofocus: autofocus,
-      radius: 14,
       builder: (hover) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
         child: Row(crossAxisAlignment: top ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
           Container(
             width: 22,
             height: 22,
-            decoration: BoxDecoration(
-              color: value ? Look.peach : l.field,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: value ? Look.peach : l.ink.withValues(alpha: 0.45), width: 1.5),
-            ),
-            child: value ? const Icon(Icons.check, size: 17, color: Look.onPeach) : null,
+            decoration: BoxDecoration(color: value ? l.accent : l.wash(0.22), borderRadius: BorderRadius.circular(6)),
+            child: value ? Icon(Icons.check, size: 17, color: l.onAccent) : null,
           ),
           const SizedBox(width: 12),
           Expanded(child: child),
@@ -248,20 +184,6 @@ class Labelled extends StatelessWidget {
           child,
         ]),
       );
-}
-
-InputDecoration _field(Look l, {String? hint}) {
-  OutlineInputBorder border(Color c, double w) => OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c, width: w));
-  return InputDecoration(
-    hintText: hint,
-    hintStyle: l.body.copyWith(color: l.dim.withValues(alpha: 0.8)),
-    isDense: true,
-    filled: true,
-    fillColor: l.field,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-    enabledBorder: border(l.line, 1.5),
-    focusedBorder: border(l.accentInk, 2),
-  );
 }
 
 /// A text field that keeps its own text; [value] wins when it changes from outside.
@@ -304,8 +226,8 @@ class _EntryState extends State<Entry> {
         enableSuggestions: !widget.secret,
         autocorrect: false,
         style: l.body,
-        cursorColor: l.accentInk,
-        decoration: _field(l, hint: widget.hint),
+        // Fill and focus ring are the theme's.
+        decoration: InputDecoration(hintText: widget.hint),
         onChanged: widget.onChanged,
         textInputAction: TextInputAction.next,
       ),
@@ -334,11 +256,10 @@ class Select<T> extends StatelessWidget {
         isExpanded: true,
         menuMaxHeight: 360,
         borderRadius: BorderRadius.circular(14),
-        dropdownColor: l.dark ? const Color(0xFF232744) : const Color(0xFFF6F4FB),
-        focusColor: l.tile,
+        focusColor: l.selected,
         style: l.body,
         icon: Icon(Icons.expand_more, size: 20, color: l.dim),
-        decoration: _field(l),
+
         items: [for (final (v, name) in items) DropdownMenuItem(value: v, child: Text(name, overflow: TextOverflow.ellipsis))],
         onChanged: (v) => v == null ? null : onChanged(v),
       ),

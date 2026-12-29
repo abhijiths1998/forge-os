@@ -6,18 +6,19 @@
 //!
 //! The steps Calamares ran are here, each marked with the module it stands for.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::choice::Mode;
-use crate::plan::{self, Fs, MAPPER, NewPart, Plan, Step};
+use crate::plan::{self, Fs, MAPPER, NewPart, Plan, Step, What};
 use crate::runner::{Cmd, Out, Runner};
 use crate::secrets::{Secret, password_problem, recovery_key};
-use crate::system::System;
+use crate::system::{Identity, System};
 use crate::{BOOT_ID, MIB, OS_NAME};
 
 /// What the screens are told, one JSON object a line.
@@ -28,7 +29,11 @@ pub enum Event {
     /// 3 start-up, 4 checking.
     Step { group: u8, label: String },
     Progress { percent: u8 },
-    Done { recovery_key: Option<String> },
+    /// Sent as soon as the key opens the disk, so that it is shown however
+    /// setup ends from then on.
+    Key { recovery_key: String },
+    /// `note`: what went wrong after the new system had passed its check.
+    Done { recovery_key: Option<String>, note: Option<String> },
     Failed { message: String, disk_state: String, log: String },
 }
 
@@ -41,7 +46,7 @@ pub struct Log {
 impl Log {
     pub fn open(path: &Path) -> Log {
         let _ = path.parent().map(fs::create_dir_all);
-        Log { path: path.to_path_buf(), file: fs::File::create(path).ok() }
+        Log { path: path.to_path_buf(), file: create_new(path, 0o600).ok() }
     }
 
     pub fn line(&mut self, line: &str) {
@@ -63,8 +68,40 @@ pub struct Places {
 /// Where each part of the list starts and ends, as the design has them.
 const GROUPS: [(u8, u8); 5] = [(0, 8), (8, 72), (72, 80), (80, 93), (93, 100)];
 
+/// A new file in place of whatever is at `path`, with `mode` from the start.
+fn create_new(path: &Path, mode: u32) -> std::io::Result<fs::File> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(path)
+}
+
+/// Keeps rsync out of a /home that is somebody's: the live user's own folder
+/// is in the system that is copied.
+pub const LEAVE_HOME: &str = "--exclude=/home/*";
+
+/// How to mount `fstype` so that nothing at all is written: plain "ro" still
+/// plays a journal back into the disk.
+pub fn look_only(fstype: &str) -> &'static str {
+    match fstype {
+        "ext2" | "ext3" | "ext4" => "ro,noload",
+        "xfs" => "ro,norecovery",
+        "btrfs" => "ro,rescue=nologreplay",
+        _ => "ro",
+    }
+}
+
 const LIVE_ONLY_PACKAGES: &[&str] = &["calamares", "memtest86+", "memtest86+-efi", "edk2-shell", "crucible"];
 const GROUPS_OF_A_USER: &[&str] = &["users", "lp", "video", "network", "storage", "wheel", "audio"];
+
+/// Run as the new user with the home folder as $1: writes stdin to forge.toml
+/// unless something (a file, a link) is already there.
+pub const WRITE_KEYBOARD: &str = r#"umask 022
+dir="$1/.config/forge"
+mkdir -p "$dir" || exit 1
+if [ -e "$dir/forge.toml" ] || [ -L "$dir/forge.toml" ]; then exit 0; fi
+cat > "$dir/forge.toml""#;
 
 /// sfdisk's script lines for `partitions`, in sectors of `sector` bytes.
 pub fn sfdisk_lines(partitions: &[NewPart], sector: u64) -> String {
@@ -86,10 +123,39 @@ struct Run<'a> {
     luks_open: bool,
     /// What has been done to the disk, for the message if it stops.
     wiped: bool,
+    /// ntfsresize was started; `ntfs_shrunk` only once it says it finished.
+    ntfs_started: bool,
     ntfs_shrunk: bool,
     partition_shrunk: bool,
     partitions_added: bool,
+    /// Partitions whose formatting was started.
+    formatted: Vec<String>,
+    /// A shared EFI partition, and a kept /home, were mounted for writing.
+    shared_esp_opened: bool,
+    home_opened: bool,
+    /// grub-install was started: on the disk's start, or on the EFI partition.
+    loader_started: bool,
     percent: u8,
+    /// Which devices the disk and its partitions were when last checked.
+    checked: HashMap<String, Identity>,
+}
+
+/// Programs of the live system that the steps start.
+const LIVE_PROGRAMS: &[&str] = &[
+    "blkid", "btrfs", "chroot", "cryptsetup", "df", "lsblk", "mkfs.btrfs", "mkfs.ext4", "mkfs.fat", "mount", "ntfsresize", "partx", "rsync",
+    "sfdisk", "systemd-machine-id-setup", "udevadm", "umount", "wipefs",
+];
+
+/// Programs of the new system that are run inside it.
+const TARGET_PROGRAMS: &[&str] = &[
+    "chmod", "chown", "chpasswd", "groupadd", "grub-install", "grub-mkconfig", "locale-gen", "mkinitcpio", "pacman", "sh", "useradd", "userdel", "zsh",
+];
+
+fn has_file(dir: &Path, name: &str) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        let path = e.path();
+        if path.is_dir() { has_file(&path, name) } else { e.file_name() == name }
+    })
 }
 
 fn io(what: &str, e: std::io::Error) -> String {
@@ -110,6 +176,27 @@ fn holders(device: &str) -> Vec<String> {
     }
     found.truncate(20);
     found
+}
+
+/// Whether `efibootmgr --verbose` lists an active entry for `loader` on the
+/// partition `partuuid` (a GUID, or "0123abcd-02" on an MBR disk). An entry
+/// left by an earlier install names a partition that is gone.
+pub fn has_boot_entry(listing: &str, partuuid: &str, loader: &str) -> bool {
+    let partuuid = partuuid.to_ascii_lowercase();
+    let on_partition = match partuuid.split_once('-') {
+        Some((signature, number)) if signature.len() == 8 && number.len() == 2 => match u32::from_str_radix(number, 16) {
+            Ok(n) => format!("hd({n},mbr,0x{signature},"),
+            Err(_) => return false,
+        },
+        _ if partuuid.len() == 36 => format!(",gpt,{partuuid},"),
+        _ => return false,
+    };
+    let loader = loader.to_ascii_lowercase();
+    listing.lines().any(|line| {
+        let line = line.to_ascii_lowercase();
+        // "boot0001* name<tab>HD(...)/File(\EFI\...)"; the star marks it active.
+        line.starts_with("boot") && line.get(8..9) == Some("*") && line.contains(&on_partition) && line.contains(&loader)
+    })
 }
 
 fn has_percent(line: &str) -> Option<u8> {
@@ -197,11 +284,10 @@ impl Run<'_> {
     fn write(&self, path: &str, text: &str, mode: u32) -> Result<(), String> {
         let p = self.at(path);
         p.parent().map(fs::create_dir_all).transpose().map_err(|e| io(path, e))?;
-        // The live system links some of these elsewhere.
-        if p.is_symlink() {
-            fs::remove_file(&p).map_err(|e| io(path, e))?;
-        }
-        fs::write(&p, text).map_err(|e| io(path, e))?;
+        // Made anew: the live system links some of these elsewhere, and none
+        // may be open to others even for a moment.
+        create_new(&p, mode).and_then(|mut f| f.write_all(text.as_bytes())).map_err(|e| io(path, e))?;
+        // The umask may have taken some of it away.
         fs::set_permissions(&p, fs::Permissions::from_mode(mode)).map_err(|e| io(path, e))
     }
 
@@ -263,6 +349,7 @@ impl Run<'_> {
     fn disk_state(&self) -> String {
         let name = &self.plan.disk_name;
         match &self.plan.choice.mode {
+            _ if self.ntfs_started && !self.ntfs_shrunk => "Setup stopped while it was making Windows smaller. Whether Windows' files came through can't be judged from here. No partition was changed. Start Windows next and let it check its disk if it asks or starts to; keep your backup at hand until you have seen that your files open.".into(),
             _ if !(self.wiped || self.ntfs_shrunk || self.partitions_added) => "Nothing on any disk was changed.".into(),
             Mode::Erase => format!("{name} was already being written, so what was on it is gone. {OS_NAME} on it is not complete. Other disks were not touched."),
             Mode::Beside { .. } => {
@@ -272,10 +359,42 @@ impl Run<'_> {
                     "Windows' file system was made smaller; its partition and files are as they were."
                 };
                 let new = if self.partitions_added { format!(" The new partitions hold an unfinished {OS_NAME}.") } else { String::new() };
-                format!("{shrunk} It will check its disk the next time it starts; let it.{new}")
+                format!("{shrunk} It will check its disk the next time it starts; let it.{new}{}", self.shared_state())
             }
-            Mode::Own { .. } => format!("The partitions you chose to erase are erased, and {OS_NAME} on them is not complete. The others were not touched."),
+            Mode::Own { .. } => {
+                let chosen = self.plan.steps.iter().filter_map(|s| match s {
+                    Step::Format { device, .. } | Step::LuksFormat { device } if !device.starts_with("/dev/mapper/") => Some(device.as_str()),
+                    _ => None,
+                });
+                let waiting: Vec<&str> = chosen.filter(|d| !self.formatted.iter().any(|f| f == d)).collect();
+                let mut text = format!("{OS_NAME} is not complete. Erased by now, wholly or part way: {}.", self.formatted.join(", "));
+                if !waiting.is_empty() {
+                    text.push_str(&format!(" Also chosen to be erased, but not reached yet: {}.", waiting.join(", ")));
+                }
+                text.push_str(&self.shared_state());
+                if let Some(home) = self.plan.layout.home.as_ref().filter(|_| self.home_opened) {
+                    text.push_str(&format!(" The /home you kept ({home}) was opened: nothing in it was removed, but your account's folder may have been added to it, and the files in that folder made yours."));
+                }
+                text.push_str(" No other partition was written.");
+                text
+            }
         }
+    }
+
+    /// What was written that other systems on the disk use too.
+    fn shared_state(&self) -> String {
+        let mut text = String::new();
+        if let Some(esp) = self.plan.layout.esp.as_ref().filter(|_| self.shared_esp_opened) {
+            text.push_str(&format!(" The EFI partition {esp} is shared with what was there before and was opened for writing: {OS_NAME}'s start-up files may be on it."));
+        }
+        if self.loader_started {
+            if self.plan.firmware.is_uefi() {
+                text.push_str(" The computer's start-up list may now name Forge OS first.");
+            } else {
+                text.push_str(" The boot loader was being written to the start of the disk (and its BIOS boot partition, if it has one), so what used to start from this disk may not start by itself.");
+            }
+        }
+        text
     }
 
     // --- the steps ---
@@ -286,15 +405,10 @@ impl Run<'_> {
         // The plan is checked before any device it names is even read.
         let machine = self.system.machine(self.run, true)?;
         plan::check(self.plan, &machine)?;
-        if let Some(p) = password_problem(password.expose(), self.plan.choice.encrypt) {
+        if let Some(p) = password_problem(password.expose(), self.plan.choice.encrypt, &self.plan.choice.keyboard) {
             return Err(p.into());
         }
-        if !self.places.source.join("usr/local/bin/forge-postinstall.sh").is_file() {
-            return Err("The live system to copy isn't there.".into());
-        }
-        if !self.places.source.join("usr/share/zoneinfo").join(&self.plan.choice.timezone).is_file() {
-            return Err("That time zone isn't known.".into());
-        }
+        self.ready()?;
         let mapper = format!("/dev/mapper/{MAPPER}");
         if self.plan.choice.encrypt && Path::new(&mapper).exists() {
             return Err(format!("A locked volume named {MAPPER} is already open. Restart the computer and try again."));
@@ -306,7 +420,17 @@ impl Run<'_> {
             }
         }
         self.shared_esp()?;
+        self.kept_home()?;
         // Last: nothing may have changed since the plan was made (rule 2).
+        // The disk is held open and noted before this look, so that what is
+        // written later is what was looked at.
+        let chosen = self.plan.choice.disk.path.clone();
+        self.system.hold(&chosen)?;
+        let parts = machine.disks.iter().find(|d| d.path == chosen).map(|d| d.parts.iter().map(|p| p.path.clone()).collect::<Vec<_>>()).unwrap_or_default();
+        for dev in std::iter::once(chosen).chain(parts) {
+            let identity = self.system.identity(&dev)?;
+            self.checked.insert(dev, identity);
+        }
         let machine = self.system.machine(self.run, true)?;
         plan::check(self.plan, &machine)?;
         let disk = plan::resolve(&self.plan.choice.disk, &machine.disks)?;
@@ -316,6 +440,136 @@ impl Run<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Puts the disk's partition table in the log as it was, so that it can be
+    /// written back by hand (`sfdisk <disk> < those lines`).
+    fn save_table(&mut self) -> Result<(), String> {
+        let disk = self.plan.choice.disk.path.clone();
+        let out = self.try_cmd(Cmd::new("sfdisk", ["--dump", &disk]))?;
+        if out.ok() {
+            self.log.line(&format!("== The partition table of {disk} before anything was written:"));
+            out.text().lines().for_each(|l| self.log.line(l));
+            self.log.line("== end of the partition table");
+        } else if self.plan.effects.iter().any(|e| e.what != What::New && e.device != disk) {
+            // There were partitions, so there is a table to lose.
+            return Err("The disk's partition table could not be saved first.".into());
+        } else {
+            self.log.line(&format!("== {disk} has no partition table to save"));
+        }
+        Ok(())
+    }
+
+    /// Everything that would otherwise only fail after the first write: what
+    /// the live system and the one to be copied must have.
+    fn ready(&mut self) -> Result<(), String> {
+        let c = &self.plan.choice;
+        let source = &self.places.source;
+        let lacks = |what: String| Err(format!("Setup can't go ahead: {what}. Nothing was written."));
+        if !source.join("usr/local/bin/forge-postinstall.sh").is_file() {
+            return lacks("the live system to copy isn't there".into());
+        }
+        if !source.join("usr/share/zoneinfo").join(&c.timezone).is_file() {
+            return lacks("that time zone isn't known".into());
+        }
+        for locale in [c.locale.as_str(), "en_US.UTF-8"] {
+            let name = locale.split('.').next().unwrap_or(locale);
+            if !source.join("usr/share/i18n/locales").join(name).is_file() {
+                return lacks(format!("the language {name} isn't on this stick"));
+            }
+        }
+        let keymap = format!("{}.map.gz", c.console_keymap());
+        if !has_file(&source.join("usr/share/kbd/keymaps"), &keymap) {
+            return lacks(format!("the keyboard map {keymap} isn't on this stick"));
+        }
+        let symbols = fs::read_to_string(source.join("usr/share/X11/xkb/symbols").join(&c.keyboard.layout)).unwrap_or_default();
+        if symbols.is_empty() || (!c.keyboard.variant.is_empty() && !symbols.contains(&format!("xkb_symbols \"{}\"", c.keyboard.variant))) {
+            return lacks("that keyboard isn't on this stick".into());
+        }
+        if let Some(p) = TARGET_PROGRAMS.iter().find(|p| !source.join("usr/bin").join(p).exists() && source.join("usr/bin").join(p).symlink_metadata().is_err()) {
+            return lacks(format!("{p} isn't in the system to copy"));
+        }
+        let grub = match self.plan.firmware {
+            plan::Firmware::Bios => "i386-pc",
+            plan::Firmware::Uefi32 => "i386-efi",
+            plan::Firmware::Uefi64 => "x86_64-efi",
+        };
+        if !source.join("usr/lib/grub").join(grub).is_dir() {
+            return lacks(format!("the boot loader for this computer ({grub}) isn't on this stick"));
+        }
+        let kernel = fs::read_dir(source.join("usr/lib/modules")).into_iter().flatten().flatten().any(|d| d.path().join("vmlinuz").is_file());
+        if !kernel {
+            return lacks("there is no kernel in the system to copy".into());
+        }
+        if crate::system::taken_names(source).contains(&c.account.username) {
+            return lacks("that username is used by the system".into());
+        }
+        let uefi = self.plan.firmware.is_uefi();
+        if let Some(p) = LIVE_PROGRAMS.iter().copied().chain(uefi.then_some("efibootmgr")).find(|p| !self.system.has_program(p)) {
+            return lacks(format!("{p} isn't on this stick"));
+        }
+        if uefi && !self.try_cmd(Cmd::new("efibootmgr", [] as [&str; 0]))?.ok() {
+            return lacks("the computer's start-up entries can't be read".into());
+        }
+        Ok(())
+    }
+
+    /// A /home to be kept must open, before the rest of the disk is written.
+    fn kept_home(&mut self) -> Result<(), String> {
+        let Mode::Own { home: Some(home), .. } = &self.plan.choice.mode else { return Ok(()) };
+        if home.format {
+            return Ok(());
+        }
+        let device = home.part.clone();
+        let look = self.places.target.with_extension("home");
+        fs::create_dir_all(&look).map_err(|e| io("mount point", e))?;
+        let at = look.to_string_lossy().into_owned();
+        let kind = self.cmd(Cmd::new("blkid", ["--probe", "--match-tag", "TYPE", "--output", "value", &device]))?.text().trim().to_string();
+        if self.cmd(Cmd::new("mount", ["-o", look_only(&kind), &device, &at])).is_err() {
+            return Err("The /home you chose to keep can't be opened without repairing it, which setup won't do. Start the system it belongs to and shut it down properly, or check it, then try again. Nothing was written.".into());
+        }
+        let _ = self.try_cmd(Cmd::new("umount", [&at]));
+        Ok(())
+    }
+
+    fn not_checked(&self) -> String {
+        format!("{} is not the disk that was checked (it may have come loose, or another program changed it). Nothing more was written to it.", self.plan.disk_name)
+    }
+
+    /// Right before writing to `device`: the disk and every partition on it
+    /// that was checked must still be where and what they were. Gives the name
+    /// to write through.
+    fn sure(&mut self, device: &str) -> Result<String, String> {
+        let disk = self.plan.choice.disk.path.clone();
+        for (dev, was) in &self.checked {
+            if self.system.identity(dev).ok().as_ref() != Some(was) {
+                return Err(self.not_checked());
+            }
+        }
+        if device.starts_with("/dev/mapper/") {
+            return Ok(device.into());
+        }
+        let Some(now) = self.checked.get(device).cloned() else { return Err(self.not_checked()) };
+        let number = if device == disk {
+            None
+        } else {
+            let digits: String = device.chars().rev().take_while(char::is_ascii_digit).collect();
+            digits.chars().rev().collect::<String>().parse().ok()
+        };
+        Ok(self.system.write_path(device, &now, number))
+    }
+
+    /// Notes a partition that was just made or made smaller: it must be on the
+    /// checked disk, exactly where the plan put it.
+    fn note(&mut self, device: &str, start: u64, size: u64) -> Result<(), String> {
+        let disk = self.checked.get(&self.plan.choice.disk.path).cloned();
+        match (disk, self.system.identity(device)) {
+            (Some(d), Ok(p)) if p.diskseq == d.diskseq && p.disk_devno == d.devno && p.start == start && p.size == size => {
+                self.checked.insert(device.into(), p);
+                Ok(())
+            }
+            _ => Err(self.not_checked()),
+        }
     }
 
     /// A shared EFI partition must have room; looked at read-only.
@@ -345,40 +599,65 @@ impl Run<'_> {
         match step {
             Step::WipeDisk { disk, partitions } => {
                 self.step(0, "Preparing the disk");
-                self.wiped = true;
                 for dev in partitions.iter().chain([disk]) {
-                    self.cmd(Cmd::new("wipefs", ["--all", "--quiet", dev]))?;
+                    let dev = self.sure(dev)?;
+                    self.wiped = true;
+                    self.cmd(Cmd::new("wipefs", ["--all", "--quiet", &dev]))?;
                 }
+                // The partitions are forgotten along with the table.
+                self.checked.retain(|d, _| d == disk);
                 self.settle()?;
             }
             Step::WriteTable { disk, partitions } => {
                 let script = "label: gpt\n".to_string() + &sfdisk_lines(partitions, sector);
-                self.cmd(Cmd::new("sfdisk", ["--quiet", "--wipe", "always", "--wipe-partitions", "always", disk]).text(script))?;
+                let path = self.sure(disk)?;
+                self.cmd(Cmd::new("sfdisk", ["--quiet", "--wipe", "always", "--wipe-partitions", "always", &path]).text(script))?;
+                // The old partitions are gone, and their names with them.
+                self.checked.retain(|d, _| d == disk);
                 self.settle()?;
+                for p in partitions {
+                    self.note(&p.device, p.start, p.size)?;
+                }
             }
             Step::ShrinkNtfs { device, bytes } => {
                 self.step(0, "Making Windows smaller");
+                let device = self.sure(device)?;
+                self.ntfs_started = true;
+                self.long(Cmd::new("ntfsresize", ["--size", &bytes.to_string(), &device]).text("y\n"), 0, 0, 80)?;
                 self.ntfs_shrunk = true;
-                self.long(Cmd::new("ntfsresize", ["--size", &bytes.to_string(), device]).text("y\n"), 0, 0, 80)?;
             }
-            Step::ShrinkPartition { disk, number, size, .. } => {
+            Step::ShrinkPartition { disk, number, start, size, device } => {
                 let n = number.to_string();
-                self.cmd(Cmd::new("sfdisk", ["--quiet", "--no-tell-kernel", "-N", &n, disk]).text(format!("size={}\n", size / sector)))?;
+                self.sure(device)?;
+                let path = self.sure(disk)?;
+                self.cmd(Cmd::new("sfdisk", ["--quiet", "--no-tell-kernel", "-N", &n, &path]).text(format!("size={}\n", size / sector)))?;
                 self.partition_shrunk = true;
-                self.cmd(Cmd::new("partx", ["--update", "--nr", &n, disk]))?;
+                // It is smaller now, on purpose.
+                self.checked.remove(device);
+                self.cmd(Cmd::new("partx", ["--update", "--nr", &n, &path]))?;
                 self.settle()?;
+                self.note(device, *start, *size)?;
             }
             Step::AddPartitions { disk, partitions } => {
                 let script = sfdisk_lines(partitions, sector);
+                let path = self.sure(disk)?;
                 self.partitions_added = true;
-                self.cmd(Cmd::new("sfdisk", ["--quiet", "--append", "--no-tell-kernel", "--wipe-partitions", "always", disk]).text(script))?;
+                self.cmd(Cmd::new("sfdisk", ["--quiet", "--append", "--no-tell-kernel", "--wipe-partitions", "always", &path]).text(script))?;
                 for p in partitions {
-                    self.cmd(Cmd::new("partx", ["--add", "--nr", &p.number.to_string(), disk]))?;
+                    self.cmd(Cmd::new("partx", ["--add", "--nr", &p.number.to_string(), &path]))?;
                 }
                 self.settle()?;
+                for p in partitions {
+                    self.note(&p.device, p.start, p.size)?;
+                }
             }
             Step::Format { device, fs, label } => {
+                let name = device;
+                let device = &self.sure(device)?;
                 self.wiped = true;
+                if !name.starts_with("/dev/mapper/") {
+                    self.formatted.push(name.clone());
+                }
                 let cmd = match fs {
                     Fs::Vfat => Cmd::new("mkfs.fat", ["-F", "32", "-n", label, device]),
                     Fs::Ext4 => Cmd::new("mkfs.ext4", ["-F", "-q", "-L", label, device]),
@@ -389,22 +668,30 @@ impl Run<'_> {
             }
             Step::LuksFormat { device } => {
                 self.step(0, "Locking the disk");
+                self.formatted.push(device.clone());
+                let device = &self.sure(device)?;
                 self.wiped = true;
                 self.cmd(
                     Cmd::new("cryptsetup", ["luksFormat", "--type", "luks2", "--pbkdf", "argon2id", "--batch-mode", "--key-file=-", device]).secret(password.clone()),
                 )?;
+                let device = &self.sure(&self.plan.layout.root.clone())?;
                 let mut add = Cmd::new("cryptsetup", ["luksAddKey", "--pbkdf", "argon2id", "--batch-mode", "--key-file=-", device, "/dev/fd/3"]).secret(password.clone());
                 add.fd3 = key.cloned();
                 self.cmd(add)?;
+                if let Some(key) = key {
+                    (self.emit)(Event::Key { recovery_key: key.expose().to_string() });
+                }
             }
             Step::LuksOpen { device } => {
+                let device = &self.sure(device)?;
                 self.cmd(Cmd::new("cryptsetup", ["open", "--key-file=-", device, MAPPER]).secret(password.clone()))?;
                 self.luks_open = true;
                 self.settle()?;
             }
             Step::Subvolumes { device } => {
                 let top = self.places.target.with_extension("top");
-                self.mount(&[], device, &top)?;
+                let device = self.sure(device)?;
+                self.mount(&[], &device, &top)?;
                 for name in ["@", "@home", "@cache", "@log", "@snapshots"] {
                     let path = top.join(name).to_string_lossy().into_owned();
                     self.cmd(Cmd::new("btrfs", ["subvolume", "create", &path]))?;
@@ -445,10 +732,20 @@ impl Run<'_> {
         out
     }
 
+    /// Whether /home is a partition with somebody's files, to be left there.
+    fn keeps_home(&self) -> bool {
+        matches!(&self.plan.choice.mode, Mode::Own { home: Some(h), .. } if !h.format)
+    }
+
     fn mount_target(&mut self, read_only: bool) -> Result<(), String> {
         for (at, device, options) in self.mounts_of() {
+            if !read_only {
+                self.shared_esp_opened |= at == "/efi";
+                self.home_opened |= at == "/home" && self.keeps_home();
+            }
             let options = if read_only { format!("ro,{options}") } else { options };
             let at = self.at(at);
+            let device = self.sure(&device)?;
             self.mount(&["-o", &options], &device, &at)?;
         }
         Ok(())
@@ -479,7 +776,10 @@ impl Run<'_> {
         self.step(1, "Copying Forge OS");
         let from = format!("{}/", self.places.source.to_string_lossy());
         let to = format!("{}/", self.places.target.to_string_lossy());
-        self.long(Cmd::new("rsync", ["-aHAX", "--numeric-ids", "--no-inc-recursive", "--info=progress2", &from, &to]), 1, 0, 100)
+        let mut args = vec!["-aHAX", "--numeric-ids", "--no-inc-recursive", "--info=progress2"];
+        args.extend(self.keeps_home().then_some(LEAVE_HOME));
+        args.extend([from.as_str(), to.as_str()]);
+        self.long(Cmd::new("rsync", args), 1, 0, 100)
     }
 
     fn uuid(&mut self, device: &str) -> Result<String, String> {
@@ -576,29 +876,55 @@ impl Run<'_> {
     fn account(&mut self, password: &Secret) -> Result<(), String> {
         let c = self.plan.choice.clone();
         let user = c.account.username.as_str();
+        // A kept /home is somebody's: nothing on it is removed.
+        let kept_partition = self.keeps_home();
         if self.try_cmd(self.chroot(&["id", "liveuser"]))?.ok() {
-            self.cmd(self.chroot(&["userdel", "--force", "--remove", "liveuser"]))?;
+            let mut userdel = vec!["userdel", "--force"];
+            if !kept_partition {
+                userdel.push("--remove");
+            }
+            userdel.push("liveuser");
+            self.cmd(self.chroot(&userdel))?;
         }
         for group in GROUPS_OF_A_USER {
             self.cmd(self.chroot(&["groupadd", "--force", "--system", group]))?;
         }
         let groups = GROUPS_OF_A_USER.join(",");
         let home = format!("/home/{user}");
-        let kept = self.at(&home).is_dir();
+        // What an old /home holds was written by somebody else. A link there
+        // would be followed from the live system, or by chmod into the new one,
+        // so anything but a real folder is moved aside, untouched.
+        let kept = match fs::symlink_metadata(self.at(&home)) {
+            Ok(found) if found.is_dir() => true,
+            Ok(_) => {
+                let aside = (1..).map(|n| self.at(&format!("{home}.from-before-{n}"))).find(|p| p.symlink_metadata().is_err()).expect("a free name");
+                self.log.line(&format!("{home} was not a folder; moved to {}", aside.file_name().unwrap_or_default().to_string_lossy()));
+                fs::rename(self.at(&home), &aside).map_err(|e| io(&home, e))?;
+                false
+            }
+            Err(_) => false,
+        };
         self.cmd(self.chroot(&["useradd", "--create-home", "--user-group", "--shell", "/bin/zsh", "--comment", &c.account.full_name, "--groups", &groups, user]))?;
         self.cmd(self.chroot(&["chpasswd"]).secret(Secret::new(format!("{user}:{}\n", password.expose()))))?;
 
-        // Hearth takes its keyboard from forge.toml, not from the system.
-        let toml = format!("{home}/.config/forge/forge.toml");
-        if !self.at(&toml).exists() {
-            let text = format!("[input]\nkeyboard_layout = \"{}\"\nkeyboard_variant = \"{}\"\n", c.keyboard.layout, c.keyboard.variant);
-            self.write(&toml, &text, 0o644)?;
-        }
         let own = format!("{user}:{user}");
-        // A kept /home may hold files from another user number.
-        let what = if kept { home.clone() } else { format!("{home}/.config") };
-        self.cmd(self.chroot(&["chown", "--recursive", &own, &what]))?;
+        // A kept /home may hold files from another user number. --recursive
+        // changes links themselves, never what they point at.
+        if kept {
+            self.cmd(self.chroot(&["chown", "--recursive", &own, &home]))?;
+        }
         self.cmd(self.chroot(&["chmod", "700", &home]))?;
+
+        // Hearth takes its keyboard from forge.toml, not from the system. It is
+        // written inside the new system as the new user, so that no link in an
+        // old home can lead root anywhere.
+        let text = format!("[input]\nkeyboard_layout = \"{}\"\nkeyboard_variant = \"{}\"\n", c.keyboard.layout, c.keyboard.variant);
+        let root = self.places.target.to_string_lossy().into_owned();
+        let as_user = format!("--userspec={own}");
+        let wrote = self.try_cmd(Cmd::new("chroot", [as_user.as_str(), &root, "sh", "-c", WRITE_KEYBOARD, "sh", &home]).text(text))?;
+        if !wrote.ok() {
+            self.log.line("The keyboard could not be saved for the desktop; it can be set in Settings.");
+        }
         self.progress(2, 80);
 
         // Calamares "packages": what only the live medium needs.
@@ -631,6 +957,8 @@ impl Run<'_> {
         self.progress(3, 70);
         self.windows_entry()?;
         if let Some(disk) = self.plan.layout.bios_disk.clone() {
+            self.sure(&disk)?;
+            self.loader_started = true;
             self.cmd(self.chroot(&["grub-install", "--target=i386-pc", "--recheck", &disk]))?;
         } else {
             let (target, fallback) = match self.plan.firmware {
@@ -640,6 +968,7 @@ impl Run<'_> {
             let esp_at = self.plan.layout.esp_at.clone();
             let dir = format!("--efi-directory={esp_at}");
             let id = format!("--bootloader-id={BOOT_ID}");
+            self.loader_started = true;
             self.cmd(self.chroot(&["grub-install", &format!("--target={target}"), &dir, &id, "--recheck"]))?;
             // The path firmware tries when it forgets its entries. On a shared
             // partition it may be Windows' own, which stays.
@@ -736,10 +1065,15 @@ impl Run<'_> {
             if fs::metadata(self.at(&format!("{}/EFI/{BOOT_ID}/{loader}", l.esp_at))).map_or(0, |m| m.len()) == 0 {
                 return fail("the boot loader isn't on the EFI partition".into());
             }
-            let entries = self.cmd(Cmd::new("efibootmgr", [] as [&str; 0]))?.text();
-            if !entries.contains(BOOT_ID) {
-                return fail("the computer has no start-up entry for Forge OS".into());
+            let esp = l.esp.clone().unwrap_or_default();
+            let id = self.cmd(Cmd::new("blkid", ["--probe", "--match-tag", "PART_ENTRY_UUID", "--output", "value", &esp]))?.text().trim().to_string();
+            let entries = self.cmd(Cmd::new("efibootmgr", ["--verbose"]))?.text();
+            if !has_boot_entry(&entries, &id, &format!("\\EFI\\{BOOT_ID}\\{loader}")) {
+                return fail("the computer has no start-up entry for this Forge OS".into());
             }
+        }
+        if self.plan.firmware.is_uefi() && self.system.machine(self.run, false)?.secure_boot {
+            return fail("Secure Boot is on, and these start-up files aren't signed".into());
         }
         if self.at("/etc/grub.d/35_windows").exists() && !grub.contains("bootmgfw.efi") {
             return fail("the boot menu has no entry for Windows".into());
@@ -770,9 +1104,12 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn all(&mut self, password: &Secret, key: Option<&Secret>) -> Result<(), String> {
+    /// The `Ok` value is a note for the screen about something that went wrong
+    /// once the new system had already passed its check.
+    fn all(&mut self, password: &Secret, key: Option<&Secret>) -> Result<Option<String>, String> {
         self.preflight(password)?;
         let sector = self.system.machine(self.run, false)?.disks.iter().find(|d| d.path == self.plan.choice.disk.path).map_or(512, |d| d.sector);
+        self.save_table()?;
         // --- from here on the disk is written ---
         for step in &self.plan.steps {
             self.disk_step(step, sector, password, key)?;
@@ -785,10 +1122,16 @@ impl Run<'_> {
         self.account(password)?;
         self.bootloader()?;
         let log = fs::read_to_string(&self.log.path).unwrap_or_default();
-        self.write("/var/log/crucible-install.log", &log, 0o600)?;
+        // A copy of the log is nice to have, not a reason to stop.
+        if let Err(e) = self.write("/var/log/crucible-install.log", &log, 0o600) {
+            self.log.line(&format!("the log was not copied: {e}"));
+        }
         self.release()?;
         self.verify(password, key)?;
-        self.release()
+        Ok(self.release().err().map(|e| {
+            self.log.line(&format!("== after the check: {e}"));
+            format!("{OS_NAME} is installed and passed its check, but setup couldn't close the disk cleanly. Restart now, before doing anything else with the disk.")
+        }))
     }
 }
 
@@ -821,16 +1164,22 @@ pub fn install(
         mounts: Vec::new(),
         luks_open: false,
         wiped: false,
+        ntfs_started: false,
         ntfs_shrunk: false,
         partition_shrunk: false,
         partitions_added: false,
+        formatted: Vec::new(),
+        shared_esp_opened: false,
+        home_opened: false,
+        loader_started: false,
         percent: 0,
+        checked: HashMap::new(),
     };
     match r.all(password, key.as_ref()) {
-        Ok(()) => {
+        Ok(note) => {
             r.log.line("== done");
             (r.emit)(Event::Progress { percent: 100 });
-            (r.emit)(Event::Done { recovery_key: key.map(|k| k.expose().to_string()) });
+            (r.emit)(Event::Done { recovery_key: key.map(|k| k.expose().to_string()), note });
             true
         }
         Err(message) => {

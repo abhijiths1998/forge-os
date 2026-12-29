@@ -52,9 +52,14 @@ static void create_window(MyApplication* self) {
   gtk_window_maximize(window);
   g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
 
+  // See-through, so that under Hearth the window is its glass.
+  GdkVisual* visual = gdk_screen_get_rgba_visual(gtk_window_get_screen(window));
+  if (visual != nullptr) gtk_widget_set_visual(GTK_WIDGET(window), visual);
+  gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   FlView* view = fl_view_new(project);
-  GdkRGBA background = {0.106, 0.129, 0.267, 1};
+  GdkRGBA background = {0, 0, 0, 0};
   fl_view_set_background_color(view, &background);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));

@@ -73,6 +73,18 @@ pub const KEYBOARDS: &[(&str, &str, &str, &str)] = &[
     ("us", "colemak", "colemak", "English (Colemak)"),
 ];
 
+/// (layout, variant, signs, what to say). The disk is unlocked before the desktop is there,
+/// by the start-up screen or, if that can't start, by the console's keymap. For
+/// these signs the console's keymap wants other keys than the keyboard does
+/// (or waits for a second key), so a disk password must not hold them. Found by
+/// comparing `xkbcli compile-keymap` with `loadkeys -b` for every entry above.
+pub const AWKWARD_AT_UNLOCK: &[(&str, &str, &str, &str)] = &[
+    ("de", "", "~", "With this keyboard the unlock screen may not type ~ the same way. Leave it out of a disk password."),
+    ("fr", "", "`~^", "With this keyboard the unlock screen may not type ` ~ or ^ the same way. Leave it out of a disk password."),
+    ("it", "", "`~{}", "With this keyboard the unlock screen may not type ` ~ { or } the same way. Leave it out of a disk password."),
+    ("se", "", "^~", "With this keyboard the unlock screen may not type ^ or ~ the same way. Leave it out of a disk password."),
+];
+
 const RESERVED_USERS: &[&str] = &[
     "root", "liveuser", "daemon", "bin", "sys", "mail", "ftp", "http", "nobody", "dbus", "sddm", "ollama", "polkitd", "avahi", "cups", "git", "wheel", "users", "video",
     "audio", "network", "storage", "lp", "adm", "tty", "disk", "kmem", "log", "proc", "games", "uuidd", "rtkit", "flatpak", "nopasswdlogin", "autologin",

@@ -53,29 +53,49 @@ abstract class Backend {
   /// The live session types with this layout from now on.
   Future<void> setKeyboard(String layout, String variant);
   Future<void> openPartitionEditor();
+  Future<void> openWifi();
   Future<String> readLog(String path);
   Future<void> restart();
 }
 
+/// Starts a program and leaves it to itself.
+typedef Launch = Future<void> Function(String program, List<String> arguments);
+
+Future<void> _detached(String program, List<String> arguments) async {
+  await Process.start(program, arguments, mode: ProcessStartMode.detached);
+}
+
+/// Off the Forge OS live medium nothing real is started: no restart, no
+/// partition editor, no crucible-core or crucible-run. Only stand-ins run.
 class LiveBackend implements Backend {
-  LiveBackend({Map<String, String>? environment}) : _env = environment ?? Platform.environment;
+  /// [root] and [launch] are for tests.
+  LiveBackend({Map<String, String>? environment, this.root = '', this.launch = _detached}) : _env = environment ?? Platform.environment;
 
   final Map<String, String> _env;
+  final String root;
+  final Launch launch;
 
-  /// Only there on the live medium.
-  bool get _live => Directory('/run/archiso/airootfs').existsSync();
+  static const offMedium = 'Setup only runs from the Forge OS USB stick.';
+
+  /// The live image's own marks, the ones crucible-run also asks for.
+  bool get _live => Directory('$root/run/archiso/airootfs').existsSync() && _read('$root/proc/cmdline').split(RegExp(r'\s+')).contains('archisobasedir=forge');
 
   String _beside(String name) {
     final path = '${File(Platform.resolvedExecutable).parent.path}/$name';
     return File(path).existsSync() ? path : '/usr/bin/$name';
   }
 
-  String get _core => _env['CRUCIBLE_CORE'] ?? _beside('crucible-core');
+  List<String> _core(String what) {
+    final stand = _env['CRUCIBLE_CORE'];
+    if (stand == null && !_live) throw BackendError(offMedium);
+    return [stand ?? _beside('crucible-core'), what];
+  }
 
   /// The root part, through sudo (the live user needs no password for it).
   /// CRUCIBLE_RUN replaces it, without sudo, for screenshots and tests.
   List<String> _run(String what) {
     final stand = _env['CRUCIBLE_RUN'];
+    if (stand == null && !_live) throw BackendError(offMedium);
     return stand != null ? [stand, what] : ['sudo', '-n', '/usr/bin/crucible-run', what];
   }
 
@@ -105,18 +125,24 @@ class LiveBackend implements Backend {
   }
 
   @override
-  Future<Json> probe() async => jsonDecode(await _output([_core, 'probe'])) as Json;
+  Future<Json> probe() async => jsonDecode(await _output(_core('probe'))) as Json;
 
   @override
   Future<List<dynamic>> inspect() async => jsonDecode(await _output(_run('inspect'))) as List<dynamic>;
 
   @override
   Future<Json> plan(Json choice, List<dynamic> ntfs) async =>
-      jsonDecode(await _output([_core, 'plan'], input: jsonEncode({'choice': choice, 'ntfs': ntfs}))) as Json;
+      jsonDecode(await _output(_core('plan'), input: jsonEncode({'choice': choice, 'ntfs': ntfs}))) as Json;
 
   @override
   Stream<Json> install(Json plan, String password) async* {
-    final command = _run('install');
+    final List<String> command;
+    try {
+      command = _run('install');
+    } on BackendError catch (e) {
+      yield {'type': 'failed', 'message': e.message, 'disk_state': 'Nothing on any disk was changed.', 'log': ''};
+      return;
+    }
     final Process p;
     try {
       p = await Process.start(command.first, command.sublist(1));
@@ -244,7 +270,17 @@ class LiveBackend implements Backend {
 
   @override
   Future<void> openPartitionEditor() async {
-    await Process.start('gparted', const [], mode: ProcessStartMode.detached);
+    if (_live) await launch('gparted', const []);
+  }
+
+  @override
+  Future<void> openWifi() async {
+    if (!_live) throw BackendError(offMedium);
+    try {
+      await launch('temper', const ['--page', 'network']);
+    } on ProcessException {
+      throw BackendError('Network settings can’t be opened from here. Use the desktop’s own network menu.');
+    }
   }
 
   @override
@@ -252,13 +288,18 @@ class LiveBackend implements Backend {
     try {
       return await File(path).readAsString();
     } catch (_) {
-      return 'The log could not be read ($path).';
+      // Only root can read it.
+      try {
+        return await _output(_run('log'));
+      } on BackendError {
+        return 'The log could not be read ($path).';
+      }
     }
   }
 
   @override
   Future<void> restart() async {
-    if (_live) await Process.run('systemctl', ['reboot']);
+    if (_live) await launch('systemctl', ['reboot']);
   }
 }
 

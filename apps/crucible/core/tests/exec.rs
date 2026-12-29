@@ -3,19 +3,21 @@
 
 mod common;
 
-use std::collections::VecDeque;
+use std::cell::Cell;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use common::*;
 use crucible_core::GB;
-use crucible_core::choice::Mode;
-use crucible_core::exec::{Event, Log, Places, install};
+use crucible_core::choice::{Home, Mode};
+use crucible_core::exec::{Event, LEAVE_HOME, Log, Places, WRITE_KEYBOARD, look_only, has_boot_entry, install};
 use crucible_core::facts::Shrink;
-use crucible_core::plan::{Machine, Plan, build};
+use crucible_core::plan::{Machine, Plan, Step, build};
 use crucible_core::runner::{Cmd, Input, Out, Runner};
 use crucible_core::secrets::Secret;
-use crucible_core::system::{System, medium_sources, on_live_medium};
+use crucible_core::system::{Identity, System, medium_sources, on_live_medium, secure_boot_is_on, taken_names};
 
 const PASSWORD: &str = "Still-water 9:é";
 const ASCII_PASSWORD: &str = "Still-water 9:x";
@@ -30,6 +32,7 @@ fn writes(c: &Cmd) -> bool {
         "mount" => !c.args.windows(2).any(|w| w[0] == "-o" && w[1].split(',').any(|o| o == "ro")),
         "umount" => false,
         "ntfsresize" => !has("--no-action") && !has("--info"),
+        "sfdisk" => !has("--dump"),
         "cryptsetup" => !has("--test-passphrase") && !has("close"),
         _ => true,
     }
@@ -37,14 +40,36 @@ fn writes(c: &Cmd) -> bool {
 
 struct Fake {
     target: PathBuf,
+    /// The kernels of the copied system.
+    kernels: &'static [&'static str],
     ran: Vec<Cmd>,
     /// Whether the pretend locked volume is open.
     open: bool,
     mounted: Vec<String>,
     /// The program (and a word of its arguments) that fails.
     fail: Option<(String, String)>,
+    /// `fail` only counts once a command starting so has run.
+    fail_after: Option<&'static str>,
+    /// Once a command starting so has run, `Computer::shifted` has moved.
+    move_after: Option<&'static str>,
+    moved: Rc<Cell<bool>>,
     /// What grub-mkconfig leaves out, to see that the check notices.
     broken: Option<&'static str>,
+    /// What efibootmgr lists.
+    entry: String,
+    /// Fills a kept /home once it is mounted.
+    old_home: Option<fn(&Path)>,
+    /// Once a command starting so has run, the disk's name belongs to another.
+    swap_after: Option<&'static str>,
+    swapped: Rc<Cell<bool>>,
+    /// Whether the new partition table is on the pretend disk.
+    repartitioned: Rc<Cell<bool>>,
+}
+
+const ESP_ID: &str = "5f0e7c1a-1111-4222-8333-944455566677";
+
+fn entry(partition: &str) -> String {
+    format!("BootCurrent: 0001\nBoot0001* forge-os\tHD(1,GPT,{partition},0x800,0x200000)/File(\\EFI\\forge-os\\grubx64.efi)\n")
 }
 
 impl Fake {
@@ -79,7 +104,7 @@ impl Fake {
                 self.put("etc/shadow", &shadow.replace("asha:!", "asha:$6$x"));
             }
             ["/usr/local/bin/forge-postinstall.sh"] => {
-                for k in ["linux", "linux-zen"] {
+                for k in self.kernels {
                     self.put(&format!("boot/vmlinuz-{k}"), k);
                     self.put(&format!("boot/initramfs-{k}.img"), "img");
                 }
@@ -96,7 +121,8 @@ impl Fake {
                 let root = fstab.lines().find(|l| l.split_whitespace().nth(1) == Some("/")).unwrap().split_whitespace().next().unwrap().trim_start_matches("UUID=");
                 let crypt = fs::read_to_string(self.target.join("etc/crypttab")).unwrap();
                 let luks = crypt.lines().find(|l| l.starts_with("cryptroot")).map(|l| l.split_whitespace().nth(1).unwrap().trim_start_matches("UUID="));
-                let mut cfg = format!("linux /vmlinuz-linux root=UUID={root}\ninitrd /initramfs-linux.img\nlinux /vmlinuz-linux-zen\ninitrd /initramfs-linux-zen.img\nchainloader /EFI/Microsoft/Boot/bootmgfw.efi\n");
+                let menu: String = self.kernels.iter().map(|k| format!("linux /vmlinuz-{k} root=UUID={root}\ninitrd /initramfs-{k}.img\n")).collect();
+                let mut cfg = format!("{menu}chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n");
                 if let Some(u) = luks {
                     cfg.push_str(&format!("cryptdevice=UUID={u}:cryptroot\n"));
                 }
@@ -114,10 +140,20 @@ impl Runner for Fake {
     fn run(&mut self, cmd: &Cmd) -> Result<Out, String> {
         self.ran.push(cmd.clone());
         if let Some((program, word)) = &self.fail
+            && self.fail_after.is_none_or(|a| self.ran.iter().any(|c| c.line().starts_with(a)))
             && cmd.line().starts_with(program.as_str())
             && cmd.line().contains(word.as_str())
         {
             return Ok(Out { code: 1, stderr: "pretend failure".into(), ..Out::default() });
+        }
+        if self.move_after.is_some_and(|s| cmd.line().starts_with(s)) {
+            self.moved.set(true);
+        }
+        if self.swap_after.is_some_and(|s| cmd.line().starts_with(s)) {
+            self.swapped.set(true);
+        }
+        if cmd.line().starts_with("sfdisk --quiet") {
+            self.repartitioned.set(true);
         }
         match cmd.line().as_str() {
             l if l.starts_with("cryptsetup open --key-file") => self.open = true,
@@ -127,7 +163,13 @@ impl Runner for Fake {
         let mut out = Out::default();
         let last = cmd.args.last().cloned().unwrap_or_default();
         match cmd.program.as_str() {
-            "mount" => self.mounted.push(last.clone()),
+            "mount" => {
+                self.mounted.push(last.clone());
+                if let Some(fill) = self.old_home.filter(|_| last.ends_with("target/home")) {
+                    fill(Path::new(&last));
+                    self.old_home = None;
+                }
+            }
             "umount" => self.mounted.retain(|m| *m != last),
             _ => {}
         }
@@ -136,16 +178,22 @@ impl Runner for Fake {
                 let t = if last.ends_with("p1") || last == "/dev/sdb1" { "vfat" } else if last.contains("mapper") || last.ends_with("p2") { "btrfs" } else { "ext4" };
                 out.stdout = t.into();
             }
+            "blkid" if cmd.args.contains(&"PART_ENTRY_UUID".to_string()) => out.stdout = ESP_ID.into(),
             "blkid" => out.stdout = Fake::uuid(&last).into_bytes(),
+            "sfdisk" if cmd.args.first().is_some_and(|a| a == "--dump") => out.stdout = format!("label: gpt\nlabel-id: 1234\n{last}1 : start=2048, size=204800\n").into_bytes(),
             "df" => out.stdout = b"Avail\n500000000\n".to_vec(),
-            "efibootmgr" => out.stdout = b"Boot0001* forge-os\n".to_vec(),
+            "efibootmgr" => out.stdout = self.entry.clone().into_bytes(),
             // Nobody is called liveuser twice.
             "chroot" if cmd.args.get(1).is_some_and(|a| a == "id") => {}
             "chroot" => self.inside(&cmd.args[1..]),
             "rsync" => {
-                for k in ["linux", "linux-zen"] {
+                for k in self.kernels {
                     self.put(&format!("usr/lib/modules/{k}/pkgbase"), k);
                     self.put(&format!("usr/lib/modules/{k}/vmlinuz"), k);
+                }
+                // The live user's folder is part of the system that is copied.
+                if !cmd.args.iter().any(|a| a == LEAVE_HOME) {
+                    self.put("home/liveuser/.zshrc", "from the stick");
                 }
                 self.put("etc/shadow", "root::1::::::\n");
                 self.put("etc/passwd", "root:x:0:0::/root:/bin/zsh\n");
@@ -161,11 +209,45 @@ struct Computer {
     /// What each look at the computer finds; the last one stays.
     looks: VecDeque<Machine>,
     busy: Option<String>,
+    /// ((start, size) before, after repartitioning) by device name.
+    sizes: [HashMap<String, (u64, u64)>; 2],
+    /// A partition somebody else moves, and whether they have yet.
+    shifted: Option<&'static str>,
+    moved: Rc<Cell<bool>>,
+    swapped: Rc<Cell<bool>>,
+    repartitioned: Rc<Cell<bool>>,
+    held: Option<String>,
+    missing_program: Option<&'static str>,
+    /// Secure Boot turns out to be on at this look and after.
+    secure_from: Option<usize>,
+    looked: usize,
 }
 
 impl System for Computer {
     fn machine(&mut self, _: &mut dyn Runner, _: bool) -> Result<Machine, String> {
-        Ok(if self.looks.len() > 1 { self.looks.pop_front().unwrap() } else { self.looks[0].clone() })
+        let mut m = if self.looks.len() > 1 { self.looks.pop_front().unwrap() } else { self.looks[0].clone() };
+        self.looked += 1;
+        m.secure_boot |= self.secure_from.is_some_and(|n| self.looked >= n);
+        Ok(m)
+    }
+
+    fn hold(&mut self, disk: &str) -> Result<(), String> {
+        self.held = Some(disk.into());
+        Ok(())
+    }
+
+    fn identity(&mut self, device: &str) -> Result<Identity, String> {
+        let disk = self.held.clone().expect("the disk is held before it is noted");
+        let (mut start, size) = self.sizes[usize::from(self.repartitioned.get())].get(device).copied().ok_or("gone")?;
+        if self.moved.get() && self.shifted == Some(device) {
+            start += 1 << 20;
+        }
+        let diskseq = if self.swapped.get() { 99 } else { 7 };
+        Ok(Identity { diskseq, devno: device.into(), disk_devno: disk, start, size, serial: "S".into() })
+    }
+
+    fn has_program(&mut self, name: &str) -> bool {
+        self.missing_program != Some(name)
     }
 
     fn unused(&mut self, device: &str) -> bool {
@@ -196,27 +278,71 @@ struct Setup<'a> {
     busy: Option<&'a str>,
     later: Option<Machine>,
     password: &'a str,
+    entry: String,
+    old_home: Option<fn(&Path)>,
+    swap_after: Option<&'static str>,
+    missing_program: Option<&'static str>,
+    /// A file of the system to copy that isn't there.
+    missing_file: Option<&'static str>,
+    secure_from: Option<usize>,
+    fail_after: Option<&'static str>,
+    /// (after which command, which partition is moved).
+    moved_by_another: Option<(&'static str, &'static str)>,
+    kernels: &'static [&'static str],
 }
+
+/// What the system to be copied must hold.
+const SOURCE: &[&str] = &[
+    "usr/local/bin/forge-postinstall.sh", "usr/share/zoneinfo/Asia/Kolkata", "usr/share/i18n/locales/en_IN", "usr/share/i18n/locales/en_US",
+    "usr/share/kbd/keymaps/i386/qwerty/us.map.gz", "usr/share/X11/xkb/symbols/us", "usr/bin/chmod", "usr/bin/chown", "usr/bin/chpasswd",
+    "usr/bin/groupadd", "usr/bin/grub-install", "usr/bin/grub-mkconfig", "usr/bin/locale-gen", "usr/bin/mkinitcpio", "usr/bin/pacman", "usr/bin/sh",
+    "usr/bin/useradd", "usr/bin/userdel", "usr/bin/zsh", "usr/lib/grub/x86_64-efi/modinfo.sh", "usr/lib/modules/6/vmlinuz",
+];
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"] }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(self.name);
         let _ = fs::remove_dir_all(&dir);
         let places = Places { target: dir.join("target"), source: dir.join("source"), live_etc: dir.join("live-etc") };
-        for (path, text) in [("usr/local/bin/forge-postinstall.sh", ""), ("usr/share/zoneinfo/Asia/Kolkata", "tz")] {
+        for path in SOURCE.iter().filter(|p| Some(**p) != self.missing_file) {
             let p = places.source.join(path);
             fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, text).unwrap();
+            fs::write(p, "x").unwrap();
         }
+        // The loader for a BIOS computer.
+        fs::create_dir_all(places.source.join("usr/lib/grub/i386-pc")).unwrap();
+        fs::create_dir_all(places.source.join("etc")).unwrap();
+        fs::write(places.source.join("etc/group"), "power:x:98:\n").unwrap();
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken };
-        let mut computer = Computer { looks: VecDeque::from([m.clone()]), busy: self.busy.map(Into::into) };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
+        let mut after = before.clone();
+        for step in &plan.steps {
+            match step {
+                Step::WriteTable { partitions, .. } | Step::AddPartitions { partitions, .. } => after.extend(partitions.iter().map(|p| (p.device.clone(), (p.start, p.size)))),
+                Step::ShrinkPartition { device, start, size, .. } => drop(after.insert(device.clone(), (*start, *size))),
+                _ => {}
+            }
+        }
+        let mut computer = Computer {
+            looks: VecDeque::from([m.clone()]),
+            busy: self.busy.map(Into::into),
+            sizes: [before, after],
+            shifted: self.moved_by_another.map(|m| m.1),
+            moved: fake.moved.clone(),
+            swapped: fake.swapped.clone(),
+            repartitioned: fake.repartitioned.clone(),
+            held: None,
+            missing_program: self.missing_program,
+            secure_from: self.secure_from,
+            looked: 0,
+        };
         if let Some(later) = self.later {
             computer.looks.push_back(later);
         }
@@ -258,7 +384,7 @@ fn a_whole_disk_install_runs_to_the_end_and_checks_itself() {
     let m = machine();
     let o = Setup::new("erase").run(&m, &plan_for(&m, EMPTY, Mode::Erase, false));
     assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
-    assert_eq!(o.events.last(), Some(&Event::Done { recovery_key: None }));
+    assert_eq!(o.events.last(), Some(&Event::Done { recovery_key: None, note: None }));
     let percents: Vec<u8> = o.events.iter().filter_map(|e| match e { Event::Progress { percent } => Some(*percent), _ => None }).collect();
     assert!(percents.windows(2).all(|w| w[0] < w[1]), "{percents:?}");
     assert_eq!(percents.last(), Some(&100));
@@ -274,7 +400,7 @@ fn a_whole_disk_install_runs_to_the_end_and_checks_itself() {
     }
     assert!(o.target.join("boot/EFI/BOOT/BOOTX64.EFI").is_file());
     assert!(o.target.join("etc/NetworkManager/system-connections/Home.nmconnection").is_file());
-    assert!(fs::read_to_string(o.target.join("home/asha/.config/forge/forge.toml")).unwrap().contains("keyboard_layout = \"us\""));
+    assert!(o.ran.iter().any(|c| c.args.contains(&WRITE_KEYBOARD.to_string()) && matches!(&c.stdin, Some(Input::Text(t)) if t.contains("keyboard_layout = \"us\""))));
 }
 
 #[test]
@@ -283,7 +409,7 @@ fn rule6_no_secret_in_arguments_log_plan_or_events() {
     let plan = plan_for(&m, EMPTY, Mode::Erase, true);
     let o = Setup::new("secrets").run(&m, &plan);
     assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
-    let Some(Event::Done { recovery_key: Some(key) }) = o.events.last() else { panic!() };
+    let Some(Event::Done { recovery_key: Some(key), note: None }) = o.events.last() else { panic!() };
     o.closed();
     for text in [o.lines().join("\n"), o.log.clone(), serde_json::to_string(&plan).unwrap(), format!("{:?}", o.ran)] {
         assert!(!text.contains(ASCII_PASSWORD), "password shown");
@@ -362,7 +488,7 @@ fn rule7_every_failure_closes_what_was_opened_and_says_what_the_disk_is_like() {
     let erase = plan_for(&m, EMPTY, Mode::Erase, true);
     let beside = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, true);
     let failing = [
-        ("wipefs", ""), ("sfdisk", ""), ("mkfs.fat", ""), ("cryptsetup", "luksFormat"), ("cryptsetup", "luksAddKey"), ("cryptsetup", "open"),
+        ("wipefs", ""), ("sfdisk", "--wipe"), ("mkfs.fat", ""), ("cryptsetup", "luksFormat"), ("cryptsetup", "luksAddKey"), ("cryptsetup", "open"),
         ("mkfs.btrfs", ""), ("btrfs", "create"), ("mount", "subvol=/@home"), ("mount", "proc"), ("rsync", ""), ("chroot", "locale-gen"),
         ("chroot", "useradd"), ("chroot", "chpasswd"), ("chroot", "forge-postinstall"), ("chroot", "grub-install"), ("chroot", "grub-mkconfig"),
         ("cryptsetup", "--test-passphrase"), ("mount", "-o ro,subvol"),
@@ -377,7 +503,7 @@ fn rule7_every_failure_closes_what_was_opened_and_says_what_the_disk_is_like() {
         o.closed();
     }
     for (i, (program, word, say)) in [
-        ("ntfsresize", "--size 5", "file system was made smaller"),
+        ("ntfsresize --size", "", "can't be judged from here"),
         ("sfdisk", "-N", "file system was made smaller"),
         ("sfdisk", "--append", "Windows was made smaller"),
         ("rsync", "", "unfinished"),
@@ -385,15 +511,174 @@ fn rule7_every_failure_closes_what_was_opened_and_says_what_the_disk_is_like() {
     .iter()
     .enumerate()
     {
-        // "--size 5": the real resize, not the test with --no-action.
-        let word = if *word == "--size 5" { "ntfsresize --size" } else { word };
-        let program = if word.starts_with("ntfsresize") { "ntfsresize --size" } else { program };
-        let word = if word.starts_with("ntfsresize") { "" } else { word };
         let o = Setup { fail: Some((program, word)), ..Setup::new(&format!("bfail{i}")) }.run(&m, &beside);
         let (_, state) = o.failure();
         assert!(state.contains(say), "{program} {word}: {state}");
         o.closed();
     }
+}
+
+#[test]
+fn a_resize_that_stops_part_way_claims_nothing_about_windows_files() {
+    let m = machine();
+    let plan = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, false);
+    let o = Setup { fail: Some(("ntfsresize --size", "")), ..Setup::new("halfresize") }.run(&m, &plan);
+    let (message, state) = o.failure();
+    assert!(message.contains("ntfsresize failed"), "{message}");
+    for say in ["while it was making Windows smaller", "can't be judged from here", "No partition was changed", "Start Windows", "backup"] {
+        assert!(state.contains(say), "{say}: {state}");
+    }
+    for claim in ["as they were", "as it was", "Nothing on any disk"] {
+        assert!(!state.contains(claim), "{state}");
+    }
+}
+
+#[test]
+fn the_old_partition_table_is_in_the_log_before_anything_is_written() {
+    let m = machine();
+    let plan = plan_for(&m, WIN, Mode::Erase, false);
+    let o = Setup { fail: Some(("wipefs", "")), ..Setup::new("table") }.run(&m, &plan);
+    let lines = o.lines();
+    let dump = lines.iter().position(|l| l == "sfdisk --dump /dev/nvme0n1").expect("dumped");
+    assert!(dump < o.ran.iter().position(writes).unwrap());
+    // The log named by the failed screen holds it.
+    let Some(Event::Failed { log, .. }) = o.events.last() else { panic!() };
+    let text = fs::read_to_string(log).unwrap();
+    assert!(text.contains("label-id: 1234\n/dev/nvme0n11 : start=2048, size=204800"), "{text}");
+    // A blank disk has no table, and that is not a fault.
+    let blank = plan_for(&m, EMPTY, Mode::Erase, false);
+    let o = Setup { fail: Some(("sfdisk", "--dump")), ..Setup::new("blankdisk") }.run(&m, &blank);
+    assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
+    assert!(o.log.contains("has no partition table to save"));
+    // A table that can't be read stops it before the first write.
+    let o = Setup { fail: Some(("sfdisk", "--dump")), ..Setup::new("notable") }.run(&m, &plan);
+    assert_eq!(o.failure().1, "Nothing on any disk was changed.");
+    assert!(!o.ran.iter().any(writes));
+}
+
+#[test]
+fn a_start_up_entry_left_by_an_earlier_install_does_not_pass() {
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, false);
+    for (i, listing) in [
+        entry("99999999-1111-4222-8333-944455566677"),
+        entry(ESP_ID).replace("\\EFI\\forge-os\\grubx64.efi", "\\EFI\\BOOT\\BOOTX64.EFI"),
+        entry(ESP_ID).replace("Boot0001*", "Boot0001 "),
+        "Boot0001* forge-os\n".to_string(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let o = Setup { entry: listing.clone(), ..Setup::new(&format!("stale{i}")) }.run(&m, &plan);
+        assert!(!o.ok, "{listing}");
+        assert!(o.failure().0.contains("no start-up entry"), "{}", o.failure().0);
+        o.closed();
+    }
+    // The same entry in the other spellings efibootmgr uses.
+    let loader = "\\EFI\\forge-os\\grubx64.efi";
+    let upper = ESP_ID.to_uppercase();
+    assert!(has_boot_entry(&format!("Boot000A* forge-os\tHD(1,GPT,{upper},0x800,0x200000)/\\EFI\\FORGE-OS\\GRUBX64.EFI\n"), ESP_ID, loader));
+    assert!(has_boot_entry("Boot0002* forge-os\tHD(2,MBR,0x0a1b2c3d,0x800,0x200000)/File(\\EFI\\forge-os\\grubx64.efi)\n", "0a1b2c3d-02", loader));
+    assert!(!has_boot_entry("Boot0002* forge-os\tHD(1,MBR,0x0a1b2c3d,0x800,0x200000)/File(\\EFI\\forge-os\\grubx64.efi)\n", "0a1b2c3d-02", loader));
+    assert!(!has_boot_entry(&entry(ESP_ID), "", loader));
+}
+
+const KEEP_HOME: fn() -> Mode = || Mode::Own {
+    root: "/dev/sdb2".into(),
+    esp: Some("/dev/sdb1".into()),
+    boot: None,
+    home: Some(Home { part: "/dev/sdb3".into(), format: false }),
+};
+
+fn linux_machine() -> Machine {
+    let mut m = machine();
+    m.disks.push(linux_disk());
+    m
+}
+
+/// Nothing this process does may write below a kept home, so a link there can
+/// lead it nowhere.
+#[test]
+fn a_kept_home_is_written_only_as_its_user_inside_the_new_system() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let m = linux_machine();
+    let o = Setup {
+        old_home: Some(|home| {
+            // ~/.config as a link out of the new system, as many people have.
+            let outside = home.join("../../outside");
+            fs::create_dir_all(&outside).unwrap();
+            fs::create_dir_all(home.join("asha")).unwrap();
+            symlink(fs::canonicalize(&outside).unwrap(), home.join("asha/.config")).unwrap();
+        }),
+        ..Setup::new("keptconfig")
+    }
+    .run(&m, &plan_for(&m, "/dev/sdb", KEEP_HOME(), false));
+    assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
+    assert!(!o.target.join("../outside/forge").exists(), "root wrote through a link");
+    let write = o.ran.iter().find(|c| c.args.first().is_some_and(|a| a == "--userspec=asha:asha")).expect("written as the user");
+    assert_eq!(write.args[2..], ["sh", "-c", WRITE_KEYBOARD, "sh", "/home/asha"]);
+    assert!(matches!(&write.stdin, Some(Input::Text(t)) if t.contains("keyboard_layout = \"us\"")));
+    let lines = o.lines();
+    assert!(lines.iter().any(|l| l.ends_with("chown --recursive asha:asha /home/asha")));
+    assert!(lines.iter().any(|l| l.ends_with("userdel --force liveuser")), "nothing is removed from a kept /home");
+
+    // /home/asha itself a link: moved aside, what it points at not touched.
+    let o = Setup {
+        old_home: Some(|home| {
+            let elsewhere = home.join("../../elsewhere");
+            fs::create_dir_all(&elsewhere).unwrap();
+            fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o755)).unwrap();
+            symlink(fs::canonicalize(&elsewhere).unwrap(), home.join("asha")).unwrap();
+        }),
+        ..Setup::new("kepthomelink")
+    }
+    .run(&m, &plan_for(&m, "/dev/sdb", KEEP_HOME(), false));
+    assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
+    assert!(o.target.join("home/asha").symlink_metadata().unwrap().is_dir());
+    assert!(o.target.join("home/asha.from-before-1").is_symlink());
+    let elsewhere = o.target.join("../elsewhere");
+    assert_eq!(fs::metadata(&elsewhere).unwrap().permissions().mode() & 0o777, 0o755);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+    assert!(o.log.contains("was not a folder"));
+}
+
+/// The very script that runs in the new system, on real folders.
+#[test]
+fn the_keyboard_script_leaves_what_is_already_there() {
+    use std::os::unix::fs::symlink;
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kbscript");
+    let _ = fs::remove_dir_all(&home);
+    let dir = home.join(".config/forge");
+    let write = |text: &str| {
+        use std::io::Write;
+        let mut child = std::process::Command::new("sh").args(["-c", WRITE_KEYBOARD, "sh"]).arg(&home).stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let _ = child.stdin.take().unwrap().write_all(text.as_bytes());
+        assert!(child.wait().unwrap().success());
+    };
+    fs::create_dir_all(&home).unwrap();
+    write("new");
+    assert_eq!(fs::read_to_string(dir.join("forge.toml")).unwrap(), "new");
+    write("again");
+    assert_eq!(fs::read_to_string(dir.join("forge.toml")).unwrap(), "new");
+    // A link, even one that points nowhere yet, is not written through.
+    fs::remove_file(dir.join("forge.toml")).unwrap();
+    symlink(home.join("target"), dir.join("forge.toml")).unwrap();
+    write("through");
+    assert!(!home.join("target").exists());
+}
+
+// Setup assumes neither one kernel nor two: it goes by what the system holds.
+#[test]
+fn one_kernel_or_two() {
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, true);
+    for kernels in [&["linux"][..], &["linux", "linux-zen"]] {
+        let name = format!("kernels{}", kernels.len());
+        let o = Setup { kernels, ..Setup::new(&name) }.run(&m, &plan);
+        assert!(o.ok, "{kernels:?}: {:?}", o.events.last());
+    }
+    let o = Setup { kernels: &["linux"], broken: Some("initramfs-linux.img"), ..Setup::new("kernels-missing") }.run(&m, &plan);
+    assert!(!o.ok);
 }
 
 #[test]
@@ -421,4 +706,226 @@ fn only_the_live_medium_may_run_setup() {
     let refused = std::process::Command::new(env!("CARGO_BIN_EXE_crucible-run")).arg("install").stdin(std::process::Stdio::null()).output().unwrap();
     assert_eq!(refused.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&refused.stdout).contains("Setup"));
+}
+
+#[test]
+fn a_disk_swapped_between_two_steps_is_not_written_to() {
+    let m = machine();
+    // Gone and another in its place while Windows' files were being moved.
+    let beside = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, false);
+    let o = Setup { swap_after: Some("ntfsresize --size"), ..Setup::new("swap1") }.run(&m, &beside);
+    let (message, state) = o.failure();
+    assert!(message.contains("not the disk that was checked"), "{message}");
+    assert!(state.contains("file system was made smaller"), "{state}");
+    let wrote: Vec<String> = o.ran.iter().filter(|c| writes(c)).map(Cmd::line).collect();
+    assert_eq!(wrote.len(), 1, "{wrote:?}");
+    o.closed();
+    // After the new table: nothing is formatted.
+    for (i, (after, never)) in [("sfdisk --quiet --wipe", "mkfs"), ("mkfs.fat", "mkfs.btrfs"), ("btrfs subvolume", "mount -o subvol")].into_iter().enumerate() {
+        let o = Setup { swap_after: Some(after), ..Setup::new(&format!("swap2{i}")) }.run(&m, &plan_for(&m, EMPTY, Mode::Erase, false));
+        assert!(o.failure().0.contains("not the disk that was checked"), "{after}: {}", o.failure().0);
+        assert!(!o.lines().iter().any(|l| l.starts_with(never)), "{after}: {never} ran");
+        o.closed();
+    }
+    // Before the very first write.
+    let o = Setup { swap_after: Some("sfdisk --dump"), ..Setup::new("swap3") }.run(&m, &plan_for(&m, EMPTY, Mode::Erase, false));
+    assert_eq!(o.failure().1, "Nothing on any disk was changed.");
+    assert!(!o.ran.iter().any(writes));
+}
+
+#[test]
+fn what_could_only_fail_after_the_first_write_is_checked_before_it() {
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, false);
+    for (i, file) in SOURCE.iter().enumerate() {
+        let o = Setup { missing_file: Some(file), ..Setup::new(&format!("src{i}")) }.run(&m, &plan);
+        assert!(!o.ok, "{file}");
+        assert_eq!(o.failure().1, "Nothing on any disk was changed.", "{file}");
+        assert!(!o.ran.iter().any(writes), "{file}");
+    }
+    for (i, program) in ["mkfs.btrfs", "rsync", "efibootmgr"].into_iter().enumerate() {
+        let o = Setup { missing_program: Some(program), ..Setup::new(&format!("prog{i}")) }.run(&m, &plan);
+        assert!(!o.ok && !o.ran.iter().any(writes), "{program}");
+    }
+    let o = Setup { fail: Some(("efibootmgr", "")), ..Setup::new("nvram") }.run(&m, &plan);
+    assert!(!o.ok && !o.ran.iter().any(writes));
+    // A kept /home that doesn't open.
+    let linux = linux_machine();
+    let o = Setup { fail: Some(("mount", "-o ro,noload /dev/sdb3")), ..Setup::new("badhome") }.run(&linux, &plan_for(&linux, "/dev/sdb", KEEP_HOME(), false));
+    assert!(o.failure().0.contains("/home"), "{}", o.failure().0);
+    assert!(!o.ran.iter().any(writes));
+}
+
+#[test]
+fn a_name_the_copied_system_uses_is_refused_before_the_disk_is_erased() {
+    let m = machine();
+    for name in ["power", "input", "kvm", "tss", "alpm", "uucp"] {
+        let mut c = choice(&m, EMPTY, Mode::Erase, false);
+        c.account.username = name.into();
+        assert!(build(&c, &m).unwrap_err().contains("used by the system"), "{name}");
+    }
+    // Again in preflight, from the system being copied itself (it holds "power").
+    let mut open = m.clone();
+    open.taken.clear();
+    let mut c = choice(&open, EMPTY, Mode::Erase, false);
+    c.account.username = "power".into();
+    let plan = build(&c, &open).unwrap();
+    let o = Setup::new("takenname").run(&open, &plan);
+    assert!(o.failure().0.contains("used by the system"), "{}", o.failure().0);
+    assert!(!o.ran.iter().any(writes));
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("names");
+    fs::create_dir_all(root.join("etc")).unwrap();
+    fs::create_dir_all(root.join("usr/lib/sysusers.d")).unwrap();
+    fs::write(root.join("etc/passwd"), "root:x:0:0::/:/bin/sh\nliveuser:x:1000:1000::/home/liveuser:/bin/zsh\n").unwrap();
+    fs::write(root.join("etc/group"), "tss:x:975:\n").unwrap();
+    fs::write(root.join("usr/lib/sysusers.d/basic.conf"), "# c\ng kvm 992 -\nu alpm - \"x\"\nm a b\n").unwrap();
+    assert_eq!(taken_names(&root), ["alpm", "kvm", "root", "tss"]);
+}
+
+#[test]
+fn secure_boot_stops_setup_and_never_ends_in_done() {
+    assert!(secure_boot_is_on(Some(&[6, 0, 0, 0, 1])));
+    for off in [None, Some(&[6, 0, 0, 0, 0][..]), Some(&[][..])] {
+        assert!(!secure_boot_is_on(off));
+    }
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, false);
+    let mut on = m.clone();
+    on.secure_boot = true;
+    let refused = build(&plan.choice, &on).unwrap_err();
+    assert!(refused.contains("Secure Boot is on") && refused.contains("turn Secure Boot off"), "{refused}");
+    // In preflight.
+    let o = Setup::new("sbpre").run(&on, &plan);
+    assert!(o.failure().0.contains("Secure Boot is on"));
+    assert_eq!(o.failure().1, "Nothing on any disk was changed.");
+    // Found on at the end: not reported as done.
+    let o = Setup { secure_from: Some(4), ..Setup::new("sbend") }.run(&m, &plan);
+    assert!(!o.ok && o.events.iter().all(|e| !matches!(e, Event::Done { .. })));
+    assert!(o.failure().0.contains("Secure Boot"), "{}", o.failure().0);
+}
+
+fn key_of(events: &[Event]) -> Option<&str> {
+    events.iter().find_map(|e| match e { Event::Key { recovery_key } => Some(recovery_key.as_str()), _ => None })
+}
+
+#[test]
+fn the_recovery_key_is_told_as_soon_as_it_works_and_a_late_unmount_is_no_failure() {
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, true);
+    // Whatever fails after the key slot exists, the key has been sent.
+    for (i, (program, word)) in [("mkfs.btrfs", ""), ("rsync", ""), ("chroot", "grub-install"), ("cryptsetup", "--test-passphrase")].into_iter().enumerate() {
+        let o = Setup { fail: Some((program, word)), ..Setup::new(&format!("key{i}")) }.run(&m, &plan);
+        assert!(!o.ok, "{program}");
+        let key = key_of(&o.events).unwrap_or_else(|| panic!("{program}: no key"));
+        assert_eq!(key.len(), 39, "{key}");
+        assert!(!o.log.contains(key));
+    }
+    let o = Setup { fail: Some(("cryptsetup", "luksAddKey")), ..Setup::new("nokey") }.run(&m, &plan);
+    assert!(!o.ok && key_of(&o.events).is_none(), "a key that opens nothing is not shown");
+    // The check passed and only the last unmount failed: installed, and said so.
+    let o = Setup { fail: Some(("umount", "")), fail_after: Some("efibootmgr --verbose"), ..Setup::new("lateumount") }.run(&m, &plan);
+    assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
+    let Some(Event::Done { recovery_key: Some(key), note: Some(note) }) = o.events.last() else { panic!("{:?}", o.events.last()) };
+    assert_eq!(Some(key.as_str()), key_of(&o.events));
+    assert!(note.contains("is installed") && note.contains("Restart"), "{note}");
+}
+
+#[test]
+fn nothing_of_the_live_user_goes_into_a_kept_home() {
+    let m = linux_machine();
+    let o = Setup {
+        old_home: Some(|home| {
+            // Somebody on that /home happens to be called liveuser.
+            fs::create_dir_all(home.join("liveuser")).unwrap();
+            fs::write(home.join("liveuser/.zshrc"), "mine").unwrap();
+        }),
+        ..Setup::new("keptlive")
+    }
+    .run(&m, &plan_for(&m, "/dev/sdb", KEEP_HOME(), false));
+    assert!(o.ok, "{:?}\n{}", o.events.last(), o.log);
+    assert_eq!(fs::read_to_string(o.target.join("home/liveuser/.zshrc")).unwrap(), "mine");
+    // The very filter, with the real rsync.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("leavehome");
+    let _ = fs::remove_dir_all(&dir);
+    for p in ["from/home/liveuser/.config", "from/etc", "to/home"] {
+        fs::create_dir_all(dir.join(p)).unwrap();
+    }
+    fs::write(dir.join("from/home/liveuser/.zshrc"), "x").unwrap();
+    fs::write(dir.join("from/home/.hidden"), "x").unwrap();
+    fs::write(dir.join("from/etc/a"), "x").unwrap();
+    let ok = std::process::Command::new("rsync").args(["-aHAX", LEAVE_HOME]).arg(dir.join("from/")).arg(dir.join("to/")).status().unwrap();
+    assert!(ok.success() && dir.join("to/etc/a").is_file());
+    assert_eq!(fs::read_dir(dir.join("to/home")).unwrap().count(), 0);
+}
+
+#[test]
+fn a_kept_home_is_looked_at_without_playing_its_journal() {
+    assert_eq!([look_only("ext4"), look_only("xfs"), look_only("btrfs")], ["ro,noload", "ro,norecovery", "ro,rescue=nologreplay"]);
+    let m = linux_machine();
+    let plan = plan_for(&m, "/dev/sdb", KEEP_HOME(), false);
+    let o = Setup::new("journal").run(&m, &plan);
+    assert!(o.lines().iter().any(|l| l.starts_with("mount -o ro,noload /dev/sdb3 ")), "{:?}", o.lines());
+    let o = Setup { fail: Some(("mount", "-o ro,noload")), ..Setup::new("journalfail") }.run(&m, &plan);
+    assert!(o.failure().0.contains("without repairing it"), "{}", o.failure().0);
+    assert_eq!(o.failure().1, "Nothing on any disk was changed.");
+    assert!(!o.ran.iter().any(writes));
+    assert_eq!(o.lines().iter().filter(|l| l.starts_with("mount -o ro") && l.contains("sdb3")).count(), 1, "no second try");
+}
+
+#[test]
+fn own_mode_says_what_had_really_been_written() {
+    let m = linux_machine();
+    let mode = Mode::Own { root: "/dev/sdb2".into(), esp: Some("/dev/sdb1".into()), boot: None, home: Some(Home { part: "/dev/sdb3".into(), format: true }) };
+    let plan = plan_for(&m, "/dev/sdb", mode, false);
+    // Stopped at the first of two.
+    let o = Setup { fail: Some(("mkfs.ext4", "")), ..Setup::new("own1") }.run(&m, &plan);
+    let state = o.failure().1;
+    assert!(state.contains("part way: /dev/sdb3.") && state.contains("not reached yet: /dev/sdb2."), "{state}");
+    assert!(!state.contains("start-up") && !state.contains("shared"), "{state}");
+    // At the boot loader: the shared EFI partition has been open for writing.
+    let o = Setup { fail: Some(("chroot", "grub-install")), ..Setup::new("own2") }.run(&m, &plan);
+    let state = o.failure().1;
+    assert!(state.contains("part way: /dev/sdb3, /dev/sdb2.") && !state.contains("not reached"), "{state}");
+    assert!(state.contains("EFI partition /dev/sdb1 is shared") && state.contains("start-up list"), "{state}");
+    // On a BIOS computer it is the start of the disk.
+    let mut bios = linux_machine();
+    bios.firmware = crucible_core::plan::Firmware::Bios;
+    bios.disks.last_mut().unwrap().table = "dos".into();
+    let mode = Mode::Own { root: "/dev/sdb2".into(), esp: None, boot: None, home: None };
+    let plan = plan_for(&bios, "/dev/sdb", mode, false);
+    let o = Setup { fail: Some(("chroot", "grub-install")), missing_file: None, ..Setup::new("own3") }.run(&bios, &plan);
+    let state = o.failure().1;
+    assert!(state.contains("start of the disk"), "{state}");
+}
+
+#[test]
+fn the_log_is_for_root_only_from_the_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("logmode.log");
+    let _ = fs::remove_file(&path);
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    drop(Log::open(&path));
+    assert_eq!(mode(&path), 0o600);
+    // One left open to all by an earlier run.
+    fs::write(&path, "old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let mut log = Log::open(&path);
+    assert_eq!(mode(&path), 0o600);
+    log.line("new");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
+}
+
+#[test]
+fn a_partition_moved_by_another_program_stops_the_next_write() {
+    let m = machine();
+    // Its start changes, not its size: the EFI partition while Windows shrinks.
+    let beside = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, false);
+    let o = Setup { moved_by_another: Some(("ntfsresize --size", "/dev/nvme0n1p1")), ..Setup::new("moved1") }.run(&m, &beside);
+    assert!(o.failure().0.contains("another program changed it"), "{}", o.failure().0);
+    assert!(!o.lines().iter().any(|l| l.starts_with("sfdisk --quiet")));
+    o.closed();
+    // A partition of ours, moved before it is formatted.
+    let o = Setup { moved_by_another: Some(("mkfs.fat", "/dev/nvme1n1p2")), ..Setup::new("moved2") }.run(&m, &plan_for(&m, EMPTY, Mode::Erase, false));
+    assert!(o.failure().0.contains("another program changed it"), "{}", o.failure().0);
+    assert!(!o.lines().iter().any(|l| l.starts_with("mkfs.btrfs")));
 }

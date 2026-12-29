@@ -5,8 +5,9 @@ crucible-run exactly as the screens would."""
 import glob, hashlib, json, os, subprocess, sys, time
 
 HOST = "/mnt/host"
-PASSWORD = "Stillwater9x"
 scenario = sys.argv[1]
+# (keyboard, password): the same pair is in drive.py.
+LAYOUT, PASSWORD = {"enc-de": ("de", "Yz-zy:#/?@9"), "enc-fr": ("fr", "Yz-aq:#/?@9m")}.get(scenario, ("us", "Stillwater9x"))
 assert "archisobasedir=forge" in open("/proc/cmdline").read(), "not the live VM"
 
 
@@ -110,7 +111,7 @@ def plan_for(disk, mode, encrypt, ntfs):
     choice = {
         "disk": disk["id"], "mode": mode, "encrypt": encrypt,
         "account": {"full_name": "Asha Rao", "username": "asha"}, "hostname": "forge-vm",
-        "locale": "en_IN.UTF-8", "timezone": "Asia/Kolkata", "keyboard": {"layout": "us", "variant": ""},
+        "locale": "en_IN.UTF-8", "timezone": "Asia/Kolkata", "keyboard": {"layout": LAYOUT, "variant": ""},
     }
     r = subprocess.run([f"{HOST}/crucible-core", "plan"], input=json.dumps({"choice": choice, "ntfs": ntfs}), capture_output=True, text=True)
     return json.loads(r.stdout)
@@ -127,7 +128,44 @@ def patient():
         open(timeout, "w").write("600")
 
 
+def secure_boot_vm():
+    """The two halves of the Secure Boot test (vm/drive.py secureboot)."""
+    dev = target()["id"]["path"]
+    if scenario == "secureboot-enroll":
+        # A plan made while it was off, to hand to crucible-run once it is on.
+        made = plan_for(target(), {"kind": "erase"}, False, [])
+        open(f"{HOST}/out-secureboot.plan", "w").write(json.dumps(made["plan"]))
+        env = f"LD_LIBRARY_PATH={HOST}"
+        sh("env", env, f"{HOST}/sbctl", "create-keys")
+        sh("env", env, f"{HOST}/sbctl", "enroll-keys", "--yes-this-might-brick-my-machine")
+        loader = next(f"/dev/{os.path.basename(d)}" for d in glob.glob("/sys/block/vd*") if open(f"{d}/serial").read().strip() == "LOADER")
+        at = mounted(loader, "vfat", "/tmp/ldr")
+        sh("env", env, f"{HOST}/sbctl", "sign", f"{at}/EFI/BOOT/BOOTX64.EFI")
+        sh("umount", at)
+        say("check keys-enrolled-and-loader-signed ok")
+    else:
+        found = probe()
+        assert found["secure_boot"] and "turn Secure Boot off" in found["secure_boot"], found["secure_boot"]
+        say("check first-screen-says ok:", found["secure_boot"][:60])
+        sh("dd", f"if={dev}", "bs=1M", "count=64", "status=none", "of=/tmp/before")
+        before = sha("/tmp/before")
+        refused = plan_for(target(), {"kind": "erase"}, False, [])
+        assert "Secure Boot is on" in refused.get("error", ""), refused
+        plan = open(f"{HOST}/out-secureboot.plan").read()
+        r = subprocess.run([f"{HOST}/crucible-run", "install"], input=plan + "\n" + json.dumps({"password": PASSWORD}) + "\n", capture_output=True, text=True)
+        last = json.loads(r.stdout.strip().splitlines()[-1])
+        assert r.returncode and last["type"] == "failed" and "Secure Boot is on" in last["message"], last
+        assert last["disk_state"] == "Nothing on any disk was changed.", last
+        sh("dd", f"if={dev}", "bs=1M", "count=64", "status=none", "of=/tmp/after")
+        assert sha("/tmp/after") == before, "the disk was written"
+        say("check crucible-run-refuses ok:", last["message"][:60])
+    say("ALL-OK")
+
+
 def main():
+    if scenario.startswith("secureboot"):
+        patient()
+        return secure_boot_vm()
     patient()
     disks = probe()["disks"]
     for d in disks:
@@ -173,10 +211,13 @@ def main():
     p.stdin.write(json.dumps(made["plan"]) + "\n" + json.dumps({"password": PASSWORD}) + "\n")
     p.stdin.close()
     last = None
+    early_key = None
     for line in p.stdout:
         last = json.loads(line)
+        if last["type"] == "key":
+            early_key = last["recovery_key"]
         if last["type"] != "progress" or last["percent"] % 10 == 0:
-            say("event", "done (with a recovery key)" if last.get("recovery_key") else line.strip())
+            say("event", f"{last['type']} (with a recovery key)" if last.get("recovery_key") else line.strip())
     code = p.wait()
     say(f"install exit {code} after {int(time.time() - started)} s")
     log = open("/var/log/crucible.log").read()
@@ -187,7 +228,11 @@ def main():
     if last.get("recovery_key"):
         assert last["recovery_key"] not in log, "recovery key in the log"
         open(f"{HOST}/out-{scenario}.key", "w").write(last["recovery_key"])
+    assert early_key == last.get("recovery_key") and bool(early_key) == encrypt, "the key was not told early"
     say("check no-secrets-in-log ok")
+    assert os.stat("/var/log/crucible.log").st_mode & 0o777 == 0o600, "the log is open to others"
+    assert sh(f"{HOST}/crucible-run", "log") == log, "crucible-run log differs"
+    say("check log-is-root-only-and-readable-through-crucible-run ok")
     # In every mount namespace, not just this one.
     for table in glob.glob("/proc/[0-9]*/mountinfo"):
         try:
@@ -219,6 +264,27 @@ def main():
         assert open(f"{at}/asha/keepme.txt").read() == "keep 3\n"
         sh("umount", at)
         say("check kept-partitions ok")
+        # The read-only mounts that play no journal back, on real file systems.
+        for fs, opts in (("ext4", "ro,noload"), ("xfs", "ro,norecovery"), ("btrfs", "ro,rescue=nologreplay")):
+            sh("truncate", "-s", "400M", f"/tmp/{fs}.img")
+            sh(f"mkfs.{fs}", f"/tmp/{fs}.img")
+            os.makedirs("/tmp/look", exist_ok=True)
+            sh("mount", "-o", opts, f"/tmp/{fs}.img", "/tmp/look")
+            sh("umount", "/tmp/look")
+            os.remove(f"/tmp/{fs}.img")
+        say("check look-only-mount-options ok")
+    if LAYOUT != "us":
+        boot = mounted(part(dev, 1), "vfat", "/tmp/boot")
+        inside = sh("lsinitcpio", f"{boot}/initramfs-linux.img").split()
+        say("initramfs holds", " ".join(n for n in inside if "keymap" in n or "vconsole" in n))
+        # A second entry without the start-up screen, to try the console's keymap.
+        cfg = open(f"{boot}/grub/grub.cfg").read()
+        entry = cfg[cfg.index("menuentry "):]
+        entry = entry[: entry.index("\n}") + 2]
+        assert " splash" in entry, entry
+        entry = entry.replace(" quiet", "").replace(" splash", " plymouth.enable=0").replace("menuentry '", "menuentry 'No start-up screen: ", 1).replace("$menuentry_id_option", "--id").replace("--id 'gnulinux-", "--id 'plain-")
+        open(f"{boot}/grub/custom.cfg", "w").write(entry + "\n")
+        sh("umount", boot)
     say("table", sh("lsblk", "-o", "NAME,SIZE,FSTYPE,PARTLABEL", dev).replace("\n", " ; "))
     say("ALL-OK")
 

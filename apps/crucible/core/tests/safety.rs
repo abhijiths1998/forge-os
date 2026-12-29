@@ -3,13 +3,13 @@
 mod common;
 
 use common::*;
-use crucible_core::choice::{Home, Mode};
-use crucible_core::disk::{Disk, Excluded, Medium, exclusion, parse_lsblk};
+use crucible_core::choice::{Home, Keyboard, Mode};
+use crucible_core::disk::{Disk, Excluded, GUID_LINUX, Medium, exclusion, parse_lsblk};
 use crucible_core::facts::Shrink;
-use crucible_core::plan::{Firmware, Step, What, build, check, invariants};
+use crucible_core::plan::{Firmware, Machine, Step, What, build, check, invariants};
 use crucible_core::secrets::{password_problem, recovery_key};
 use crucible_core::summary::summary;
-use crucible_core::{GB, GIB, MIN_BESIDE, clean};
+use crucible_core::{GB, GIB, MIB, MIN_BESIDE, clean};
 
 const WIN: &str = "/dev/nvme0n1";
 const EMPTY: &str = "/dev/nvme1n1";
@@ -266,10 +266,17 @@ fn rule6_passwords_are_not_in_the_choice_or_plan() {
     assert_eq!(key.expose().len(), 39);
     assert!(key.expose().split('-').all(|g| g.len() == 4 && g.chars().all(|c| "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains(c))));
     assert_ne!(key.expose(), recovery_key().unwrap().expose());
-    assert!(password_problem("short", false).is_some());
-    assert!(password_problem("pässwörter", false).is_none());
-    assert!(password_problem("pässwörter", true).is_some());
-    assert!(password_problem("still\nwater9", false).is_some());
+    let us = Keyboard { layout: "us".into(), variant: String::new() };
+    assert!(password_problem("short", false, &us).is_some());
+    // Signs the unlock screen could type differently on that keyboard.
+    let de = Keyboard { layout: "de".into(), variant: String::new() };
+    assert!(password_problem("Yz-zy:#?~9", true, &de).unwrap().contains('~'));
+    assert!(password_problem("Yz-zy:#?~9", false, &de).is_none());
+    assert!(password_problem("Yz-zy:#?~9", true, &us).is_none());
+    assert!(password_problem("Yz-zy:#/?9", true, &de).is_none());
+    assert!(password_problem("pässwörter", false, &us).is_none());
+    assert!(password_problem("pässwörter", true, &us).is_some());
+    assert!(password_problem("still\nwater9", false, &us).is_some());
 }
 
 #[test]
@@ -371,4 +378,133 @@ fn the_choice_the_screens_send_is_understood() {
     // The screens' own test holds them to this file (test/setup_test.dart).
     let sent: Vec<crucible_core::choice::Choice> = serde_json::from_str(include_str!("choices.json")).unwrap();
     assert_eq!(sent.len(), 3);
+}
+
+/// The empty disk and a second one, each with one partition of `fstype`.
+fn with_members(fstype: &str, uuids: [&str; 2]) -> Machine {
+    let mut m = machine();
+    for (path, uuid) in [("/dev/nvme1n1", uuids[0]), ("/dev/sdc", uuids[1])] {
+        let mut d = blank(path, if path == "/dev/sdc" { "WD Red" } else { "Crucial P3" }, 500 * GB);
+        d.table = "gpt".into();
+        let mut p = part(&d.part_path(1), 1, MIB, 400 * GB, GUID_LINUX, fstype);
+        p.uuid = uuid.into();
+        d.parts = vec![p];
+        match m.disks.iter().position(|x| x.path == path) {
+            Some(i) => m.disks[i] = d,
+            None => m.disks.push(d),
+        }
+    }
+    m
+}
+
+#[test]
+fn a_set_that_reaches_another_disk_is_named_before_erasing() {
+    for (fstype, what) in [("zfs_member", "a ZFS pool"), ("linux_raid_member", "a RAID set"), ("btrfs", "a btrfs file system"), ("isw_raid_member", "a RAID set")] {
+        let m = with_members(fstype, ["same", "same"]);
+        let plan = build(&choice(&m, "/dev/nvme1n1", Mode::Erase, false), &m).unwrap();
+        let loss = summary(&plan).loss_more;
+        assert!(loss.contains(&format!("nvme1n1p1 is part of {what} that also uses WD Red (500 GB)")), "{fstype}: {loss}");
+        assert!(loss.contains(&format!("Part of {what}")), "{loss}");
+        // The same in "set it up myself", for the partition chosen to erase.
+        let mut m = with_members(fstype, ["same", "same"]);
+        m.disks.push(linux_disk());
+        let mut other = part("/dev/sdb5", 5, 310 * GB, 50 * GB, GUID_LINUX, fstype);
+        other.uuid = "same".into();
+        m.disks.last_mut().unwrap().parts.push(other);
+        let own = Mode::Own { root: "/dev/sdb5".into(), esp: Some("/dev/sdb1".into()), boot: None, home: None };
+        let loss = summary(&build(&choice(&m, "/dev/sdb", own, false), &m).unwrap()).loss_more;
+        assert!(loss.contains("sdb5 is part of") && loss.contains("WD Red") && loss.contains("Crucial P3"), "{loss}");
+    }
+}
+
+#[test]
+fn a_set_whose_members_cant_be_matched_is_refused_when_another_disk_has_one() {
+    for fstype in ["LVM2_member", "bcache"] {
+        let m = with_members(fstype, ["one", "two"]);
+        let refused = build(&choice(&m, "/dev/nvme1n1", Mode::Erase, false), &m).unwrap_err();
+        assert!(refused.contains("WD Red") && refused.contains("can't tell whether they belong together"), "{fstype}: {refused}");
+        // Alone on this computer it is erased, with the warning.
+        let mut alone = m.clone();
+        alone.disks.retain(|d| d.path != "/dev/sdc");
+        let loss = summary(&build(&choice(&alone, "/dev/nvme1n1", Mode::Erase, false), &alone).unwrap()).loss_more;
+        assert!(loss.contains("may also use disks that aren't connected"), "{loss}");
+    }
+    // A RAID member with no UUID can't be matched either.
+    let m = with_members("linux_raid_member", ["", ""]);
+    assert!(build(&choice(&m, "/dev/nvme1n1", Mode::Erase, false), &m).is_err());
+}
+
+#[test]
+fn an_ordinary_btrfs_partition_is_not_called_a_set() {
+    let m = with_members("btrfs", ["one", "two"]);
+    let plan = build(&choice(&m, "/dev/nvme1n1", Mode::Erase, false), &m).unwrap();
+    assert!(plan.spans.is_empty());
+    assert!(summary(&plan).loss_more.contains("Linux files (btrfs)"));
+}
+
+/// Whatever is formatted or wiped that was there before has an "erase" effect,
+/// in every mode, on every invented computer.
+#[test]
+fn nothing_that_was_there_is_formatted_without_being_named() {
+    let mut blank_esp = machine();
+    let mut linux = linux_disk();
+    linux.parts[0].fstype.clear();
+    blank_esp.disks.push(linux);
+    let mut full = machine();
+    full.disks.push(linux_disk());
+    let sets = with_members("zfs_member", ["same", "same"]);
+    let mut built = 0;
+    for m in [machine(), blank_esp, full, sets] {
+        for disk in &m.disks {
+            let mut modes = vec![Mode::Erase, beside()];
+            let paths: Vec<Option<String>> = std::iter::once(None).chain(disk.parts.iter().map(|p| Some(p.path.clone()))).collect();
+            for root in disk.parts.iter().map(|p| p.path.clone()) {
+                for esp in &paths {
+                    for boot in &paths {
+                        for home in &paths {
+                            for format in [false, true] {
+                                let home = home.clone().map(|part| Home { part, format });
+                                modes.push(Mode::Own { root: root.clone(), esp: esp.clone(), boot: boot.clone(), home });
+                            }
+                        }
+                    }
+                }
+            }
+            for mode in modes {
+                for encrypt in [false, true] {
+                    let Ok(plan) = build(&choice(&m, &disk.path, mode.clone(), encrypt), &m) else { continue };
+                    built += 1;
+                    for step in &plan.steps {
+                        let written = match step {
+                            Step::Format { device, .. } | Step::LuksFormat { device } => vec![device.clone()],
+                            Step::WipeDisk { partitions, .. } => partitions.clone(),
+                            _ => Vec::new(),
+                        };
+                        for device in written.iter().filter(|d| disk.part(d).is_some()) {
+                            // A new partition of the same name, beside Windows, is not an old one.
+                            assert!(plan.effects.iter().any(|e| e.device == *device && e.what == What::Erase), "{mode:?}: {device}");
+                        }
+                    }
+                    invariants(&plan, disk).unwrap();
+                }
+            }
+        }
+    }
+    assert!(built > 50, "{built}");
+}
+
+#[test]
+fn an_unreadable_efi_partition_is_named_as_erased() {
+    let mut m = machine();
+    let mut linux = linux_disk();
+    linux.parts[0].fstype.clear();
+    m.disks.push(linux);
+    let own = Mode::Own { root: "/dev/sdb2".into(), esp: Some("/dev/sdb1".into()), boot: None, home: None };
+    let mut plan = build(&choice(&m, "/dev/sdb", own, false), &m).unwrap();
+    let s = summary(&plan);
+    assert!(s.destructive && s.loss_more.contains("An EFI partition that can't be read (sdb1"), "{}", s.loss_more);
+    assert_eq!(s.button, "Erase and install");
+    // And a plan that formats it while calling it reused is refused.
+    plan.effects.iter_mut().find(|e| e.device == "/dev/sdb1").unwrap().what = What::Reuse;
+    assert!(invariants(&plan, m.disks.last().unwrap()).is_err());
 }

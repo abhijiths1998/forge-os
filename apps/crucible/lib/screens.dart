@@ -1,6 +1,7 @@
 // The six screens of the design, the partition screen "Set it up myself" leads
 // to, and the one for a setup that stopped.
 import 'package:flutter/material.dart';
+import 'package:forge_ui/forge_ui.dart';
 
 import 'backend.dart';
 import 'look.dart';
@@ -8,6 +9,7 @@ import 'model.dart';
 import 'names.dart';
 
 const heads = {
+  Screen.start: osName,
   Screen.welcome: 'Welcome to $osName',
   Screen.disk: 'Where should it live?',
   Screen.partitions: 'Which parts?',
@@ -18,8 +20,11 @@ const heads = {
   Screen.failed: '$osName isn’t installed',
 };
 
+String headOf(Model m) => m.screen == Screen.welcome && m.secureBoot != null ? 'One thing first' : heads[m.screen]!;
+
 String leadOf(Model m) => switch (m.screen) {
-      Screen.welcome => 'Nothing on this computer changes until you say so on the last check. You can keep trying the desktop while you decide.',
+      Screen.start => 'Try it from this stick, or install it.',
+      Screen.welcome => 'Nothing on this computer changes until you say so on the last check.',
       Screen.disk => 'Pick a disk, then what happens to it. The bars show the disk today and after installing.',
       Screen.partitions => 'Choose what each partition is for. Partitions you don’t choose are left as they are.',
       Screen.you => 'One password signs you in, approves changes and unlocks the disk.',
@@ -29,7 +34,7 @@ String leadOf(Model m) => switch (m.screen) {
       Screen.failed => 'Setup stopped. What happened, and what state the disk is in, is on the right.',
     };
 
-const stepNames = ['Language and keyboard', 'Disk', 'You', 'Check', 'Install', 'Done'];
+const stepNames = ['Language and keyboard', 'Disk', 'You', 'Check', 'Install', 'Finished'];
 
 Widget _gap([double h = 14]) => SizedBox(height: h, width: h);
 
@@ -43,7 +48,7 @@ class _CheckLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = Look.of(context);
     return Row(children: [
-      Icon(good ? Icons.check : Icons.error_outline, size: 18, color: l.accentInk, semanticLabel: good ? 'Fine' : 'Attention'),
+      Icon(good ? Icons.check : Icons.error_outline, size: 18, color: l.accent, semanticLabel: good ? 'Fine' : 'Attention'),
       const SizedBox(width: 12),
       Expanded(child: Text(what, style: l.body)),
       Expanded(flex: 3, child: Text(value, style: l.small, textAlign: TextAlign.right)),
@@ -61,7 +66,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         padding: padding,
-        decoration: BoxDecoration(color: color ?? Look.of(context).tile, borderRadius: BorderRadius.circular(18)),
+        decoration: BoxDecoration(color: color ?? Look.of(context).fill, borderRadius: BorderRadius.circular(Look.of(context).radius)),
         child: child,
       );
 }
@@ -79,11 +84,104 @@ class _Notice extends StatelessWidget {
       child: _Panel(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.error_outline, size: 18, color: l.accentInk),
+          Icon(Icons.error_outline, size: 18, color: l.accent),
           const SizedBox(width: 12),
           Expanded(child: Text(text, style: l.body)),
         ]),
       ),
+    );
+  }
+}
+
+/// The first thing on the stick: install, or look around.
+List<Widget> start(BuildContext context, Model m) {
+  final l = Look.of(context);
+  final info = m.info;
+  Widget choice(IconData icon, String head, String text, VoidCallback onTap, {bool first = false}) => Option(
+        selected: false,
+        autofocus: first,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Row(children: [
+            Icon(icon, size: 30, color: l.accent),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(head, style: l.strong.copyWith(fontSize: 18)),
+                Text(text, style: l.small),
+              ]),
+            ),
+          ]),
+        ),
+      );
+  return [
+    Select<String>('Language', value: m.language, items: [
+      for (final x in (info?['languages'] as List? ?? const [])) ((x as Json)['id'] as String, x['name'] as String),
+    ], onChanged: m.setLanguage),
+    _gap(20),
+    choice(Icons.download_rounded, 'Install $osName', 'You choose what happens to this computer first.', m.next, first: true),
+    _gap(12),
+    // Closing setup leaves the live desktop.
+    choice(Icons.desktop_windows_outlined, 'Try it first', 'Runs from the USB stick. Nothing on this computer changes, and nothing is kept when you shut down.',
+        () => windowChrome('close')),
+    _gap(20),
+    Row(children: [
+      Expanded(child: Btn('Connect to Wi-Fi', onTap: m.openWifi)),
+      _gap(12),
+      Expanded(child: Btn('Larger text', selected: m.largeText, onTap: m.toggleLargeText)),
+    ]),
+    _gap(10),
+    Text(m.wifiProblem ?? 'You don’t need the internet to install.', style: l.small),
+  ];
+}
+
+class _SecureBoot extends StatelessWidget {
+  const _SecureBoot();
+
+  static const _steps = [
+    'Restart and open the computer’s own settings (often F2, F10, F12 or Del).',
+    'Turn Secure Boot off and save.',
+    'Start from the $osName stick again.',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final l = Look.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: _Panel(
+        color: l.selected,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Turn off Secure Boot first', style: l.strong),
+          _gap(6),
+          Text('$osName’s start-up files aren’t signed, so with Secure Boot on this computer would refuse to start them.', style: l.body),
+          _gap(8),
+          for (final (i, step) in _steps.indexed) Text('${i + 1}. $step', style: l.body),
+          _gap(10),
+          Text('If Windows uses BitLocker, have its recovery key at hand before you change this.', style: l.small),
+        ]),
+      ),
+    );
+  }
+}
+
+/// What must not be missed: filled with the accent.
+class _Loud extends StatelessWidget {
+  const _Loud(this.head, this.text);
+
+  final String head, text;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = Look.of(context);
+    return _Panel(
+      color: l.accent,
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(head, style: l.strong.copyWith(fontSize: 19, color: l.onAccent)),
+        Text(text, style: l.body.copyWith(color: l.onAccent)),
+      ]),
     );
   }
 }
@@ -95,13 +193,9 @@ List<Widget> welcome(BuildContext context, Model m) {
   final largest = m.disks.isEmpty ? null : m.disks.map((d) => d['size'] as int).reduce((a, b) => a > b ? a : b);
   final keyboards = [for (final k in (info?['keyboards'] as List? ?? const [])) k as Json];
   return [
-    Select<String>('Language', value: m.language, autofocus: true, items: [
-      for (final x in (info?['languages'] as List? ?? const [])) ((x as Json)['id'] as String, x['name'] as String),
-    ], onChanged: m.setLanguage),
-    _gap(18),
     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
-        child: Select<String>('Time zone', value: m.timezone, items: [
+        child: Select<String>('Time zone', value: m.timezone, autofocus: true, items: [
           for (final z in m.zones) (z, '${z.split('/').last.replaceAll('_', ' ')}${z == m.timezone && m.zoneTime.isNotEmpty ? ', ${m.zoneTime}' : ''}'),
         ], onChanged: m.setZone),
       ),
@@ -117,7 +211,7 @@ List<Widget> welcome(BuildContext context, Model m) {
     _gap(22),
     _Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(info == null ? 'Looking at this computer…' : (largest == null || !m.enoughMemory ? 'This computer isn’t ready' : 'This computer is ready'), style: l.strong),
+        Text(info == null ? 'Looking at this computer…' : (largest == null || !m.enoughMemory || m.secureBoot != null ? 'This computer isn’t ready' : 'This computer is ready'), style: l.strong),
         _gap(12),
         if (info != null) ...[
           _CheckLine('Space', largest == null ? 'No disk that can be used, 25 GB needed' : '${sizeText(largest)} found, 25 GB needed', good: largest != null),
@@ -127,9 +221,12 @@ List<Widget> welcome(BuildContext context, Model m) {
           _CheckLine('Power', m.machine.onBattery ? 'On battery: plug in before installing' : m.machine.power, good: !m.machine.onBattery),
           _gap(10),
           _CheckLine('Graphics', m.machine.graphics),
+          _gap(10),
+          _CheckLine('Secure Boot', m.secureBoot == null ? 'Off' : 'On', good: m.secureBoot == null),
         ],
       ]),
     ),
+    if (m.secureBoot != null) ...[_gap(), const _SecureBoot()],
     if (m.problem != null) ...[_gap(), _Notice(m.problem!)],
     if (info != null && m.disks.isEmpty) ...[
       _gap(),
@@ -148,12 +245,11 @@ class Bars extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = Look.of(context);
-    final (ink, fill) = (const Color(0xFF10152E), const Color(0xFF7F96D6));
     return Semantics(
       label: bars.map((b) => b.$1).join('; '),
       child: ExcludeSemantics(
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(l.radius * 2 / 3),
           child: SizedBox(
             height: 38,
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -163,14 +259,16 @@ class Bars extends StatelessWidget {
                   // Never so thin that nothing shows.
                   flex: (b.$2 / 1e9).round().clamp(bars.fold(0.0, (a, x) => a + x.$2 / 1e9).round() ~/ 25 + 1, 1 << 30),
                   child: Container(
-                    color: switch (b.$3) { 'windows' => fill, 'forge' => Look.peach, 'other' => const Color(0xFFB9BFD9), _ => l.free },
+                    // Forge OS in the accent, the rest in steps of the ink:
+                    // any accent stays apart from them, and each is named.
+                    color: switch (b.$3) { 'forge' => l.accent, 'windows' => l.wash(0.30), 'other' => l.wash(0.18), _ => l.wash(0.07) },
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     alignment: Alignment.centerLeft,
                     child: Text(b.$1,
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.ellipsis,
-                        style: l.strong.copyWith(fontSize: 13.5, color: switch (b.$3) { 'windows' || 'other' => ink, 'forge' => Look.onPeach, _ => l.ink })),
+                        style: b.$3 == 'forge' ? l.strong.copyWith(color: l.onAccent) : l.strong),
                   ),
                 ),
               ],
@@ -294,24 +392,16 @@ List<Widget> diskScreen(BuildContext context, Model m) {
     ..._preview(context, m),
     if (m.mode == 'beside' && blocked == null) ...[
       _gap(14),
-      Row(children: [
-        Text('Space for $osName', style: l.body),
-        const SizedBox(width: 8),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(activeTrackColor: l.accentInk, thumbColor: l.accentInk, inactiveTrackColor: l.free, trackHeight: 4, tickMarkShape: SliderTickMarkShape.noTickMark),
-            child: Slider(
-              min: m.splitMin.toDouble(),
-              max: m.splitMax.toDouble() + (m.splitMax == m.splitMin ? 1 : 0),
-              divisions: m.splitMax > m.splitMin ? (m.splitMax - m.splitMin) ~/ 10 : null,
-              value: m.forgeGb.clamp(m.splitMin, m.splitMax).toDouble(),
-              semanticFormatterCallback: (v) => '${v.round()} gigabytes for $osName',
-              onChanged: (v) => m.setSplit(v.round()),
-            ),
-          ),
-        ),
-        SizedBox(width: 70, child: Text('${m.forgeGb} GB', style: l.strong, textAlign: TextAlign.right)),
-      ]),
+      ForgeSlider(
+        palette: l.palette,
+        label: 'Space for $osName',
+        format: (v) => '${v.round()} GB',
+        min: m.splitMin.toDouble(),
+        max: m.splitMax.toDouble() + (m.splitMax == m.splitMin ? 1 : 0),
+        divisions: m.splitMax > m.splitMin ? (m.splitMax - m.splitMin) ~/ 10 : null,
+        value: m.forgeGb.toDouble(),
+        onChanged: (v) => m.setSplit(v.round()),
+      ),
     ],
   ];
 }
@@ -404,14 +494,7 @@ List<Widget> check(BuildContext context, Model m) {
     ];
   }
   return [
-    Container(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-      decoration: BoxDecoration(color: Look.peach, borderRadius: BorderRadius.circular(20)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(s['loss'] as String, style: l.strong.copyWith(fontSize: 19, fontVariations: const [FontVariation('wght', 700)], color: Look.onPeach)),
-        Text(s['loss_more'] as String, style: l.body.copyWith(color: Look.onPeach)),
-      ]),
-    ),
+    _Loud(s['loss'] as String, s['loss_more'] as String),
     _gap(12),
     for (final f in s['facts'] as List) ...[
       _Panel(
@@ -422,9 +505,9 @@ List<Widget> check(BuildContext context, Model m) {
             SizedBox(width: 110, child: Text((f as Json)['name'] as String, style: l.small)),
             Expanded(child: Text(f['value'] as String, style: l.strong)),
             Btn('Change',
-                kind: Kind.link,
                 label: 'Change ${(f['name'] as String).toLowerCase()}',
-                onTap: () => m.go(const [Screen.welcome, Screen.disk, Screen.you][f['screen'] as int])),
+                // Language is on the first screen; the keyboard on the next.
+                onTap: () => m.go(f['name'] == 'Language' ? Screen.start : const [Screen.welcome, Screen.disk, Screen.you][f['screen'] as int])),
           ]),
         ),
       ),
@@ -467,13 +550,13 @@ class Installing extends StatelessWidget {
                 borderRadius: BorderRadius.circular(5),
                 child: Container(
                   height: 10,
-                  color: l.free,
+                  color: l.wash(0.15),
                   alignment: Alignment.centerLeft,
                   child: AnimatedFractionallySizedBox(
                     duration: still ? Duration.zero : const Duration(milliseconds: 400),
                     widthFactor: m.percent / 100,
                     heightFactor: 1,
-                    child: const DecoratedBox(decoration: BoxDecoration(color: Look.peach, borderRadius: BorderRadius.all(Radius.circular(5)))),
+                    child: DecoratedBox(decoration: BoxDecoration(color: l.accent, borderRadius: BorderRadius.circular(5))),
                   ),
                 ),
               ),
@@ -485,12 +568,12 @@ class Installing extends StatelessWidget {
               Container(
                 margin: const EdgeInsets.only(top: 4),
                 padding: EdgeInsets.symmetric(horizontal: 14, vertical: big ? 10 : 4),
-                decoration: BoxDecoration(color: j.now ? l.tileOn : Colors.transparent, borderRadius: BorderRadius.circular(14)),
+                decoration: BoxDecoration(color: j.now ? l.selected : Colors.transparent, borderRadius: BorderRadius.circular(14)),
                 child: Row(children: [
                   Container(
                     width: 12,
                     height: 12,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: j.done ? l.accentInk : Colors.transparent, border: Border.all(color: l.accentInk, width: 1.5)),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: j.done || j.now ? l.accent : l.wash(0.22)),
                   ),
                   const SizedBox(width: 14),
                   Expanded(child: Text(j.name, style: l.strong.copyWith(color: j.done || j.now ? l.ink : l.dim))),
@@ -504,18 +587,19 @@ class Installing extends StatelessWidget {
   }
 }
 
-List<Widget> done(BuildContext context, Model m) {
+/// The recovery key and the tick that lets the screen be left; nothing when the
+/// disk isn't locked.
+List<Widget> _recoveryKey(BuildContext context, Model m, String why) {
   final l = Look.of(context);
   final key = m.recoveryKey?.split('-');
   return [
     if (key != null) ...[
       _Panel(
-        color: l.dark ? const Color(0x800C1022) : const Color(0xCCFFFFFF),
         padding: const EdgeInsets.all(22),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Your recovery key', style: l.strong.copyWith(fontSize: 17)),
           _gap(6),
-          Text('Write this down and keep it away from the computer. It opens your disk if you forget your password. Type it with the dashes. It isn’t shown again.', style: l.small),
+          Text(why, style: l.small),
           _gap(16),
           Semantics(
             label: 'Recovery key: ${key.map((g) => g.split('').join(' ')).join(', dash, ')}',
@@ -530,7 +614,7 @@ List<Widget> done(BuildContext context, Model m) {
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 9),
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(color: l.dark ? l.tile : l.free, borderRadius: BorderRadius.circular(12)),
+                          decoration: BoxDecoration(color: l.selected, borderRadius: BorderRadius.circular(12)),
                           child: Text(key[i], style: l.strong.copyWith(fontSize: 21, letterSpacing: 1)),
                         ),
                       ),
@@ -546,11 +630,22 @@ List<Widget> done(BuildContext context, Model m) {
       ),
       _gap(18),
     ],
+  ];
+}
+
+List<Widget> done(BuildContext context, Model m) {
+  final l = Look.of(context);
+  return [
+    ..._recoveryKey(context, m, 'Write this down and keep it away from the computer. It opens your disk if you forget your password. Type it with the dashes. It isn’t shown again.'),
+    if (m.doneNote != null) ...[
+      _Panel(child: Text(m.doneNote!, style: l.body)),
+      _gap(12),
+    ],
     _Panel(
       child: Column(children: [
         for (final (i, line) in ((m.summary?['done'] as List?) ?? const ['It was checked and will start on its own']).indexed) ...[
           if (i > 0) _gap(12),
-          Row(children: [Icon(Icons.check, size: 18, color: l.accentInk), const SizedBox(width: 12), Expanded(child: Text(line as String, style: l.body))]),
+          Row(children: [Icon(Icons.check, size: 18, color: l.accent), const SizedBox(width: 12), Expanded(child: Text(line as String, style: l.body))]),
         ],
       ]),
     ),
@@ -560,17 +655,7 @@ List<Widget> done(BuildContext context, Model m) {
 List<Widget> failed(BuildContext context, Model m) {
   final l = Look.of(context);
   return [
-    Container(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
-      decoration: BoxDecoration(color: Look.peach, borderRadius: BorderRadius.circular(20)),
-      child: Semantics(
-        liveRegion: true,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Setup stopped', style: l.strong.copyWith(fontSize: 19, color: Look.onPeach)),
-          Text(m.failure, style: l.body.copyWith(color: Look.onPeach)),
-        ]),
-      ),
-    ),
+    Semantics(liveRegion: true, child: _Loud('Setup stopped', m.failure)),
     _gap(12),
     _Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -580,13 +665,14 @@ List<Widget> failed(BuildContext context, Model m) {
       ]),
     ),
     _gap(12),
+    if (m.recoveryKey != null) ..._recoveryKey(context, m, 'Your disk was already locked when setup stopped. Write this down: it opens the disk if your password doesn’t. It isn’t shown again.'),
     Wrap(spacing: 10, runSpacing: 10, children: [
-      if (m.logPath.isNotEmpty) Btn(m.log == null ? 'Show the log' : 'Hide the log', onTap: m.showLog, autofocus: true),
-      Btn('Start over', onTap: m.startOver),
+      if (m.logPath.isNotEmpty) Btn(m.log == null ? 'Show the log' : 'Hide the log', onTap: m.showLog, autofocus: m.recoveryKey == null),
+      Btn('Start over', onTap: m.canNext ? m.startOver : null),
     ]),
     if (m.log != null) ...[
       _gap(12),
-      _Panel(color: l.field, child: SelectableText(m.log!, style: l.small.copyWith(fontSize: 12, fontFamily: 'monospace', fontVariations: const []))),
+      _Panel(child: SelectableText(m.log!, style: l.small.copyWith(fontSize: 12, fontFamily: 'monospace', fontVariations: const []))),
     ],
   ];
 }

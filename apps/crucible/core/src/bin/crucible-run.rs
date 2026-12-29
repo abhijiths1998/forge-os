@@ -1,6 +1,7 @@
 //! The part that runs as root, on the Forge OS live medium and nowhere else.
 //!
 //! `crucible-run inspect`: prints what the NTFS partitions allow. Reads only.
+//! `crucible-run log`: prints the last install's log, which only root can read.
 //! `crucible-run install`: reads a plan on the first line of stdin and the
 //! password on the second, and prints one JSON event a line.
 //!
@@ -62,9 +63,15 @@ fn main() {
     }
     let mut run = SystemRunner;
     match std::env::args().nth(1).as_deref() {
-        Some("inspect") => match LiveSystem.machine(&mut run, true) {
+        Some("inspect") => match LiveSystem::default().machine(&mut run, true) {
             Ok(m) => say(&m.ntfs),
             Err(e) => refuse(&e),
+        },
+        Some("log") => match std::fs::read(LOG) {
+            Ok(text) => {
+                let _ = std::io::stdout().write_all(&text);
+            }
+            Err(e) => refuse(&format!("The log could not be read: {e}")),
         },
         Some("install") => {
             // A closed window or terminal must not stop a half-written disk.
@@ -101,13 +108,13 @@ fn main() {
             }
             let places = Places { target: "/run/crucible/target".into(), source: LIVE_ROOT.into(), live_etc: "/etc".into() };
             let mut log = Log::open(Path::new(LOG));
-            let ok = install(&plan, &password, &mut run, &mut LiveSystem, &places, &mut log, &mut |e| say(&e));
+            let ok = install(&plan, &password, &mut run, &mut LiveSystem::default(), &places, &mut log, &mut |e| say(&e));
             if let Some(mut child) = awake {
                 let _ = child.kill();
                 let _ = child.wait();
             }
             std::process::exit(if ok { 0 } else { 1 });
         }
-        _ => refuse("usage: crucible-run inspect|install"),
+        _ => refuse("usage: crucible-run inspect|install|log"),
     }
 }

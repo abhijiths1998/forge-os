@@ -16,7 +16,7 @@ use crucible_core::system::{LiveSystem, System};
 use crucible_core::{MIN_BESIDE, MIN_DISK, plan, size_text, summary};
 
 fn probe() -> Result<Value, String> {
-    let m = LiveSystem.machine(&mut SystemRunner, false)?;
+    let m = LiveSystem::default().machine(&mut SystemRunner, false)?;
     let disks: Vec<Value> = m
         .disks
         .iter()
@@ -42,6 +42,7 @@ fn probe() -> Result<Value, String> {
         * 1024;
     Ok(json!({
         "firmware": m.firmware, "disks": disks, "memory": memory,
+        "secure_boot": (m.firmware.is_uefi() && m.secure_boot).then_some(plan::SECURE_BOOT), "taken": m.taken,
         "languages": LANGUAGES.iter().map(|(id, name)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
         "keyboards": KEYBOARDS.iter().map(|k| json!({"layout": k.0, "variant": k.1, "name": k.3})).collect::<Vec<_>>(),
         "min_disk": MIN_DISK, "min_beside": MIN_BESIDE,
@@ -59,7 +60,7 @@ fn make_plan() -> Result<Value, String> {
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text).map_err(|e| e.to_string())?;
     let ask: Ask = serde_json::from_str(&text).map_err(|e| format!("The choices could not be read: {e}"))?;
-    let mut machine = LiveSystem.machine(&mut SystemRunner, false)?;
+    let mut machine = LiveSystem::default().machine(&mut SystemRunner, false)?;
     machine.ntfs = ask.ntfs;
     let plan = plan::build(&ask.choice, &machine)?;
     Ok(json!({"summary": summary::summary(&plan), "plan": plan}))

@@ -114,6 +114,7 @@ pub fn summary(plan: &Plan) -> Summary {
             "This is right. Start installing.".to_string(),
         ),
     };
+    let loss_more = std::iter::once(loss_more).chain(plan.spans.iter().cloned()).collect::<Vec<_>>().join(" ");
     let button = if destructive { "Erase and install" } else { "Install" };
     let how = match &c.mode {
         Mode::Erase => "The whole disk".to_string(),

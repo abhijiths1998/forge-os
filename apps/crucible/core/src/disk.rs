@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{MIN_DISK, clean};
+use crate::{MIN_DISK, clean, size_text};
 
 pub const LSBLK_COLUMNS: &str = "NAME,PATH,TYPE,SIZE,MODEL,SERIAL,RO,RM,TRAN,PTTYPE,PTUUID,PARTTYPE,PARTUUID,PARTLABEL,PARTN,FSTYPE,LABEL,UUID,MOUNTPOINTS,START,LOG-SEC";
 
@@ -264,6 +264,93 @@ pub fn exclusion(disk: &Disk, all: &[Disk], medium: &Medium) -> Option<Excluded>
         return Some(Excluded::InUse);
     }
     (disk.size < MIN_DISK).then_some(Excluded::TooSmall)
+}
+
+/// The sort of set a file system makes its device a member of, if it does.
+/// A set can stretch over several disks.
+pub fn set_kind(fstype: &str) -> Option<&'static str> {
+    match fstype {
+        "LVM2_member" => Some("an LVM volume group"),
+        "zfs_member" => Some("a ZFS pool"),
+        "bcache" => Some("a bcache pair"),
+        "btrfs" => Some("a btrfs file system"),
+        t if t.ends_with("_raid_member") => Some("a RAID set"),
+        _ => None,
+    }
+}
+
+/// lsblk gives every member of such a set the same UUID. The others (LVM,
+/// bcache) get one each, so which belong together can't be read from it.
+fn members_share_uuid(fstype: &str) -> bool {
+    fstype == "btrfs" || fstype == "zfs_member" || fstype.ends_with("_raid_member")
+}
+
+struct Member<'a> {
+    disk: &'a Disk,
+    device: &'a str,
+    fstype: &'a str,
+    uuid: &'a str,
+}
+
+fn members(all: &[Disk]) -> Vec<Member<'_>> {
+    all.iter()
+        .flat_map(|d| {
+            std::iter::once(Member { disk: d, device: &d.path, fstype: &d.fstype, uuid: &d.uuid })
+                .chain(d.parts.iter().map(move |p| Member { disk: d, device: &p.path, fstype: &p.fstype, uuid: &p.uuid }))
+        })
+        .filter(|m| set_kind(m.fstype).is_some())
+        .collect()
+}
+
+/// One btrfs on one device is an ordinary file system, not a set.
+pub fn is_set_member(fstype: &str, uuid: &str, all: &[Disk]) -> bool {
+    set_kind(fstype).is_some() && (fstype != "btrfs" || members(all).iter().filter(|m| m.fstype == fstype && m.uuid == uuid).count() > 1)
+}
+
+/// What erasing `erased` (device paths on `disk`) would do to sets those
+/// devices belong to: sentences for the last check, or why it must not be done.
+pub fn set_losses(disk: &Disk, erased: &[&str], all: &[Disk]) -> Result<Vec<String>, String> {
+    let short = |d: &str| clean(d.trim_start_matches("/dev/"), 20);
+    let members = members(all);
+    let mut seen: HashSet<(&str, &str)> = HashSet::new();
+    let mut losses = Vec::new();
+    for m in members.iter().filter(|m| m.disk.path == disk.path && erased.contains(&m.device)) {
+        if !is_set_member(m.fstype, m.uuid, all) {
+            continue;
+        }
+        let what = set_kind(m.fstype).unwrap_or_default();
+        let grouped = members_share_uuid(m.fstype) && !m.uuid.is_empty();
+        if !grouped {
+            if let Some(o) = members.iter().find(|o| o.fstype == m.fstype && o.disk.path != disk.path) {
+                return Err(format!(
+                    "{} is part of {what}, and so is something on {} ({}). Setup can't tell whether they belong together, so it won't erase it: that could destroy what is on both. Choose something else, or take it out of the set yourself first.",
+                    short(m.device),
+                    o.disk.name(),
+                    size_text(o.disk.size)
+                ));
+            }
+        } else if !seen.insert((m.fstype, m.uuid)) {
+            continue;
+        }
+        let mut others: Vec<String> = Vec::new();
+        if grouped {
+            for o in members.iter().filter(|o| o.fstype == m.fstype && o.uuid == m.uuid && !erased.contains(&o.device)) {
+                let name = if o.disk.path == disk.path { format!("{} on this disk", short(o.device)) } else { format!("{} ({})", o.disk.name(), size_text(o.disk.size)) };
+                if !others.contains(&name) {
+                    others.push(name);
+                }
+            }
+        }
+        let dev = short(m.device);
+        losses.push(if !others.is_empty() {
+            format!("{dev} is part of {what} that also uses {}. Erasing it can destroy what is kept across them.", others.join(" and "))
+        } else if m.fstype == "btrfs" {
+            continue;
+        } else {
+            format!("{dev} is part of {what}. It may also use disks that aren't connected now; what is kept across them would be lost.")
+        });
+    }
+    Ok(losses)
 }
 
 fn text(v: &Value, key: &str) -> String {

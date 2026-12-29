@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::choice::{Choice, Home, Mode};
-use crate::disk::{Disk, DiskId, GUID_BIOS_BOOT, GUID_ESP, GUID_LINUX, GUID_LUKS, GUID_XBOOTLDR, Medium, Part, exclusion, safe_device};
+use crate::disk::{Disk, DiskId, GUID_BIOS_BOOT, GUID_ESP, GUID_LINUX, GUID_LUKS, GUID_XBOOTLDR, Medium, Part, exclusion, is_set_member, safe_device, set_kind, set_losses};
 use crate::facts::{Ntfs, Shrink, fs_size};
 use crate::{BOOT_SIZE, ESP_SIZE, MIB, MIN_BESIDE, MIN_DISK, size_text};
 
@@ -34,7 +34,12 @@ pub struct Machine {
     pub disks: Vec<Disk>,
     /// What the NTFS partitions allow; empty until inspected.
     pub ntfs: Vec<Ntfs>,
+    pub secure_boot: bool,
+    /// User and group names the system being copied already has.
+    pub taken: Vec<String>,
 }
+
+pub const SECURE_BOOT: &str = "Secure Boot is on. Forge OS's start-up files aren't signed, so this computer would refuse to start them. Restart, open the computer's own settings (often F2, F10, F12 or Del while it starts), turn Secure Boot off, save, and start from the Forge OS USB stick again. If Windows uses BitLocker, have its recovery key at hand before changing this.";
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -124,6 +129,8 @@ pub struct Plan {
     pub steps: Vec<Step>,
     pub effects: Vec<Effect>,
     pub layout: Layout,
+    /// What else erasing may take with it: sets that reach past this disk.
+    pub spans: Vec<String>,
 }
 
 fn align_down(x: u64) -> u64 {
@@ -139,11 +146,15 @@ pub fn resolve<'a>(id: &DiskId, disks: &'a [Disk]) -> Result<&'a Disk, String> {
     }
 }
 
-fn holds(part: &Part, ntfs: &[Ntfs]) -> String {
+fn holds(part: &Part, ntfs: &[Ntfs], set: bool) -> String {
     let windows = ntfs.iter().any(|n| n.part == part.path && n.windows);
     let kind = part.fstype.to_lowercase();
-    if windows {
+    if set && let Some(what) = set_kind(&part.fstype) {
+        format!("Part of {what}")
+    } else if windows {
         "Windows".into()
+    } else if part.is_esp() && kind.is_empty() {
+        "An EFI partition that can't be read".into()
     } else if part.is_esp() {
         "Start-up files".into()
     } else {
@@ -160,8 +171,9 @@ fn holds(part: &Part, ntfs: &[Ntfs]) -> String {
     }
 }
 
-fn kept(p: &Part, ntfs: &[Ntfs], what: What) -> Effect {
-    Effect { what, device: p.path.clone(), holds: holds(p, ntfs), start: p.start, size: p.size, new_size: p.size }
+fn kept(p: &Part, ntfs: &[Ntfs], all: &[Disk], what: What) -> Effect {
+    let set = is_set_member(&p.fstype, &p.uuid, all);
+    Effect { what, device: p.path.clone(), holds: holds(p, ntfs, set), start: p.start, size: p.size, new_size: p.size }
 }
 
 fn new_effect(p: &NewPart, holds: &str) -> Effect {
@@ -170,6 +182,7 @@ fn new_effect(p: &NewPart, holds: &str) -> Effect {
 
 struct Draft<'a> {
     disk: &'a Disk,
+    all: &'a [Disk],
     firmware: Firmware,
     encrypt: bool,
     steps: Vec<Step>,
@@ -220,10 +233,13 @@ impl Draft<'_> {
         parts.push(self.new_part(number, at, end - at, if self.encrypt { GUID_LUKS } else { GUID_LINUX }, "forge"));
 
         for p in &disk.parts {
-            self.effects.push(kept(p, ntfs, What::Erase));
+            self.effects.push(kept(p, ntfs, self.all, What::Erase));
         }
         if disk.parts.is_empty() && !disk.fstype.is_empty() {
-            let holds = format!("Files ({})", crate::clean(&disk.fstype, 20));
+            let holds = match set_kind(&disk.fstype).filter(|_| is_set_member(&disk.fstype, &disk.uuid, self.all)) {
+                Some(what) => format!("Part of {what}"),
+                None => format!("Files ({})", crate::clean(&disk.fstype, 20)),
+            };
             self.effects.push(Effect { what: What::Erase, device: disk.path.clone(), holds, start: 0, size: disk.size, new_size: 0 });
         }
         self.steps.push(Step::WipeDisk { disk: disk.path.clone(), partitions: disk.parts.iter().map(|p| p.path.clone()).collect() });
@@ -301,7 +317,7 @@ impl Draft<'_> {
         let root = self.new_part(b, new_end + BOOT_SIZE, end - new_end - BOOT_SIZE, if self.encrypt { GUID_LUKS } else { GUID_LINUX }, "forge");
 
         for p in &disk.parts {
-            let mut e = kept(p, ntfs, if p.path == esp.path { What::Reuse } else { What::Keep });
+            let mut e = kept(p, ntfs, self.all, if p.path == esp.path { What::Reuse } else { What::Keep });
             if p.path == win.path {
                 e.what = What::Shrink;
                 e.new_size = new_size;
@@ -386,14 +402,17 @@ impl Draft<'_> {
 
         for p in &disk.parts {
             let path = Some(p.path.as_str());
-            let what = if path == Some(root) || path == boot || home.is_some_and(|h| h.format && h.part == p.path) {
+            // An EFI partition without a readable file system is formatted,
+            // so it is erased and said to be, like any other.
+            let unreadable_esp = path == esp && p.fstype.is_empty();
+            let what = if path == Some(root) || path == boot || unreadable_esp || home.is_some_and(|h| h.format && h.part == p.path) {
                 What::Erase
             } else if path == esp {
                 What::Reuse
             } else {
                 What::Keep
             };
-            self.effects.push(kept(p, ntfs, what));
+            self.effects.push(kept(p, ntfs, self.all, what));
         }
         if let Some(e) = esp {
             if disk.part(e).is_some_and(|p| p.fstype.is_empty()) {
@@ -422,6 +441,12 @@ pub fn build(choice: &Choice, machine: &Machine) -> Result<Plan, String> {
     if let Some(p) = choice.problem() {
         return Err(p.into());
     }
+    if machine.firmware.is_uefi() && machine.secure_boot {
+        return Err(SECURE_BOOT.into());
+    }
+    if machine.taken.contains(&choice.account.username) {
+        return Err("That username is used by the system. Choose another.".into());
+    }
     let disk = resolve(&choice.disk, &machine.disks)?;
     if let Some(why) = exclusion(disk, &machine.disks, &machine.medium) {
         return Err(why.words().into());
@@ -431,6 +456,7 @@ pub fn build(choice: &Choice, machine: &Machine) -> Result<Plan, String> {
     }
     let mut d = Draft {
         disk,
+        all: &machine.disks,
         firmware: machine.firmware,
         encrypt: choice.encrypt,
         steps: Vec::new(),
@@ -442,6 +468,11 @@ pub fn build(choice: &Choice, machine: &Machine) -> Result<Plan, String> {
         Mode::Beside { forge_bytes } => d.beside(&machine.ntfs, *forge_bytes)?,
         Mode::Own { root, esp, boot, home } => d.own(&machine.ntfs, root, esp.as_deref(), boot.as_deref(), home.as_ref())?,
     }
+    let mut erased: Vec<&str> = d.effects.iter().filter(|e| e.what == What::Erase).map(|e| e.device.as_str()).collect();
+    if matches!(choice.mode, Mode::Erase) {
+        erased.push(&disk.path);
+    }
+    let spans = set_losses(disk, &erased, &machine.disks)?;
     d.steps.extend([
         Step::MountTarget,
         Step::CopySystem,
@@ -460,6 +491,7 @@ pub fn build(choice: &Choice, machine: &Machine) -> Result<Plan, String> {
         steps: d.steps,
         effects: d.effects,
         layout: d.layout,
+        spans,
     })
 }
 
@@ -471,6 +503,7 @@ pub fn invariants(plan: &Plan, disk: &Disk) -> Result<(), String> {
     let mut made: Vec<String> = Vec::new();
     let mode = &plan.choice.mode;
     let mut ntfs_shrunk = Vec::new();
+    let said = |device: &str| plan.effects.iter().any(|e| e.device == device && e.what == What::Erase);
     for step in &plan.steps {
         match step {
             Step::WipeDisk { disk: d, partitions } => {
@@ -537,6 +570,16 @@ pub fn invariants(plan: &Plan, disk: &Disk) -> Result<(), String> {
                 }
             }
             _ => {}
+        }
+        // Whatever is on the disk already is formatted only if the person was
+        // told it would be erased.
+        let written: Vec<&String> = match step {
+            Step::Format { device, .. } | Step::LuksFormat { device } => vec![device],
+            Step::WipeDisk { partitions, .. } => partitions.iter().collect(),
+            _ => Vec::new(),
+        };
+        if written.iter().any(|d| existing.contains(&d.as_str()) && !said(d)) {
+            return fail("it would erase a partition without saying so");
         }
     }
     if plan.choice.encrypt && plan.layout.boot.is_none() && plan.layout.esp_at != "/boot" {

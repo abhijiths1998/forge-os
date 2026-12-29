@@ -74,6 +74,8 @@ pub fn machine() -> Machine {
         medium: live_medium(),
         disks: vec![windows_disk(), empty, stick()],
         ntfs: facts(Shrink::Possible { keep: 200 * GB }),
+        secure_boot: false,
+        taken: ["root", "power", "input", "kvm", "tss", "alpm", "uucp"].map(String::from).to_vec(),
     }
 }
 

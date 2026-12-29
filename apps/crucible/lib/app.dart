@@ -1,7 +1,8 @@
-// The frame every screen sits in: the still water behind, which the sun rises
-// over as the install goes on; the two pills; the title on the left and the
-// card on the right. Sizes are the design's at 1280×800 and give way down to
-// 1024×600.
+// The frame every screen sits in: the pills along the top, the title and the
+// steps on the left, the screen's card on the right
+// (docs/design/crucible/Main.dc.html), all from the desktop's theme. The sun is
+// the desktop's own Still Water wallpaper, which comes up as the install goes
+// on. Sizes are the design's at 1280×800 and give way down to 1024×600.
 import 'dart:async';
 import 'dart:io';
 
@@ -24,7 +25,7 @@ class CrucibleApp extends StatefulWidget {
   /// Fixed for tests; otherwise the desktop's theme, followed.
   final ForgePalette? palette;
 
-  /// Where night.jpg and dawn.jpg are.
+  /// Where the Still Water wallpaper's pictures are (night, dawn, day).
   final String? wallpapers;
 
   /// Reduced motion, forced (tests).
@@ -37,6 +38,7 @@ class CrucibleApp extends StatefulWidget {
 class _CrucibleAppState extends State<CrucibleApp> {
   late ForgePalette _p = widget.palette ?? ForgePalette.current();
   Timer? _themePoll;
+  String _clock = _clockText(DateTime.now());
   Screen? _shown;
 
   Model get m => widget.model;
@@ -48,7 +50,12 @@ class _CrucibleAppState extends State<CrucibleApp> {
     if (widget.palette == null) {
       _themePoll = Timer.periodic(const Duration(seconds: 3), (_) {
         final p = ForgePalette.current();
-        if (p.dark != _p.dark) setState(() => _p = p);
+        // Follows theme.json as the other apps do; the clock moves with it.
+        final now = _clockText(DateTime.now());
+        if (p.theme.toJson().toString() != _p.theme.toJson().toString() || now != _clock) setState(() {
+          _p = p;
+          _clock = now;
+        });
       });
     }
   }
@@ -74,54 +81,43 @@ class _CrucibleAppState extends State<CrucibleApp> {
     return MaterialApp(
       title: appName,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: _p.dark ? Brightness.dark : Brightness.light,
-        fontFamily: fontFamily,
-        colorScheme: ColorScheme.fromSeed(seedColor: Look.peach, brightness: _p.dark ? Brightness.dark : Brightness.light),
-      ),
+      color: Colors.transparent,
+      theme: _p.materialTheme(),
       builder: (context, child) {
         final media = MediaQuery.of(context);
-        return MediaQuery(data: media.copyWith(disableAnimations: widget.still ?? media.disableAnimations), child: child!);
-      },
-      home: Look(
-        dark: _p.dark,
-        child: Scaffold(
-          backgroundColor: const Color(0xFF1B2144),
-          body: CallbackShortcuts(
-            bindings: {const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () => m.canBack ? m.back() : null},
-            child: _Page(m: m, wallpapers: widget.wallpapers ?? Platform.environment['CRUCIBLE_WALLPAPERS'] ?? '/usr/share/wallpapers/ForgeStillWater/contents/times', palette: _p),
+        return MediaQuery(
+          data: media.copyWith(
+            disableAnimations: widget.still ?? (media.disableAnimations || !_p.motion),
+            textScaler: m.largeText ? const TextScaler.linear(1.25) : null,
           ),
+          child: Look(palette: _p, child: child!),
+        );
+      },
+      home: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: CallbackShortcuts(
+          bindings: {const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true): () => m.canBack ? m.back() : null},
+          child: _Page(m: m, clock: _clock, wallpapers: widget.wallpapers ?? Platform.environment['CRUCIBLE_WALLPAPERS'] ?? '/usr/share/wallpapers/ForgeStillWater/contents/times'),
         ),
       ),
     );
   }
 }
 
+const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+String _clockText(DateTime t) => '${_days[t.weekday - 1]} ${t.day} ${_months[t.month - 1]}   ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// One time of the desktop's wallpaper; nothing if it isn't there.
 class _Sky extends StatelessWidget {
   const _Sky(this.folder, this.name);
 
   final String folder, name;
 
   @override
-  Widget build(BuildContext context) {
-    final dawn = name == 'dawn';
-    return Image.file(
-      File('$folder/$name.jpg'),
-      fit: BoxFit.cover,
-      cacheWidth: 1920,
-      excludeFromSemantics: true,
-      // Without the wallpaper, the same two skies as plain colour.
-      errorBuilder: (_, _, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: dawn ? const [Color(0xFF4C6190), Color(0xFFE9C3B8), Color(0xFF4D5F88)] : const [Color(0xFF0D1330), Color(0xFF2A3A63), Color(0xFF0F1736)],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      Image.file(File('$folder/$name.jpg'), fit: BoxFit.cover, cacheWidth: 1920, excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox.shrink());
 }
 
 /// How far the sun is up.
@@ -131,129 +127,150 @@ double dawnOf(Model m) => switch (m.screen) {
       _ => 0,
     };
 
-class _Page extends StatelessWidget {
-  const _Page({required this.m, required this.wallpapers, required this.palette});
+/// A small piece of the top edge.
+class _Pill extends StatelessWidget {
+  const _Pill({required this.children, this.padding = const EdgeInsets.symmetric(horizontal: 16)});
 
-  final Model m;
-  final String wallpapers;
-  final ForgePalette palette;
+  final List<Widget> children;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 36,
+        padding: padding,
+        decoration: BoxDecoration(color: Look.of(context).fill, borderRadius: BorderRadius.circular(18)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      );
+}
+
+/// The six steps and where this is among them.
+class _Steps extends StatelessWidget {
+  const _Steps(this.at, {required this.roomy});
+
+  final int at;
+  final bool roomy;
 
   @override
   Widget build(BuildContext context) {
     final l = Look.of(context);
+    return Semantics(
+      label: 'Step ${at + 1} of ${stepNames.length}: ${stepNames[at]}',
+      child: ExcludeSemantics(
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(color: l.fill, borderRadius: BorderRadius.circular(l.radius)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < stepNames.length; i++)
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: roomy ? 6 : 2),
+                decoration: BoxDecoration(color: i == at ? l.selected : Colors.transparent, borderRadius: BorderRadius.circular(11)),
+                child: Row(children: [
+                  Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: i <= at ? l.accent : l.wash(0.22))),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(stepNames[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: i == at ? l.strong : l.body.copyWith(color: i < at ? l.ink : l.dim))),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Page extends StatelessWidget {
+  const _Page({required this.m, required this.clock, required this.wallpapers});
+
+  final Model m;
+  final String clock, wallpapers;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = Look.of(context);
+    final p = l.palette;
     final still = MediaQuery.of(context).disableAnimations;
+    // Night turning to dawn in the dark theme, dawn to day in the light one,
+    // so that the ink stays readable over it.
+    final (before, after) = p.dark ? ('night', 'dawn') : ('dawn', 'day');
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth, h = box.maxHeight;
       final wide = w >= 1240;
-      final side = w >= 1000 ? (wide ? 360.0 : 250.0) : 0.0;
-      final margin = wide ? 72.0 : 32.0;
-      final cardLeft = side == 0 ? 16.0 : margin + side + (wide ? 68 : 24);
-      final cardWidth = (w - cardLeft - (wide ? 72 : 16)).clamp(0, 708).toDouble();
+      final side = w >= 1000 ? (wide ? 350.0 : 260.0) : 0.0;
+      final margin = wide ? 56.0 : 28.0;
+      final cardLeft = side == 0 ? 16.0 : margin + side + (wide ? 50 : 24);
+      final cardWidth = (w - cardLeft - (wide ? 28 : 16)).clamp(0, 800).toDouble();
       final tall = h >= 760;
-      final top = tall ? 92.0 : 68.0;
-      // The title on the left stays white: it is on the darkened sky.
-      final onSky = l.body.copyWith(color: const Color(0xFFF3F1F6), shadows: const [Shadow(color: Color(0x80101430), blurRadius: 12)]);
+      final top = tall ? 64.0 : 54.0;
+      final bottom = tall ? 28.0 : 12.0;
       return Stack(children: [
-        Positioned.fill(child: _Sky(wallpapers, 'night')),
+        // Under Hearth the glass, and the wallpaper through it, are the
+        // compositor's. Elsewhere the app brings the same wallpaper under it.
+        if (!ForgePalette.onForgeGlass) Positioned.fill(child: _Sky(wallpapers, before)),
         Positioned.fill(
           child: AnimatedOpacity(
             key: const ValueKey('dawn'),
             opacity: dawnOf(m),
             duration: still ? Duration.zero : const Duration(milliseconds: 900),
-            child: _Sky(wallpapers, 'dawn'),
+            child: _Sky(wallpapers, after),
           ),
         ),
-        const Positioned.fill(
-          child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(stops: [0, 0.55, 1], colors: [Color(0xB3141836), Color(0x33141836), Color(0x00141836)]))),
-        ),
-        const Positioned.fill(child: WindowDragArea()),
+        Positioned.fill(child: ColoredBox(color: p.window)),
+        const Positioned(left: 0, right: 0, top: 0, height: 56, child: WindowDragArea()),
         Positioned(
-          left: 16,
-          top: 16,
-          child: Glass(
-            radius: 21,
-            child: SizedBox(
-              height: 42,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const SizedBox(width: 8),
-                ExcludeFocus(
-                  child: WindowDots(palette: palette, onClose: m.screen == Screen.install ? () {} : null),
-                ),
-                const SizedBox(width: 6),
-                Icon(Icons.local_fire_department_outlined, size: 19, color: l.accentInk),
-                const SizedBox(width: 8),
-                Text(appName, style: l.strong),
-                const SizedBox(width: 18),
-              ]),
-            ),
-          ),
+          left: 14,
+          top: 12,
+          child: _Pill(padding: const EdgeInsets.only(left: 6, right: 16), children: [
+            WindowDots(palette: p, onClose: m.screen == Screen.install ? () {} : null),
+            const SizedBox(width: 10),
+            Text(appName, style: l.strong),
+          ]),
         ),
+        if (w >= 900) Positioned(left: 0, right: 0, top: 12, child: Center(child: _Pill(children: [Text(clock, style: l.body)]))),
         Positioned(
-          right: 16,
-          top: 16,
-          child: Glass(
-            radius: 21,
-            child: Container(
-              height: 42,
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (m.machine.network.isNotEmpty) ...[
-                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 260), child: Text(m.machine.network, style: l.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  const SizedBox(width: 16),
-                ],
-                Text(m.machine.power, style: l.body),
-              ]),
-            ),
-          ),
+          right: 14,
+          top: 12,
+          child: _Pill(children: [
+            if (m.machine.network.isNotEmpty) ...[
+              ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: Text(m.machine.network, style: l.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 14),
+            ],
+            Text(m.machine.power, style: l.body),
+          ]),
         ),
         if (side > 0) ...[
           Positioned(
             left: margin,
-            top: tall ? 150 : 96,
+            top: tall ? 128 : 78,
             width: side,
-            child: IgnorePointer(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Semantics(
-                  header: true,
-                  child: Text(heads[m.screen]!,
-                      style: onSky.copyWith(fontSize: wide ? 46 : 32, height: 1.08, letterSpacing: wide ? -1.4 : -0.9, fontVariations: const [FontVariation('wght', 300)])),
-                ),
-                const SizedBox(height: 20),
-                Text(leadOf(m), style: onSky.copyWith(fontSize: wide ? 16 : 14.5, height: 1.55, color: const Color(0xFFECEAF3))),
-              ]),
-            ),
-          ),
-          Positioned(
-            left: margin,
-            bottom: tall ? 64 : 24,
-            width: side,
-            child: IgnorePointer(
-              child: Semantics(
-                label: 'Step ${m.step + 1} of 6: ${stepNames[m.step]}',
-                child: ExcludeSemantics(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      for (var i = 0; i < stepNames.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 6),
-                        Expanded(
-                          child: Container(height: 4, decoration: BoxDecoration(color: i <= m.step ? Look.peach : const Color(0x40FFFFFF), borderRadius: BorderRadius.circular(2))),
-                        ),
-                      ],
+            bottom: bottom,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: IgnorePointer(
+                  child: SingleChildScrollView(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Semantics(
+                        header: true,
+                        child: Text(headOf(m),
+                            style: l.body.copyWith(fontSize: wide && tall ? 44 : 30, height: 1.1, letterSpacing: -1, fontVariations: const [FontVariation('wght', 300)])),
+                      ),
+                      SizedBox(height: tall ? 18 : 10),
+                      Text(leadOf(m), style: l.body.copyWith(fontSize: tall ? 16 : 14, height: 1.5)),
                     ]),
-                    const SizedBox(height: 10),
-                    Text(stepNames[m.step], style: onSky.copyWith(fontVariations: const [FontVariation('wght', 600)])),
-                  ]),
+                  ),
                 ),
               ),
-            ),
+              if (m.screen != Screen.start) ...[
+                const SizedBox(height: 8),
+                SizedBox(width: side.clamp(0, 300).toDouble(), child: _Steps(m.step, roomy: tall)),
+              ],
+            ]),
           ),
         ],
         Positioned(
           left: cardLeft,
           top: top,
           width: cardWidth,
-          height: h - top - (tall ? 64 : 16),
-          child: Glass(radius: 28, padding: EdgeInsets.fromLTRB(tall ? 25 : 17, tall ? 25 : 17, tall ? 20 : 12, tall ? 25 : 17), child: _Card(m, title: side == 0 ? heads[m.screen] : null)),
+          height: h - top - bottom,
+          child: Material(type: MaterialType.transparency, child: _Card(m, title: side == 0 ? headOf(m) : null)),
         ),
       ]);
     });
@@ -272,6 +289,7 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = Look.of(context);
     final content = switch (m.screen) {
+      Screen.start => start(context, m),
       Screen.welcome => welcome(context, m),
       Screen.disk => diskScreen(context, m),
       Screen.partitions => partitions(context, m),
@@ -306,7 +324,7 @@ class _Card extends StatelessWidget {
           child: Row(children: [
             if (m.canBack) ...[Btn('Back', onTap: m.back), const SizedBox(width: 12)],
             Expanded(child: Text(m.screen == Screen.install ? 'Please don’t turn off the computer.' : '', style: l.small)),
-            if (m.screen != Screen.install) Btn(nextText, kind: Kind.primary, onTap: m.canNext ? m.next : null),
+            if (m.screen != Screen.install && m.screen != Screen.start) Btn(nextText, primary: true, onTap: m.canNext ? m.next : null),
           ]),
         ),
       ]),
@@ -340,7 +358,7 @@ class _ScrolledState extends State<_Scrolled> {
         thumbVisibility: true,
         thickness: 4,
         radius: const Radius.circular(2),
-        thumbColor: Look.of(context).ink.withValues(alpha: 0.35),
+        thumbColor: Look.of(context).wash(0.35),
         child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: SingleChildScrollView(

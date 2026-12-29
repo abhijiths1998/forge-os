@@ -42,6 +42,43 @@ need checking by its owner once Calamares goes. Crucible gives it no time limit.
 - No swap partition or file, and no LVM. "Set it up myself" assigns existing
   partitions; GParted makes them.
 
+## Looks
+
+The screens follow `docs/design/crucible` (the older design file only for what
+SPEC.md says about safety) and take every colour and type from `forge_ui`, so
+they change with theme.json like any app; `lib/` holds no colour of its own (a
+test checks it). Under Hearth the glass is the compositor's. Not built from the
+design: a screen reader (no orca on the image, so only "Larger text"), "Save the
+log to a stick" (it would be another root write to a device), the failed
+screen's "What to do" (crucible-run sends no such words), and the unlock screen
+at start-up (a boot splash theme).
+
+## What is checked before the first write
+
+Plan rebuilt and compared; password (and signs the unlock screen would type
+differently); Secure Boot; the copied system's script, time zone, languages,
+keymaps, programs, boot loader, kernel; the live system's tools; a username no
+user, group or sysusers line already has; the start-up entries can be read; a
+/home to be kept opens; Windows shrinks in a test run; room on a shared EFI
+partition; the disk's table is saved in the log; the disk is held open and noted,
+and compared again before every write (`sure()` in `core/src/exec.rs`).
+
+What can still only fail after the first write: the tools themselves (a bad or
+pulled disk, no memory for argon2id); `rsync` running out of room (25 GB is the
+floor; the system's unpacked size is not measured); `ntfsresize` itself;
+`locale-gen`, `mkinitcpio`, `pacman` and the postinstall script; the firmware
+refusing a new start-up entry (NVRAM full or read-only).
+
+A kept /home is looked at with `noload` / `norecovery` / `nologreplay`, so that
+no journal is played back before the first write, and nothing of the live user is
+copied to it. Every write is preceded by a check that the disk and every checked
+or newly made partition are still where they were (start and size).
+
+After the disk is locked the recovery key is sent to the screens at once, and
+the failed screen shows it too. A disk that will not close after the check has
+passed is reported as installed, with that said. The log is root's only; the
+failed screen reads it with `crucible-run log`.
+
 ## Changes needed outside `apps/crucible`
 
 1. `profile/packages.x86_64`: add `crucible`. **Needed before the next ISO
@@ -60,3 +97,11 @@ need checking by its owner once Calamares goes. Crucible gives it no time limit.
    Windows entry in the boot menu. Crucible writes its own entry when it shares
    Windows' EFI partition. A Windows on **another** disk gets none; adding
    `os-prober` (and `GRUB_DISABLE_OS_PROBER=false`) would cover it.
+
+## Nothing real off the live medium
+
+The screens start no restart, partition editor, network page, crucible-core or
+crucible-run unless the live image's marks are there (/run/archiso/airootfs and
+archisobasedir=forge); only stand-ins run (test/setup_test.dart). crucible-run
+asks the same of itself. crucible-core run by hand only reads (udevadm settle,
+lsblk).

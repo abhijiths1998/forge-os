@@ -1,12 +1,23 @@
 #!/usr/bin/env python3
 """End-to-end tests in QEMU, on throwaway images under de/target/crucible.
 
-    vm/drive.py SCENARIO [--keep]     SCENARIO: erase enc beside own bios enc-bios
+    vm/drive.py SCENARIO [--keep]     SCENARIO: erase enc beside own bios enc-bios enc-de enc-fr
+
+enc-de and enc-fr lock the disk with a password whose keys differ from a US
+keyboard, and unlock it by pressing the keys such a keyboard has them on, once
+at the start-up screen and once without it (the console's own keymap).
+
+    vm/drive.py secureboot     Secure Boot turned on in the VM's firmware: the
+                               setup must refuse, and write nothing.
+    vm/drive.py ui             boots the live stick to its desktop, with the built
+                               package in the share folder, and waits; vm/ctl.py
+                               drives it by hand (screens, pointer, root shell)
+    vm/drive.py ui-disk        the same, booting what was installed
 
 Boots a Forge OS ISO (as a USB stick), installs with crucible-run through
 vm/guest.py, then boots the installed disk alone and asks it what it is.
 Nothing outside the work folder is written, and no real device is opened."""
-import base64, json, os, shutil, socket, subprocess, sys, time
+import base64, hashlib, json, os, re, shutil, socket, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.path.abspath(f"{HERE}/../../..")
@@ -19,9 +30,15 @@ ENV = dict(os.environ, TMPDIR=f"{W}/run", **({} if Q == "/usr" else {"LD_LIBRARY
 scenario = sys.argv[1]
 bios = scenario.endswith("bios")
 encrypt = scenario.startswith("enc")
+# (keyboard, password): the same pair is in guest.py.
+LAYOUT, PASSWORD = {"enc-de": ("de", "Yz-zy:#/?@9"), "enc-fr": ("fr", "Yz-aq:#/?@9m")}.get(scenario, ("us", "Stillwater9x"))
 run = f"{W}/run/{scenario}"
 # The disk's bus, so that each kind is tried once.
-BUS = {"erase": "nvme", "enc": "virtio", "beside": "nvme", "own": "virtio", "bios": "sata", "enc-bios": "virtio"}[scenario]
+BUS = {"erase": "nvme", "enc": "virtio", "beside": "nvme", "own": "virtio", "bios": "sata", "enc-bios": "virtio", "enc-de": "virtio", "enc-fr": "virtio", "secureboot": "virtio", "ui": "nvme", "ui-disk": "nvme"}[scenario]
+secure = scenario == "secureboot"
+desktop = scenario.startswith("ui")
+if scenario == "ui-disk":
+    run = f"{W}/run/ui"
 
 
 def image(path, size):
@@ -36,13 +53,38 @@ def disk(path, serial, bus, n):
 
 
 def qemu(extra, mon, boot_log):
-    args = [f"{Q}/bin/qemu-system-x86_64", "-enable-kvm", "-machine", "q35", "-cpu", "host", "-smp", "3", "-m", "2048",
-            "-L", f"{Q}/share/qemu", "-L", f"{Q}/share/seabios", "-display", "none", "-vga", "std", "-nic", "none", "-no-reboot",
+    code = f"{Q}/share/edk2/x64/OVMF_CODE{'.secboot' if secure else ''}.4m.fd"
+    machine = ["-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure else ["-machine", "q35"]
+    args = [f"{Q}/bin/qemu-system-x86_64", "-enable-kvm", *machine, "-cpu", "host", "-smp", "3", "-m", "3072" if desktop else "2048",
+            "-L", f"{Q}/share/qemu", "-L", f"{Q}/share/seabios", "-display", "none", "-vga", "virtio" if desktop else "std", "-nic", "none", "-no-reboot",
             "-qmp", f"unix:{mon},server=on,wait=off", "-serial", f"file:{boot_log}"]
     if not bios:
-        args += ["-drive", f"if=pflash,format=raw,readonly=on,file={Q}/share/edk2/x64/OVMF_CODE.4m.fd",
+        args += ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
                  "-drive", f"if=pflash,format=raw,file={run}/vars.fd"]
     return subprocess.Popen(args + extra, env=ENV)
+
+
+def keys_of(layout):
+    """Which keys to press for each character on `layout`, from the same XKB
+    data the desktop uses: {character: [key, ...]}."""
+    text = subprocess.run(["xkbcli", "compile-keymap", "--layout", layout], capture_output=True, text=True, check=True).stdout
+    codes = {n: int(v) - 8 for n, v in re.findall(r"<([\w+-]+)>\s*=\s*(\d+);", text)}
+    names = dict(zip("exclam quotedbl numbersign dollar percent ampersand apostrophe parenleft parenright asterisk plus comma minus period slash colon semicolon less equal greater question at underscore space".split(), "!\"#$%&'()*+,-./:;<=>?@_ "))
+    found = {}
+    for name, body in re.findall(r"key\s+<([\w+-]+)>\s*\{(.*?)\};", text, re.S):
+        code = codes.get(name, 0)
+        symbols = re.search(r"(?:symbols\[[^\]]*\]\s*=\s*)?\[([^\]]*)\]", body)
+        if not (2 <= code <= 57 or code == 86) or not symbols:
+            continue
+        for level, sym in enumerate(s.strip() for s in symbols.group(1).split(",")):
+            c = sym if len(sym) == 1 and sym.isalnum() else names.get(sym)
+            if c and level < 4 and (c not in found or (level, code) < found[c]):
+                found[c] = (level, code)
+    held = [[], ["shift"], ["alt_r"], ["shift", "alt_r"]]
+    number = lambda n: {"type": "number", "data": n}
+    out = {c: [{"type": "qcode", "data": k} for k in held[level]] + [number(code)] for c, (level, code) in found.items()}
+    out["\n"] = [{"type": "qcode", "data": "ret"}]
+    return out
 
 
 class Qmp:
@@ -66,10 +108,10 @@ class Qmp:
             if "return" in r or "error" in r:
                 return r
 
-    def type(self, text):
+    def type(self, text, layout="us"):
+        keys = keys_of(layout)
         for c in text:
-            keys = ["shift", c.lower()] if c.isupper() else [{"-": "minus", " ": "spc", "\n": "ret"}.get(c, c)]
-            self.cmd("send-key", keys=[{"type": "qcode", "data": k} for k in keys], **{"hold-time": 40})
+            self.cmd("send-key", keys=keys[c], **{"hold-time": 40})
             time.sleep(0.06)
 
     def shot(self, path):
@@ -111,6 +153,8 @@ def read_until(s, marker, seconds, log):
 def loader(cmdline):
     """How the ISO's own kernel is started with our test words on its command
     line. This OVMF ignores -kernel, so UEFI goes through a little boot disk."""
+    if secure:
+        return uki_disk(cmdline)
     if bios:
         return ["-kernel", f"{W}/iso/forge/boot/x86_64/vmlinuz-linux", "-initrd", f"{W}/iso/forge/boot/x86_64/initramfs-linux.img",
                 "-append", " ".join(cmdline)]
@@ -118,21 +162,47 @@ def loader(cmdline):
         f.write("search --no-floppy --file /vmlinuz --set=root\n"
                 f"linux /vmlinuz {' '.join(cmdline)}\ninitrd /initrd\nboot\n")
     subprocess.run(["grub-mkstandalone", "-O", "x86_64-efi", "-o", f"{run}/loader.efi", f"boot/grub/grub.cfg={run}/grub.cfg"], check=True, env=ENV)
+    return loader_disk([(f"{run}/loader.efi", "::EFI/BOOT/BOOTX64.EFI"), (f"{W}/iso/forge/boot/x86_64/vmlinuz-linux", "::vmlinuz"),
+                        (f"{W}/iso/forge/boot/x86_64/initramfs-linux.img", "::initrd")])
+
+
+def uki_disk(cmdline):
+    """A boot disk whose loader is one file holding the ISO's kernel, initramfs
+    and command line, so that signing that file is all Secure Boot needs."""
+    stub = "/usr/lib/systemd/boot/efi/linuxx64.efi.stub"
+    with open(f"{run}/cmdline", "w") as f:
+        f.write(" ".join(cmdline) + "\0")
+    out = subprocess.run(["objdump", "-h", "-p", stub], capture_output=True, text=True, check=True).stdout
+    align = int(re.search(r"SectionAlignment\s+([0-9a-f]+)", out).group(1), 16)
+    base = int(re.search(r"ImageBase\s+([0-9a-f]+)", out).group(1), 16)
+    end = max(int(size, 16) + int(vma, 16) for size, vma in re.findall(r"^\s*\d+\s+\S+\s+([0-9a-f]+)\s+([0-9a-f]+)", out, re.M))
+    at = max(end, base)
+    args = ["objcopy"]
+    for name, path in ((".cmdline", f"{run}/cmdline"), (".linux", f"{W}/iso/forge/boot/x86_64/vmlinuz-linux"),
+                       (".initrd", f"{W}/iso/forge/boot/x86_64/initramfs-linux.img")):
+        at = -(-at // align) * align
+        args += ["--add-section", f"{name}={path}", "--set-section-flags", f"{name}=data,load,readonly", "--change-section-vma", f"{name}={at:#x}"]
+        at += os.path.getsize(path)
+    subprocess.run([*args, stub, f"{run}/loader.efi"], check=True)
+    return loader_disk([(f"{run}/loader.efi", "::EFI/BOOT/BOOTX64.EFI")])
+
+
+def loader_disk(files):
     with open(f"{run}/loader.img", "wb") as f:
         f.truncate(384 << 20)
     subprocess.run(["mkfs.fat", "-F", "32", f"{run}/loader.img"], check=True, capture_output=True)
-    for args in (["mmd", "::EFI", "::EFI/BOOT"], ["mcopy", f"{run}/loader.efi", "::EFI/BOOT/BOOTX64.EFI"],
-                 ["mcopy", f"{W}/iso/forge/boot/x86_64/vmlinuz-linux", "::vmlinuz"],
-                 ["mcopy", f"{W}/iso/forge/boot/x86_64/initramfs-linux.img", "::initrd"]):
+    for args in (["mmd", "::EFI", "::EFI/BOOT"], *(["mcopy", a, b] for a, b in files)):
         subprocess.run([args[0], "-i", f"{run}/loader.img", *args[1:]], check=True)
     return ["-drive", f"if=none,id=ldr,format=raw,file={run}/loader.img", "-device", "virtio-blk-pci,drive=ldr,serial=LOADER,bootindex=0"]
 
 
-def install():
+def live():
+    """The live stick's command line and drives."""
     cmdline = open(f"{W}/iso/loader/entries/01-archiso-linux.conf").read().split("options", 1)[1].split()
     cmdline = [c for c in cmdline if c not in ("quiet", "splash")]
-    cmdline += ["console=tty0", "console=ttyS0", "systemd.unit=multi-user.target", "systemd.debug_shell=ttyS1", "systemd.mask=pacman-init.service", "plymouth.enable=0", "loglevel=6",
-                "nowatchdog", "modprobe.blacklist=iTCO_wdt"]
+    cmdline += ["console=tty0", "console=ttyS0", "systemd.debug_shell=ttyS1", "plymouth.enable=0", "loglevel=6", "nowatchdog", "modprobe.blacklist=iTCO_wdt"]
+    if not desktop:
+        cmdline += ["systemd.unit=multi-user.target", "systemd.mask=pacman-init.service"]
     extra = loader(cmdline) + ["-serial", f"unix:{run}/shell.sock,server=on,wait=off",
              "-virtfs", f"local,path={W}/share,mount_tag=host,security_model=none",
              # The live medium, as a USB stick. Writes to it are thrown away.
@@ -140,22 +210,26 @@ def install():
     size = "160G" if scenario == "beside" else "64G"
     image(f"{run}/disk.img", size)
     image(f"{run}/other.img", "30G")
-    extra += disk(f"{run}/disk.img", "TARGET1", BUS, 0) + disk(f"{run}/other.img", "BYSTANDER", "virtio", 1)
+    return extra + disk(f"{run}/disk.img", "TARGET1", BUS, 0) + disk(f"{run}/other.img", "BYSTANDER", "virtio", 1)
+
+
+def session(extra, what, boot_log="live"):
+    """Boots `extra` and runs guest.py `what` in it; whether all went well."""
     before = os.stat(f"{run}/other.img").st_mtime_ns
-    vm = qemu(extra, f"{run}/mon.sock", f"{run}/live-boot.log")
+    vm = qemu(extra, f"{run}/mon.sock", f"{run}/{boot_log}-boot.log")
     ok = False
     try:
         s = serial_shell(f"{run}/shell.sock")
-        with open(f"{run}/live-shell.log", "wb") as log:
+        with open(f"{run}/{boot_log}-shell.log", "wb") as log:
             for _ in range(60):
                 time.sleep(5)
                 s.sendall(b"\necho READY-$((6*7))\n")
                 if read_until(s, b"READY-42", 3, log):
                     break
             s.sendall(b"stty -echo; mkdir -p /mnt/host && mount -t 9p -o trans=virtio,msize=1048576 host /mnt/host && udevadm settle && python3 /mnt/host/guest.py "
-                      + scenario.encode() + b"; echo DONE-$((6*7))\n")
-            read_until(s, b"DONE-42", 2400, log)
-        text = open(f"{run}/live-shell.log", errors="replace").read()
+                      + what.encode() + b"; echo DONE-$((6*7))\n")
+            read_until(s, b"DONE-42", 5400, log)
+        text = open(f"{run}/{boot_log}-shell.log", errors="replace").read()
         ok = "GUEST ALL-OK" in text
         s.sendall(b"sync; poweroff\n")
         vm.wait(timeout=120)
@@ -183,19 +257,23 @@ def credential(name, text):
     return ["-smbios", f"type=11,value=io.systemd.credential.binary:{name}={base64.b64encode(text.encode()).decode()}"]
 
 
-def boot(windows=False, tag="boot", password=None):
+def boot(windows=False, tag="boot", password=None, last=False):
     """Boots the installed disk alone. `windows` picks the menu's last entry,
-    Windows, whose loader here is the UEFI shell."""
+    Windows, whose loader here is the UEFI shell; `last` picks it too, for an
+    entry guest.py added there."""
     extra = disk(f"{run}/disk.img", "TARGET1", BUS, 0)
     extra += credential("systemd.extra-unit.crucible-report.service", REPORT)
     extra += credential("systemd.unit-dropin.multi-user.target", "[Unit]\nWants=crucible-report.service\n")
     log = f"{run}/{tag}.log"
+    # The firmware's variables as the install left them, to replay a first boot.
+    if tag == "boot" and os.path.exists(f"{run}/vars.fd"):
+        shutil.copy(f"{run}/vars.fd", f"{run}/vars-installed.fd")
     vm = qemu(extra, f"{run}/mon-{tag}.sock", log)
     q = Qmp(f"{run}/mon-{tag}.sock")
     wanted = "UEFI Interactive Shell" if windows else "REPORT-END"
     ok = False
     try:
-        if windows:
+        if windows or last:
             # End, over and over: whenever the menu appears it takes one, which
             # stops its countdown on the last entry.
             for _ in range(40):
@@ -205,11 +283,11 @@ def boot(windows=False, tag="boot", password=None):
             q.cmd("send-key", keys=[{"type": "qcode", "data": "ret"}])
         start = time.time()
         typed = 0
-        while time.time() - start < 240 and vm.poll() is None:
+        while time.time() - start < 600 and vm.poll() is None:
             time.sleep(3)
-            if password and time.time() - start > 25 + typed * 45 and typed < 3:
+            if password and time.time() - start > 25 + typed * 45 and typed < 9:
                 q.shot(f"{W}/shots/{scenario}-{tag}-unlock.png")
-                q.type(password + "\n")
+                q.type(password + "\n", LAYOUT)
                 typed += 1
             if wanted in open(log, errors="replace").read():
                 ok = True
@@ -225,9 +303,38 @@ def boot(windows=False, tag="boot", password=None):
     return ok
 
 
+def install():
+    return session(live(), scenario)
+
+
+def secureboot():
+    """Keys are enrolled and the loader signed from a first, ordinary boot; the
+    setup is then tried in the second, with Secure Boot on."""
+    for name in ("sbctl",):
+        shutil.copy2(f"/usr/bin/{name}", f"{W}/share/{name}")
+    shutil.copy(os.path.realpath("/usr/lib/libpcsclite.so.1"), f"{W}/share/libpcsclite.so.1")
+    extra = live()
+    return session(extra, "secureboot-enroll", "enroll") and session(extra, "secureboot", "secure")
+
+
+def hold():
+    """Keeps a VM with a screen up for vm/ctl.py until it is powered off."""
+    if scenario == "ui":
+        extra = live()
+    else:
+        # The second serial port is the root shell, as on the live stick.
+        extra = disk(f"{run}/disk.img", "TARGET1", BUS, 0) + ["-serial", f"unix:{run}/shell.sock,server=on,wait=off"]
+    extra += ["-device", "qemu-xhci", "-device", "usb-tablet"]
+    print("HOLD up", flush=True)
+    qemu(extra, f"{run}/mon.sock", f"{run}/{scenario}-boot.log").wait()
+
+
 def main():
     os.makedirs(f"{W}/shots", exist_ok=True)
     os.makedirs(f"{W}/share", exist_ok=True)
+    if scenario == "ui-disk":
+        hold()
+        return
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(run)
     for name in ("crucible-core", "crucible-run"):
@@ -235,14 +342,33 @@ def main():
     shutil.copy2(f"{HERE}/guest.py", f"{W}/share/guest.py")
     if not bios:
         shutil.copy(f"{Q}/share/edk2/x64/OVMF_VARS.4m.fd", f"{run}/vars.fd")
-    ok = install()
-    print(f"RESULT {scenario} install: {'PASS' if ok else 'FAIL'}")
-    if ok:
-        booted = boot(password="Stillwater9x" if encrypt else None)
+    git = lambda *a: subprocess.run(["git", "-C", TREE, *a], capture_output=True, text=True).stdout.strip()
+    dirty = "+uncommitted" if git("status", "--porcelain", "apps/crucible") else ""
+    sums = " ".join(f"{n}={hashlib.sha256(open(f'{W}/share/{n}', 'rb').read()).hexdigest()}" for n in ("crucible-core", "crucible-run"))
+    for name in os.listdir(f"{W}/makepkg/pkg"):
+        sums += f" package={hashlib.sha256(open(f'{W}/makepkg/pkg/{name}', 'rb').read()).hexdigest()}"
+    print(f"BUILD {scenario} commit={git('rev-parse', '--short', 'HEAD')}{dirty} {sums}", flush=True)
+    if scenario == "ui":
+        for name in os.listdir(f"{W}/makepkg/pkg"):
+            shutil.copy2(f"{W}/makepkg/pkg/{name}", f"{W}/share/{name}")
+        hold()
+        return
+    if secure:
+        ok = secureboot()
+        print(f"RESULT {scenario}: setup refused and nothing written: {'PASS' if ok else 'FAIL'}")
+    else:
+        ok = install()
+    if not secure:
+        print(f"RESULT {scenario} install: {'PASS' if ok else 'FAIL'}")
+    if ok and not secure:
+        booted = boot(password=PASSWORD if encrypt else None)
         print(f"RESULT {scenario} boot: {'PASS' if booted else 'FAIL'}")
         if booted and scenario == "beside":
             booted = boot(windows=True, tag="windows")
             print(f"RESULT {scenario} start Windows from the menu: {'PASS' if booted else 'FAIL'}")
+        if booted and LAYOUT != "us":
+            booted = boot(tag="console", password=PASSWORD, last=True)
+            print(f"RESULT {scenario} boot without the start-up screen (console keymap): {'PASS' if booted else 'FAIL'}")
         if booted and encrypt:
             key = open(f"{W}/share/out-{scenario}.key").read()
             booted = boot(tag="recovery", password=key)
