@@ -22,9 +22,25 @@ chown -R builder: /work
 root=/work/repo
 as_builder() { runuser -u builder -- env HOME=/home/builder PATH="/opt/flutter/bin:$PATH" "$@"; }
 
+# Bloomery is built against pamac, which is not in Arch's repositories; users'
+# computers have it from Chaotic-AUR. That repository is not added here (the
+# AUR has carried malware this year): this one file is taken, pinned by its
+# checksum, which was checked against Chaotic's signature when it was pinned
+# (key 67BF8CA6DA181643C9723B4ED6C9442437365605). Only its header, its .pc and
+# its libraries are unpacked, and nothing of it is run.
+PAMAC=pamac-11.7.5-1-x86_64.pkg.tar.zst
+PAMAC_SHA256=4867016bdbc42a2bd658134440acb526cea9e90a33a3c99306b3c8305c8c0cdb
+curl -fsSL --retry 3 -o "/tmp/$PAMAC" "https://geo-mirror.chaotic.cx/chaotic-aur/x86_64/$PAMAC" || {
+    echo "$PAMAC is gone from the Chaotic-AUR mirror: pin the newer file in utils/publish/ci-build.sh (name and sha256, after checking its .sig)" >&2
+    exit 1
+}
+echo "$PAMAC_SHA256  /tmp/$PAMAC" | sha256sum --strict -c -
+bsdtar -xf "/tmp/$PAMAC" -C / --no-same-owner usr/include/pamac.h 'usr/lib/libpamac*' usr/lib/pkgconfig/pamac.pc
+rm "/tmp/$PAMAC"
+
 # Every package's dependencies from Arch. Forge's own are built here, and
-# Flutter is the pinned one.
-own="" wanted=()
+# Flutter is the pinned one. What pamac's library itself needs comes first.
+own=" pamac " wanted=(pacman glib2 libsoup3 json-glib appstream)
 for f in "$root"/{apps,packages}/*/PKGBUILD; do d=${f%/PKGBUILD}; own+=" ${d##*/} "; done
 for f in "$root"/{apps,packages}/*/PKGBUILD; do
     d=${f%/PKGBUILD}
@@ -68,8 +84,15 @@ case $code in
 esac
 chown -R builder: /work/previous
 
-as_builder env FORGE_GITHUB_REPO="$repo" FORGE_RELEASE_OUT=/work/out \
-    "$root/utils/release.sh" "$version" --build-only /work/dist --channel "$channel" "${previous[@]}"
+if ! as_builder env FORGE_GITHUB_REPO="$repo" FORGE_RELEASE_OUT=/work/out \
+    "$root/utils/release.sh" "$version" --build-only /work/dist --channel "$channel" "${previous[@]}"; then
+    # A package that was built has a .head file; the others' logs say why not.
+    for log in /work/out/build/*.log; do
+        name=${log##*/}
+        [[ -f /work/out/build/pkgs/${name%.log}.head ]] || { echo "==> last lines of $name"; tail -n 60 "$log"; }
+    done
+    exit 1
+fi
 
 # Tests of what is in this release. makepkg ran each PKGBUILD's own check().
 built=$(jq -r '.built | keys[]' /work/dist/build.json)
@@ -82,6 +105,8 @@ for name in $built; do
     [[ ! -f $d/core/Cargo.toml ]] || cargo_test --manifest-path "$d/core/Cargo.toml"
     [[ ! -f $d/pubspec.yaml || ! -d $d/test ]] || flutter_test "$d"
     if [[ $name == hearth ]]; then
+        # touchstone's test starts the real daemon, which the tests do not build.
+        as_builder cargo build --locked --manifest-path "$root/de/Cargo.toml" -p hearth-daemon
         cargo_test --manifest-path "$root/de/Cargo.toml" --workspace
         flutter_test "$root/de/shell"
         flutter_test "$root/de/settings"

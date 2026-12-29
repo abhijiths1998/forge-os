@@ -36,7 +36,7 @@ Map<String, Object> state({String build = 'ready', bool setup = true, bool pushe
   'message': 'Built and tested on GitHub.',
   'published': published,
   'setup': setup,
-  'last': 'v2.0.1',
+  'since': 'since Forge 2.0.1, last signed here',
   'changes': 'abc1234 someone: something',
 };
 
@@ -53,6 +53,7 @@ void main() {
     final fake = Fake(state());
     await show(tester, fake);
     expect(find.text('Better: One click.'), findsOneWidget);
+    expect(find.text('Commits since Forge 2.0.1, last signed here'), findsOneWidget);
     expect(find.textContaining('0123456789ab'), findsOneWidget);
     await tester.tap(find.text('Publish'));
     await tester.pumpAndSettle();

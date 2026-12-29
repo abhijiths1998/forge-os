@@ -9,7 +9,7 @@
 #
 #   --channel stable|early    which computers get it (stable)
 #   --key FILE                the secret key (~/.config/forge-release/forge.key)
-#   --min-from VERSION        the oldest version that may update straight to it (2.0)
+#   --min-from VERSION        the oldest that may update straight to it (as before; 2.0)
 #   --urgent TEXT             tell computers at once, with this line
 #   --bad FILE                "package version why" lines: updates holding one wait
 #   --rebuild                 build every package, changed or not
@@ -165,7 +165,7 @@ kept_files() { # build.json previous-release.json
 }
 # <<< shared
 
-version="" channel=stable key="$HOME/.config/forge-release/forge.key" min_from=2.0
+version="" channel=stable key="$HOME/.config/forge-release/forge.key" min_from=""
 urgent=- bad="" notes="" rebuild=0 libcheck=1 dry=0 refresh=0 previous="" public="" days=60
 gpg_home="" keyring="" build_only="" from_github=0 yes=0
 while (($#)); do
@@ -288,6 +288,12 @@ if ((have_previous)); then
     "$tool" check-previous "$prev" "$channel" "$public" "$ROOT"/apps/rekindle/data/keys/*.pub ||
         die "the previous release is not the one that was signed"
 fi
+# Unless told otherwise, who could update straight to the release before still
+# can: only the newest release is listed, so a computer below this is stranded.
+if [[ -z $min_from ]] && ((!refresh)); then
+    min_from=2.0
+    ((!have_previous)) || min_from=$(jq -r .min_from "$prev/release.json")
+fi
 
 upload_channel() { # dir
     gh release view feed --repo "$REPO_NAME" >/dev/null 2>&1 ||
@@ -349,7 +355,7 @@ fetch_kept() {
 on_origin() { # repository-folder commit
     git -C "$1" fetch --quiet origin || die "GitHub cannot be reached"
     [[ -n $(git -C "$1" branch -r --contains "$2" --list 'origin/*') ]] ||
-        git -C "$1" ls-remote origin | grep -q "^$2"
+        { refs=$(git -C "$1" ls-remote origin) && grep -q "^$2" <<<"$refs"; }
 }
 
 # What the build hands to the publisher: the new packages, the notes, and

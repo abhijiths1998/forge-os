@@ -17,7 +17,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 REPO_NAME="${FORGE_GITHUB_REPO:-abhijiths1998/forge-os}"
 die() { echo "publish: $*" >&2; exit 1; }
-helper=/usr/local/lib/forge-publish/helper
+# Where the helper and its record are; a test points these into its own folder.
+state_root=""
+[[ $REPO_NAME != test/* ]] || state_root=${FORGE_PUBLISH_TEST_ROOT:-}
+helper=$state_root/usr/local/lib/forge-publish/helper
 
 command=${1:-status}
 shift || true
@@ -53,11 +56,46 @@ fi
 on_origin() {
     git -C "$ROOT" fetch --quiet origin 2>/dev/null || return 2
     [[ -n $(git -C "$ROOT" branch -r --contains "$1" --list 'origin/*') ]] ||
-        git -C "$ROOT" ls-remote origin | grep -q "^$1"
+        { refs=$(git -C "$ROOT" ls-remote origin) && grep -q "^$1" <<<"$refs"; }
 }
 runs_of() { # commit
     gh run list --repo "$REPO_NAME" --workflow release.yml --commit "$1" --limit 30 \
         --json databaseId,status,conclusion,url,displayTitle 2>/dev/null
+}
+
+# Where the list of commits to read begins: "commit<TAB>in words", or nothing.
+# Never from what GitHub calls the newest release, which whoever has the account
+# can move: from the record the helper keeps of what it last signed, else from
+# the signed update list.
+since() {
+    local v="" c="" record=$state_root/var/lib/forge-publish/signed-$channel dir tool f
+    if [[ -r $record ]]; then
+        read -r _ _ v c <"$record" || true
+        if [[ $c =~ ^[0-9a-f]{40}$ ]] && git -C "$ROOT" cat-file -e "$c^{commit}" 2>/dev/null; then
+            printf '%s\tsince Forge %s, last signed here\n' "$c" "$v"
+        fi
+        return 0
+    fi
+    for tool in "${FORGE_RELEASE_TOOL:-}" "$state_root/usr/local/lib/forge-publish/rekindle-release" \
+        "$ROOT/apps/rekindle/build/cargo/release/rekindle-release"; do
+        [[ -z $tool || ! -x $tool ]] || break
+    done
+    [[ -x $tool ]] || return 0
+    dir=$(mktemp -d) || return 0
+    if gh release download feed --repo "$REPO_NAME" --dir "$dir" \
+        --pattern "channel-$channel.json" --pattern "channel-$channel.json.minisig" >/dev/null 2>&1 &&
+        f=$(jq -r .tag "$dir/channel-$channel.json") && [[ $f =~ ^v[0-9.]+$ ]] &&
+        gh release download "$f" --repo "$REPO_NAME" --dir "$dir" \
+            --pattern release.json --pattern release.json.minisig --pattern forge-os.db >/dev/null 2>&1 &&
+        "$tool" check-previous "$dir" "$channel" "$ROOT"/apps/rekindle/data/keys/*.pub >/dev/null 2>&1; then
+        v=$(jq -r .version "$dir/release.json")
+        # Where its notes were first written, in this history: no tag to move.
+        # Earlier than the release itself, so nothing is left out.
+        c=$(git -C "$ROOT" log --diff-filter=A --format=%H -- "docs/releases/$v.txt" | tail -n1)
+        [[ -z $c ]] || printf '%s\tsince the notes of Forge %s, which the signed update list names\n' "$c" "$v"
+    fi
+    rm -f "${dir:?}"/*
+    rmdir "$dir"
 }
 
 case $command in
@@ -66,14 +104,14 @@ case $command in
         for f in "$HOME/.config/forge-release/forge.key" "$ROOT/packages/forge-keyring/forge.gpg"; do
             [[ -e $f ]] || die "no $f: make the keys first (docs/PUBLISHING.md)"
         done
-        echo "==> building the signing tool and the window"
-        cargo build --quiet --release --locked --features release --bin rekindle-release \
-            --manifest-path "$ROOT/apps/rekindle/Cargo.toml" --target-dir "$ROOT/apps/rekindle/build/cargo"
+        commit=$(git -C "$ROOT" rev-parse HEAD)
+        on_origin "$commit" || die "commit ${commit:0:12} is not on GitHub: push it first"
+        echo "==> building the window"
         window="$ROOT/utils/publish/window"
         (cd "$window" && flutter build linux --release --no-tree-shake-icons)
         data="${XDG_DATA_HOME:-$HOME/.local/share}"
         mkdir -p "$data/forge-publish/window" "$data/applications"
-        cp -r "$window"/build/linux/*/release/bundle/. "$data/forge-publish/window/"
+        cp -R "$window"/build/linux/*/release/bundle/. "$data/forge-publish/window/"
         cat >"$data/applications/org.forgeos.publish.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -84,11 +122,15 @@ Icon=system-software-update
 Categories=Development;
 DESKTOP
         echo "==> the signing helper and the passwords (sudo asks for this computer's password)"
-        sudo -- "$ROOT/utils/publish/install.sh" install "$ROOT" "$HOME/.config/forge-release" \
-            "$ROOT/apps/rekindle/build/cargo/release/rekindle-release" "$REPO_NAME"
+        # As the commit has it, not as the file is now: what runs as root is
+        # what you can read on GitHub.
+        script=$(git -C "$ROOT" show "$commit:utils/publish/install.sh") || die "commit ${commit:0:12} has no setup"
+        sudo -- /usr/bin/bash -p -c "$script" forge-publish-setup install "$commit" "$HOME/.config/forge-release" "$REPO_NAME"
         ;;
     forget)
-        sudo -- "$ROOT/utils/publish/install.sh" forget
+        installed=/usr/local/lib/forge-publish/install.sh
+        [[ -x $installed ]] || die "nothing is set up here"
+        sudo -- "$installed" forget
         ;;
     build)
         [[ -n $version ]] || die "build which version?"
@@ -147,17 +189,17 @@ DESKTOP
             [[ $(gh release view "v$version" --repo "$REPO_NAME" --json isDraft --jq .isDraft 2>/dev/null) == false ]]; then
             published=true
         fi
-        last=$(gh release view --repo "$REPO_NAME" --json tagName --jq .tagName 2>/dev/null || true)
-        changes=""
-        [[ -z $last ]] || changes=$(git -C "$ROOT" log --no-decorate --format='%h %an: %s' "$last..HEAD" 2>/dev/null || true)
+        since="" changes=""
+        IFS=$'\t' read -r from since < <(since) || true
+        [[ -z $since ]] || changes=$(git -C "$ROOT" log --no-decorate --format='%h %an: %s' "$from..HEAD")
         if ((json)); then
             jq -n --arg version "$version" --arg versions "${versions[*]}" --arg commit "$head" --arg branch "$branch" \
                 --argjson pushed "$pushed" --argjson dirty "$dirty" --arg notes "$notes" --arg build "$build" \
                 --arg message "$message" --arg url "$url" --argjson published "$published" --argjson setup "$ready" \
-                --arg last "$last" --arg changes "$changes" \
+                --arg since "$since" --arg changes "$changes" \
                 '{version: $version, versions: ($versions | split(" ") | map(select(length > 0))), commit: $commit,
                   branch: $branch, pushed: $pushed, dirty: $dirty, notes: $notes, build: $build, message: $message,
-                  url: $url, published: $published, setup: $setup, last: $last, changes: $changes}'
+                  url: $url, published: $published, setup: $setup, since: $since, changes: $changes}'
         else
             echo "Forge ${version:-?} from ${head:0:12} ($branch): $message"
             [[ $published == false ]] || echo "It is already published."

@@ -113,10 +113,19 @@ class Home extends StatelessWidget {
         ),
       ),
       // Read this before publishing: it is what gets signed.
-      if (s.text('changes').isNotEmpty) ...[
-        SectionLabel('Commits since ${s.text('last')}', palette: p),
-        GlassCard(palette: p, child: SelectableText(s.text('changes'), style: _small)),
-      ],
+      SectionLabel(
+        s.text('since').isEmpty ? 'Commits' : 'Commits ${s.text('since')}',
+        palette: p,
+      ),
+      GlassCard(
+        palette: p,
+        child: SelectableText(
+          s.text('since').isEmpty
+              ? 'Nothing to compare with. Read the history yourself before publishing.'
+              : s.text('changes').isEmpty ? 'None.' : s.text('changes'),
+          style: _small,
+        ),
+      ),
       if (s.log.isNotEmpty) ...[
         SectionLabel('Details', palette: p),
         GlassCard(palette: p, child: SelectableText(s.log.join('\n'), style: _small)),

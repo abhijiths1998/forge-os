@@ -25,15 +25,18 @@ on:
 permissions: {}
 
 jobs:
-  # Runs the build scripts of the commit and of its dependencies, so it gets
-  # nothing that could sign or attest.
+  # One job, on purpose. The attestation says which kind of runner the job that
+  # made it ran on, and the publisher refuses any but GitHub's own. A separate
+  # attest job would speak only for itself: a self-hosted runner labelled like
+  # GitHub's could take the build and hand its packages over to be vouched for.
+  # The price: the build scripts share a machine with the right to attest.
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     permissions:
       contents: read
-    outputs:
-      name: ${{ steps.what.outputs.name }}
+      id-token: write
+      attestations: write
 
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -77,6 +80,11 @@ jobs:
             -v "$GITHUB_WORKSPACE:/src:ro" -v /mnt/forge:/work \
             "$IMAGE" bash /src/utils/publish/ci-build.sh "$VERSION" "$CHANNEL" "$GITHUB_REPOSITORY"
 
+      - name: Attest what was built, on the runner that built it
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: /mnt/forge/dist/*
+
       - name: Keep the packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -85,21 +93,3 @@ jobs:
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
-
-  # Runs no code of the repository: it only attests what was built.
-  attest:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: ${{ needs.build.outputs.name }}
-          path: dist
-
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
-        with:
-          subject-path: dist/*

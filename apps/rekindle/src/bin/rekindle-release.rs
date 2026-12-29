@@ -209,9 +209,18 @@ fn closure(repo: &Path, files: &BTreeMap<String, String>, name: &str) -> Result<
                 continue;
             }
             let text = std::fs::read_to_string(repo.join(&path)).unwrap_or_default();
+            // A crate that takes versions from its workspace is built from the
+            // workspace's manifest too.
+            if file == "Cargo.toml" && text.contains("workspace = true") {
+                let above = Path::new(&path).ancestors().skip(2).map(|d| d.join("Cargo.toml").to_string_lossy().into_owned());
+                all.extend(above.filter(|p| files.contains_key(p)).take(1));
+            }
             let here = to_build(&path);
             let here = Path::new(&here).parent().unwrap_or(Path::new(""));
-            for word in text.split(|c: char| c.is_whitespace() || "\"'=:(){}[],;".contains(c)) {
+            // A path in a comment is not a reference: "next to ../../de" in one
+            // made a package depend on all of de/.
+            let used = text.lines().filter(|l| !l.trim_start().starts_with('#'));
+            for word in used.flat_map(|l| l.split(|c: char| c.is_whitespace() || "\"'=:(){}[],;".contains(c))) {
                 let Some(at) = word.find("../") else { continue };
                 // "${startdir}/../de" starts at the manifest's own folder.
                 let Some(target) = normal(&here.join(&word[at..])) else { continue };
@@ -283,7 +292,7 @@ fn setting(text: &str, key: &str) -> Option<String> {
         .map(|v| v.split('#').next().unwrap_or("").trim().trim_matches(['"', '\'']).to_string())
 }
 
-/// "NAME keep" or "NAME build PKGREL" for each.
+/// "NAME keep" or "NAME build PKGREL" for each, and why on standard error.
 fn plan_build(repo: &Path, previous: &str, names: &[&str]) -> Res {
     let previous = read_release(previous)?;
     let files = tracked(repo)?;
@@ -296,10 +305,16 @@ fn plan_build(repo: &Path, previous: &str, names: &[&str]) -> Res {
         let pkgver = setting(&text, "pkgver").ok_or_else(|| format!("{name}: no pkgver"))?;
         let mut pkgrel: u32 = setting(&text, "pkgrel").and_then(|v| v.parse().ok()).unwrap_or(1);
         if let Some(old) = old {
-            if old.source == hash && old.libs.iter().all(|l| provided.contains(l)) && old.needs.iter().all(|so| here(so)) {
+            let mut why: Vec<String> = old.libs.iter().filter(|l| !provided.contains(*l)).map(|l| format!("library {l} missing")).collect();
+            why.extend(old.needs.iter().filter(|so| !here(so)).map(|so| format!("library {so} missing")));
+            if old.source != hash {
+                why.insert(0, "sources changed".into());
+            }
+            if why.is_empty() {
                 println!("{name} keep {hash}");
                 continue;
             }
+            eprintln!("{name}: rebuilt: {}", why.join(", "));
             // pacman takes it only if the version is higher than the last one.
             let (old_ver, old_rel) = old.version.rsplit_once('-').ok_or_else(|| format!("{name}: odd version"))?;
             match feed::compare(&pkgver, old_ver) {
@@ -307,6 +322,9 @@ fn plan_build(repo: &Path, previous: &str, names: &[&str]) -> Res {
                 std::cmp::Ordering::Equal => pkgrel = pkgrel.max(old_rel.parse::<u32>().map_err(s)? + 1),
                 std::cmp::Ordering::Greater => {}
             }
+        }
+        if old.is_none() {
+            eprintln!("{name}: built: new in this release");
         }
         println!("{name} build {pkgrel} {hash}");
     }

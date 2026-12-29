@@ -72,13 +72,19 @@ export HOME=$state/home XDG_CACHE_HOME=$state/home/cache XDG_CONFIG_HOME=$state/
     XDG_DATA_HOME=$state/home/data XDG_STATE_HOME=$state/home/state
 
 # Flat, ordinary files only: the caller's folders are never opened by root.
-head -c $((8 << 30)) >"$work/in.tar"
-tar -tf "$work/in.tar" >"$work/names" || die "what was sent is not readable"
+# Read through standard input, where tar unpacks no compression.
+head -c $((4 << 30)) >"$work/in.tar"
+tar -tf - <"$work/in.tar" >"$work/names" || die "what was sent is not readable"
+tar --numeric-owner -tvf - <"$work/in.tar" >"$work/list" || die "what was sent is not readable"
 ! grep -qvE '^[A-Za-z0-9][A-Za-z0-9._+-]*$' "$work/names" || die "a file with a path or an odd name was sent"
 [[ -z $(sort "$work/names" | uniq -d) ]] || die "a file was sent twice"
-! tar -tvf "$work/in.tar" | grep -qv '^-' || die "something other than a plain file was sent"
+! grep -qv '^-' "$work/list" || die "something other than a plain file was sent"
+# A sparse entry would unpack to more than was sent. (Owners as numbers: a
+# name with a space in it would move the size to another column.)
+total=$(awk '{ s += $3 } END { printf "%.0f", s }' "$work/list")
+((total <= $(stat -c %s "$work/in.tar"))) || die "the files would unpack to more than was sent"
 mkdir "$work/build" "$work/prev" "$work/kept" "$work/sigs" "$work/out"
-tar -xf "$work/in.tar" -C "$work/build" --no-same-owner --no-same-permissions
+tar -xf - -C "$work/build" --no-same-owner --no-same-permissions <"$work/in.tar"
 rm "$work/in.tar"
 b=$work/build
 [[ -f $b/build.json && -f $b/bundle.jsonl ]] || die "no build, or no attestation, was sent"
@@ -101,14 +107,20 @@ if [[ -f $work/prev/release.json ]]; then
     before=$(jq -r .version "$prev")
     (($(vercmp "$version" "$before") > 0)) || die "$version is not newer than the published $before"
 fi
-# What was last signed here, which no other program of the account can change.
-last=0 last_version="" last_commit=""
-[[ ! -f $state/signed-$channel ]] || read -r last last_version last_commit <"$state/signed-$channel"
+# What was last signed here, which no other program of the account can change:
+# the serial signed, the published serial seen then, version and commit. A
+# signing whose upload never happened leaves the published serial where it was:
+# that one is taken again, as long as the version does not go down. An older one
+# never is.
+last=0 seen=0 last_version="" last_commit=""
+[[ ! -f $state/signed-$channel ]] || read -r last seen last_version last_commit <"$state/signed-$channel"
 if [[ -n $last_version ]]; then
-    [[ -n $prev ]] || die "something was released from here before: the release before has to be sent"
-    ((listed >= last)) || [[ $version == "$last_version" && $commit == "$last_commit" ]] ||
-        die "the published list (serial $listed) is older than the last one signed here ($last_version, serial $last)"
-    (($(vercmp "$version" "$last_version") > 0)) || [[ $version == "$last_version" && $commit == "$last_commit" ]] ||
+    ((seen == 0)) || [[ -n $prev ]] || die "something was released from here before: the release before has to be sent"
+    ((listed >= seen)) ||
+        die "the published list (serial $listed) is older than the last one seen here ($seen): someone may have put it back"
+    (($(vercmp "$version" "$last_version") >= 0)) || die "$version is not newer than $last_version, which was signed here"
+    # What was signed last did get published: the next one has to be higher.
+    ((listed < last)) || (($(vercmp "$version" "$last_version") > 0)) || [[ $commit == "$last_commit" ]] ||
         die "$version is not newer than $last_version, which was signed here"
 fi
 
@@ -169,7 +181,9 @@ for f in "${packages[@]}" "$out/forge-os.db"; do
 done
 unset word
 
-echo "$serial $version $commit" >"$state/signed-$channel.new"
+echo "$serial $listed $version $commit" >"$state/signed-$channel.new"
+# Readable: the window lists what came after this commit.
+chmod 644 "$state/signed-$channel.new"
 mv "$state/signed-$channel.new" "$state/signed-$channel"
 cd "$out"
 tar -cf - release.json release.json.minisig "channel-$channel.json" "channel-$channel.json.minisig" \

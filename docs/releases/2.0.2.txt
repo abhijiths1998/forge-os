@@ -1,2 +1,7 @@
 # Shown in Updates and on the release page. One "Title: text" a line.
 One-click updates: Click Update and enter your password once. Forge downloads, checks and prepares everything by itself, even with the window closed, then counts down before it restarts. Choose Later if you are in the middle of something.
+How far it is: One bar shows how far an update is, with the step in plain words, in Updates and on the screen while the computer restarts.
+Forge and Arch apart: Updates shows Forge's part and the system's (Arch) part separately, with what each still has to download. Arch's updates alone are fetched at most once a week.
+Graphics drivers: If something new would not fit your NVIDIA driver, Forge handles it by itself. It puts the driver's known fixes in place, and keeps the X server back until the driver fits it.
+Clean-up, if you want it: Updates can make Arch's newest kernel the default and remove the extra kernel and CUDA packages you don't need. Both stay off unless you choose them.
+From the next update on: This update is still installed by the updater you have now, so its new steps and bar show from the one after.
