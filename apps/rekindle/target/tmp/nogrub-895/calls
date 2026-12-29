@@ -1,6 +1,0 @@
-uname -r
-pkexec install stable
-findmnt -nvo FSTYPE /
-findmnt -nvo FSROOT /
-findmnt -nvo SOURCE /
-findmnt -nvo FSROOT /home

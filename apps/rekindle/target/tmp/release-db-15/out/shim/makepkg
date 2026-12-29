@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-rel=$(awk -v n="$(basename "$PWD")" '$1 == n { print $2 }' "$REKINDLE_PKGRELS")
-[[ -z $rel ]] || sed -i "s/^pkgrel=.*/pkgrel=$rel/" PKGBUILD
-exec /usr/bin/makepkg "$@"

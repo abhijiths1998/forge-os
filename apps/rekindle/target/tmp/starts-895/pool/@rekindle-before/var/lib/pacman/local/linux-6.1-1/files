@@ -1,9 +1,0 @@
-%FILES%
-usr/
-usr/lib/
-usr/lib/modules/
-usr/lib/modules/6.1/
-usr/lib/modules/6.1/initramfs
-usr/lib/modules/6.1/pkgbase
-usr/lib/modules/6.1/vmlinuz
-

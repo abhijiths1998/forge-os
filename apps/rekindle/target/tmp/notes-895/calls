@@ -1,6 +1,0 @@
-uname -r
-busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered
-notify-send Forge 2.1 is ready It installs with a restart, whenever it suits you.
-uname -r
-busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered
-notify-send An important fix is ready A hole in the browser is closed.
