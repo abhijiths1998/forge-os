@@ -25,7 +25,8 @@ the system.
 |---|---|
 | `bridge/make-bridge.sh` | Packs the hand-installed desktop as `forgede` 1.9, the updater and a small Updates window (no root, nothing installed; `bridge/files.txt` says which files) |
 | `bridge/install-bridge.sh [--dry-run \| --undo]` | One `sudo pacman -U` of those; the desktop stays as it is. 2.0 then arrives in Updates; the home folder part of `install-forge-2.sh` runs once at the first Hearth login and is put back if you go back |
-| `~/.local/share/forge-sandbox/safe utils/bridge/test.sh <2.0 packages>` | The whole way in a virtual machine with this computer's package list: bridge and its undo, update from a local feed with a test key, a power cut while installing, going back |
+| `~/.local/share/forge-sandbox/safe utils/bridge/test.sh <2.0 packages>` | The whole way in a virtual machine with this computer's package list: bridge and its undo, update from a local feed with a test key, a power cut while installing, three failed starts and the automatic way back, going back |
+| `~/.local/share/forge-sandbox/safe utils/bridge/test-home.sh` | The home folder step alone, about a minute: killed at every command, rebuilt apps, two logins at once, a full disk |
 
 The release this machine updates to: `release.sh 2.0 --min-from 1.9`.
 

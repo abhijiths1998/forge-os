@@ -50,6 +50,22 @@ update() { # apply arguments
     run json download || fail "download: $(json status)"
     run json apply "$@" || fail "apply"
 }
+# The home step ran on 2.0 and going back put everything back by itself.
+home_back() { # who says
+    # forge-home-back.service did it when tester's systemd started.
+    for i in $(seq 30); do
+        [ "$(ls -d $H/forge-2-backups/ota-*/ 2>/dev/null | wc -l)" = "$(ls $H/forge-2-backups/ota-*/undone 2>/dev/null | wc -l)" ] && break
+        sleep 2
+    done
+    ls $H/forge-2-backups/ota-*/undone >$D/cmd.log 2>&1 || fail "$1: home was not put back by itself"
+    diff -r --no-dereference -x forge-2-backups -x '*.cache' $D/home.was $H 2>&1 | grep -v "^Only in $H" >$D/cmd.log &&
+        fail "$1: home is not as before"
+    [ ! -L $H/.config/systemd/user/graphical-session.target.wants/firebrand-daemon.service ] || fail "$1: firebrand's link stayed"
+    daemons forgede-session.target
+    [ $old = yes ] && [ $new = no ] || fail "$1: game daemons after going back"
+    systemctl --user -M tester@ stop forgede-session.target forge-gamed.service
+    ok "$1: the home folder as before, the old game daemon runs again, alone"
+}
 old_system() {
     pacman -Q | grep -v '^$' >$D/packages.now
     diff $D/packages.old $D/packages.now >$D/cmd.log || fail "$1: not the old packages"
@@ -95,6 +111,12 @@ bridge)
     as_tester $F/utils/bridge/install-bridge.sh --dry-run >$D/cmd.log 2>&1 || fail "dry run"
     ! pacman -Q forgede >/dev/null 2>&1 || fail "the dry run installed"
     ok "dry run changes nothing"
+    B=$F/de/target/bridge/pkgs
+    cp $B/forgede-*.pkg.tar.zst $B/extra-1-1-any.pkg.tar.zst
+    ! echo y | as_tester $F/utils/bridge/install-bridge.sh >$D/cmd.log 2>&1 || fail "installed with a stray package beside"
+    ! pacman -Q forgede >/dev/null 2>&1 || fail "the refused install installed"
+    rm $B/extra-1-1-any.pkg.tar.zst
+    ok "a package that is not listed: refused"
     echo y | as_tester $F/utils/bridge/install-bridge.sh >$D/cmd.log 2>&1 || fail "install-bridge"
     sums >$D/sums.old
     ! grep -q "No such file" $D/sums.old || fail "files are missing"
@@ -106,6 +128,12 @@ bridge)
     sums | diff $D/sums.old - >$D/cmd.log || fail "undo: desktop files differ"
     [ ! -e /usr/bin/forge-updates ] && [ ! -e /usr/bin/rekindle ] || fail "undo left the updater"
     ok "undo takes the bridge out and keeps the desktop"
+    echo y | as_tester $F/utils/bridge/install-bridge.sh >$D/cmd.log 2>&1 || fail "install for a half undo"
+    pacman -Rdd --dbonly --noconfirm forgede >$D/cmd.log 2>&1 || fail "half undo"
+    echo y | as_tester $F/utils/bridge/install-bridge.sh --undo >$D/cmd.log 2>&1 || fail "the rest of the undo"
+    pacman -Q | diff $D/packages.first - >$D/cmd.log || fail "rerun undo: packages differ"
+    sums | diff $D/sums.old - >$D/cmd.log || fail "rerun undo: desktop files differ"
+    ok "an undo that stopped half way finishes on the next run"
     echo y | as_tester $F/utils/bridge/install-bridge.sh >$D/cmd.log 2>&1 || fail "install again"
     sums | diff $D/sums.old - >$D/cmd.log || fail "the desktop's files changed"
     pacman -Q >$D/packages.old
@@ -121,8 +149,42 @@ after-cut)
     old_system "power cut while installing"
     json status | grep -q '"state":"went-back"' || fail "state: $(json status)"
     update --no-restart
-    next after-good
+    next fail1
     say "installing the update again"
+    systemctl reboot
+    ;;
+fail1)
+    # Nobody ever gets to the desktop: the first two starts of 2.0, the home
+    # folder moved over in the first.
+    pacman -Qq hearth >/dev/null 2>&1 || fail "not on 2.0"
+    as_tester /usr/lib/hearth/forge-home-2 login >$D/cmd.log 2>&1 || fail "home step"
+    ls $H/forge-2-backups/ota-*/applied >$D/cmd.log 2>&1 || fail "the home step did not finish"
+    [ ! -e $H/.local/lib/forge-browser ] || fail "developer installs are still there"
+    ok "first start of 2.0: home moved over, nobody logs in"
+    next fail2
+    systemctl reboot
+    ;;
+fail2)
+    pacman -Qq hearth >/dev/null 2>&1 || fail "went back already after one start"
+    say "second start of 2.0"
+    next auto-back
+    systemctl reboot
+    ;;
+auto-back)
+    # The third start: Rekindle takes the old system back and restarts.
+    if pacman -Qq hearth >/dev/null 2>&1; then
+        for i in $(seq 60); do
+            say "waiting for Rekindle to go back"
+            sleep 3
+        done
+        fail "did not go back by itself"
+    fi
+    old_system "after three failed starts"
+    json status | grep -q '"state":"went-back"' || fail "state: $(json status)"
+    home_back "after three failed starts"
+    update --no-restart
+    next after-good
+    say "installing the update once more"
     systemctl reboot
     ;;
 after-good)
@@ -163,6 +225,10 @@ after-good)
     grep -q '"phase": *"good"' /var/lib/rekindle/state.json ||
         fail "not marked good: $(for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do loginctl show-session "$s" -pClass -pType -pState | tr '\n' ' '; done; systemctl is-active someone rekindle-watch | tr '\n' ' ')"
     ok "marked good"
+    # An app built again after the update: going back must not lose it.
+    mkdir -p $H/.local/lib/forge-files
+    echo "built after the update" >$H/.local/lib/forge-files/forge-files
+    chown -R tester:tester $H/.local/lib
     run json back || fail "back"
     next after-back
     say "going back by choice"
@@ -171,15 +237,9 @@ after-good)
     ;;
 after-back)
     old_system "go back"
-    # forge-home-back.service did it when tester's systemd started.
-    ls $H/forge-2-backups/ota-*/undone >$D/cmd.log 2>&1 || fail "home was not put back by itself"
-    diff -r --no-dereference -x forge-2-backups -x '*.cache' $D/home.was $H 2>&1 | grep -v "^Only in $H" >$D/cmd.log &&
-        fail "home is not as before"
-    [ ! -L $H/.config/systemd/user/graphical-session.target.wants/firebrand-daemon.service ] || fail "firebrand's link stayed"
-    daemons forgede-session.target
-    [ $old = yes ] && [ $new = no ] || fail "game daemons after going back"
-    ok "go back: the old game daemon runs again, alone"
-    ok "go back: the home folder as before"
+    home_back "go back by choice"
+    grep -rqs "built after the update" $H/forge-2-backups/ota-*/replaced-* || fail "the app built since was not kept"
+    ok "go back: what was built since is in the backup"
     run json check
     run json download || true
     offered=$(json status | grep -o '"forge_packages":\[[^]]*\]')

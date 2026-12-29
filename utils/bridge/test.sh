@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The whole way in a virtual machine: bridge, undo, update to 2.0 from a local
 # feed signed with a test key, a power cut while pacman writes, the update
-# again, going back. The machine has this computer's package records (and the
+# again, three failed starts and the automatic way back, the update once more,
+# going back by choice. The machine has this computer's package records (and the
 # real files of Forge's own parts), real btrfs, GRUB and systemd. Nothing runs
 # on this computer but builds and qemu; there are no stand-ins to lose.
 #
@@ -163,6 +164,10 @@ cp -r "$APP"/{PKGBUILD,data} "$D/rekindle20/"
 sed -i '/^build() {/,/^}/d; /^check() {/,/^}/d; s,local out=build/cargo/release,local out='"$CARGO/shipped/release"',' "$D/rekindle20/PKGBUILD"
 (cd "$D/rekindle20" && FORGE_VERSION=2.0 PKGDEST="$D/pkgs20" BUILDDIR="$D/rekindle20/work" makepkg --nodeps --force) >"$D/rekindle20.log" 2>&1 ||
     { tail -20 "$D/rekindle20.log"; exit 1; }
+# Hearth carries the home folder step: the working tree's, not the built one.
+hearth=("$D"/pkgs20/hearth-*.pkg.tar.zst)
+unshare -r bash -c 'set -e; mkdir "$1"; bsdtar -xpf "$2" -C "$1"; install -m755 "$3" "$1/usr/lib/hearth/forge-home-2"
+    cd "$1"; bsdtar --zstd -cf "$2" .[A-Z]* *' _ "$D/hearth20" "${hearth[0]}" "$REPO/de/session/forge-home-2"
 names=$(sed -n '/^all=(/,/)/p' "$REPO/utils/build-forge-2.sh" | sed 's/^all=(//; s/).*//' | tr '\n' ' ')
 FORGE_RELEASE_PREBUILT="$D/pkgs20" FORGE_RELEASE_PACKAGES="$names" FORGE_RELEASE_OUT="$D/rel" \
     "$REPO/utils/release.sh" 2.0 --min-from 1.9 --dry-run --without-library-check \
@@ -239,8 +244,8 @@ echo vmtest >"$R/etc/hostname"
 [[ -e $R/etc/machine-id ]] || : >"$R/etc/machine-id"
 unshare -r -m bash "$SELF" disks "$D"
 # The disk images hold it all now; its read-only folders would stop a later rm.
-chmod -R u+w "${D:?}/pool"
-rm -rf "${D:?}/pool"
+chmod -R u+rwX "${D:?}/pool" 2>/dev/null || true
+rm -rf "${D:?}/pool" 2>/dev/null || true
 
 echo "== the machine"
 VM_LIMIT=${VM_LIMIT:-2400} bash "$APP/vm/run.sh" "$D" "$port"

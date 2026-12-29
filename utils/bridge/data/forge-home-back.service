@@ -6,4 +6,6 @@ Before=graphical-session-pre.target
 
 [Service]
 Type=oneshot
+# It cuts itself off before this.
+TimeoutStartSec=200
 ExecStart=/usr/lib/forge-bridge/forge-home-2 login

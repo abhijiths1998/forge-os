@@ -33,28 +33,55 @@ esac
 
 if [[ $mode == --undo ]]; then
     ! pm -Qq hearth >/dev/null 2>&1 || die "Forge 2.0 is installed: use \"Go back\" in Updates instead"
-    pm -Qq forgede >/dev/null 2>&1 || die "the bridge is not installed"
+    # Each on its own: an undo that stopped half way can be run again.
+    record=() rest=()
+    ! pm -Qq forgede >/dev/null 2>&1 || record=(forgede)
+    ! pm -Qq forge-bridge >/dev/null 2>&1 || rest+=(forge-bridge)
+    # Only the bridge's own updater.
+    [[ $(pm -Q rekindle 2>/dev/null || true) != "rekindle 1.9-"* ]] || rest+=(rekindle)
+    ((${#record[@]} + ${#rest[@]})) || die "the bridge is not installed"
     echo "Takes out the updater (rekindle) and the Updates window (forge-bridge)."
     echo "pacman forgets the package forgede; the desktop's own files stay, as before."
     ask "Undo the bridge?" || exit 0
     # --dbonly: only the record goes, no file of the desktop.
-    sudo pacman "${opts[@]}" -Rdd --dbonly --noconfirm forgede
-    sudo pacman "${opts[@]}" -R --noconfirm forge-bridge rekindle
+    ((${#record[@]} == 0)) || sudo pacman "${opts[@]}" -Rdd --dbonly --noconfirm forgede
+    ((${#rest[@]} == 0)) || sudo pacman "${opts[@]}" -R --noconfirm "${rest[@]}"
     echo "Undone. Rekindle's notes in /var/lib/rekindle are left; they do nothing."
     exit 0
 fi
 
 [[ -f $OUT/SHA256SUMS ]] || die "nothing built. Run: utils/bridge/make-bridge.sh"
-(cd "$OUT" && sha256sum --quiet -c SHA256SUMS) || die "a built package is damaged: build it again"
 ! pm -Qq hearth >/dev/null 2>&1 || die "this computer already has Hearth"
 ! pm -Qq forgede >/dev/null 2>&1 || die "the bridge is already installed"
-pkgs=("$OUT"/*.pkg.tar.zst)
+# Exactly the three that make-bridge.sh lists, and nothing beside them: the
+# folder is yours to write, and what is installed runs as root.
+listed=() pkgs=()
+declare -A file=()
+while read -r _ f; do
+    f=${f#\*}
+    [[ $f == *.pkg.tar.zst && $f != */* && -f $OUT/$f && ! -L $OUT/$f ]] || die "SHA256SUMS names \"$f\": build again"
+    listed+=("$f")
+done <"$OUT/SHA256SUMS"
+(cd "$OUT" && sha256sum --quiet --strict -c SHA256SUMS) || die "a built package is damaged: build it again"
+for f in "$OUT"/* "$OUT"/.[!.]* "$OUT"/..?*; do
+    n=${f##*/}
+    [[ $n == SHA256SUMS || $n == files || $n == left || " ${listed[*]} " == *" $n "* ]] ||
+        die "$f does not belong there; remove it or build again"
+done
+for f in "${listed[@]}"; do
+    n=$(bsdtar -xOqf "$OUT/$f" .PKGINFO | sed -n 's/^pkgname = //p')
+    [[ $n == forgede || $n == forge-bridge || $n == rekindle ]] || die "$f is the package \"$n\", not part of the bridge"
+    [[ -z ${file[$n]:-} ]] || die "two packages named $n: build again"
+    file[$n]=$OUT/$f
+    pkgs+=("$OUT/$f")
+done
+((${#file[@]} == 3)) || die "the bridge is forgede, forge-bridge and rekindle: build again"
 
 # Only files that are there already may be taken over, and only unchanged ones.
 over=() changed=()
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for p in "$OUT"/forgede-*.pkg.tar.zst; do bsdtar -xf "$p" -C "$tmp" -T "$OUT/files"; done
+bsdtar -xf "${file[forgede]}" -C "$tmp" -T "$OUT/files"
 while IFS= read -r f; do
     over+=(--overwrite "$f")
     if [[ -L $ROOT/$f ]]; then
@@ -69,7 +96,7 @@ echo "Installs: ${pkgs[*]##*/}"
 echo "Takes over, unchanged, $(wc -l <"$OUT/files") files of the desktop:"
 sed 's,^,  /,' "$OUT/files"
 echo "Adds:"
-for p in "$OUT"/forge-bridge-*.pkg.tar.zst "$OUT"/rekindle-*.pkg.tar.zst; do
+for p in "${file[forge-bridge]}" "${file[rekindle]}"; do
     bsdtar -tf "$p" | grep -v '^\.\|/$\|forge-updates/' | sed 's,^,  /,'
 done
 echo "  /usr/lib/forge-updates/ (the window's files), /var/lib/rekindle/{bridge,state.json}"
