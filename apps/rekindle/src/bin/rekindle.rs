@@ -15,6 +15,8 @@ const USAGE: &str = "usage: rekindle [--json] COMMAND
   cancel                     not after all
   back                       return to the version before the last update
   skip                       wait for the next version
+  choose kernel|remove on|off
+                             a clean-up, done with the next update
   settings [look daily|weekly|asked] [download on|off] [early on|off]";
 
 fn main() {
@@ -93,6 +95,7 @@ fn run(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
         // The helper restarts by itself: the running system is no longer the one on disk.
         ["back"] => client.back(),
         ["skip"] => client.skip(),
+        ["choose", what @ ("kernel" | "remove"), v @ ("on" | "off")] => client.choose(what, *v == "on"),
         ["welcome"] => client.welcome(),
         ["settings", rest @ ..] => settings(client, rest, json),
         _ => Err(USAGE.into()),

@@ -2264,3 +2264,265 @@ fn the_restart_screen_learns_to_show_it_unless_it_was_changed() {
     assert!("80-rekindle-screen.hook" < "90-mkinitcpio-install.hook");
     assert!(read(data.join("80-rekindle-screen.hook")).contains("rekindle-root screen"));
 }
+
+// What is coming, and Arch's weekly rhythm.
+
+fn size(path: &std::path::Path) -> u64 {
+    path.metadata().unwrap().len()
+}
+
+fn libfoo(pk: &std::path::Path, version: &str) -> PathBuf {
+    package(pk, "libfoo", version, &[("usr/lib/libfoo.so.1", version.as_bytes())], &[])
+}
+
+fn downloads(pc: &Computer) -> Vec<String> {
+    let mut all: Vec<String> = std::fs::read_dir(pc.home().join("cache/rekindle/seed"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    all.sort();
+    all
+}
+
+fn told(pc: &Computer) -> usize {
+    std::fs::read_to_string(pc.dir.join("notified")).map_or(0, |n| n.lines().count())
+}
+
+#[test]
+fn the_offer_says_both_parts_and_leaves_out_what_is_cached() {
+    let s = start("sizes");
+    let release = s.release_21();
+    let (new_kernel, new_lib) = (kernel(&s.pk, "6.2-1", false), libfoo(&s.pk, "2-1"));
+    s.pc.arch(&[new_kernel.clone(), new_lib.clone()]);
+    let forge: u64 = std::fs::read_dir(&release)
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("hearth-1.0-2") || n.starts_with("etch-1.0-2")
+        })
+        .map(|e| e.metadata().unwrap().len())
+        .sum();
+    let (_, st) = s.pc.client(&["check"]);
+    let a = &st["available"];
+    let system = size(&new_kernel) + size(&new_lib);
+    assert_eq!(a["forge_bytes"].as_u64(), Some(forge), "{a}");
+    assert_eq!(a["system_bytes"].as_u64(), Some(system), "{a}");
+    assert_eq!(a["download_bytes"].as_u64(), Some(forge + system), "{a}");
+    assert_eq!((a["forge_packages"].as_array().unwrap().len(), a["system_packages"].as_u64()), (2, Some(2)));
+    let largest = a["largest"].as_array().unwrap();
+    assert_eq!(largest.len(), 2, "{a}");
+    assert!(largest[0]["bytes"].as_u64() >= largest[1]["bytes"].as_u64(), "{a}");
+    assert!(largest.iter().all(|i| i["here"] == false), "{a}");
+
+    // One is in the system's cache already.
+    let name = new_kernel.file_name().unwrap();
+    std::fs::copy(&new_kernel, s.pc.root().join("var/cache/pacman/pkg").join(name)).unwrap();
+    let (_, st) = s.pc.client(&["check"]);
+    let a = &st["available"];
+    assert_eq!(a["system_bytes"].as_u64(), Some(size(&new_lib)), "{a}");
+    let cached = a["largest"].as_array().unwrap().iter().find(|i| i["name"] == "linux").unwrap();
+    assert_eq!((&cached["here"], cached["bytes"].as_u64()), (&true.into(), Some(size(&new_kernel))), "{a}");
+
+    s.ready();
+    let (_, st) = s.pc.client(&["check"]);
+    let a = &st["available"];
+    assert_eq!((a["download_bytes"].as_u64(), st["state"].as_str()), (Some(0), Some("ready")), "{st}");
+}
+
+#[test]
+fn arch_alone_is_downloaded_and_told_once_a_week() {
+    let s = start("weekly");
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false), libfoo(&s.pk, "2-1")]);
+    let st = s.pc.client_later(0, &["check", "--scheduled"]);
+    assert_eq!((st["state"].as_str(), told(&s.pc)), (Some("ready"), 1), "{st}");
+    let first = downloads(&s.pc);
+    assert_eq!(first.len(), 2, "{first:?}");
+
+    // Arch builds the kernel again: looked at, not fetched again, not told.
+    s.pc.arch(&[kernel(&s.pk, "6.2-2", false)]);
+    for day in [1, 3, 6] {
+        let st = s.pc.client_later(day, &["check", "--scheduled"]);
+        assert_eq!((st["state"].as_str(), told(&s.pc)), (Some("available"), 1), "{day}: {st}");
+        assert_eq!(downloads(&s.pc), first, "{day}");
+    }
+    // "Look now" says what there is at any time.
+    let st = s.pc.client_later(6, &["check"]);
+    assert!(st["available"]["download_bytes"].as_u64() > Some(0), "{st}");
+
+    // Update pressed: only the difference is fetched.
+    let unchanged = s.pc.home().join("cache/rekindle/seed").join(first.iter().find(|n| n.starts_with("libfoo")).unwrap());
+    let before = std::os::unix::fs::MetadataExt::ino(&unchanged.metadata().unwrap());
+    let st = s.pc.client_later(8, &["check", "--scheduled"]);
+    assert_eq!((st["state"].as_str(), told(&s.pc)), (Some("ready"), 2), "{st}");
+    assert_eq!(std::os::unix::fs::MetadataExt::ino(&unchanged.metadata().unwrap()), before);
+    let now = downloads(&s.pc);
+    assert!(now.len() == 2 && now.iter().any(|n| n.starts_with("linux-6.2-2-")), "{now:?}");
+}
+
+#[test]
+fn a_forge_release_and_an_urgent_fix_do_not_wait_for_the_week() {
+    let s = start("news");
+    s.pc.arch(&[libfoo(&s.pk, "2-1")]);
+    s.pc.client_later(0, &["check", "--scheduled"]);
+    assert_eq!(told(&s.pc), 1);
+
+    s.release_21();
+    let st = s.pc.client_later(1, &["check", "--scheduled"]);
+    assert_eq!((st["state"].as_str(), told(&s.pc)), (Some("ready"), 2), "{st}");
+    assert!(read(s.pc.dir.join("notified")).contains("Forge 2.1 is ready"));
+
+    // With that waiting, Arch's further changes are back to the week.
+    s.pc.arch(&[libfoo(&s.pk, "3-1")]);
+    let st = s.pc.client_later(3, &["check", "--scheduled"]);
+    assert_eq!((st["state"].as_str(), told(&s.pc)), (Some("available"), 2), "{st}");
+
+    // An urgent fix, heard of between two full looks.
+    s.pc.point("2.1", s.pc.next_serial(), 30, "", "A hole in the browser is closed.");
+    let st = s.pc.client_later(3, &["check", "--scheduled"]);
+    assert_eq!((st["state"].as_str(), told(&s.pc)), (Some("ready"), 3), "{st}");
+    assert!(downloads(&s.pc).iter().any(|n| n.starts_with("libfoo-3-1-")), "{:?}", downloads(&s.pc));
+}
+
+#[test]
+fn nothing_is_downloaded_on_a_metered_line_or_with_downloads_off() {
+    for metered in [true, false] {
+        let s = start(if metered { "metered" } else { "off" });
+        s.pc.arch(&[libfoo(&s.pk, "2-1")]);
+        if metered {
+            write(s.pc.dir.join("metered"), "u 1\n");
+        } else {
+            assert!(s.pc.client(&["settings", "download", "off"]).0);
+        }
+        for day in [0, 8] {
+            let st = s.pc.client_later(day, &["check", "--scheduled"]);
+            assert_eq!(st["state"], "available", "{st}");
+            assert!(downloads(&s.pc).is_empty());
+        }
+        // Still told, once a week.
+        assert_eq!(told(&s.pc), 2);
+    }
+}
+
+#[test]
+fn files_from_before_the_weekly_rhythm_load() {
+    let s = start("oldfiles");
+    let settings = r#"{"look": "weekly", "download": false, "early": false}"#;
+    write(s.pc.home().join("config/rekindle/settings.json"), settings);
+    write(
+        s.pc.home().join("state/rekindle/state.json"),
+        r#"{"checked": 1, "notified": "system", "available": {"version": "2.0", "download_bytes": 7, "system_packages": 1, "set": "x"}}"#,
+    );
+    let (ok, st) = s.pc.client(&["status"]);
+    assert!(ok, "{st}");
+    assert_eq!(st["settings"], serde_json::from_str::<serde_json::Value>(settings).unwrap());
+    assert_eq!((st["available"]["download_bytes"].as_u64(), &st["available"]["forge_bytes"]), (Some(7), &serde_json::Value::Null));
+    assert_eq!(st["choices"], serde_json::Value::Null, "{st}");
+    s.pc.arch(&[libfoo(&s.pk, "2-1")]);
+    let (ok, st) = s.pc.client(&["check", "--scheduled"]);
+    assert!(ok && st["state"] == "available", "{st}");
+}
+
+// The clean-up chosen on the page.
+
+impl Computer {
+    fn pending(&self) -> PathBuf {
+        self.home().join("config/rekindle/chosen.json")
+    }
+
+    fn root_choices(&self) -> Option<serde_json::Value> {
+        std::fs::read(self.root().join("var/lib/rekindle/choices.json")).ok().map(|b| serde_json::from_slice(&b).unwrap())
+    }
+
+    fn choose(&self, what: &str, v: &str) -> serde_json::Value {
+        let (ok, st) = self.client(&["choose", what, v]);
+        assert!(ok, "{st}");
+        st["choices"].clone()
+    }
+}
+
+#[test]
+fn a_choice_goes_to_root_with_the_update_and_its_password() {
+    let s = laptop("choose");
+    write(s.pc.dir.join("hook"), "");
+    let (_, st) = s.pc.client(&["status"]);
+    assert_eq!(st["choices"]["kernel"]["chosen"], false, "{st}");
+    assert_eq!(st["choices"]["remove"]["chosen"], false, "{st}");
+    assert_eq!(st["choices"]["remove"]["packages"].as_array().unwrap().len(), 5, "{st}");
+    s.pc.choose("kernel", "on");
+    let said = s.pc.choose("remove", "on");
+    assert_eq!((&said["kernel"]["chosen"], &said["remove"]["chosen"]), (&true.into(), &true.into()), "{said}");
+    // Nothing of it reaches root without the password.
+    s.pc.hook();
+    s.pc.updated_by_the_old_engine();
+    s.pc.next_start();
+    assert_eq!(s.pc.root_choices(), None);
+    untouched(&s.pc);
+    std::fs::remove_file(s.pc.root().join("var/lib/rekindle/state.json")).unwrap();
+
+    s.release_21();
+    let (ok, said) = finished(s.pc.spawn(&["update", "--here"], 1));
+    assert!(ok, "{said}");
+    assert_eq!(s.pc.root_choices().unwrap()["newest_kernel"], true);
+    assert_eq!(s.pc.root_choices().unwrap()["remove"].as_array().unwrap().len(), 5);
+    assert!(!s.pc.pending().exists());
+    assert!(s.pc.helper(&["boot-apply"], b"").status.success());
+    assert_eq!(s.pc.first_kernel(), "vmlinuz-linux");
+    s.pc.next_start();
+    let got = s.pc.installed();
+    assert!(GONE.iter().all(|n| !there(&got, n)), "{got}");
+    assert_eq!(s.pc.client(&["status"]).1["choices"], serde_json::Value::Null);
+}
+
+#[test]
+fn a_choice_can_be_taken_back_before_the_update() {
+    // Never given to root: gone without a trace.
+    let s = laptop("unchoose");
+    s.pc.choose("kernel", "on");
+    let said = s.pc.choose("kernel", "off");
+    assert_eq!(said["kernel"]["chosen"], false);
+    assert!(!s.pc.pending().exists());
+
+    // Left in the file root would take by itself: taken out of it at once. It
+    // is one file in the person's home; the tests' two users have one each.
+    let own = s.pc.home().join("config/rekindle/choices.json");
+    write(&own, WANTS);
+    assert_eq!(s.pc.client(&["status"]).1["choices"]["kernel"]["chosen"], true);
+    s.pc.choose("kernel", "off");
+    let kept: serde_json::Value = serde_json::from_str(&read(&own)).unwrap();
+    assert_eq!((&kept["newest_kernel"], kept["remove"].as_array().unwrap().len()), (&false.into(), 5), "{kept}");
+    assert!(!s.pc.pending().exists());
+    write(s.pc.request(), read(&own));
+    s.pc.updated_by_the_old_engine();
+    s.pc.hook();
+    assert_eq!(s.pc.default_grub(), LTS_GRUB);
+
+    // Root has it: the change waits for the password.
+    let s = laptop("unchoose-root");
+    write(s.pc.dir.join("hook"), "");
+    write(s.pc.root().join("var/lib/rekindle/choices.json"), r#"{"newest_kernel": true, "remove": []}"#);
+    let said = s.pc.choose("kernel", "off");
+    assert_eq!(said["kernel"]["chosen"], false);
+    assert_eq!(s.pc.root_choices().unwrap()["newest_kernel"], true);
+    s.release_21();
+    s.prepared();
+    assert_eq!(s.pc.root_choices().unwrap()["newest_kernel"], false);
+    assert!(s.pc.helper(&["boot-apply"], b"").status.success());
+    assert_eq!(s.pc.default_grub(), LTS_GRUB);
+}
+
+#[test]
+fn root_takes_no_name_outside_the_set() {
+    let s = laptop("choose-other");
+    write(s.pc.pending(), r#"{"newest_kernel": true, "remove": ["linux-lts"]}"#);
+    s.release_21();
+    s.prepared();
+    assert_eq!(s.pc.root_choices(), None);
+    assert!(s.pc.cleanup()["packages_why"].as_str().unwrap().contains("not something a clean-up may remove"));
+    assert!(s.pc.helper(&["boot-apply"], b"").status.success());
+    s.pc.next_start();
+    assert!(there(&s.pc.installed(), "linux-lts"));
+    assert_eq!(s.pc.default_grub(), LTS_GRUB);
+}

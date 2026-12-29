@@ -32,6 +32,17 @@ Map<String, dynamic> available({bool restart = true}) => {
       'forge': true,
       'restart': restart,
       'download_bytes': restart ? 640000000 : 38000000,
+      'forge_bytes': restart ? 277000000 : 38000000,
+      'system_bytes': restart ? 363000000 : 0,
+      'largest': restart
+          ? [
+              {'name': 'linux', 'bytes': 148000000, 'here': false},
+              {'name': 'linux-firmware-nvidia', 'bytes': 104000000, 'here': false},
+              {'name': 'mesa', 'bytes': 42000000, 'here': true},
+              {'name': 'llvm-libs', 'bytes': 41000000, 'here': false},
+              {'name': 'a-package-with-a-remarkably-long-name-that-goes-on-and-on-and-on-git', 'bytes': 21000000, 'here': false},
+            ]
+          : [],
       'forge_packages': restart ? ['hearth', 'etch', 'prospector'] : ['etch', 'cinder'],
       'system_packages': restart ? 28 : 0,
       'kernel': restart ? '7.0.2' : null,
@@ -52,6 +63,8 @@ final updated = status('updated', {
 
 final states = <String, Map<String, dynamic>>{
   'ok': status('up-to-date'),
+  'clean': status('up-to-date', {'choices': cleanup(false)}),
+  'chosen': status('available', {'available': available(), 'choices': cleanup(true)}),
   'found': status('available', {'available': available()}),
   'small': status('available', {'available': available(restart: false)}),
   'down': status('downloading', {'available': available(), 'downloaded_bytes': 294000000}),
@@ -74,6 +87,21 @@ final states = <String, Map<String, dynamic>>{
   'held': status('waiting-restart', {'available': available(), 'run': true, 'percent': 100, 'message': 'Smelter is keeping the computer on.'}),
   'later': status('needs-restart', {'available': available(), 'run': true, 'tonight': false}),
 };
+
+/// The clean-up offered, chosen or not.
+Map<String, dynamic> cleanup(bool chosen) => {
+      'kernel': {'chosen': chosen},
+      'remove': {
+        'chosen': chosen,
+        'packages': [
+          {'name': 'cuda', 'bytes': 4600000000},
+          {'name': 'ollama-cuda', 'bytes': 1900000000},
+          {'name': 'linux-zen', 'bytes': 250000000},
+          {'name': 'linux-zen-headers', 'bytes': 180000000},
+          {'name': 'cccl', 'bytes': 17000000},
+        ],
+      },
+    };
 
 /// A rekindle that answers with [now_] and records what it was asked.
 class Fake {
@@ -128,6 +156,18 @@ Future<void> fonts() async {
   await load('MaterialIcons', '${File(flutter).parent.path}/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
 }
 
+/// The screen as it is now, into test/pictures, when asked for.
+Future<void> picture(WidgetTester tester, GlobalKey key, String name) async {
+  if (Platform.environment['PICTURES'] == null) return;
+  await tester.runAsync(() async {
+    final image = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    File('test/pictures/$name.png')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
 void main() {
   setUpAll(fonts);
 
@@ -145,15 +185,7 @@ void main() {
         await tester.pumpWidget(RepaintBoundary(key: key, child: app(Fake(entry.value), look)));
         await tester.pump(const Duration(milliseconds: 300));
         expect(tester.takeException(), isNull, reason: entry.key);
-        if (Platform.environment['PICTURES'] != null) {
-          await tester.runAsync(() async {
-            final image = await (key.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage();
-            final data = await image.toByteData(format: ui.ImageByteFormat.png);
-            File('test/pictures/$look-${entry.key}.png')
-              ..createSync(recursive: true)
-              ..writeAsBytesSync(data!.buffer.asUint8List());
-          });
-        }
+        await picture(tester, key, '$look-${entry.key}');
         await tester.pumpWidget(const SizedBox());
       }
     });
@@ -305,6 +337,127 @@ void main() {
     expect(fake.asked, ['update']);
     expect(find.textContaining('Etch was updated just now'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('what is coming is said in two parts, with the largest on asking', (tester) async {
+    screen(tester);
+    final fake = Fake(states['found']!);
+    await tester.pumpWidget(app(fake, 'dark'));
+    await tester.pump();
+    for (final text in ['Forge, 3 packages', '277 MB', 'System (Arch), 28 packages', '363 MB', 'Total to download', '640 MB']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(find.text('Linux kernel'), findsNothing);
+    await tester.tap(find.text('Largest'));
+    await tester.pump();
+    expect(find.text('Linux kernel'), findsOneWidget);
+    expect(find.text('148 MB'), findsOneWidget);
+    expect(find.text('Hardware firmware for Nvidia'), findsOneWidget);
+    expect(find.text('42 MB, downloaded'), findsOneWidget);
+    // One button for all of it.
+    expect(find.text('Update'), findsOneWidget);
+    expect(fake.asked, isEmpty);
+    await tester.tap(find.text('Hide largest'));
+    await tester.pump();
+    expect(find.text('Linux kernel'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    await tester.pumpWidget(app(Fake(states['ready']!), 'dark'));
+    await tester.pump();
+    expect(find.text('downloaded'), findsNWidgets(2));
+    expect(find.text('Total to download'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    // An older rekindle: the total in the sentence, as before.
+    final old = {...available()}..remove('forge_bytes')..remove('system_bytes');
+    await tester.pumpWidget(app(Fake(status('available', {'available': old})), 'dark'));
+    await tester.pump();
+    expect(find.textContaining('640 MB to download'), findsOneWidget);
+    expect(find.text('Total to download'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('pictures of the fold-out, and of the choice made', (tester) async {
+    screen(tester);
+    for (final look in ['dark', 'light']) {
+      final key = GlobalKey();
+      await tester.pumpWidget(RepaintBoundary(key: key, child: app(Fake(states['found']!), look)));
+      await tester.pump();
+      await tester.tap(find.text('Largest'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await picture(tester, key, '$look-largest');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(RepaintBoundary(key: key, child: app(Fake(states['chosen']!), look)));
+      await tester.pump();
+      await tester.drag(find.byType(ListView), const Offset(0, -900));
+      await tester.pump(const Duration(milliseconds: 500));
+      await picture(tester, key, '$look-chosen');
+      await tester.pumpWidget(const SizedBox());
+    }
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final key = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(key: key, child: app(Fake(states['chosen']!), 'dark')));
+    await tester.pump();
+    await tester.tap(find.text('Largest'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await picture(tester, key, 'dark-large-text');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a clean-up is off until chosen, says when, and can be taken back', (tester) async {
+    screen(tester);
+    final fake = Fake(states['clean']!)
+      ..replies['choose kernel on'] = states['chosen']!
+      ..replies['choose kernel off'] = states['clean']!;
+    await tester.pumpWidget(app(fake, 'dark'));
+    await tester.pump();
+    final switches = find.byWidgetPredicate((w) => w is Switch);
+    bool on(int i) => tester.widget<Switch>(switches.at(i)).value;
+    // Look, then the two settings toggles, then the two choices.
+    expect((on(2), on(3)), (false, false));
+    expect(find.textContaining('NVIDIA CUDA toolkit (4.6 GB)'), findsOneWidget);
+    expect(find.textContaining('with the next update'), findsNothing);
+    await tester.ensureVisible(switches.at(2));
+    await tester.tap(switches.at(2));
+    await tester.pumpAndSettle();
+    expect(on(2), true);
+    expect(find.textContaining('Chosen: it happens with the next update.'), findsNWidgets(2));
+    await tester.tap(switches.at(2));
+    await tester.pumpAndSettle();
+    expect(on(2), false);
+    expect(fake.asked, ['choose kernel on', 'choose kernel off']);
+    // A screen reader hears which switch is which.
+    final semantics = tester.ensureSemantics();
+    expect(find.bySemanticsLabel(RegExp('^Remove what isn’t needed')), findsWidgets);
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('large text and long names stay on the screen', (tester) async {
+    screen(tester);
+    final long = 'a-package-with-a-remarkably-long-name-that-goes-on-and-on-and-on-git';
+    for (final state in ['found', 'ready', 'down', 'small', 'clean', 'chosen', 'waiting']) {
+      for (final width in [1000.0, 560.0]) {
+        tester.view.physicalSize = Size(width, 760);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(app(Fake({...states[state]!, 'held': [long]}), 'dark'));
+        await tester.pump();
+        if (find.text('Largest').evaluate().isNotEmpty) {
+          await tester.ensureVisible(find.text('Largest'));
+          await tester.tap(find.text('Largest'));
+          await tester.pump();
+        }
+        // The rows further down are built as they come into view.
+        for (var i = 0; i < 8; i++) {
+          await tester.drag(find.byType(ListView), const Offset(0, -500));
+          await tester.pump();
+        }
+        expect(tester.takeException(), isNull, reason: '$state at $width');
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
   });
 
   testWidgets('after going back it says where the newer files are', (tester) async {

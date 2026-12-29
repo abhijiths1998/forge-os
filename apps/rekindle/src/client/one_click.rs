@@ -237,8 +237,11 @@ impl Client {
         self.show(at, "updating", "Waiting for your password", percent, 0);
         let mut helper = self.start_helper(without_undo, &session)?;
         self.fetch_all(at, &mut helper, &session)?;
-        self.hand_over(at, &mut helper, &session)?;
-        let Some(prepared) = self.prepare_with(at, &mut helper, &session)? else {
+        let choice = self.choice_to_send();
+        self.hand_over(at, &mut helper, &session, choice.as_deref())?;
+        let prepared = self.prepare_with(at, &mut helper, &session, choice.as_deref())?;
+        self.choice_taken(choice);
+        let Some(prepared) = prepared else {
             // Applications only: done already.
             helper.end().map_err(|(code, why)| self.root_failed(code, why))?;
             let percent = at.reach(Step::Finish, 1.0);
@@ -398,13 +401,13 @@ impl Client {
             .sum()
     }
 
-    fn hand_over(&self, at: &mut Progress, helper: &mut Helper, session: &Session) -> Result<(), String> {
+    fn hand_over(&self, at: &mut Progress, helper: &mut Helper, session: &Session, choice: Option<&[u8]>) -> Result<(), String> {
         self.stopped(session, self.command_word().as_deref())?;
         let percent = at.reach(Step::Check, 0.0);
         self.show(at, "updating", "Handing over the download", percent, 0);
         let mut stdin = helper.stdin.take().ok_or("no pipe")?;
         // A helper that stops early breaks the pipe, and says why itself.
-        let _ = self.send(&mut stdin);
+        let _ = self.send(&mut stdin, choice);
         helper.stdin = Some(stdin);
         Ok(())
     }
@@ -425,7 +428,13 @@ impl Client {
 
     /// Follows root's steps. None: installed already. Else what names the
     /// prepared update, and whether a cancel came while it was being made.
-    fn prepare_with(&self, at: &mut Progress, helper: &mut Helper, session: &Session) -> Result<Option<bool>, String> {
+    fn prepare_with(
+        &self,
+        at: &mut Progress,
+        helper: &mut Helper,
+        session: &Session,
+        choice: Option<&[u8]>,
+    ) -> Result<Option<bool>, String> {
         let mut cancelled = false;
         loop {
             let word = self.command_word();
@@ -464,7 +473,7 @@ impl Client {
                     std::thread::sleep(Duration::from_millis(300));
                 }
                 helper.tell("without-undo")?;
-                self.hand_over(at, helper, session)?;
+                self.hand_over(at, helper, session, choice)?;
                 continue;
             }
             let Some(step) = v["step"].as_str() else { continue };

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const MAX_SEEDS: u64 = 12 << 30;
+const MAX_CHOICES: u64 = 4096;
 /// pacman's own cache: what is there already is not fetched again.
 pub(super) const SYSTEM_CACHE: &str = "var/cache/pacman/pkg";
 
@@ -162,7 +163,7 @@ fn work(
     state.serial.insert(channel_name.into(), channel.serial);
     state.save(sys)?;
 
-    receive(input, &release, &repo, &cache)?;
+    let asked = receive(input, &release, &repo, &cache)?;
 
     if !power_ok(sys) {
         return Err(Fail::Other("The battery is below 30 %. Plug the computer in first.".into()));
@@ -265,6 +266,11 @@ fn work(
     state.when = feed::now();
     state.starts = 0;
     state.live = !restart;
+    // Everything that could stop the update has been looked at, and the
+    // transaction, whose hooks act on the choice, is still to come.
+    if let Some(asked) = &asked {
+        super::cleanup::take(sys, asked).map_err(Fail::Other)?;
+    }
 
     if !restart {
         apply_now(sys, state, &found, &config, undo.is_ok())?;
@@ -330,11 +336,19 @@ fn apply_now(sys: &Sys, state: &mut State, found: &Found, config: &Path, undo: b
 
 /// Copies every file, only listed ones, into root's own folder, checking size
 /// and hash as it is written: what is checked is what will be installed.
-fn receive(input: &mut impl Read, release: &Release, repo: &Path, cache: &Path) -> Result<(), Fail> {
+/// Also hands back the clean-up choice, if one came along.
+fn receive(input: &mut impl Read, release: &Release, repo: &Path, cache: &Path) -> Result<Option<Vec<u8>>, Fail> {
     let mut wanted: HashMap<&str, &feed::File> = release.files.iter().map(|f| (f.name.as_str(), f)).collect();
     let mut seeded = 0u64;
     let mut buf = vec![0u8; 1 << 20];
+    let mut asked = None;
     while let Some((name, size)) = bundle::next(input).map_err(io)? {
+        if name == "choices.json" && asked.is_none() && size <= MAX_CHOICES {
+            let mut data = vec![0; size as usize];
+            input.read_exact(&mut data).map_err(io)?;
+            asked = Some(data);
+            continue;
+        }
         let (to, sha) = if let Some(seed) = name.strip_prefix("seed/") {
             // A package of the system's that the user's side fetched already.
             // pacman checks its signature and hash before it is used.
@@ -390,7 +404,7 @@ fn receive(input: &mut impl Read, release: &Release, repo: &Path, cache: &Path) 
             return Err(Fail::Forged(format!("{} is not the package {} {}.", p.file, p.name, p.version)));
         }
     }
-    Ok(())
+    Ok(asked)
 }
 
 fn pkginfo(path: &Path) -> Result<String, String> {

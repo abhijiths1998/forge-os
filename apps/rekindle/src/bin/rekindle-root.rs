@@ -9,7 +9,8 @@
 //! From pacman hooks only:
 //!   rekindle-root kernel-default | removes PACKAGE | screen
 //!
-//! Nothing here takes a path, a package name or a command from the caller.
+//! Nothing here takes a path or a command from the caller. Package names only
+//! as the clean-up choice sent with a download, held to a fixed set.
 
 use rekindle::root::{self, Fail, Phase, Ready, State};
 use rekindle::sys::Sys;

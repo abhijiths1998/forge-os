@@ -60,6 +60,7 @@ class _Card {
 class _UpdatesPageState extends State<UpdatesPage> {
   Map<String, dynamic> _s = const {};
   String? _busy;
+  bool _largest = false;
   String? _error;
   /// The apps just updated without a restart, to name them.
   List<String> _updated = const [];
@@ -181,6 +182,87 @@ class _UpdatesPageState extends State<UpdatesPage> {
     return n.length < 2 ? n.join() : '${n.take(n.length - 1).join(', ')} and ${n.last}';
   }
 
+  /// Names a person knows, for the large packages of Arch's.
+  static const _plain = {
+    'linux': 'Linux kernel',
+    'linux-headers': 'Linux kernel headers',
+    'linux-lts': 'Linux long-term kernel',
+    'linux-zen': 'Linux Zen kernel',
+    'linux-zen-headers': 'Linux Zen kernel headers',
+    'nvidia-utils': 'NVIDIA graphics driver',
+    'nvidia-open-dkms': 'NVIDIA kernel driver',
+    'opencl-nvidia': 'NVIDIA compute driver',
+    'cuda': 'NVIDIA CUDA toolkit',
+    'cccl': 'NVIDIA CUDA libraries',
+    'ollama-cuda': 'Ollama for NVIDIA CUDA',
+    'ollama-vulkan': 'Ollama for Vulkan',
+    'mesa': 'Graphics libraries (Mesa)',
+    'llvm-libs': 'Compiler libraries (LLVM)',
+    'glibc': 'C library (glibc)',
+    'brave-bin': 'Brave browser',
+  };
+
+  static String _name(String package) {
+    final plain = _plain[package];
+    if (plain != null) return plain;
+    if (package == 'linux-firmware') return 'Hardware firmware';
+    const firmware = 'linux-firmware-';
+    if (package.startsWith(firmware)) return 'Hardware firmware for ${_title(package.substring(firmware.length))}';
+    return _title(package);
+  }
+
+  /// What is coming: Forge's part, Arch's, both together, and Arch's largest.
+  List<Widget> _offer(StillWater s, Map<String, dynamic> a) {
+    final forgeBytes = a['forge_bytes'] as num?, systemBytes = a['system_bytes'] as num?;
+    // An older rekindle doesn't say the parts.
+    if (forgeBytes == null || systemBytes == null) return const [];
+    final ready = _s['state'] == 'ready';
+    String left(num bytes) => ready || bytes == 0 ? 'downloaded' : _size(bytes);
+    String count(int n) => n == 1 ? '1 package' : '$n packages';
+    final forge = _apps.length;
+    final system = (a['system_packages'] as num?)?.toInt() ?? 0;
+    final largest = [for (final n in a['largest'] as List? ?? const []) n as Map<String, dynamic>];
+    Widget line(String what, String size, TextStyle style) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: MergeSemantics(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(what, style: style)),
+              const SizedBox(width: 16),
+              Text(size, style: style),
+            ]),
+          ),
+        );
+    return [
+      const SizedBox(height: 14),
+      if (forge > 0) line('Forge, ${count(forge)}', left(forgeBytes), s.body),
+      if (system > 0) line('System (Arch), ${count(system)}', left(systemBytes), s.body),
+      if (system > 0 && largest.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Semantics(
+              expanded: _largest,
+              child: PillButton(
+                  palette: p,
+                  label: _largest ? 'Hide largest' : 'Largest',
+                  onTap: () => setState(() => _largest = !_largest)),
+            ),
+          ),
+        ),
+        if (_largest)
+          for (final n in largest)
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: line(_name('${n['name']}'),
+                  '${_size((n['bytes'] as num?) ?? 0)}${n['here'] == true || ready ? ', downloaded' : ''}', s.small),
+            ),
+      ],
+      if (forge > 0 && system > 0 && !ready && forgeBytes + systemBytes > 0)
+        line('Total to download', left(forgeBytes + systemBytes), s.strong),
+    ];
+  }
+
   String _parts(Map<String, dynamic> a) {
     final system = (a['system_packages'] as num?)?.toInt() ?? 0;
     final kernel = a['kernel'];
@@ -208,9 +290,10 @@ class _UpdatesPageState extends State<UpdatesPage> {
         return _Card(count == 1 ? '1 app has an update' : '$count apps have updates', '${_list(_apps)}. No restart needed.',
             button: 'Update', act: _update);
       case 'available':
-        final size = _size((a?['download_bytes'] as num?) ?? 0);
+        // The sizes are listed below; an older rekindle has only the total.
+        final size = a?['forge_bytes'] == null ? ': ${_size((a?['download_bytes'] as num?) ?? 0)} to download' : '';
         return _Card(forge ? 'Forge $version is here' : 'System updates are here',
-            '${_parts(a!)}: $size to download. One password now, and a restart at the end.',
+            '${_parts(a!)}$size. One password now, and a restart at the end.',
             button: 'Update', act: _update);
       case 'ready':
         return _Card(forge ? 'Forge $version is ready' : 'Updates are ready',
@@ -354,6 +437,8 @@ class _UpdatesPageState extends State<UpdatesPage> {
             if (card.button != null) PillButton(palette: p, label: card.button!, filled: card.filled, onTap: card.act),
           ]),
         ]),
+        if (_available != null && const {'available', 'ready', 'downloading'}.contains(_s['state']))
+          ..._offer(s, _available!),
         if (const {'downloading', 'preparing', 'updating', 'paused'}.contains(_s['state'])) ...[
           const SizedBox(height: 18),
           // A node of its own, so that a screen reader can come back to it.
@@ -394,6 +479,16 @@ class _UpdatesPageState extends State<UpdatesPage> {
       ]),
     );
   }
+
+  /// Off until chosen; chosen, it says when, and can be taken back until then.
+  Widget _choice(String what, String title, String text, bool chosen) => _tile(
+        title,
+        chosen ? '$text\nChosen: it happens with the next update.' : text,
+        Semantics(
+          label: title,
+          child: Switch(value: chosen, onChanged: (v) => _do(['choose', what, v ? 'on' : 'off'])),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -452,6 +547,21 @@ class _UpdatesPageState extends State<UpdatesPage> {
         ),
         toggle('download', 'Download by itself', 'Never on a phone hotspot or another metered connection'),
         toggle('early', 'Early versions', 'New things sooner, with more rough edges'),
+      ],
+      if (_s['choices'] case final Map<String, dynamic> choices) ...[
+        SectionLabel('Clean-up', palette: p),
+        if (choices['kernel'] case final Map<String, dynamic> kernel)
+          _choice('kernel', 'Start with the newest kernel', 'Arch’s newest kernel, instead of the one that starts now.',
+              kernel['chosen'] == true),
+        if (choices['remove'] case final Map<String, dynamic> remove)
+          _choice(
+              'remove',
+              'Remove what isn’t needed',
+              [
+                for (final n in remove['packages'] as List? ?? const [])
+                  '${_name('${(n as Map)['name']}')} (${_size((n['bytes'] as num?) ?? 0)})'
+              ].join(', '),
+              remove['chosen'] == true),
       ],
       if (held.isNotEmpty || merged.isNotEmpty || waits.isNotEmpty || cleaned.isNotEmpty || cleaning.isNotEmpty) ...[
         SectionLabel('Worth knowing', palette: p),

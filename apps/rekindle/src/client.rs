@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+mod choice;
 mod one_click;
 pub use one_click::Progress;
 
@@ -38,6 +39,21 @@ impl Default for Settings {
     }
 }
 
+/// Between the quiet downloads and between the notifications for Arch's
+/// updates alone: a week, less what the timer's own spread can add.
+const WEEK: u64 = 7 * 86400 - 4 * 3600;
+const LARGEST: usize = 5;
+
+/// One of the largest packages of Arch's that are coming.
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Item {
+    pub name: String,
+    pub bytes: u64,
+    /// Downloaded already.
+    pub here: bool,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
 pub struct Available {
@@ -47,6 +63,10 @@ pub struct Available {
     pub notes: Vec<feed::Note>,
     /// What still has to come over the network.
     pub download_bytes: u64,
+    /// The parts of that: Forge's and Arch's. None from before 2.0.2.
+    pub forge_bytes: Option<u64>,
+    pub system_bytes: Option<u64>,
+    pub largest: Vec<Item>,
     /// The Forge parts that change.
     pub forge_packages: Vec<String>,
     pub system_packages: usize,
@@ -86,6 +106,23 @@ pub struct Mine {
     pub welcomed: u64,
     /// Why the last "Update" stopped, when nothing else on the page says it.
     pub note: String,
+    /// Bytes of the download that were here before it began.
+    pub have: u64,
+    /// When the timer last downloaded by itself, and for which news.
+    pub fetched: u64,
+    pub fetched_forge: String,
+    pub fetched_urgent: String,
+    /// When the last notification was shown.
+    pub told: u64,
+}
+
+/// The clock of the weekly rhythm, which the tests can put forward.
+fn now() -> u64 {
+    #[cfg(feature = "test-hooks")]
+    if let Some(later) = std::env::var("REKINDLE_LATER").ok().and_then(|v| v.parse::<u64>().ok()) {
+        return feed::now() + later;
+    }
+    feed::now()
 }
 
 pub struct Client {
@@ -334,13 +371,12 @@ impl Client {
         if let Err(e) = self.database(&channel, &release) {
             return self.trouble(&mut mine, e);
         }
-        mine.checked = feed::now();
+        mine.checked = now();
         mine.offline = false;
         mine.refused.clear();
         mine.failed.clear();
         mine.waiting.clear();
         mine.system_waits.clear();
-        let installed = self.sys.installed_version();
         let worked = match self.work_out(&channel, &release) {
             Ok((_, w)) => w,
             Err(Why::Waiting(why)) => {
@@ -363,48 +399,65 @@ impl Client {
             mine.ready = false;
             return self.save(&mine);
         }
+        let offer = self.offer(&channel, &release, &worked);
+        if mine.available.as_ref().is_none_or(|a| a.set != offer.set) {
+            mine.ready = false;
+        }
+        mine.available = Some(offer);
+        self.save(&mine)
+    }
+
+    /// The update as the page says it, with what is still to download.
+    fn offer(&self, channel: &Channel, release: &Release, worked: &Worked) -> Available {
         let ours: Vec<String> =
             worked.coming.iter().filter(|l| plan::is_ours(l)).map(|l| plan::name_of(l).to_string()).collect();
-        let forge = !ours.is_empty() && feed::compare(&release.version, &installed).is_gt();
+        let forge = !ours.is_empty() && feed::compare(&release.version, &self.sys.installed_version()).is_gt();
         let files: u64 = self
-            .wanted(&release, &worked)
+            .wanted(release, worked)
             .iter()
             .filter(|f| !self.files().join(&f.name).exists())
             .map(|f| f.size)
             .sum();
-        let system: u64 = worked
+        // pacman says 0 for what is in its own cache; the file says how large.
+        let mut system: Vec<Item> = worked
             .coming
             .iter()
             .filter(|l| !plan::is_ours(l))
-            .filter(|l| !self.has_package(plan::name_of(l), plan::version_of(l)))
-            .filter_map(|l| l.rsplit(' ').next()?.parse::<u64>().ok())
-            .sum();
-        let set = worked.id();
-        if mine.available.as_ref().is_none_or(|a| a.set != set) {
-            mine.ready = false;
-        }
-        mine.available = Some(Available {
+            .map(|l| {
+                let name = plan::name_of(l);
+                let here = self.cached(name, plan::version_of(l));
+                let listed = l.rsplit(' ').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                Item { name: name.into(), bytes: here.unwrap_or(listed), here: here.is_some() }
+            })
+            .collect();
+        let still: u64 = system.iter().filter(|i| !i.here).map(|i| i.bytes).sum();
+        system.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
+        system.truncate(LARGEST);
+        Available {
             version: release.version.clone(),
             forge,
             notes: if forge { release.notes.clone() } else { vec![] },
-            download_bytes: system + files,
+            download_bytes: still + files,
+            forge_bytes: Some(files),
+            system_bytes: Some(still),
+            largest: system,
             forge_packages: ours,
             system_packages: worked.system(),
             kernel: worked.new_kernel(&running_kernel(&self.sys)),
             restart: worked.restart,
             urgent: channel.urgent.clone(),
-            set,
-        });
-        self.save(&mine)
+            set: worked.id(),
+        }
     }
 
-    /// Whether a system package is already in a cache.
-    fn has_package(&self, name: &str, version: &str) -> bool {
+    /// The size of a system package that is already in a cache.
+    fn cached(&self, name: &str, version: &str) -> Option<u64> {
         let start = format!("{name}-{version}-");
-        [self.cache.join("seed"), self.sys.path(SYSTEM_CACHE)].iter().any(|d| {
-            std::fs::read_dir(d).into_iter().flatten().flatten().any(|e| {
+        [self.cache.join("seed"), self.sys.path(SYSTEM_CACHE)].iter().find_map(|d| {
+            std::fs::read_dir(d).into_iter().flatten().flatten().find_map(|e| {
                 let n = e.file_name().to_string_lossy().into_owned();
-                n.starts_with(&start) && (n.ends_with(".pkg.tar.zst") || n.ends_with(".pkg.tar.xz"))
+                let package = n.starts_with(&start) && (n.ends_with(".pkg.tar.zst") || n.ends_with(".pkg.tar.xz"));
+                package.then(|| e.metadata().map_or(0, |m| m.len()))
             })
         })
     }
@@ -442,6 +495,7 @@ impl Client {
         mine.refused.clear();
         mine.failed.clear();
         mine.ready = false;
+        mine.have = 0;
         self.save(&mine)?;
         if let Err(e) = self.database(&channel, &release) {
             return self.trouble(&mut mine, e);
@@ -458,14 +512,14 @@ impl Client {
                 let _ = std::fs::remove_file(e.path());
             }
         }
-        let need = mine.available.as_ref().map_or(0, |a| a.download_bytes);
+        let offer = self.offer(&channel, &release, &worked);
+        let need = offer.download_bytes;
+        mine.available = Some(offer);
         if free_space(&self.files()) < need.saturating_add(500 << 20) {
             return self.trouble(&mut mine, Err(Get::Failed("There is not enough room for the download.".into())));
         }
-        if let Err(e) = self.all_files(&channel, files) {
-            return self.trouble(&mut mine, e);
-        }
-        // So that "ready" means ready: the system's packages too.
+        // The system's packages that are not coming any more, so that only the
+        // difference is fetched.
         let seed = self.cache.join("seed");
         std::fs::create_dir_all(&seed).map_err(|e| e.to_string())?;
         let wanted: Vec<String> = worked
@@ -478,6 +532,19 @@ impl Client {
                 let _ = std::fs::remove_file(e.path());
             }
         }
+        mine.have = [self.files(), seed.clone()]
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
+            .filter(|e| !e.file_name().to_string_lossy().ends_with(".part"))
+            .filter_map(|e| e.metadata().ok())
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .sum();
+        self.save(&mine)?;
+        if let Err(e) = self.all_files(&channel, files) {
+            return self.trouble(&mut mine, e);
+        }
+        // So that "ready" means ready: the system's packages too.
         let caches = [seed.to_string_lossy().into_owned(), self.sys.path(SYSTEM_CACHE).to_string_lossy().into_owned()];
         let fetch = [worked.operation(true), "--cachedir", &caches[0], "--cachedir", &caches[1]];
         if let Err(e) = self.pacman(&config, &worked.arguments(&fetch)) {
@@ -555,7 +622,8 @@ impl Client {
     }
 
     /// Writes the download for root to check: no paths, only names and bytes.
-    fn send(&self, to: &mut impl Write) -> Result<(), String> {
+    /// `choice` is a clean-up chosen since the last update.
+    fn send(&self, to: &mut impl Write, choice: Option<&[u8]>) -> Result<(), String> {
         let e = |e: std::io::Error| e.to_string();
         let file = |to: &mut dyn Write, name: &str, at: &Path| -> Result<(), String> {
             let mut f = std::fs::File::open(at).map_err(e)?;
@@ -583,6 +651,9 @@ impl Client {
             {
                 file(to, &format!("seed/{name}"), &entry.path())?;
             }
+        }
+        if let Some(mut choice) = choice {
+            bundle::entry(to, "choices.json", choice.len() as u64, &mut choice).map_err(e)?;
         }
         bundle::end(to).map_err(e)
     }
@@ -622,8 +693,10 @@ impl Client {
         let mut stdin = child.stdin.take().ok_or("no pipe")?;
         let out = child.stdout.take().ok_or("no pipe")?;
         let (mut said, mut refused) = (String::new(), false);
+        let choice = self.choice_to_send();
         let sent = std::thread::scope(|s| {
-            let sender = s.spawn(move || self.send(&mut stdin));
+            let asked = choice.as_deref();
+            let sender = s.spawn(move || self.send(&mut stdin, asked));
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
                 if let Some(step) = v["step"].as_str() {
@@ -645,6 +718,7 @@ impl Client {
         let status = child.wait().map_err(|e| e.to_string())?;
         mine.step.clear();
         if status.success() {
+            self.choice_taken(choice);
             let root = State::load(&self.sys);
             let restart = root.phase == Phase::Prepared;
             if !restart {
@@ -680,6 +754,7 @@ impl Client {
         let _ = std::fs::remove_dir_all(self.cache.join("seed"));
         mine.available = None;
         mine.ready = false;
+        mine.have = 0;
         mine.notified.clear();
     }
 
@@ -823,7 +898,8 @@ impl Client {
             "quiet_since": run.as_ref().and_then(|r| quiet_since(r, now)),
             "run": run.is_some(),
             "note": if run.is_some() { "" } else { mine.note.as_str() },
-            "downloaded_bytes": done,
+            "downloaded_bytes": done.saturating_sub(mine.have),
+            "choices": self.choices_said(),
             "tonight": root.tonight,
             "checked": mine.checked,
             "held": mine.held,
@@ -865,7 +941,7 @@ impl Client {
         }
         let mut mine = self.mine();
         let every = if settings.look == "weekly" { 7 * 86400 - 4 * 3600 } else { 20 * 3600 };
-        if feed::now().saturating_sub(mine.checked) < every {
+        if now().saturating_sub(mine.checked) < every {
             // A failure is said at the next full look.
             let Ok((c, _)) = self.feed(&mut mine) else { return Ok(()) };
             if c.urgent.is_empty() || c.urgent == mine.urgent_told {
@@ -878,22 +954,38 @@ impl Client {
         if a.set == mine.skipped || (matches!(root.phase, Phase::WentBack | Phase::Failed) && a.set == root.set) {
             return Ok(());
         }
-        if settings.download && !self.metered() {
+        // Arch changes every day: downloaded once a week, unless there is news.
+        let mine = self.mine();
+        let news = (a.forge && mine.fetched_forge != a.version)
+            || (!a.urgent.is_empty() && mine.fetched_urgent != a.urgent);
+        let due = mine.ready || news || now().saturating_sub(mine.fetched) >= WEEK;
+        if settings.download && due && !self.metered() {
             self.download()?;
+            if !mine.ready {
+                let mut mine = self.mine();
+                mine.fetched = now();
+                if a.forge {
+                    mine.fetched_forge = a.version.clone();
+                }
+                mine.fetched_urgent = a.urgent.clone();
+                self.save(&mine)?;
+            }
         }
         self.tell()
     }
 
-    /// One notification, and no other until an update has been installed, a
-    /// new Forge version comes or a fix is urgent.
+    /// A new Forge version and an urgent fix are told at once, once. Arch's
+    /// updates alone: at most one notification a week.
     fn tell(&self) -> Result<(), String> {
         let mut mine = self.mine();
         let Some(a) = mine.available.clone() else { return Ok(()) };
         let mark = if a.forge { format!("forge {}", a.version) } else { "system".into() };
         let urgent = !a.urgent.is_empty() && a.urgent != mine.urgent_told;
-        if !urgent && (mine.notified == mark || (!a.forge && !mine.notified.is_empty())) {
+        let due = if a.forge { mine.notified != mark } else { now().saturating_sub(mine.told) >= WEEK };
+        if !urgent && !due {
             return Ok(());
         }
+        mine.told = now();
         mine.notified = mark;
         mine.urgent_told = a.urgent.clone();
         self.save(&mine)?;

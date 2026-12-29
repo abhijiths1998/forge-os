@@ -6,7 +6,7 @@ The page is "Updates" in Temper. Design: `docs/design/updates`.
 
 ## What the user sees
 
-One button, "Update". Forge looks for updates once a day and downloads them quietly.
+One button, "Update". Forge looks for updates once a day and downloads them quietly (Arch's alone once a week, see below).
 The click asks for the password once and then does the rest by itself: download, check,
 prepare, trial driver builds, a 60 s countdown ("Restart now" / "Later"), restart, install.
 The computer comes back updated. If it doesn't start properly, it goes back by itself.
@@ -207,6 +207,12 @@ Nothing happens on a computer without a choices file. Two choices:
 
     {"newest_kernel": true, "remove": ["linux-zen", "linux-zen-headers", "ollama-cuda", "cuda", "cccl"]}
 
+- **On the page** (from 2.0.2 on). Where `linux` is installed but neither running nor set as the default, "Start with
+  the newest kernel"; where any of the five packages is installed, "Remove what isn't needed" with names and sizes.
+  Both off. A choice waits in `~/.config/rekindle/chosen.json`, which root never reads, goes along with the next
+  download and is taken under that update's password, only if it names nothing outside the set. Then, and only
+  then, root's copy is replaced. It can be changed or taken back until the update; with nothing to update, it waits.
+  Taking back a choice that is in the home's `choices.json` while root has no copy changes that file at once.
 - **Where.** Root's copy is `/var/lib/rekindle/choices.json`. The Rekindle that installs 2.0.2 is the old one and
   cannot pass a choice on, so when root has no copy it also takes `~/.config/rekindle/choices.json` of a member of
   `wheel`: a plain file of that person's, no link anywhere below the home, not writable by others, at most 4 kB, no
@@ -220,14 +226,29 @@ Nothing happens on a computer without a choices file. Two choices:
 - **Going back cancels the kernel choice** (user's "Go back", or after failed starts; not a power cut or a failure
   while installing): the system gone back to gets a root copy of the choices with `newest_kernel` off, and the page
   says why. Removing stays chosen. The Rekindle that installs 2.0.2 cannot do this: going back from that one
-  update, the next update switches the kernel again. To ask for it again, root edits the root copy.
+  update, the next update switches the kernel again. To ask for it again, choose it on the page.
 - **Packages** (the watch service, only after the new system is marked good and somebody is logged in):
   `ollama-vulkan` replaces `ollama-cuda`; `ollama` and `opencl-nvidia` are marked as wanted; nothing is removed if
   pacman would take anything else along. The running kernel and the last one with the driver stay. Without a
   network or with pacman busy it is tried again at the next start; it never marks the update bad.
 - What was done is in `/var/lib/rekindle/cleanup.json` and on the page.
 
+## What is coming, and the weekly rhythm (2.0.2)
+
+- **The offer** is two lines, Forge and System (Arch), each with its number of packages and what is still to
+  download (nothing that is in a cache), and one total; "Largest" opens Arch's five largest. One button: all or
+  nothing. `rekindle status --json` adds `available.forge_bytes`, `system_bytes`, `largest` (`name`, `bytes`,
+  `here`) and, at the top, `choices` (null, or `kernel` and `remove`, each with `chosen`). Older pages ignore them.
+- **Forge releases and urgent fixes** (the quick lane) are downloaded and told at once, as before.
+- **Arch's updates alone** are downloaded by themselves at most once a week, and told at most once a week (7 days
+  less the timer's 4 hours). The same while a Forge release that is already here waits to be installed. So a package
+  Arch rebuilds is not fetched again within the week. "Download by itself" off or a metered line: nothing is
+  fetched; the weekly notice still comes.
+- "Look for updates: daily / weekly / when I ask" still decides how often it looks, and the daily look can find
+  that the downloaded set is behind: the page then says what is still missing, and "Update" fetches only that.
+
 ## How far it is (2.0.2)
+
 
 One list of steps with weights (`apps/rekindle/src/progress.rs`), used by the user's side while the update is made
 ready and by root at the restart, so both say the same number:

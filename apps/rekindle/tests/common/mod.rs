@@ -524,6 +524,20 @@ impl Computer {
         (out.status.success(), status)
     }
 
+    pub fn home(&self) -> PathBuf {
+        self.dir.join("home")
+    }
+
+    /// The same, `days` from now by the clock of the weekly rhythm.
+    pub fn client_later(&self, days: u64, args: &[&str]) -> serde_json::Value {
+        let mut c = Command::new(CLIENT);
+        self.env(&mut c);
+        c.env("REKINDLE_LATER", (days * 86400).to_string());
+        let out = c.arg("--json").args(args).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+        serde_json::from_slice(out.stdout.split(|b| *b == b'\n').rfind(|l| !l.is_empty()).unwrap()).unwrap()
+    }
+
     /// `rekindle ...` left running; `countdown` in seconds.
     pub fn spawn(&self, args: &[&str], countdown: u64) -> std::process::Child {
         let mut c = Command::new(CLIENT);

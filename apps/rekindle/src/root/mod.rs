@@ -9,7 +9,7 @@ mod screen;
 mod undo;
 mod update;
 
-pub use cleanup::{Record, kernel_default, record, removes};
+pub use cleanup::{Choices, Record, kept_choices, kernel_default, offer, parse as parse_choices, record, removes};
 pub use prepare::{Fail, Ready, prepare, stage};
 pub use screen::{THEME, screen};
 pub use undo::arm;

@@ -56,7 +56,7 @@ fn keep(sys: &Sys, record: &Record) {
     }
 }
 
-fn parse(bytes: &[u8]) -> Result<Choices, String> {
+pub fn parse(bytes: &[u8]) -> Result<Choices, String> {
     let c: Choices = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     match c.remove.iter().find(|n| !REMOVABLE.contains(&n.as_str())) {
         Some(other) => Err(format!("{other:?} is not something a clean-up may remove")),
@@ -92,6 +92,62 @@ pub fn choices(sys: &Sys) -> Choices {
         println!("The clean-up choices could not be kept: {e}");
     }
     c
+}
+
+/// Root's copy as it is, readable by anyone; nothing is taken from a home.
+pub fn kept_choices(sys: &Sys) -> Option<Choices> {
+    std::fs::read(file(sys, "choices.json")).ok().map(|b| parse(&b).unwrap_or_default())
+}
+
+/// The choice handed over with an update, under its password: the only way
+/// root's copy is replaced. One that names anything else is not taken, the
+/// page says why, and the update goes on.
+pub(super) fn take(sys: &Sys, asked: &[u8]) -> Result<(), String> {
+    let mut record = record(sys);
+    match parse(asked) {
+        Ok(new) => {
+            let data = serde_json::to_vec(&new).map_err(|e| e.to_string())?;
+            write_atomic(&file(sys, "choices.json"), &data).map_err(|e| format!("cannot keep the clean-up choice: {e}"))?;
+            // Asked for again after it was done once: it is done again.
+            if new.newest_kernel {
+                record.kernel_done = false;
+            }
+            record.kernel_why.clear();
+            record.packages_why.clear();
+        }
+        Err(why) => {
+            println!("The clean-up choice is not taken: {why}.");
+            record.packages_why = format!("the choice was not taken, {why}");
+        }
+    }
+    keep(sys, &record);
+    Ok(())
+}
+
+/// What could be cleaned up here: whether Arch's newest kernel is installed but
+/// not the default, and which of the removable packages are installed, with
+/// the room each takes.
+pub fn offer(sys: &Sys) -> (bool, Vec<(String, u64)>) {
+    let grub = std::fs::read_to_string(sys.path("etc/default/grub"));
+    let kernel = installed(sys, "linux")
+        && running_kernel(sys) != "linux"
+        && grub.is_ok_and(|g| !g.lines().any(|l| l.trim() == format!("{TOP}\"/boot/{LINUX}\"")));
+    let db = sys.path("var/lib/pacman/local");
+    let mut packages: Vec<(String, u64)> = std::fs::read_dir(db)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let folder = e.file_name().to_string_lossy().into_owned();
+            let name = folder.rsplitn(3, '-').nth(2)?;
+            let name = REMOVABLE.iter().find(|r| **r == name)?.to_string();
+            let desc = std::fs::read_to_string(e.path().join("desc")).unwrap_or_default();
+            let size = desc.lines().skip_while(|l| *l != "%SIZE%").nth(1).and_then(|s| s.parse().ok());
+            Some((name, size.unwrap_or(0)))
+        })
+        .collect();
+    packages.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+    (kernel, packages)
 }
 
 /// (uid, home) of the members of `wheel`.
