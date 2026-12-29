@@ -7,7 +7,8 @@
 # SCENARIO=soname makes the machine for an Arch update that would take a library
 # away from a Forge program, instead of the one for going back. SCENARIO=dkms
 # makes one with three kernels and a driver that builds for the running one only.
-# SCENARIO=repo: the signed [forge-os] repository beside Rekindle.
+# SCENARIO=repo: the signed [forge-os] repository beside Rekindle. SCENARIO=click:
+# "Update", once, from click to the new version.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"

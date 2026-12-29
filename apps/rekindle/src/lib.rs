@@ -5,6 +5,7 @@ pub mod bundle;
 pub mod client;
 pub mod plan;
 pub mod root;
+pub mod session;
 pub mod sys;
 
 /// Signatures and the rules of the feed, shared with the setup.

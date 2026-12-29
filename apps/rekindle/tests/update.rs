@@ -1169,3 +1169,278 @@ fn a_signature_left_by_pacman_does_not_stop_the_install() {
     assert_eq!(st["phase"], "installed", "{st}");
     assert!(!s.pc.root().join("var/lib/pacman/sync/forge-os.db.sig").exists());
 }
+
+// "Update": one click, one password, and the rest by itself.
+
+/// Waits until the page would show `state`, and gives that status.
+fn until(pc: &Computer, state: &str) -> serde_json::Value {
+    let mut last = serde_json::Value::Null;
+    for _ in 0..600 {
+        last = pc.client(&["status"]).1;
+        if last["state"] == state {
+            return last;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("never {state}: {last}");
+}
+
+fn finished(child: std::process::Child) -> (bool, String) {
+    let out = child.wait_with_output().unwrap();
+    (out.status.success(), text(&out))
+}
+
+fn called(pc: &Computer, what: &str) -> usize {
+    read(pc.dir.join("calls")).lines().filter(|l| l.starts_with(what)).count()
+}
+
+fn restarts(pc: &Computer) -> usize {
+    read(pc.dir.join("systemctl")).lines().filter(|l| *l == "reboot").count()
+}
+
+/// The root part has gone, so what was allowed has ended.
+fn helper_gone(pc: &Computer) {
+    let pid: i32 = read(pc.dir.join("helper.pid")).trim().parse().unwrap();
+    for _ in 0..100 {
+        let stat = read(format!("/proc/{pid}/stat"));
+        if stat.is_empty() || stat.contains(") Z ") {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("the helper is still there");
+}
+
+fn not_prepared(s: &Start) {
+    assert!(!s.pc.root().join("system-update").is_symlink());
+    assert_ne!(s.pc.root_state()["phase"], "prepared");
+    assert_eq!(restarts(&s.pc), 0);
+    old_system(&s.pc);
+}
+
+#[test]
+fn one_click_and_one_password_do_the_whole_update() {
+    let s = start("click");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    let (ok, said) = finished(s.pc.spawn(&["update", "--here"], 1));
+    assert!(ok, "{said}");
+    assert_eq!(called(&s.pc, "pkexec "), 1);
+    assert_eq!(restarts(&s.pc), 1);
+    assert!(s.pc.root().join("system-update").is_symlink());
+    helper_gone(&s.pc);
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    let got = s.pc.installed();
+    assert!(got.contains("hearth 1.0-2") && got.contains("linux 6.2-1"), "{got}");
+}
+
+#[test]
+fn a_dismissed_password_downloads_nothing() {
+    let s = start("dismissed");
+    s.release_21();
+    write(s.pc.dir.join("dismiss"), "");
+    let (ok, said) = finished(s.pc.spawn(&["update", "--here"], 1));
+    assert!(!ok && said.contains("The password was not given."), "{said}");
+    let st = s.pc.client(&["status"]).1;
+    assert_eq!(st["state"], "available", "{st}");
+    assert_eq!(st["note"], "The password was not given.");
+    let asked = s.pc.feed.log.lock().unwrap().clone();
+    assert!(!asked.iter().any(|p| p.contains(".pkg.")), "{asked:?}");
+    assert_eq!(s.pc.root_state(), serde_json::Value::Null);
+}
+
+#[test]
+fn a_helper_that_dies_in_the_middle_is_said() {
+    let s = start("helperdies");
+    s.release_21();
+    s.pc.feed.slow.store(20_000, Ordering::SeqCst);
+    let run = s.pc.spawn(&["update", "--here"], 1);
+    for _ in 0..200 {
+        if s.pc.client(&["status"]).1["message"].as_str().unwrap().starts_with("Downloading") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    ok(Command::new("kill").arg(read(s.pc.dir.join("helper.pid")).trim()));
+    let (worked, said) = finished(run);
+    assert!(!worked && said.contains("stopped unexpectedly"), "{said}");
+    assert!(s.pc.client(&["status"]).1["note"].as_str().unwrap().contains("stopped unexpectedly"));
+    not_prepared(&s);
+}
+
+#[test]
+fn a_download_that_fails_after_the_password_ends_the_permission() {
+    let s = start("dlfails");
+    let dir = s.release_21();
+    std::fs::remove_file(dir.join("etch-1.0-2-any.pkg.tar.zst")).unwrap();
+    let (ok, said) = finished(s.pc.spawn(&["update", "--here"], 1));
+    assert!(!ok && said.contains("is not on the server"), "{said}");
+    assert_eq!(called(&s.pc, "pkexec "), 1);
+    helper_gone(&s.pc);
+    assert_eq!(s.pc.client(&["status"]).1["state"], "failed");
+    not_prepared(&s);
+}
+
+#[test]
+fn the_countdown_can_be_cancelled() {
+    let s = start("uncount");
+    s.release_21();
+    let run = s.pc.spawn(&["update", "--here"], 30);
+    let st = until(&s.pc, "countdown");
+    assert!(st["seconds"].as_u64().unwrap() > 20, "{st}");
+    assert!(st["run"] == true && st["percent"] == 100, "{st}");
+    let (worked, st) = s.pc.client(&["cancel"]);
+    assert!(worked, "{st}");
+    let (worked, said) = finished(run);
+    assert!(worked, "{said}");
+    assert_eq!(called(&s.pc, "pkexec "), 1);
+    helper_gone(&s.pc);
+    not_prepared(&s);
+}
+
+#[test]
+fn later_keeps_it_prepared_and_tonight_needs_no_second_password() {
+    let s = start("later");
+    s.release_21();
+    let run = s.pc.spawn(&["update", "--here"], 30);
+    until(&s.pc, "countdown");
+    s.pc.client(&["later"]);
+    let st = until(&s.pc, "needs-restart");
+    assert!(st["run"] == true && st["tonight"] == false, "{st}");
+    assert!(s.pc.root().join("system-update").is_symlink());
+    s.pc.client(&["tonight"]);
+    let (worked, said) = finished(run);
+    assert!(worked, "{said}");
+    let st = s.pc.client(&["status"]).1;
+    assert!(st["state"] == "needs-restart" && st["tonight"] == true, "{st}");
+    assert!(read(s.pc.dir.join("systemctl")).contains("start rekindle-tonight.service"));
+    assert_eq!((called(&s.pc, "pkexec "), restarts(&s.pc)), (1, 0));
+}
+
+#[test]
+fn no_restart_by_itself_while_something_holds_it() {
+    let s = start("held");
+    s.release_21();
+    write(
+        s.pc.dir.join("inhibitors"),
+        r#"[{"who":"Brave","what":"shutdown","why":"x","mode":"delay"},{"who":"Smelter","what":"shutdown:sleep","why":"Writing a stick","mode":"block"}]"#,
+    );
+    let run = s.pc.spawn(&["update", "--here"], 1);
+    let st = until(&s.pc, "waiting-restart");
+    assert_eq!(st["message"], "Smelter is keeping the computer on (Writing a stick).");
+    assert!(read(s.pc.dir.join("notified")).contains("the restart waits"));
+    write(s.pc.dir.join("locked"), "");
+    std::fs::remove_file(s.pc.dir.join("inhibitors")).unwrap();
+    for (file, why) in [("locked", "The screen is locked."), ("away", "Nobody seems to be at the computer.")] {
+        write(s.pc.dir.join(file), "");
+        for _ in 0..100 {
+            if s.pc.client(&["status"]).1["message"] == why {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(s.pc.client(&["status"]).1["message"], why);
+        assert_eq!(restarts(&s.pc), 0);
+        std::fs::remove_file(s.pc.dir.join(file)).unwrap();
+        if file == "locked" {
+            write(s.pc.dir.join("away"), "");
+        }
+    }
+    let (worked, said) = finished(run);
+    assert!(worked, "{said}");
+    assert_eq!((restarts(&s.pc), called(&s.pc, "pkexec ")), (1, 1));
+}
+
+#[test]
+fn closing_the_window_does_not_stop_it_and_opening_shows_where_it_is() {
+    let s = start("window");
+    s.release_21();
+    s.pc.feed.slow.store(1500, Ordering::SeqCst);
+    // As the page does it: the command returns, the run goes on by itself.
+    let (worked, st) = s.pc.client(&["update"]);
+    assert!(worked && st["run"] == true, "{st}");
+    let (worked, st) = s.pc.client(&["status"]);
+    assert!(worked && st["state"] == "updating" && st["percent"].as_u64().is_some(), "{st}");
+    s.pc.client(&["update"]);
+    for _ in 0..300 {
+        if restarts(&s.pc) > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!((restarts(&s.pc), called(&s.pc, "pkexec ")), (1, 1));
+}
+
+#[test]
+fn logging_out_or_cancel_ends_it_during_the_download() {
+    for (name, how) in [("logout", "loggedout"), ("dlcancel", "cancel")] {
+        let s = start(name);
+        s.release_21();
+        s.pc.feed.slow.store(20_000, Ordering::SeqCst);
+        let run = s.pc.spawn(&["update", "--here"], 1);
+        for _ in 0..200 {
+            if s.pc.client(&["status"]).1["message"].as_str().unwrap().starts_with("Downloading") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let began = std::time::Instant::now();
+        if how == "cancel" {
+            s.pc.client(&["cancel"]);
+        } else {
+            write(s.pc.dir.join(how), "");
+        }
+        let (worked, said) = finished(run);
+        assert_eq!(worked, how == "cancel", "{said}");
+        assert!(began.elapsed().as_secs() < 10);
+        helper_gone(&s.pc);
+        not_prepared(&s);
+    }
+}
+
+#[test]
+fn a_paused_download_goes_on_under_the_same_password() {
+    let s = start("pause");
+    s.release_21();
+    s.pc.feed.slow.store(2000, Ordering::SeqCst);
+    let run = s.pc.spawn(&["update", "--here"], 1);
+    for _ in 0..200 {
+        if s.pc.client(&["status"]).1["message"].as_str().unwrap().starts_with("Downloading") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    s.pc.client(&["pause"]);
+    until(&s.pc, "paused");
+    s.pc.client(&["resume"]);
+    let (worked, said) = finished(run);
+    assert!(worked, "{said}");
+    assert_eq!((restarts(&s.pc), called(&s.pc, "pkexec ")), (1, 1));
+}
+
+#[test]
+fn the_question_about_no_way_back_needs_no_second_password() {
+    let s = start("consent");
+    s.release_21();
+    write(s.pc.dir.join("nohome"), "");
+    let run = s.pc.spawn(&["update", "--here"], 1);
+    let st = until(&s.pc, "consent");
+    assert!(st["message"].as_str().unwrap().contains("no way back"), "{st}");
+    s.pc.client(&["without-undo"]);
+    let (worked, said) = finished(run);
+    assert!(worked, "{said}");
+    assert_eq!((restarts(&s.pc), called(&s.pc, "pkexec ")), (1, 1));
+}
+
+#[test]
+fn an_application_alone_needs_no_restart_and_no_countdown() {
+    let s = start("clickapp");
+    let new = [app(&s.pk, "etch", "1.0-2", &[])];
+    s.pc.publish("2.1", &new, &["cinder", "hearth"], Some("2.0"));
+    let (worked, said) = finished(s.pc.spawn(&["update", "--here"], 30));
+    assert!(worked, "{said}");
+    assert!(s.pc.installed().contains("etch 1.0-2"));
+    assert_eq!((restarts(&s.pc), called(&s.pc, "pkexec ")), (0, 1));
+    assert_eq!(s.pc.client(&["status"]).1["state"], "updated");
+}

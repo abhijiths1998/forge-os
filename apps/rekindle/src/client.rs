@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+mod one_click;
+pub use one_click::Progress;
+
 const HELPER: &str = "/usr/lib/rekindle/rekindle-root";
 const SYSTEM_CACHE: &str = "var/cache/pacman/pkg";
 
@@ -79,6 +82,8 @@ pub struct Mine {
     pub notified: String,
     pub urgent_told: String,
     pub welcomed: u64,
+    /// Why the last "Update" stopped, when nothing else on the page says it.
+    pub note: String,
 }
 
 pub struct Client {
@@ -679,6 +684,19 @@ impl Client {
         self.root_step(&["cancel"])
     }
 
+    /// Restarts into the prepared update, when no run is there to do it.
+    pub fn restart(&self) -> Result<(), String> {
+        // Kept for tonight, it has to be asked for again before a restart.
+        if State::load(&self.sys).tonight {
+            self.root_step(&["restart"])?;
+        }
+        self.sys.run("systemctl", &["reboot"]).map(|_| ())
+    }
+
+    pub fn tonight(&self) -> Result<(), String> {
+        self.root_step(&["tonight"])
+    }
+
     pub fn skip(&self) -> Result<(), String> {
         let mut mine = self.mine();
         if let Some(a) = &mine.available {
@@ -700,7 +718,20 @@ impl Client {
         let same = available.is_some_and(|a| a.set == root.set);
         // What root last did is newer than what was last seen here.
         let fresh = root.when >= mine.checked;
-        let (state, message) = if root.phase == Phase::Installing {
+        let run = self.running();
+        let (state, message) = if root.phase == Phase::Installing && !root.live {
+            ("installing", String::new())
+        } else if let Some(r) = run.as_ref().filter(|r| !r.state.is_empty()) {
+            let state = match r.state.as_str() {
+                "later" => "needs-restart",
+                "countdown" => "countdown",
+                "waiting-restart" => "waiting-restart",
+                "paused" => "paused",
+                "consent" => "consent",
+                _ => "updating",
+            };
+            (state, r.line.clone())
+        } else if root.phase == Phase::Installing {
             ("installing", String::new())
         } else if root.phase == Phase::Prepared {
             ("needs-restart", String::new())
@@ -743,6 +774,11 @@ impl Client {
             "needs_no_undo_consent": message.starts_with("NO-UNDO "),
             "installed": self.sys.installed_version(),
             "available": available,
+            // Where a run of "Update" is.
+            "percent": run.as_ref().and_then(|r| r.percent),
+            "seconds": run.as_ref().map_or(0, |r| r.seconds),
+            "run": run.is_some(),
+            "note": if run.is_some() { "" } else { mine.note.as_str() },
             "downloaded_bytes": done,
             "tonight": root.tonight,
             "checked": mine.checked,
@@ -864,7 +900,7 @@ impl Client {
         }
         let script = "a=$(notify-send -a Forge -i org.forgeos.temper -h boolean:suppress-sound:true -A open='Open Updates' -- \"$1\" \"$2\") && [ \"$a\" = open ] && exec temper --page updates";
         let mut c = Command::new("/usr/bin/systemd-run");
-        c.args(["--user", "--collect", "--quiet", "--", "/usr/bin/sh", "-c", script, "sh", head, text]);
+        c.args(["--user", "--collect", "--quiet", "--property=KillMode=process", "--", "/usr/bin/sh", "-c", script, "sh", head, text]);
         output(&mut c).map(|_| ())
     }
 }

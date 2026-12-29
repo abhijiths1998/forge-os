@@ -5,6 +5,8 @@ use rekindle::client::Client;
 
 const USAGE: &str = "usage: rekindle [--json] COMMAND
   status                     where things stand
+  update [--without-undo]    the whole update: one password, then by itself
+  restart | later | tonight | resume   answers to an update under way
   check                      look for updates
   download | pause           fetch them (goes on where it stopped)
   apply [--tonight] [--no-restart] [--without-undo]
@@ -49,11 +51,24 @@ fn main() {
 
 fn run(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
     match args {
-        ["status"] | [] => Ok(()),
+        ["status"] => {
+            if json {
+                client.seen();
+            }
+            Ok(())
+        }
+        [] => Ok(()),
+        ["update", flags @ ..] if flags.iter().all(|f| matches!(*f, "--without-undo" | "--here")) => {
+            let without_undo = flags.contains(&"--without-undo");
+            if flags.contains(&"--here") { client.update(without_undo) } else { start_update(client, without_undo) }
+        }
         ["check"] => client.check(),
         ["check", "--scheduled"] => client.scheduled(),
         ["download"] => client.download(),
-        ["pause"] => client.pause(),
+        ["pause"] => {
+            client.tell_run("pause")?;
+            client.pause()
+        }
         ["apply", flags @ ..] if flags.iter().all(|f| matches!(*f, "--tonight" | "--no-restart" | "--without-undo")) => {
             let tonight = flags.contains(&"--tonight");
             let restart = client.apply(tonight, flags.contains(&"--without-undo"), &mut |step| {
@@ -69,7 +84,10 @@ fn run(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
                 client.sys.run("systemctl", &["reboot"]).map(|_| ())
             }
         }
-        ["cancel"] => client.cancel(),
+        ["cancel"] => told(client, "cancel", || client.cancel()),
+        ["restart"] => told(client, "restart", || client.restart()),
+        ["tonight"] => told(client, "tonight", || client.tonight()),
+        [word @ ("later" | "resume" | "without-undo")] => told(client, word, || Ok(())),
         // The helper restarts by itself: the running system is no longer the one on disk.
         ["back"] => client.back(),
         ["skip"] => client.skip(),
@@ -77,6 +95,35 @@ fn run(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
         ["settings", rest @ ..] => settings(client, rest, json),
         _ => Err(USAGE.into()),
     }
+}
+
+/// The word goes to the run that is under way; without one, `alone` is done.
+fn told(client: &Client, word: &str, alone: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    if client.tell_run(word)? { Ok(()) } else { alone() }
+}
+
+/// The run is a process of its own group with nothing of ours to hold on to, so
+/// that it outlives the window that started it.
+fn start_update(client: &Client, without_undo: bool) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    if client.running().is_some() {
+        return Ok(());
+    }
+    let mut c = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    c.args(["update", "--here"]);
+    if without_undo {
+        c.arg("--without-undo");
+    }
+    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    let mut child = c.spawn().map_err(|e| format!("cannot start the update: {e}"))?;
+    for _ in 0..200 {
+        if client.running().is_some() || child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    Ok(())
 }
 
 fn settings(client: &Client, args: &[&str], json: bool) -> Result<(), String> {

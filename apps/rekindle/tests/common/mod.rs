@@ -108,7 +108,13 @@ systemctl)
     echo "$*" >>$D/systemctl ;;
 loginctl)
     if [ "$1" = list-sessions ]; then [ -f $D/session ] && echo "1 1000 me"
-    else printf 'Class=user\nType=wayland\nState=active\nTimestampMonotonic=0\n'; fi ;;
+    elif [ -f $D/loggedout ]; then echo State=closing
+    else
+        printf 'Class=user\nType=wayland\nState=active\nTimestampMonotonic=0\n'
+        [ -f $D/away ] && echo IdleHint=yes
+    fi ;;
+systemd-inhibit) cat $D/inhibitors 2>/dev/null || echo "[]" ;;
+hearthctl) [ -f $D/locked ] && echo "workspaces: *1T(0)   [locked]" || echo "workspaces: *1T(0)" ;;
 dkms)
     case "$*" in
     status) cat $D/dkms 2>/dev/null ;;
@@ -121,7 +127,7 @@ dkms)
     esac ;;
 busctl) cat $D/metered 2>/dev/null || echo "u 2" ;;
 notify-send) echo "$*" >>$D/notified ;;
-pkexec) [ -f $D/dismiss ] && exit 126; REKINDLE_ROOT=$REKINDLE_ROOT exec @HELPER@ "$@" ;;
+pkexec) [ -f $D/dismiss ] && exit 126; echo $$ >$D/helper.pid; REKINDLE_ROOT=$REKINDLE_ROOT exec @HELPER@ "$@" ;;
 esac
 die after
 exit 0
@@ -289,7 +295,7 @@ impl Computer {
         let stub = STUB.replace("@DIR@", dir.to_str().unwrap()).replace("@HELPER@", HELPER);
         write(dir.join("stub"), stub);
         ok(Command::new("chmod").arg("+x").arg(dir.join("stub")));
-        for n in ["pacman", "uname", "findmnt", "lsblk", "mount", "umount", "btrfs", "snapper", "grub-editenv", "plymouth", "systemctl", "loginctl", "dkms", "busctl", "notify-send", "pkexec"] {
+        for n in ["pacman", "uname", "findmnt", "lsblk", "mount", "umount", "btrfs", "snapper", "grub-editenv", "plymouth", "systemctl", "loginctl", "dkms", "busctl", "notify-send", "pkexec", "systemd-inhibit", "hearthctl"] {
             std::os::unix::fs::symlink(dir.join("stub"), root.join("usr/bin").join(n)).unwrap();
         }
         write(dir.join("uname"), "6.1\n");
@@ -452,7 +458,9 @@ impl Computer {
             .env("REKINDLE_ROOT", self.root())
             .env("REKINDLE_GOOD", "0")
             .env("REKINDLE_POLL", "1")
-            .env("REKINDLE_WAIT", "2");
+            .env("REKINDLE_WAIT", "2")
+            .env("REKINDLE_COUNTDOWN", "1")
+            .env("XDG_SESSION_ID", "1");
     }
 
     /// `rekindle --json ...`: whether it worked, and the status it printed.
@@ -464,6 +472,19 @@ impl Computer {
         let status = serde_json::from_str(text.lines().last().unwrap_or("{}"))
             .unwrap_or_else(|e| panic!("{e}: {text}{}", String::from_utf8_lossy(&out.stderr)));
         (out.status.success(), status)
+    }
+
+    /// `rekindle ...` left running; `countdown` in seconds.
+    pub fn spawn(&self, args: &[&str], countdown: u64) -> std::process::Child {
+        let mut c = Command::new(CLIENT);
+        self.env(&mut c);
+        c.env("REKINDLE_COUNTDOWN", countdown.to_string())
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap()
     }
 
     pub fn state(&self, args: &[&str]) -> String {

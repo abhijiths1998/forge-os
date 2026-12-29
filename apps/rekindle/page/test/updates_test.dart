@@ -63,6 +63,14 @@ final states = <String, Map<String, dynamic>>{
   'refused': status('refused', {'message': 'It did not carry the Forge signature, so it was deleted.'}),
   'waiting': status('waiting', {'message': 'Some updates need a newer Forge first. They install together with it.', 'held': ['nvidia-utils']}),
   'failed': status('failed', {'message': 'There is not enough room on the disk.'}),
+  'updating': status('updating', {'available': available(), 'run': true, 'percent': 83, 'message': 'Checking the files'}),
+  'fetching': status('updating', {'available': available(), 'run': true, 'percent': 40, 'message': 'Downloading: 340 MB of 640 MB'}),
+  'paused': status('paused', {'available': available(), 'run': true, 'percent': 40}),
+  'consent': status('consent', {'available': available(), 'run': true, 'message': 'There is no way back from this update.'}),
+  'countdown': status('countdown',
+      {'available': available(), 'run': true, 'percent': 100, 'seconds': 42, 'message': 'Restarting to finish the update. Save your work'}),
+  'held': status('waiting-restart', {'available': available(), 'run': true, 'percent': 100, 'message': 'Smelter is keeping the computer on.'}),
+  'later': status('needs-restart', {'available': available(), 'run': true, 'tonight': false}),
 };
 
 /// A rekindle that answers with [now_] and records what it was asked.
@@ -85,7 +93,7 @@ ForgeTheme theme(String look) => switch (look) {
       _ => forgeGlass,
     };
 
-Widget app(Fake fake, String look, {Future<void> Function()? restart}) {
+Widget app(Fake fake, String look) {
   final p = ForgePalette.of(theme(look));
   return MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -98,7 +106,7 @@ Widget app(Fake fake, String look, {Future<void> Function()? restart}) {
           color: p.window,
           child: ListView(
             padding: const EdgeInsets.all(26),
-            children: [UpdatesPage(palette: p, run: fake.run, now: () => now, restart: restart)],
+            children: [UpdatesPage(palette: p, run: fake.run, now: () => now)],
           ),
         ),
       ),
@@ -149,39 +157,82 @@ void main() {
     });
   }
 
-  testWidgets('restarting asks first; tonight does not', (tester) async {
+  testWidgets('one press updates, with no second question', (tester) async {
     screen(tester);
-    final fake = Fake(states['ready']!)..replies['apply --tonight'] = states['tonight']!;
-    var restarted = 0;
-    await tester.pumpWidget(app(fake, 'dark', restart: () async => restarted++));
+    for (final state in ['found', 'down', 'ready']) {
+      final fake = Fake(states[state]!)..replies['update'] = states['updating']!;
+      await tester.pumpWidget(app(fake, 'dark'));
+      await tester.pump();
+      await tester.tap(find.text('Update'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(fake.asked, ['update'], reason: state);
+      expect(find.text('Updating to Forge 2.1'), findsOneWidget);
+      expect(find.textContaining('Checking the files. 83 %'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('each step of a run offers its own answers', (tester) async {
+    screen(tester);
+    final offers = {
+      'updating': {'Cancel': 'cancel'},
+      'fetching': {'Pause': 'pause', 'Cancel': 'cancel'},
+      'paused': {'Go on': 'resume', 'Cancel': 'cancel'},
+      'consent': {'Update all the same': 'without-undo', 'Cancel': 'cancel'},
+      'countdown': {'Restart now': 'restart', 'Later': 'later'},
+      'held': {'Restart now': 'restart', 'Later': 'later'},
+      'later': {'Restart now': 'restart', 'Install when I shut down': 'tonight', 'Not after all': 'cancel'},
+      'tonight': {'Restart now': 'restart', 'Not after all': 'cancel'},
+    };
+    for (final entry in offers.entries) {
+      for (final button in entry.value.entries) {
+        final fake = Fake(states[entry.key]!);
+        await tester.pumpWidget(app(fake, 'dark'));
+        await tester.pump();
+        await tester.tap(find.text(button.key));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(fake.asked, [button.value], reason: entry.key);
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
+  });
+
+  testWidgets('the countdown is followed second by second, and drivers have no number', (tester) async {
+    screen(tester);
+    final fake = Fake(states['countdown']!);
+    await tester.pumpWidget(app(fake, 'dark'));
     await tester.pump();
-    await tester.tap(find.text('Restart and update'));
-    await tester.pumpAndSettle();
-    expect(find.text('Restart and update now?'), findsOneWidget);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(fake.asked, isEmpty);
-    await tester.tap(find.text('Tonight at shutdown'));
-    await tester.pumpAndSettle();
-    expect(fake.asked, ['apply --tonight']);
-    await tester.tap(find.text('Restart now'));
-    expect(restarted, 1);
+    expect(find.text('Restarting in 42 seconds'), findsOneWidget);
+    fake.answer = {...states['countdown']!, 'seconds': 41};
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Restarting in 41 seconds'), findsOneWidget);
+    fake.answer = {...states['updating']!, 'percent': null, 'message': 'This can take several minutes'};
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(find.textContaining('several minutes'), findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('why the last run stopped is said', (tester) async {
+    screen(tester);
+    await tester.pumpWidget(app(Fake({...states['found']!, 'note': 'The password was not given.'}), 'dark'));
+    await tester.pump();
+    expect(find.text('The password was not given.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('apps update in one press, with no restart, and are named', (tester) async {
     screen(tester);
-    final ready = status('ready', {'available': available(restart: false)});
     final done = {...updated, 'without_restart': true, 'installed': '2.1'};
-    final fake = Fake(states['small']!)
-      ..replies['download'] = ready
-      ..replies['apply'] = done;
+    final fake = Fake(states['small']!)..replies['update'] = done;
     await tester.pumpWidget(app(fake, 'dark'));
     await tester.pump();
     expect(find.text('2 apps have updates'), findsOneWidget);
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
-    expect(fake.asked, ['download', 'apply']);
+    expect(fake.asked, ['update']);
     expect(find.textContaining('Etch and Cinder were updated just now'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -192,16 +243,14 @@ void main() {
     screen(tester);
     final said = (jsonDecode(File('test/two_versions.json').readAsStringSync()) as Map<String, dynamic>)
         .map((k, v) => MapEntry(k, v as Map<String, dynamic>));
-    final fake = Fake(said['check']!)
-      ..replies['download'] = said['download']!
-      ..replies['apply'] = said['apply']!;
+    final fake = Fake(said['check']!)..replies['update'] = said['apply']!;
     await tester.pumpWidget(app(fake, 'dark'));
     await tester.pump();
     expect(find.text('1 app has an update'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^Etch, \d+ MB in all\. No restart needed\.')), findsOneWidget);
+    expect(find.text('Etch. No restart needed.'), findsOneWidget);
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
-    expect(fake.asked, ['download', 'apply']);
+    expect(fake.asked, ['update']);
     expect(find.textContaining('Etch was updated just now'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -227,20 +276,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a system with no way back is asked about; going back says what goes', (tester) async {
+  testWidgets('going back says what goes', (tester) async {
     screen(tester);
-    final fake = Fake(states['ready']!)
-      ..replies['apply --tonight'] = {...states['ready']!, 'needs_no_undo_consent': true, 'error': 'No way back.'}
-      ..replies['apply --tonight --without-undo'] = states['tonight']!;
-    await tester.pumpWidget(app(fake, 'dark'));
-    await tester.pump();
-    await tester.tap(find.text('Tonight at shutdown'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Update all the same'));
-    await tester.pumpAndSettle();
-    expect(fake.asked, ['apply --tonight', 'apply --tonight --without-undo']);
-    await tester.pumpWidget(const SizedBox());
-
     final back = Fake(updated);
     await tester.pumpWidget(app(back, 'dark'));
     await tester.pump();

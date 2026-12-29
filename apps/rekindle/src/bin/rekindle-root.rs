@@ -2,14 +2,16 @@
 //!
 //! Through pkexec (action org.forgeos.rekindle.apply):
 //!   rekindle-root install stable|early [--tonight] [--without-undo] < download
+//!     then, on the same input, what to do with it: restart | tonight | cancel
 //!   rekindle-root restart | tonight | cancel | back
 //! From its own services only:
 //!   rekindle-root boot-apply | watch | at-shutdown
 //!
 //! Nothing here takes a path, a package name or a command from the caller.
 
-use rekindle::root::{self, Fail, Ready};
+use rekindle::root::{self, Fail, Phase, Ready, State};
 use rekindle::sys::Sys;
+use std::io::{BufRead, Read, Write};
 use std::time::Duration;
 
 fn main() {
@@ -35,16 +37,7 @@ fn main() {
     }
     let result = match args.as_slice() {
         ["install", channel, flags @ ..] if flags.iter().all(|f| matches!(*f, "--tonight" | "--without-undo")) => {
-            let mut input = std::io::stdin().lock();
-            match root::prepare(&sys, channel, flags.contains(&"--without-undo"), &mut input) {
-                Ok(Ready::ForRestart) => root::tonight(&sys, flags.contains(&"--tonight")),
-                Ok(Ready::Applied) => Ok(()),
-                Err(Fail::Forged(why)) => {
-                    println!("{}", serde_json::json!({ "refused": why }));
-                    std::process::exit(3);
-                }
-                Err(Fail::Other(why)) => Err(why),
-            }
+            install(&sys, channel, flags.contains(&"--tonight"), flags.contains(&"--without-undo"))
         }
         ["restart"] => root::tonight(&sys, false),
         ["tonight"] => root::tonight(&sys, true),
@@ -60,6 +53,69 @@ fn main() {
         eprintln!("rekindle-root: {why}");
         std::process::exit(1);
     }
+}
+
+/// The password is asked for when the user's side starts this, which may be
+/// long before the download is done: nothing is touched until it arrives, and
+/// the permission ends with this process, when the user's side goes away.
+fn install(sys: &Sys, channel: &str, tonight: bool, mut without_undo: bool) -> Result<(), String> {
+    say("ready", true.into());
+    let mut input = std::io::stdin().lock();
+    loop {
+        if input.fill_buf().map_err(|e| e.to_string())?.is_empty() {
+            return Err("Nothing was handed over.".into());
+        }
+        match root::prepare(sys, channel, without_undo, &mut input) {
+            Ok(Ready::ForRestart) => break,
+            Ok(Ready::Applied) => return Ok(()),
+            Err(Fail::Forged(why)) => {
+                say("refused", why.into());
+                std::process::exit(3);
+            }
+            // Asked here, so that a yes needs no second password.
+            Err(Fail::Other(why)) if why.starts_with("NO-UNDO ") && !without_undo => {
+                say("ask", why.clone().into());
+                if word(&mut input) != "without-undo" {
+                    return Err(why);
+                }
+                without_undo = true;
+            }
+            Err(Fail::Other(why)) => return Err(why),
+        }
+    }
+    root::tonight(sys, tonight)?;
+    // What to do with this one prepared update, and nothing else.
+    let prepared = State::load(sys).when;
+    say("waiting", true.into());
+    loop {
+        let word = word(&mut input);
+        if !matches!(word.as_str(), "restart" | "tonight" | "cancel") {
+            return Ok(());
+        }
+        let state = State::load(sys);
+        if state.when != prepared || state.phase != Phase::Prepared {
+            return Err("That update is no longer the one that is ready.".into());
+        }
+        match word.as_str() {
+            "cancel" => return root::cancel(sys),
+            // Restarting is the user's side's to do.
+            "restart" => return root::tonight(sys, false),
+            _ => root::tonight(sys, true)?,
+        }
+        say("done", word.into());
+    }
+}
+
+fn say(key: &str, value: serde_json::Value) {
+    println!("{}", serde_json::json!({ key: value }));
+    let _ = std::io::stdout().flush();
+}
+
+/// One line from the user's side; empty when it has gone.
+fn word(input: &mut impl BufRead) -> String {
+    let mut line = String::new();
+    let _ = input.take(32).read_line(&mut line);
+    line.trim().to_string()
 }
 
 /// The tests shorten the waits; a package can't.

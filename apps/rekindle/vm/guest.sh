@@ -84,6 +84,35 @@ if [ "$(cat $D/scenario)" = soname ]; then
     exit 0
 fi
 
+# SCENARIO=click (vm/build.sh): "Update" as the page runs it, and nothing else.
+if [ "$(cat $D/scenario)" = click ]; then
+    case $step in
+    broken)
+        arch good
+        next after-click
+        say "one click"
+        json update >$D/click.log || fail "update: $(cat $D/click.log)"
+        seen=""
+        for _ in $(seq 600); do
+            now=$(json status | grep -o '"message":"[^"]*","needs' | cut -d\" -f4)
+            [ -z "$now" ] || [ "$now" = "$seen" ] || say "page: $(json status | grep -o '"percent":[^,]*') $now"
+            seen=$now
+            json status | grep -Eq '"state":"(failed|refused)"|"note":"[^"]' && fail "stopped: $(json status)"
+            sleep 1
+        done
+        fail "no restart: $(json status)"
+        ;;
+    after-click)
+        new_system
+        json status | grep -q '"note":""' || fail "something was said: $(json status)"
+        say "OK one click led to the new version, restarted by itself"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
 # SCENARIO=repo (vm/build.sh): pacman beside Rekindle, on the signed [forge-os].
 if [ "$(cat $D/scenario)" = repo ]; then
     server() { echo "Server = http://10.0.2.2:$(cat $D/port)/releases/download/latest-$1" >/etc/pacman.d/forge-mirrorlist; }

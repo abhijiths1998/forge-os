@@ -38,13 +38,10 @@ Future<Map<String, dynamic>> rekindle(List<String> args, {void Function(String)?
 }
 
 class UpdatesPage extends StatefulWidget {
-  const UpdatesPage({super.key, required this.palette, this.run = rekindle, this.restart, this.now});
+  const UpdatesPage({super.key, required this.palette, this.run = rekindle, this.now});
 
   final ForgePalette palette;
   final Rekindle run;
-
-  /// Restarts the computer (tests give their own).
-  final Future<void> Function()? restart;
   final DateTime Function()? now;
 
   @override
@@ -53,10 +50,10 @@ class UpdatesPage extends StatefulWidget {
 
 /// What the top card says and offers.
 class _Card {
-  const _Card(this.big, this.small, {this.button, this.act, this.filled = true, this.second, this.act2});
+  const _Card(this.big, this.small, {this.button, this.act, this.filled = true, this.second, this.act2, this.third, this.act3});
   final String big, small;
-  final String? button, second;
-  final VoidCallback? act, act2;
+  final String? button, second, third;
+  final VoidCallback? act, act2, act3;
   final bool filled;
 }
 
@@ -67,6 +64,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
   /// The apps just updated without a restart, to name them.
   List<String> _updated = const [];
   Timer? _poll;
+  int _ticks = 0;
 
   ForgePalette get p => widget.palette;
   DateTime get _now => widget.now?.call() ?? DateTime.now();
@@ -76,8 +74,11 @@ class _UpdatesPageState extends State<UpdatesPage> {
     super.initState();
     _status();
     // Downloads started by the timer, and what root does, show by themselves.
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (_busy != null || const {'downloading', 'preparing', 'installing'}.contains(_s['state'])) _status();
+    // A run of "Update" counts down in seconds.
+    _poll = Timer.periodic(const Duration(seconds: 1), (_) {
+      final often = _s['state'] == 'countdown' || ++_ticks % 2 == 0;
+      final going = _s['run'] == true || const {'downloading', 'preparing', 'installing'}.contains(_s['state']);
+      if (often && (_busy != null || going)) _status();
     });
   }
 
@@ -132,29 +133,12 @@ class _UpdatesPageState extends State<UpdatesPage> {
   bool get _needsRestart => _available?['restart'] != false;
   List<String> get _apps => [for (final n in _available?['forge_packages'] as List? ?? const []) '$n'];
 
-  /// Installs what was downloaded: now (with a question first when it means
-  /// restarting), or at tonight's shutdown.
-  Future<void> _apply({bool tonight = false}) async {
-    if (!tonight && _needsRestart) {
-      final yes = await _ask('Restart and update now?',
-          'Save your open work first. The computer restarts, updates and comes back to the login screen.', 'Restart and update');
-      if (!yes || !mounted) return;
-    }
-    final names = _needsRestart ? const <String>[] : _apps;
-    final flags = [if (tonight) '--tonight'];
-    var s = await _do(['apply', ...flags], busy: 'Getting the update ready');
-    if (s['needs_no_undo_consent'] == true && mounted) {
-      final yes = await _ask(
-          'Update with no way back?', '${s['error']} If the update goes wrong, this computer cannot return to how it is now.', 'Update all the same');
-      if (!yes || !mounted) return;
-      s = await _do(['apply', ...flags, '--without-undo'], busy: 'Getting the update ready');
-    }
-    if (mounted && s['error'] == null) setState(() => _updated = names);
-  }
-
+  /// The one button: asks for the password once, then does everything by
+  /// itself, also with this window closed.
   Future<void> _update() async {
-    final s = await _do(['download'], busy: 'Downloading');
-    if (s['state'] == 'ready' && !_needsRestart && mounted) await _apply();
+    final names = _needsRestart ? const <String>[] : _apps;
+    final s = await _do(['update'], busy: 'Starting the update');
+    if (mounted && s['error'] == null) setState(() => _updated = names);
   }
 
   Future<void> _goBack() async {
@@ -167,11 +151,6 @@ class _UpdatesPageState extends State<UpdatesPage> {
             'virtual machine disks. What is there now is kept for 14 days, or until an update needs the room.',
         'Restart and go back');
     if (yes && mounted) await _do(['back'], busy: 'Going back to Forge $old');
-  }
-
-  Future<void> _restartNow() async {
-    if (widget.restart != null) return widget.restart!();
-    await Process.run('systemctl', ['reboot']);
   }
 
   static const _months = [
@@ -219,50 +198,71 @@ class _UpdatesPageState extends State<UpdatesPage> {
         return const _Card('Updates', 'One moment.');
       case 'missing':
         return const _Card('Updates are not set up here', 'The updater, rekindle, is not installed on this computer.');
+      case 'available' || 'ready' || 'downloading' when !_needsRestart:
+        final count = _apps.length;
+        return _Card(count == 1 ? '1 app has an update' : '$count apps have updates', '${_list(_apps)}. No restart needed.',
+            button: 'Update', act: _update);
       case 'available':
         final size = _size((a?['download_bytes'] as num?) ?? 0);
-        if (!_needsRestart) {
-          final count = _apps.length;
-          return _Card(count == 1 ? '1 app has an update' : '$count apps have updates', '${_list(_apps)}, $size in all. No restart needed.',
-              button: 'Update', act: _update);
-        }
         return _Card(forge ? 'Forge $version is here' : 'System updates are here',
-            '${_parts(a!)}: $size to download. Needs a restart at the end.',
-            button: 'Download', act: () => _do(['download'], busy: 'Downloading'));
+            '${_parts(a!)}: $size to download. One password now, and a restart at the end.',
+            button: 'Update', act: _update);
+      case 'ready':
+        return _Card(forge ? 'Forge $version is ready' : 'Updates are ready',
+            'Already downloaded. One password, and the computer restarts to finish. Your files are not touched.',
+            button: 'Update', act: _update);
       case 'downloading':
         final total = ((a?['download_bytes'] as num?) ?? 0).toDouble();
         final done = ((_s['downloaded_bytes'] as num?) ?? 0).toDouble();
         return _Card(forge ? 'Downloading Forge $version' : 'Downloading updates',
             '${_size(done.clamp(0, total))} of ${_size(total)}. You can keep working.',
-            button: 'Pause', act: () => _do(['pause']), filled: false);
+            button: 'Update', act: _update, second: 'Pause', act2: () => _do(['pause']));
+      case 'updating':
+        return _Card(a == null ? 'Updating' : (forge ? 'Updating to Forge $version' : 'Updating the system'),
+            '$message.${_s['percent'] == null ? '' : ' ${_s['percent']} %.'} You can close this window.',
+            button: message.startsWith('Downloading') ? 'Pause' : null,
+            act: () => _do(['pause']),
+            filled: false,
+            second: 'Cancel',
+            act2: () => _do(['cancel']));
+      case 'paused':
+        return _Card('The update is paused', 'It goes on from where it stopped.',
+            button: 'Go on', act: () => _do(['resume']), second: 'Cancel', act2: () => _do(['cancel']));
+      case 'consent':
+        return _Card('Update with no way back?', '$message If the update goes wrong, this computer cannot return to how it is now.',
+            button: 'Update all the same', act: () => _do(['without-undo']), second: 'Cancel', act2: () => _do(['cancel']));
+      case 'countdown':
+        final left = (_s['seconds'] as num?)?.toInt() ?? 0;
+        return _Card('Restarting in $left ${left == 1 ? 'second' : 'seconds'}', '$message.',
+            button: 'Restart now', act: () => _do(['restart']), second: 'Later', act2: () => _do(['later']));
+      case 'waiting-restart':
+        return _Card('Ready: the restart waits', '$message It restarts when that is over.',
+            button: 'Restart now', act: () => _do(['restart']), second: 'Later', act2: () => _do(['later']));
       case 'preparing':
         return _Card('Getting $name ready', message.isEmpty ? 'This takes a moment.' : message);
-      case 'ready':
-        if (!_needsRestart) {
-          return _Card('Updates are ready', '${_list(_apps)}. No restart needed.', button: 'Update', act: _apply);
-        }
-        return _Card(forge ? 'Forge $version is ready' : 'Updates are ready', 'Restarting takes a few minutes. Your files are not touched.',
-            button: 'Restart and update', act: _apply, second: 'Tonight at shutdown', act2: () => _apply(tonight: true));
       case 'needs-restart':
         final tonight = _s['tonight'] == true;
         return _Card(tonight ? 'Installs when you shut down' : 'Restart to update',
             tonight
                 ? 'Shut down with the charger plugged in: the computer updates, then turns off.'
                 : 'Everything is ready. It installs when the computer restarts.',
-            button: 'Restart now', act: _restartNow, second: 'Not after all', act2: () => _do(['cancel']));
+            button: 'Restart now',
+            act: () => _do(['restart']),
+            second: tonight ? null : 'Install when I shut down',
+            act2: () => _do(['tonight']),
+            third: 'Not after all',
+            act3: () => _do(['cancel']));
       case 'installing':
         return const _Card('Updating', 'Please leave the computer on.');
       case 'refused':
-        return _Card('This download was not genuine', '$message Nothing was installed.', button: 'Download again', act: () async {
-          final s = await _do(['check'], busy: 'Looking for updates');
-          if (s['state'] == 'available' && mounted) await _do(['download'], busy: 'Downloading');
-        });
+        return _Card('This download was not genuine', '$message Nothing was installed.', button: 'Try again', act: _update);
       case 'failed':
-        return _Card(a == null ? 'No update found' : 'The update did not work', message, button: 'Try again', act: check);
+        return _Card(a == null ? 'No update found' : 'The update did not work', message,
+            button: 'Try again', act: a == null ? check : _update);
       case 'went-back':
         return _Card('You are back on Forge $installed', '$message Your home folder is as it was.',
             button: a == null ? 'Look now' : 'Try $version again',
-            act: a == null ? check : () => _do(['download'], busy: 'Downloading'),
+            act: a == null ? check : _update,
             second: a == null ? null : 'Wait for the next version',
             act2: () => _do(['skip']));
       case 'offline':
@@ -290,10 +290,12 @@ class _UpdatesPageState extends State<UpdatesPage> {
     var card = _card();
     final busy = _busy;
     // A command of our own is running: its steps, and nothing to press twice.
-    if (busy != null && _s['state'] != 'downloading') card = _Card(card.big, '$busy.', filled: false);
+    if (busy != null && _s['state'] != 'downloading' && _s['run'] != true) card = _Card(card.big, '$busy.', filled: false);
     final total = ((_available?['download_bytes'] as num?) ?? 0).toDouble();
     final done = ((_s['downloaded_bytes'] as num?) ?? 0).toDouble();
-    final error = _s['state'] == 'refused' || _s['state'] == 'failed' ? null : _error;
+    final note = '${_s['note'] ?? ''}';
+    final error = _s['state'] == 'refused' || _s['state'] == 'failed' ? null : _error ?? (note.isEmpty ? null : note);
+    final percent = (_s['percent'] as num?)?.toDouble();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
       decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(18)),
@@ -308,17 +310,23 @@ class _UpdatesPageState extends State<UpdatesPage> {
               if (error != null) ...[const SizedBox(height: 6), Text(error, style: s.body.copyWith(color: p.negative))],
             ]),
           ),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            if (card.second != null) ...[PillButton(palette: p, label: card.second!, onTap: card.act2), const SizedBox(width: 10)],
+          Wrap(spacing: 10, runSpacing: 8, children: [
+            if (card.third != null) PillButton(palette: p, label: card.third!, onTap: card.act3),
+            if (card.second != null) PillButton(palette: p, label: card.second!, onTap: card.act2),
             if (card.button != null) PillButton(palette: p, label: card.button!, filled: card.filled, onTap: card.act),
           ]),
         ]),
-        if (_s['state'] == 'downloading') ...[
+        if (const {'downloading', 'updating', 'paused'}.contains(_s['state'])) ...[
           const SizedBox(height: 18),
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
-                minHeight: 6, value: total > 0 ? (done / total).clamp(0, 1) : null, color: p.accent, backgroundColor: p.selected),
+                minHeight: 6,
+                value: _s['state'] == 'downloading'
+                    ? (total > 0 ? (done / total).clamp(0, 1) : null)
+                    : (percent == null ? null : percent / 100),
+                color: p.accent,
+                backgroundColor: p.selected),
           ),
         ],
       ]),
@@ -359,7 +367,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _top(),
-      if (notes.isNotEmpty && _needsRestart && const {'available', 'downloading', 'ready'}.contains(state)) ...[
+      if (notes.isNotEmpty && _needsRestart && const {'available', 'downloading', 'ready', 'updating'}.contains(state)) ...[
         SectionLabel('New in ${_available?['version']}', palette: p),
         LayoutBuilder(builder: (context, box) {
           final across = box.maxWidth >= 620 ? 3 : 1;
