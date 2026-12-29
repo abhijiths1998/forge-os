@@ -168,6 +168,7 @@ sed -i '/^build() {/,/^}/d; /^check() {/,/^}/d; s,local out=build/cargo/release,
 hearth=("$D"/pkgs20/hearth-*.pkg.tar.zst)
 unshare -r bash -c 'set -e; mkdir "$1"; bsdtar -xpf "$2" -C "$1"; install -m755 "$3" "$1/usr/lib/hearth/forge-home-2"
     cd "$1"; bsdtar --zstd -cf "$2" .[A-Z]* *' _ "$D/hearth20" "${hearth[0]}" "$REPO/de/session/forge-home-2"
+rm -rf "${D:?}/hearth20"
 names=$(sed -n '/^all=(/,/)/p' "$REPO/utils/build-forge-2.sh" | sed 's/^all=(//; s/).*//' | tr '\n' ' ')
 FORGE_RELEASE_PREBUILT="$D/pkgs20" FORGE_RELEASE_PACKAGES="$names" FORGE_RELEASE_OUT="$D/rel" \
     "$REPO/utils/release.sh" 2.0 --min-from 1.9 --dry-run --without-library-check \

@@ -46,9 +46,14 @@ daemons() { # target
     say "$1: old game daemon $old, firebrand-daemon $new"
 }
 update() { # apply arguments
-    run json check || fail "check: $(json status)"
-    run json download || fail "download: $(json status)"
-    run json apply "$@" || fail "apply"
+    # Says something while it works, or the harness thinks the machine hangs;
+    # what takes too long is stopped and reported by the step.
+    (while sleep 30; do say "waiting: $(json status | grep -o '"step":"[^"]*"')"; done) &
+    beat=$!
+    run timeout 600 rekindle --json check || fail "check: $(json status)"
+    run timeout 900 rekindle --json download || fail "download: $(json status)"
+    run timeout 900 rekindle --json apply "$@" || fail "apply"
+    kill $beat
 }
 # The home step ran on 2.0 and going back put everything back by itself.
 home_back() { # who says
