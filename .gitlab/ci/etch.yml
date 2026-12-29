@@ -1,0 +1,74 @@
+# Etch for Linux (a tarball with an install script) and Windows (an installer
+# and a portable .zip). etch-publish puts both in a GitLab release.
+.etch:
+  stage: build
+  rules:
+    - if: $BUILD =~ /^etch(-publish)?$/
+  variables:
+    FLUTTER_VERSION: 3.47.7
+
+etch-linux:
+  extends: .etch
+  image: ubuntu:24.04
+  tags: [saas-linux-medium-amd64]
+  timeout: 40 minutes
+  variables:
+    FLUTTER_SHA256: af7455f540df951184c7953fbe3cf884766e7541dacf8571f9f582db03dd6230
+  script:
+    - export DEBIAN_FRONTEND=noninteractive
+    - apt-get update -qq && apt-get install -yqq clang cmake ninja-build pkg-config libgtk-3-dev libwayland-egl-backend-dev git curl xz-utils unzip ca-certificates file >/dev/null
+    - curl -fsSL --retry 3 -o /tmp/flutter.tar.xz "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_$FLUTTER_VERSION-stable.tar.xz"
+    - echo "$FLUTTER_SHA256  /tmp/flutter.tar.xz" | sha256sum --strict -c -
+    - tar -xJf /tmp/flutter.tar.xz -C /opt && git config --global --add safe.directory '*' && export PATH="/opt/flutter/bin:$PATH"
+    - cd apps/etch && flutter --disable-analytics && flutter pub get && flutter analyze && flutter test
+    - flutter build linux --release
+    - out=$CI_PROJECT_DIR/etch-linux-x64 && cp -r build/linux/x64/release/bundle "$out"
+    - cp bin/etch-rec packaging/install-linux.sh data/org.forgeos.etch.desktop data/icons/hicolor/scalable/apps/org.forgeos.etch.svg "$out/"
+    - chmod +x "$out/etch-rec" "$out/install-linux.sh"
+    - mkdir "$CI_PROJECT_DIR/dist" && tar -C "$CI_PROJECT_DIR" -czf "$CI_PROJECT_DIR/dist/etch-linux-x64.tar.gz" etch-linux-x64
+  artifacts:
+    paths: [dist/]
+    expire_in: 2 weeks
+
+etch-windows:
+  extends: .etch
+  tags: [saas-windows-medium-amd64]
+  timeout: 2 hours
+  variables:
+    FLUTTER_SHA256: c2c875da25a1a1448d18ee4e8f398b2f6fce888b4775d8f9130538e16d826cb4
+    WHISPER_VERSION: v1.9.6
+    FFMPEG_VERSION: "9.1" # gyan.dev essentials build, via GyanD/codexffmpeg releases
+  cache:
+    key:
+      files: [.gitlab/ci/etch.yml, apps/etch/windows/transcribe/CMakeLists.txt]
+      prefix: whisper-vulkan-win64
+    paths: [whisper-dist/]
+  script:
+    - ./utils/ci/etch-windows.ps1
+  artifacts:
+    when: always
+    paths: [dist/, screenshots/]
+    expire_in: 2 weeks
+
+etch-publish:
+  stage: publish
+  rules:
+    - if: $BUILD == "etch-publish"
+  needs: [etch-linux, etch-windows]
+  image: alpine:3.23
+  script:
+    - apk add --no-cache curl jq
+    - version=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' apps/etch/pubspec.yaml)
+    - tag=etch-v$version-build.$CI_PIPELINE_IID
+    - base=$CI_API_V4_URL/projects/$CI_PROJECT_ID
+    - |
+      links='[]'
+      for f in dist/*; do
+        name=${f##*/}
+        url=$base/packages/generic/etch/$version-build.$CI_PIPELINE_IID/$name
+        curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$f" "$url"
+        links=$(echo "$links" | jq --arg n "$name" --arg u "$url" '. + [{name: $n, url: $u, link_type: "package"}]')
+      done
+      jq -n --arg tag "$tag" --arg ref "$CI_COMMIT_SHA" --arg name "Etch $version (build $CI_PIPELINE_IID)" --rawfile text utils/ci/etch-release.md --argjson links "$links" \
+        '{tag_name: $tag, ref: $ref, name: $name, description: $text, assets: {links: $links}}' |
+        curl -fsS -H "JOB-TOKEN: $CI_JOB_TOKEN" -H "Content-Type: application/json" -d @- "$base/releases" | jq -r ._links.self

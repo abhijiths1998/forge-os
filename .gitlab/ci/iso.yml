@@ -1,0 +1,29 @@
+# The ISO, by hand only: it takes most of a month's free minutes. It is too big
+# for a job's artifacts, so it goes to Deploy > Package registry.
+iso:
+  stage: build
+  rules:
+    - if: $BUILD == "iso"
+  image: docker:29-cli
+  services: ["docker:29-dind"]
+  tags: [saas-linux-medium-amd64]
+  timeout: 3 hours
+  variables:
+    DOCKER_TLS_CERTDIR: /certs
+    # Beside the checkout, which the Docker service sees too.
+    FORGE_WORK_DIR: $CI_PROJECT_DIR/work
+    FORGE_OUT_DIR: $CI_PROJECT_DIR/out
+  script:
+    - apk add --no-cache bash curl coreutils grep
+    - df -h "$CI_PROJECT_DIR"
+    - bash -c 'set -o pipefail; build/build.sh build 2>&1 | tee build.log | grep --line-buffered -E "^(==>|\[mkarchiso\]|#[0-9]+ \[|.*[Ee]rror)"'
+    - docker image ls forge-os-builder; df -h "$CI_PROJECT_DIR"
+    - cd out && iso=$(ls *.iso) && sha256sum "$iso" | tee "$iso.sha256"
+    - |
+      for f in "$iso" "$iso.sha256"; do
+        curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$f" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/iso/$CI_PIPELINE_IID/$f"
+      done
+  artifacts:
+    when: always
+    paths: [build.log]
+    expire_in: 2 weeks

@@ -1,0 +1,43 @@
+# The speech models Etch downloads for Malayalam and Tamil (lib/multilang.dart),
+# by hand only: AI4Bharat's IndicWhisper (https://github.com/AI4Bharat/vistaar,
+# MIT), Whisper medium fine-tuned per language, converted to whisper.cpp's
+# format and quantized to q5_0 (~540 MB each). They go to Deploy > Package
+# registry, etch-models. The app still downloads them from GitHub.
+etch-models:
+  stage: build
+  rules:
+    - if: $BUILD == "etch-models"
+  image: python:3.13-bookworm
+  tags: [saas-linux-medium-amd64]
+  timeout: 2 hours
+  variables:
+    WHISPER_VERSION: v1.9.6
+    OUT: ggml-indicwhisper-medium-$LANG_CODE-q5_0.bin
+  parallel:
+    matrix:
+      - LANG_CODE: ml
+        ZIP: malayalam_models.zip
+        DIR: malayalam_models/whisper-medium-ml_alldata_multigpu
+      - LANG_CODE: ta
+        ZIP: tamil_models.zip
+        DIR: tamil_models/whisper-medium-ta_alldata_multigpu
+  script:
+    - apt-get update -qq && apt-get install -yqq cmake unzip >/dev/null
+    - pip install --quiet --index-url https://download.pytorch.org/whl/cpu torch
+    - pip install --quiet transformers numpy
+    # The converter takes the mel filters from OpenAI's repository.
+    - git clone -q --depth 1 https://github.com/openai/whisper openai-whisper
+    - git clone -q --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp
+    - cmake -S whisper.cpp -B wbuild -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF -DCMAKE_BUILD_TYPE=Release
+    - cmake --build wbuild --target whisper-quantize whisper-cli -j4
+    - curl -fsSL --retry 3 -o model.zip "https://indicwhisper.objectstore.e2enetworks.net/$ZIP"
+    - unzip -q model.zip "$DIR/*" && rm model.zip
+    - mkdir out && python whisper.cpp/models/convert-h5-to-ggml.py "$DIR" openai-whisper out && rm -rf "$DIR"
+    - $(find wbuild -name whisper-quantize -type f -perm -u+x | head -1) out/ggml-model.bin "$OUT" q5_0
+    # It loads and runs (the sample is English, so the words don't matter).
+    - $(find wbuild -name whisper-cli -type f -perm -u+x | head -1) -m "$OUT" -f whisper.cpp/samples/jfk.wav -l "$LANG_CODE" -otxt -of check
+    - cat check.txt && sha256sum "$OUT" | tee "$OUT.sha256"
+    - |
+      for f in "$OUT" "$OUT.sha256"; do
+        curl -fsS --retry 3 -H "JOB-TOKEN: $CI_JOB_TOKEN" --upload-file "$f" "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/etch-models/$CI_PIPELINE_IID/$f"
+      done

@@ -1,0 +1,44 @@
+# Forge OS's builds on GitLab (docs/GITLAB-CI.md).
+#
+#   a tag like build-2.0.2     the packages of a release, tested and signed for
+#   a push to master           Etch, when it or the shared look changed
+#   Build > Run pipeline       choose one in BUILD, on any branch
+#
+# Nothing else starts a build: the free plan has 400 minutes a month, and the
+# medium machine uses two for each one it runs.
+workflow:
+  name: $PIPELINE_NAME
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^build-/
+      variables: { BUILD: release, PIPELINE_NAME: "Release $CI_COMMIT_TAG" }
+    - if: $BUILD != "" && $CI_PIPELINE_SOURCE =~ /^(web|api|trigger)$/
+      variables: { PIPELINE_NAME: "$BUILD, by hand" }
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: [apps/etch/**/*, apps/forge_ui/**/*, .gitlab/ci/etch.yml, utils/ci/*]
+      variables: { BUILD: etch-publish, PIPELINE_NAME: Etch }
+
+variables:
+  BUILD:
+    description: What to build. etch-publish also makes a release of it.
+    value: ""
+    options: ["", release, iso, etch, etch-publish, etch-models]
+  VERSION:
+    description: "release only: the version, like 2.1 (a build- tag says it itself)"
+    value: ""
+  CHANNEL:
+    description: "release only: who gets it"
+    value: stable
+    options: [stable, early]
+  PIPELINE_NAME: Build
+  GIT_DEPTH: 1
+
+default:
+  interruptible: false
+
+stages: [build, publish]
+
+include:
+  - local: .gitlab/ci/release.yml
+  - local: .gitlab/ci/iso.yml
+  - local: .gitlab/ci/etch.yml
+  - local: .gitlab/ci/etch-models.yml

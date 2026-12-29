@@ -1,0 +1,45 @@
+# Builds and tests what a release of Forge OS needs, and signs for where it was
+# built. It publishes nothing and holds none of Forge's keys: the publisher's
+# computer does that, after checking the proof (docs/PUBLISHING.md).
+#
+# The proof (build.json.sigstore) names this project, this file's pipeline, the
+# commit and "gitlab-hosted". build.json holds the checksum of every package.
+# One job on purpose: the proof speaks only for the job that made it.
+release:
+  stage: build
+  rules:
+    - if: $BUILD == "release"
+  image: archlinux:base-devel@sha256:b24d40a3edadc14246e3a45f250e92e4f3b64a2ba56d0ba9af91e22e3f5f9dd8
+  tags: [saas-linux-medium-amd64]
+  timeout: 3 hours
+  id_tokens:
+    SIGSTORE_ID_TOKEN: { aud: sigstore }
+  variables:
+    # Where the computers' updates are published, still GitHub: what is new is
+    # worked out from the release they are on now.
+    FEED_REPO: abhijiths1998/forge-os
+  script:
+    - |
+      set -euo pipefail
+      version=$VERSION channel=$CHANNEL
+      if [[ -n ${CI_COMMIT_TAG:-} ]]; then
+          version=${CI_COMMIT_TAG#build-} channel=stable
+          version=${version%%+*}
+          if [[ $version == *-early ]]; then version=${version%-early} channel=early; fi
+      fi
+      [[ $version =~ ^[0-9]+(\.[0-9]+)*$ && $channel =~ ^(stable|early)$ ]] ||
+          { echo "not a version: use a tag like build-2.1, or fill in VERSION"; exit 1; }
+    # The build gets a copy without GitLab's token, and none of the job's
+    # variables: only this script can ask for the signature.
+    - cp -a "$CI_PROJECT_DIR" /src
+    - rm -f /src/.git/config.worktree && printf '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "origin"]\n\turl = %s\n' "$CI_PROJECT_URL.git" >/src/.git/config
+    - mkdir -p /work
+    - env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 bash /src/utils/publish/ci-build.sh "$version" "$channel" "$FEED_REPO"
+    - pacman -S --noconfirm --needed cosign
+    - cp -r /work/dist "$CI_PROJECT_DIR/dist"
+    - cosign sign-blob --yes --bundle "$CI_PROJECT_DIR/build.json.sigstore" "$CI_PROJECT_DIR/dist/build.json"
+    - chmod a+r "$CI_PROJECT_DIR/build.json.sigstore"
+  artifacts:
+    name: forge-release
+    paths: [dist/, build.json.sigstore]
+    expire_in: 2 weeks
