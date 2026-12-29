@@ -1,0 +1,13 @@
+# Shown in Updates and on the release page. One "Title: text" a line.
+New names: Only the system is called Forge now. The desktop is Hearth, Files is Ingot, Notes is Etch, Settings is Temper, Browser is Prospector, Store is Bloomery and Gaming is Firebrand. Your files, pins and settings stay.
+Updates: Forge now updates itself from Temper. Only what changed is downloaded, and you can go back for 14 days.
+Clipboard: Tongs keeps what you copied, with emoji and symbols. Press Super+V.
+Voice typing: Bellows types what you say in any app. Speech is recognised on this computer.
+Assistant: Striker changes settings when you ask, with Undo. Mettle adds an optional model that runs on this computer.
+Websites as apps: Diecast gives a website its own window and menu entry.
+Phone: Weld connects your phone over your own network.
+Other packages: Smelter opens .deb, AppImage, Windows and Android packages.
+Backup: Stockpile backs up your folders and puts them back where they were.
+More games: Cinder has many new games, and they work with a controller.
+Permissions: Touchstone shows what each app may use. Sandboxed apps ask before they get your camera, microphone or folders. Apps with full access don't have to ask.
+Browser: Prospector keeps its cookies encrypted with a key from your keyring.
