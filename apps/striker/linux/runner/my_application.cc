@@ -167,6 +167,21 @@ static void create_assistant(MyApplication* self) {
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
+#ifdef HAVE_LAYER_SHELL
+// The panel asks for the keyboard outright only to be typed into as it opens.
+// Once it has it, on demand: a click on a window gives that window the
+// keyboard, a click on the panel takes it back. Held for good, nothing else
+// could be typed into while the panel is open.
+static gboolean focused_cb(GtkWidget* window, GdkEventFocus*, gpointer) {
+  if (gtk_layer_get_keyboard_mode(GTK_WINDOW(window)) ==
+      GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE) {
+    gtk_layer_set_keyboard_mode(GTK_WINDOW(window),
+                                GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
+  }
+  return FALSE;
+}
+#endif
+
 static void create_window(MyApplication* self) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(self)));
@@ -189,6 +204,7 @@ static void create_window(MyApplication* self) {
     }
     gtk_layer_set_keyboard_mode(window,
                                 GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
+    g_signal_connect(window, "focus-in-event", G_CALLBACK(focused_cb), nullptr);
     gtk_widget_set_size_request(GTK_WIDGET(window), kWidth, -1);
   }
 #endif
