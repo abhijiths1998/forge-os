@@ -76,7 +76,9 @@ after-broken)
     ;;
 after-good)
     new_system
-    # Somebody logs in on the screen.
+    # Somebody logs in on the screen. No getty may take that screen: it would
+    # hang up the terminal under the login.
+    systemctl mask --runtime autovt@tty2.service getty@tty2.service
     systemd-run --unit=someone -p PAMName=login -p User=root -p TTYPath=/dev/tty2 -p StandardInput=tty \
         -E XDG_SESSION_TYPE=wayland -E XDG_SESSION_CLASS=user -E XDG_SEAT=seat0 -E XDG_VTNR=2 sleep 600
     timeout 20 chvt 2 || say "chvt did not return"

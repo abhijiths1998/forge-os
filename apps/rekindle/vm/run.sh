@@ -57,4 +57,11 @@ while ((SECONDS < deadline)); do
 done
 cat "$D/boot.log" >>"$log"
 grep -a -E "VMTEST|HARNESS" "$log" | tr -d '\r'
-grep -aq "VMTEST done" "$log"
+if grep -aq "VMTEST done" "$log"; then
+    # Passed: only the logs and the package cache are worth their room.
+    # Packages bring directories that even their owner may not write to.
+    chmod -R u+rwX -- "${D:?}/pool" 2>/dev/null || true
+    rm -rf -- "${D:?}/disk.img" "${D:?}/esp.img" "${D:?}/esp" "${D:?}/boot" "${D:?}/pool" "${D:?}/pkg"
+else
+    exit 1
+fi

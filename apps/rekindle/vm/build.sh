@@ -40,7 +40,7 @@ Include = /etc/pacman.d/mirrorlist
 CONF
 fetch() { pacman --config "$D/fetch.conf" --dbpath "$D/db" --logfile /dev/null --disable-sandbox --noconfirm "$@"; }
 fetch -Sy >/dev/null
-fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot >/dev/null
+fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools >/dev/null
 locate() { # package name
     local f
     f=$(fetch -Sp --print-format '%f' "$1" | tail -1)
@@ -88,7 +88,7 @@ MODULES=(virtio_blk virtio_pci btrfs vfat)
 HOOKS=(base udev modconf block btrfs filesystems)
 CONF
 others=()
-for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot); do
+for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools); do
     [[ -f $D/cache/$f ]] && others+=("$D/cache/$f") || others+=("/var/cache/pacman/pkg/$f")
 done
 # These end with the mount namespace, when this script does.
