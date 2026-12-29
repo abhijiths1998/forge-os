@@ -1,16 +1,13 @@
 # Arch Linux build environment for producing the forge-os ISO.
 # Runs archiso's mkarchiso, since archiso only works on Arch itself
 # and the host machine here is Fedora/Nobara-based.
+# Each step empties pacman's cache itself: `pacman -Scc --noconfirm` answers
+# its own question with "no" and leaves everything in the image.
 FROM archlinux:base-devel
 
-RUN pacman -Syu --noconfirm --needed \
-        archiso \
-        git \
-        dosfstools \
-        squashfs-tools \
-        libisoburn \
-        edk2-ovmf \
-    && pacman -Scc --noconfirm
+# archiso brings the tools it makes the image with.
+RUN pacman -Syu --noconfirm --needed archiso git \
+    && rm -rf /var/cache/pacman/pkg/*
 
 # Bootstrap Chaotic-AUR on the BUILD HOST (this container), not just in the
 # ISO's own pacman.conf. mkarchiso resolves the profile's pacman.conf with
@@ -31,8 +28,9 @@ RUN pacman-key --init \
 # calamares itself is on neither the official repos nor Chaotic-AUR (every
 # distro that uses it ships its own build in its own repo), so build it once
 # here from its AUR PKGBUILD and serve it from a local file:// repo that
-# profile/pacman.conf points pacstrap at during the ISO build.
-RUN pacman -S --noconfirm --needed \
+# profile/pacman.conf points pacstrap at during the ISO build. What only its
+# build needs goes again in the same step.
+RUN pacman -Syu --noconfirm --needed \
         extra-cmake-modules kcoreaddons kpmcore libpwquality \
         qt6-declarative qt6-svg yaml-cpp libglvnd ninja qt6-tools \
         qt6-translations cmake \
@@ -49,7 +47,10 @@ RUN pacman -S --noconfirm --needed \
     && repo-add /var/cache/forge-os-local-repo/forge-os-local.db.tar.gz \
         /var/cache/forge-os-local-repo/*.pkg.tar.zst \
     && userdel -r builder \
-    && rm -rf /tmp/calamares
+    && pacman -Rns --noconfirm \
+        extra-cmake-modules kcoreaddons kpmcore libpwquality \
+        qt6-svg yaml-cpp qt6-tools \
+    && rm -rf /tmp/calamares /var/cache/pacman/pkg/*
 
 # WhiteSur icons (https://github.com/vinceliuice/WhiteSur-icon-theme), the
 # app icons Forge Glass uses: not on Chaotic-AUR either, so built from AUR
@@ -57,7 +58,7 @@ RUN pacman -S --noconfirm --needed \
 # TERM must be set: WhiteSur's install.sh calls `setterm` for its spinner
 # animation, which fails outright (aborting under set -e) with no TTY/TERM,
 # as Docker RUN steps have.
-RUN pacman -Syu --noconfirm --needed sassc which gtk3 ncurses \
+RUN pacman -Syu --noconfirm --needed gtk-update-icon-cache \
     && useradd -m builder \
     && su builder -c ' \
         set -e; \
@@ -71,7 +72,7 @@ RUN pacman -Syu --noconfirm --needed sassc which gtk3 ncurses \
     && repo-add /var/cache/forge-os-local-repo/forge-os-local.db.tar.gz \
         /var/cache/forge-os-local-repo/*.pkg.tar.zst \
     && userdel -r builder \
-    && rm -rf /tmp/whitesur-icon-theme
+    && rm -rf /tmp/whitesur-icon-theme /var/cache/pacman/pkg/*
 
 # NVIDIA pinned to 610.57.04: 615.78.08 hard-freezes the RTX 3050 laptop in
 # games (GTA 5, Witcher 3; on both linux and linux-zen), and 610 doesn't.
@@ -106,13 +107,13 @@ RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         || printf "\n[chaotic-aur]\nInclude = /etc/pacman.d/chaotic-mirrorlist\n" \
             >> /etc/pacman.conf \
     && pacman -Syu --noconfirm --needed \
-        lld llvm cmake ninja clang pkgconf gtk3 gtk-layer-shell pamac \
-        qt6-base qt6-webengine glycin libjxl \
-        sdl2 mesa imagemagick jq git make gcc neovim tree-sitter-cli \
+        lld llvm cmake ninja clang gtk3 gtk-layer-shell pamac \
+        qt6-base qt6-webengine \
+        sdl2 mesa imagemagick jq neovim tree-sitter-cli \
         gtk4 vte4 gtk4-layer-shell json-glib meson \
         rust seatd libinput libxkbcommon libpulse pam \
         emacs-nox enchant \
-    && pacman -Scc --noconfirm
+    && rm -rf /var/cache/pacman/pkg/*
 
 ARG FLUTTER_VERSION=3.50.1
 ARG FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
