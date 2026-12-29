@@ -68,7 +68,9 @@ sed -E 's,^(usr/(lib|share)/[^/]+/[^/]+)/.*,\1/...,' "$W/pkgs/left" | sort -u | 
 
 # Rekindle refuses an update when a file is in the way. Check now against the
 # 2.0 packages, where they have been built.
-for pkg in "$REPO"/de/target/forge-2/pkgs/*.pkg.tar.zst; do
+new=("$REPO"/de/target/{release-feed/build,forge-2}/pkgs/*.pkg.tar.zst)
+[[ -n $ROOT ]] || ((${#new[@]})) || die "no 2.0 packages to check against: run utils/release.sh or utils/build-forge-2.sh first"
+for pkg in "${new[@]}"; do
     while IFS= read -r f; do
         [[ $f != .* && $f != */ ]] || continue
         if [[ (-e $ROOT/$f || -L $ROOT/$f) && -z ${owned[$f]:-}${ours[$f]:-} ]]; then
