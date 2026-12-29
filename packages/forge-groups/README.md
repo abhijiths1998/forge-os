@@ -27,6 +27,7 @@ Welcome (Firstheat) and the image build.
 forge-nvidia detect                the card
 forge-nvidia status [--root DIR]   the card and what is installed
 forge-nvidia install [--root DIR]  install, hold and check the driver
+forge-nvidia fixes [--root DIR]    the fixes for newer kernels, after an update
 ```
 
 `detect` and `status` print one JSON line and need no password (`status --root`
@@ -61,6 +62,12 @@ module was built for every kernel.
 
 The tested version is set at the top of the script; `build/Containerfile`
 has the same one.
+
+`nvidia/` holds that version's fixes for newer kernels. On a system that
+already has the driver, `69-forge-nvidia.hook` runs `forge-nvidia fixes` after
+`forge-groups`, `nvidia-open-dkms` or kernel headers change, before dkms's own
+hook: it puts them where dkms looks and, the first time, builds the module for
+the kernels that lack it. Updates' trial build uses the same files.
 
 ## forge-assistant
 

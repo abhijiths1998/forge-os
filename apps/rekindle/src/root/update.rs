@@ -2,6 +2,7 @@
 //! system works, and "Tonight at shutdown".
 
 use super::prepare::{Plan, SYSTEM_CACHE, pacman_command, running_kernel, stage};
+use super::cleanup;
 use super::drivers::{self, Built};
 use super::undo::{self, Top, running_from_before};
 use super::{KEEP_DAYS, Phase, State, home, lock, sync_disks};
@@ -206,6 +207,9 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
 
     let mut c = pacman_command(sys, &config, &sys.path("var/lib/pacman"));
     c.args([if plan.alone { "-S" } else { "-Su" }, "--noconfirm", "--cachedir"]).arg(dir.join("cache")).arg("--cachedir").arg(sys.path(SYSTEM_CACHE));
+    for name in &plan.ignore {
+        c.args(["--ignore", name]);
+    }
     c.args(&plan.targets);
     let (ok, log) = run_logged(sys, c, &what);
     // The next `pacman -Sy` fetches the signed database and its signature.
@@ -489,6 +493,9 @@ pub fn watch(sys: &Sys, long_enough: Duration, poll: Duration, give_up: Duration
                         // Gives /boot its room back; "Go back" makes it again.
                         undo::disarm(sys);
                     }
+                    if s.phase == Phase::Good {
+                        cleanup::after_update(sys);
+                    }
                     return Ok(());
                 }
                 std::thread::sleep(poll);
@@ -497,7 +504,23 @@ pub fn watch(sys: &Sys, long_enough: Duration, poll: Duration, give_up: Duration
         }
         Phase::Prepared if state.tonight => sys.run("systemctl", &["start", TONIGHT]).map(|_| ()),
         _ => {
+            let good = state.phase == Phase::Good;
             tidy(sys, state);
+            // Left over from an earlier start. Once somebody is in, the network is up.
+            let from = Instant::now();
+            while good && cleanup::pending(sys) && from.elapsed() < give_up {
+                if someone_is_in(sys, long_enough) {
+                    let Ok(_lock) = lock(sys) else {
+                        std::thread::sleep(poll);
+                        continue;
+                    };
+                    if State::load(sys).phase == Phase::Good {
+                        cleanup::after_update(sys);
+                    }
+                    break;
+                }
+                std::thread::sleep(poll);
+            }
             Ok(())
         }
     }

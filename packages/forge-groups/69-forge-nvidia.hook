@@ -1,0 +1,20 @@
+# Forge OS: the tested NVIDIA driver's fixes for newer kernels, put where dkms
+# looks before it builds (70-dkms-install.hook and 70-dkms-upgrade.hook).
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = forge-groups
+Target = nvidia-open-dkms
+
+# Kernel headers, of whatever kernel.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/modules/*/build/include/
+
+[Action]
+Description = Adding Forge's fixes to the NVIDIA driver
+When = PostTransaction
+Exec = /usr/bin/forge-nvidia fixes

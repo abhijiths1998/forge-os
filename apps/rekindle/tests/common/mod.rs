@@ -74,7 +74,15 @@ pacman)
         case " $* " in *" -Su "*)
             cat $D/hook-says 2>/dev/null
             [ -f $D/dkms-after ] && cp $D/dkms-after $D/dkms ;;
-        esac ;;
+        esac
+        # forge-groups' and rekindle's hooks run inside the transaction.
+        case " $* " in *" -Su "*) [ -f $D/hook ] && @HELPER@ kernel-default >>$D/hook-said 2>&1 ;; esac ;;
+    *" -Rs --noconfirm "*)
+        # What Arch's mkinitcpio hook does when a kernel is removed.
+        for f in $D/boot/vmlinuz-*; do
+            base=${f##*/vmlinuz-}
+            cat $REKINDLE_ROOT/usr/lib/modules/*/pkgbase | grep -qx $base || rm -f $f $D/boot/initramfs-$base.img
+        done ;;
     esac
     die after
     exit $r ;;
@@ -113,6 +121,15 @@ loginctl)
         printf 'Class=user\nType=wayland\nState=active\nTimestampMonotonic=0\n'
         [ -f $D/away ] && echo IdleHint=yes
     fi ;;
+mkinitcpio) [ ! -f $D/mkinitcpio-fail ] || exit 1 ;;
+grub-mkconfig)
+    [ ! -f $D/mkconfig-fail ] || exit 1
+    if [ -f $D/mkconfig-says ]; then cp $D/mkconfig-says "$2"; exit 0; fi
+    top=$(sed -n 's,^GRUB_TOP_LEVEL="/boot/\(.*\)",\1,p' $REKINDLE_ROOT/etc/default/grub)
+    {
+        for k in $top $(ls $D/boot | grep ^vmlinuz- | sort -r); do echo "linux /$k root=x"; done | awk '!seen[$0]++'
+        echo 'source $prefix/custom.cfg'
+    } >"$2" ;;
 systemd-inhibit) cat $D/inhibitors 2>/dev/null || echo "[]" ;;
 hearthctl) [ -f $D/locked ] && echo "workspaces: *1T(0)   [locked]" || echo "workspaces: *1T(0)" ;;
 dkms)
@@ -120,6 +137,14 @@ dkms)
     status) cat $D/dkms 2>/dev/null ;;
     *build*)
         [ -d "$SYSSRC" ] && [ "$SYSOUT" = "$SYSSRC" ] || exit 2
+        prev=; tree=; module=
+        for a in "$@"; do
+            [ "$prev" = --sourcetree ] && tree=$a
+            [ "$prev" = build ] && module=$a
+            prev=$a
+        done
+        source=$tree/${module%/*}-${module#*/}
+        cat $source/dkms.conf $source/patches/* >>$D/dkms-saw 2>/dev/null
         if [ -f $D/dkms-fail ]; then
             [ -s $D/dkms-fail ] || exit 1
             for k in $(cat $D/dkms-fail); do case "$*" in *$k) exit 1 ;; esac; done
@@ -295,7 +320,7 @@ impl Computer {
         let stub = STUB.replace("@DIR@", dir.to_str().unwrap()).replace("@HELPER@", HELPER);
         write(dir.join("stub"), stub);
         ok(Command::new("chmod").arg("+x").arg(dir.join("stub")));
-        for n in ["pacman", "uname", "findmnt", "lsblk", "mount", "umount", "btrfs", "snapper", "grub-editenv", "plymouth", "systemctl", "loginctl", "dkms", "busctl", "notify-send", "pkexec", "systemd-inhibit", "hearthctl"] {
+        for n in ["pacman", "uname", "findmnt", "lsblk", "mount", "umount", "btrfs", "snapper", "grub-editenv", "plymouth", "systemctl", "loginctl", "dkms", "busctl", "notify-send", "pkexec", "systemd-inhibit", "hearthctl", "mkinitcpio", "grub-mkconfig"] {
             std::os::unix::fs::symlink(dir.join("stub"), root.join("usr/bin").join(n)).unwrap();
         }
         write(dir.join("uname"), "6.1\n");

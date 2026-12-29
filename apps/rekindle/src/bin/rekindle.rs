@@ -120,7 +120,8 @@ fn start_update(client: &Client, without_undo: bool) -> Result<(), String> {
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     let mut child = c.spawn().map_err(|e| format!("cannot start the update: {e}"))?;
     for _ in 0..200 {
-        if client.running().is_some() || child.try_wait().map_err(|e| e.to_string())?.is_some() {
+        // The run takes its lock a moment before it says where it is.
+        if client.running().is_some_and(|r| !r.state.is_empty()) || child.try_wait().map_err(|e| e.to_string())?.is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(25));

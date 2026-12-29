@@ -6,3 +6,6 @@ ConditionPathExists=/var/lib/rekindle/state.json
 
 [Service]
 ExecStart=/usr/lib/rekindle/rekindle-root watch
+# A shutdown waits for pacman if the clean-up is removing something.
+KillMode=mixed
+TimeoutStopSec=300

@@ -1517,3 +1517,623 @@ fn an_old_notification_does_not_answer_for_the_next_run() {
     assert!(finished(run).0);
     assert_eq!(restarts(&s.pc), 1);
 }
+
+/// An X server with its ABI, what is built with it, and the input driver that
+/// names the ABI it wants.
+fn x_server(pk: &std::path::Path, version: &str, video: u32) -> Vec<PathBuf> {
+    let input = video - 1;
+    let provides = format!("provides = X-ABI-VIDEODRV_VERSION={video}.0");
+    let (from, to) = (format!("conflict = X-ABI-XINPUT_VERSION<{input}"), format!("conflict = X-ABI-XINPUT_VERSION>={}", input + 1));
+    let one = |name: &str, extra: &[&str]| {
+        let path = format!("usr/share/{name}/version");
+        package(pk, name, &format!("{version}-1"), &[(&path, version.as_bytes())], extra)
+    };
+    vec![
+        one("xorg-server", &[&provides, "depend = xorg-server-common", "depend = xf86-input-libinput"]),
+        one("xorg-server-common", &[]),
+        one("xorg-server-xvfb", &["depend = xorg-server-common"]),
+        one("xf86-input-libinput", &[&from, &to]),
+    ]
+}
+
+fn nvidia_utils(pk: &std::path::Path, version: &str) -> PathBuf {
+    package(pk, "nvidia-utils", &format!("{version}-1"), &[("usr/share/nvidia/version", version.as_bytes())], &[])
+}
+
+const X: [&str; 4] = ["xf86-input-libinput", "xorg-server", "xorg-server-common", "xorg-server-xvfb"];
+
+/// A computer with driver 610 and X 21; Arch has X 26, driver 615 and a library.
+fn x_moves_on(name: &str, card: bool, driver_held: bool, extra: &[PathBuf]) -> Start {
+    let s = start(name);
+    if card {
+        nvidia_card(&s.pc);
+    }
+    if driver_held {
+        let conf = s.pc.root().join("etc/pacman.conf");
+        write(&conf, read(&conf).replace("IgnorePkg = heldpkg", "IgnorePkg = heldpkg nvidia-utils"));
+    }
+    s.pc.install(&[x_server(&s.pk, "21", 25), vec![nvidia_utils(&s.pk, "610")]].concat());
+    let mut arch = [x_server(&s.pk, "26", 28), vec![nvidia_utils(&s.pk, "615")]].concat();
+    arch.push(package(&s.pk, "libfoo", "1-2", &[("usr/lib/libfoo.so.1", b"12")], &[]));
+    arch.extend_from_slice(extra);
+    s.pc.arch(&arch);
+    s
+}
+
+/// Checks, prepares and installs at the start-up.
+fn through(s: &Start) -> String {
+    s.prepared();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(s.pc.root_state()["phase"], "installed", "{}", text(&out));
+    s.pc.installed()
+}
+
+fn has(installed: &str, names: &[&str], version: &str) {
+    for n in names {
+        assert!(installed.lines().any(|l| l == format!("{n} {version}-1")), "{n} {version}\n{installed}");
+    }
+}
+
+#[test]
+fn a_held_nvidia_driver_keeps_the_x_server_back() {
+    let s = x_moves_on("x-held", true, true, &[]);
+    let conf = read(s.pc.root().join("etc/pacman.conf"));
+    let st = s.pc.client(&["check"]).1;
+    assert_eq!(st["state"], "available", "{st}");
+    let all = [&["nvidia-utils"][..], &X].concat();
+    assert_eq!(st["held"], serde_json::json!(all), "{st}");
+    assert_eq!(st["kept_back"], serde_json::json!(X), "{st}");
+    assert!(st["held_why"].as_str().unwrap().contains("NVIDIA driver held"), "{st}");
+    assert_eq!(st["system_waits"], "", "{st}");
+    let got = through(&s);
+    has(&got, &X, "21");
+    has(&got, &["nvidia-utils"], "610");
+    assert!(got.contains("libfoo 1-2"), "{got}");
+    assert_eq!(s.pc.root_state()["held"], serde_json::json!(all));
+    // Kept for that update only; the settings are the person's.
+    assert_eq!(read(s.pc.root().join("etc/pacman.conf")), conf);
+}
+
+#[test]
+fn a_new_nvidia_driver_takes_the_x_server_along() {
+    let s = x_moves_on("x-along", true, false, &[]);
+    let st = s.pc.client(&["check"]).1;
+    assert_eq!(st["held"], serde_json::json!([]), "{st}");
+    assert_eq!(st["held_why"], "", "{st}");
+    let got = through(&s);
+    has(&got, &X, "26");
+    has(&got, &["nvidia-utils"], "615");
+}
+
+#[test]
+fn without_an_nvidia_card_the_x_server_is_not_held() {
+    let s = x_moves_on("x-nocard", false, true, &[]);
+    let st = s.pc.client(&["check"]).1;
+    assert_eq!(st["held"], serde_json::json!(["nvidia-utils"]), "{st}");
+    let got = through(&s);
+    has(&got, &X, "26");
+    has(&got, &["nvidia-utils"], "610");
+}
+
+/// Something of Arch's that can't do without the new server, asked for by name
+/// (pacman would fetch it over the hold) or by what it breaks.
+#[test]
+fn an_x_server_that_can_not_stay_makes_the_system_part_wait() {
+    let needs_new = |s: &Start| package(&s.pk, "libfoo", "1-3", &[("usr/lib/libfoo.so.1", b"13")], &["depend = xorg-server-common>=26"]);
+    let breaks_old = |s: &Start| package(&s.pk, "libfoo", "1-3", &[("usr/lib/libfoo.so.1", b"13")], &["conflict = xorg-server<26"]);
+    for (name, newer) in [("x-needs", &needs_new as &dyn Fn(&Start) -> PathBuf), ("x-breaks", &breaks_old)] {
+        let s = x_moves_on(name, true, true, &[]);
+        let lib = newer(&s);
+        s.pc.arch(&[lib]);
+        let st = s.pc.client(&["check"]).1;
+        assert_eq!(st["state"], "waiting", "{name}: {st}");
+        assert!(st["message"].as_str().unwrap().contains("new X server"), "{name}: {st}");
+
+        // Forge's part goes on alone.
+        s.pc.publish("2.1", &[app(&s.pk, "etch", "1.0-2", &[])], &["cinder", "hearth"], Some("2.0"));
+        let st = s.pc.client(&["check"]).1;
+        assert_eq!(st["state"], "available", "{name}: {st}");
+        assert_eq!(st["available"]["system_packages"], 0, "{name}: {st}");
+        assert!(st["system_waits"].as_str().unwrap().contains("new X server"), "{name}: {st}");
+        let (ok, st) = s.pc.client(&["download"]);
+        assert!(ok, "{name}: {st}");
+        let (ok, st) = s.pc.client(&["apply"]);
+        assert!(ok, "{name}: {st}");
+        let got = s.pc.installed();
+        has(&got, &X, "21");
+        assert!(got.contains("libfoo 1-1") && got.contains("etch 1.0-2"), "{name}: {got}");
+    }
+}
+
+const PATCH: &str = "linux-7.3-dmem.patch";
+
+fn forge_fixes(pk: &std::path::Path, version: &str, mark: &str) -> PathBuf {
+    let conf = format!("PATCH[0]=\"{PATCH}\" # {mark}\n");
+    let patch = format!("patch of {mark}\n");
+    let at = |f: &str| format!("usr/share/forge/nvidia/{f}");
+    let (c, p) = (at("nvidia-550.conf"), at(PATCH));
+    package(pk, "forge-groups", version, &[(&c, conf.as_bytes()), (&p, patch.as_bytes())], &[])
+}
+
+/// A new kernel to be tried with the driver that is installed as source.
+fn kernel_to_try(name: &str, coming: bool) -> Start {
+    let s = start(name);
+    nvidia_card(&s.pc);
+    s.release_21();
+    let headers = |v: &str| {
+        let file = format!("usr/lib/modules/{v}/build/Makefile");
+        package(&s.pk, "linux-headers", &format!("{v}-1"), &[(&file, b"make")], &[])
+    };
+    s.pc.install(&[headers("6.1"), forge_fixes(&s.pk, "1-1", "installed")]);
+    let mut arch = vec![kernel(&s.pk, "6.2-1", false), headers("6.2")];
+    if coming {
+        arch.push(forge_fixes(&s.pk, "1-2", "incoming"));
+    }
+    s.pc.arch(&arch);
+    write(s.pc.dir.join("dkms"), "nvidia/550, 6.1, x86_64: installed\n");
+    write(s.pc.root().join("usr/src/nvidia-550/dkms.conf"), "PACKAGE_NAME=nvidia\n");
+    s
+}
+
+#[test]
+fn the_trial_builds_with_the_fixes_that_will_be_there() {
+    for (name, coming, mark, other) in [("fix-new", true, "incoming", "installed"), ("fix-old", false, "installed", "incoming")] {
+        let s = kernel_to_try(name, coming);
+        s.prepared();
+        let saw = read(s.pc.dir.join("dkms-saw"));
+        assert!(saw.contains("PACKAGE_NAME=nvidia\n"), "{name}: {saw}");
+        assert!(saw.contains(&format!("# {mark}")) && saw.contains(&format!("patch of {mark}")), "{name}: {saw}");
+        assert!(!saw.contains(other), "{name}: {saw}");
+        // Tried aside: nothing of the system's was written.
+        assert_eq!(read(s.pc.root().join("usr/src/nvidia-550/dkms.conf")), "PACKAGE_NAME=nvidia\n");
+        assert!(!s.pc.root().join("usr/src/nvidia-550/patches").exists());
+        assert!(!s.pc.root().join("etc/dkms/nvidia-550.conf").exists());
+    }
+}
+
+/// `forge-nvidia fixes`, as forge-groups' pacman hook runs it.
+#[test]
+fn forge_nvidia_puts_the_fixes_in_place_once() {
+    let forge = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/forge-groups");
+    let pc = Computer::new("fixes");
+    let (root, bin) = (pc.dir.join("target"), pc.dir.join("bin"));
+    write(bin.join("arch-chroot"), format!(
+        "#!/bin/sh\nshift\n# Updates' root part, as far as forge-nvidia asks it.\ncase $1 in */rekindle-root) [ -e {0}/leaving ]; exit ;; esac\nexec \"$@\"\n",
+        pc.dir.display()
+    ));
+    write(bin.join("dkms"), format!("#!/bin/sh\necho \"$*\" >>{}/built\n[ ! -e {0}/fail ]\n", pc.dir.display()));
+    ok(Command::new("chmod").arg("+x").arg(bin.join("arch-chroot")).arg(bin.join("dkms")));
+    // 7.3 has headers and no module, 6.1 has its module, 6.0 has no headers.
+    for (kernel, files) in [("7.3", &["build/Makefile"][..]), ("6.1", &["build/Makefile", "updates/nvidia.ko.zst"]), ("6.0", &[])] {
+        let dir = root.join("usr/lib/modules").join(kernel);
+        write(dir.join("pkgbase"), format!("linux{kernel}\n"));
+        files.iter().for_each(|f| write(dir.join(f), "x"));
+    }
+    let run = || {
+        let _ = std::fs::remove_file(pc.dir.join("built"));
+        ok(Command::new("/usr/bin/bash")
+            .arg(forge.join("forge-nvidia"))
+            .args(["fixes", "--root"])
+            .arg(&root)
+            .env("PATH", format!("{}:/usr/bin", bin.display()))
+            .env("FORGE_NVIDIA_FIXES", forge.join("nvidia")))
+    };
+    let conf = root.join("etc/dkms/nvidia-610.57.04.conf");
+    let patch = root.join("usr/src/nvidia-610.57.04/patches").join(PATCH);
+
+    // The driver is not there: nothing at all.
+    assert_eq!(run(), "");
+    assert!(!conf.exists() && !patch.exists());
+
+    write(root.join("usr/src/nvidia-610.57.04/dkms.conf"), "x");
+    let said = run();
+    assert_eq!(bytes(&patch), bytes(forge.join("nvidia").join(PATCH)));
+    assert!(conf.exists());
+    assert_eq!(read(pc.dir.join("built")), "install nvidia/610.57.04 -k 7.3\n");
+    // The line by which Updates knows which kernel a failure is about.
+    assert!(said.contains("==> dkms install nvidia/610.57.04 -k 7.3\n"), "{said}");
+
+    let changed = |p: &PathBuf| std::fs::metadata(p).unwrap().modified().unwrap();
+    let before = (changed(&conf), changed(&patch));
+    assert_eq!(run(), "");
+    assert_eq!((changed(&conf), changed(&patch)), before);
+    assert!(!pc.dir.join("built").exists());
+
+    // Zen, about to be removed, is not worth minutes at the restart screen.
+    write(root.join("usr/lib/modules/7.3/pkgbase"), "linux-zen\n");
+    write(pc.dir.join("leaving"), "");
+    std::fs::remove_file(&conf).unwrap();
+    run();
+    assert!(!pc.dir.join("built").exists());
+
+    std::fs::remove_file(pc.dir.join("leaving")).unwrap();
+
+    // A build that fails is said, and the command still succeeds.
+    std::fs::remove_file(&conf).unwrap();
+    write(pc.dir.join("fail"), "");
+    assert!(run().contains("exited 1"));
+}
+
+// --- the clean-up that was chosen ---------------------------------------------
+
+const WANTS: &str =
+    r#"{"newest_kernel": true, "remove": ["linux-zen", "linux-zen-headers", "ollama-cuda", "cuda", "cccl"]}"#;
+const LTS_GRUB: &str = "GRUB_DEFAULT=0\nGRUB_TOP_LEVEL=\"/boot/vmlinuz-linux-lts\"\n";
+const LTS_MENU: &str = "linux /vmlinuz-linux-lts root=x\nlinux /vmlinuz-linux-zen root=x\nlinux /vmlinuz-linux root=x\nsource $prefix/custom.cfg\n";
+
+impl Computer {
+    fn pacman_here(&self, args: &[&str]) {
+        let root = self.root();
+        ok(Command::new("/usr/bin/pacman")
+            .args(["--disable-sandbox", "--noconfirm", "--root"])
+            .arg(&root)
+            .arg("--dbpath").arg(root.join("var/lib/pacman"))
+            .arg("--config").arg(root.join("etc/pacman.conf"))
+            .arg("--logfile").arg(root.join("var/log/pacman.log"))
+            .args(args));
+    }
+
+    fn request(&self) -> PathBuf {
+        self.root().join("home/me/.config/rekindle/choices.json")
+    }
+
+    fn default_grub(&self) -> String {
+        read(self.root().join("etc/default/grub"))
+    }
+
+    fn first_kernel(&self) -> String {
+        let menu = self.boot_file("grub/grub.cfg");
+        menu.lines().find_map(|l| l.strip_prefix("linux /")?.split(' ').next()).unwrap_or("").to_string()
+    }
+
+    fn cleanup(&self) -> serde_json::Value {
+        serde_json::from_str(&read(self.root().join("var/lib/rekindle/cleanup.json"))).unwrap_or_default()
+    }
+
+    /// The state an older Rekindle leaves after installing an update.
+    fn updated_by_the_old_engine(&self) {
+        write(self.root().join("var/lib/rekindle/state.json"), r#"{"phase":"installed","version":"2.0.2","undo":false}"#);
+    }
+
+    fn hook(&self) -> String {
+        let out = self.helper(&["kernel-default"], b"");
+        assert!(out.status.success(), "{}", text(&out));
+        text(&out)
+    }
+
+    /// The next start, with somebody logging in.
+    fn next_start(&self) -> String {
+        write(self.dir.join("session"), "");
+        let out = self.helper(&["watch"], b"");
+        assert!(out.status.success(), "{}", text(&out));
+        text(&out)
+    }
+}
+
+const GONE: [&str; 5] = ["linux-zen", "linux-zen-headers", "ollama-cuda", "cuda", "cccl"];
+
+fn there(installed: &str, name: &str) -> bool {
+    installed.lines().any(|l| l.split(' ').next() == Some(name))
+}
+
+/// The laptop as it is: LTS running and default, the newest and Zen beside it,
+/// Ollama on CUDA.
+fn laptop(name: &str) -> Start {
+    let pc = Computer::new(name);
+    let pk = pc.dir.join("pkgs");
+    let base = vec![app(&pk, "etch", "1.0-1", &[]), app(&pk, "cinder", "1.0-1", &[]), app(&pk, "hearth", "1.0-1", &[])];
+    let one = |name: &str, extra: &[&str]| {
+        let path = format!("usr/share/{name}/x");
+        package(&pk, name, "1-1", &[(&path, name.as_bytes())], extra)
+    };
+    let kernels = [("linux-lts", "6.1-lts"), ("linux", "6.2"), ("linux-zen", "6.2-zen")]
+        .map(|(n, release)| kernel_called(&pk, n, release, "6-1", false));
+    let programs = vec![
+        one("ollama", &[]),
+        one("opencl-nvidia", &[]),
+        one("cccl", &[]),
+        one("cuda", &["depend = cccl", "depend = opencl-nvidia"]),
+        one("ollama-cuda", &["depend = ollama", "depend = cuda"]),
+        one("linux-zen-headers", &[]),
+    ];
+    let mut arch = programs.clone();
+    arch.extend(kernels.clone());
+    arch.push(one("ollama-vulkan", &["depend = ollama"]));
+    pc.arch(&arch);
+    pc.install(&[base.clone(), programs, kernels.to_vec()].concat());
+    pc.pacman_here(&["-D", "--asdeps", "ollama", "opencl-nvidia", "cuda", "cccl"]);
+    pc.pacman_here(&["-Sy"]);
+    for base in ["linux-lts", "linux", "linux-zen"] {
+        write(pc.dir.join(format!("boot/vmlinuz-{base}")), "k");
+        write(pc.dir.join(format!("boot/initramfs-{base}.img")), "i");
+    }
+    let _ = std::fs::remove_file(pc.dir.join("boot/initramfs-linux-linux.img"));
+    write(pc.dir.join("uname"), "6.1-lts\n");
+    write(pc.dir.join("boot/grub/grub.cfg"), LTS_MENU);
+    write(pc.root().join("etc/default/grub"), LTS_GRUB);
+    write(pc.root().join("etc/passwd"), "root:x:0:0::/root:/bin/sh\nme:x:0:0::/home/me:/bin/sh\n");
+    write(pc.root().join("etc/group"), "wheel:x:998:me\n");
+    write(pc.root().join("var/cache/pacman/pkg/cuda-13-1-x86_64.pkg.tar.zst"), "old");
+    write(pc.root().join("var/cache/pacman/pkg/cuda-13-1-x86_64.pkg.tar.zst.sig"), "old");
+    pc.publish("2.0", &base, &[], None);
+    Start { pc, pk }
+}
+
+fn untouched(pc: &Computer) {
+    assert_eq!(pc.default_grub(), LTS_GRUB);
+    assert_eq!(pc.boot_file("grub/grub.cfg"), LTS_MENU);
+    let got = pc.installed();
+    assert!(GONE.iter().all(|n| there(&got, n)) && !there(&got, "ollama-vulkan"), "{got}");
+}
+
+/// An older Rekindle installed the update: only the new hook and the new watch
+/// run.
+#[test]
+fn the_clean_up_needs_only_the_hook_and_the_next_start() {
+    let s = laptop("clean-old");
+    write(s.pc.request(), WANTS);
+    s.pc.updated_by_the_old_engine();
+    write(s.pc.dir.join("boot/grub/custom.cfg"), "# >>> rekindle\nmine\n# <<< rekindle\n");
+    write(s.pc.dir.join("boot/grub/grubenv"), "rekindle=new\n");
+
+    s.pc.hook();
+    assert_eq!(s.pc.first_kernel(), "vmlinuz-linux");
+    assert!(s.pc.boot_file("grub/grub.cfg").contains("/vmlinuz-linux-lts "));
+    assert_eq!(s.pc.default_grub(), "GRUB_DEFAULT=0\nGRUB_TOP_LEVEL=\"/boot/vmlinuz-linux\"\n");
+    assert_eq!(s.pc.boot_file("grub/custom.cfg"), "# >>> rekindle\nmine\n# <<< rekindle\n");
+    assert_eq!(s.pc.grubenv(), "rekindle=new\n");
+    assert!(!s.pc.dir.join("boot/grub/grub.cfg.rekindle").exists());
+    // Twice changes nothing.
+    let menus = called(&s.pc, "grub-mkconfig");
+    s.pc.hook();
+    assert_eq!(called(&s.pc, "grub-mkconfig"), menus);
+    // Nothing is removed before the new system is good.
+    assert!(GONE.iter().all(|n| there(&s.pc.installed(), n)));
+
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    let got = s.pc.installed();
+    assert!(GONE.iter().all(|n| !there(&got, n)), "{got}");
+    assert!(["ollama", "opencl-nvidia", "ollama-vulkan", "linux", "linux-lts"].iter().all(|n| there(&got, n)), "{got}");
+    assert!(!s.pc.boot_file("grub/grub.cfg").contains("zen"));
+    assert_eq!(s.pc.first_kernel(), "vmlinuz-linux");
+    assert!(!s.pc.root().join("var/cache/pacman/pkg/cuda-13-1-x86_64.pkg.tar.zst").exists());
+    assert!(!s.pc.root().join("var/cache/pacman/pkg/cuda-13-1-x86_64.pkg.tar.zst.sig").exists());
+    assert!(read(s.pc.dir.join("systemctl")).contains("try-restart ollama"));
+    let st = s.pc.client(&["status"]).1;
+    assert_eq!(st["cleanup"]["waiting"], "", "{st}");
+    assert!(st["cleanup"]["done"].as_str().unwrap().contains("newest kernel"), "{st}");
+    assert!(st["cleanup"]["done"].as_str().unwrap().contains("ollama-cuda"), "{st}");
+
+    // Root has its copy: the home is not asked again, and nothing is redone.
+    write(s.pc.request(), r#"{"remove": ["cuda"]}"#);
+    write(s.pc.root().join("etc/default/grub"), LTS_GRUB);
+    let removals = called(&s.pc, "pacman");
+    s.pc.next_start();
+    assert_eq!(called(&s.pc, "pacman"), removals);
+    assert_eq!(s.pc.default_grub(), LTS_GRUB);
+}
+
+#[test]
+fn without_a_choices_file_nothing_changes() {
+    let s = laptop("clean-none");
+    s.pc.updated_by_the_old_engine();
+    s.pc.hook();
+    s.pc.next_start();
+    untouched(&s.pc);
+    assert_eq!(called(&s.pc, "grub-mkconfig") + called(&s.pc, "mkinitcpio"), 0);
+    assert!(!s.pc.root().join("var/lib/rekindle/choices.json").exists());
+    assert_eq!(s.pc.client(&["status"]).1["cleanup"], serde_json::json!({"done": "", "waiting": ""}));
+}
+
+#[test]
+fn a_request_that_cannot_be_trusted_is_not_taken() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let write_elsewhere = |pc: &Computer| {
+        write(pc.dir.join("elsewhere/rekindle/choices.json"), WANTS);
+        pc.dir.join("elsewhere")
+    };
+    type Case<'a> = (&'a str, &'a str, &'a dyn Fn(&Computer));
+    let cases: [Case; 9] = [
+        ("linked-file", "a link", &|pc| {
+            let from = write_elsewhere(pc).join("rekindle/choices.json");
+            std::fs::create_dir_all(pc.request().parent().unwrap()).unwrap();
+            symlink(from, pc.request()).unwrap();
+        }),
+        ("linked-folder", "a link", &|pc| {
+            let from = write_elsewhere(pc);
+            std::fs::create_dir_all(pc.root().join("home/me")).unwrap();
+            symlink(from, pc.root().join("home/me/.config")).unwrap();
+        }),
+        ("foreign", "own", &|pc| {
+            write(pc.request(), WANTS);
+            write(pc.root().join("etc/passwd"), "me:x:1000:1000::/home/me:/bin/sh\n");
+        }),
+        ("writable", "others may write", &|pc| {
+            write(pc.request(), WANTS);
+            std::fs::set_permissions(pc.request(), std::fs::Permissions::from_mode(0o666)).unwrap();
+        }),
+        ("outside", "not something a clean-up may remove", &|pc| {
+            write(pc.request(), r#"{"newest_kernel": true, "remove": ["cuda", "linux-lts"]}"#)
+        }),
+        ("unknown", "unknown field", &|pc| write(pc.request(), r#"{"newest_kernel": true, "run": "rm"}"#)),
+        ("large", "too large", &|pc| write(pc.request(), format!("{WANTS}{}", " ".repeat(5000)))),
+        ("pipe", "not a file", &|pc| {
+            std::fs::create_dir_all(pc.request().parent().unwrap()).unwrap();
+            ok(Command::new("/usr/bin/mkfifo").arg(pc.request()));
+        }),
+        ("not-admin", "", &|pc| {
+            write(pc.request(), WANTS);
+            write(pc.root().join("etc/group"), "wheel:x:998:someone\n");
+        }),
+    ];
+    for (name, why, set_up) in cases {
+        let s = laptop(&format!("clean-{name}"));
+        set_up(&s.pc);
+        s.pc.updated_by_the_old_engine();
+        let said = s.pc.hook();
+        assert!(said.contains(why), "{name}: {said}");
+        s.pc.next_start();
+        untouched(&s.pc);
+        assert!(!s.pc.root().join("var/lib/rekindle/choices.json").exists(), "{name}");
+    }
+}
+
+#[test]
+fn without_a_driver_for_the_newest_kernel_lts_stays() {
+    let card = |s: &Start, driver: Option<&str>| {
+        let at = s.pc.root().join("sys/bus/pci/devices/0000:01:00.0");
+        write(at.join("vendor"), "0x10de\n");
+        write(at.join("class"), "0x030000\n");
+        if let Some(d) = driver {
+            std::os::unix::fs::symlink(format!("../../../bus/pci/drivers/{d}"), at.join("driver")).unwrap();
+        }
+    };
+    // Bound to NVIDIA's driver; and on none, in a kernel that has no module.
+    for (name, driver) in [("clean-bound", Some("nvidia")), ("clean-unbound", None)] {
+        let s = laptop(name);
+        card(&s, driver);
+        s.pc.install(&[package(&s.pk, "nvidia-utils", "1-1", &[("usr/share/n", b"1")], &[])]);
+        write(s.pc.request(), r#"{"newest_kernel": true}"#);
+        let said = s.pc.hook();
+        assert!(said.contains("no NVIDIA driver for 6.2"), "{name}: {said}");
+        untouched(&s.pc);
+        let st = s.pc.client(&["status"]).1;
+        assert!(st["cleanup"]["waiting"].as_str().unwrap().contains("no NVIDIA driver"), "{st}");
+        // Built later: taken up at the next start.
+        write(s.pc.root().join("usr/lib/modules/6.2/updates/dkms/nvidia.ko.zst"), "m");
+        s.pc.updated_by_the_old_engine();
+        s.pc.next_start();
+        assert_eq!(s.pc.first_kernel(), "vmlinuz-linux", "{name}");
+    }
+    // nouveau's card needs nothing of NVIDIA's.
+    let s = laptop("clean-nouveau");
+    card(&s, Some("nouveau"));
+    s.pc.install(&[package(&s.pk, "nvidia-utils", "1-1", &[("usr/share/n", b"1")], &[])]);
+    write(s.pc.request(), r#"{"newest_kernel": true}"#);
+    s.pc.hook();
+    assert_eq!(s.pc.first_kernel(), "vmlinuz-linux");
+}
+
+#[test]
+fn a_start_menu_that_is_not_right_is_not_taken() {
+    let lts_gone = "linux /vmlinuz-linux root=x\nsource $prefix/custom.cfg\n";
+    let no_way_back = "linux /vmlinuz-linux root=x\nlinux /vmlinuz-linux-lts root=x\n";
+    for (name, file, says, why) in [
+        ("first", "mkconfig-says", LTS_MENU, "would start vmlinuz-linux-lts"),
+        ("spare", "mkconfig-says", lts_gone, "LTS spare"),
+        ("back", "mkconfig-says", no_way_back, "way back"),
+        ("empty", "mkconfig-says", "", "empty"),
+        ("broken", "mkconfig-fail", "", "could not be made"),
+        ("initramfs", "mkinitcpio-fail", "", "start-up image"),
+        ("image", "", "", "initramfs-linux.img is missing"),
+    ] {
+        let s = laptop(&format!("menu-{name}"));
+        write(s.pc.request(), r#"{"newest_kernel": true}"#);
+        if file.is_empty() {
+            write(s.pc.dir.join("boot/initramfs-linux.img"), "");
+        } else {
+            write(s.pc.dir.join(file), says);
+        }
+        let said = s.pc.hook();
+        assert!(said.contains(why), "{name}: {said}");
+        untouched(&s.pc);
+        assert!(!s.pc.dir.join("boot/grub/grub.cfg.rekindle").exists(), "{name}");
+        // An older Rekindle reads these as its own failure.
+        assert!(!said.contains("==> ERROR"), "{said}");
+    }
+}
+
+#[test]
+fn a_clean_up_without_a_network_is_tried_again() {
+    let s = laptop("clean-offline");
+    write(s.pc.request(), WANTS);
+    s.pc.updated_by_the_old_engine();
+    let away = s.pc.dir.join("arch-away");
+    std::fs::rename(s.pc.dir.join("arch"), &away).unwrap();
+    s.pc.hook();
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    let got = s.pc.installed();
+    assert!(GONE.iter().all(|n| there(&got, n)), "{got}");
+    assert!(s.pc.cleanup()["packages_why"].as_str().unwrap().contains("downloaded"), "{}", s.pc.cleanup());
+
+    std::fs::rename(&away, s.pc.dir.join("arch")).unwrap();
+    // Another program is busy with pacman.
+    write(s.pc.root().join("var/lib/pacman/db.lck"), "");
+    s.pc.next_start();
+    assert!(GONE.iter().all(|n| there(&s.pc.installed(), n)));
+    std::fs::remove_file(s.pc.root().join("var/lib/pacman/db.lck")).unwrap();
+    s.pc.next_start();
+    let got = s.pc.installed();
+    assert!(GONE.iter().all(|n| !there(&got, n)) && there(&got, "ollama-vulkan"), "{got}");
+    assert_eq!(s.pc.cleanup()["packages_why"], "");
+    assert_eq!(s.pc.root_state()["phase"], "good");
+}
+
+#[test]
+fn a_kernel_in_use_and_what_others_need_stay() {
+    let s = laptop("clean-zen");
+    write(s.pc.request(), WANTS);
+    write(s.pc.dir.join("uname"), "6.2-zen\n");
+    s.pc.updated_by_the_old_engine();
+    s.pc.next_start();
+    let got = s.pc.installed();
+    assert!(there(&got, "linux-zen") && !there(&got, "cuda"), "{got}");
+    assert!(!s.pc.helper(&["removes", "linux-zen"], b"").status.success());
+    assert!(s.pc.cleanup()["packages_why"].as_str().unwrap().contains("Zen"), "{}", s.pc.cleanup());
+
+    let s = laptop("clean-needed");
+    write(s.pc.request(), WANTS);
+    s.pc.install(&[package(&s.pk, "renderer", "1-1", &[("usr/share/r", b"1")], &["depend = cuda"])]);
+    s.pc.updated_by_the_old_engine();
+    s.pc.next_start();
+    let got = s.pc.installed();
+    assert!(["cuda", "ollama-cuda", "linux-zen"].iter().all(|n| there(&got, n)), "{got}");
+    assert!(s.pc.cleanup()["packages_why"].as_str().unwrap().contains("still need"), "{}", s.pc.cleanup());
+    assert!(s.pc.helper(&["removes", "linux-zen"], b"").status.success());
+}
+
+/// The new Rekindle installs it, the hook runs inside pacman while the run
+/// holds its lock; going back, by choice or by itself, restores the old default.
+#[test]
+fn going_back_brings_the_old_default_back() {
+    for by_choice in [true, false] {
+        let s = laptop(if by_choice { "clean-back" } else { "clean-auto" });
+        write(s.pc.request(), WANTS);
+        write(s.pc.dir.join("hook"), "");
+        s.release_21();
+        s.prepared();
+        let out = s.pc.helper(&["boot-apply"], b"");
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(s.pc.root_state()["phase"], "installed", "{}", text(&out));
+        assert_eq!(s.pc.first_kernel(), "vmlinuz-linux", "{}", read(s.pc.dir.join("hook-said")));
+        assert!(s.pc.default_grub().contains("GRUB_TOP_LEVEL=\"/boot/vmlinuz-linux\""));
+        assert!(s.pc.grubenv().contains("rekindle=new"));
+        assert!(s.pc.boot_file("grub/custom.cfg").contains("--id rekindle-before"));
+        if by_choice {
+            s.pc.next_start();
+            assert!(!there(&s.pc.installed(), "linux-zen"));
+            let (ok, st) = s.pc.client(&["back"]);
+            assert!(ok, "{st}");
+        } else {
+            for _ in 0..3 {
+                assert!(s.pc.helper(&["watch"], b"").status.success());
+            }
+        }
+        assert_eq!(s.pc.root_state()["phase"], "went-back");
+        untouched(&s.pc);
+        assert_eq!(s.pc.cleanup(), serde_json::Value::Null);
+    }
+}
+
+#[test]
+fn the_kernel_hook_runs_after_drivers_and_images() {
+    let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data");
+    let hook = read(data.join("95-rekindle-kernel.hook"));
+    assert!(hook.contains("rekindle-root kernel-default") && hook.contains("PostTransaction"), "{hook}");
+    for earlier in ["69-forge-nvidia.hook", "70-dkms-install.hook", "70-dkms-upgrade.hook", "90-mkinitcpio-install.hook"] {
+        assert!(earlier < "95-rekindle-kernel.hook");
+    }
+}

@@ -38,6 +38,8 @@ pub struct Ask<'a> {
     pub previous: &'a [String],
     pub blocked: &'a Blocked,
     pub waits: &'a Waits,
+    /// A card here runs on NVIDIA's driver.
+    pub nvidia: bool,
 }
 
 #[derive(Debug, Default)]
@@ -46,8 +48,13 @@ pub struct Worked {
     pub targets: Vec<String>,
     /// "repo name version size" of everything that will be installed.
     pub coming: Vec<String>,
-    /// Packages IgnorePkg keeps back that have a newer version.
+    /// Packages kept back, by IgnorePkg or by Rekindle, that have a newer
+    /// version.
     pub held: Vec<String>,
+    /// What Rekindle itself keeps back for this update: the `--ignore` list.
+    pub ignore: Vec<String>,
+    /// Those of `held` that are Rekindle's doing, not IgnorePkg's.
+    pub kept: Vec<String>,
     /// Something in use by the running session changes, or may.
     pub restart: bool,
     /// Set when this is Forge's part on its own: why the system's waits.
@@ -89,6 +96,9 @@ impl Worked {
 
     pub fn arguments<'a>(&'a self, first: &[&'a str]) -> Vec<&'a str> {
         let mut args = first.to_vec();
+        for name in &self.ignore {
+            args.extend(["--ignore", name.as_str()]);
+        }
         args.extend(self.targets.iter().map(String::as_str));
         args
     }
@@ -120,9 +130,12 @@ pub enum Why {
 pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
     let installed: HashSet<String> =
         pacman(&["-Qq"]).map_err(|e| Why::Other(plain(&e)))?.lines().map(str::to_string).collect();
+    let upgrades = pacman(&["-Qu"]).unwrap_or_default();
+    let ignore = if ask.nvidia { x_server_kept(pacman, &upgrades).map_err(|e| Why::Other(plain(&e)))? } else { vec![] };
+    let newer = |n: &str| upgrades.lines().any(|l| l.split(' ').next() == Some(n) && !l.ends_with("[ignored]"));
+    let kept: Vec<String> = ignore.iter().filter(|n| newer(n)).cloned().collect();
     let mut w = Worked {
-        held: pacman(&["-Qu"])
-            .unwrap_or_default()
+        held: upgrades
             .lines()
             .filter(|l| l.ends_with("[ignored]"))
             .filter_map(|l| l.split(' ').next())
@@ -140,18 +153,60 @@ pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
             })
             .map(|p| format!("{REPO}/{}", p.name))
             .collect(),
+        ignore,
+        kept,
         ..Worked::default()
     };
+    if !w.kept.is_empty() {
+        w.held.extend(w.kept.clone());
+        w.held.sort();
+        w.held.dedup();
+    }
     const PRINT: [&str; 3] = ["--print", "--print-format", "%r %n %v %s"];
-    let list = |out: String| out.lines().filter(|l| l.split(' ').count() == 4).map(str::to_string).collect();
-    let args = w.arguments(&[&["-Su"], &PRINT[..]].concat());
-    let out = pacman(&args).map_err(|e| unfit(ask.release, &e))?;
-    w.coming = list(out);
+    let list = |out: String| -> Vec<String> { out.lines().filter(|l| l.split(' ').count() == 4).map(str::to_string).collect() };
+    let upgrade = |w: &Worked| pacman(&w.arguments(&[&["-Su"], &PRINT[..]].concat()));
+    // Set when the system's part is left out: why.
+    let mut leave = String::new();
+    match upgrade(&w) {
+        // pacman asks whether to install a held package that something needs,
+        // and --noconfirm says yes: that does not resolve either.
+        Ok(out) => {
+            w.coming = list(out);
+            if w.coming.iter().any(|l| w.ignore.iter().any(|n| n == name_of(l)))
+                || clashes(pacman, &w).map_err(|e| Why::Other(plain(&e)))?
+            {
+                leave = X_WAITS.into();
+            }
+        }
+        Err(said) => {
+            // Is it what was kept back that does not fit, or something else?
+            let free = Worked { targets: w.targets.clone(), ..Worked::default() };
+            match upgrade(&free) {
+                _ if w.ignore.is_empty() => return Err(unfit(ask.release, &said)),
+                Err(said) => return Err(unfit(ask.release, &said)),
+                Ok(_) => leave = X_WAITS.into(),
+            }
+        }
+    }
+    let ours: Vec<String> = if !leave.is_empty() {
+        let outdated = upgrades
+            .lines()
+            .filter(|l| !l.ends_with("[ignored]"))
+            .filter_map(|l| l.split(' ').next())
+            .filter(|n| ask.release.packages.iter().any(|p| p.name == *n))
+            .map(|n| format!("{REPO}/{n}"));
+        w.targets.iter().cloned().chain(outdated).collect()
+    } else if !ask.waits.key.is_empty() && ask.waits.key == w.system_key(ask.release) {
+        leave = ask.waits.why.clone();
+        w.coming.iter().filter(|l| is_ours(l)).map(|l| format!("{REPO}/{}", name_of(l))).collect()
+    } else {
+        vec![]
+    };
     // All of the system's part or none of it: without it, Forge's own packages
     // go alone, if they need nothing that is not here.
-    if !ask.waits.key.is_empty() && ask.waits.key == w.system_key(ask.release) {
-        let why = ask.waits.why.clone();
-        w.targets = w.coming.iter().filter(|l| is_ours(l)).map(|l| format!("{REPO}/{}", name_of(l))).collect();
+    if !leave.is_empty() {
+        let why = leave;
+        w.targets = ours;
         if w.targets.is_empty() {
             return Err(Why::Waiting(why));
         }
@@ -181,6 +236,116 @@ pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
         is_ours(l) && ask.release.packages.iter().any(|p| p.live && p.name == name_of(l))
     });
     Ok(w)
+}
+
+const X_WAITS: &str = "The system's updates wait: they need a new X server, which can't load the NVIDIA driver held on this computer.";
+const VIDEO_ABI: &str = "X-ABI-VIDEODRV_VERSION=";
+
+/// What `pacman -Qi` and `-Si` say about one package.
+#[derive(Default)]
+struct About {
+    name: String,
+    version: String,
+    provides: Vec<String>,
+    depends: Vec<String>,
+    conflicts: Vec<String>,
+}
+
+impl About {
+    fn all(said: &str) -> Vec<About> {
+        let mut out: Vec<About> = vec![];
+        for line in said.lines().filter(|l| !l.starts_with(' ')) {
+            let Some((key, value)) = line.split_once(" : ") else { continue };
+            let words = || value.split_whitespace().filter(|v| *v != "None").map(str::to_string).collect();
+            if key.trim() == "Name" {
+                out.push(About { name: value.trim().into(), ..About::default() });
+                continue;
+            }
+            let Some(p) = out.last_mut() else { continue };
+            match key.trim() {
+                "Version" => p.version = value.trim().into(),
+                "Provides" => p.provides = words(),
+                "Depends On" => p.depends = words(),
+                "Conflicts With" => p.conflicts = words(),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The major number of the video driver ABI an X server has.
+    fn video_abi(&self) -> Option<&str> {
+        self.provides.iter().find_map(|p| p.strip_prefix(VIDEO_ABI)?.split('.').next())
+    }
+
+    fn needs(&self, other: &str) -> bool {
+        self.depends.iter().any(|d| d.split(['<', '>', '=']).next() == Some(other))
+    }
+}
+
+/// The NVIDIA X driver is built for one video ABI of the X server. While the
+/// driver is held, a server with another one is kept back too, with what was
+/// built with it and what says which ABI it wants. Empty when there is no need.
+/// `upgrades` is what `-Qu` said.
+fn x_server_kept(pacman: &Pacman, upgrades: &str) -> Result<Vec<String>, String> {
+    let line = |name: &str| upgrades.lines().find(|l| l.split(' ').next() == Some(name));
+    // The driver comes too: it and the new server belong together.
+    if line("nvidia-utils").is_some_and(|l| !l.ends_with("[ignored]")) {
+        return Ok(vec![]);
+    }
+    let installed = About::all(&pacman(&["-Qi"])?);
+    let mut kept: Vec<&About> = vec![];
+    for server in installed.iter().filter(|p| p.video_abi().is_some() && line(&p.name).is_some()) {
+        let coming = About::all(&pacman(&["-Si", &server.name])?);
+        // The first repository that has it is the one it comes from.
+        if coming.first().and_then(About::video_abi).is_some_and(|abi| Some(abi) != server.video_abi()) {
+            kept.push(server);
+        }
+    }
+    if kept.is_empty() {
+        return Ok(vec![]);
+    }
+    // Built from one source: the same version, and one needs the other.
+    let mut i = 0;
+    while i < kept.len() {
+        let one = kept[i];
+        for p in &installed {
+            if p.version == one.version && (p.needs(&one.name) || one.needs(&p.name)) && !kept.iter().any(|k| k.name == p.name)
+            {
+                kept.push(p);
+            }
+        }
+        i += 1;
+    }
+    // Drivers, which name the server's ABI they are for.
+    let wants_abi = |p: &About| p.depends.iter().chain(&p.conflicts).any(|d| d.starts_with("X-ABI-"));
+    let mut names: Vec<String> =
+        kept.iter().map(|p| p.name.clone()).chain(installed.iter().filter(|p| wants_abi(p)).map(|p| p.name.clone())).collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+/// `--print` does not look at conflicts, so one between a package that is
+/// coming and one that is kept back would only stop the install itself.
+fn clashes(pacman: &Pacman, w: &Worked) -> Result<bool, String> {
+    if w.ignore.is_empty() || w.coming.is_empty() {
+        return Ok(false);
+    }
+    let base = |s: &str| s.split(['<', '>', '=']).next().unwrap_or("").to_string();
+    let about = |first: &str, names: Vec<&str>| {
+        let mut args = vec![first];
+        args.extend(names);
+        pacman(&args).map(|said| About::all(&said))
+    };
+    let kept: HashSet<String> = about("-Qi", w.ignore.iter().map(String::as_str).collect())?
+        .iter()
+        .flat_map(|p| p.provides.iter().map(|v| base(v)).chain([p.name.clone()]))
+        .collect();
+    let coming: Vec<String> = w.coming.iter().map(|l| l.split(' ').take(2).collect::<Vec<_>>().join("/")).collect();
+    let coming = about("-Si", coming.iter().map(String::as_str).collect())?;
+    // `-T` succeeds when what is installed satisfies it.
+    Ok(coming.iter().flat_map(|p| &p.conflicts).any(|c| kept.contains(&base(c)) && pacman(&["-T", c]).is_ok()))
 }
 
 /// "name version" of what brings a driver that is built here.

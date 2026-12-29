@@ -24,6 +24,9 @@ pub struct Plan {
     pub channel: String,
     pub targets: Vec<String>,
     pub held: Vec<String>,
+    /// What Rekindle keeps back for this update, passed to pacman again.
+    #[serde(default)]
+    pub ignore: Vec<String>,
     /// "name version" of each new kernel.
     pub kernels: Vec<String>,
     pub drivers: Vec<String>,
@@ -185,6 +188,7 @@ fn work(
             previous: &state.packages,
             blocked: &state.blocked,
             waits: &waits,
+            nvidia: super::uses_nvidia(sys),
         };
         let worked = plan::work_out(&run, &ask).map_err(|w| match w {
             Why::Waiting(s) | Why::Other(s) => Fail::Other(s),
@@ -268,6 +272,7 @@ fn work(
         channel: channel_name.into(),
         targets: worked.targets.clone(),
         held: worked.held.clone(),
+        ignore: worked.ignore.clone(),
         kernels,
         drivers: plan::driver_packages(&worked.coming),
         alone: !worked.system_waits.is_empty(),

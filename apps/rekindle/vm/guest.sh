@@ -84,6 +84,76 @@ if [ "$(cat $D/scenario)" = soname ]; then
     exit 0
 fi
 
+# SCENARIO=cleanup (vm/build.sh): the chosen clean-up, done as an older Rekindle
+# would leave it to: real pacman, its hooks, mkinitcpio, grub-mkconfig and GRUB.
+# No NVIDIA card here.
+if [ "$(cat $D/scenario)" = cleanup ]; then
+    first() { grep -m1 -oE '/vmlinuz-[^ 	]+' /boot/grub/grub.cfg; }
+    base() { cat /usr/lib/modules/"$kernel"/pkgbase; }
+    have() { pacman -Qq "$1" >/dev/null 2>&1; }
+    case $step in
+    broken)
+        sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=1/' /etc/default/grub
+        printf '%s\n' 'GRUB_CMDLINE_LINUX="console=ttyS0 systemd.mask=serial-getty@ttyS0.service"' \
+            'GRUB_TERMINAL=serial' 'GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"' \
+            'GRUB_TOP_LEVEL="/boot/vmlinuz-linux-lts"' >>/etc/default/grub
+        grub-mkconfig -o /boot/grub/grub.cfg >$D/mkconfig.log 2>&1 || fail "$(cat $D/mkconfig.log)"
+        next on-lts
+        say "as the laptop is: LTS is the default"
+        systemctl reboot
+        ;;
+    on-lts)
+        [ "$(base)" = linux-lts ] || fail "not on LTS: $kernel"
+        useradd -m -G wheel me || fail "no user"
+        install -d -o me -g me /home/me/.config /home/me/.config/rekindle
+        echo '{"newest_kernel": true, "remove": ["linux-zen","linux-zen-headers","ollama-cuda","cuda","cccl"]}' >/home/me/.config/rekindle/choices.json
+        chown me:me /home/me/.config/rekindle/choices.json
+        chmod 644 /home/me/.config/rekindle/choices.json
+        pacman -D --asdeps ollama opencl-nvidia cccl cuda >/dev/null || fail "install reasons"
+        mkdir -p /var/lib/rekindle
+        echo '{"phase":"installed","version":"2.0.2","undo":false}' >/var/lib/rekindle/state.json
+        arch good
+        pacman -Sy >$D/sync.log 2>&1 || fail "$(cat $D/sync.log)"
+        pacman -S --noconfirm linux >$D/linux.log 2>&1 || fail "$(cat $D/linux.log)"
+        grep -q "Choosing the kernel that starts" $D/linux.log || fail "the hook did not run: $(cat $D/linux.log)"
+        [ "$(first)" = /vmlinuz-linux ] || fail "first is $(first): $(cat $D/linux.log)"
+        grep -q vmlinuz-linux-lts /boot/grub/grub.cfg || fail "the spare is gone"
+        grep -q custom.cfg /boot/grub/grub.cfg || fail "custom.cfg is not read"
+        grep -qx 'GRUB_TOP_LEVEL="/boot/vmlinuz-linux"' /etc/default/grub || fail "$(cat /etc/default/grub)"
+        have cuda && have linux-zen || fail "removed before the new system was seen to work"
+        say "OK the real hook made the newest kernel the default: $(tr '\n' ' ' <$D/linux.log | grep -o 'The newest kernel[^.]*')"
+        next on-new
+        systemctl reboot
+        ;;
+    on-new)
+        [ "$(base)" = linux ] || fail "GRUB did not start the newest: $kernel"
+        say "OK GRUB started the newest kernel by itself: $kernel"
+        systemctl mask --runtime autovt@tty2.service getty@tty2.service
+        systemd-run --unit=someone -p PAMName=login -p User=root -p TTYPath=/dev/tty2 -p StandardInput=tty \
+            -E XDG_SESSION_TYPE=wayland -E XDG_SESSION_CLASS=user -E XDG_SEAT=seat0 -E XDG_VTNR=2 sleep 600
+        timeout 20 chvt 2 || say "chvt did not return"
+        for _ in $(seq 50); do
+            have cuda || have linux-zen || break
+            say "waiting for the clean-up: $(cat /var/lib/rekindle/cleanup.json)"
+            sleep 5
+        done
+        sleep 10
+        for p in cuda cccl ollama-cuda linux-zen linux-zen-headers; do have $p && fail "$p is still there: $(cat /var/lib/rekindle/cleanup.json) $(journalctl -b -u rekindle-watch --no-pager | tail -20)"; done
+        for p in ollama ollama-vulkan opencl-nvidia linux linux-lts; do have $p || fail "$p is gone"; done
+        grep -q '"phase": *"good"' /var/lib/rekindle/state.json || fail "not good: $(cat /var/lib/rekindle/state.json)"
+        [ "$(first)" = /vmlinuz-linux ] || fail "first is $(first)"
+        grep -q vmlinuz-linux-zen /boot/grub/grub.cfg && fail "Zen is still in the start menu"
+        grep -q vmlinuz-linux-lts /boot/grub/grub.cfg || fail "the spare is gone"
+        [ -e /boot/vmlinuz-linux-zen ] && fail "Zen's image is still on /boot"
+        json status | grep -q '"waiting":""' || fail "$(json status)"
+        say "OK the next start cleaned up: $(cat /var/lib/rekindle/cleanup.json)"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
 # SCENARIO=click (vm/build.sh): "Update" as the page runs it, and nothing else.
 if [ "$(cat $D/scenario)" = click ]; then
     case $step in

@@ -1,0 +1,20 @@
+# Makes Arch's newest kernel the default, if that was chosen: after the drivers
+# (69-, 70-) and the start-up images (90-) are built.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = rekindle
+Target = linux
+Target = nvidia-open-dkms
+
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Choosing the kernel that starts
+When = PostTransaction
+Exec = /usr/lib/rekindle/rekindle-root kernel-default

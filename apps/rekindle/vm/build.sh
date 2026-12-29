@@ -7,6 +7,8 @@
 # SCENARIO=soname makes the machine for an Arch update that would take a library
 # away from a Forge program, instead of the one for going back. SCENARIO=dkms
 # makes one with three kernels and a driver that builds for the running one only.
+# SCENARIO=cleanup makes one with linux-lts, linux and a stand-in Zen and CUDA,
+# for the clean-up that an update does.
 # SCENARIO=repo: the signed [forge-os] repository beside Rekindle. SCENARIO=click:
 # "Update", once, from click to the new version.
 # DIR must be new or empty.
@@ -131,6 +133,39 @@ more_kernels() { # the-linux-package version into
         headers "$name" "$release-${name#linux-}" "$2" "$3"
     done
 }
+# The real two kernels, as packaged; Zen is a copy of LTS. CUDA and Ollama are
+# stand-ins with the real names and dependencies.
+if [[ ${SCENARIO:-} == cleanup ]]; then
+    rm "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst"
+    cp "$(locate linux)" "$(locate linux-lts)" "$D/pkg/old/"
+    lts=$(release_in "$(locate linux-lts)")
+    z=$(mktemp -d "$D/pkg/work.XXXXXX")
+    bsdtar -xf "$(locate linux-lts)" -C "$z" .PKGINFO usr/lib/modules
+    mv "$z/usr/lib/modules/$lts" "$z/usr/lib/modules/$lts-zen"
+    echo linux-zen >"$z/usr/lib/modules/$lts-zen/pkgbase"
+    sed -i "s/^pkgname = .*/pkgname = linux-zen/; s/^pkgbase = .*/pkgbase = linux-zen/; /^provides = /d" "$z/.PKGINFO"
+    bsdtar --zstd -cf "$D/pkg/old/linux-zen-1-1-x86_64.pkg.tar.zst" -C "$z" .PKGINFO usr
+    stand() { # name into depends...
+        local w n=$1 to=$2
+        shift 2
+        w=$(mktemp -d "$D/pkg/work.XXXXXX")
+        mkdir -p "$w/usr/share/$n"
+        echo "$n" >"$w/usr/share/$n/x"
+        {
+            printf 'pkgname = %s\npkgbase = %s\npkgver = 1-1\npkgdesc = test\nbuilddate = 1\nsize = 1\narch = any\n' "$n" "$n"
+            for d in "$@"; do echo "depend = $d"; done
+        } >"$w/.PKGINFO"
+        bsdtar --zstd -cf "$to/$n-1-1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+    }
+    o="$D/pkg/old"
+    stand linux-zen-headers "$o"
+    stand ollama "$o"
+    stand opencl-nvidia "$o"
+    stand cccl "$o"
+    stand cuda "$o" cccl opencl-nvidia
+    stand ollama-cuda "$o" ollama cuda
+fi
+
 if [[ ${SCENARIO:-} == dkms ]]; then
     more_kernels "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst" 6.18-1 "$D/pkg/old"
     # "standin" compiles for the running kernel alone, "pad" for all. A real
@@ -220,6 +255,11 @@ for kind in broken good; do
         as_linux "$(locate linux)" 7.0-2 "$a" '# as good as ever'
     fi
     [[ ${SCENARIO:-} != soname ]] || lib 2-1 1 "$a"
+    if [[ ${SCENARIO:-} == cleanup ]]; then
+        rm "$a"/linux-*.pkg.tar.zst
+        cp "$(locate linux)" "$a/"
+        stand ollama-vulkan "$a" ollama
+    fi
     [[ ${SCENARIO:-} != dkms || $kind != good ]] || more_kernels "$a/linux-7.0-2-x86_64.pkg.tar.zst" 7.0-2 "$a"
     repo-add --quiet "$a/core.db.tar.gz" "$a"/*.pkg.tar.zst >/dev/null
 done

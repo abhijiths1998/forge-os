@@ -43,13 +43,17 @@ pub fn lost(before: &Built, after: &Built) -> Vec<String> {
     lost
 }
 
-/// Whether a graphics card here is running on NVIDIA's driver.
-fn uses_nvidia(sys: &Sys) -> bool {
+/// Whether a graphics card here is NVIDIA's to drive: running on its driver,
+/// or, with that driver installed, on none (booted into a kernel without it).
+pub(crate) fn uses_nvidia(sys: &Sys) -> bool {
     std::fs::read_dir(sys.path("sys/bus/pci/devices")).into_iter().flatten().flatten().any(|d| {
         let is = |f: &str, start: &str| std::fs::read_to_string(d.path().join(f)).is_ok_and(|t| t.starts_with(start));
         is("vendor", "0x10de")
             && is("class", "0x03")
-            && std::fs::read_link(d.path().join("driver")).is_ok_and(|l| l.file_name().is_some_and(|n| n == "nvidia"))
+            && match std::fs::read_link(d.path().join("driver")) {
+                Ok(l) => l.file_name().is_some_and(|n| n == "nvidia"),
+                Err(_) => is_installed(sys, "nvidia-utils"),
+            }
     })
 }
 
@@ -73,14 +77,14 @@ pub fn kernels(sys: &Sys) -> BTreeMap<String, String> {
 }
 
 /// An NVIDIA module lies among the files of an installed kernel.
-fn has_module(dir: &Path) -> bool {
+pub(super) fn has_module(dir: &Path) -> bool {
     std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
         e.file_name().to_string_lossy().starts_with("nvidia.ko")
             || e.file_type().is_ok_and(|t| t.is_dir()) && has_module(&e.path())
     })
 }
 
-fn is_installed(sys: &Sys, package: &str) -> bool {
+pub(super) fn is_installed(sys: &Sys, package: &str) -> bool {
     std::fs::read_dir(sys.path("var/lib/pacman/local")).into_iter().flatten().flatten().any(|e| {
         // name-version-release
         e.file_name().to_string_lossy().rsplitn(3, '-').nth(2) == Some(package)
@@ -173,25 +177,91 @@ pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path, running:
 }
 
 /// Puts the driver's source into `src`: the new one if the update brings it,
-/// else the installed one. Gives its version.
+/// else the installed one, with Forge's fixes for newer kernels. Gives its
+/// version.
 fn source(sys: &Sys, packages: &[(String, PathBuf)], name: &str, installed: &str, src: &Path) -> Result<String, String> {
     let start = format!("usr/src/{name}-");
     for (_, path) in packages {
-        let list = output(Command::new("/usr/bin/bsdtar").env("LC_ALL", "C.UTF-8").arg("-tf").arg(path)).unwrap_or_default();
-        let Some(dir) = list.lines().find_map(|l| l.strip_prefix(&start)?.strip_suffix("/dkms.conf")) else { continue };
+        let Some(dir) = contents(path).iter().find_map(|l| l.strip_prefix(&start)?.strip_suffix("/dkms.conf").map(str::to_string))
+        else {
+            continue;
+        };
         if dir.contains('/') {
             continue;
         }
         let out = src.with_extension("new");
         std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
         unpack(path, &out, &[&format!("{start}{dir}")])?;
-        std::os::unix::fs::symlink(out.join(format!("{start}{dir}")), src.join(format!("{name}-{dir}")))
-            .map_err(|e| e.to_string())?;
-        return Ok(dir.to_string());
+        let at = out.join(format!("{start}{dir}"));
+        std::os::unix::fs::symlink(&at, src.join(format!("{name}-{dir}"))).map_err(|e| e.to_string())?;
+        if let Some((conf, patches)) = fixes(sys, packages, name, &dir, src)? {
+            fix(&at, &conf, &patches)?;
+        }
+        return Ok(dir);
     }
-    std::os::unix::fs::symlink(sys.path(&format!("{start}{installed}")), src.join(format!("{name}-{installed}")))
-        .map_err(|e| e.to_string())?;
+    let from = sys.path(&format!("{start}{installed}"));
+    let at = src.join(format!("{name}-{installed}"));
+    match fixes(sys, packages, name, installed, src)? {
+        None => std::os::unix::fs::symlink(from, at).map_err(|e| e.to_string())?,
+        // A copy: nothing is written to the system's during a trial.
+        Some((conf, patches)) => {
+            std::fs::create_dir_all(&at).map_err(|e| e.to_string())?;
+            output(Command::new("/usr/bin/cp").arg("-a").arg("--").arg(from.join(".")).arg(&at))?;
+            fix(&at, &conf, &patches)?;
+        }
+    }
     Ok(installed.to_string())
+}
+
+/// What `forge-nvidia fixes` will put beside this driver once it is installed:
+/// from the forge-groups about to be installed, else the installed one. The
+/// configuration's text and the patches.
+fn fixes(
+    sys: &Sys,
+    packages: &[(String, PathBuf)],
+    name: &str,
+    version: &str,
+    src: &Path,
+) -> Result<Option<(String, Vec<PathBuf>)>, String> {
+    const DIR: &str = "usr/share/forge/nvidia";
+    let dir = match packages.iter().find(|(n, _)| n == "forge-groups") {
+        Some((_, package)) => {
+            if !contents(package).iter().any(|l| l.strip_prefix(DIR).is_some_and(|rest| rest.starts_with('/'))) {
+                return Ok(None);
+            }
+            let out = src.with_extension("fixes");
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            unpack(package, &out, &[DIR])?;
+            out.join(DIR)
+        }
+        None => sys.path(DIR),
+    };
+    let Ok(conf) = std::fs::read_to_string(dir.join(format!("{name}-{version}.conf"))) else { return Ok(None) };
+    let patches = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "patch"))
+        .collect();
+    Ok(Some((conf, patches)))
+}
+
+/// dkms reads /etc/dkms after the source's own dkms.conf, and no option moves
+/// that: the same lines at the end of a copy's dkms.conf do the same.
+fn fix(source: &Path, conf: &str, patches: &[PathBuf]) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("The drivers could not be tried: {e}");
+    let to = source.join("patches");
+    std::fs::create_dir_all(&to).map_err(fail)?;
+    for p in patches {
+        let at = to.join(p.file_name().unwrap_or_default());
+        // Not written through, should it be a link to somewhere else.
+        let _ = std::fs::remove_file(&at);
+        std::fs::copy(p, at).map_err(fail)?;
+    }
+    let own = source.join("dkms.conf");
+    let text = std::fs::read_to_string(&own).map_err(fail)?;
+    std::fs::remove_file(&own).map_err(fail)?;
+    std::fs::write(&own, format!("{text}\n{conf}")).map_err(fail)
 }
 
 fn unpack(package: &Path, into: &Path, members: &[&str]) -> Result<(), String> {

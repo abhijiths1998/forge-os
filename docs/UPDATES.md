@@ -69,6 +69,12 @@ still installs only what it has verified itself, and only after that user's pass
 - Drivers built on this computer (dkms): a kernel keeps each one it has. NVIDIA's is also required for the
   kernel the computer was started with and for a new one. A build that fails for a kernel which never had
   that driver stops nothing.
+- An NVIDIA driver held by `IgnorePkg` can't be loaded by an X server with another video ABI. When a card runs on
+  NVIDIA, `nvidia-utils` stays and the new `xorg-server` has another `X-ABI-VIDEODRV_VERSION` major, Rekindle keeps
+  the X server, what is built with it and the drivers naming its ABI back for that update (`pacman --ignore`,
+  `IgnorePkg` is not touched), and says so among the held ones. If that does not resolve, Arch's whole part waits.
+- A held driver's fixes for newer kernels (in `forge-groups`) are put in place by a pacman hook before dkms builds,
+  and the trial build uses the same ones.
 7. Power: at least 30 % battery or plugged in. Room: checked for download, snapshot and /boot.
 
 ## [forge-os]: the same packages for pacman (2.0.1)
@@ -194,3 +200,25 @@ start, get online and run the setup about 0.9 GB. The ISO of November is 5.2 GB.
   system. No card, no driver. It installs the version Forge has tested, all parts
   together, and holds it: today 610.57.04, because 615.78.08 froze this
   laptop in games. The newest kernel and a held driver can stop fitting each other: then the kernel waits.
+
+## A clean-up the person chose (2.0.2)
+
+Nothing happens on a computer without a choices file. Two choices:
+
+    {"newest_kernel": true, "remove": ["linux-zen", "linux-zen-headers", "ollama-cuda", "cuda", "cccl"]}
+
+- **Where.** Root's copy is `/var/lib/rekindle/choices.json`. The Rekindle that installs 2.0.2 is the old one and
+  cannot pass a choice on, so when root has no copy it also takes `~/.config/rekindle/choices.json` of a member of
+  `wheel`: a plain file of that person's, no link anywhere below the home, not writable by others, at most 4 kB, no
+  unknown fields. **Another program of the same user could write that file.** What it can ask for is limited by the
+  code: that kernel default, and removing only the five packages above. Once root has its copy, homes are not read.
+- **Newest kernel** (`95-rekindle-kernel.hook`, after the driver and start-up image hooks, so it works whichever
+  Rekindle installs): only if `linux` is installed, its images exist and, where the card is NVIDIA's, it has a
+  module. `GRUB_TOP_LEVEL` is set and the new start menu takes the old one's place only if it starts `linux`, still
+  lists LTS and still reads `custom.cfg`. Otherwise everything stays and the page says why. Done once: a later
+  change by hand stays. "Go back" and the automatic return restore the old default with the rest of the system.
+- **Packages** (the watch service, only after the new system is marked good and somebody is logged in):
+  `ollama-vulkan` replaces `ollama-cuda`; `ollama` and `opencl-nvidia` are marked as wanted; nothing is removed if
+  pacman would take anything else along. The running kernel and the last one with the driver stay. Without a
+  network or with pacman busy it is tried again at the next start; it never marks the update bad.
+- What was done is in `/var/lib/rekindle/cleanup.json` and on the page.

@@ -2,16 +2,19 @@
 //! shell text from anyone: only a stream of files that it copies to its own
 //! place and then verifies itself.
 
+mod cleanup;
 mod drivers;
 mod prepare;
 mod undo;
 mod update;
 
+pub use cleanup::{Record, kernel_default, record, removes};
 pub use prepare::{Fail, Ready, prepare, stage};
 pub use undo::arm;
 pub use undo::{back, kept_until, restore, running_from_before};
 pub use update::{at_shutdown, boot_apply, cancel, tonight, watch};
 
+pub(crate) use drivers::uses_nvidia;
 pub(crate) use update::cancel_trigger;
 
 use crate::sys::{Sys, write_atomic};

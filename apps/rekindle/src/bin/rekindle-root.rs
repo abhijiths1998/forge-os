@@ -6,6 +6,8 @@
 //!   rekindle-root restart | tonight | cancel | back
 //! From its own services only:
 //!   rekindle-root boot-apply | watch | at-shutdown
+//! From pacman hooks only:
+//!   rekindle-root kernel-default | removes PACKAGE
 //!
 //! Nothing here takes a path, a package name or a command from the caller.
 
@@ -25,9 +27,9 @@ fn main() {
         eprintln!("rekindle-root: run me through pkexec");
         std::process::exit(2);
     }
-    let service = matches!(args.first(), Some(&("boot-apply" | "watch" | "at-shutdown")));
+    let service = matches!(args.first(), Some(&("boot-apply" | "watch" | "at-shutdown" | "kernel-default" | "removes")));
     if service && std::env::var_os("PKEXEC_UID").is_some() {
-        eprintln!("rekindle-root: that is for the system's own services");
+        eprintln!("rekindle-root: that is for the system itself");
         std::process::exit(2);
     }
     // Once begun, a password window closing must not stop it half way.
@@ -46,6 +48,12 @@ fn main() {
         ["boot-apply"] => root::boot_apply(&sys),
         ["at-shutdown"] => root::at_shutdown(&sys),
         ["watch"] => root::watch(&sys, secs("GOOD", 45), secs("POLL", 5), secs("WAIT", 3600 * 24 * 7)),
+        ["kernel-default"] => {
+            root::kernel_default(&sys);
+            Ok(())
+        }
+        // Asked by forge-nvidia: the answer is the exit code.
+        ["removes", name] => std::process::exit(i32::from(!root::removes(&sys, name))),
         _ => Err("usage: install stable|early [--tonight] [--without-undo] | restart | tonight | cancel | back".into()),
     };
     if let Err(why) = result {

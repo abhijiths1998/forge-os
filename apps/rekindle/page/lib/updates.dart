@@ -358,7 +358,14 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final notes = [for (final n in _available?['notes'] as List? ?? const []) n as Map<String, dynamic>];
     final settings = _s['settings'] as Map<String, dynamic>? ?? const {};
     final held = [for (final n in _s['held'] as List? ?? const []) '$n'];
+    final heldWhy = '${_s['held_why'] ?? ''}';
+    // What Rekindle keeps back by itself is said in `heldWhy`, not by your settings.
+    final kept = _s['kept_back'] as List? ?? const [];
+    final heldByYou = [for (final n in held) if (!kept.contains(n)) n];
     final merged = [for (final n in _s['new_config_files'] as List? ?? const []) '$n'];
+    final cleanup = _s['cleanup'] as Map<String, dynamic>? ?? const {};
+    final cleaned = '${cleanup['done'] ?? ''}';
+    final cleaning = '${cleanup['waiting'] ?? ''}';
     final waits = '${_s['system_waits'] ?? ''}';
     Widget toggle(String key, String title, String text) => _tile(
           title,
@@ -402,10 +409,13 @@ class _UpdatesPageState extends State<UpdatesPage> {
         toggle('download', 'Download by itself', 'Never on a phone hotspot or another metered connection'),
         toggle('early', 'Early versions', 'New things sooner, with more rough edges'),
       ],
-      if (held.isNotEmpty || merged.isNotEmpty || waits.isNotEmpty) ...[
+      if (held.isNotEmpty || merged.isNotEmpty || waits.isNotEmpty || cleaned.isNotEmpty || cleaning.isNotEmpty) ...[
         SectionLabel('Worth knowing', palette: p),
         if (waits.isNotEmpty) _tile('System updates are waiting', waits, null),
-        if (held.isNotEmpty) _tile('Held back by your settings', '${held.join(', ')} (IgnorePkg in pacman.conf)', null),
+        if (cleaned.isNotEmpty) _tile('Cleaned up', cleaned, null),
+        if (cleaning.isNotEmpty) _tile('Clean-up not finished', cleaning, null),
+        if (heldByYou.isNotEmpty) _tile('Held back by your settings', '${heldByYou.join(', ')} (IgnorePkg in pacman.conf)', null),
+        if (heldWhy.isNotEmpty) _tile('Held back for your graphics card', heldWhy, null),
         if (merged.isNotEmpty) _tile('New settings files were put beside yours', merged.join('\n'), null),
       ],
       if (_s['kept'] case final Map<String, dynamic> kept) ...[

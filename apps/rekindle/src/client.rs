@@ -75,6 +75,8 @@ pub struct Mine {
     /// Why only Forge's part of the offered update is installed.
     pub system_waits: String,
     pub held: Vec<String>,
+    /// Those of `held` that Rekindle keeps back by itself.
+    pub kept_back: Vec<String>,
     pub step: String,
     /// A set of changes the user would rather not be offered again.
     pub skipped: String,
@@ -303,7 +305,14 @@ impl Client {
         self.pacman(&config, &["-Sy"]).map_err(|s| Why::Other(plan::plain(&s)))?;
         let root = State::load(&self.sys);
         let run = |args: &[&str]| self.pacman(&config, args);
-        let ask = Ask { release, channel, previous: &root.packages, blocked: &root.blocked, waits: &root.waits };
+        let ask = Ask {
+            release,
+            channel,
+            previous: &root.packages,
+            blocked: &root.blocked,
+            waits: &root.waits,
+            nvidia: root::uses_nvidia(&self.sys),
+        };
         let worked = plan::work_out(&run, &ask)?;
         Ok((config, worked))
     }
@@ -347,6 +356,7 @@ impl Client {
             }
         };
         mine.held = worked.held.clone();
+        mine.kept_back = worked.kept.clone();
         mine.system_waits = worked.system_waits.clone();
         if worked.coming.is_empty() {
             mine.available = None;
@@ -808,6 +818,9 @@ impl Client {
             "tonight": root.tonight,
             "checked": mine.checked,
             "held": mine.held,
+            "kept_back": mine.kept_back,
+            "held_why": kept_why(&mine.kept_back),
+            "cleanup": cleanup_said(&root::record(&self.sys)),
             "system_waits": mine.system_waits,
             "can_go_back": can_undo,
             "back_version": root.from,
@@ -934,6 +947,34 @@ impl Default for Client {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Why Rekindle itself keeps these back, for the page.
+fn kept_why(names: &[String]) -> String {
+    if names.is_empty() {
+        return String::new();
+    }
+    format!(
+        "{} stay as they are for now: the new X server can't load the NVIDIA driver held on this computer.",
+        names.join(", ")
+    )
+}
+
+/// What the chosen clean-up has done and what it still waits for, for the page.
+fn cleanup_said(r: &root::Record) -> serde_json::Value {
+    let mut done = vec![];
+    if r.kernel_done {
+        done.push("The newest kernel starts by default.".to_string());
+    }
+    if !r.removed.is_empty() {
+        done.push(format!("Removed: {}.", r.removed.join(", ")));
+    }
+    let waits: Vec<String> = [("The newest kernel waits", &r.kernel_why), ("Removing waits", &r.packages_why)]
+        .iter()
+        .filter(|(_, why)| !why.is_empty())
+        .map(|(what, why)| format!("{what}: {why}."))
+        .collect();
+    serde_json::json!({ "done": done.join(" "), "waiting": waits.join(" ") })
 }
 
 fn running_kernel(sys: &Sys) -> String {

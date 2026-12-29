@@ -4,6 +4,7 @@
 #   forge-nvidia detect                the card, as JSON
 #   forge-nvidia status [--root DIR]   what is installed and built, as JSON
 #   forge-nvidia install [--root DIR]  install, hold and check the driver
+#   forge-nvidia fixes [--root DIR]    the fixes for newer kernels, after an update
 #
 # --root DIR works on a system mounted at DIR (Crucible); the card is always
 # the one in this computer. Both need administrator rights to install.
@@ -23,7 +24,7 @@ ROOT=/
 
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
-usage() { echo "usage: forge-nvidia detect | status [--root DIR] | install [--root DIR]" >&2; exit 2; }
+usage() { echo "usage: forge-nvidia detect | status [--root DIR] | install [--root DIR] | fixes [--root DIR]" >&2; exit 2; }
 
 # --- the card ---------------------------------------------------------------
 
@@ -215,6 +216,34 @@ kernel_fixes() {
     done
 }
 
+# For an installed system, run by forge-groups' pacman hook before dkms's own:
+# puts the fixes in place when that driver is here as dkms source and they are
+# not there yet, and builds it for the kernels that have none. A build that
+# fails is said as dkms's hook says it, for Updates to judge (a kernel that
+# never had the driver is no trouble); this command does not fail for it.
+fixes() {
+    local v="${VERSION%-*}" p ver base same=true code
+    [[ -f $(at "/usr/src/nvidia-${v}/dkms.conf") && -f ${FIXES}/nvidia-${v}.conf ]] || return 0
+    cmp -s "${FIXES}/nvidia-${v}.conf" "$(at "/etc/dkms/nvidia-${v}.conf")" || same=false
+    for p in "${FIXES}"/*.patch; do
+        cmp -s "${p}" "$(at "/usr/src/nvidia-${v}/patches/${p##*/}")" || same=false
+    done
+    ! ${same} || return 0
+    [[ ${ROOT} != / || ${EUID} -eq 0 ]] || die "Putting the fixes in place needs administrator rights."
+    kernel_fixes
+    say "The fixes for newer kernels are in place for the NVIDIA driver ${v}."
+    while read -r ver base; do
+        [[ -n ${ver} && -e $(at "/usr/lib/modules/${ver}/build") ]] || continue
+        ! module_built "${ver}" || continue
+        # Nothing is built for a kernel that Updates is about to remove.
+        [[ ${base} != linux-zen ]] || ! in_root /usr/lib/rekindle/rekindle-root removes linux-zen >/dev/null 2>&1 || continue
+        say "==> dkms install nvidia/${v} -k ${ver}"
+        code=0
+        in_root dkms install "nvidia/${v}" -k "${ver}" >/dev/null || code=$?
+        ((code == 0)) || say "==> WARNING: \`dkms install nvidia/${v} -k ${ver}' exited ${code}"
+    done < <(kernels)
+}
+
 install_driver() {
     local ver base p have wanted conf failed pkgs headers=() files=() missing=() bad=() any=0
     find_card
@@ -309,5 +338,6 @@ case ${cmd} in
 detect) find_card; printf '{%s}\n' "$(detect_fields)" ;;
 status) status ;;
 install) install_driver ;;
+fixes) fixes ;;
 *) usage ;;
 esac
