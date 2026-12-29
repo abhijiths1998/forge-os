@@ -234,7 +234,7 @@ if [[ -n ${FORGE_RELEASE_PREBUILT:-} ]]; then
     ((dry)) || die "FORGE_RELEASE_PREBUILT is for --dry-run"
     built_dir="$FORGE_RELEASE_PREBUILT"
 else
-    PATH="$OUT/shim:$PATH" REKINDLE_PKGRELS="$OUT/pkgrels" FORGE_VERSION="$version" \
+    PATH="$OUT/shim:$PATH" REKINDLE_PKGRELS="$OUT/pkgrels" FORGE_VERSION="$version" FORGE_2_REUSE="$((!rebuild))" \
         FORGE_2_OUT="$OUT/build" "$ROOT/utils/build-forge-2.sh" "${build[@]}"
     built_dir="$OUT/build/pkgs"
 fi

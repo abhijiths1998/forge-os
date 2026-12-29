@@ -262,8 +262,21 @@ fn junk_needs_proof_and_no_users() {
     // ctime cannot be set back, so age is judged against a short limit too.
     let fresh = get("js/node_modules").unwrap();
     assert!(!fresh.suggested, "{fresh:?}");
-    let all = scan(&s.env, &[s.path("w")], 0, &[], &Default::default(), &mut |_, _| {}).unwrap();
-    assert!(all.junk.iter().find(|j| j.path.ends_with("js/node_modules")).unwrap().suggested);
+    // A program that another test starts holds our open folders for a moment,
+    // and counts as a user of them: look again then.
+    let look = || {
+        let all = scan(&s.env, &[s.path("w")], 0, &[], &Default::default(), &mut |_, _| {}).unwrap();
+        all.junk.into_iter().find(|j| j.path.ends_with("js/node_modules")).unwrap()
+    };
+    let mut old = look();
+    for _ in 0..50 {
+        if !old.used_by.iter().any(|u| u.contains("has a file open in it")) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        old = look();
+    }
+    assert!(old.suggested, "{old:?}");
 }
 
 #[test]

@@ -7,6 +7,7 @@
 #   utils/build-forge-2.sh --with-editors   Smithy and Drophammer too
 #   utils/build-forge-2.sh etch smelter only these (packages names)
 #
+# FORGE_2_REUSE=1 keeps packages already built from the same commit.
 # Uncommitted changes are not built. Dependencies are not installed or checked
 # (--nodeps): a missing build tool shows as a failed build.
 set -euo pipefail
@@ -69,11 +70,30 @@ for d in forge_ui common forge_widget_kit daymark; do copy "$src/apps/$d" "$work
 copy "$src/games" "$work/games"
 install -m644 "$src/docs/terminal-palette-vectors.json" "$work/palette-vectors.json"
 
+# With FORGE_2_REUSE=1: whether pkgs/ has this package from this very commit, for
+# this version of Forge, with the number release.sh wants and unchanged since.
+built_already() { # name
+    local p rel
+    [[ -f $pkgs/$1.head && $(<"$pkgs/$1.head") == "$head ${FORGE_VERSION:-}" ]] || return 1
+    rel=$(awk -v n="$1" '$1 == n { print $2 }' "${REKINDLE_PKGRELS:-/dev/null}")
+    for p in "$pkgs"/*.pkg.tar.zst; do
+        [[ $(bsdtar -xOqf "$p" .PKGINFO | sed -n 's/^pkgname = //p') == "$1" ]] || continue
+        [[ -z $rel || $(bsdtar -xOqf "$p" .PKGINFO | sed -n 's/^pkgver = .*-//p') == "$rel" ]] || return 1
+        (cd "$pkgs" && grep -F "  ${p##*/}" SHA256SUMS | sha256sum --status --strict -c -) || return 1
+        return 0
+    done
+    return 1
+}
+
 failed=()
 for name in "${want[@]}"; do
     dir="$src/apps/$name" at="$work/apps/$name"
     [[ -f $dir/PKGBUILD ]] || dir="$src/packages/$name" at="$work/$name"
     [[ -f $dir/PKGBUILD ]] || { echo "no package $name" >&2; exit 1; }
+    if [[ ${FORGE_2_REUSE:-0} == 1 ]] && built_already "$name"; then
+        echo "==> $name: built from ${head:0:12} already"
+        continue
+    fi
     copy "$dir" "$at"
     echo "==> building $name from ${head:0:12}"
     rm -f "$pkgs/$name".head
@@ -84,7 +104,7 @@ for name in "${want[@]}"; do
             [[ $(bsdtar -xOf "$old" .PKGINFO | sed -n 's/^pkgname = //p') == "$name" ]] && rm "$old"
         done
         mv "$OUT/new"/*.pkg.tar.zst "$pkgs/"
-        echo "$head" >"$pkgs/$name.head"
+        echo "$head ${FORGE_VERSION:-}" >"$pkgs/$name.head"
         echo "    ok"
     else
         failed+=("$name")
