@@ -6,6 +6,7 @@ mod common;
 use common::*;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::Ordering;
 
 /// Forge 2.0 as installed: two applications, the shell, a kernel, a library.
 struct Start {
@@ -1093,4 +1094,34 @@ fn losing_a_driver_in_the_real_install_goes_back() {
     // Nobody can tell what these are about.
     go("lost-unsaid", &KERNELS, &["linux-lts"], "==> ERROR: module not found: 'nvidia'\n".into(), "could not be built");
     go("lost-other", &KERNELS, &["linux-lts"], "==> Starting build: '6.2-linux'\n==> ERROR: file not found: 'x'\n".into(), "could not be built");
+}
+
+#[test]
+fn several_files_are_downloaded_at_once_and_each_is_still_checked() {
+    let s = start("at-once");
+    let names = ["a1", "a2", "a3", "a4", "a5", "a6", "a7"];
+    let old: Vec<_> = names.iter().map(|n| app(&s.pk, n, "1.0-1", &[])).collect();
+    s.pc.install(&old);
+    let new: Vec<_> = names.iter().map(|n| app(&s.pk, n, "1.0-2", &[])).collect();
+    let dir = s.pc.publish("2.1", &new, &["cinder", "etch", "hearth"], Some("2.0"));
+    assert!(s.pc.client(&["check"]).0);
+    s.pc.feed.slow.store(300, Ordering::SeqCst);
+    // One of them is not what the release lists.
+    let file = dir.join("a4-1.0-2-any.pkg.tar.zst");
+    let good = bytes(&file);
+    let mut evil = good.clone();
+    let n = evil.len();
+    evil[n / 2] ^= 1;
+    write(&file, &evil);
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(!ok && st["state"] == "refused", "{st}");
+    write(&file, &good);
+    assert!(s.pc.client(&["check"]).0);
+    let (ok, st) = s.pc.client(&["download"]);
+    assert!(ok, "{st}");
+    assert_eq!(s.pc.feed.most.load(Ordering::SeqCst), 5);
+    for n in names {
+        let got = s.pc.dir.join(format!("home/cache/rekindle/files/{n}-1.0-2-any.pkg.tar.zst"));
+        assert_eq!(bytes(&got), bytes(dir.join(format!("{n}-1.0-2-any.pkg.tar.zst"))), "{n}");
+    }
 }

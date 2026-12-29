@@ -90,6 +90,7 @@ Two lanes behind the one button:
   `linux`, no Zen and no LTS spare. So the way back must hold the old kernel too: the copy of `/boot` and the
   snapshot made before every update are what the start menu offers. Kernels a user installed
   themselves are left alone and updated with the rest.
+- **Several at once:** five files of a release are downloaded at the same time, the largest first.
 - **Quick lane:** a fix marked urgent (signed, in `channel.json`) shows the notice at once
   instead of at the daily look. It is still the user's click.
 - **Release robot** (`.github/workflows/`, not written yet): nightly against the day's Arch, build Forge, run the

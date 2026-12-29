@@ -268,6 +268,10 @@ pub fn config(system: &str, repo: &Path) -> String {
         out.push('\n');
         if t == "[options]" {
             out.push_str("CheckSpace\n");
+            // pacman's own default is one at a time.
+            if !system.lines().any(|l| l.split('=').next().is_some_and(|k| k.trim() == "ParallelDownloads")) {
+                out.push_str("ParallelDownloads = 5\n");
+            }
         }
     }
     if !added {
@@ -290,5 +294,8 @@ mod tests {
         assert!(!got.contains("forge-os-local") && !got.contains("/gone") && !got.contains("DBPath"));
         assert!(got.find("[forge-os]").unwrap() < got.find("[core]").unwrap());
         assert!(got.contains("CheckSpace") && got.contains("IgnorePkg = a"));
+        assert!(got.contains("ParallelDownloads = 5"));
+        let theirs = config("[options]\nParallelDownloads = 2\n", Path::new("/s"));
+        assert_eq!(theirs.matches("ParallelDownloads").count(), 1, "{theirs}");
     }
 }

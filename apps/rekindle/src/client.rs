@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const HELPER: &str = "/usr/lib/rekindle/rekindle-root";
 const SYSTEM_CACHE: &str = "var/cache/pacman/pkg";
@@ -24,6 +25,8 @@ pub struct Settings {
     pub early: bool,
 }
 
+/// Files of a release downloaded at the same time.
+const AT_ONCE: usize = 5;
 const NOT_THERE: &str = "A file of this version is not on the server.";
 
 impl Default for Settings {
@@ -444,10 +447,8 @@ impl Client {
         if free_space(&self.files()) < need.saturating_add(500 << 20) {
             return self.trouble(&mut mine, Err(Get::Failed("There is not enough room for the download.".into())));
         }
-        for f in &files {
-            if let Err(e) = self.one_file(&self.url(&channel, f), f) {
-                return self.trouble(&mut mine, e);
-            }
+        if let Err(e) = self.all_files(&channel, files) {
+            return self.trouble(&mut mine, e);
         }
         // So that "ready" means ready: the system's packages too.
         let seed = self.cache.join("seed");
@@ -470,6 +471,34 @@ impl Client {
         }
         mine.ready = true;
         self.save(&mine)
+    }
+
+    /// Several at once: one connection alone is often far slower than the line.
+    /// The largest go first, so that none is left over at the end. After an
+    /// error no other is started; the ones under way are finished and kept.
+    fn all_files(&self, channel: &Channel, mut files: Vec<&feed::File>) -> Result<(), Trouble> {
+        files.sort_by_key(|f| std::cmp::Reverse(f.size));
+        let next = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        let work = || {
+            while !stop.load(Ordering::Relaxed) {
+                let Some(f) = files.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                if let Err(e) = self.one_file(&self.url(channel, f), f) {
+                    stop.store(true, Ordering::Relaxed);
+                    return Err(e);
+                }
+            }
+            Ok(())
+        };
+        let mut wrong: Vec<Trouble> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..AT_ONCE.min(files.len())).map(|_| s.spawn(work)).collect();
+            all.into_iter()
+                .filter_map(|t| t.join().unwrap_or_else(|_| Err(Err(Get::Failed("The download stopped.".into())))).err())
+                .collect()
+        });
+        // A file that is not genuine is said before a line that went away.
+        wrong.sort_by_key(|e| e.is_err());
+        if wrong.is_empty() { Ok(()) } else { Err(wrong.swap_remove(0)) }
     }
 
     fn one_file(&self, url: &str, f: &feed::File) -> Result<(), Trouble> {

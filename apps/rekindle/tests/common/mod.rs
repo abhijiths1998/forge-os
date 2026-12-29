@@ -134,6 +134,10 @@ pub struct Feed {
     pub log: Log,
     /// Cut the connection after this many bytes of the next large answer.
     pub cut: Arc<AtomicU64>,
+    /// How long a package takes to be answered, in milliseconds, and the most
+    /// packages that were on their way at the same time.
+    pub slow: Arc<AtomicU64>,
+    pub most: Arc<AtomicU64>,
 }
 
 fn serve(dir: PathBuf) -> Feed {
@@ -141,9 +145,12 @@ fn serve(dir: PathBuf) -> Feed {
     let url = format!("http://{}/releases/download", listener.local_addr().unwrap());
     let log: Log = Arc::default();
     let cut = Arc::new(AtomicU64::new(u64::MAX));
-    let (l, c) = (log.clone(), cut.clone());
+    let (slow, most, now) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let (l, c, wait, top) = (log.clone(), cut.clone(), slow.clone(), most.clone());
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            let (dir, l, c, wait, top, now) = (dir.clone(), l.clone(), c.clone(), wait.clone(), top.clone(), now.clone());
+            std::thread::spawn(move || {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut first = String::new();
             reader.read_line(&mut first).unwrap_or(0);
@@ -160,10 +167,16 @@ fn serve(dir: PathBuf) -> Feed {
             }
             let path = first.split(' ').nth(1).unwrap_or("").trim_start_matches("/releases/download/").to_string();
             l.lock().unwrap().push(if from > 0 { format!("{path} from {from}") } else { path.clone() });
+            let package = path.contains(".pkg.");
+            if package {
+                top.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(wait.load(Ordering::SeqCst)));
+                now.fetch_sub(1, Ordering::SeqCst);
+            }
             let mut stream = stream;
             let Ok(data) = std::fs::read(dir.join(&path)) else {
                 let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                continue;
+                return;
             };
             let rest = &data[from.min(data.len())..];
             let status = if from > 0 { "206 Partial Content" } else { "200 OK" };
@@ -176,9 +189,10 @@ fn serve(dir: PathBuf) -> Feed {
             let limit = if rest.len() > 4096 { c.swap(u64::MAX, Ordering::SeqCst) as usize } else { usize::MAX };
             let _ = stream.write_all(head.as_bytes());
             let _ = stream.write_all(&rest[..rest.len().min(limit)]);
+            });
         }
     });
-    Feed { url, log, cut }
+    Feed { url, log, cut, slow, most }
 }
 
 /// A package file: (path, contents) and extra .PKGINFO lines.
