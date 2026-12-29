@@ -7,6 +7,7 @@ use super::undo::{self, Top, running_from_before};
 use super::{KEEP_DAYS, Phase, State, home, lock, sync_disks};
 use crate::feed::{self, Release};
 use crate::sys::{Sys, plugged_in, power_ok};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
@@ -191,7 +192,7 @@ fn install(sys: &Sys, state: &mut State) -> Result<(), String> {
     let mut trouble = if !ok {
         Some(format!("Installing stopped: {}", last_error(&log)))
     } else {
-        boot_trouble(sys, &log)
+        boot_trouble(sys, &log, &had)
     };
     // A driver that was there for a kernel must be there for its successor.
     let lost = drivers::lost(&had, &drivers::built(sys));
@@ -261,6 +262,10 @@ fn run_logged(sys: &Sys, mut c: std::process::Command, what: &str) -> (bool, Str
         if let Some(f) = log.as_mut() {
             let _ = writeln!(f, "{line}");
         }
+        // Minutes can pass with nothing else said.
+        if line.starts_with("==> dkms install ") {
+            plymouth(sys, &["display-message", &format!("--text={what}: building drivers, this takes a while")]);
+        }
         if let Some(pct) = percent(&line).filter(|p| *p > shown) {
             shown = pct;
             plymouth(sys, &["system-update", &format!("--progress={pct}")]);
@@ -304,9 +309,11 @@ fn drivers_present(sys: &Sys) -> bool {
     drivers::lost(&want, &drivers::built(sys)).is_empty()
 }
 
-/// pacman counts a kernel image that could not be built as success.
-fn boot_trouble(sys: &Sys, log: &str) -> Option<String> {
-    if log.contains("==> ERROR:") || log.contains("Bad return status for module build") {
+/// pacman counts a kernel image or a driver that could not be built as success.
+/// The one failure that is no trouble is a driver that a kernel did not have
+/// before either, such as NVIDIA's on a kernel it has never compiled for.
+fn boot_trouble(sys: &Sys, log: &str, had: &Built) -> Option<String> {
+    if unexplained(log, &drivers::kernels(sys), had) {
         return Some("The start-up image or a driver could not be built.".into());
     }
     for e in std::fs::read_dir(sys.path("usr/lib/modules")).into_iter().flatten().flatten() {
@@ -319,6 +326,54 @@ fn boot_trouble(sys: &Sys, log: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// An error in what the dkms and mkinitcpio hooks said that is not about a
+/// driver some kernel never had. What cannot be told apart counts.
+fn unexplained(log: &str, kernels: &BTreeMap<String, String>, had: &Built) -> bool {
+    let never_had = |kernel: &str, module: &str| {
+        let driver = module.split('/').next().unwrap_or_default();
+        kernels.get(kernel).and_then(|base| had.get(base)).is_some_and(|had| {
+            !driver.is_empty() && !had.iter().any(|(n, _)| n.starts_with(driver) || driver.starts_with(n.as_str()))
+        })
+    };
+    // The module dkms is on, per kernel, and the image mkinitcpio is on.
+    let mut building = BTreeMap::new();
+    let mut image = "";
+    for line in log.lines() {
+        if let Some(run) = line.strip_prefix("==> dkms install ") {
+            let mut words = run.split_whitespace().skip_while(|w| w.starts_with('-'));
+            if let (Some(module), Some("-k"), Some(kernel)) = (words.next(), words.next(), words.next()) {
+                building.insert(kernel, module);
+            }
+        } else if let Some(k) = line.strip_prefix("==> Starting build: ") {
+            image = k.trim_matches('\'');
+        } else if line.starts_with("==> Building image") {
+            image = "";
+        } else if let Some((_, rest)) = line.split_once("Bad return status for module build on kernel: ") {
+            let kernel = rest.split_whitespace().next().unwrap_or_default();
+            if !building.get(kernel).is_some_and(|m| never_had(kernel, m)) {
+                return true;
+            }
+        } else if let Some(error) = line.strip_prefix("==> ERROR: ") {
+            let words: Vec<&str> = error.trim_end_matches('.').split_whitespace().collect();
+            let passed = match words.as_slice() {
+                ["Missing", kernel, "kernel", "headers", "for", "module", module] => never_had(kernel, module),
+                ["Missing", "dependencies", "to", "install", "module", module, "for", "kernel", kernel] => {
+                    never_had(kernel, module)
+                }
+                ["module", "not", "found:", module] => {
+                    let module = module.trim_matches('\'');
+                    module.starts_with("nvidia") && never_had(image, "nvidia")
+                }
+                _ => false,
+            };
+            if !passed {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn new_pacnew(dir: &Path, since: SystemTime) -> Vec<String> {

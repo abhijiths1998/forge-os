@@ -59,30 +59,84 @@ fn contents(package: &Path) -> Vec<String> {
     output(&mut c).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
-/// Sees that each changing kernel will have its drivers: a driver built on this
+/// Kernel release to package name, for the installed kernels.
+pub fn kernels(sys: &Sys) -> BTreeMap<String, String> {
+    std::fs::read_dir(sys.path("usr/lib/modules"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let base = std::fs::read_to_string(e.path().join("pkgbase")).ok()?;
+            Some((e.file_name().to_string_lossy().into_owned(), base.trim().to_string()))
+        })
+        .collect()
+}
+
+/// An NVIDIA module lies among the files of an installed kernel.
+fn has_module(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+        e.file_name().to_string_lossy().starts_with("nvidia.ko")
+            || e.file_type().is_ok_and(|t| t.is_dir()) && has_module(&e.path())
+    })
+}
+
+fn is_installed(sys: &Sys, package: &str) -> bool {
+    std::fs::read_dir(sys.path("var/lib/pacman/local")).into_iter().flatten().flatten().any(|e| {
+        // name-version-release
+        e.file_name().to_string_lossy().rsplitn(3, '-').nth(2) == Some(package)
+    })
+}
+
+fn release_of(files: &[String]) -> Option<String> {
+    files.iter().find_map(|l| l.strip_prefix("usr/lib/modules/")?.strip_suffix("/pkgbase").map(str::to_string))
+}
+
+/// Sees that each changing kernel will keep its drivers: a driver built on this
 /// computer is built against the new kernel's headers, in a tree of its own, so
-/// that nothing of the system is touched; and where the card runs on NVIDIA's
-/// driver, the new kernel must get one, built or ready-made. `packages` are the
-/// files about to be installed. An error names what would be missing.
-pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path) -> Result<(), String> {
+/// that nothing of the system is touched. Where the card runs on NVIDIA's
+/// driver, the kernel the computer was started with (`running`) and a kernel
+/// that is new must get one, built or ready-made; another kernel only if it has
+/// one now. `packages` are the files about to be installed. An error names what
+/// would be missing.
+pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path, running: &str) -> Result<(), String> {
     let nvidia = uses_nvidia(sys);
-    for (base, drivers) in &built(sys) {
-        let Some((_, kernel)) = packages.iter().find(|(n, _)| n == base) else { continue };
-        let kernel = contents(kernel)
-            .iter()
-            .find_map(|l| l.strip_prefix("usr/lib/modules/")?.strip_suffix("/pkgbase").map(str::to_string))
-            .ok_or("The new kernel's package is not as expected.")?;
+    let built = built(sys);
+    let installed = kernels(sys);
+    let ready: Vec<String> = packages.iter().filter(|(n, _)| n.contains("nvidia")).flat_map(|(_, p)| contents(p)).collect();
+    for (base, package) in packages {
+        let known = built.get(base);
+        // Only kernels: the installed ones, and whatever new one is coming.
+        let new = known.is_none() && base.starts_with("linux") && !is_installed(sys, base);
+        if known.is_none() && !new {
+            continue;
+        }
+        let Some(kernel) = release_of(&contents(package)) else {
+            if new {
+                continue;
+            }
+            return Err("The new kernel's package is not as expected.".into());
+        };
+        let drivers = known.map(Vec::as_slice).unwrap_or_default();
+        let is_nvidia = |d: &&(String, String)| d.0.starts_with("nvidia");
+        let had = drivers.iter().any(|d| is_nvidia(&d))
+            || installed.iter().any(|(release, b)| b == base && has_module(&sys.path("usr/lib/modules").join(release)));
+        // Not knowing which kernel starts, every one may be it.
+        let needed = nvidia && (had || new || running.is_empty() || base == running);
         let ready_made = nvidia && {
             let modules = format!("usr/lib/modules/{kernel}/");
-            packages.iter().any(|(_, p)| contents(p).iter().any(|l| l.starts_with(&modules) && l.contains("/nvidia.ko")))
+            ready.iter().any(|l| l.starts_with(&modules) && l.contains("/nvidia.ko"))
         };
         // A driver nothing is running on is not worth holding the kernel for.
-        let wanted: Vec<_> =
-            drivers.iter().filter(|(n, _)| !n.starts_with("nvidia") || (nvidia && !ready_made)).collect();
-        if nvidia && !ready_made && !wanted.iter().any(|(n, _)| n.starts_with("nvidia")) {
-            return Err(format!(
-                "Your graphics card runs on the NVIDIA driver, and there would be none for the new kernel {kernel}."
-            ));
+        let mut wanted: Vec<_> = drivers.iter().filter(|d| !is_nvidia(d) || (nvidia && !ready_made)).collect();
+        if needed && !ready_made && !wanted.iter().any(is_nvidia) {
+            // The dkms hook builds it for every kernel that changes.
+            let other = built.values().flatten().find(is_nvidia);
+            let Some(other) = other else {
+                return Err(format!(
+                    "Your graphics card runs on the NVIDIA driver, and there would be none for the new kernel {kernel}."
+                ));
+            };
+            wanted.push(other);
         }
         if wanted.is_empty() {
             continue;
@@ -105,6 +159,10 @@ pub fn trial(sys: &Sys, packages: &[(String, PathBuf)], scratch: &Path) -> Resul
         for (name, version) in wanted {
             let version = source(sys, packages, name, version, &src)?;
             let mut c = sys.command("dkms");
+            // NVIDIA's Makefile does not go by dkms's --kernelsourcedir: left
+            // alone it builds against /usr/lib/modules, where the new kernel is
+            // not yet.
+            c.env("SYSSRC", &build).env("SYSOUT", &build);
             c.arg("--dkmstree").arg(&tree).arg("--sourcetree").arg(&src).arg("--kernelsourcedir").arg(&build);
             c.args(["build", &format!("{name}/{version}"), "-k", &kernel]);
             output(&mut c).map_err(|_| format!("The driver {name} {version} does not build for the new kernel {kernel}."))?;

@@ -50,6 +50,9 @@ connection); stable or early versions.
    `/etc` go back with the system, except where they are subvolumes of their own.
 6. **Privacy.** The only requests are for the public files. No id, no counts, a
    generic user agent.
+- Drivers built on this computer (dkms): a kernel keeps each one it has. NVIDIA's is also required for the
+  kernel the computer was started with and for a new one. A build that fails for a kernel which never had
+  that driver stops nothing.
 7. Power: at least 30 % battery or plugged in. Room: checked for download, snapshot and /boot.
 
 ## First step from ForgeDE 1.x

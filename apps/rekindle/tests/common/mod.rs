@@ -53,7 +53,9 @@ args="$*"
 echo "$name $*" >>$D/calls
 boot_images() {
     for m in $REKINDLE_ROOT/usr/lib/modules/*/; do
-        [ -f $m/vmlinuz ] && cp $m/vmlinuz $D/boot/vmlinuz-linux && cp $m/initramfs $D/boot/initramfs-linux.img
+        [ -f $m/vmlinuz ] || continue
+        base=$(cat $m/pkgbase)
+        cp $m/vmlinuz $D/boot/vmlinuz-$base && cp $m/initramfs $D/boot/initramfs-$base.img
     done
     true
 }
@@ -65,7 +67,13 @@ pacman)
     # What Arch's mkinitcpio hook does after a kernel is installed.
     case " $* " in
     *--print* | *" -Suw "*) ;;
-    *" -Su "* | *" -U "*) [ $r = 0 ] && boot_images ;;
+    *" -Su "* | *" -U "*)
+        [ $r = 0 ] && boot_images
+        # What the dkms and mkinitcpio hooks say, and the drivers they leave.
+        case " $* " in *" -Su "*)
+            cat $D/hook-says 2>/dev/null
+            [ -f $D/dkms-after ] && cp $D/dkms-after $D/dkms ;;
+        esac ;;
     esac
     die after
     exit $r ;;
@@ -103,7 +111,12 @@ loginctl)
 dkms)
     case "$*" in
     status) cat $D/dkms 2>/dev/null ;;
-    *build*) [ -f $D/dkms-fail ] && exit 1 ;;
+    *build*)
+        [ -d "$SYSSRC" ] && [ "$SYSOUT" = "$SYSSRC" ] || exit 2
+        if [ -f $D/dkms-fail ]; then
+            [ -s $D/dkms-fail ] || exit 1
+            for k in $(cat $D/dkms-fail); do case "$*" in *$k) exit 1 ;; esac; done
+        fi ;;
     esac ;;
 busctl) cat $D/metered 2>/dev/null || echo "u 2" ;;
 notify-send) echo "$*" >>$D/notified ;;
@@ -192,15 +205,23 @@ pub fn package(into: &Path, name: &str, version: &str, files: &[(&str, &[u8])], 
 }
 
 pub fn kernel(into: &Path, version: &str, broken: bool) -> PathBuf {
-    let v = version.split('-').next().unwrap();
-    let file = |f: &str| format!("usr/lib/modules/{v}/{f}");
+    kernel_called(into, "linux", version.split('-').next().unwrap(), version, broken)
+}
+
+/// `release` is the folder in usr/lib/modules.
+pub fn kernel_called(into: &Path, name: &str, release: &str, version: &str, broken: bool) -> PathBuf {
+    let file = |f: &str| format!("usr/lib/modules/{release}/{f}");
     let image = format!("kernel {version}");
     let initramfs: &[u8] = if broken { b"" } else { image.as_bytes() };
     package(
         into,
-        "linux",
+        name,
         version,
-        &[(&file("pkgbase"), b"linux\n"), (&file("vmlinuz"), image.as_bytes()), (&file("initramfs"), initramfs)],
+        &[
+            (&file("pkgbase"), format!("{name}\n").as_bytes()),
+            (&file("vmlinuz"), image.as_bytes()),
+            (&file("initramfs"), initramfs),
+        ],
         &[],
     )
 }
@@ -309,6 +330,16 @@ impl Computer {
     }
 
     /// "name version" of everything installed.
+    pub fn remove(&self, name: &str) {
+        let root = self.root();
+        ok(Command::new("/usr/bin/pacman")
+            .args(["--disable-sandbox", "--noconfirm", "-R", "--root"])
+            .arg(&root)
+            .arg("--dbpath").arg(root.join("var/lib/pacman"))
+            .arg("--config").arg(root.join("etc/pacman.conf"))
+            .arg(name));
+    }
+
     pub fn installed(&self) -> String {
         let root = self.root();
         ok(Command::new("/usr/bin/pacman").arg("--root").arg(&root).arg("--dbpath").arg(root.join("var/lib/pacman")).arg("-Q"))

@@ -932,3 +932,165 @@ fn a_library_that_was_missing_already_holds_nothing_back() {
     let got = s.pc.installed();
     assert!(got.contains("libepoxy 2-1") && got.contains("linux 6.2-1"), "{got}");
 }
+
+/// Before the first release there is nothing on the server.
+#[test]
+fn an_empty_server_is_said_in_plain_words() {
+    let s = start("empty");
+    std::fs::remove_file(s.pc.dir.join("feed/feed/channel-stable.json")).unwrap();
+    let (ok, st) = s.pc.client(&["check"]);
+    assert!(!ok && st["state"] == "failed", "{st}");
+    assert!(st["message"].as_str().unwrap().starts_with("No version of Forge has been published"), "{st}");
+}
+
+const KERNELS: [&str; 3] = ["linux", "linux-lts", "linux-zen"];
+
+/// A laptop with three kernels, started on LTS, its card on NVIDIA's driver,
+/// which builds for LTS alone; the gamepad driver builds for all. 2.1 comes with
+/// a new version of all three.
+fn three_kernels(name: &str) -> Start {
+    let s = start(name);
+    nvidia_card(&s.pc);
+    let set = |version: &str| -> Vec<PathBuf> {
+        KERNELS
+            .iter()
+            .flat_map(|k| {
+                let release = format!("{version}-{k}");
+                let build = format!("usr/lib/modules/{release}/build/Makefile");
+                [
+                    kernel_called(&s.pk, k, &release, &format!("{version}-1"), false),
+                    package(&s.pk, &format!("{k}-headers"), &format!("{version}-1"), &[(&build, b"m")], &[]),
+                ]
+            })
+            .collect()
+    };
+    // In place of the single kernel every test starts with.
+    s.pc.remove("linux");
+    s.pc.install(&set("6.1"));
+    // What the hook of a real install left on /boot.
+    for k in KERNELS {
+        write(s.pc.dir.join(format!("boot/vmlinuz-{k}")), "kernel 6.1-1");
+        write(s.pc.dir.join(format!("boot/initramfs-{k}.img")), "kernel 6.1-1");
+    }
+    write(s.pc.dir.join("uname"), "6.1-linux-lts\n");
+    write(s.pc.root().join("usr/src/nvidia-550/dkms.conf"), "x");
+    write(s.pc.root().join("usr/src/hid-xpadneo-v1/dkms.conf"), "x");
+    write(s.pc.dir.join("dkms"), dkms("6.1", &KERNELS, &["linux-lts"]));
+    write(s.pc.dir.join("dkms-after"), dkms("6.2", &KERNELS, &["linux-lts"]));
+    write(s.pc.dir.join("hook-says"), [hook("nvidia/550", "6.2-linux"), hook("nvidia/550", "6.2-linux-zen")].concat());
+    // NVIDIA does not compile for these two.
+    write(s.pc.dir.join("dkms-fail"), "nvidia/550*6.2-linux\nnvidia/550*6.2-linux-zen\n");
+    s.release_21();
+    s.pc.arch(&set("6.2"));
+    s
+}
+
+/// `dkms status`: the gamepad driver on `hid`, NVIDIA's on `nvidia`.
+fn dkms(version: &str, hid: &[&str], nvidia: &[&str]) -> String {
+    let line = |m: &str, k: &&str| format!("{m}, {version}-{k}, x86_64: installed\n");
+    hid.iter().map(|k| line("hid-xpadneo/v1", k)).chain(nvidia.iter().map(|k| line("nvidia/550", k))).collect()
+}
+
+/// What Arch's dkms hook prints for a build that fails.
+fn hook(module: &str, kernel: &str) -> String {
+    format!(
+        "==> dkms install --no-depmod {module} -k {kernel}\n\nError! Bad return status for module build on kernel: {kernel} (x86_64)\n\
+         Consult /var/lib/dkms/{module}/build/make.log for more information.\n\
+         ==> WARNING: `dkms install --no-depmod {module} -k {kernel}' exited 10\n"
+    )
+}
+
+fn updated(s: &Start) {
+    let got = s.pc.installed();
+    assert!(KERNELS.iter().all(|k| got.contains(&format!("{k} 6.2-1"))), "{got}");
+    assert_eq!(s.pc.root_state()["phase"], "installed", "{}", s.pc.root_state());
+}
+
+fn not_updated(s: &Start) {
+    let got = s.pc.installed();
+    assert!(KERNELS.iter().all(|k| got.contains(&format!("{k} 6.1-1"))), "{got}");
+    assert!(KERNELS.iter().all(|k| s.pc.boot_file(&format!("vmlinuz-{k}")) == "kernel 6.1-1"));
+}
+
+#[test]
+fn a_kernel_that_never_had_nvidia_holds_nothing_back() {
+    let s = three_kernels("three");
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    updated(&s);
+
+    // Said by the mkinitcpio hook, for a kernel without the driver.
+    let s = three_kernels("three-image");
+    let image = "==> Starting build: '6.2-linux'\n==> ERROR: module not found: 'nvidia_drm'\n";
+    write(s.pc.dir.join("hook-says"), format!("{}{image}", hook("nvidia/550", "6.2-linux")));
+    s.prepared();
+    s.pc.helper(&["boot-apply"], b"");
+    updated(&s);
+}
+
+#[test]
+fn the_kernel_that_starts_is_not_updated_without_nvidia() {
+    let s = three_kernels("three-lts");
+    write(s.pc.dir.join("dkms-fail"), "nvidia/550*6.2-linux-lts\n");
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("nvidia 550 does not build for the new kernel 6.2-linux-lts"), "{st}");
+    not_updated(&s);
+}
+
+#[test]
+fn a_driver_any_kernel_had_must_build_for_its_successor() {
+    let s = three_kernels("three-pad");
+    write(s.pc.dir.join("dkms-fail"), "hid-xpadneo/v1*6.2-linux-zen\n");
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("hid-xpadneo v1 does not build"), "{st}");
+    not_updated(&s);
+}
+
+#[test]
+fn a_new_kernel_needs_nvidia_too() {
+    let s = three_kernels("three-new");
+    let release = "6.2-linux-hardened";
+    let mut arch: Vec<PathBuf> = std::fs::read_dir(s.pc.dir.join("arch")).unwrap().flatten().map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with("-6.2-1-any.pkg.tar.zst"))
+        .collect();
+    let hardened = kernel_called(&s.pk, "linux-hardened", release, "6.2-1", false);
+    let zen = package(&s.pk, "linux-zen", "6.2-1", &[
+        ("usr/lib/modules/6.2-linux-zen/pkgbase", b"linux-zen\n"),
+        ("usr/lib/modules/6.2-linux-zen/vmlinuz", b"kernel 6.2-1"),
+        ("usr/lib/modules/6.2-linux-zen/initramfs", b"kernel 6.2-1"),
+    ], &["depend = linux-hardened"]);
+    arch.retain(|p| !p.ends_with("linux-zen-6.2-1-any.pkg.tar.zst"));
+    let copies = s.pc.dir.join("arch-new");
+    std::fs::create_dir_all(&copies).unwrap();
+    let arch: Vec<PathBuf> = arch.iter().map(|p| {
+        let to = copies.join(p.file_name().unwrap());
+        std::fs::copy(p, &to).unwrap();
+        to
+    }).chain([hardened, zen]).collect();
+    std::fs::remove_dir_all(s.pc.dir.join("arch")).unwrap();
+    s.pc.arch(&arch);
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(!ok && st["error"].as_str().unwrap().contains("linux-hardened"), "{st}");
+}
+
+#[test]
+fn losing_a_driver_in_the_real_install_goes_back() {
+    let go = |name: &str, hid: &[&str], nvidia: &[&str], says: String, why: &str| {
+        let s = three_kernels(name);
+        write(s.pc.dir.join("dkms-after"), dkms("6.2", hid, nvidia));
+        write(s.pc.dir.join("hook-says"), says);
+        s.prepared();
+        s.pc.helper(&["boot-apply"], b"");
+        not_updated(&s);
+        let st = s.pc.root_state();
+        assert!(st["phase"] == "went-back" && st["message"].as_str().unwrap().contains(why), "{st}");
+    };
+    go("lost-lts", &KERNELS, &[], hook("nvidia/550", "6.2-linux-lts"), "could not be built");
+    go("lost-pad", &["linux", "linux-lts"], &["linux-lts"], hook("hid-xpadneo/v1", "6.2-linux-zen"), "could not be built");
+    // Nobody can tell what these are about.
+    go("lost-unsaid", &KERNELS, &["linux-lts"], "==> ERROR: module not found: 'nvidia'\n".into(), "could not be built");
+    go("lost-other", &KERNELS, &["linux-lts"], "==> Starting build: '6.2-linux'\n==> ERROR: file not found: 'x'\n".into(), "could not be built");
+}

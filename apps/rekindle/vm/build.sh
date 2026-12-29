@@ -5,7 +5,8 @@
 # "Old" is linux-lts repackaged as linux, "new" is linux: two real kernels.
 #   vm/build.sh DIR PORT      then  vm/run.sh DIR PORT
 # SCENARIO=soname makes the machine for an Arch update that would take a library
-# away from a Forge program, instead of the one for going back.
+# away from a Forge program, instead of the one for going back. SCENARIO=dkms
+# makes one with three kernels and a driver that builds for the running one only.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,7 +43,9 @@ Include = /etc/pacman.d/mirrorlist
 CONF
 fetch() { pacman --config "$D/fetch.conf" --dbpath "$D/db" --logfile /dev/null --disable-sandbox --noconfirm "$@"; }
 fetch -Sy >/dev/null
-fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools >/dev/null
+more=()
+[[ ${SCENARIO:-} != dkms ]] || more=(dkms)
+fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}" >/dev/null
 locate() { # package name
     local f
     f=$(fetch -Sp --print-format '%f' "$1" | tail -1)
@@ -100,6 +103,49 @@ if [[ ${SCENARIO:-} == soname ]]; then
     bsdtar --zstd -cf "$D/pkg/old/etch-1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
 fi
 
+# Two more kernels beside "linux", which alone is started: copies of it under
+# releases of their own. Each with headers, stand-ins too: the stand-in driver
+# compiles nothing.
+release_in() { bsdtar -tf "$1" | sed -n 's,^usr/lib/modules/\([^/]*\)/pkgbase$,\1,p'; }
+headers() { # kernel-name release version into
+    local w
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    mkdir -p "$w/usr/lib/modules/$2/build/include"
+    : >"$w/usr/lib/modules/$2/build/include/stand-in"
+    printf 'pkgname = %s-headers\npkgbase = %s\npkgver = %s\npkgdesc = test\nbuilddate = 1\nsize = 1\narch = any\n' "$1" "$1" "$3" >"$w/.PKGINFO"
+    bsdtar --zstd -cf "$4/$1-headers-$3-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+}
+more_kernels() { # the-linux-package version into
+    local release name w
+    release=$(release_in "$1")
+    headers linux "$release" "$2" "$3"
+    for name in linux-two linux-three; do
+        w=$(mktemp -d "$D/pkg/work.XXXXXX")
+        bsdtar -xf "$1" -C "$w" .PKGINFO usr/lib/modules
+        mv "$w/usr/lib/modules/$release" "$w/usr/lib/modules/$release-${name#linux-}"
+        echo "$name" >"$w/usr/lib/modules/$release-${name#linux-}/pkgbase"
+        sed -i "s/^pkgname = .*/pkgname = $name/; s/^pkgbase = .*/pkgbase = $name/" "$w/.PKGINFO"
+        bsdtar --zstd -cf "$3/$name-$2-x86_64.pkg.tar.zst" -C "$w" .PKGINFO usr
+        headers "$name" "$release-${name#linux-}" "$2" "$3"
+    done
+}
+if [[ ${SCENARIO:-} == dkms ]]; then
+    more_kernels "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst" 6.18-1 "$D/pkg/old"
+    # "standin" compiles for the running kernel alone, "pad" for all. A real
+    # module stands for what they build.
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    one=$(bsdtar -tf "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst" | grep -m1 '\.ko\.zst$')
+    for m in standin pad; do
+        mkdir -p "$w/usr/src/$m-1.0"
+        bsdtar -xOf "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst" "$one" | zstd -dc >"$w/usr/src/$m-1.0/real"
+        printf 'PACKAGE_NAME=%s\nPACKAGE_VERSION=1.0\nBUILT_MODULE_NAME[0]=%s\nDEST_MODULE_LOCATION[0]=/kernel/extra\nSTRIP[0]=no\nAUTOINSTALL=yes\nMAKE[0]="sh make.sh ${kernelver}"\nCLEAN=true\n' "$m" "$m" >"$w/usr/src/$m-1.0/dkms.conf"
+        echo "cp real $m.ko" >"$w/usr/src/$m-1.0/make.sh"
+    done
+    sed -i '1i case $1 in *-two | *-three) echo "standin does not compile here"; exit 1 ;; esac' "$w/usr/src/standin-1.0/make.sh"
+    printf 'pkgname = standin-dkms\npkgbase = standin-dkms\npkgver = 1.0-1\npkgdesc = test\nbuilddate = 1\nsize = 1\narch = any\n' >"$w/.PKGINFO"
+    bsdtar --zstd -cf "$D/pkg/old/standin-dkms-1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+fi
+
 # The root.
 R="$D/root"
 mkdir -p "$R"/{var/lib/pacman,var/log,etc/mkinitcpio.conf.d,boot,dev,proc,sys,run,tmp}
@@ -109,7 +155,7 @@ MODULES=(virtio_blk virtio_pci btrfs vfat)
 HOOKS=(base udev modconf block btrfs filesystems)
 CONF
 others=()
-for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools); do
+for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}"); do
     [[ -f $D/cache/$f ]] && others+=("$D/cache/$f") || others+=("/var/cache/pacman/pkg/$f")
 done
 # These end with the mount namespace, when this script does.
@@ -164,6 +210,7 @@ for kind in broken good; do
         as_linux "$(locate linux)" 7.0-2 "$a" '# as good as ever'
     fi
     [[ ${SCENARIO:-} != soname ]] || lib 2-1 1 "$a"
+    [[ ${SCENARIO:-} != dkms || $kind != good ]] || more_kernels "$a/linux-7.0-2-x86_64.pkg.tar.zst" 7.0-2 "$a"
     repo-add --quiet "$a/core.db.tar.gz" "$a"/*.pkg.tar.zst >/dev/null
 done
 echo "${SCENARIO:-}" >"$R/var/log/vmtest/scenario"
@@ -239,7 +286,7 @@ mkfs.btrfs -q -U $ROOT_UUID -r "$pool" --subvol @ --subvol @home --subvol @log -
 mkdir -p "$D/esp/EFI/BOOT" "$D/esp/grub"
 # As grub-install leaves them.
 cp -r /usr/lib/grub/x86_64-efi "$D/esp/grub/"
-cp "$D"/boot/vmlinuz-linux "$D"/boot/initramfs-linux.img "$D/esp/"
+cp "$D"/boot/vmlinuz-* "$D"/boot/initramfs-* "$D/esp/"
 cat >"$D/esp/grub/grub.cfg" <<CFG
 set default=0
 set timeout=1

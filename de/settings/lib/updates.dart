@@ -258,7 +258,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
           if (s['state'] == 'available' && mounted) await _do(['download'], busy: 'Downloading');
         });
       case 'failed':
-        return _Card('The update did not work', message, button: 'Try again', act: check);
+        return _Card(a == null ? 'No update found' : 'The update did not work', message, button: 'Try again', act: check);
       case 'went-back':
         return _Card('You are back on Forge $installed', '$message Your home folder is as it was.',
             button: a == null ? 'Look now' : 'Try $version again',

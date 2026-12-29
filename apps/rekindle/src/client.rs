@@ -24,6 +24,8 @@ pub struct Settings {
     pub early: bool,
 }
 
+const NOT_THERE: &str = "A file of this version is not on the server.";
+
 impl Default for Settings {
     fn default() -> Self {
         Settings { look: "daily".into(), download: true, early: false }
@@ -181,6 +183,7 @@ impl Client {
                 // The server would not go on from there: start again.
                 Some(22 | 33 | 36) if resume && to.exists() => continue,
                 Some(23) => return Err(Get::Failed("There is not enough room for the download.".into())),
+                Some(22) if said.ends_with("404") => return Err(Get::Failed(NOT_THERE.into())),
                 Some(63) => return Err(Get::Failed("The server sent more than the listed size.".into())),
                 _ => return Err(Get::Failed(said)),
             }
@@ -209,7 +212,10 @@ impl Client {
                 get(format!("{base}/feed/channel-{name}.json.minisig"), "channel.json.minisig")?,
             ))
         };
-        let (mut c, mut cs) = pair()?;
+        let (mut c, mut cs) = pair().map_err(|e| match e {
+            Err(Get::Failed(s)) if s == NOT_THERE => Err(Get::Failed("No version of Forge has been published here yet. It is looked for again every day.".into())),
+            e => e,
+        })?;
         // The two files are replaced one after the other when a release goes
         // out; a mismatch in that moment is not a forgery.
         if feed::signed(&keys, &c, &text(&cs)).is_err() {

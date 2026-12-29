@@ -84,6 +84,39 @@ if [ "$(cat $D/scenario)" = soname ]; then
     exit 0
 fi
 
+# SCENARIO=dkms (vm/build.sh): three kernels, and a driver that only ever
+# compiled for the running one, as NVIDIA's on a laptop with LTS beside others.
+if [ "$(cat $D/scenario)" = dkms ]; then
+    has() { dkms status | grep -q "^$1/1.0, $2, .*: installed"; }
+    drivers() { # release of the running kernel's line
+        has standin "$1" && ! has standin "$1-two" && ! has standin "$1-three" &&
+            has pad "$1" && has pad "$1-two" && has pad "$1-three" || fail "drivers: $(dkms status)"
+    }
+    case $step in
+    broken)
+        drivers "$kernel"
+        arch good
+        update --no-restart
+        want_state needs-restart
+        next after-dkms
+        say "updating three kernels, two without the stand-in driver"
+        systemctl reboot
+        ;;
+    after-dkms)
+        new_system
+        [ "$(pacman -Q linux linux-two linux-three | grep -c ' 7.0-2$')" = 3 ] || fail "not all kernels: $(pacman -Q linux linux-two linux-three)"
+        failed=$(grep -c "Bad return status for module build" /var/log/rekindle.log)
+        [ "$failed" = 2 ] || fail "$failed builds failed, not 2"
+        drivers "$kernel"
+        grep -Eq '"phase": *"(installed|good)"' /var/lib/rekindle/state.json || fail "not installed: $(cat /var/lib/rekindle/state.json)"
+        say "OK three kernels updated; the driver two of them never had did not stop it"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
 case $step in
 broken)
  # A kernel update after which the system does not start.

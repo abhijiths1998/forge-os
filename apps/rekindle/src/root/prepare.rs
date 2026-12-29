@@ -220,9 +220,9 @@ fn work(
         .filter(|l| installed_kernels.contains_key(plan::name_of(l)))
         .map(|l| format!("{} {}", plan::name_of(l), plan::version_of(l)))
         .collect();
-    if restart && !kernels.is_empty() {
+    if restart {
         step("trying-drivers");
-        if let Err(why) = super::drivers::trial(sys, &found.files, &dir.join("try")) {
+        if let Err(why) = super::drivers::trial(sys, &found.files, &dir.join("try"), &running_kernel(sys)) {
             state.blocked = plan::Blocked {
                 packages: kernels,
                 held: worked.held.clone(),
