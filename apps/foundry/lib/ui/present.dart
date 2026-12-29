@@ -1,12 +1,14 @@
 // Presenting: each slide drawn by the engine at the screen's size, over the
 // whole screen. With a second screen the slides go there is chosen by the
-// window moving; notes and transitions are not played yet (docs/COVERAGE.md).
+// window moving. A slide's transition is played: a cut at once, any other as a
+// fade. Hidden slides are passed over. Notes are not shown.
 import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../doc/fidelity.dart';
 import '../doc/session.dart';
 
 const _window = MethodChannel('forge/window');
@@ -23,8 +25,9 @@ Future<void> present(BuildContext context, DocSession s, {int from = 0}) async {
   // No spelling marks on the screen people are watching.
   final spelling = s.isOn('.uno:SpellOnline');
   if (spelling) s.look('.uno:SpellOnline');
+  final slides = await s.show();
   if (context.mounted) {
-    await Navigator.of(context).push(PageRouteBuilder<void>(pageBuilder: (context, _, _) => _Show(session: s, from: from), transitionDuration: Duration.zero));
+    await Navigator.of(context).push(PageRouteBuilder<void>(pageBuilder: (context, _, _) => _Show(session: s, from: from, slides: slides), transitionDuration: Duration.zero));
   }
   try {
     await _window.invokeMethod<void>('unfullscreen');
@@ -36,22 +39,25 @@ Future<void> present(BuildContext context, DocSession s, {int from = 0}) async {
 }
 
 class _Show extends StatefulWidget {
-  const _Show({required this.session, required this.from});
+  const _Show({required this.session, required this.from, required this.slides});
 
   final DocSession session;
   final int from;
+  final List<SlideInfo> slides;
 
   @override
   State<_Show> createState() => _ShowState();
 }
 
 class _ShowState extends State<_Show> {
-  late int _slide = widget.from;
+  late int _slide = _visible(widget.from, 1).clamp(0, max(0, s.parts.length - 1));
   bool _black = false;
   final _focus = FocusNode();
   String _typed = '';
   int? _asked;
   Size _size = Size.zero;
+  Duration _fade = Duration.zero;
+  int _before = 0;
 
   DocSession get s => widget.session;
 
@@ -70,13 +76,29 @@ class _ShowState extends State<_Show> {
 
   void _changed() => setState(() {});
 
+  SlideInfo _info(int i) => i < widget.slides.length ? widget.slides[i] : const SlideInfo();
+
+  /// The next slide that is not hidden, going [step] from [i].
+  int _visible(int i, int step) {
+    while (i >= 0 && i < s.parts.length && _info(i).hidden) {
+      i += step;
+    }
+    return i;
+  }
+
   void _go(int to) {
+    to = _visible(max(0, to), to < _slide ? -1 : 1);
+    if (to < 0) return;
     if (to >= s.parts.length) {
       Navigator.pop(context);
       return;
     }
+    final info = _info(to);
     setState(() {
-      _slide = max(0, to);
+      // Played going forward, as PowerPoint does; not for reduced motion.
+      _fade = to > _slide && info.transition != null && info.transition != 'cut' && !MediaQuery.disableAnimationsOf(context) ? info.time : Duration.zero;
+      _before = _slide;
+      _slide = to;
       _black = false;
     });
   }
@@ -132,11 +154,29 @@ class _ShowState extends State<_Show> {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 _ask(_slide);
                 // The next one is ready before it is wanted.
-                if (_slide + 1 < s.parts.length) Timer(const Duration(milliseconds: 100), () => _ask(_slide + 1));
+                final next = _visible(_slide + 1, 1);
+                if (next < s.parts.length) Timer(const Duration(milliseconds: 100), () => _ask(next));
               });
             }
-            final picture = s.thumbnails[_slide];
-            return Center(child: _black || picture == null ? const SizedBox.shrink() : RawImage(image: picture, fit: BoxFit.contain, width: box.maxWidth, height: box.maxHeight));
+            Widget? picture(int slide) {
+              final image = s.thumbnails[slide];
+              return image == null ? null : Center(child: RawImage(image: image, fit: BoxFit.contain, width: box.maxWidth, height: box.maxHeight));
+            }
+
+            if (_black) return const SizedBox.expand();
+            final now = picture(_slide);
+            if (now == null) return const SizedBox.expand();
+            return Stack(fit: StackFit.expand, children: [
+              // The slide before stays whole underneath while this one comes.
+              if (_fade > Duration.zero) ?picture(_before),
+              TweenAnimationBuilder<double>(
+                key: ValueKey(_slide),
+                tween: Tween(begin: _fade > Duration.zero ? 0 : 1, end: 1),
+                duration: _fade,
+                builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+                child: now,
+              ),
+            ]);
           }),
         ),
       ),

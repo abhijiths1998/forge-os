@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'doc/fidelity.dart';
 import 'doc/files.dart';
 import 'doc/keys.dart';
 import 'doc/session.dart';
@@ -247,7 +248,7 @@ class _FoundryAppState extends State<FoundryApp> {
 
   // ------------------------------------------------------------ saving
 
-  Future<bool> _save(DocSession s, {bool as = false}) async {
+  Future<bool> _save(DocSession s, {bool as = false, String? name}) async {
     var target = s.path;
     final ext = target?.split('.').last.toLowerCase();
     // A format we can read but not write (templates, macro files) needs a name.
@@ -255,7 +256,7 @@ class _FoundryAppState extends State<FoundryApp> {
       target = await pickFile(_ctx, _p,
           title: 'Save as',
           formats: saveFormats(s.kind),
-          name: suggestedName(s, s.officeExtension),
+          name: name ?? suggestedName(s, s.officeExtension),
           extensions: saveFormats(s.kind).keys.toList(),
           folder: s.path == null ? null : File(s.path!).parent.path);
       if (target == null) return false;
@@ -270,12 +271,32 @@ class _FoundryAppState extends State<FoundryApp> {
       final go = await ask(_ctx, _p, 'Save without the password?', 'A .$to file cannot be locked: anyone could read it.', ['Cancel', 'Save']);
       if (go != 'Save') return false;
     }
+    // What opening and saving would lose by itself, said before it happens.
+    final overwrites = target == s.original;
+    var told = false;
+    if (ooxml.contains(to) && !(overwrites ? s.gaveUpOriginal : s.toldOfLosses)) {
+      final lost = await _working('Checking…', () => s.losses);
+      if (lost == null || lost.isNotEmpty) {
+        told = true;
+        final what = lost == null
+            ? 'Foundry could not look inside this file (a locked one cannot be checked), so it may hold things that will not be kept.'
+            : 'This file has things Foundry cannot keep: ${lost.join(', ')}.';
+        final answer = await ask(_ctx, _p, overwrites ? 'Keep the original whole?' : 'Save without these?',
+            overwrites ? '$what\n\nA copy leaves the original as it is.' : what, ['Cancel', if (overwrites) 'Save over it', if (overwrites) 'Save a copy' else 'Save']);
+        if (answer == null || answer == 'Cancel') return false;
+        if (answer == 'Save a copy') {
+          s.toldOfLosses = true; // Not said again for the copy itself.
+          return _save(s, as: true, name: copyName(target));
+        }
+      }
+    }
     final error = await _working('Saving…', () => s.save(target));
     if (error != null) {
       await ask(_ctx, _p, 'It was not saved', '$error\n\nThe file is as it was before.', ['Close']);
       return false;
     }
     Recent.add(target);
+    if (told) overwrites ? s.gaveUpOriginal = true : s.toldOfLosses = true;
     setState(() {});
     return true;
   }
@@ -828,4 +849,10 @@ class _FoundryAppState extends State<FoundryApp> {
       );
     });
   }
+}
+
+/// "report.docx" offered as "report (copy).docx".
+String copyName(String path) {
+  final name = path.split('/').last, dot = name.lastIndexOf('.');
+  return dot < 0 ? '$name (copy)' : '${name.substring(0, dot)} (copy)${name.substring(dot)}';
 }

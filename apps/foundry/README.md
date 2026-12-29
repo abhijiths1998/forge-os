@@ -53,6 +53,7 @@ major version changes.
 flutter build linux --release
 flutter test
 FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/safety.dart    # passwords, macros, links
+FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/fidelity.dart  # what opening and saving loses
 FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/proof.dart     # speed, memory, crash isolation
 FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/coverage.dart  # docs/COVERAGE.md
 ```
@@ -61,8 +62,8 @@ FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/cover
 
 Typing through an input method (CJK composition), pictures from the system
 clipboard, changing a chart's type or numbers, pivot tables, data validation, a
-table of contents, animations, setting or playing transitions, a master slide
-view,
+table of contents, animations, setting transitions (from a file, fade and cut
+play as themselves, the rest as a fade), a master slide view,
 a presenter view and speaker notes (the
 engine can write them, but their page cannot be shown in the window). The full table, with
 what was tested, is `docs/COVERAGE.md`.

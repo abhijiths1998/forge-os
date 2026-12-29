@@ -4,12 +4,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 
 import '../engine/engine.dart';
+import 'fidelity.dart';
 import 'files.dart';
 import 'tiles.dart';
 
@@ -88,6 +90,14 @@ class DocSession extends ChangeNotifier {
   bool _saving = false;
   Timer? _autosave, _soon;
 
+  /// The file this document was opened from, and what of it a save would not
+  /// keep (null if it could not be looked into). Settled soon after opening.
+  String? original;
+  Future<List<String>?> losses = Future.value(const []);
+
+  /// The user has been told of [losses] for a copy, and for [original] itself.
+  bool toldOfLosses = false, gaveUpOriginal = false;
+
   late final TileStore tiles = TileStore(engine.pid);
   final _subscriptions = <StreamSubscription<Object?>>[];
 
@@ -149,6 +159,13 @@ class DocSession extends ChangeNotifier {
       };
     }
     await recovery.describe(original: path, title: session.title);
+    // Before anything is changed, so that only what opening and saving loses
+    // by itself is found.
+    session.original = path;
+    final opened = recover == null ? source == null ? null : '${recovery.directory.path}/$load' : path;
+    if (opened != null && ooxml.contains(session.format) && File(opened).existsSync()) {
+      session.losses = session._findLosses(opened);
+    }
     session._autosave = Timer.periodic(const Duration(seconds: 30), (_) => session.autosave());
     return session;
   }
@@ -413,6 +430,15 @@ class DocSession extends ChangeNotifier {
     return list is Map ? (list.keys.cast<String>().toList()..sort()) : [];
   }
 
+  /// After a comment or a reply was made in a text: the keyboard goes back to
+  /// the page, and the comments LibreOffice has started drawing beside it
+  /// again are put away (its command only toggles).
+  void leaveComment() {
+    engine.key(0, 0, 1281);
+    engine.key(1, 0, 1281);
+    look('.uno:ShowAnnotations');
+  }
+
   Future<void> refreshComments() async {
     final j = await _json('.uno:ViewAnnotations');
     final list = j is Map ? j['comments'] : null;
@@ -446,6 +472,43 @@ class DocSession extends ChangeNotifier {
       }
     } catch (_) {
       _unsavedCopy = true;
+    } finally {
+      _saving = false;
+    }
+  }
+
+  /// Saves the document, unchanged, beside [opened] and compares the two.
+  Future<List<String>?> _findLosses(String opened) async {
+    _saving = true;
+    try {
+      final ext = saveFormats(kind).containsKey(format) ? format : officeExtension;
+      final made = '${recovery.directory.path}/check.$ext';
+      if (await engine.save('check.$ext', ext) != null) return null;
+      final lost = await Isolate.run(() => compareFiles(opened, made));
+      File(made).deleteSync();
+      return lost;
+    } catch (_) {
+      return null;
+    } finally {
+      _saving = false;
+    }
+  }
+
+  /// Transitions and hidden slides as they stand now, read from a .pptx of
+  /// the presentation; LibreOfficeKit has no way to ask for them.
+  Future<List<SlideInfo>> show() async {
+    while (_saving) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    _saving = true;
+    try {
+      if (await engine.save('show.pptx', 'pptx') != null) return const [];
+      final made = File('${recovery.directory.path}/show.pptx');
+      final slides = slideShow(await made.readAsBytes());
+      made.deleteSync();
+      return slides.length == parts.length ? slides : const [];
+    } catch (_) {
+      return const [];
     } finally {
       _saving = false;
     }

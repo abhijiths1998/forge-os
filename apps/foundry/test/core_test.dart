@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:foundry/doc/fidelity.dart';
 import 'package:foundry/doc/files.dart';
 import 'package:foundry/doc/functions.dart';
 import 'package:foundry/engine/engine.dart';
@@ -10,6 +11,8 @@ import 'package:foundry/ui/actions.dart';
 import 'package:foundry/ui/borders.dart';
 import 'package:foundry/ui/print.dart';
 import 'package:foundry/ui/sheet_headers.dart';
+
+import '../tool/corpus.dart';
 
 void main() {
   test('frames survive being split anywhere', () {
@@ -137,5 +140,27 @@ void main() {
     expect(kindOf('x.xlsx'), DocKind.sheet);
     expect(kindOf('x.pptx'), DocKind.slides);
     expect(kindOf('x.exe'), isNull);
+  });
+
+  test('what a saved file no longer holds is named', () {
+    final dir = Directory.systemTemp.createTempSync('fid');
+    pptx('${dir.path}/a.pptx');
+    xlsx('${dir.path}/a.xlsx');
+    final deck = File('${dir.path}/a.pptx').readAsBytesSync();
+    final book = File('${dir.path}/a.xlsx').readAsBytesSync();
+    expect(losses(inventory(deck)!, inventory(deck)!), isEmpty);
+    expect(losses(inventory(book)!, inventory(book)!), isEmpty);
+    writeZip('${dir.path}/b.pptx', {
+      for (final e in unzip(deck)!.entries)
+        e.key: e.key == 'ppt/slides/slide1.xml' ? utf8.decode(e.value).replaceAll('<p:fade/>', '').replaceAll('With a comment and notes', '') : e.value,
+    });
+    final lost = losses(inventory(deck)!, inventory(File('${dir.path}/b.pptx').readAsBytesSync())!);
+    expect(lost, contains('fade transitions'));
+    expect(lost.where((l) => l.startsWith('some text')), isNotEmpty);
+    expect(inventory(Uint8List.fromList([1, 2, 3])), isNull);
+    final slides = slideShow(deck);
+    expect([for (final s in slides) s.transition], ['fade', 'cut', 'wipe', null]);
+    expect([for (final s in slides) s.hidden], [false, false, false, true]);
+    dir.deleteSync(recursive: true);
   });
 }

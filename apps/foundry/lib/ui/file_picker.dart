@@ -115,6 +115,7 @@ Future<String?> pickFile(BuildContext context, ForgePalette p,
             const SizedBox(height: 8),
             Row(children: [
               Expanded(
+                flex: 3,
                 child: TextField(
                   controller: nameText,
                   autofocus: true,
@@ -125,17 +126,22 @@ Future<String?> pickFile(BuildContext context, ForgePalette p,
               ),
               if (formats != null) ...[
                 const SizedBox(width: 10),
-                DropdownButton<String>(
+                // Long names of formats must not squeeze the file's name.
+                Expanded(
+                  flex: 2,
+                  child: DropdownButton<String>(
+                  isExpanded: true,
                   value: format,
                   dropdownColor: p.surface,
                   style: TextStyle(fontSize: 13, color: p.text),
-                  items: [for (final f in formats.entries) DropdownMenuItem(value: f.key, child: Text('${f.value} (.${f.key})'))],
+                  items: [for (final f in formats.entries) DropdownMenuItem(value: f.key, child: Text('.${f.key} · ${f.value}', overflow: TextOverflow.ellipsis))],
                   onChanged: (v) => set(() {
                     format = v;
                     final n = nameText.text;
                     final dot = n.lastIndexOf('.');
                     if (dot > 0 && formats.containsKey(n.substring(dot + 1).toLowerCase())) nameText.text = '${n.substring(0, dot)}.$v';
                   }),
+                  ),
                 ),
               ],
               const SizedBox(width: 10),

@@ -89,7 +89,19 @@ class Doer {
     if (!context.mounted) return;
     final v = await prompt(context, palette, 'Link', ['Text', 'Address'], initial: [session.kind == DocKind.sheet ? '' : selected, ''], ok: 'Insert');
     if (v == null || v[1].isEmpty) return;
+    final outside = session.graphic == null && !session.cursorVisible;
     run('.uno:SetHyperlink', {'Hyperlink.Text': ('string', v[0].isEmpty ? v[1] : v[0]), 'Hyperlink.URL': ('string', v[1])});
+    if (session.kind != DocKind.slides || !outside) return;
+    // Outside a text box LibreOffice makes one for the link, a little too
+    // narrow for it: its right side is pulled out.
+    for (var i = 0; i < 20 && session.graphic == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final box = session.graphic;
+    if (box == null || session.closed) return;
+    final y = box.center.dy.round();
+    session.engine.send(['gsel', 0, box.right.round(), y]);
+    session.engine.send(['gsel', 1, (box.right + box.width * 0.35).round(), y]);
   }
 
   Future<void> comment() async {
@@ -97,10 +109,7 @@ class Doer {
     if (v != null && v[0].trim().isNotEmpty) {
       run('.uno:InsertAnnotation', {'Text': ('string', v[0])});
       // Writer leaves the keyboard inside the new comment: back to the text.
-      if (session.kind == DocKind.text) {
-        session.engine.key(0, 0, 1281);
-        session.engine.key(1, 0, 1281);
-      }
+      if (session.kind == DocKind.text) session.leaveComment();
       await session.refreshComments();
     }
   }
@@ -123,6 +132,16 @@ class Doer {
     run('.uno:FreezePanes');
     if (back.isNotEmpty) go(back);
   }
+
+  /// Said plainly rather than left to be searched for.
+  Future<void> chartHelp() => ask(
+      context,
+      palette,
+      'Charts cannot be changed here',
+      session.kind == DocKind.sheet
+          ? 'Foundry inserts column charts. To show other cells, delete the chart, select them and insert it again. Its type can only be changed in another program.'
+          : 'Foundry inserts a column chart with sample numbers. Its type and numbers can only be changed in another program.',
+      ['Close']);
 
   /// A column chart: of the selected cells in a sheet, of sample numbers
   /// elsewhere. LibreOffice starts its wizard, which a LibreOfficeKit window
@@ -316,6 +335,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
+            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), key: 'Ctrl+Alt+M', text: true),
             _gap,
@@ -367,6 +387,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
+            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
             _gap,
@@ -414,6 +435,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
+            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
             _shape('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
             _shape('Line', Icons.horizontal_rule_rounded, '.uno:Line'),

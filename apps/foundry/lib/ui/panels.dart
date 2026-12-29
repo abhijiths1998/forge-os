@@ -152,11 +152,22 @@ class ReviewPanel extends StatelessWidget {
               Padding(padding: const EdgeInsets.all(8), child: Text('No comments or tracked changes.', style: TextStyle(fontSize: 12.5, color: p.dimText))),
             for (final c in s.comments)
               card('${c['author'] ?? ''}${c['resolved'] == 'true' ? '  · resolved' : ''}', _plain('${c['text'] ?? c['html'] ?? ''}'), [
-                small('Reply', () async {
+                // LibreOfficeKit has no reply to a sheet's or a slide's comment.
+                if (s.kind == DocKind.text) small('Reply', () async {
                   final v = await prompt(context, p, 'Reply', ['Reply'], ok: 'Reply', lines: 3);
                   if (v != null && v[0].isNotEmpty) {
-                    // LibreOffice adds a line quoting the comment after it.
+                    final before = {for (final x in s.comments) '${x['id']}'};
                     s.run('.uno:ReplyComment', {'Id': ('string', c['id']!), 'Text': ('string', v[0])});
+                    await s.refreshComments();
+                    s.engine.key(0, 0, 1281);
+                    s.engine.key(1, 0, 1281);
+                    // LibreOffice puts a line quoting the comment after the
+                    // reply: the new one is written again as typed.
+                    final made = s.comments.where((x) => !before.contains('${x['id']}'));
+                    if (made.isNotEmpty) {
+                      s.run('.uno:EditAnnotation', {'Id': ('string', '${made.last['id']}'), 'Text': ('string', v[0])});
+                    }
+                    s.leaveComment();
                     await s.refreshComments();
                   }
                 }),

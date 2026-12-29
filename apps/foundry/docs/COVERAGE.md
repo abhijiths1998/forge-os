@@ -14,8 +14,8 @@ what people use; it is not a survey.
 |---|---|---|---|---|---|
 | Typecast | 41 | 2 | 11 | 54 | 76 % |
 | Lattice | 31 | 2 | 10 | 43 | 72 % |
-| Showpiece | 16 | 1 | 11 | 28 | 57 % |
-| **All** | 88 | 5 | 32 | 125 | **70 %** |
+| Showpiece | 16 | 3 | 10 | 29 | 55 % |
+| **All** | 88 | 7 | 31 | 126 | **70 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -145,7 +145,8 @@ what people use; it is not a survey.
 | Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
 | Showpiece | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
 | Showpiece | Presenter view on a second screen | missing | not built |
-| Showpiece | Play transitions | missing | not built |
+| Showpiece | Play transitions | partly | by hand: a fade from the file fades in the show; a cut is instant; wipe, push and every other kind also play as a fade |
+| Showpiece | Keep transitions from a file | partly | fade and wipe are kept; a plain cut is dropped, and saving says so first |
 | Showpiece | SmartArt | missing | not built |
 | Showpiece | Video and sound | missing | not built |
 | Showpiece | Align, distribute and group objects | missing | not built |
@@ -161,22 +162,24 @@ apps and their own dialogs, the File menu, the find bar, the start screen
 (open, recover, discard, templates), tabs, the comments and changes panel,
 column and row headers, sheet tabs, the slide show, a password file (wrong,
 then right), and killing the engine under an edited document and opening the
-kept copy; on the 29th also the three freeze buttons (scrolled, saved, reopened)
-and Chart in all three apps (saved and reopened).
+kept copy; on the 29th also the three freeze buttons (scrolled, saved, reopened),
+Chart in all three apps (saved and reopened), the chart note beside it on a
+slide, the warning on saving with "Save a copy", a reply to a comment, a link
+on a slide and the slide show's fade and hidden slide.
 
 Not clicked: the Report, Meeting notes, Invoice and Showpiece templates; the
-spelling button in Lattice and Showpiece; Reply, Resolve and Delete for a
-sheet's comment; most choices inside the Spacing, Borders and Layout lists
+spelling button in Lattice and Showpiece; Resolve and Delete for a sheet's
+comment; most choices inside the Spacing, Borders and Layout lists
 (one each was picked); Ctrl+C, Ctrl+X and Ctrl+V.
 
 Known faults seen there:
 
-- LibreOffice still paints comments beside a text page, and draws them badly.
-- A reply to a comment is followed by LibreOffice's own line quoting it.
+- A sheet's or a slide's comment cannot be replied to (no button is shown).
 - A sheet comment's author reads "Unknown Author".
 - Slide comments open in LibreOffice's own small box and are not listed in the
   panel.
-- A link put on a slide outside a text box gets a very narrow box of its own.
+- A presentation can show as "Not saved" straight after opening: LibreOffice
+  itself reports it as changed while loading some files.
 - A new chart can be moved and resized, but its type and numbers cannot be
   changed here; on a slide or page it can cover what was there.
 
@@ -188,6 +191,30 @@ Known faults seen there:
   when the thread that started it ends, and the Dart VM retires idle threads.
   30 of 30 runs of `tool/samples.dart` afterwards ended cleanly, and no engine
   was left running.
+
+## Opening and saving
+
+`tool/fidelity.dart` opens nine Office files (written by hand in
+`tool/corpus.dart`, and the same after LibreOffice wrote them), saves each
+unchanged and after a small edit, and compares what is inside. Kept: charts,
+pictures, SmartArt, embedded sheets, comments, tracked changes, footnotes,
+fields, styles, conditional formats, pivot tables, data validation, named
+ranges, notes, animations, masters, font choices. Lost, each one named before
+the first save, with "Save a copy" as the default:
+
+| Lost | From |
+|---|---|
+| plain "cut" slide transitions | .pptx |
+| the data sheets inside charts (Word and PowerPoint cannot then edit the numbers) | .pptx |
+| links to other workbooks (tried with a web address only) | .xlsx |
+| macros | .docm, .xlsm, .pptm (tried with a stand-in, not a real macro project) |
+
+The app makes the same comparison on every Office file it opens, so what it
+catches is what the list in `lib/doc/fidelity.dart` counts. It does not compare
+layout, positions, colours or the settings inside a chart or table, so a change
+to those goes unsaid. A locked file cannot be looked into, and saving one says
+that. Old .doc, .xls and .ppt files are not checked. The warning was clicked in
+the window for a .pptx only.
 
 ## Keeping formatting
 

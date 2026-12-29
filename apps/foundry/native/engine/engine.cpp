@@ -410,6 +410,11 @@ void command(const std::vector<std::string>& a) {
   } else if (c == "uno") {
     afterInput();
     k->postUnoCommand(g_doc, str(a, 1), a.size() > 2 && !a[2].empty() ? a[2].c_str() : nullptr, num(a, 3) != 0);
+    // The page's width changes with the comments beside it, unannounced.
+    if (strcmp(str(a, 1), ".uno:ShowAnnotations") == 0) {
+      settle();
+      sendSize();
+    }
   } else if (c == "values") {
     settle();
     std::string v = take(k->getCommandValues(g_doc, str(a, 2)));
@@ -609,6 +614,14 @@ void load() {
       "{\".uno:Author\":{\"type\":\"string\",\"value\":\"You\"},"
       "\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}");
   g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
+  // LibreOffice draws a text's comments beside the page, badly: the app has a
+  // panel for them. The page is narrower once they are gone, so that is
+  // waited for before the size is told.
+  if (g_type == LOK_DOCTYPE_TEXT) {
+    g_doc->pClass->postUnoCommand(g_doc, ".uno:ShowAnnotations",
+                                  "{\"ShowAnnotations\":{\"type\":\"boolean\",\"value\":false}}", false);
+    settle();
+  }
   // A text document opened on its second page is still painted as one.
   g_part = g_type == LOK_DOCTYPE_TEXT ? 0 : g_doc->pClass->getPart(g_doc);
   json("{\"ev\":\"loaded\",\"type\":" + std::to_string(g_type) + "}");

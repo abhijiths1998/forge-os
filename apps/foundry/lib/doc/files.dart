@@ -33,6 +33,7 @@ DocKind? kindOf(String path) {
 Map<String, String> saveFormats(DocKind kind) => switch (kind) {
       DocKind.text => {
           'docx': 'Word document',
+          'docm': 'Word document with macros',
           'odt': 'OpenDocument text',
           'rtf': 'Rich text',
           'doc': 'Word 97–2003',
@@ -40,12 +41,14 @@ Map<String, String> saveFormats(DocKind kind) => switch (kind) {
         },
       DocKind.sheet => {
           'xlsx': 'Excel workbook',
+          'xlsm': 'Excel workbook with macros',
           'ods': 'OpenDocument spreadsheet',
           'csv': 'Comma-separated values',
           'xls': 'Excel 97–2003',
         },
       DocKind.slides => {
           'pptx': 'PowerPoint presentation',
+          'pptm': 'PowerPoint presentation with macros',
           'odp': 'OpenDocument presentation',
           'ppt': 'PowerPoint 97–2003',
         },
