@@ -111,6 +111,11 @@ impl Sound {
         wait_for("the defaults", || {
             pactl(&sound.server, &["set-default-sink", "speaker"]).0 && pactl(&sound.server, &["set-default-source", "mic"]).0
         });
+        // Set is not yet in force: the session manager does that.
+        wait_for("the defaults to hold", || {
+            pactl(&sound.server, &["get-default-sink"]).1.trim() == "speaker"
+                && pactl(&sound.server, &["get-default-source"]).1.trim() == "mic"
+        });
         sound
     }
 
@@ -164,6 +169,17 @@ fn record(socket: &Path, extra: &[&str]) -> (bool, i16) {
     let data = reader.join().unwrap();
     let loudest = data.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s).saturating_abs()).max().unwrap_or(0);
     (recording && !data.is_empty(), loudest)
+}
+
+/// Whether recording gets going, however slow the computer is. A program that
+/// is turned away ends by itself: then it does not.
+fn can_record(socket: &Path, extra: &[&str]) -> bool {
+    let mut child =
+        Kill(client(socket, "parecord").args(RAW).args(["--latency-msec=20"]).args(extra).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap());
+    let mut out = child.0.stdout.take().unwrap();
+    let (send, first) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(out.read(&mut [0; 4096]).unwrap_or(0)));
+    first.recv_timeout(Duration::from_secs(15)).is_ok_and(|n| n > 0) && child.0.try_wait().unwrap().is_none()
 }
 
 #[test]
@@ -245,12 +261,13 @@ fn with_the_microphone_only_a_microphone_can_be_recorded() {
     let mic = Arc::new(Switch::default());
     mic.on.store(true, Ordering::SeqCst);
     let (boxed, proxy) = sound.proxy("box", mic.clone());
-    assert!(record(&boxed, &[]).0, "the default microphone");
-    assert!(record(&boxed, &["--device=mic"]).0, "the microphone by name");
+    assert!(can_record(&boxed, &[]), "the default microphone");
+    assert!(can_record(&boxed, &["--device=mic"]), "the microphone by name");
     wait_for("the recording to be reported over", || mic.recording.load(Ordering::SeqCst) == 0);
 
     let _other = play(&sound.server, &sound.tone());
-    std::thread::sleep(Duration::from_millis(200));
+    let streams = |what: &str| pactl(&sound.server, &["list", "short", what]).1.lines().count();
+    wait_for("the other stream", || streams("sink-inputs") > 0);
     let (_, inputs) = pactl(&sound.server, &["list", "short", "sink-inputs"]);
     let other = inputs.split_whitespace().next().expect("the other stream").to_string();
     assert_eq!(record(&boxed, &["--device=speaker.monitor"]), (false, 0));
@@ -263,8 +280,9 @@ fn with_the_microphone_only_a_microphone_can_be_recorded() {
     // Two at once: in use until the last one stops.
     let spawn = || Kill(client(&boxed, "parecord").args(RAW).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
     let (first, second) = (spawn(), spawn());
-    std::thread::sleep(Duration::from_millis(600));
+    wait_for("both recordings", || streams("source-outputs") == 2);
     drop(first);
+    wait_for("the first to be over", || streams("source-outputs") == 1);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(mic.recording.load(Ordering::SeqCst), 1, "still recording");
     drop(second);

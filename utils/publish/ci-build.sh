@@ -97,8 +97,20 @@ fi
 # Tests of what is in this release. makepkg ran each PKGBUILD's own check().
 built=$(jq -r '.built | keys[]' /work/dist/build.json)
 # shellcheck disable=SC2016 # $1 is for the inner shell
-flutter_test() { echo "==> flutter test in ${1#"$root/"}"; as_builder bash -c 'cd "$1" && flutter pub get && flutter test' _ "$1"; }
-cargo_test() { echo "==> cargo test $*"; as_builder cargo test --locked "$@"; }
+flutter_test() {
+    echo "==> flutter test in ${1#"$root/"}"
+    as_builder bash -c 'cd "$1" && flutter pub get && flutter test' _ "$1" || failed+=("flutter test in ${1#"$root/"}")
+}
+cargo_test() {
+    echo "==> cargo test $*"
+    as_builder cargo test --locked --no-fail-fast "$@" || failed+=("cargo test $*")
+}
+# All of them run, so that one try tells everything that is wrong.
+failed=()
+# What a login gives a person, and the desktop's tests put their sockets in.
+runtime=/run/user/$(id -u builder)
+install -d -m700 -o builder -g builder "$runtime"
+export XDG_RUNTIME_DIR=$runtime
 flutter_test "$root/apps/forge_ui"
 for name in $built; do
     d=$root/apps/$name
@@ -113,7 +125,14 @@ for name in $built; do
     fi
 done
 # The updater's tests act as root in a namespace of their own.
-as_builder unshare -rm cargo test --locked --manifest-path "$root/apps/rekindle/Cargo.toml" --all-features --workspace
+echo "==> the updater's tests"
+as_builder unshare -rm cargo test --locked --no-fail-fast --manifest-path "$root/apps/rekindle/Cargo.toml" --all-features --workspace ||
+    failed+=("the updater's tests")
+
+if ((${#failed[@]})); then
+    printf '==> FAILED: %s\n' "${failed[@]}" >&2
+    exit 1
+fi
 
 # The container is root's; the runner has to be able to read the result.
 chmod -R a+rX /work/dist
