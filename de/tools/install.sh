@@ -100,6 +100,7 @@ done
 install -Dm644 "$D/session/data/gamemode.ini" "${dest}/etc/gamemode.ini"
 
 install -d "$r/lib/hearth"
+install -m755 "$D/session/forge-home-2" "$r/lib/hearth/forge-home-2"
 rm -rf "$r/lib/hearth/shell" "$r/lib/hearth/settings"
 cp -r "$D/shell/build/linux/x64/release/bundle" "$r/lib/hearth/shell"
 cp -r "$D/settings/build/linux/x64/release/bundle" "$r/lib/hearth/settings"

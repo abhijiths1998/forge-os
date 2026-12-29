@@ -13,9 +13,9 @@ license=('GPL-3.0-or-later')
 install=hearth.install
 # Was forgede. The old commands stay as links (tools/install.sh), and a hidden
 # forgede.desktop keeps autologin and remembered sessions working.
-replaces=('forgede')
+replaces=('forgede' 'forge-bridge')
 provides=('forgede')
-conflicts=('forgede')
+conflicts=('forgede' 'forge-bridge')
 depends=('seatd' 'libinput' 'libxkbcommon' 'mesa' 'libglvnd' 'gtk3' 'gtk-layer-shell'
          'pam' 'libpulse' 'xorg-xwayland' 'xdg-desktop-portal' 'xdg-desktop-portal-gtk'
          'libpipewire' 'wl-clipboard' 'libnotify' 'xdg-user-dirs' 'fastfetch' 'polkit-gnome'

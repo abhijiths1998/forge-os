@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Updates
+Comment=Forge OS updates
+Exec=forge-updates
+Icon=system-software-update
+Categories=System;Settings;

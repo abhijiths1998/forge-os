@@ -29,8 +29,10 @@ BACKUPS="$HOME/forge-2-backups"
 
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nStopped: %b\n' "$*" >&2; exit 1; }
-ask() { local a; read -r -p "$1 [y/N] " a || a=""; [[ "$a" == [yY]* ]]; }
-exists() { [[ -e "$1" || -L "$1" ]]; }
+# The part under HOME, shared with the update over the air: exists, ask, repin,
+# home_plan, home_backup, home_remove, keep_pins, home_undo.
+# shellcheck source=../de/session/forge-home-2
+source "$REPO/de/session/forge-home-2"
 
 pm() {
     if [[ -n $ROOT ]]; then
@@ -68,31 +70,6 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-2.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
 conf="$HOME/.config/forge/forge.toml"
-# forge.toml with the app ids in its pins and window rules renamed, on stdout.
-# The pairs file has "old new" lines; reverse=1 goes from new to old. The
-# pairs that were found are written to the last argument.
-repin() { # pairs, reverse, file, found
-    : >"$4"
-    awk -v rev="$2" -v found="$4" '
-        NR == FNR { if (NF == 2) { if (rev) map[$2] = $1; else map[$1] = $2 } next }
-        /^[ \t]*pinned[ \t]*=/ { inpin = 1 }
-        inpin || /^[ \t]*app_id[ \t]*=/ {
-            for (o in map) {
-                split("|.desktop|*", end, "|")
-                for (s = 1; s <= 3; s++) {
-                    from = "\"" o end[s] "\""
-                    while ((i = index($0, from))) {
-                        $0 = substr($0, 1, i - 1) "\"" map[o] end[s] "\"" substr($0, i + length(from))
-                        used[o " " map[o]] = 1
-                    }
-                }
-            }
-        }
-        inpin && /\]/ { inpin = 0 }
-        { print }
-        END { for (k in used) print k >found }
-    ' "$1" "$3"
-}
 
 # What the permission broker writes is the user's: no run of this removes it.
 permissions_kept="Your app permissions (~/.local/state/touchstone) and the files of boxed apps
@@ -130,43 +107,15 @@ undo_one() {
     while IFS= read -r -d '' p; do sudo rm -f "$ROOT$p"; done <"$b/new-files-system"
     [[ ! -s $b/system.tar ]] || sudo tar -xpf "$b/system.tar" -C "${ROOT:-/}"
     while IFS= read -r -d '' d; do sudo rmdir "$ROOT$d" 2>/dev/null || true; done <"$b/new-dirs-system"
-    while IFS= read -r -d '' p; do rm -f "$p"; done <"$b/new-files-home"
-    [[ ! -s $b/home.tar ]] || tar -xpf "$b/home.tar" -C "$HOME"
-    while IFS= read -r -d '' d; do rmdir "$d" 2>/dev/null || true; done <"$b/new-dirs-home"
-    # The pins the install renamed, if nothing has touched forge.toml since.
-    if [[ -s $b/pins-renamed ]] && cmp -s "$b/forge.toml.new" "$conf"; then
-        cp -p "$b/forge.toml.orig" "$conf"
-    fi
-    # Not unasked: this would lose what was set since.
-    if [[ -s $b/settings.tar ]] && ! tar -df "$b/settings.tar" -C "$HOME" >/dev/null 2>&1; then
-        echo "Your desktop settings (~/.config/forge) have changed since the install."
-        if ask "Put the settings from before it back too?"; then
-            mkdir -p "$HOME/.config"
-            exists "$HOME/.config/forge" && mv "$HOME/.config/forge" "$b/settings-at-undo-$(date +%H%M%S)"
-            tar -xpf "$b/settings.tar" -C "$HOME"
-        else
-            echo "Kept as they are. The earlier ones: $b/settings.tar"
-        fi
-    fi
-    # Settings that are kept must still name apps the old desktop has: the new
-    # ids (from the install, or saved by Hearth since) go back to the old ones.
-    if [[ -f $b/forge.toml.orig && -f $conf ]] && ! cmp -s "$b/forge.toml.orig" "$conf"; then
-        cp "$b/pins-renamed" "$tmp/pairs"
-        # Hearth renames this one itself; the install does not.
-        ! grep -q '"org\.forgeos\.desktopsettings' "$b/forge.toml.orig" ||
-            echo "org.forgeos.desktopsettings org.forgeos.temper" >>"$tmp/pairs"
-        if [[ -s $tmp/pairs ]]; then
-            repin "$tmp/pairs" 1 "$conf" "$tmp/found" >"$tmp/conf"
-            [[ ! -s $tmp/found ]] || cat "$tmp/conf" >"$conf"
-        fi
-    fi
+    home_undo "$b"
     date >"$b/undone"
 }
 
 if [[ $mode == undo ]]; then
     todo=()
     for b in "$BACKUPS"/*/; do
-        [[ -f ${b}complete && ! -f ${b}undone ]] && todo=("${b%/}" "${todo[@]}")
+        # ota-*: made at login by forge-home-2, which also puts them back.
+        [[ ${b##"$BACKUPS"/} != ota-* && -f ${b}complete && ! -f ${b}undone ]] && todo=("${b%/}" "${todo[@]}")
     done
     ((${#todo[@]})) || die "no install to undo in $BACKUPS"
     echo "This puts back everything as it was before Forge OS 2.0 was installed,"
@@ -354,85 +303,7 @@ for p in "${!sys[@]}" "${!newsys[@]}"; do
     [[ $p == /usr/bin/* && $l != "$sync_old" ]] && exists "$ROOT$l" && kept+=("$l (found before the new $p)")
 done
 
-# The renamed apps' developer installs under ~/.local, which win over the
-# system's. Only those of an app installed now; only what is really the dev
-# install (a link into its bundle, an entry that runs something under HOME).
-# Notes, models, libraries and profiles under ~/.local/share are not touched.
-declare -A old_names=(
-    [prospector]="forge-browser" [ingot]="forge-files" [etch]="forge-notes" [daymark]="forge-calendar"
-    [bloomery]="forge-store" [firebrand]="forge-gaming" [firebrand-daemon]="forge-gamed" [cinder]="forge-arcade"
-    [hallmark]="forge-shot" [patina]="forge-themes" [quench]="forge-thermal" [firesteel]="forge-launcher"
-    [firstheat]="forge-welcome" [smithy]="forge-code" [drophammer]="forge-emacs")
-declare -A old_cmds=([forge-notes]="forge-notes forge-notes-rec forge-notes-de" [forge-themes]="forge-themes forge-themekit"
-    [forge-thermal]="forge-thermal-app")
-declare -A old_ids=(
-    [forge-browser]=browser [forge-files]=files [forge-notes]=notes [forge-calendar]="calendar calendar-autostart"
-    [forge-store]=store [forge-gaming]=gaming [forge-arcade]=arcade [forge-shot]=shot
-    [forge-themes]="themes themekit wallpapers" [forge-thermal]=thermal [forge-launcher]="launcher launcher-autostart"
-    [forge-welcome]=welcome [forge-code]=code [forge-emacs]=emacs)
-
-remove_home=() kept_home=()
-drop() { # a file, link or folder under HOME that goes
-    remove_home+=("$1")
-}
-for n in "${apps[@]}"; do
-    old=${old_names[$n]:-}
-    [[ -n $old ]] || continue
-    [[ -d $HOME/.local/lib/$old && ! -L $HOME/.local/lib/$old ]] && drop "$HOME/.local/lib/$old"
-    for c in ${old_cmds[$old]:-$old}; do
-        l="$HOME/.local/bin/$c"
-        exists "$l" || continue
-        t="$(readlink "$l" || true)"
-        if [[ $t == "$HOME/.local/lib/"* || ($old == forge-gamed && $t == */forge-gamed/build/forge-gamed) ]]; then
-            drop "$l"
-        else
-            kept_home+=("$l (not a developer install's link)")
-        fi
-    done
-    for id in ${old_ids[$old]:-}; do
-        for e in "$HOME/.local/share/applications/org.forgeos.$id.desktop" "$HOME/.config/autostart/org.forgeos.$id.desktop"; do
-            [[ -f $e ]] || continue
-            if grep -q "^Exec=$HOME/\.local/" "$e"; then drop "$e"; else kept_home+=("$e (does not run a developer install)"); fi
-        done
-    done
-done
-# The old game daemon's own unit runs the developer build; the package's
-# firebrand-daemon.service takes over.
-units="$HOME/.config/systemd/user"
-enable_daemon=0
-if [[ -n ${pkgfile[firebrand-daemon]:-} && -f $units/forge-gamed.service ]] &&
-    grep -q "^ExecStart=\($HOME\|%h\)/" "$units/forge-gamed.service"; then
-    drop "$units/forge-gamed.service"
-    wants="$units/graphical-session.target.wants"
-    if exists "$wants/forge-gamed.service"; then
-        drop "$wants/forge-gamed.service"
-        enable_daemon=1
-    fi
-fi
-new_link="$units/graphical-session.target.wants/firebrand-daemon.service"
-((enable_daemon)) && ! exists "$new_link" && newhome[$new_link]=1
-# Caches this rewrites: kept in the backup so undo is exact.
-caches=()
-if [[ -d $HOME/.local/share/applications ]]; then
-    caches=("$HOME/.local/share/applications"/{mimeinfo,intent}.cache)
-    for c in "${caches[@]}"; do
-        if exists "$c"; then homes[$c]=1; else newhome[$c]=1; fi
-    done
-fi
-for p in "${remove_home[@]}"; do homes[$p]=1; done
-
-# Pins under the old ids. The old desktop only shows a pin that has a menu
-# entry, and the renamed apps' entries are under the new ids, which Hearth
-# writes too. So forge.toml's pins and window rules are renamed.
-for n in "${apps[@]}"; do
-    old=${old_names[$n]:-}
-    [[ -n $old ]] || continue
-    for id in ${old_ids[$old]:-}; do
-        [[ $id == *-autostart ]] || echo "org.forgeos.$id org.forgeos.$n"
-    done
-done >"$tmp/renames"
-: >"$tmp/pins-renamed"
-[[ ! -f $conf ]] || repin "$tmp/renames" 0 "$conf" "$tmp/pins-renamed" >/dev/null
+home_plan "${apps[@]}"
 
 sorted() { local n=$1; local -n m=$n; ((${#m[@]})) && printf '%s\n' "${!m[@]}" | sort; }
 
@@ -558,24 +429,9 @@ cp "$tmp/plan.txt" "$B/plan.txt"
 cp "$tmp/pins-renamed" "$B/pins-renamed"
 pm -Qq | sort | comm -13 "$tmp/had" - >"$B/packages-deps"
 
-# Folders that do not exist yet, deepest first, so undo can take them away.
-new_dirs() { # root, then paths
-    local r=$1 p d
-    shift
-    for p in "$@"; do
-        d=${p%/*}
-        while [[ -n $d ]] && ! exists "$r$d"; do
-            printf '%s\n' "$d"
-            d=${d%/*}
-        done
-    done | sort -ru | tr '\n' '\0'
-}
 new_dirs "$ROOT" "${!newsys[@]}" >"$B/new-dirs-system"
-new_dirs "" "${!newhome[@]}" >"$B/new-dirs-home"
 : >"$B/new-files-system"
-: >"$B/new-files-home"
 ((${#newsys[@]} == 0)) || printf '%s\0' "${!newsys[@]}" >"$B/new-files-system"
-((${#newhome[@]} == 0)) || printf '%s\0' "${!newhome[@]}" >"$B/new-files-home"
 printf '%s\n' "${added[@]}" | sed '/^$/d' >"$B/packages-added"
 printf '%s\n' "${before[@]}" | sed '/^$/d' >"$B/packages-before"
 
@@ -586,37 +442,14 @@ if ((${#syslist[@]})); then
     printf '%s\0' "${syslist[@]}" >"$tmp/system.list"
     sudo tar -cpf "$B/system.tar" -C "${ROOT:-/}" --null -T "$tmp/system.list"
 fi
-if ((${#homes[@]})); then
-    for p in "${!homes[@]}"; do printf '%s\0' "${p#"$HOME"/}"; done >"$tmp/home.list"
-    tar -cpf "$B/home.tar" -C "$HOME" --null -T "$tmp/home.list"
-fi
-# The desktop's settings: the old desktop and Hearth share them, and Hearth adds
-# its new shortcuts at the first login.
-[[ ! -d $HOME/.config/forge ]] || tar -cpf "$B/settings.tar" -C "$HOME" .config/forge
-[[ ! -f $conf ]] || cp -p "$conf" "$B/forge.toml.orig"
+home_backup "$B"
 for t in "$B"/*.tar; do tar -tf "$t" >/dev/null || { no_backup; die "the backup cannot be read"; }; done
 touch "$B/complete"
 echo "Backup: $B"
 
-# Pins and window rules go to the new ids once those have their menu entries:
-# at the end, and when the install stops after the packages went in (which
-# takes the replaced packages' entries away from the old desktop).
-keep_pins() {
-    local old new
-    [[ -f $conf ]] || return 0
-    while read -r old new; do
-        [[ ! -f $ROOT/usr/share/applications/$new.desktop ]] || echo "$old $new"
-    done <"$tmp/renames" >"$tmp/there"
-    repin "$tmp/there" 0 "$conf" "$tmp/found" >"$tmp/conf"
-    [[ -s $tmp/found ]] || return 0
-    cp -p "$conf" "$B/forge.toml.orig"
-    cp "$tmp/found" "$B/pins-renamed"
-    cp "$tmp/conf" "$B/forge.toml.new"
-    cat "$tmp/conf" >"$conf"
-}
 stopped() { # what stopped it
     trap - ERR
-    keep_pins || echo "Could not rename the pins in $conf." >&2
+    keep_pins "$B" || echo "Could not rename the pins in $conf." >&2
     printf '\n%s Send the text above to Claude.\nTo put everything back: %s --undo\n' "$1" "$0" >&2
 }
 trap 'stopped "Stopped by an error (line $LINENO)."' ERR
@@ -638,16 +471,11 @@ hearth_version="$(bsdtar -xOqf "${pkgfile[hearth]}" .PKGINFO | sed -n 's/^pkgver
 spm -U --noconfirm --ask 4 --assume-installed "hearth=$hearth_version" "${over[@]}" "${files[@]}"
 
 # The old installs go only now that the new ones are there.
-for n in "${apps[@]}"; do pm -Qq "$n" >/dev/null || { keep_pins; die "$n did not install"; }; done
-[[ -x $ROOT/usr/bin/etch-rec ]] || { keep_pins; die "etch-rec is not in place"; }
-for p in "${remove_home[@]}"; do rm -rf "$p"; done
-if ((enable_daemon)); then
-    mkdir -p "${new_link%/*}"
-    ln -sfn /usr/lib/systemd/user/firebrand-daemon.service "$new_link"
-fi
-[[ ! -d $HOME/.local/share/applications ]] || update-desktop-database "$HOME/.local/share/applications" || true
+for n in "${apps[@]}"; do pm -Qq "$n" >/dev/null || { keep_pins "$B"; die "$n did not install"; }; done
+[[ -x $ROOT/usr/bin/etch-rec ]] || { keep_pins "$B"; die "etch-rec is not in place"; }
+home_remove
 # Last, once the new entries are there.
-keep_pins
+keep_pins "$B"
 systemctl --user daemon-reload 2>/dev/null || true
 
 say "Done"

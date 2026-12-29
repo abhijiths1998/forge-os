@@ -1,0 +1,37 @@
+# The hand-installed ForgeDE: what make-bridge.sh packs into `forgede` 1.9, where
+# it is there and no package owns it. One glob a line (** goes into folders).
+# It is what that desktop is made of, and what 2.0's packages put a file over.
+usr/bin/forgede-session
+usr/bin/forge-comp
+usr/bin/forge-daemon
+usr/bin/forgectl
+usr/bin/forge-portal
+usr/bin/forge-fetch
+usr/bin/forge-livewall
+usr/bin/forge-theme-sync
+usr/bin/forge-gpu-env
+usr/bin/forge-logout
+usr/bin/forge-record
+usr/bin/forge-de-settings
+# Found before /usr/bin/forge-theme-sync: 2.0's is the one that must win.
+usr/local/bin/forge-theme-sync
+usr/lib/forgede/shell/**
+usr/lib/forgede/settings/**
+usr/lib/systemd/user/forge-*
+usr/lib/systemd/user/forgede-*
+usr/lib/systemd/user/timers.target.wants/forge-*
+usr/lib/udev/rules.d/70-forge-battery-care.rules
+usr/share/wayland-sessions/forgede.desktop
+usr/share/applications/org.forgeos.desktopsettings.desktop
+usr/share/icons/hicolor/*/apps/org.forgeos.desktopsettings.*
+usr/share/icons/hicolor/*/apps/org.forgeos.music.*
+usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service
+usr/share/xdg-desktop-portal/forge-portals.conf
+usr/share/xdg-desktop-portal/portals/forge.portal
+usr/share/forge/app-icons/**
+usr/share/forge/fastfetch/**
+usr/share/forge/livewall/**
+usr/share/forge/logos/**
+usr/share/wallpapers/Forge*/**
+etc/pam.d/forge-lock
+etc/gamemode.ini

@@ -61,6 +61,10 @@ fi
 # Forge's own helpers (forge-gpu-env picks the right GPU on hybrid laptops).
 command -v forge-gpu-env >/dev/null 2>&1 && eval "$(forge-gpu-env 2>/dev/null)"
 
+# A computer updated from the old desktop has its home moved over once, before
+# the shell reads the pins (utils/bridge).
+[[ ! -x $here/../lib/hearth/forge-home-2 ]] || "$here/../lib/hearth/forge-home-2" login || true
+
 log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/forge"
 mkdir -p "$log_dir"
 # Keep the last session's log for `forge-crashlog`.

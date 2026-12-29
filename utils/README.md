@@ -19,6 +19,16 @@ the system.
 | `build-forge-2.sh [package...]` | Builds Hearth and every app as packages from the last commit into `de/target/forge-2/` (no root, nothing installed) |
 | `install-forge-2.sh [--with-editors] [--dry-run \| --undo]` | Installs that build: Hearth beside the old desktop, the apps as packages, after a dated backup in `~/forge-2-backups/`; `--undo` puts everything back (app permissions in `~/.local/state/touchstone` are the user's and stay) |
 
+## From that machine to updates over the air (instead of install-forge-2.sh)
+
+| Script | What it does |
+|---|---|
+| `bridge/make-bridge.sh` | Packs the hand-installed desktop as `forgede` 1.9, the updater and a small Updates window (no root, nothing installed; `bridge/files.txt` says which files) |
+| `bridge/install-bridge.sh [--dry-run \| --undo]` | One `sudo pacman -U` of those; the desktop stays as it is. 2.0 then arrives in Updates; the home folder part of `install-forge-2.sh` runs once at the first Hearth login and is put back if you go back |
+| `~/.local/share/forge-sandbox/safe utils/bridge/test.sh <2.0 packages>` | The whole way in a virtual machine with this computer's package list: bridge and its undo, update from a local feed with a test key, a power cut while installing, going back |
+
+The release this machine updates to: `release.sh 2.0 --min-from 1.9`.
+
 ## Games and freezes
 
 | Script | What it does |

@@ -1,0 +1,9 @@
+# After going back from 2.0: what the update moved under home is put back
+# before the desktop starts. Does nothing otherwise.
+[Unit]
+Description=Put the home folder back after going back to the old desktop
+Before=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/forge-bridge/forge-home-2 login

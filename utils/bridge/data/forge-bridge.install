@@ -1,0 +1,12 @@
+# Marks this computer as one that moves to 2.0 over the air. The state tells
+# Rekindle what this system already "had": what a release has beyond that and is
+# not installed is new, and gets added (nothing is, with no list at all).
+# Both stay: 2.0 removes this package, and needs them then.
+post_install() {
+    mkdir -p var/lib/rekindle
+    : >var/lib/rekindle/bridge
+    [ -e var/lib/rekindle/state.json ] ||
+        printf '{"installed": "1.9", "packages": ["forgede", "forge-bridge", "rekindle"]}\n' >var/lib/rekindle/state.json
+    chmod 644 var/lib/rekindle/state.json
+}
+post_upgrade() { post_install; }

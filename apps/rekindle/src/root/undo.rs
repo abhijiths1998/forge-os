@@ -208,8 +208,12 @@ pub fn restore(sys: &Sys, why: &str) -> Result<(), String> {
             state.kept_device = root_mount(sys)?.0;
         }
         let target = Sys { root: new.clone() };
-        // The state in the snapshot is from before: its version is the true one.
-        state.installed = State::load(&target).installed;
+        // The state in the snapshot is from before: its version is the true one,
+        // and so is the list of what that version had. With the new version's,
+        // updating again would take its new packages for ones the user removed.
+        let before = State::load(&target);
+        state.installed = before.installed;
+        state.packages = before.packages;
         state.save(&target)?;
         let _ = fs::remove_file(new.join("system-update"));
         // Networks and paired devices joined since are not the update's doing.

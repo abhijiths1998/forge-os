@@ -72,6 +72,7 @@ fn update_becomes_good_and_can_be_undone() {
     s.prepared();
     assert!(s.pc.root().join("system-update").is_symlink());
     old_system(&s.pc);
+    let had = s.pc.root_state()["packages"].clone();
 
     let out = s.pc.helper(&["boot-apply"], b"");
     assert!(out.status.success(), "{}", text(&out));
@@ -107,6 +108,8 @@ fn update_becomes_good_and_can_be_undone() {
     assert_eq!(st["installed"], "2.0", "{st}");
     assert_eq!(st["can_go_back"], false);
     assert!(!s.pc.grubenv().contains("rekindle="));
+    // What 2.1 brought is new again, not something the user took out.
+    assert_eq!(s.pc.root_state()["packages"], had);
 }
 
 #[test]
@@ -830,4 +833,24 @@ fn a_start_up_entry_that_cannot_be_written_stops_the_install() {
     let st = s.pc.root_state();
     assert_eq!(st["phase"], "failed", "{st}");
     assert!(st["message"].as_str().unwrap().contains("Nothing was installed"), "{st}");
+}
+
+/// Arch moved on between the look and the install, so what root installed is
+/// not what was offered: going back is still what there is to say.
+#[test]
+fn going_back_is_said_even_when_arch_moved_on_in_between() {
+    let s = start("moved-on");
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.ready();
+    s.pc.arch(&[kernel(&s.pk, "6.2-2", false)]);
+    let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
+    assert!(ok, "{st}");
+    s.pc.helper(&["boot-apply"], b"");
+    for _ in 0..3 {
+        s.pc.helper(&["watch"], b"");
+    }
+    old_system(&s.pc);
+    let st = s.pc.client(&["status"]).1;
+    assert_eq!(st["state"], "went-back", "{st}");
 }

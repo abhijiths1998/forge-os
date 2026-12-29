@@ -1,0 +1,19 @@
+# Temper's Updates page as a window of its own, for the desktop from before 2.0.
+# make-bridge.sh builds it; 2.0 removes it again (Temper has the page).
+name: forge_updates
+publish_to: 'none'
+version: 1.9.0
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  forge_ui:
+    path: ../apps/forge_ui
+  rekindle_page:
+    path: ../apps/rekindle/page
+
+flutter:
+  uses-material-design: true

@@ -673,7 +673,7 @@ impl Client {
             ("refused", mine.refused.clone())
         } else if !mine.failed.is_empty() {
             ("failed", mine.failed.clone())
-        } else if root.phase == Phase::WentBack && (same || available.is_none() && fresh) {
+        } else if root.phase == Phase::WentBack && (same || fresh) {
             ("went-back", root.message.clone())
         } else if root.phase == Phase::Failed && (same || fresh) {
             ("failed", root.message.clone())
