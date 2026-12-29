@@ -20,6 +20,10 @@ apply_standard_settings(${BINARY_NAME})
 # embedder. They were checked against one engine; on any other, stop here.
 # engine_stamp.json's content_hash changes exactly when the engine's sources do
 # (this one is Flutter 3.50.1).
+# 3.50.3 and 3.50.4 were tried on 29 Dec 2026: they desynchronize by themselves
+# and never froze, but every panel of the shell stayed empty (no frame of the
+# right size ever arrives), with desync_subsurface left out. So the image is
+# built with 3.50.1 (build/Containerfile) until that is understood.
 set(CHECKED_ENGINE "51379e6df48ea8ee7205623b90fe66491cad8df3")
 include("${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake")
 set(ENGINE_STAMP "${FLUTTER_ROOT}/bin/cache/engine_stamp.json")

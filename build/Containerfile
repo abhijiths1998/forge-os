@@ -89,7 +89,7 @@ RUN cd /var/cache/forge-os-local-repo \
         /var/cache/forge-os-local-repo/*.pkg.tar.zst
 
 # Toolchains and build dependencies for the Forge apps (apps/), which
-# apps/build-packages.sh builds at ISO build time: Flutter (Chaotic-AUR) and
+# apps/build-packages.sh builds at ISO build time: Flutter (below) and
 # GTK for the launcher and store, gtk-layer-shell for the launcher and Forge
 # Shot, libpamac for the store, Qt WebEngine for the browser; SDL2 and Mesa
 # for Forge's games (packages/forge-games); Neovim, git and tree-sitter for
@@ -97,18 +97,30 @@ RUN cd /var/cache/forge-os-local-repo \
 # Emacs (packages/drophammer: byte-compiling, jinx's module); GTK4, VTE and
 # gtk4-layer-shell and json-glib for Meniscus. A layer of its own so a Flutter or Qt
 # update only redoes this.
-# flutter-bin and pamac are Chaotic-AUR packages, so this container's own
+# Flutter is the official release, pinned: the shell depends on the engine's
+# insides (de/shell/linux/runner/CMakeLists.txt), and Chaotic-AUR's flutter-bin
+# is always the newest. Raise it together with that check.
+# pamac is a Chaotic-AUR package, so this container's own
 # pacman.conf gets that repo too (the keyring and mirrorlist are set up above).
 RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         || printf "\n[chaotic-aur]\nInclude = /etc/pacman.d/chaotic-mirrorlist\n" \
             >> /etc/pacman.conf \
     && pacman -Syu --noconfirm --needed \
-        flutter-bin cmake ninja clang pkgconf gtk3 gtk-layer-shell pamac \
+        lld llvm cmake ninja clang pkgconf gtk3 gtk-layer-shell pamac \
         qt6-base qt6-webengine glycin libjxl \
         sdl2 mesa imagemagick jq git make gcc neovim tree-sitter-cli \
         gtk4 vte4 gtk4-layer-shell json-glib meson \
         rust seatd libinput libxkbcommon libpulse pam \
         emacs-nox enchant \
     && pacman -Scc --noconfirm
+
+ARG FLUTTER_VERSION=3.50.1
+ARG FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
+RUN curl -fsSL --retry 5 -o /tmp/flutter.tar.xz \
+        "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    && echo "${FLUTTER_SHA256}  /tmp/flutter.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/flutter.tar.xz -C /opt \
+    && rm /tmp/flutter.tar.xz \
+    && ln -s /opt/flutter/bin/flutter /opt/flutter/bin/dart /usr/local/bin/
 
 WORKDIR /build

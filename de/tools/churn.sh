@@ -67,6 +67,8 @@ hangs=$(grep -c "starts over: its main loop" "$out/shell.log") # not: a screen c
 done_=$(sed -n 's/^churned //p' "$out/stub.log" | tail -1)
 alive=$(sed -n 's/^alive=//p' "$out/result.log")
 odd=$(grep -c "not laid out as expected" "$out/shell.log")
-echo "cycles=${done_:-0}/$cycles hangs=$hangs alive=$alive layout_warnings=$odd"
+# Views that never get their frame: the shell lives, with empty panels.
+empty=$(grep -c "Timed out waiting for subsurface frame" "$out/shell.log")
+echo "cycles=${done_:-0}/$cycles hangs=$hangs alive=$alive layout_warnings=$odd frames_missed=$empty"
 echo "The question should be up in $out/after.png: look."
-((hangs == 0 && odd == 0 && ${done_:-0} == cycles)) && [[ $alive == yes ]]
+((hangs == 0 && odd == 0 && empty * 10 < cycles && ${done_:-0} == cycles)) && [[ $alive == yes ]]
