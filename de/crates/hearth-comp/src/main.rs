@@ -37,6 +37,7 @@ mod lockview;
 mod mem;
 mod motion;
 mod motion_draw;
+mod pam;
 mod panes;
 mod permissions;
 mod protocols;
@@ -87,7 +88,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         match arg.as_str() {
             "--nested" => nested = true,
             "--greeter" => greeter = true,
-            "--greeter-check" => return Ok(()),
+            "--greeter-check" => {
+                // A login screen that lists nobody locks people out.
+                if greeter::people::system().is_empty() {
+                    eprintln!("no account that can log in would be listed on the login screen (uid 1000 or more, with a login shell)");
+                    std::process::exit(1);
+                }
+                return Ok(());
+            }
             "--publish-login" => return Ok(greeter::prefs::publish(std::path::Path::new("/"))?),
             "--run-session" => {
                 let id = args.next().ok_or("--run-session needs a session's name")?;

@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 use tiny_skia::{FillRule, GradientStop, LinearGradient, PathBuilder, Pixmap, Point, SpreadMode, Stroke, Transform as Tf};
 use ttf_parser::{Face, OutlineBuilder, Tag};
 
+use chrono::Timelike;
+
 use crate::{deco::rounded_rect, theme::Rgba};
 
 /// The desktop's big clock (forge_widget_kit): 148 px light, and where it is
@@ -21,6 +23,8 @@ const CLOCK_PT: f32 = 148.0;
 /// Shapes the field has room for; a longer password shows its last ones.
 const SHOWN: usize = 11;
 pub const SHAPES: u8 = 5;
+/// The row's place for a name that isn't listed.
+pub const OTHER: &str = "Other user";
 /// People side by side; more scroll.
 const PEOPLE_SHOWN: usize = 5;
 
@@ -101,6 +105,10 @@ pub struct View {
     pub shake: f64,
     /// The keyboard layout, the battery.
     pub chip: String,
+    /// The person's 24-hour clock setting, as the desktop's.
+    pub h24: bool,
+    /// How much soft shade the clock needs to stay readable (lock.rs), 0 to 1.
+    pub scrim: f32,
     pub hover: Option<Hit>,
     pub login: Option<Login>,
 }
@@ -118,6 +126,8 @@ impl Default for View {
             line: None,
             shake: 0.0,
             chip: String::new(),
+            h24: false,
+            scrim: 0.0,
             hover: None,
             login: None,
         }
@@ -139,7 +149,10 @@ fn rgba(i: Ink) -> Rgba {
 /// A picture drawn on the CPU. Sizes are in hundredths of a logical pixel.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Art {
-    Clock { minute: i64, light: bool },
+    Clock { minute: i64, light: bool, h24: bool },
+    /// The soft shade behind the clock where the picture is too close to its
+    /// ink; `alpha` in thousandths.
+    Scrim { light: bool, alpha: u32 },
     Text { text: String, size: u32, weight: u16, ink: Ink, halo: Option<Ink> },
     Fill { radius: u32, ink: Ink },
     Ring { radius: u32, ink: Ink },
@@ -186,6 +199,27 @@ pub fn scale_of(size: (f64, f64)) -> f64 {
 pub fn clock_rect(size: (f64, f64)) -> Rect {
     let top = if size.1 >= 500.0 { CLOCK_TOP } else { (size.1 * 0.12).round() };
     Rect::new(((size.0 - CLOCK_SIZE.0) / 2.0).round(), top, CLOCK_SIZE.0, CLOCK_SIZE.1)
+}
+
+/// Where the shade behind the clock and date lies.
+pub fn scrim_rect(size: (f64, f64)) -> Rect {
+    let c = clock_rect(size);
+    Rect::new(c.x + c.w / 2.0 - 340.0, c.y - 60.0, 680.0, 310.0)
+}
+
+/// Where the date is, for how readable it is.
+pub fn date_rect(size: (f64, f64)) -> Rect {
+    let c = clock_rect(size);
+    Rect::new(c.x + c.w / 2.0 - 150.0, c.y + 155.0, 300.0, 30.0)
+}
+
+/// What a 12- or 24-hour clock shows, as the desktop's does.
+pub fn clock_words(hour: u32, minute: u32, h24: bool) -> String {
+    if h24 {
+        format!("{hour:02}:{minute:02}")
+    } else {
+        format!("{}:{minute:02}", if hour % 12 == 0 { 12 } else { hour % 12 })
+    }
 }
 
 struct Build<'a> {
@@ -281,6 +315,9 @@ fn wallpaper_ink(light: bool) -> (Ink, Ink) {
 
 /// The name's first letter, for the avatar.
 fn initial(name: &str) -> String {
+    if name == OTHER {
+        return "+".into();
+    }
     name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into())
 }
 
@@ -291,7 +328,12 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
 
     let clock = clock_rect(view.size);
     let digits = Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
-    b.art(Art::Clock { minute: view.minute, light: (b.light)(digits) }, clock);
+    let light = (b.light)(digits);
+    b.art(Art::Clock { minute: view.minute, light, h24: view.h24 }, clock);
+    let scrim = (view.scrim > 0.0).then(|| Item::Art {
+        art: Art::Scrim { light, alpha: (view.scrim.min(1.0) * 1000.0).round() as u32 },
+        at: scrim_rect(view.size),
+    });
 
     // The bars along the bottom.
     let (margin, bar) = (28.0 * k, 52.0 * k);
@@ -431,6 +473,7 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
     // The veil stays behind the glass.
     let veil = front.pop();
     front.append(&mut glass);
+    front.extend(scrim);
     front.extend(veil);
     Scene { items: front, hits }
 }
@@ -542,17 +585,18 @@ fn draw_line(pixmap: &mut Pixmap, text: &str, cx: f32, cy: f32, room: f32, size:
     draw_run(pixmap, &face, &shown, x, cy, size, 0.0, colour);
 }
 
-fn draw_clock(pixmap: &mut Pixmap, minute: i64, light: bool, s: f32) -> Option<()> {
+fn draw_clock(pixmap: &mut Pixmap, minute: i64, light: bool, h24: bool, s: f32) -> Option<()> {
     let at = chrono::DateTime::from_timestamp(minute * 60, 0)?.with_timezone(&chrono::Local);
     let (colour, halo) = wallpaper_ink(light);
     let (colour, halo) = (rgba(colour), rgba(halo));
     let face = face(300)?;
-    let time = at.format("%H:%M").to_string();
+    let time = clock_words(at.hour(), at.minute(), h24);
     let size = CLOCK_PT * s;
     // The desktop clock's tracking (-0.045 em).
     let track = -0.045 * size;
     let width = time.chars().map(|c| advance(&face, c, size)).sum::<f32>() + track * (time.len() as f32 - 1.0);
-    let x = (CLOCK_SIZE.0 as f32 * s - width) / 2.0;
+    // Half a tracking right of centre, as the desktop's sits.
+    let x = (CLOCK_SIZE.0 as f32 * s - width) / 2.0 + (CLOCK_PT * 0.045 / 2.0 + 0.5) * s;
     for dy in [1.0, 2.0, 3.5] {
         draw_run(pixmap, &face, &time, x, (74.0 + dy) * s, size, track, halo);
     }
@@ -606,7 +650,24 @@ pub fn paint_art(art: &Art, size: (f64, f64), s: f32) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(pw, ph)?;
     let (w, h) = (pw as f32, ph as f32);
     match art {
-        Art::Clock { minute, light } => draw_clock(&mut pixmap, *minute, *light, s)?,
+        Art::Clock { minute, light, h24 } => draw_clock(&mut pixmap, *minute, *light, *h24, s)?,
+        Art::Scrim { light, alpha } => {
+            let a = (*alpha as f32 / 1000.0 * 255.0).round() as u8;
+            let shade = |a: u8| if *light { tiny_skia::Color::from_rgba8(10, 14, 34, a) } else { tiny_skia::Color::from_rgba8(255, 255, 255, a) };
+            // A circle squeezed to the rect's shape, soft at its edge.
+            let r = w / 2.0;
+            let shader = tiny_skia::RadialGradient::new(
+                Point::from_xy(0.0, 0.0),
+                0.0,
+                Point::from_xy(0.0, 0.0),
+                r,
+                vec![GradientStop::new(0.0, shade(a)), GradientStop::new(0.55, shade(a)), GradientStop::new(1.0, shade(0))],
+                SpreadMode::Pad,
+                Tf::from_row(1.0, 0.0, 0.0, h / w, w / 2.0, h / 2.0),
+            )?;
+            let paint = tiny_skia::Paint { shader, ..Default::default() };
+            pixmap.fill_rect(tiny_skia::Rect::from_xywh(0.0, 0.0, w, h)?, &paint, Tf::identity(), None);
+        }
         Art::Text { text, size, weight, ink, halo } => {
             // A halo's rect is 6 px bigger all round than the words'.
             let room = if halo.is_some() { w - 12.0 * s } else { w };

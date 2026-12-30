@@ -15,6 +15,7 @@ pub mod prefs;
 mod tests;
 
 use std::{
+    sync::atomic::{AtomicBool, Ordering},
     io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -34,8 +35,7 @@ use smithay::{
 use zeroize::Zeroizing;
 
 use crate::{
-    lock::FAILED_FOR,
-    lockview::Hit,
+    lockview::{Hit, OTHER},
     state::Forge,
     theme::Theme,
 };
@@ -50,8 +50,39 @@ const UP_WITHIN: Duration = Duration::from_secs(45);
 const GIVE_UP: Duration = Duration::from_secs(15);
 /// Restart and shut down ask once; the second press counts this long.
 const CONFIRM_FOR: Duration = Duration::from_secs(5);
+/// Set once a frame is on a screen, or there is no screen to put one on.
+static SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// The login screen ends itself if it has shown nothing by then, whatever it
+/// hangs on: greetd and forge-login's watchdog take it from there. A thread of
+/// its own, started before anything that can hang.
+fn deadline(after: Duration) {
+    let _ = std::thread::Builder::new().name("deadline".into()).spawn(move || {
+        std::thread::sleep(after);
+        if !SHOWN.load(Ordering::Relaxed) {
+            eprintln!("the login screen showed nothing in {} s: giving up", after.as_secs());
+            // SAFETY: ends the process; no handler can hang it.
+            unsafe { libc::_exit(1) };
+        }
+    });
+}
+
+/// The row's last place: a name not listed (homed and network accounts that
+/// the system does not enumerate).
+fn other() -> Person {
+    Person { uid: u32::MAX, user: String::new(), name: OTHER.into() }
+}
+
+/// What can be an account's name.
+fn account_name(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 64 && !text.starts_with('-') && !text.chars().any(|c| c.is_control() || c.is_whitespace() || c == ':' || c == '/')
+}
+
 /// The highlight's glide.
 pub const GLIDE: Duration = Duration::from_millis(320);
+
+/// What the field asks "Other user" first.
+const NAME: &str = "User name";
 
 const POWER: [(&str, &str); 3] = [("Sleep", "suspend"), ("Restart", "reboot"), ("Shut down", "poweroff")];
 
@@ -113,6 +144,8 @@ pub struct Greeter {
     failed: bool,
     /// Logged in: greetd starts the session as this goes.
     pub done: bool,
+    /// The name typed for "Other user".
+    pub named: Option<String>,
 }
 
 /// The system's keyboard: localectl's two files.
@@ -157,6 +190,26 @@ fn own_state(root: &Path, name: &str) -> PathBuf {
 impl Greeter {
     fn who(&self) -> Option<&Person> {
         self.people.get(self.person)
+    }
+
+    /// The account to log in to: none while "Other user" has no name yet.
+    fn account(&self) -> Option<String> {
+        let p = self.who()?;
+        if p.user.is_empty() { self.named.clone() } else { Some(p.user.clone()) }
+    }
+
+    /// "Other user" is chosen and the field takes the name.
+    pub fn naming(&self) -> bool {
+        self.who().is_some_and(|p| p.user.is_empty()) && self.named.is_none()
+    }
+
+    /// Back to the question "which account", if it was answered.
+    fn forget_name(&mut self) -> bool {
+        let was = self.named.take().is_some();
+        if let Some(p) = self.people.iter_mut().find(|p| p.user.is_empty()) {
+            p.name = OTHER.into();
+        }
+        was
     }
 
     pub fn busy(&self) -> bool {
@@ -218,6 +271,10 @@ pub fn main(nested: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
         std::env::set_var("FORGE_CONFIG", "/nonexistent/forge.toml");
     }
+    // Before the accounts, the graphics and the loading of anyone's look.
+    if !nested {
+        deadline(UP_WITHIN);
+    }
     let people = if root == Path::new("/") {
         people::system()
     } else {
@@ -248,7 +305,7 @@ pub fn main(nested: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub fn start(state: &mut Forge, root: PathBuf, socket: PathBuf, people: Vec<Person>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn start(state: &mut Forge, root: PathBuf, socket: PathBuf, mut people: Vec<Person>) -> Result<(), Box<dyn std::error::Error>> {
     let config = &mut state.config;
     config.idle.lock_after_secs = 0;
     config.idle.suspend_after_secs = 0;
@@ -275,10 +332,18 @@ pub fn start(state: &mut Forge, root: PathBuf, socket: PathBuf, people: Vec<Pers
     }
     let last = std::fs::read_to_string(own_state(&root, "last")).unwrap_or_default();
     let mut last = last.lines();
-    let person = last.next().and_then(|u| people.iter().position(|p| p.user == u)).unwrap_or(0);
+    let who = last.next().filter(|u| account_name(u));
+    let listed = who.and_then(|u| people.iter().position(|p| p.user == u));
     let session = last.next().and_then(|s| sessions.iter().position(|x| x.id == s)).unwrap_or(0);
     let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_default();
     let system_keys = system_keyboard(&read("etc/X11/xorg.conf.d/00-keyboard.conf"), &read("etc/vconsole.conf"));
+    people.push(other());
+    // Someone who is not listed logged in last: not to be typed every time.
+    let named = who.filter(|_| listed.is_none()).map(str::to_string);
+    let person = listed.unwrap_or(if named.is_some() { people.len() - 1 } else { 0 });
+    if let (Some(name), Some(p)) = (&named, people.last_mut()) {
+        p.name = name.chars().take(40).collect();
+    }
 
     let replies_for_link = replies.clone();
     let link = Link::start(socket.clone(), move |r| drop(replies_for_link.send(r)));
@@ -307,6 +372,7 @@ pub fn start(state: &mut Forge, root: PathBuf, socket: PathBuf, people: Vec<Pers
         up: false,
         failed: false,
         done: false,
+        named,
     }));
     if let Some(udev) = state.udev.as_ref() {
         let software = udev.software();
@@ -319,15 +385,10 @@ pub fn start(state: &mut Forge, root: PathBuf, socket: PathBuf, people: Vec<Pers
     if gone {
         state.greeter_give_up_in(GIVE_UP);
     }
-    let _ = state.loop_handle.insert_source(Timer::from_duration(UP_WITHIN), |_, _, state| {
-        // With no screen connected there is nothing to fail at.
-        let screen = state.udev.as_ref().is_some_and(|u| u.has_connected_screen());
-        if screen && state.greeter.as_ref().is_some_and(|g| !g.up) {
-            tracing::error!("nothing reached the screen: giving up");
-            state.greeter_fail();
-        }
-        TimeoutAction::Drop
-    });
+    // With no screen connected there is nothing to fail at.
+    if state.udev.as_ref().is_some_and(|u| !u.has_connected_screen()) {
+        SHOWN.store(true, Ordering::Relaxed);
+    }
     Ok(())
 }
 
@@ -353,6 +414,7 @@ impl Forge {
     pub fn greeter_frame_shown(&mut self) {
         let Some(g) = self.greeter.as_mut().filter(|g| !g.up && g.link.is_some()) else { return };
         g.up = true;
+        SHOWN.store(true, Ordering::Relaxed);
         let path = own_state(&g.root, "up");
         if let Err(e) = std::fs::File::create(&path).and_then(|f| f.sync_all()) {
             tracing::warn!("{}: {e}", path.display());
@@ -365,7 +427,7 @@ impl Forge {
         let Some(g) = self.greeter.as_ref() else { return };
         let (software, keys) = (g.software, g.system_keys.clone());
         let uid = g.who().map(|p| p.uid);
-        let look = uid.map(|uid| prefs::load(&g.root, uid)).unwrap_or_default();
+        let look = g.who().map(|p| prefs::load(&g.root, p.uid, &p.user)).unwrap_or_default();
 
         let mut theme = Theme::from_json(&look.theme);
         if software {
@@ -387,6 +449,11 @@ impl Forge {
             }
         }
         self.config.appearance.wallpaper = path.clone();
+        self.config.effects.look = look.look;
+        self.config.panel.clock_24h = look.clock24;
+        if let Some(g) = self.greeter.as_mut() {
+            g.prompt = g.naming().then(|| (NAME.to_string(), false));
+        }
         match look.layout {
             Some(layout) => {
                 self.config.input.keyboard_layout = layout;
@@ -425,6 +492,7 @@ impl Forge {
             self.greeter_steps(steps);
         }
         let Some(g) = self.greeter.as_mut() else { return };
+        g.forget_name();
         g.person = to;
         g.person_glide.go(to, Instant::now(), speed);
         g.prompt = None;
@@ -448,7 +516,21 @@ impl Forge {
         if g.busy() || self.lock.entry.checking {
             return;
         }
-        let Some(user) = g.who().map(|p| p.user.clone()) else { return };
+        if g.naming() {
+            let name = self.lock.entry.visible().trim().to_string();
+            if account_name(&name) {
+                g.named = Some(name.clone());
+                if let Some(p) = g.people.get_mut(g.person) {
+                    p.name = name.chars().take(40).collect();
+                }
+                g.prompt = None;
+                g.said = None;
+                self.lock.entry.reset();
+                self.request_redraw_all();
+            }
+            return;
+        }
+        let Some(user) = g.account() else { return };
         let Some(session) = g.sessions.get(g.session) else { return };
         let env = session.env();
         let me = std::env::current_exe().ok().filter(|p| p.is_absolute()).unwrap_or_else(|| "/usr/bin/hearth-comp".into());
@@ -487,8 +569,9 @@ impl Forge {
                 }
                 Step::Ask { prompt, secret } => {
                     let prompt: String = prompt.chars().filter(|c| !c.is_control()).take(120).collect();
+                    // What PAM said just before stays: it says what the
+                    // question is for (a password that has run out).
                     g.prompt = Some((prompt.trim().trim_end_matches(':').to_string(), secret));
-                    g.said = None;
                     g.focus = None;
                     self.lock.entry.reset();
                 }
@@ -499,11 +582,6 @@ impl Forge {
                     g.prompt = None;
                     g.said = None;
                     self.lock.entry.refused(outcome, Instant::now());
-                    // Redraw once the message has gone.
-                    let _ = self.loop_handle.insert_source(Timer::from_duration(FAILED_FOR + Duration::from_millis(100)), |_, _, state| {
-                        state.request_redraw_all();
-                        TimeoutAction::Drop
-                    });
                 }
                 Step::Failed(why) => {
                     g.prompt = None;
@@ -515,8 +593,13 @@ impl Forge {
                 }
                 Step::Done => {
                     g.done = true;
-                    if let (Some(p), Some(s)) = (g.who(), g.sessions.get(g.session)) {
-                        let _ = std::fs::write(own_state(&g.root, "last"), format!("{}\n{}\n", p.user, s.id));
+                    if let (Some(user), Some(s)) = (g.account(), g.sessions.get(g.session)) {
+                        let _ = std::fs::write(own_state(&g.root, "last"), format!("{user}\n{}\n", s.id));
+                    }
+                    // The watchdog's word that this start led to a login.
+                    let logged = own_state(&g.root, "logged");
+                    if let Err(e) = std::fs::File::create(&logged).and_then(|f| f.sync_all()) {
+                        tracing::warn!("{}: {e}", logged.display());
                     }
                     tracing::info!("logged in; the session starts as the greeter goes");
                     self.quit();
@@ -561,6 +644,7 @@ impl Forge {
     /// A key on the login screen (input.rs brings them by way of `lock_key`).
     pub fn greeter_key(&mut self, sym: Keysym, ch: Option<char>) {
         let random = crate::lock::random_byte();
+        self.lock.entry.read();
         let Some(g) = self.greeter.as_mut() else { return };
         let enter = matches!(sym, Keysym::Return | Keysym::KP_Enter);
         let step: Option<isize> = match sym {
@@ -578,6 +662,11 @@ impl Forge {
                         g.focus = None;
                     } else if !self.lock.entry.shapes.is_empty() {
                         self.lock.entry.clear();
+                    } else if g.forget_name() {
+                        g.prompt = Some((NAME.to_string(), false));
+                        g.said = None;
+                        let steps = g.flow.cancel();
+                        self.greeter_steps(steps);
                     } else {
                         let steps = g.flow.cancel();
                         if !steps.is_empty() {
@@ -619,6 +708,7 @@ impl Forge {
     }
 
     pub fn greeter_click(&mut self, hit: Hit) {
+        self.lock.entry.read();
         if let Some(g) = self.greeter.as_mut() {
             g.focus = None;
         }
@@ -640,6 +730,6 @@ pub fn line(g: &Greeter, entry: &crate::lock::Entry, caps: bool, now: Instant) -
         .line(false, now)
         .or_else(|| g.confirm_line())
         .or_else(|| g.said.clone().map(|said| if caps { format!("{said} · Caps Lock is on") } else { said }))
-        .or_else(|| g.prompt.as_ref().filter(|p| !p.0.eq_ignore_ascii_case("password")).map(|p| p.0.clone()))
+        .or_else(|| g.prompt.as_ref().filter(|p| !p.0.eq_ignore_ascii_case("password") && p.0 != NAME).map(|p| p.0.clone()))
         .or_else(|| caps.then(|| "Caps Lock is on".into()))
 }

@@ -51,6 +51,21 @@ impl Grid {
         (n > 0).then(|| ys.flat_map(|r| xs.clone().map(move |c| self.0[r * COLS + c] as f32)).sum::<f32>() / n as f32 / 255.0)
     }
 
+    /// The cell a fifth of the way from the worst for that ink, under a
+    /// rectangle: the brightest parts for light ink, the darkest for dark.
+    pub fn worst(&self, x: f64, y: f64, w: f64, h: f64, light_ink: bool) -> Option<f32> {
+        let span = |from: f64, len: f64, cells: usize| {
+            let a = (from * cells as f64).floor().max(0.0) as usize;
+            let b = ((from + len) * cells as f64).ceil().min(cells as f64).max(0.0) as usize;
+            a..b
+        };
+        let (xs, ys) = (span(x, w, COLS), span(y, h, ROWS));
+        let mut cells: Vec<u8> = ys.flat_map(|r| xs.clone().map(move |c| self.0[r * COLS + c])).collect();
+        cells.sort_unstable();
+        let at = cells.len().checked_sub(1)? * if light_ink { 4 } else { 1 } / 5;
+        Some(cells[at] as f32 / 255.0)
+    }
+
     pub fn wants_light_ink(&self, x: f64, y: f64, w: f64, h: f64) -> Option<bool> {
         self.mean(x, y, w, h).map(|l| l < LIGHT_INK_BELOW)
     }

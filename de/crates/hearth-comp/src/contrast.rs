@@ -317,3 +317,48 @@ mod tests {
         assert_eq!(settle(0.7, 0.55), 0.55);
     }
 }
+
+/// The lock and login screens' shade over the wallpaper (lockview.rs's Veil):
+/// its strength `y` of the way down the screen.
+fn veil_at(y: f32, dark: bool) -> f32 {
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t.clamp(0.0, 1.0);
+    match (dark, y) {
+        (true, y) if y < 0.45 => mix(0.32, 0.0, y / 0.45),
+        (true, y) => mix(0.0, 0.25, (y - 0.45) / 0.55),
+        (false, y) => mix(0.15, 0.0, y / 0.5),
+    }
+}
+
+/// How much shade a clock in `ink_light` or dark ink needs, over wallpaper of
+/// relative luminance `luma` at `y` down the screen under the veil, to stand
+/// out by `floor` to one. 0 where it does already.
+pub fn shade_needed(luma: f32, y: f64, dark_theme: bool, ink_light: bool, floor: f32) -> f32 {
+    let encode = |l: f32| if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+    // Blending is done on the encoded values.
+    let veil = veil_at(y as f32, dark_theme);
+    let under = encode(luma) * (1.0 - veil) + if dark_theme { 0.055 } else { 1.0 } * veil;
+    // The two inks of lockview.rs, and the two shades.
+    let (ink, shade) = if ink_light { (0.89, 0.055) } else { (0.027, 1.0) };
+    let wanted = if ink_light { (ink + 0.05) / floor - 0.05 } else { floor * (ink + 0.05) - 0.05 };
+    let wanted = encode(wanted.clamp(0.0, 1.0));
+    let short = if ink_light { under > wanted } else { under < wanted };
+    if !short || (shade - under).abs() < 1e-3 {
+        return 0.0;
+    }
+    ((wanted - under) / (shade - under)).clamp(0.0, 0.75)
+}
+
+#[cfg(test)]
+mod shade_tests {
+    use super::*;
+
+    #[test]
+    fn shade_only_where_the_ink_would_be_lost() {
+        assert_eq!(shade_needed(0.05, 0.2, true, true, 4.5), 0.0);
+        assert_eq!(shade_needed(0.8, 0.2, false, false, 4.5), 0.0);
+        for luma in [0.2, 0.4, 0.9] {
+            assert!(shade_needed(luma, 0.3, true, true, 4.5) > 0.0, "white on {luma}");
+        }
+        assert!(shade_needed(0.1, 0.3, false, false, 4.5) > 0.0);
+    }
+}

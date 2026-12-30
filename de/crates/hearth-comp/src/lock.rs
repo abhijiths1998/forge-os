@@ -37,7 +37,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
     focus::KbFocus,
-    glass::{Glass, Pane, Part},
+    contrast,
+    glass::{Glass, Look, Pane, Part},
     greeter,
     lockview::{self, Art, Field, Hit, Item, Login, SHAPES, View},
     material::Thickness,
@@ -50,8 +51,6 @@ use crate::{
 const IN_MS: f64 = 240.0;
 const OUT_MS: f64 = 260.0;
 const SHAKE_MS: f64 = 400.0;
-/// "Wrong password" stays this long.
-pub const FAILED_FOR: Duration = Duration::from_secs(3);
 
 /// A key or a click shows the field; left alone it goes again, and the
 /// screen is the clock alone.
@@ -86,27 +85,18 @@ fn authenticate(password: &str) -> Outcome {
 
 #[cfg(not(any(test, feature = "fake-auth")))]
 fn authenticate(password: &str) -> Outcome {
-    use pam_client::conv_mock::{Conversation, LogEntry};
-
     let service = if std::path::Path::new("/etc/pam.d/forge-lock").exists() { "forge-lock" } else { "login" };
-    let conv = Conversation::with_credentials(whoami(), password);
-    let Ok(mut ctx) = pam_client::Context::new(service, None, conv) else {
-        tracing::warn!("PAM: no context for {service}");
-        return Outcome::Wrong;
-    };
-    match ctx.authenticate(pam_client::Flag::NONE) {
-        Ok(()) => {
-            let _ = ctx.acct_mgmt(pam_client::Flag::NONE);
-            Outcome::Ok
-        }
-        Err(e) => {
-            tracing::info!("PAM: {e}");
-            let said = ctx.conversation().log.iter().map(|l| match l {
-                LogEntry::Info(m) | LogEntry::Error(m) => m.to_string_lossy().into_owned(),
-            });
-            faillock_wait(&said.collect::<Vec<_>>()).map_or(Outcome::Wrong, Outcome::Wait)
-        }
+    match crate::pam::check(service, &whoami(), password) {
+        Ok(()) => Outcome::Ok,
+        Err(said) => faillock_wait(&said).map_or(Outcome::Wrong, Outcome::Wait),
     }
+}
+
+/// While a password is in this program's memory, no core dump of it is made
+/// (nor can it be attached to); otherwise crashes can be looked into as ever.
+fn guard_secret(held: bool) {
+    // SAFETY: a setting of this process.
+    unsafe { libc::prctl(libc::PR_SET_DUMPABLE, libc::c_ulong::from(!held)) };
 }
 
 /// pam_faillock's refusal among what PAM said: "The account is locked due to
@@ -187,6 +177,16 @@ impl Entry {
         std::mem::take(&mut self.password)
     }
 
+    /// A key was pressed: "Wrong password" has been read.
+    pub fn read(&mut self) {
+        self.failed_at = None;
+    }
+
+    /// A password is here, or on its way to PAM.
+    pub fn holds_secret(&self) -> bool {
+        self.checking || !self.password.is_empty()
+    }
+
     /// The password to check, if there is one and nothing is being checked.
     pub fn submit(&mut self) -> Option<Zeroizing<String>> {
         if self.checking || self.password.is_empty() {
@@ -222,7 +222,8 @@ impl Entry {
             Some(None) => return Some("Too many tries. Try again later".into()),
             _ => {}
         }
-        if self.failed_at.is_some_and(|t| now.duration_since(t) < FAILED_FOR) {
+        // Stays until the next key.
+        if self.failed_at.is_some() {
             // Caps Lock is the likeliest reason, so it is said beside it.
             return Some(if caps { "Wrong password · Caps Lock is on" } else { "Wrong password" }.into());
         }
@@ -392,6 +393,7 @@ impl Forge {
         self.lock.locked = false;
         self.update_idle_inhibit();
         self.lock.entry = Entry::default();
+        guard_secret(false);
         self.tell_broker(touchstone::ipc::Request::Locked(false));
         self.ipc_event(forge_ipc::Event::Locked { locked: false });
         if let Some(top) = self.top_window() {
@@ -424,6 +426,7 @@ impl Forge {
             return;
         }
         self.lock_wake();
+        self.lock.entry.read();
         match sym {
             K::Return | K::KP_Enter => self.check_password(),
             K::BackSpace => self.lock.entry.pop(),
@@ -434,6 +437,7 @@ impl Forge {
                 }
             }
         }
+        guard_secret(self.lock.entry.holds_secret());
         self.request_redraw_all();
     }
 
@@ -501,6 +505,7 @@ impl Forge {
             accent: theme.accent,
             text: theme.text(),
             minute: chrono::Local::now().timestamp() / 60,
+            h24: self.config.panel.clock_24h,
             name: self.lock.name.clone(),
             shake,
             chip,
@@ -559,12 +564,8 @@ impl Forge {
                 return;
             }
             state.lock.entry.refused(outcome, Instant::now());
+            guard_secret(false);
             state.request_redraw_all();
-            // Redraw once the message has gone.
-            let _ = state.loop_handle.insert_source(Timer::from_duration(FAILED_FOR + Duration::from_millis(100)), |_, _, state| {
-                state.request_redraw_all();
-                TimeoutAction::Drop
-            });
         });
         let spawned = std::thread::Builder::new().name("pam".into()).spawn(move || {
             let outcome = authenticate(&password);
@@ -604,13 +605,30 @@ pub fn layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
     let glass = glass.filter(|_| !software);
     let alpha = ui as f32 * whole;
     let rise = (1.0 - ui) * 10.0;
-    let view = state.lock_view(output);
+    let look = state.glass_look();
+    let shadows = state.config.effects.shadows && look != Look::Plain;
+    let mut view = state.lock_view(output);
     let grid = state.wallpaper.grid((mode.w, mode.h), now);
     let (width, height) = view.size;
     let fallback = theme.dark;
     let light = |r: lockview::Rect| {
         grid.as_ref().and_then(|g| g.wants_light_ink(r.x / width, r.y / height, r.w / width, r.h / height)).unwrap_or(fallback)
     };
+    // The clock takes the ink the desktop's takes; where the picture is too
+    // close to it, a soft shade behind makes up the difference.
+    if let Some(grid) = &grid {
+        let clock = lockview::clock_rect(view.size);
+        let digits = lockview::Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
+        let ink = light(digits);
+        let under = |r: lockview::Rect| (grid.worst(r.x / width, r.y / height, r.w / width, r.h / height, ink), (r.y + r.h / 2.0) / height);
+        view.scrim = [(digits, 3.0), (lockview::date_rect(view.size), 4.5)]
+            .into_iter()
+            .filter_map(|(r, floor)| {
+                let (luma, at) = under(r);
+                Some(contrast::shade_needed(luma?, at, view.dark, ink, floor))
+            })
+            .fold(0.0, f32::max);
+    }
     let scene = lockview::scene(&view, &light);
     let mut panes = 0;
     let mut kinds: HashMap<Art, u16> = HashMap::new();
@@ -644,11 +662,11 @@ pub fn layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
                         floor: 0.0,
                     };
                     out.extend(g.pane(renderer, &ObjectId::null(), panes, pane, &theme));
-                    if let Some(shader) = crate::render::shadow_program(state, renderer) {
+                    if let Some(shader) = crate::render::shadow_program(state, renderer).filter(|_| shadows) {
                         if state.lock.shadows.len() <= panes {
                             state.lock.shadows.resize_with(panes + 1, || None);
                         }
-                        let e = crate::shadow::element(&mut state.lock.shadows[panes], &shader, rect.to_i32_round(), radius as f32, Thickness::Thick, true, alpha);
+                        let e = crate::shadow::element(&mut state.lock.shadows[panes], &shader, rect.to_i32_round(), radius as f32, look.shadow(Thickness::Thick), true, alpha);
                         out.push(ForgeElement::Shadow(e));
                     }
                 } else {
@@ -726,8 +744,12 @@ mod tests {
         assert!(e.shake(now + Duration::from_millis(60), 1.0).is_some_and(|x| x.abs() > 1.0));
         assert_eq!(e.shake(now + Duration::from_millis(500), 1.0), None);
         assert_eq!(e.shake(now, 0.0), None);
-        assert_eq!(e.line(true, now + FAILED_FOR).as_deref(), Some("Caps Lock is on"));
-        assert_eq!(e.line(false, now + FAILED_FOR), None);
+        // It stays, however long, until the next key.
+        let later = now + Duration::from_secs(3600);
+        assert_eq!(e.line(false, later).as_deref(), Some("Wrong password"));
+        e.read();
+        assert_eq!(e.line(true, later).as_deref(), Some("Caps Lock is on"));
+        assert_eq!(e.line(false, later), None);
     }
 
     #[test]

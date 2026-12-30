@@ -17,7 +17,7 @@ use smithay::{
 
 use super::*;
 
-/// A greetd that knows the password "right" (asha) and "ben's" (ben), asks
+/// A greetd that knows the password "right" (asha, and carol who is not listed) and "ben's" (ben), asks
 /// ben for a code too, and remembers what it was told.
 fn greetd(listener: UnixListener, heard: Arc<Mutex<Vec<Value>>>) {
     let read = |s: &mut UnixStream| -> Option<Value> {
@@ -40,7 +40,7 @@ fn greetd(listener: UnixListener, heard: Arc<Mutex<Vec<Value>>>) {
                 prompt("secret", "Password: ")
             }
             Some("post_auth_message_response") => match (user.as_str(), request["response"].as_str()) {
-                ("asha", Some("right")) => ok.clone(),
+                ("asha" | "carol", Some("right")) => ok.clone(),
                 ("ben", Some("ben's")) => prompt("visible", "One-time code: "),
                 ("ben", Some("1234")) => ok.clone(),
                 _ => refused.clone(),
@@ -158,6 +158,7 @@ fn the_right_password_logs_in_and_is_remembered() {
     rig.enter();
     assert_eq!(rig.line().as_deref(), Some("Wrong password"));
     assert!(!rig.g().done);
+    assert!(!own_state(&rig.root, "logged").exists());
     // Down to the sessions, choose Steam, back to the field.
     rig.key(K::Tab, None);
     rig.key(K::Right, None);
@@ -194,6 +195,39 @@ fn two_people_and_two_questions() {
     rig.enter();
     assert!(rig.g().done);
     assert_eq!(rig.heard()[0]["username"], "ben");
+}
+
+#[test]
+fn a_name_that_is_not_listed_can_be_typed() {
+    let mut rig = Rig::new("other", true);
+    rig.key(K::ISO_Left_Tab, None);
+    rig.key(K::Right, None);
+    rig.key(K::Right, None);
+    assert!(rig.g().naming());
+    assert_eq!(rig.g().prompt, Some(("User name".into(), false)));
+    rig.key(K::Return, None);
+    // Nothing, and what cannot be a name, asks nobody anything.
+    rig.enter();
+    rig.typed("../x");
+    rig.enter();
+    assert!(rig.g().naming() && rig.heard().is_empty());
+    rig.key(K::Escape, None);
+    rig.typed("carol");
+    assert_eq!(rig.state.lock.entry.visible(), "carol", "a name is seen as it is typed");
+    rig.enter();
+    assert!(!rig.g().naming());
+    assert_eq!(rig.state.lock.entry.visible(), "");
+    // Escape goes back to the name.
+    rig.key(K::Escape, None);
+    assert!(rig.g().naming());
+    rig.typed("carol");
+    rig.enter();
+    rig.typed("right");
+    rig.enter();
+    assert!(rig.g().done);
+    assert_eq!(rig.heard()[0]["username"], "carol");
+    assert!(std::fs::read_to_string(own_state(&rig.root, "last")).unwrap().starts_with("carol\n"));
+    assert!(own_state(&rig.root, "logged").exists(), "the watchdog is told of the login");
 }
 
 #[test]

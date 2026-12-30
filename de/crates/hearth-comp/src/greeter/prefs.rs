@@ -6,6 +6,7 @@
 //! link, a file must be the person's own and small, a picture is a JPEG
 //! within limits, every value is checked. Anything wrong means the default.
 
+use crate::glass::Look;
 use std::{
     ffi::CString,
     fs::File,
@@ -37,6 +38,9 @@ pub struct Prefs {
     pub options: String,
     /// (output name, scale)
     pub scales: Vec<(String, f64)>,
+    /// forge.toml's effects.look ("" for the computer's tier).
+    pub look: String,
+    pub clock24: bool,
     pub picture: Option<RgbImage>,
 }
 
@@ -85,8 +89,14 @@ fn picture(bytes: &[u8]) -> Option<RgbImage> {
 }
 
 /// `uid`'s published look, under `root` (/ but in tests).
-pub fn load(root: &Path, uid: u32) -> Prefs {
+pub fn load(root: &Path, uid: u32, user: &str) -> Prefs {
     let mut out = Prefs::default();
+    // forge-login names whose each folder is: one left by a deleted account
+    // is not shown for the next account with its number.
+    let owners = root.join(STATE).join("owners");
+    if owners.is_dir() && std::fs::read_to_string(owners.join(uid.to_string())).map_or(true, |who| who.trim() != user) {
+        return out;
+    }
     // Root's own folders up to `users`; from there on nothing is taken on trust.
     let Some(users) = open_at(None, root.join(STATE).join("users").as_os_str(), libc::O_RDONLY | libc::O_DIRECTORY) else { return out };
     let Some(dir) = open_at(Some(&users), uid.to_string().as_ref(), libc::O_RDONLY | libc::O_DIRECTORY) else { return out };
@@ -98,6 +108,8 @@ pub fn load(root: &Path, uid: u32) -> Prefs {
         out.layout = xkb_name(&json["layout"], "_-,", 40).filter(|l| !l.is_empty());
         out.variant = xkb_name(&json["variant"], "_-,()", 64).unwrap_or_default();
         out.options = xkb_name(&json["options"], "_-,():", 128).unwrap_or_default();
+        out.look = json["look"].as_str().filter(|l| Look::named(l).is_some()).unwrap_or_default().to_string();
+        out.clock24 = json["clock24"].as_bool().unwrap_or(false);
         for (name, scale) in json["scales"].as_object().into_iter().flatten().take(8) {
             if let Some(scale) = scale.as_f64().filter(|_| name.len() <= 32) {
                 out.scales.push((name.clone(), scale.clamp(1.0, 3.0)));
@@ -179,6 +191,8 @@ pub fn publish(root: &Path) -> std::io::Result<()> {
         "variant": config.input.keyboard_variant,
         "options": config.input.keyboard_options,
         "scales": scales,
+        "look": config.effects.look,
+        "clock24": config.panel.clock_24h,
     });
     replace(&dir.join(PREFS), prefs.to_string().as_bytes())?;
     match crate::wallpaper::candidates(&config.appearance.wallpaper, dark).first().and_then(|s| smaller(&s.path)) {
@@ -220,13 +234,13 @@ mod tests {
         let long = "a".repeat(41);
         std::fs::write(dir.join(PREFS), format!(r#"{{"theme":{{"dark":false}},"layout":"us,in","variant":",eng","options":"grp:alt_shift_toggle","scales":{{"eDP-1":9,"x":"big"}}}}"#)).unwrap();
         std::fs::write(dir.join(PICTURE), jpeg(64, 36)).unwrap();
-        let p = load(&root, uid());
+        let p = load(&root, uid(), "asha");
         assert_eq!(p.theme["dark"], false);
         assert_eq!((p.layout.as_deref(), p.variant.as_str(), p.options.as_str()), (Some("us,in"), ",eng", "grp:alt_shift_toggle"));
         assert_eq!(p.scales, [("eDP-1".to_string(), 3.0)]);
         assert_eq!(p.picture.unwrap().dimensions(), (64, 36));
         std::fs::write(dir.join(PREFS), format!(r#"{{"theme":[1],"layout":"{long}","variant":"a b","options":"$(x)"}}"#)).unwrap();
-        let p = load(&root, uid());
+        let p = load(&root, uid(), "asha");
         assert!(p.theme.is_null() && p.layout.is_none() && p.variant.is_empty() && p.options.is_empty());
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -237,7 +251,7 @@ mod tests {
         let elsewhere = root.join("secret.jpg");
         std::fs::write(&elsewhere, jpeg(8, 8)).unwrap();
         let picture = dir.join(PICTURE);
-        let shown = || load(&root, uid()).picture.is_some();
+        let shown = || load(&root, uid(), "asha").picture.is_some();
         // A link, to a perfectly good picture.
         std::os::unix::fs::symlink(&elsewhere, &picture).unwrap();
         assert!(!shown());
@@ -270,7 +284,12 @@ mod tests {
         let other = folder(&root, uid() + 1);
         std::fs::create_dir_all(&other).unwrap();
         std::fs::write(other.join(PICTURE), jpeg(8, 8)).unwrap();
-        assert!(load(&root, uid() + 1).picture.is_none());
+        // A folder that is another account's by name shows nothing.
+        std::fs::create_dir_all(root.join(STATE).join("owners")).unwrap();
+        std::fs::write(root.join(STATE).join("owners").join(uid().to_string()), "asha\n").unwrap();
+        assert!(load(&root, uid(), "asha").picture.is_some());
+        assert!(load(&root, uid(), "cyn").picture.is_none());
+        assert!(load(&root, uid() + 1, "asha").picture.is_none());
         // The person's folder swapped for a link.
         std::fs::remove_dir_all(&dir).unwrap();
         let real = root.join("real");

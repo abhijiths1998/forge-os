@@ -18,7 +18,8 @@ pub struct Person {
 /// An account a person logs in with (not a service's).
 fn person(user: &str, uid: u32, gecos: &str, shell: &str) -> Option<Person> {
     let shell = shell.rsplit('/').next().unwrap_or_default();
-    let human = (1000..60000).contains(&uid) && !matches!(shell, "nologin" | "false" | "") && !user.is_empty();
+    // 60001-60513 are systemd-homed's; an empty shell field means /bin/sh.
+    let human = ((1000..60000).contains(&uid) || (60001..=60513).contains(&uid)) && !matches!(shell, "nologin" | "false") && !user.is_empty();
     human.then(|| {
         let full = gecos.split(',').next().unwrap_or_default().trim();
         let name: String = if full.is_empty() { user } else { full }.chars().filter(|c| !c.is_control()).take(40).collect();
