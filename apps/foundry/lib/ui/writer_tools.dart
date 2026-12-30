@@ -24,16 +24,6 @@ extension WriterTools on Doer {
     }
   }
 
-  /// A few choices, each a button: no list to search.
-  Future<String?> choose(String title, List<String> options) => showForge<String>(context, palette,
-      title: title,
-      body: Builder(
-        builder: (context) => Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final o in options) PillButton(palette: palette, label: o, onTap: () => Navigator.pop(context, o)),
-        ]),
-      ),
-      actions: (c) => [PillButton(palette: palette, label: 'Cancel', onTap: () => Navigator.pop(c))]);
-
   Future<void> tableOfContents() => step('toc');
 
   Future<void> equation() async {
@@ -44,7 +34,7 @@ extension WriterTools on Doer {
 
   Future<void> shapeOrBox() async {
     const kinds = {'Text box': 'textbox', 'Rectangle': 'rectangle', 'Ellipse': 'ellipse'};
-    final kind = await choose('Shape', kinds.keys.toList());
+    final kind = await chooseOne(context, palette, 'Shape', kinds.keys.toList());
     if (kind == null || !context.mounted) return;
     final words = await prompt(context, palette, kind, ['Words in it'], ok: 'Insert');
     if (words != null) await step('shape', [kinds[kind]!, words[0]]);
@@ -56,7 +46,7 @@ extension WriterTools on Doer {
   }
 
   Future<void> caption() async {
-    final kind = await choose('Caption for', ['Figure', 'Table', 'Equation']);
+    final kind = await chooseOne(context, palette, 'Caption for', ['Figure', 'Table', 'Equation']);
     if (kind == null || !context.mounted) return;
     final words = await prompt(context, palette, '$kind caption', ['Words'], ok: 'Insert');
     if (words != null) await step('caption.add', [kind, words[0]]);
@@ -93,8 +83,7 @@ extension WriterTools on Doer {
 
   /// One panel for the whole of a mail merge: the list, its fields, the result.
   Future<void> mailMergePanel() async {
-    var table = <List<String>>[];
-    var listName = '';
+    var (table, listName) = _lists[session] ?? (<List<String>>[], '');
     final choice = await showForge<String>(context, palette,
         title: 'Mail merge',
         width: 460,
@@ -141,7 +130,7 @@ extension WriterTools on Doer {
     if (choice.startsWith('field:')) {
       await step('mergefield', [choice.substring(6)]);
     } else {
-      await _merge(table.isNotEmpty ? table : _lists[session]?.$1 ?? const []);
+      await _merge(table);
     }
   }
 
@@ -150,7 +139,10 @@ extension WriterTools on Doer {
       await say('Mail merge', 'Choose the list first.');
       return;
     }
-    final target = await pickFile(context, palette, title: 'Save the letters as', name: suggestedName(session, 'docx').replaceFirst('.docx', ' (merged).docx'), extensions: ['docx']);
+    // The panel just shut gives the focus back after this frame: wait, or it takes it from the name.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!context.mounted) return;
+    final target = await pickFile(context, palette, title: 'Save the letters as', name: suggestedName(session, 'docx').replaceFirst('.docx', ' (merged).docx'), formats: {'docx': 'Word document'});
     if (target == null) return;
     final work = '${session.recovery.directory.path}/merge.docx';
     try {

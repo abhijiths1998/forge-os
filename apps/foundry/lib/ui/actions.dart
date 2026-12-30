@@ -255,7 +255,7 @@ class Doer {
 
   /// Every cell of the selection boxed, its outline only, or nothing.
   Future<void> borders() async {
-    final how = await pickOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
+    final how = await chooseOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
     if (how != null) session.run('.uno:SetBorderStyle', null, borderArguments(how));
   }
 }
