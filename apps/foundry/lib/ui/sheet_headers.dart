@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/session.dart';
+import '../doc/sheet_ops.dart';
 import 'doc_view.dart';
 
 const headerHeight = 22.0, headerWidth = 46.0;
@@ -154,6 +155,31 @@ class _SheetFrameState extends State<SheetFrame> {
         for (final b in list) {
           if (at >= b.start && at < b.end) _select(b, column);
         }
+      },
+      onSecondaryTapUp: (d) async {
+        final at = twips(d.localPosition);
+        final b = list.where((b) => at >= b.start && at < b.end).firstOrNull;
+        if (b == null) return;
+        // Right-clicking inside what is selected keeps it, as Excel does.
+        final c = s.cell;
+        if (c == null || !(column ? b.start < c.right - 1 && b.end > c.left + 1 : b.start < c.bottom - 1 && b.end > c.top + 1)) {
+          _select(b, column);
+        }
+        final what = column ? 'columns' : 'rows';
+        final hide = await showMenu<bool>(
+          context: context,
+          color: p.surface,
+          position: RelativeRect.fromLTRB(d.globalPosition.dx, d.globalPosition.dy, d.globalPosition.dx, d.globalPosition.dy),
+          items: [
+            PopupMenuItem(value: true, height: 34, child: Text('Hide $what')),
+            PopupMenuItem(value: false, height: 34, child: Text('Show hidden $what')),
+          ],
+        );
+        if (hide == null || s.closed) return;
+        hideBands(s.engine, columns: column, hide: hide);
+        s.touched();
+        _asked = '';
+        _stale();
       },
       onDoubleTapDown: (d) {
         final i = _edge(list, twips(d.localPosition));

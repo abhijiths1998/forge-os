@@ -22,6 +22,7 @@ import 'ui/panels.dart';
 import 'ui/present.dart';
 import 'ui/print.dart';
 import 'ui/sheet_headers.dart';
+import 'ui/sheet_tools.dart';
 import 'ui/start.dart';
 import 'ui/templates.dart';
 
@@ -354,6 +355,7 @@ class _FoundryAppState extends State<FoundryApp> {
     final data = await s.engine.copy();
     if (data.isEmpty) return;
     _clip = data;
+    s.held = data['text/plain;charset=utf-8'];
     await Clipboard.setData(ClipboardData(text: data['text/plain;charset=utf-8'] ?? ''));
     if (cut) s.run('.uno:Cut');
   }
@@ -540,7 +542,8 @@ class _FoundryAppState extends State<FoundryApp> {
           return KeyEventResult.handled;
         }
         if (k == LogicalKeyboardKey.keyV) {
-          _paste(s, plain: shift);
+          // In a sheet, Ctrl+Shift+V is Excel's paste of values.
+          shift && s.kind == DocKind.sheet ? pasteValues(Doer(_ctx, _p, s)) : _paste(s, plain: shift);
           return KeyEventResult.handled;
         }
       }
@@ -579,6 +582,7 @@ class _FoundryAppState extends State<FoundryApp> {
     if (shift && k == LogicalKeyboardKey.keyE) return '.uno:TrackChanges';
     if (kind == DocKind.sheet) {
       if (shift && k == LogicalKeyboardKey.keyL) return '.uno:DataFilterAutoFilter';
+      if (k == LogicalKeyboardKey.digit9 || k == LogicalKeyboardKey.parenthesisLeft) return shift ? '.uno:ShowRow' : '.uno:HideRow';
       return null;
     }
     if (kind == DocKind.slides && k == LogicalKeyboardKey.keyM) return '.uno:InsertPage';

@@ -11,6 +11,8 @@ import '../engine/engine.dart';
 import 'borders.dart';
 import 'dialogs.dart';
 import 'file_picker.dart';
+import 'print.dart';
+import 'sheet_tools.dart';
 
 /// A toolbar entry. [toggle] is the command whose state lights it.
 class Act {
@@ -86,6 +88,7 @@ class Doer {
 
   Future<void> link() async {
     final selected = (await session.engine.copy())['text/plain;charset=utf-8'] ?? '';
+    session.held = null;
     if (!context.mounted) return;
     final v = await prompt(context, palette, 'Link', ['Text', 'Address'], initial: [session.kind == DocKind.sheet ? '' : selected, ''], ok: 'Insert');
     if (v == null || v[1].isEmpty) return;
@@ -365,6 +368,8 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
       DocKind.sheet => {
           'Home': [
             ..._clipboard(),
+            Act('Paste values', Icons.content_paste_go_rounded, pasteValues, key: 'Ctrl+Shift+V'),
+            _gap,
             ..._character(),
             Act('Fill colour', Icons.format_color_fill_rounded, (d) => d.colour('.uno:BackgroundColor', 'BackgroundColor', 'Fill colour')),
             Act('Borders', Icons.border_all_rounded, (d) => d.borders()),
@@ -383,6 +388,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Fewer decimals', Icons.exposure_neg_1_rounded, '.uno:NumberFormatDecDecimals'),
             _look('Conditional formatting', Icons.gradient_rounded, '.uno:ConditionalFormatDialog'),
             Act('Cell style', Icons.style_outlined, (d) => d.style()),
+            Act('Hide or show', Icons.visibility_off_outlined, hideOrShow, text: true),
           ],
           'Insert': [
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
@@ -411,6 +417,13 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Ungroup rows', Icons.unfold_more_rounded, (d) => d.run('.uno:Ungroup', {'RowOrCol': ('string', 'R')}), text: true),
             _u('Hide group', Icons.visibility_off_outlined, '.uno:HideDetail', text: true),
             _u('Show group', Icons.visibility_outlined, '.uno:ShowDetail', text: true),
+            _gap,
+            Act('Text to columns', Icons.view_week_outlined, textToColumns, text: true),
+            Act('Remove duplicates', Icons.playlist_remove_rounded, removeDuplicatesPanel, text: true),
+          ],
+          'Page layout': [
+            Act('Print area', Icons.crop_free_rounded, printAreaMenu, text: true),
+            Act('Print', Icons.print_outlined, (d) => printDocument(d.context, d.palette, d.session), key: 'Ctrl+P', text: true),
           ],
           'Review': _review(),
           'View': [

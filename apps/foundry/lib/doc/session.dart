@@ -66,6 +66,10 @@ class DocSession extends ChangeNotifier {
   int cellColumn = 0, cellRow = 0;
   String cellAddress = '', cellFormula = '';
 
+  /// The words of the cells LibreOffice's own clipboard holds, so that pasting
+  /// their values takes them from there, whole.
+  String? held;
+
   /// `.uno:Command` to its latest state.
   final states = <String, String>{};
   List<Map<String, Object?>> comments = [];

@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:foundry/doc/sheet_ops.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/borders.dart';
 
@@ -392,6 +393,41 @@ final features = <Feature>[
   }, r'<c r="B2"[^>]*><v>3</v>'),
   calc('Link in a cell', (d) async => d.uno('.uno:SetHyperlink', {'Hyperlink.Text': ('string', 'site'), 'Hyperlink.URL': ('string', 'https://example.org/')}), r'example\.org', r'xl/worksheets/_rels/.*'),
   calc('Picture', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<xdr:pic>', r'xl/drawings/drawing\d+\.xml'),
+  calc('Paste values only', (d) async {
+    d.cell('A1', '1');
+    d.cell('A2', '=A1/3');
+    d.go('A2');
+    await d.engine.copy();
+    d.go('C2');
+    pasteCopiedValues(d.engine);
+  }, r'<c r="C2"[^>]*><v>0\.333333333333'),
+  calc('Text to columns, remove duplicates', (d) async {
+    for (final (i, v) in ['pen,4', 'ink,7', 'pen,4'].indexed) {
+      d.cell('A${i + 1}', v);
+    }
+    const column = CellRange(1, 1, 1, 3);
+    await splitColumn(d.engine, column, column, {','});
+    await d.wait();
+    final done = await removeDuplicates(d.engine, const CellRange(1, 1, 2, 3), [0, 1]);
+    if (done != (1, 2)) throw StateError('removed $done');
+  }, r'<c r="B2"[^>]*><v>7</v></c>(?!.*<c r="[AB]3"[^>]*><(v|is)>)'),
+  calc('Hide rows and columns', (d) async {
+    d.cell('A1', 'x');
+    d.go('B1');
+    hideBands(d.engine, columns: true, hide: true);
+    d.go('A2');
+    hideBands(d.engine, columns: false, hide: true);
+  }, r'<col [^>]*hidden="(true|1)"[^>]*min="2".*<row r="2"[^>]*hidden="(true|1)"'),
+  calc('Print', (d) async {
+    d.cell('A1', 'INSIDE');
+    d.cell('B40', 'ALSOINSIDE');
+    d.cell('H90', 'OUTSIDE');
+    d.go('A1:B40');
+    printArea(d.engine, set: true);
+    final pdf = await d.save('pdf');
+    final text = Process.runSync('pdftotext', [pdf.path, '-']).stdout as String;
+    if (!text.contains('ALSOINSIDE') || text.contains('OUTSIDE')) throw StateError('not the print area: $text');
+  }, null),
   show('New slide', (d) async => d.uno('.uno:InsertPage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
   show('Duplicate slide', (d) async => d.uno('.uno:DuplicatePage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
   show('Delete slide', (d) async {
@@ -454,6 +490,8 @@ Future<String> test(Feature f) async {
     doc = await Doc.blank(ext);
     await f.how(doc);
     final check = f.check;
+    // Printing sends this PDF to lp; [f.how] has read it.
+    if (f.name == 'Print') return 'works|the PDF for the printer holds the print area and nothing outside it';
     if (f.name == 'Export CSV' || f.name == 'Export PDF') {
       final made = await doc.save(f.name == 'Export CSV' ? 'csv' : 'pdf');
       return made.lengthSync() > 0 ? 'works|a file was written' : 'missing|empty file';
