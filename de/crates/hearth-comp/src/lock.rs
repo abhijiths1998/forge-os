@@ -610,22 +610,19 @@ pub fn layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
     let mut view = state.lock_view(output);
     let grid = state.wallpaper.grid((mode.w, mode.h), now);
     let (width, height) = view.size;
-    let fallback = theme.dark;
-    let light = |r: lockview::Rect| {
-        grid.as_ref().and_then(|g| g.wants_light_ink(r.x / width, r.y / height, r.w / width, r.h / height)).unwrap_or(fallback)
-    };
-    // The clock takes the ink the desktop's takes; where the picture is too
-    // close to it, a soft shade behind makes up the difference.
+    // Without the picture's grid, the scheme's guess.
+    (view.clock_light, view.name_light) = (theme.dark, theme.dark);
     if let Some(grid) = &grid {
-        let clock = lockview::clock_rect(view.size);
-        let digits = lockview::Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
-        let ink = light(digits);
-        let under = |r: lockview::Rect| (grid.worst(r.x / width, r.y / height, r.w / width, r.h / height, ink), (r.y + r.h / 2.0) / height);
-        view.scrim = [(digits, 3.0), (lockview::date_rect(view.size), 4.5)].map(|(r, floor)| {
-            let (luma, at) = under(r);
-            luma.map_or(0.0, |l| contrast::shade_needed(l, at, view.dark, ink, floor))
-        });
+        lockview::choose_inks(&mut view, grid);
     }
+    let fallback = theme.dark;
+    // For the line under the field.
+    let light = |r: lockview::Rect| {
+        let (x, y, w, h) = (r.x / width, r.y / height, r.w / width, r.h / height);
+        grid.as_ref()
+            .and_then(|g| lockview::behind_at(g, x, y, w, h, 4.5))
+            .map_or(fallback, |behind| contrast::light_ink(&[behind]))
+    };
     let scene = lockview::scene(&view, &light);
     let mut panes = 0;
     let mut kinds: HashMap<Art, u16> = HashMap::new();

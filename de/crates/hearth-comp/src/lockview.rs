@@ -13,13 +13,15 @@ use ttf_parser::{Face, OutlineBuilder, Tag};
 
 use chrono::Timelike;
 
-use crate::{deco::rounded_rect, theme::Rgba};
+use crate::{backdrop::Grid, contrast::{self, Behind}, deco::rounded_rect, theme::Rgba};
 
 /// The desktop's big clock (forge_widget_kit): 148 px light, and where it is
 /// on a desktop nobody has rearranged (the panel, then 100 px).
 pub const CLOCK_SIZE: (f64, f64) = (760.0, 200.0);
 const CLOCK_TOP: f64 = 149.0;
 const CLOCK_PT: f32 = 148.0;
+/// The date ends about this far below the clock's top.
+const DATE_END: f64 = 190.0;
 /// Shapes the field has room for; a longer password shows its last ones.
 const SHOWN: usize = 11;
 pub const SHAPES: u8 = 5;
@@ -110,6 +112,11 @@ pub struct View {
     /// How much soft shade the clock's digits and its date need to stay
     /// readable (lock.rs), each 0 to 1.
     pub scrim: [f32; 2],
+    /// The clock and date in light ink, or dark: [`choose_inks`].
+    pub clock_light: bool,
+    /// The same for the names under the avatars, and their shade.
+    pub name_light: bool,
+    pub name_scrim: f32,
     pub hover: Option<Hit>,
     pub login: Option<Login>,
 }
@@ -129,6 +136,9 @@ impl Default for View {
             chip: String::new(),
             h24: false,
             scrim: [0.0; 2],
+            clock_light: true,
+            name_light: true,
+            name_scrim: 0.0,
             hover: None,
             login: None,
         }
@@ -215,6 +225,62 @@ pub fn date_rect(size: (f64, f64)) -> Rect {
     Rect::new(c.x + c.w / 2.0 - 150.0, c.y + 155.0, 300.0, 30.0)
 }
 
+/// The field's top: where the design has it, or higher on a short screen; on
+/// one so short that the avatars would run into the date, as low as the
+/// bottom bars let it.
+fn field_top(size: (f64, f64)) -> f64 {
+    let k = scale_of(size);
+    let bar_top = size.1 - (28.0 + 52.0) * k;
+    let (pill_h, line_h) = (56.0 * k, 24.0 * k);
+    let designed = (size.1 * 510.0 / 720.0).min(bar_top - 8.0 - line_h - 8.0 - pill_h);
+    // Under the date, an avatar and a name.
+    let wanted = clock_rect(size).y + DATE_END + (68.0 * k).round() + (9.0 + 23.0 + 18.0) * k;
+    let lowest = bar_top - 8.0 - pill_h;
+    if wanted > designed && wanted <= lowest { wanted.ceil() } else { designed.round() }
+}
+
+fn name_top(size: (f64, f64)) -> f64 {
+    field_top(size) - (18.0 + 23.0) * scale_of(size)
+}
+
+/// Picks the ink of the words that are straight on the wallpaper from what is
+/// behind them, and the shade they need: the same for the lock and the login
+/// screen, which have the clock and the middle of the names in one place.
+pub fn choose_inks(view: &mut View, grid: &Grid) {
+    let size = view.size;
+    let behind = |r: Rect, floor: f32| {
+        let (x, y, w, h) = (r.x / size.0, r.y / size.1, r.w / size.0, r.h / size.1);
+        behind_at(grid, x, y, w, h, floor)
+    };
+    let clock = clock_rect(size);
+    let digits = Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
+    if let (Some(digits), Some(date)) = (behind(digits, 3.0), behind(date_rect(size), 4.5)) {
+        view.clock_light = contrast::light_ink(&[digits, date]);
+        view.scrim = [digits, date].map(|w| contrast::shade_needed(w, view.clock_light));
+    }
+    if let Some(names) = behind(names_rect(size), 4.5) {
+        view.name_light = contrast::light_ink(&[names]);
+        view.name_scrim = contrast::shade_needed(names, view.name_light);
+    }
+}
+
+/// What is behind a rect given as fractions of the screen.
+pub fn behind_at(grid: &Grid, x: f64, y: f64, w: f64, h: f64, floor: f32) -> Option<Behind> {
+    Some(Behind {
+        mean: grid.mean(x, y, w, h)?,
+        for_light: grid.worst(x, y, w, h, true)?,
+        for_dark: grid.worst(x, y, w, h, false)?,
+        y: y + h / 2.0,
+        area: (w * h) as f32,
+        floor,
+    })
+}
+
+/// The middle of the row of names, whoever is in it.
+fn names_rect(size: (f64, f64)) -> Rect {
+    Rect::new(size.0 / 2.0 - 140.0, name_top(size), 280.0, 23.0 * scale_of(size))
+}
+
 /// What a 12- or 24-hour clock shows, as the desktop's does.
 pub fn clock_words(hour: u32, minute: u32, h24: bool) -> String {
     if h24 {
@@ -250,8 +316,8 @@ impl Build<'_> {
 
     /// Words straight on the wallpaper, as the desktop clock's: white on a
     /// dark picture, the dark ink on a light one, with a soft edge.
-    fn on_wallpaper(&mut self, text: &str, size: f64, weight: u16, at: Rect) {
-        let (colour, halo) = wallpaper_ink((self.light)(at));
+    fn on_wallpaper(&mut self, text: &str, size: f64, weight: u16, at: Rect, light: bool) {
+        let (colour, halo) = wallpaper_ink(light);
         let art = Art::Text { text: text.into(), size: (size * 100.0) as u32, weight, ink: colour, halo: Some(halo) };
         self.art(art, at.grow(6.0));
     }
@@ -329,10 +395,9 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
     let mut b = Build { view, front: Vec::new(), glass: Vec::new(), hits: Vec::new(), light };
 
     let clock = clock_rect(view.size);
-    let digits = Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
-    let light = (b.light)(digits);
+    let light = view.clock_light;
     b.art(Art::Clock { minute: view.minute, light, h24: view.h24 }, clock);
-    let scrims: Vec<Item> = view
+    let mut scrims: Vec<Item> = view
         .scrim
         .iter()
         .zip(scrim_rects(view.size))
@@ -347,14 +412,13 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
     // The field, where the design has it, or higher on a short screen.
     let (pill_w, pill_h) = ((320.0 * k).min(w - 2.0 * margin), 56.0 * k);
     let line_h = 24.0 * k;
-    let pill_top = (h * 510.0 / 720.0).min(bar_top - 8.0 - line_h - 8.0 - pill_h).round();
+    let pill_top = field_top(view.size);
     let pill = Rect::new(((w - pill_w) / 2.0).round() + view.shake, pill_top, pill_w, pill_h);
     let name_h = 23.0 * k;
-    let name_top = pill_top - 18.0 * k - name_h;
+    let name_top = self::name_top(view.size);
     let d = (68.0 * k).round();
     let avatar_top = name_top - 9.0 * k - d;
-    // The date ends about here.
-    let avatar = avatar_top >= clock.y + 190.0;
+    let avatar = avatar_top >= clock.y + DATE_END;
 
     if let Some(field) = &view.field {
         let single;
@@ -377,7 +441,7 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
             let name_at = Rect::new(centre - slot / 2.0 + 4.0, name_top, slot - 8.0, name_h);
             // One person has the screen's width for their name.
             let name_at = if shown == 1 { Rect::new(centre - 200.0, name_top, 400.0, name_h) } else { name_at };
-            b.on_wallpaper(name, 17.0 * k, 600, name_at);
+            b.on_wallpaper(name, 17.0 * k, 600, name_at, view.name_light);
             if avatar {
                 let circle = Rect::new((centre - d / 2.0).round(), top, d, d);
                 b.text(&initial(name), 27.0 * k, 600, circle, view.text);
@@ -425,6 +489,12 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
                 b.art(Art::Marks { shapes, k: (k * 100.0) as u32, ink: ink(view.text) }, inside);
             }
         }
+        if view.name_scrim > 0.0 {
+            let row = (slot * shown as f64).max(280.0);
+            let at = Rect::new((w - row) / 2.0, name_top, row, name_h).grow(14.0 * k);
+            let art = Art::Scrim { light: view.name_light, alpha: (view.name_scrim.min(1.0) * 1000.0).round() as u32 };
+            scrims.push(Item::Art { art, at });
+        }
         b.hits.push((go, Hit::Go));
         b.hits.push((pill, Hit::Field));
         b.glass(pill, pill_h / 2.0);
@@ -436,11 +506,11 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
         // Small dark text over deep water needs a little glass under it.
         if !light {
             let width = (text_width(line, (15.0 * k) as f32, 600) as f64 + 28.0 * k).min(at.w);
-            b.on_wallpaper(line, 15.0 * k, 600, at);
+            b.on_wallpaper(line, 15.0 * k, 600, at, light);
             let under = Rect::new((w - width) / 2.0, at.y, width, at.h);
             b.art(Art::Fill { radius: (line_h * 50.0) as u32, ink: [245, 250, 250, 153] }, under);
         } else {
-            b.on_wallpaper(line, 15.0 * k, 600, at);
+            b.on_wallpaper(line, 15.0 * k, 600, at, light);
         }
     }
 
@@ -473,7 +543,8 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
         b.glass(at, at.h / 2.0);
     }
 
-    b.art(Art::Veil { dark: view.dark }, Rect::new(0.0, 0.0, w, h));
+    // The veil helps the ink that was chosen, whatever the theme.
+    b.art(Art::Veil { dark: view.clock_light }, Rect::new(0.0, 0.0, w, h));
     let Build { mut front, mut glass, hits, .. } = b;
     // The veil stays behind the glass.
     let veil = front.pop();

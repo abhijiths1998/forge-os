@@ -11,6 +11,7 @@ use crate::state::Forge;
 pub const COLS: usize = 64;
 pub const ROWS: usize = 36;
 
+#[cfg(test)]
 /// Under this relative luminance light ink reads better than dark: where the
 /// two Still Water inks have the same contrast. The shell's `lightInkFor`
 /// (forge_widgets/ink.dart) uses the same figure.
@@ -66,6 +67,7 @@ impl Grid {
         Some(cells[at] as f32 / 255.0)
     }
 
+#[cfg(test)]
     pub fn wants_light_ink(&self, x: f64, y: f64, w: f64, h: f64) -> Option<bool> {
         self.mean(x, y, w, h).map(|l| l < LIGHT_INK_BELOW)
     }

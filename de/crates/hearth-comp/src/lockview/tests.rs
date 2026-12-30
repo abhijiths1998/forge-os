@@ -90,8 +90,8 @@ fn the_highlight_glides_between_rows() {
 
 #[test]
 fn a_bright_wallpaper_turns_the_clock_dark() {
-    let view = View::default();
     for light in [true, false] {
+        let view = View { clock_light: light, ..Default::default() };
         let scene = scene(&view, &|_| light);
         assert!(scene.items.iter().any(|i| matches!(i, Item::Art { art: Art::Clock { light: l, .. }, .. } if *l == light)));
     }
@@ -103,6 +103,7 @@ fn every_piece_draws_at_any_scale() {
         for dark in [true, false] {
             let mut view = login(3);
             view.dark = dark;
+            (view.clock_light, view.name_light, view.name_scrim) = (dark, dark, 0.3);
             view.minute = 29_000_000;
             view.login.as_mut().unwrap().focus = Some(Hit::Power(1));
             for item in scene(&view, &|_| dark).items {
@@ -114,6 +115,42 @@ fn every_piece_draws_at_any_scale() {
                 }
             }
         }
+    }
+}
+
+/// Each Still Water picture, as a screen of that size shows it.
+fn still_water(name: &str, size: (f64, f64)) -> Grid {
+    let path = format!("{}/../../session/wallpapers/ForgeStillWater/contents/times/{name}.jpg", env!("CARGO_MANIFEST_DIR"));
+    let (w, h) = (1920, 1080);
+    let picture = image::open(path).unwrap().resize_to_fill(w, h, image::imageops::FilterType::Triangle).to_rgba8();
+    assert_eq!(size.0 / size.1, w as f64 / h as f64);
+    Grid::of(picture.as_raw(), w as usize, h as usize)
+}
+
+#[test]
+fn lock_and_login_take_the_same_ink_and_it_reads() {
+    for name in ["dawn", "day", "dusk", "night"] {
+        for size in [(1920.0, 1080.0), (960.0, 540.0)] {
+            let grid = still_water(name, size);
+            let mut lock = View { size, ..Default::default() };
+            let mut greet = View { size, dark: false, ..login(3) };
+            for view in [&mut lock, &mut greet] {
+                choose_inks(view, &grid);
+            }
+            assert_eq!((lock.clock_light, lock.name_light, lock.scrim), (greet.clock_light, greet.name_light, greet.scrim), "{name} {size:?}");
+            println!("{name} {size:?}: clock light {} shade {:?}, names light {} shade {}", lock.clock_light, lock.scrim, lock.name_light, lock.name_scrim);
+        }
+    }
+}
+
+#[test]
+fn a_short_screen_still_has_its_avatars() {
+    for people in [1, 3, 9] {
+        let mut view = login(people);
+        view.size = (960.0, 540.0);
+        let scene = scene(&view, &|_| true);
+        let circles = scene.items.iter().filter(|i| matches!(i, Item::Glass { at, .. } if at.w == at.h)).count();
+        assert_eq!(circles, people.min(5), "{people}");
     }
 }
 
