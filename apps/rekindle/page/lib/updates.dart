@@ -490,6 +490,36 @@ class _UpdatesPageState extends State<UpdatesPage> {
         ),
       );
 
+  /// Installed programs that the next update makes safer (the security check).
+  List<Widget> _security(StillWater s) {
+    final found = _s['security'] as Map<String, dynamic>? ?? const {};
+    final items = [for (final n in found['items'] as List? ?? const []) n as Map<String, dynamic>];
+    if (items.isEmpty) return const [];
+    const shown = 6;
+    const levels = {'critical': 'Critical', 'high': 'High', 'medium': 'Medium', 'low': 'Low'};
+    return [
+      SectionLabel('Security fixes waiting', palette: p),
+      for (final n in items.take(shown))
+        MergeSemantics(
+          child: _tile(
+            _name('${n['package']}'),
+            '${n['what']}',
+            levels[n['severity']] == null
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    // A dot carries the colour: coloured words are hard to read on glass.
+                    if (n['severity'] == 'critical') ...[
+                      Container(width: 8, height: 8, decoration: BoxDecoration(color: p.negative, shape: BoxShape.circle)),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(levels[n['severity']]!, style: s.strong),
+                  ]),
+          ),
+        ),
+      if (items.length > shown) _tile('And ${items.length - shown} more', 'The update fixes them all.', null),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = StillWater.of(p);
@@ -513,6 +543,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _top(),
+      ..._security(s),
       if (notes.isNotEmpty && _needsRestart && const {'available', 'downloading', 'ready', 'updating'}.contains(state)) ...[
         SectionLabel('New in ${_available?['version']}', palette: p),
         LayoutBuilder(builder: (context, box) {
@@ -547,6 +578,10 @@ class _UpdatesPageState extends State<UpdatesPage> {
         ),
         toggle('download', 'Download by itself', 'Never on a phone hotspot or another metered connection'),
         toggle('early', 'Early versions', 'New things sooner, with more rough edges'),
+        // An older rekindle has no such check.
+        if (settings.containsKey('security'))
+          toggle('security', 'Security check',
+              'Tells you when an update fixes a security problem. Nothing about this computer is sent.'),
       ],
       if (_s['choices'] case final Map<String, dynamic> choices) ...[
         SectionLabel('Clean-up', palette: p),

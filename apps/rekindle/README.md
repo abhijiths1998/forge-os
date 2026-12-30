@@ -11,6 +11,10 @@ What it must do is in `docs/UPDATES.md`. This is how it is made and tried.
 | `page/` | Temper's Updates page and the patch that adds it |
 | `vm/` | a test machine with real GRUB, btrfs, systemd and pacman |
 
+The scheduled check also reads Arch's published security advisories
+(`data/advisories` names the address) and speaks only of problems that an
+update here would fix: `docs/UPDATES.md`, "Security fixes".
+
 ## The first release
 
 1. Make the key once, outside the repository, and keep a copy somewhere safe:
@@ -24,6 +28,13 @@ What it must do is in `docs/UPDATES.md`. This is how it is made and tried.
 3. `utils/release.sh 2.0 --notes notes.txt --dry-run`, then without `--dry-run`.
 4. The list of updates expires after 60 days: `utils/release.sh --refresh`.
 
+## The login screen
+
+Where `forge-login` is installed, the watch service runs `forge-login enable` once
+after an update is marked good, so it acts from the start after. `fallback` and
+`other` are left alone for good, and `rekindle back` runs `disable` first. To
+keep SDDM: `"keep_sddm": true` in the clean-up choices.
+
 ## Tests
 
     cargo test --workspace --lib
@@ -32,3 +43,8 @@ What it must do is in `docs/UPDATES.md`. This is how it is made and tried.
     vm/build.sh DIR PORT && vm/run.sh DIR PORT
 
 `test-hooks` moves every path under `REKINDLE_ROOT`; it is never in the package.
+
+VM cases are chosen with `SCENARIO` (none: going back; `soname`, `dkms`,
+`cleanup`, `repo`, `click`, `screen`, `real`). `real` is a 2.0.2 computer that
+takes Rekindle and forge-start from the feed, with the power cut twice in
+forge-start's hook, then `rekindle back`; it needs the tag `v2.0.2`.

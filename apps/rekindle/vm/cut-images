@@ -1,0 +1,4 @@
+#!/bin/sh
+# After an image is made: one of the two is new, the other is not yet.
+. /usr/local/lib/vm-cut
+cut_here images

@@ -579,7 +579,8 @@ fn popup_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Outpu
     let scale = output.current_scale().fractional_scale();
     let theme = state.theme.theme.clone();
     let out_loc = state.space.output_geometry(output).unwrap_or_default().loc;
-    let overlay = find_layer(output, "forge-overlay").filter(|(_, geo)| geo.size.w > 1 && geo.size.h > 1);
+    // At rest the shell keeps it the screen's size, above the screen.
+    let overlay = find_layer(output, "forge-overlay").filter(|(_, geo)| geo.size.w > 1 && geo.size.h > 1 && geo.loc.y + geo.size.h > 0);
     if state.panes.step(Instant::now(), speed) && overlay.is_some() {
         state.animating_now = true;
     }
@@ -698,7 +699,10 @@ fn pane_at(
     scale: f64,
     shadow: &Option<GlesPixelProgram>,
 ) {
-    let p = Pane { rect, radii: [(radius * scale) as f32; 4], thickness, alpha, focused: true, rim: 1.0, part: Part::Whole, live: true, floor };
+    // A square pane is one that covers the screen (the app launcher's veil):
+    // there is no edge of it to light.
+    let rim = if radius > 0.0 { 1.0 } else { 0.0 };
+    let p = Pane { rect, radii: [(radius * scale) as f32; 4], thickness, alpha, focused: true, rim, part: Part::Whole, live: true, floor };
     out.extend(g.pane(renderer, key, index, p, theme));
     if let Some(shader) = shadow {
         let mut slots = g.shadows.borrow_mut();

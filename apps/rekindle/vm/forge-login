@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stands for the forge-login package in the test machine (SCENARIO=real).
+echo "$1" >>/var/log/vmtest/login-calls
+state=/var/log/vmtest/login-status
+case $1 in
+status) cat $state 2>/dev/null || echo sddm ;;
+enable) echo forge >$state ;;
+disable) echo sddm >$state ;;
+esac

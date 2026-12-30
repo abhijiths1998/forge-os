@@ -17,7 +17,8 @@ const USAGE: &str = "usage: rekindle [--json] COMMAND
   skip                       wait for the next version
   choose kernel|remove on|off
                              a clean-up, done with the next update
-  settings [look daily|weekly|asked] [download on|off] [early on|off]";
+  settings [look daily|weekly|asked] [download on|off] [early on|off]
+           [security on|off]";
 
 fn main() {
     // Its own group, so that "pause" stops curl with it.
@@ -64,7 +65,16 @@ fn run(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
             let without_undo = flags.contains(&"--without-undo");
             if flags.contains(&"--here") { client.update(without_undo) } else { start_update(client, without_undo) }
         }
-        ["check"] => client.check(),
+        ["check"] => {
+            let checked = client.check();
+            if checked.is_ok()
+                && client.settings().security
+                && let Err(e) = client.security_refresh()
+            {
+                eprintln!("rekindle: {e}");
+            }
+            checked
+        }
         ["check", "--scheduled"] => client.scheduled(),
         ["download"] => client.download(),
         ["pause"] => {
@@ -139,12 +149,14 @@ fn settings(client: &Client, args: &[&str], json: bool) -> Result<(), String> {
         ["look", v @ ("daily" | "weekly" | "asked")] => s.look = v.to_string(),
         ["download", v @ ("on" | "off")] => s.download = *v == "on",
         ["early", v @ ("on" | "off")] => s.early = *v == "on",
+        ["security", v @ ("on" | "off")] => s.security = *v == "on",
         _ => return Err(USAGE.into()),
     }
     if !args.is_empty() {
         client.save_settings(&s)?;
     } else if !json {
-        println!("look {}\ndownload {}\nearly {}", s.look, if s.download { "on" } else { "off" }, if s.early { "on" } else { "off" });
+        let on = |v| if v { "on" } else { "off" };
+        println!("look {}\ndownload {}\nearly {}\nsecurity {}", s.look, on(s.download), on(s.early), on(s.security));
     }
     Ok(())
 }

@@ -7,6 +7,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use forge_ipc::{
@@ -17,12 +18,36 @@ use smithay::{
     desktop::Window,
     wayland::seat::WaylandFocus as _,
     reexports::{
-        calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+        calloop::{
+            Interest, LoopHandle, Mode, PostAction, RegistrationToken,
+            generic::Generic,
+            timer::{TimeoutAction, Timer},
+        },
         wayland_server::Resource,
     },
 };
 
 use crate::state::{ClientState, Forge, win_data};
+
+/// A screenshot's caller, answered once the file is there (or can't be).
+pub struct Waiting {
+    path: PathBuf,
+    id: u32,
+    stream: UnixStream,
+    timer: RegistrationToken,
+}
+
+/// How long a screen has to draw the frame a screenshot waits for.
+const SCREENSHOT_WAIT: Duration = Duration::from_secs(5);
+
+impl Waiting {
+    fn answer(&mut self, result: Result<(), String>) {
+        let result = result.map(|()| Reply::Path(self.path.to_string_lossy().into_owned()));
+        if let Ok(bytes) = encode(&ServerMsg::Reply { id: self.id, result }) {
+            send(&mut self.stream, &mut Vec::new(), &bytes);
+        }
+    }
+}
 
 struct Subscriber {
     stream: UnixStream,
@@ -168,7 +193,17 @@ impl Forge {
                         }
                         continue;
                     }
-                    Ok(ClientMsg::Request { id, req }) => ServerMsg::Reply { id, result: state.ipc_request(req, pid) },
+                    Ok(ClientMsg::Request { id, req }) => {
+                        let shot = matches!(req, Request::Screenshot { .. });
+                        match state.ipc_request(req, pid) {
+                            // Answered by `screenshot_done`, not now.
+                            Ok(Reply::Path(path)) if shot => match state.screenshot_wait(id, path.into(), w) {
+                                Ok(()) => continue,
+                                Err(e) => ServerMsg::Reply { id, result: Err(e) },
+                            },
+                            result => ServerMsg::Reply { id, result },
+                        }
+                    }
                     Err(e) => {
                         tracing::debug!("bad IPC frame: {e}");
                         return Ok(PostAction::Remove);
@@ -189,6 +224,35 @@ impl Forge {
         if let Err(e) = inserted {
             tracing::warn!("IPC client not watched: {e}");
         }
+    }
+
+    /// Keeps the caller of the screenshot just asked for until it is
+    /// written; a screen that never draws answers with an error.
+    fn screenshot_wait(&mut self, id: u32, path: PathBuf, stream: &UnixStream) -> Result<(), String> {
+        let stream = stream.try_clone().map_err(|e| e.to_string())?;
+        let timer = self
+            .loop_handle
+            .insert_source(Timer::from_duration(SCREENSHOT_WAIT), |_, _, state| {
+                state.screenshot = None;
+                if let Some(mut w) = state.screenshot_waiting.take() {
+                    w.answer(Err("no screenshot: no screen drew a frame (is it off?)".into()));
+                }
+                TimeoutAction::Drop
+            })
+            .map_err(|e| e.to_string())?;
+        self.screenshot_waiting = Some(Waiting { path, id, stream, timer });
+        Ok(())
+    }
+
+    /// The screenshot at `path` is written, or why it isn't.
+    pub fn screenshot_done(&mut self, path: &Path, result: Result<(), String>) {
+        if self.screenshot_waiting.as_ref().is_none_or(|w| w.path != path) {
+            return;
+        }
+        let Some(mut w) = self.screenshot_waiting.take() else { return };
+        self.loop_handle.remove(w.timer);
+        let result = result.map_err(|e| format!("no screenshot at {}: {e}", path.display()));
+        w.answer(result);
     }
 
     /// Windows or workspaces changed; subscribers hear after this frame.
@@ -371,6 +435,12 @@ impl Forge {
             R::ToggleTiling { workspace } => self.toggle_tiling(workspace.unwrap_or(self.active_workspace)),
             R::Launch { command } => self.spawn(&command),
             R::Screenshot { path, region, window } => {
+                if self.space.outputs().next().is_none() {
+                    return Err("no screenshot: there is no screen".into());
+                }
+                if self.screenshot_waiting.is_some() {
+                    return Err("another screenshot is being taken".into());
+                }
                 let path = path.map(PathBuf::from).unwrap_or_else(crate::capture::default_screenshot_path);
                 let region = match window {
                     Some(id) => {

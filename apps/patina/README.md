@@ -8,11 +8,12 @@ Kit and the Forge Wallpapers stub. `forge-themekit` is a link to it.
 | Themes | built-in and saved themes; a theme can bring a wallpaper ("Keep my wallpaper" stops that); Save as theme stores the current one |
 | Wallpapers | the wallpaper engine's library (Forge, your folders, downloads, favourites), folder chips, a preview with the colours the picture would give, Set / Set + colour; keys: arrows, Enter, F, Delete (downloads only), Esc |
 | Wallpapers → Online | Wallhaven (Anime filter), NASA, Unsplash, Pexels through the engine: search, more as you scroll, Download then Set, the credit under each; Keys for your API keys |
+| Live | a moving wallpaper (forge-livewall): a still picture of each shader as it looks now, on/off, the place for its sun (time zone, or by hand; nothing online), when it pauses, frames a second |
 | Colours & Glass | dark/light, accent, colour from wallpaper (and light/dark from it), glass, surfaces, shape |
 | Terminal & Fetch | fetch on new tabs, forge-fetch's layout and logo rotation |
 
 ```
-patina [--page themes|wallpapers|colours|fetch]
+patina [--page themes|wallpapers|live|colours|motion|fetch]
 patina --apply <theme>     # a theme (and its wallpaper), then exit
 patina --list
 ```

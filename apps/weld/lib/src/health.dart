@@ -1,15 +1,18 @@
-// What might stop a phone from showing up. Weld only looks: it never changes
-// the network or the firewall.
+// What might stop a phone from showing up. Weld only looks, and changes one
+// thing when asked: Forge's own firewall lets phones in.
 import 'dart:io';
 
 class Health {
-  const Health({this.addresses = const [], this.firewall, this.sshfs = true});
+  const Health({this.addresses = const [], this.firewall, this.ours = false, this.sshfs = true});
 
   /// This computer's addresses on local networks.
   final List<String> addresses;
 
   /// The firewall that is on, by name, or null.
   final String? firewall;
+
+  /// It is Forge's own firewall that keeps phones out.
+  final bool ours;
   final bool sshfs;
 
   static Future<Health> look() async {
@@ -21,7 +24,21 @@ class Health {
         addresses.addAll(i.addresses.map((a) => a.address));
       }
     } catch (_) {}
-    return Health(addresses: addresses, firewall: await _firewall(), sshfs: _onPath('sshfs'));
+    final ours = oursBlocks(_read('/etc/forge-firewall.conf'));
+    return Health(
+        addresses: addresses, firewall: ours ? 'Forge’s' : await _firewall(), ours: ours, sshfs: _onPath('sshfs'));
+  }
+
+  /// Whether forge-firewall's settings keep phones out.
+  static bool oursBlocks(String conf) =>
+      RegExp(r'^enabled=yes$', multiLine: true).hasMatch(conf) && !RegExp(r'^phones=yes$', multiLine: true).hasMatch(conf);
+
+  static String _read(String path) {
+    try {
+      return File(path).readAsStringSync();
+    } on FileSystemException {
+      return '';
+    }
   }
 
   static bool _onPath(String command) =>

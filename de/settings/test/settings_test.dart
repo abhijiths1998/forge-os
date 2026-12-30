@@ -151,13 +151,13 @@ void main() {
 
     test('a hand edit made while a change waits is kept and shown', () async {
       final m = await open('[panel]\nstyle = "pills"\n');
-      m.config.general.hotCorner = false;
+      m.config.general.hotCorner = true;
       m.changed();
       toml.writeAsStringSync('[panel]\nstyle = "minimal"\n');
       await until(() => m.saved && m.config.panel.style == 'minimal');
       expect(toml.readAsStringSync(), contains('style = "minimal"'));
-      expect(toml.readAsStringSync(), contains('hot_corner = false'));
-      expect(m.config.general.hotCorner, isFalse);
+      expect(toml.readAsStringSync(), contains('hot_corner = true'));
+      expect(m.config.general.hotCorner, isTrue);
     });
 
     test('a broken file fixed by hand is picked up', () async {
@@ -171,10 +171,11 @@ void main() {
       final m = await open('[panel]\nstyle = "pills"\n');
       toml.writeAsStringSync('[panel]\nstyle = "minimal"\n');
       await until(() => m.config.panel.style == 'minimal');
-      m.config.general.hotCorner = false;
+      m.config.general.hotCorner = true;
       m.changed();
       await until(() => m.saved);
       expect(toml.readAsStringSync(), contains('style = "minimal"'));
+      expect(toml.readAsStringSync(), contains('hot_corner = true'));
     });
 
     test('no file yet: defaults, and the first change creates it', () async {

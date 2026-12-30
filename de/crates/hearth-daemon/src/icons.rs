@@ -74,6 +74,11 @@ pub(crate) const FAMILY: &[Family] = &[
     icon!("org.forgeos.diecast", -35.0, 0.0, 1.05),
     icon!("org.forgeos.weld", 5.0, -0.09, 1.1),
     icon!("org.forgeos.smelter", 60.0, -0.09, 1.1),
+    // Foundry and the three it opens as.
+    icon!("org.forgeos.foundry", 10.0, 0.05, 1.1),
+    icon!("org.forgeos.lattice", -100.0, -0.04, 0.9),
+    icon!("org.forgeos.showpiece", 110.0, 0.03, 1.0),
+    icon!("org.forgeos.typecast", -12.0, -0.02, 1.15),
     // The games, spread over the same steps.
     icon!("bramble-bound", 30.0, 0.02, 1.1),
     icon!("hardlight", -45.0, -0.08, 0.55),
@@ -419,7 +424,7 @@ pub(crate) mod tests {
             let name = file.trim_end_matches(".svg").trim_end_matches(".small");
             assert!(name == "folder" || FAMILY.iter().any(|f| f.name == name), "{name}");
         }
-        assert_eq!(FAMILY.len(), 34);
+        assert_eq!(FAMILY.len(), 38);
     }
 
     #[test]

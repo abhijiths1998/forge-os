@@ -1,0 +1,19 @@
+# forge-firewall: a firewall that is on by default (docs/FORGE-2.1.md, row 4).
+pkgname=forge-firewall
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="Forge OS's firewall: refuses what nobody on this computer asked for"
+arch=('any')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('bash' 'coreutils' 'gawk' 'grep' 'sed' 'nftables' 'systemd' 'polkit')
+backup=()
+
+package() {
+    cd "${startdir}"
+    install -Dm755 forge-firewall "${pkgdir}/usr/bin/forge-firewall"
+    install -Dm644 forge-firewall.service "${pkgdir}/usr/lib/systemd/system/forge-firewall.service"
+    install -d "${pkgdir}/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../forge-firewall.service "${pkgdir}/usr/lib/systemd/system/multi-user.target.wants/"
+    install -Dm644 org.forgeos.firewall.policy "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.firewall.policy"
+}

@@ -54,6 +54,186 @@ fill_boot() { # room for the update, none for a second copy of the old kernel
     dd if=/dev/zero of=/boot/filler bs=1M count=$((free - 100)) status=none
 }
 
+# SCENARIO=real (vm/build.sh): a computer as 2.0.2 left it takes Rekindle and
+# forge-start from the feed. The power is cut twice in forge-start's own hook.
+if [ "$(cat $D/scenario)" = real ]; then
+    server() { echo "Server = http://10.0.2.2:$(cat $D/port)/releases/download/latest-2.1" >/etc/pacman.d/forge-mirrorlist; }
+    db=/var/lib/pacman/sync/forge-os.db
+    sums() {
+        sha256sum /boot/grub/grub.cfg /etc/plymouth/plymouthd.conf /etc/default/grub /boot/vmlinuz-* /boot/initramfs-*
+        stat -c '%a %n' /etc/grub.d/10_linux
+        ls -A /boot /boot/grub /etc/grub.d | grep -vx themes
+    }
+    lts() { case $kernel in *lts*) ;; *) return 1 ;; esac; }
+    good() { grep -q '"phase": *"good"' /var/lib/rekindle/state.json; }
+    look_old() {
+        grep -qx Theme=forge-os /etc/plymouth/plymouthd.conf || fail "splash: $(cat /etc/plymouth/plymouthd.conf)"
+        [ ! -e /boot/grub/themes/forge ] || fail "the new theme is on /boot"
+        [ ! -e /etc/grub.d/10_forge ] && ! pacman -Q forge-start >/dev/null 2>&1 || fail "forge-start is there"
+        for k in linux linux-lts; do
+            lsinitcpio /boot/initramfs-$k.img | grep -q themes/forge-os/ || fail "no old splash in the $k image"
+        done
+    }
+    old_packages() {
+        [ "$(pacman -Q hearth rekindle linux | tr '\n' ' ')" = "hearth 1.0-1 rekindle 2.0.2-1 linux 7.0-1 " ] ||
+            fail "not as before: $(pacman -Q hearth rekindle linux)"
+    }
+    went_back() { # which
+        grep -qx "$1" $D/cut-seen || fail "the power was not cut while the $1 were made: $(tail -40 /var/log/rekindle.log)"
+        for _ in $(seq 60); do
+            json status | grep -q '"state":"went-back"' && break
+            sleep 5
+        done
+        want_state went-back
+        lts && fail "started the spare: $kernel"
+        old_packages
+        # The Rekindle that goes back here is 2.0.2's, which does not know the new
+        # theme: its files stay on /boot, named by nothing. Noted and cleared.
+        if [ -e /boot/grub/themes/forge ]; then
+            grep -q themes/forge /boot/grub/grub.cfg && fail "the old menu names the new theme"
+            say "NOTE unused theme files left on /boot: $(du -sh /boot/grub/themes/forge | cut -f1)"
+            rm -rf /boot/grub/themes
+        fi
+        # grub-mkconfig's own half-written file, where it was cut; unread, and
+        # written over by the next run.
+        if [ -e /boot/grub/grub.cfg.forge.new ]; then
+            say "NOTE a half-written menu left beside the old one: grub.cfg.forge.new"
+            rm /boot/grub/grub.cfg.forge.new
+        fi
+        look_old
+        sums | diff $D/sums - >$D/diff.log || fail "not as before: $(cat $D/diff.log)"
+        say "OK a power cut while forge-start made the $1: started, went back, everything as before"
+    }
+    cut_update() { # which next-step
+        arch good
+        update --no-restart
+        want_state needs-restart
+        echo "$1" >$D/cut
+        next "$2"
+        say "installing with the screen, to be cut at the $1"
+        sync
+        systemctl reboot
+    }
+    someone() {
+        systemctl mask --runtime autovt@tty2.service getty@tty2.service
+        systemd-run --unit=someone -p PAMName=login -p User=root -p TTYPath=/dev/tty2 -p StandardInput=tty \
+            -E XDG_SESSION_TYPE=wayland -E XDG_SESSION_CLASS=user -E XDG_SEAT=seat0 -E XDG_VTNR=2 sleep 900
+        timeout 20 chvt 2 || say "chvt did not return"
+    }
+    watch_again() {
+        systemctl restart rekindle-watch
+        sleep 3
+        for _ in $(seq 60); do
+            [ "$(systemctl is-active rekindle-watch)" = active ] || break
+            sleep 2
+        done
+    }
+    case $step in
+    broken)
+        pacman-key --init >/dev/null 2>&1 || fail "no keyring"
+        server
+        pacman -U --noconfirm $D/forge-keyring.pkg.tar.zst >$D/keyring.log 2>&1 || fail "$(cat $D/keyring.log)"
+        cp /var/vm/default-grub /etc/default/grub
+        grub-install --target=x86_64-efi --efi-directory=/boot --removable --no-nvram --force >$D/grub.log 2>&1 || fail "$(cat $D/grub.log)"
+        grub-mkconfig -o /boot/grub/grub.cfg >$D/grub.log 2>&1 || fail "$(cat $D/grub.log)"
+        next as-202
+        systemctl reboot
+        ;;
+    as-202)
+        lts && fail "started the spare: $kernel"
+        old_packages
+        look_old
+        sums >$D/sums
+        say "OK a 2.0.2 computer: $(pacman -Q rekindle linux linux-lts | tr '\n' ' ')"
+        cut_update images cut-images
+        ;;
+    cut-images)
+        went_back images
+        cut_update menu cut-menu
+        ;;
+    cut-menu)
+        went_back menu
+        arch good
+        update --no-restart
+        want_state needs-restart
+        next updated
+        say "installing with the screen"
+        sync
+        systemctl reboot
+        ;;
+    updated)
+        lts && fail "started the spare: $kernel"
+        [ "$(pacman -Q hearth rekindle linux forge-start | tr '\n' ' ')" = "hearth 1.0-2 rekindle 2.1-1 linux 7.0-2 forge-start 2.1.0-1 " ] ||
+            fail "not updated: $(pacman -Q hearth rekindle linux forge-start) $(tail -30 /var/log/rekindle.log)"
+        grep -qx Theme=forge /etc/plymouth/plymouthd.conf || fail "splash: $(forge-start status) $(tail -30 /var/log/rekindle.log)"
+        for k in linux linux-lts; do
+            lsinitcpio /boot/initramfs-$k.img | grep -q themes/forge/forge.script || fail "no new splash in the $k image"
+        done
+        grep -q '^menuentry .Forge OS (Linux ' /boot/grub/grub.cfg && grep -q '^menuentry .Forge OS, spare kernel (' /boot/grub/grub.cfg ||
+            fail "menu: $(grep menuentry /boot/grub/grub.cfg)"
+        grep -q 'set theme=.*themes/forge/theme.txt' /boot/grub/grub.cfg || fail "no theme in the menu"
+        grep -qx enable $D/login-calls 2>/dev/null && fail "the login screen was switched before anyone was in"
+        say "OK updated by the 2.0.2 Rekindle: new splash in both images, plain names, theme: $(grep -o "^menuentry '[^']*'" /boot/grub/grub.cfg | cut -d\' -f2 | tr '\n' ';')"
+        someone
+        for _ in $(seq 60); do good && break; sleep 5; done
+        good || fail "not marked good: $(loginctl list-sessions) $(cat /var/lib/rekindle/state.json)"
+        say "OK marked good"
+        for _ in $(seq 40); do [ -e $db ] && grep -qx enable $D/login-calls && break; sleep 3; done
+        [ -s $db ] && [ -s $db.sig ] || fail "no signed database: $(ls /var/lib/pacman/sync) $(journalctl -b -u rekindle-watch --no-pager | tail -20)"
+        pacman -Qu >$D/qu.log 2>&1
+        grep -qi 'does not exist\|warning.*forge-os' $D/qu.log && fail "pacman still warns: $(cat $D/qu.log)"
+        say "OK the signed [forge-os] database came, pacman says nothing about it"
+        [ "$(grep -cx enable $D/login-calls)" = 1 ] || fail "login: $(cat $D/login-calls)"
+        say "OK forge-login was enabled once, after good: $(cat /var/lib/rekindle/login.json)"
+        rm -f $db $db.sig
+        nic=$(ls /sys/class/net | grep -m1 '^en')
+        ip link set "$nic" down
+        watch_again
+        [ ! -e $db ] || fail "a database without a network"
+        journalctl -b -u rekindle-watch --no-pager | grep -q "could not be fetched yet" || fail "not said: $(journalctl -b -u rekindle-watch --no-pager | tail -15)"
+        systemctl is-failed rekindle-watch >/dev/null && fail "the watch service failed"
+        good || fail "no longer good"
+        say "OK no network: said once it could not be fetched, the service did not fail"
+        ip link set "$nic" up
+        for _ in $(seq 20); do ip route | grep -q default && break; sleep 1; done
+        watch_again
+        [ -s $db ] && [ -s $db.sig ] || fail "not fetched with the network back"
+        say "OK fetched when the network was back"
+        id=$(sed -n "s/.*spare kernel.*menuentry_id_option '\([^']*\)'.*/\1/p" /boot/grub/grub.cfg | head -1)
+        [ -n "$id" ] || fail "no id for the spare"
+        grub-reboot "$id" || fail "grub-reboot"
+        next spare
+        systemctl reboot
+        ;;
+    spare)
+        lts || fail "the spare did not start: $kernel"
+        say "OK the spare kernel starts: $kernel"
+        next default-again
+        systemctl reboot
+        ;;
+    default-again)
+        lts && fail "still the spare: $kernel"
+        say "OK the next start is the newest kernel again: $kernel"
+        json back >$D/back.log || fail "back: $(cat $D/back.log)"
+        next after-back
+        say "going back"
+        sleep 5
+        systemctl reboot
+        ;;
+    after-back)
+        lts && fail "started the spare: $kernel"
+        old_packages
+        look_old
+        sums | diff $D/sums - >$D/diff.log || fail "not as before: $(cat $D/diff.log)"
+        grep -qx disable $D/login-calls || fail "login not switched off: $(cat $D/login-calls)"
+        say "OK rekindle back: old menu (byte for byte), old splash and images, no theme on /boot; login calls: $(grep -v status $D/login-calls | tr '\n' ' ')"
+        say "done"
+        systemctl poweroff
+        ;;
+    esac
+    exit 0
+fi
+
 # SCENARIO=soname (vm/build.sh): Arch renames a library that Etch loads.
 if [ "$(cat $D/scenario)" = soname ]; then
     why="Etch still needs libforgetest.so.0; the system part waits for a new Etch."

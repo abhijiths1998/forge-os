@@ -1,38 +1,10 @@
 //! hearthctl: Hearth from the command line.
 //!
-//!   hearthctl state                      compositor state (windows, workspaces, outputs)
-//!   hearthctl fetch [options]          the fetch screen (forge-fetch --help)
-//!   hearthctl system                     daemon state (network, audio, battery, thermal, stats)
-//!   hearthctl watch [comp|daemon]        print events as they happen
-//!   hearthctl workspace <n> | next | prev
-//!   hearthctl move-to <n> [window]       move a window (default: focused) to a workspace
-//!   hearthctl focus|close|minimize|maximize|fullscreen [window]
-//!   hearthctl snap left|right|top|top-left|top-right|bottom-left|bottom-right|center|restore [window]
-//!   hearthctl tiling [workspace]         toggle tiling
-//!   hearthctl launch <command…>
-//!   hearthctl screenshot [path] [--window id] [--region x,y,w,h]
-//!   hearthctl wallpaper set <file|id> | next | prev | current | list [folder] [--json]
-//!   hearthctl wallpaper fav [file] [--off] | palette <file> | folders [add|remove <dir>]   (--json)
-//!   hearthctl wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]
-//!   hearthctl wallpaper download <source> <id> [--set] | key [<source> <key|--clear>]
-//!   hearthctl wallpaper rotate [--timer|--login|--now] | rotation [key=value…]
-//!   hearthctl wallpaper live [list] | <shader|file> | off | set key=value…
-//!   hearthctl lock | reload | quit
-//!   hearthctl keep-awake on|off       hearthctl lid open|closed   hearthctl on-battery on|off
-//!   hearthctl volume <0-150|+N|-N|mute|unmute|toggle>
-//!   hearthctl brightness <0-100|+N|-N>
-//!   hearthctl power-profile <name>    hearthctl thermal <profile>
-//!   hearthctl wifi on|off|scan        hearthctl bluetooth on|off
-//!   hearthctl bluetooth scan on|off | pair <addr> | forget <addr>
-//!   hearthctl dnd on|off              hearthctl dark on|off
-//!   hearthctl focus on [PROFILE] [--for 45m|--until 17:30] | off | status
-//!   hearthctl media play-pause|next|previous|stop
-//!   hearthctl power suspend|hibernate|reboot|shutdown|logout|lock
-//!   hearthctl config path|print|defaults
-//!   hearthctl test pointer x y | button press|release [right] | key <evdev>[+<evdev>…] | hold|let-go <evdev>
+//! `hearthctl --help` lists the commands (the table [`COMMANDS`] below);
+//! `hearthctl <command> --help` shows one.
 //!
-//! Output is human-readable; `--json` is not offered (use the forge-ipc
-//! crate for programs).
+//! Output is human-readable; `--json` is offered by `wallpaper` alone (use
+//! the forge-ipc crate for programs).
 
 use forge_ipc::{Client, Config, MediaAction, PowerAction, Reply, Request, SnapEdge, TEST_KEY_PRESS, TEST_KEY_RELEASE, comp_socket, daemon_socket};
 
@@ -42,6 +14,113 @@ fn main() {
         eprintln!("hearthctl: {e}");
         std::process::exit(1);
     }
+}
+
+/// One command: how it's used, and the options it knows (`valued` ones take
+/// the word after them).
+struct Command {
+    name: &'static str,
+    usage: &'static [&'static str],
+    flags: &'static [&'static str],
+    valued: &'static [&'static str],
+}
+
+const fn command(name: &'static str, usage: &'static [&'static str]) -> Command {
+    Command { name, usage, flags: &[], valued: &[] }
+}
+
+const COMMANDS: &[Command] = &[
+    command("state", &["state                      compositor state (windows, workspaces, outputs)"]),
+    command("fetch", &["fetch [options]            the fetch screen (hearthctl fetch --help)"]),
+    command("system", &["system                     daemon state (network, audio, battery, thermal, stats)"]),
+    command("watch", &["watch [comp|daemon]        print events as they happen"]),
+    command("workspace", &["workspace <n> | next | prev"]),
+    command("move-to", &["move-to <n> [window]       move a window (default: focused) to a workspace"]),
+    Command { name: "focus", usage: &["focus [window]             focus a window", "focus on [PROFILE] [--for 45m|--until 17:30] | off | status"], flags: &[], valued: &["--for", "--until"] },
+    command("close", &["close [window]"]),
+    command("minimize", &["minimize [window]"]),
+    command("maximize", &["maximize [window]"]),
+    command("fullscreen", &["fullscreen [window]"]),
+    command("snap", &["snap left|right|top|top-left|top-right|bottom-left|bottom-right|center|restore [window]"]),
+    command("tiling", &["tiling [workspace]         toggle tiling"]),
+    command("launch", &["launch <command…>"]),
+    Command { name: "screenshot", usage: &["screenshot [path] [--window id] [--region x,y,w,h]"], flags: &[], valued: &["--window", "--region"] },
+    Command {
+        name: "wallpaper",
+        usage: &[
+            "wallpaper set <file|id> | next | prev | current | list [folder] [--json]",
+            "wallpaper fav [file] [--off] | palette <file> | folders [add|remove <dir>]   (--json)",
+            "wallpaper search <wallhaven|nasa|unsplash|pexels> [words] [--anime] [--page N]",
+            "wallpaper download <source> <id> [--set] | key [<source> <key|--clear>]",
+            "wallpaper rotate [--timer|--login|--now] | rotation [key=value…]",
+            "wallpaper live [list] | <shader|file> | off | set key=value…",
+        ],
+        flags: &["--json", "--off", "--anime", "--set", "--clear", "--timer", "--login", "--now"],
+        valued: &["--page"],
+    },
+    command("lock", &["lock"]),
+    command("reload", &["reload                     read forge.toml again"]),
+    command("quit", &["quit                       end the session"]),
+    command("keep-awake", &["keep-awake on|off"]),
+    command("lid", &["lid open|closed"]),
+    command("on-battery", &["on-battery on|off"]),
+    command("volume", &["volume <0-150|+N|-N|mute|unmute|toggle>"]),
+    command("brightness", &["brightness <0-100|+N|-N>"]),
+    command("power-profile", &["power-profile <name>"]),
+    command("thermal", &["thermal <profile>"]),
+    command("wifi", &["wifi on|off|scan"]),
+    command("bluetooth", &["bluetooth on|off", "bluetooth scan on|off | pair <addr> | forget <addr>"]),
+    command("dnd", &["dnd on|off"]),
+    command("dark", &["dark on|off"]),
+    command("media", &["media play-pause|next|previous|stop"]),
+    command("power", &["power suspend|hibernate|reboot|shutdown|logout|lock"]),
+    command("config", &["config path|print|defaults"]),
+    command("test", &["test pointer x y | button press|release [right] | key <evdev>[+<evdev>…] | hold|let-go <evdev> | size <w> <h>"]),
+];
+
+fn usage<'a>(commands: impl IntoIterator<Item = &'a Command>) -> String {
+    commands.into_iter().flat_map(|c| c.usage).map(|u| format!("  hearthctl {u}\n")).collect()
+}
+
+/// Looks at the whole line before anything is done: the help to print, or
+/// None to carry on; an unknown command or option is refused.
+fn check(args: &[String]) -> Result<Option<String>, String> {
+    let help = |a: &str| a == "--help" || a == "-h";
+    let cmd = args.first().map(String::as_str);
+    let Some(name) = cmd.filter(|c| !help(c) && *c != "help") else {
+        let one = args.get(1).and_then(|n| COMMANDS.iter().find(|c| c.name == n));
+        return Ok(Some(match one {
+            Some(c) => usage([c]),
+            None => format!("hearthctl: Hearth from the command line.\n\n{}", usage(COMMANDS)),
+        }));
+    };
+    let Some(command) = COMMANDS.iter().find(|c| c.name == name) else {
+        return Err(format!("unknown command {name} (hearthctl --help)"));
+    };
+    let mut rest = args[1..].iter().map(String::as_str);
+    // What follows these belongs to the other program, past its name.
+    if name == "fetch" {
+        return Ok(None);
+    }
+    if name == "launch" {
+        return match rest.next() {
+            Some(a) if help(a) => Ok(Some(usage([command]))),
+            Some(a) if a.starts_with('-') => Err(format!("unknown option {a} (hearthctl launch --help)")),
+            _ => Ok(None),
+        };
+    }
+    if args[1..].iter().any(|a| help(a)) {
+        return Ok(Some(usage([command])));
+    }
+    while let Some(a) = rest.next() {
+        if command.valued.contains(&a) {
+            rest.next();
+        } else if a.len() > 1 && a.starts_with('-') && a.parse::<f64>().is_err() && !command.flags.contains(&a) {
+            // (A number is a value: `brightness -10`.)
+            return Err(format!("unknown option {a} (hearthctl {name} --help)"));
+        }
+    }
+    Ok(None)
 }
 
 enum Target {
@@ -66,7 +145,11 @@ fn num<T: std::str::FromStr>(s: Option<&String>, what: &str) -> Result<T, String
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let cmd = args.first().map(String::as_str).unwrap_or("help");
+    if let Some(help) = check(args)? {
+        print!("{help}");
+        return Ok(());
+    }
+    let cmd = args.first().map(String::as_str).unwrap_or_default();
     let a = |i: usize| args.get(i);
     use Request as R;
     let (target, req) = match cmd {
@@ -136,7 +219,8 @@ fn run(args: &[String]) -> Result<(), String> {
                         region = Some(forge_ipc::Rect { x: v[0], y: v[1], w: v[2], h: v[3] });
                         i += 1;
                     }
-                    p => path = Some(std::path::absolute(p).map_err(|e| e.to_string())?.to_string_lossy().into_owned()),
+                    p if path.is_none() => path = Some(std::path::absolute(p).map_err(|e| e.to_string())?.to_string_lossy().into_owned()),
+                    p => return Err(format!("one path only, not also {p}")),
                 }
                 i += 1;
             }
@@ -245,10 +329,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Some("size") => (Target::Comp, R::TestOutputSize { width: num(a(2), "width")?, height: num(a(3), "height")? }),
             _ => return Err("test pointer|button|key|hold|let-go|size".into()),
         },
-        _ => {
-            print!("{}", include_str!("main.rs").lines().skip(2).take_while(|l| l.starts_with("//!")).map(|l| format!("{}\n", l.trim_start_matches("//!").trim_start_matches(' '))).collect::<String>());
-            return Ok(());
-        }
+        other => return Err(format!("unknown command {other} (hearthctl --help)")),
     };
     let path = match target {
         Target::Comp => comp_socket(),
@@ -342,6 +423,52 @@ mod tests {
         assert_eq!(ask("off"), Ok(Request::SetFocus { enabled: false, profile: String::new(), minutes: None, until_ms: None }));
         for bad in ["on --for", "on --for soon", "on --until 25:00", "on --for 5 --until 17:00", "off Study", "maybe", "on --x"] {
             assert!(ask(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn line(words: &str) -> Result<Option<String>, String> {
+        check(&words.split(' ').map(String::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn every_command_answers_help_and_refuses_unknown_options() {
+        for c in COMMANDS {
+            let name = c.name;
+            // fetch hands its line to forge-fetch, which answers itself.
+            if name == "fetch" {
+                assert_eq!(line("fetch --help"), Ok(None));
+                continue;
+            }
+            for asked in [format!("{name} --help"), format!("{name} -h"), format!("help {name}")] {
+                let help = line(&asked).unwrap().unwrap_or_else(|| panic!("{asked} would run"));
+                assert!(help.contains(&format!("hearthctl {name}")), "{asked}: {help}");
+            }
+            for bad in [format!("{name} --bogus"), format!("{name} -x")] {
+                assert!(line(&bad).is_err(), "{bad}");
+            }
+            assert_eq!(line(name), Ok(None), "{name}");
+        }
+    }
+
+    #[test]
+    fn help_and_options_anywhere_on_the_line() {
+        for asked in ["--help", "-h", "help"] {
+            assert!(line(asked).unwrap().unwrap().contains("hearthctl screenshot"), "{asked}");
+        }
+        assert!(check(&[]).unwrap().is_some());
+        for asked in ["screenshot /tmp/a.png --help", "screenshot --window 3 -h", "wallpaper set --help", "power reboot --help", "test key 30 -h", "quit now --help"] {
+            assert!(line(asked).unwrap().is_some(), "{asked}");
+        }
+        for bad in ["screenshot --windw 3", "power reboot --force", "wallpaper next --jsn", "frobnicate", "frobnicate --help", "launch --wait foot"] {
+            assert!(line(bad).is_err(), "{bad}");
+        }
+        // Values and other programs' options are left alone.
+        for good in [
+            "brightness -10", "volume +5", "test pointer -5 3", "screenshot --region -1920,0,10,10 a.png",
+            "launch foot --help", "launch env -u X foot", "focus on Study --for 45m",
+            "wallpaper search nasa mars --anime --page 2 --json", "wallpaper rotate --login", "wallpaper key nasa --clear",
+        ] {
+            assert_eq!(line(good), Ok(None), "{good}");
         }
     }
 
@@ -445,7 +572,8 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
         Some("rotation") => {
             let mut st = forge_wallpaper::Settings::load();
             let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1");
-            for kv in &args[1..] {
+            let pairs: Vec<&String> = args[1..].iter().filter(|a| *a != "--json").collect();
+            for kv in &pairs {
                 let (k, v) = kv.split_once('=').ok_or(format!("{kv}: key=value (hearthctl wallpaper rotation)"))?;
                 let (r, t) = (&mut st.rotation, &mut st.times);
                 let opt = |v: &str| (!v.is_empty()).then(|| v.to_string());
@@ -465,7 +593,7 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
                     _ => return Err(format!("{kv}? source, order=shuffle|order, interval=off|15m|30m|hourly|daily@HH:MM, login, fullscreen, games, dnd (=on|off), morning/day/evening/night=<file|id>, dark=on|off")),
                 }
             }
-            if args.len() > 1 {
+            if !pairs.is_empty() {
                 st.save()?;
             }
             let (r, t) = (&st.rotation, &st.times);
@@ -491,9 +619,13 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
                     println!("now: {}  ({} fps, scale {})", if l.source.is_empty() { "off" } else { &l.source }, l.fps, l.scale);
                     let yes = |b: bool| if b { "on" } else { "off" };
                     println!(
-                        "pause: fullscreen={} games={} battery={} battery_below={} low_power={}",
-                        yes(l.pause_fullscreen), yes(l.pause_games), yes(l.pause_on_battery), l.battery_below, yes(l.pause_low_power)
+                        "pause: fullscreen={} games={} battery={} low_battery={} battery_below={} low_power={}",
+                        yes(l.pause_fullscreen), yes(l.pause_games), yes(l.pause_on_battery), yes(l.pause_low_battery), l.battery_below, yes(l.pause_low_power)
                     );
+                    println!("place: {}", l.place.as_deref().unwrap_or("auto (the timezone's)"));
+                    if let Some(why) = live::status() {
+                        println!("status: {why}");
+                    }
                     for (name, path) in live::shaders() {
                         println!("  {name:<14} {}", path.display());
                     }
@@ -502,18 +634,24 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
                 Some("set") => {
                     let mut st = forge_wallpaper::Settings::load();
                     let on = |v: &str| matches!(v, "on" | "true" | "yes" | "1");
-                    for kv in &args[2..] {
+                    for kv in args[2..].iter().filter(|a| *a != "--json") {
                         let (k, v) = kv.split_once('=').ok_or(format!("{kv}: key=value"))?;
                         let l = &mut st.live;
                         match k {
                             "fps" => l.fps = v.parse().map_err(|_| "fps: a number")?,
-                            "scale" => l.scale = v.parse().map_err(|_| "scale: 0.1-1")?,
+                            "scale" => l.scale = v.parse().map_err(|_| "scale: 0.1-2")?,
                             "fullscreen" => l.pause_fullscreen = on(v),
                             "games" => l.pause_games = on(v),
                             "battery" => l.pause_on_battery = on(v),
+                            "low_battery" => l.pause_low_battery = on(v),
                             "battery_below" => l.battery_below = v.parse().map_err(|_| "battery_below: a percent")?,
                             "low_power" => l.pause_low_power = on(v),
-                            _ => return Err(format!("{k}? fps, scale, fullscreen, games, battery, battery_below, low_power")),
+                            "place" if v.is_empty() || v == "auto" => l.place = None,
+                            "place" => {
+                                live::parse_place(v)?;
+                                l.place = Some(v.to_string());
+                            }
+                            _ => return Err(format!("{k}? fps, scale, fullscreen, games, battery, low_battery, battery_below, low_power, place")),
                         }
                     }
                     st.save()?;

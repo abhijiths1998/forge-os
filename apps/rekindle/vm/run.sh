@@ -44,7 +44,7 @@ deadline=$((SECONDS + ${VM_LIMIT:-1500}))
 while ((SECONDS < deadline)); do
     sleep 1
     if [[ -d $D/shots ]] && kill -0 "$qemu" 2>/dev/null && grep -aq "installing with the screen" "$log" "$D/boot.log"; then
-        printf 'screendump %s/shots/%03d.png -f png\n' "$D" $((++shot)) >"$D/monitor.in"
+        printf 'screendump %s/shots/%03d.png -f png\n' "$D" $((++shot)) 1<>"$D/monitor.in"   # read and write: never blocks, also once qemu is gone
     fi
     now=$(stat -c %s "$D/boot.log" 2>/dev/null || echo 0)
     if ((now == size)); then quiet=$((quiet + 1)); else quiet=0 size=$now; fi
@@ -55,6 +55,8 @@ while ((SECONDS < deadline)); do
     elif ((!pulled)) && grep -aq "installing, and the power will go" "$log" "$D/boot.log" &&
         cat "$log" "$D/boot.log" | sed -n '/installing, and the power will go/,$p' | grep -aqE "(upgrading|installing) (hearth|linux)"; then
         pulled=1 again="POWER CUT while pacman was writing"
+    elif grep -aq "^VMCUT" "$D/boot.log"; then
+        again="POWER CUT in forge-start's hook"
     elif ((quiet > patience)); then
         again="nothing for 100 seconds: somebody pulls the plug"
     fi

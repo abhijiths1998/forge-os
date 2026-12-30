@@ -114,6 +114,8 @@ pub struct Forge {
     pub ipc: Ipc,
     /// Where to save the next frame as a PNG, and which part (IPC).
     pub screenshot: Option<(std::path::PathBuf, Option<forge_ipc::Rect>)>,
+    /// Who asked for it over IPC and waits to hear that it's written.
+    pub screenshot_waiting: Option<crate::ipc::Waiting>,
     /// What the pointer looks like, as the client under it asked.
     pub cursor_status: smithay::input::pointer::CursorImageStatus,
     pub dmabuf: Option<(smithay::wayland::dmabuf::DmabufState, smithay::wayland::dmabuf::DmabufGlobal)>,
@@ -349,6 +351,7 @@ impl Forge {
             last_bar_click: None,
             ipc,
             screenshot: None,
+            screenshot_waiting: None,
             cursor_status: smithay::input::pointer::CursorImageStatus::default_named(),
             dmabuf: None,
             udev: None,

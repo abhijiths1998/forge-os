@@ -2419,7 +2419,10 @@ fn files_from_before_the_weekly_rhythm_load() {
     );
     let (ok, st) = s.pc.client(&["status"]);
     assert!(ok, "{st}");
-    assert_eq!(st["settings"], serde_json::from_str::<serde_json::Value>(settings).unwrap());
+    // What was chosen is kept; the security check, new since, starts on.
+    let mut kept = serde_json::from_str::<serde_json::Value>(settings).unwrap();
+    kept["security"] = true.into();
+    assert_eq!(st["settings"], kept);
     assert_eq!((st["available"]["download_bytes"].as_u64(), &st["available"]["forge_bytes"]), (Some(7), &serde_json::Value::Null));
     assert_eq!(st["choices"], serde_json::Value::Null, "{st}");
     s.pc.arch(&[libfoo(&s.pk, "2-1")]);
@@ -2699,4 +2702,294 @@ fn a_lock_left_by_a_cut_clean_up_is_cleared_at_the_next_start() {
     let got = s.pc.installed();
     assert!(!lock.exists() && GONE.iter().all(|n| !there(&got, n)), "{got} {}", s.pc.cleanup());
     assert_ne!(s.pc.cleanup()["removing"], true);
+}
+
+// ---------- Forge's login screen, switched once an update is good ----------
+
+impl Computer {
+    /// Stands for the `forge-login` package: says what `login-status` holds.
+    fn login_package(&self, status: &str) {
+        let d = self.dir.display();
+        let path = self.root().join("usr/bin/forge-login");
+        write(&path, format!(
+            "#!/bin/sh\nD={d}\necho \"$1\" >>$D/login-calls\ncase $1 in\n\
+             status) cat $D/login-status ;;\n\
+             enable) [ ! -f $D/login-fail ] || {{ echo 'forge-login: Hearth is too old' >&2; exit 1; }}; echo forge >$D/login-status ;;\n\
+             disable) [ ! -f $D/login-fail ] || exit 1; echo sddm >$D/login-status ;;\nesac\n"
+        ));
+        ok(Command::new("chmod").arg("+x").arg(&path));
+        self.login_says(status);
+    }
+
+    fn login_says(&self, status: &str) {
+        write(self.dir.join("login-status"), format!("{status}\n"));
+    }
+
+    /// What was asked of it besides `status`.
+    fn login_changes(&self) -> Vec<String> {
+        read(self.dir.join("login-calls")).lines().filter(|l| *l != "status").map(String::from).collect()
+    }
+}
+
+/// 2.1 installed, not yet seen to work, and it brought forge-login.
+fn login_update(name: &str, status: &str) -> Start {
+    let s = start(name);
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    s.pc.login_package(status);
+    s
+}
+
+#[test]
+fn the_login_screen_is_switched_once_and_only_after_the_update_is_good() {
+    let s = login_update("login", "sddm");
+    // Nobody has logged in: not good, so nothing is asked of forge-login.
+    s.pc.helper(&["watch"], b"");
+    assert_eq!(s.pc.root_state()["phase"], "installed");
+    assert_eq!(s.pc.login_changes(), Vec::<String>::new());
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    assert_eq!(s.pc.login_changes(), ["enable"]);
+    // A login screen that lets nobody in does not take the update back.
+    std::fs::remove_file(s.pc.dir.join("session")).unwrap();
+    for _ in 0..4 {
+        s.pc.helper(&["watch"], b"");
+    }
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    // Switched off by hand: it stays off.
+    s.pc.login_says("sddm");
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), ["enable"]);
+}
+
+#[test]
+fn a_login_screen_that_failed_or_is_someone_elses_is_left_alone() {
+    for status in ["fallback", "other", "forge"] {
+        let s = login_update(&format!("login-{status}"), status);
+        s.pc.next_start();
+        s.pc.login_says("sddm");
+        s.pc.next_start();
+        assert_eq!(s.pc.login_changes(), Vec::<String>::new(), "{status}");
+    }
+}
+
+#[test]
+fn a_login_screen_that_comes_later_or_says_no_is_asked_again() {
+    let s = login_update("login-later", "sddm");
+    std::fs::remove_file(s.pc.root().join("usr/bin/forge-login")).unwrap();
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    s.pc.login_package("sddm");
+    write(s.pc.dir.join("login-fail"), "");
+    let said = s.pc.next_start();
+    assert!(said.contains("Hearth is too old"), "{said}");
+    std::fs::remove_file(s.pc.dir.join("login-fail")).unwrap();
+    s.pc.next_start();
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), ["enable", "enable"]);
+}
+
+#[test]
+fn a_person_who_keeps_sddm_keeps_it() {
+    let s = login_update("login-no", "sddm");
+    write(s.pc.root().join("var/lib/rekindle/choices.json"), r#"{"keep_sddm":true}"#);
+    s.pc.next_start();
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), Vec::<String>::new());
+}
+
+#[test]
+fn going_back_switches_off_the_login_screen_first() {
+    for fails in [false, true] {
+        let s = login_update(&format!("login-back-{fails}"), "sddm");
+        s.pc.next_start();
+        if fails {
+            write(s.pc.dir.join("login-fail"), "");
+        }
+        let (ok, st) = s.pc.client(&["back"]);
+        assert!(ok, "{st}");
+        old_system(&s.pc);
+        assert_eq!(s.pc.login_changes(), ["enable", "disable"]);
+        // The system gone back to does not switch it on again, whatever it gets.
+        let kept = read(s.pc.root().join("var/lib/rekindle/login.json"));
+        assert!(kept.contains("went back"), "{kept}");
+    }
+}
+
+#[test]
+fn going_back_without_forge_login_still_works() {
+    let s = login_update("login-gone", "sddm");
+    s.pc.next_start();
+    std::fs::remove_file(s.pc.root().join("usr/bin/forge-login")).unwrap();
+    let (ok, st) = s.pc.client(&["back"]);
+    assert!(ok, "{st}");
+    old_system(&s.pc);
+}
+
+// ---------------------------------------------------------------------------
+// The security check and the firewall's one notice.
+
+/// An entry of Arch's security list.
+fn advisory(package: &str, severity: &str, fixed: Option<&str>, status: &str) -> serde_json::Value {
+    serde_json::json!({ "name": "AVG-1", "packages": [package], "status": status, "severity": severity,
+        "type": "arbitrary code execution", "affected": "1-1", "fixed": fixed, "ticket": null,
+        "issues": ["CVE-2026-1"], "advisories": [] })
+}
+
+/// vim and curl 1-1 installed, Arch has 2-1; libfoo and heldpkg beside them.
+fn exposed(name: &str) -> Start {
+    let s = start(name);
+    let at = |v: &str| {
+        ["vim", "curl", "heldpkg"].map(|n| package(&s.pk, n, v, &[(&format!("usr/share/{n}"), v.as_bytes())], &[]))
+    };
+    s.pc.install(&at("1-1"));
+    s.pc.arch(&at("2-1"));
+    write(s.pc.root().join("usr/share/rekindle/advisories"), format!("{}/advisories.json", s.pc.feed.url));
+    s
+}
+
+fn advise(s: &Start, list: &[serde_json::Value]) {
+    write(s.pc.dir.join("feed/advisories.json"), serde_json::to_vec(list).unwrap());
+}
+
+/// The security notices, and nothing else that was shown.
+fn warned(s: &Start) -> Vec<String> {
+    std::fs::read_to_string(s.pc.dir.join("notified"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.contains("ecurity"))
+        .map(str::to_string)
+        .collect()
+}
+
+fn listed(status: &serde_json::Value) -> Vec<(String, String)> {
+    status["security"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["package"].as_str().unwrap().into(), i["severity"].as_str().unwrap().into()))
+        .collect()
+}
+
+fn asked(s: &Start) -> usize {
+    s.pc.feed.log.lock().unwrap().iter().filter(|l| l.starts_with("advisories.json")).count()
+}
+
+#[test]
+fn a_critical_fix_is_said_at_once_and_once_the_rest_once_a_week() {
+    let s = exposed("sec-urgent");
+    advise(&s, &[advisory("curl", "High", Some("2-1"), "Fixed")]);
+    s.pc.client(&["check", "--scheduled"]);
+    assert_eq!(warned(&s).len(), 1, "{:?}", warned(&s));
+    assert!(warned(&s)[0].contains("Security fixes are waiting The next update makes curl safer."), "{:?}", warned(&s));
+    let (_, st) = s.pc.client(&["status"]);
+    assert_eq!(listed(&st), [("curl".into(), "high".into())]);
+    assert_eq!(st["security"]["items"][0]["fixed"], "2-1");
+
+    // A day later the list is fetched again, and has something worse.
+    advise(&s, &[advisory("curl", "High", Some("2-1"), "Fixed"), advisory("vim", "Critical", Some("2-1"), "Fixed")]);
+    s.pc.client_later(1, &["check", "--scheduled"]);
+    let w = warned(&s);
+    assert!(w.len() == 2 && w[1].contains("urgent security fix") && w[1].contains("a critical problem in vim"), "{w:?}");
+    assert_eq!(asked(&s), 2);
+    s.pc.client_later(2, &["check", "--scheduled"]);
+    assert_eq!(warned(&s).len(), 2, "said once");
+    s.pc.client_later(10, &["check", "--scheduled"]);
+    assert_eq!(warned(&s).len(), 3, "a week later, the ordinary one");
+    let (_, st) = s.pc.client(&["status"]);
+    assert_eq!(listed(&st), [("vim".into(), "critical".into()), ("curl".into(), "high".into())]);
+
+    // Updated by hand: what is fixed is not listed any more.
+    s.pc.install(&[package(&s.pk, "vim", "2-1", &[("usr/share/vim", b"2-1")], &[])]);
+    let (_, st) = s.pc.client(&["status"]);
+    assert_eq!(listed(&st), [("curl".into(), "high".into())]);
+}
+
+#[test]
+fn nothing_is_said_that_an_update_here_would_not_fix() {
+    let s = exposed("sec-nothing");
+    advise(&s, &[
+        advisory("curl", "Critical", None, "Vulnerable"),
+        advisory("curl", "Critical", Some("3-1"), "Testing"),
+        advisory("curl", "Critical", Some("1-1"), "Fixed"),
+        advisory("curl", "Critical", Some("2-1"), "Not affected"),
+        advisory("heldpkg", "Critical", Some("2-1"), "Fixed"),
+        advisory("notinstalled", "Critical", Some("2-1"), "Fixed"),
+    ]);
+    s.pc.client(&["check", "--scheduled"]);
+    assert_eq!(warned(&s), Vec::<String>::new());
+    let (_, st) = s.pc.client(&["status"]);
+    assert!(listed(&st).is_empty() && st["security"]["checked"].as_u64().unwrap() > 0, "{st}");
+}
+
+#[test]
+fn the_check_is_quiet_in_a_game_or_focus_and_on_a_metered_line_and_can_be_switched_off() {
+    let s = exposed("sec-quiet");
+    advise(&s, &[advisory("vim", "Critical", Some("2-1"), "Fixed")]);
+    write(s.pc.dir.join("metered"), "u 1");
+    s.pc.client(&["check", "--scheduled"]);
+    assert_eq!((asked(&s), warned(&s).len()), (0, 0));
+    std::fs::remove_file(s.pc.dir.join("metered")).unwrap();
+
+    let state = s.pc.home().join("state/forge");
+    for (file, text) in [("dnd.json", r#"{"enabled":true}"#), ("focus.json", r#"{"session":{"profile":{}}}"#)] {
+        write(state.join(file), text);
+        s.pc.client_later(1, &["check", "--scheduled"]);
+        assert_eq!((asked(&s), warned(&s).len()), (0, 0), "{file}");
+        std::fs::remove_file(state.join(file)).unwrap();
+    }
+    // Afterwards, once.
+    write(state.join("dnd.json"), r#"{"enabled":false}"#);
+    write(state.join("focus.json"), r#"{"session":null}"#);
+    s.pc.client_later(1, &["check", "--scheduled"]);
+    s.pc.client_later(1, &["check", "--scheduled"]);
+    assert_eq!(warned(&s).len(), 1, "{:?}", warned(&s));
+
+    let (ok, st) = s.pc.client(&["settings", "security", "off"]);
+    assert!(ok, "{st}");
+    assert_eq!(st["settings"]["security"], false);
+    assert!(listed(&st).is_empty());
+    let before = asked(&s);
+    s.pc.client_later(20, &["check", "--scheduled"]);
+    s.pc.client_later(20, &["check"]);
+    assert_eq!((asked(&s), warned(&s).len()), (before, 1));
+}
+
+#[test]
+fn a_list_that_cannot_be_read_or_reached_is_silent() {
+    let s = exposed("sec-bad");
+    for bad in [&b"<html>sign in to the hotel</html>"[..], b"[{\"packages\":[\"vim\"]}]", b""] {
+        write(s.pc.dir.join("feed/advisories.json"), bad);
+        let (ok, st) = s.pc.client(&["check"]);
+        assert!(ok, "{st}");
+        s.pc.client_later(1, &["check", "--scheduled"]);
+        assert_eq!(warned(&s).len(), 0);
+        assert!(st["error"].is_null(), "{st}");
+    }
+    // Far more than such a list can be.
+    let big = std::fs::File::create(s.pc.dir.join("feed/advisories.json")).unwrap();
+    big.set_len(17 << 20).unwrap();
+    s.pc.client_later(3, &["check", "--scheduled"]);
+    std::fs::remove_file(s.pc.dir.join("feed/advisories.json")).unwrap();
+    s.pc.client_later(5, &["check", "--scheduled"]);
+    assert_eq!(warned(&s).len(), 0);
+    let (_, st) = s.pc.client(&["status"]);
+    assert!(listed(&st).is_empty(), "{st}");
+}
+
+#[test]
+fn the_firewall_switching_itself_on_is_said_once() {
+    let s = start("sec-firewall");
+    let conf = s.pc.root().join("etc/forge-firewall.conf");
+    let told = || std::fs::read_to_string(s.pc.dir.join("notified")).unwrap_or_default().matches("The firewall is now on").count();
+    write(&conf, "enabled=no\nfirst=other:ufw\n");
+    s.pc.client(&["welcome"]);
+    assert_eq!(told(), 0);
+    write(&conf, "enabled=yes\nfirst=on\n");
+    s.pc.client(&["welcome"]);
+    s.pc.client(&["welcome"]);
+    assert_eq!(told(), 1);
 }

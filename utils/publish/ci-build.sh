@@ -15,7 +15,7 @@ FLUTTER_URL=https://storage.googleapis.com/flutter_infra_release/releases/stable
 FLUTTER_SHA256=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
 
 # github-cli: the publishing tests run release.sh, which wants it there.
-pacman -Syu --noconfirm --needed git jq curl rust bubblewrap unzip which github-cli
+pacman -Syu --noconfirm --needed git jq curl rust bubblewrap unzip which github-cli nftables iproute2 iputils python
 useradd -m builder
 cp -a /src /work/repo
 mkdir -p /work/dist /work/previous
@@ -125,6 +125,11 @@ for name in $built; do
         flutter_test "$root/de/settings"
     fi
 done
+# The firewall against real packets, in namespaces of its own.
+if grep -qx forge-firewall <<<"$built"; then
+    echo "==> the firewall's tests"
+    as_builder "$root/packages/forge-firewall/test/run.sh" || failed+=("the firewall's tests")
+fi
 # The updater's tests act as root in a namespace of their own.
 echo "==> the updater's tests"
 as_builder unshare -rm cargo test --locked --no-fail-fast --manifest-path "$root/apps/rekindle/Cargo.toml" --all-features --workspace ||

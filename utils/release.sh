@@ -31,8 +31,8 @@
 #
 # Every release holds every package of its database, each with its signature,
 # so that pacman can take them all from the newest one. It is uploaded as a
-# draft, checked, and only then published; after an interrupted upload, run the
-# same command again.
+# draft, four files at a time, checked, and only then published; after an
+# interrupted upload, run the same command again.
 #
 # Notes are lines of "Title: text". The first release needs no previous one.
 set -euo pipefail
@@ -188,7 +188,7 @@ while (($#)); do
         --build-only) build_only=$2; shift ;;
         --from-github) from_github=1 ;;
         --yes) yes=1 ;;
-        -h | --help) sed -n '2,37p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,38p' "$0"; exit 0 ;;
         -*) die "unknown option $1" ;;
         *) [[ -z $version ]] || die "one version"; version=$1 ;;
     esac
@@ -402,23 +402,76 @@ ship() {
     # A draft, which nobody is given, takes the files; only when all of them are
     # there is it published, in one step, and only then the list that points at it.
     on_github() { gh release view "$tag" --repo "$REPO_NAME" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'; }
+    # One connection alone is often far slower than the line.
+    at_once=4
+    [[ -z ${FORGE_UPLOAD_AT_ONCE:-} ]] || ((!testing)) || at_once=$FORGE_UPLOAD_AT_ONCE
+    # The window reads how far it is from the end of this line.
+    said() { # speed-or-words
+        echo "==> uploading $1: $count of ${#assets[@]} files, $((done_bytes / 1000000)) of $((all / 1000000)) MB done"
+    }
+    # The files of "todo", several at a time, in that order. After a failure no
+    # other is started, and the ones under way are waited for.
+    upload() {
+        local i=0 f pid code sent=0 failed="" start ms
+        local -A running=()
+        trap 'kill $(jobs -p) 2>/dev/null; exit 130' INT TERM HUP
+        start=$(date +%s%3N)
+        ((!${#todo[@]})) || said "$at_once at once"
+        while ((i < ${#todo[@]} || ${#running[@]})); do
+            while [[ -z $failed ]] && ((i < ${#todo[@]} && ${#running[@]} < at_once)); do
+                f=${todo[i]} i=$((i + 1))
+                echo "  sending ${f##*/} ($(numfmt --to=si "${size[$f]}")B)"
+                gh release upload "$tag" --repo "$REPO_NAME" --clobber "$f" &
+                running[$!]=$f
+            done
+            ((${#running[@]})) || break
+            code=0
+            wait -n -p pid "${!running[@]}" || code=$?
+            f=${running[$pid]}
+            unset "running[$pid]"
+            if ((code)); then
+                failed=${f##*/}
+                continue
+            fi
+            count=$((count + 1)) done_bytes=$((done_bytes + size[$f])) sent=$((sent + size[$f]))
+            ms=$(($(date +%s%3N) - start))
+            said "at $(awk -v b="$sent" -v ms="$ms" 'BEGIN { printf "%.1f", b / 1000 / (ms ? ms : 1) }') MB/s"
+        done
+        trap - INT TERM HUP
+        [[ -z $failed ]] || die "the upload of $failed stopped. $tag is still a draft: run the same command again to finish it"
+    }
+    # Whether GitHub has exactly this file. Where it gives no checksum, the file
+    # is fetched back and compared.
+    arrived() { # file
+        local name=${1##*/}
+        ! grep -qxF "$name ${size[$1]} sha256:${hash[$1]}" <<<"$have" || return 0
+        grep -qxF -e "$name ${size[$1]} null" -e "$name ${size[$1]} " <<<"$have" || return 1
+        rm -rf "$OUT/check"
+        mkdir -p "$OUT/check"
+        gh release download "$tag" --repo "$REPO_NAME" --dir "$OUT/check" --pattern "$name" || return 1
+        [[ $(sum "$OUT/check/$name") == "${hash[$1]}" ]]
+    }
     publish() {
-        local f name line have want=" " latest=--latest n=0 size=0 all=0 sent=0
+        local f name have want=" " latest=--latest count=0 done_bytes=0 all=0 todo=() largest
+        local -A size=() hash=()
         [[ -n $draft ]] || gh release create "$tag" --repo "$REPO_NAME" --draft --title "Forge $version" --notes-file "$notes" \
             --target "$(git -C "$ROOT" rev-parse HEAD)"
         have=$(on_github)
-        for f in "${assets[@]}"; do all=$((all + $(stat -c %s "$f"))); done
         for f in "${assets[@]}"; do
-            name=$(basename "$f")
-            want+="$name "
-            n=$((n + 1)) sent=$((sent + size)) size=$(stat -c %s "$f")
-            line="$name $size sha256:$(sum "$f")"
-            ! grep -qxF "$line" <<<"$have" || continue
-            # The window reads how far it is from this line.
-            echo "==> uploading $name ($(numfmt --to=si "$size")B), file $n of ${#assets[@]}, $((sent / 1000000)) of $((all / 1000000)) MB done"
-            gh release upload "$tag" --repo "$REPO_NAME" --clobber "$f" ||
-                die "the upload stopped. $tag is still a draft: run the same command again to finish it"
+            size[$f]=$(stat -c %s "$f") hash[$f]=$(sum "$f") all=$((all + size[$f]))
+            want+="${f##*/} "
         done
+        # The largest first, so that none is left over at the end. What is up
+        # already and identical stays.
+        mapfile -t largest < <(for f in "${assets[@]}"; do echo "${size[$f]} $f"; done | sort -s -k1,1nr | cut -d' ' -f2-)
+        for f in "${largest[@]}"; do
+            if grep -qxF "${f##*/} ${size[$f]} sha256:${hash[$f]}" <<<"$have"; then
+                count=$((count + 1)) done_bytes=$((done_bytes + size[$f]))
+            else
+                todo+=("$f")
+            fi
+        done
+        upload
         echo "==> checking what GitHub has, then making it public"
         # What an earlier try left and this one has no use for.
         while read -r name _; do
@@ -426,11 +479,7 @@ ship() {
         done <<<"$have"
         have=$(on_github)
         for f in "${assets[@]}"; do
-            name=$(basename "$f")
-            line="$name $(stat -c %s "$f")"
-            # GitHub does not give a checksum for every asset; the size is given.
-            grep -qxF -e "$line sha256:$(sum "$f")" -e "$line null" -e "$line " <<<"$have" ||
-                die "$name is not right on GitHub. $tag is still a draft: run the same command again"
+            arrived "$f" || die "${f##*/} is not right on GitHub. $tag is still a draft: run the same command again"
         done
         (($(grep -c . <<<"$have") == ${#assets[@]})) || die "$tag has other files than these. It is still a draft"
         # pacman takes its packages from Latest: only what every computer gets.

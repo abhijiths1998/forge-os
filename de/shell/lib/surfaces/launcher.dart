@@ -1,4 +1,4 @@
-// The launcher (Super, or the Forge button): fuzzy app search, a
+// The search (Super+Space): fuzzy app search, a
 // calculator, recent files, file search (by name and by what is inside),
 // Ask (the local model) and every app one key away.
 

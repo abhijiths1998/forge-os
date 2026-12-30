@@ -27,6 +27,16 @@ class Desktop {
     return r ?? const [];
   }
 
+  /// Lets phones through Forge's firewall; the system asks for the password.
+  Future<bool> allowPhones() async {
+    try {
+      final r = await Process.run('pkexec', ['/usr/bin/forge-firewall', 'allow', 'phones']);
+      return r.exitCode == 0;
+    } on ProcessException {
+      return false;
+    }
+  }
+
   /// Opens a folder or file the user asked for, in their own app for it.
   Future<bool> open(String path) async {
     for (final command in ['ingot', 'forge-files', 'xdg-open']) {

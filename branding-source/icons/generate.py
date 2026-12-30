@@ -60,6 +60,10 @@ APPS = [
     ("org.forgeos.diecast", "diecast", "#8f93e6", "#4c4aa8", "apps/diecast/data/icons"),
     ("org.forgeos.weld", "weld", "#6f9fdb", "#33528f", "apps/weld/data/icons"),
     ("org.forgeos.smelter", "smelter", "#de8a6e", "#7f3847", "apps/smelter/data/icons"),
+    ("org.forgeos.foundry", "foundry", "#97a4f8", "#5a68c6", "apps/foundry/data/icons"),
+    ("org.forgeos.lattice", "lattice", "#5cc391", "#2a835b", "apps/foundry/data/icons"),
+    ("org.forgeos.showpiece", "showpiece", "#f5a47e", "#c4603a", "apps/foundry/data/icons"),
+    ("org.forgeos.typecast", "typecast", "#7ba6f5", "#3d6cc4", "apps/foundry/data/icons"),
 ]
 
 GAMES = [

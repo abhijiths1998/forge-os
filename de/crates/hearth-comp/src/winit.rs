@@ -270,7 +270,21 @@ pub fn clear_colour(state: &Forge) -> [f32; 4] {
 }
 
 /// The IPC screenshot: the output, or a region of it (logical, global), as a PNG.
+/// Whoever asked over IPC hears how it went.
 pub fn screenshot(
+    state: &mut Forge,
+    renderer: &mut GlesRenderer,
+    output: &Output,
+    glass: Option<&crate::glass::Glass>,
+    path: &std::path::Path,
+    region: Option<forge_ipc::Rect>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let result = save_screenshot(state, renderer, output, glass, path, region);
+    state.screenshot_done(path, result.as_ref().copied().map_err(|e| e.to_string()));
+    result
+}
+
+fn save_screenshot(
     state: &mut Forge,
     renderer: &mut GlesRenderer,
     output: &Output,

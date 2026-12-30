@@ -64,4 +64,9 @@ GLYPHS = {
     "weld": '<path d="M10 14H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v2"/><path d="M6 18h4M8 14v4"/><rect x="14" y="10" width="8" height="12" rx="2"/><path d="M10 14l1.300-2 1.400 3 1.300-2" stroke-width="2.4"/>',
     # Smelter: a crucible tipped, pouring.
     "smelter": '<g transform="rotate(40 9.500 8.500)"><path d="M1.500 4h16"/><path d="M3.500 4.500l1.700 7.800a2.500 2.500 0 0 0 2.400 2h3.800a2.500 2.500 0 0 0 2.400-2l1.700-7.800z" fill="#ffffff"/></g><path d="M17 14q2 1.500 1.800 4.500" stroke-width="2.6"/><path d="M12 19.500h11l-1.500 3h-8z" fill="#ffffff"/>',
+    # Foundry and its three: the F, a sheet's cells, a slide playing, a T.
+    "foundry": '<path d="M7 20.500V3.500h11.500M7 11.500h9.500"/>',
+    "lattice": '<rect x="3" y="4" width="18" height="16" rx="1.500"/><path d="M3 9.500h18M3 14.800h18M9.500 4v16"/>',
+    "showpiece": '<rect x="3" y="3.500" width="18" height="13" rx="1.500"/><path d="M12 16.500v4M8 20.500h8M10 7.500 15 10l-5 2.500z"/>',
+    "typecast": '<path d="M5 5h14M12 5v14M9 19h6"/>',
 }

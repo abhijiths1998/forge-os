@@ -23,7 +23,7 @@ Map<String, dynamic> status(String state, [Map<String, dynamic> more = const {}]
       'held': [],
       'new_config_files': [],
       'can_go_back': false,
-      'settings': {'look': 'daily', 'download': true, 'early': false},
+      'settings': {'look': 'daily', 'download': true, 'early': false, 'security': true},
       ...more,
     };
 
@@ -61,7 +61,17 @@ final updated = status('updated', {
   'back_until': at(DateTime(2027, 1, 11)),
 });
 
+const unsafe = {
+  'on': true,
+  'items': [
+    {'package': 'linux', 'severity': 'critical', 'what': 'An attacker could run programs on this computer.'},
+    {'package': 'mesa', 'severity': 'high', 'what': 'Something could make it crash or hang.'},
+    {'package': 'curl', 'severity': 'unknown', 'what': 'It fixes a security problem.'},
+  ],
+};
+
 final states = <String, Map<String, dynamic>>{
+  'security': status('available', {'available': available(), 'security': unsafe}),
   'ok': status('up-to-date'),
   'clean': status('up-to-date', {'choices': cleanup(false)}),
   'chosen': status('available', {'available': available(), 'choices': cleanup(true)}),
@@ -414,18 +424,21 @@ void main() {
     await tester.pump();
     final switches = find.byWidgetPredicate((w) => w is Switch);
     bool on(int i) => tester.widget<Switch>(switches.at(i)).value;
-    // Look, then the two settings toggles, then the two choices.
-    expect((on(2), on(3)), (false, false));
+    // Look, then the three settings toggles, then the two choices.
+    expect((on(3), on(4)), (false, false));
     expect(find.textContaining('NVIDIA CUDA toolkit (4.6 GB)'), findsOneWidget);
     expect(find.textContaining('with the next update'), findsNothing);
-    await tester.ensureVisible(switches.at(2));
-    await tester.tap(switches.at(2));
+    await tester.ensureVisible(switches.at(3));
+    await tester.tap(switches.at(3));
     await tester.pumpAndSettle();
-    expect(on(2), true);
+    expect(on(3), true);
     expect(find.textContaining('Chosen: it happens with the next update.'), findsNWidgets(2));
-    await tester.tap(switches.at(2));
+    // The offer above it is new, and pushes it down.
+    await tester.ensureVisible(switches.at(3));
     await tester.pumpAndSettle();
-    expect(on(2), false);
+    await tester.tap(switches.at(3));
+    await tester.pumpAndSettle();
+    expect(on(3), false);
     expect(fake.asked, ['choose kernel on', 'choose kernel off']);
     // A screen reader hears which switch is which.
     final semantics = tester.ensureSemantics();
@@ -495,5 +508,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(back.asked, ['back']);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('security fixes are listed, and the check can be switched off', (tester) async {
+    final fake = Fake(states['security']!);
+    screen(tester);
+    await tester.pumpWidget(app(fake, 'dark'));
+    await tester.pumpAndSettle();
+    expect(find.text('Security fixes waiting'), findsOneWidget);
+    expect(find.text('Linux kernel'), findsWidgets);
+    expect(find.text('Critical'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Security check'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.ancestor(of: find.text('Security check'), matching: find.byType(Row)).first, matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(fake.asked, ['settings security off']);
   });
 }
