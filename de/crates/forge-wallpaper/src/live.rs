@@ -25,8 +25,10 @@ pub struct Live {
     pub previous: Option<String>,
     pub pause_fullscreen: bool,
     pub pause_games: bool,
-    /// Pause when unplugged, or when the battery is below `battery_below` %.
+    /// Pause whenever unplugged.
     pub pause_on_battery: bool,
+    /// Pause on battery once it is below `battery_below` %.
+    pub pause_low_battery: bool,
     pub battery_below: u32,
     /// Pause on the power-saver profile.
     pub pause_low_power: bool,
@@ -45,6 +47,7 @@ impl Default for Live {
             pause_fullscreen: true,
             pause_games: true,
             pause_on_battery: false,
+            pause_low_battery: true,
             battery_below: 20,
             pause_low_power: true,
             place: None,
@@ -58,6 +61,41 @@ pub fn parse_place(s: &str) -> Result<(f64, f64), String> {
     let (lat, lon) = s.split_once(',').ok_or_else(bad)?;
     let (lat, lon) = (lat.trim().parse::<f64>().map_err(|_| bad())?, lon.trim().parse::<f64>().map_err(|_| bad())?);
     if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) { Ok((lat, lon)) } else { Err(bad()) }
+}
+
+// Why it isn't drawing although it is on (a shader that won't compile, a GPU
+// too slow): forge-livewall's word to hearthctl and Patina.
+
+fn status_file() -> PathBuf {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    run.join("forge/livewall-status")
+}
+
+pub fn set_status(why: Option<&str>) {
+    match why {
+        Some(why) => {
+            let _ = crate::write_atomic(&status_file(), why.lines().next().unwrap_or("").as_bytes());
+        }
+        None => {
+            let _ = std::fs::remove_file(status_file());
+        }
+    }
+}
+
+pub fn status() -> Option<String> {
+    std::fs::read_to_string(status_file()).ok().filter(|s| !s.is_empty())
+}
+
+/// This computer's tier and whether it is in monster mode (apps/forge-tier).
+pub fn tier() -> Option<(u64, bool)> {
+    let file = std::env::var_os("FORGE_TIER_FILE").unwrap_or_else(|| "/etc/forge/tier.json".into());
+    parse_tier(&std::fs::read_to_string(file).ok()?)
+}
+
+fn parse_tier(text: &str) -> Option<(u64, bool)> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let tier = v["tier"].as_u64()?;
+    Some((tier, tier == 4 && v["monster"].as_bool() == Some(true)))
 }
 
 // The poster: a frame of the live wallpaper set as the still one.
@@ -215,6 +253,7 @@ pub fn start(source: &str) -> Result<(), String> {
     }
     s.live.source = source.to_string();
     s.save()?;
+    set_status(None);
     systemctl(&["restart", "forge-livewall.service"])
 }
 
@@ -224,6 +263,7 @@ pub fn stop() -> Result<(), String> {
     let previous = s.live.previous.take();
     s.live.source.clear();
     s.save()?;
+    set_status(None);
     let stopped = systemctl(&["stop", "forge-livewall.service"]);
     if let Some(p) = previous.filter(|p| std::path::Path::new(p).is_file()) {
         crate::set(&p)?;
@@ -242,6 +282,15 @@ mod tests {
         for bad in ["", "12", "91,0", "0,181", "a,b", "nan,0", "1,2,3"] {
             assert!(parse_place(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn monster_mode_is_tier_fours() {
+        assert_eq!(parse_tier(r#"{"tier":4,"monster":true}"#), Some((4, true)));
+        assert_eq!(parse_tier(r#"{"tier":3,"monster":true}"#), Some((3, false)));
+        assert_eq!(parse_tier(r#"{"tier":1}"#), Some((1, false)));
+        assert_eq!(parse_tier("{}"), None);
+        assert_eq!(parse_tier("no"), None);
     }
 
     #[test]
