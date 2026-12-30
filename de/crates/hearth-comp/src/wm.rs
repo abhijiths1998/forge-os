@@ -11,7 +11,7 @@ use smithay::{
     },
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Size},
     wayland::shell::{
         wlr_layer::{KeyboardInteractivity, Layer},
         xdg::PopupSurface,
@@ -444,8 +444,19 @@ impl Forge {
                 d.parked.take()
             });
             win::set_state(window, win::State::Fullscreen, false);
-            let loc = loc.unwrap_or_else(|| self.usable_area().loc);
-            win::configure(window, loc, None);
+            // One that was maximised or snapped is so again, in the free area as
+            // it is now; any other picks its old size itself.
+            let held = win_data(window, |d| d.restore.is_some().then_some(d.snapped));
+            let (loc, size) = match held {
+                Some(snapped) => {
+                    let frame = self.snap_rect(snapped.unwrap_or(SnapEdge::Top));
+                    let bar = if self.has_bar(window) { BAR_HEIGHT } else { 0 };
+                    let size = Size::from((frame.size.w.max(1), (frame.size.h - bar).max(1)));
+                    (Point::from((frame.loc.x, frame.loc.y + bar)), Some(size))
+                }
+                None => (loc.unwrap_or_else(|| self.usable_area().loc), None),
+            };
+            win::configure(window, loc, size);
             self.map(window, loc, true);
         }
         // No glide in or out of fullscreen: games and videos would stretch

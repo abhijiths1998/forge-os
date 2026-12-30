@@ -883,6 +883,26 @@ fn a_window_fills_the_screen_it_names_and_covers_the_panel_there_alone() {
 }
 
 #[test]
+fn a_maximised_window_is_maximised_again_after_fullscreen() {
+    let mut server = Server::new();
+    let mut app = App::new(&mut server, ClientState::default());
+    let shown = app.window(&mut server);
+    let window = server.forge.focused_window().expect("the window");
+    let now = |server: &Server| (server.forge.space.element_location(&window), window.toplevel().unwrap().with_pending_state(|s| s.size));
+    app.send(shown.toplevel, 9, &[]);
+    app.client.roundtrip(&mut server).expect("maximised");
+    let maximised = now(&server);
+    assert!(maximised.1.is_some() && win_data(&window, |d| d.restore.is_some()));
+    app.send(shown.toplevel, 11, &[0]);
+    app.client.roundtrip(&mut server).expect("fullscreen");
+    assert_eq!(now(&server), (Some((0, 0).into()), Some((800, 600).into())));
+    app.send(shown.toplevel, 12, &[]);
+    app.client.roundtrip(&mut server).expect("back");
+    assert_eq!(now(&server), maximised);
+    assert!(win_data(&window, |d| d.restore.is_some() && !d.fullscreen));
+}
+
+#[test]
 fn a_box_cannot_put_its_window_before_what_the_user_types_into() {
     let mut server = Server::new();
     // Started before the user went on typing elsewhere.
