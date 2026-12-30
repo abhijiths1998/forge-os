@@ -256,7 +256,22 @@ class _Headers extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final line = Paint()..color = palette.dimText.withValues(alpha: 0.35);
+    int number(Band b) => column ? columnNumber(b.label) : int.tryParse(b.label) ?? 0;
+    var before = 0;
     for (final b in list) {
+      // Where some are hidden, two lines, as Excel marks it.
+      final empty = (b.end - b.start) * scale < 1;
+      final skipped = empty || (before == 0 ? b.start == 0 && number(b) > 1 : number(b) > before + 1);
+      before = number(b);
+      if (skipped) {
+        final at = b.start * scale - (b.end * scale <= frozen + 0.5 ? 0 : scroll);
+        final mark = Paint()
+          ..color = palette.accent
+          ..strokeWidth = 1.5;
+        for (final d in [at + 1, at + 4]) {
+          canvas.drawLine(column ? Offset(d, 3) : Offset(3, d), column ? Offset(d, size.height - 3) : Offset(size.width - 3, d), mark);
+        }
+      }
       final still = b.end * scale <= frozen + 0.5;
       var from = b.start * scale - (still ? 0 : scroll);
       final to = b.end * scale - (still ? 0 : scroll);

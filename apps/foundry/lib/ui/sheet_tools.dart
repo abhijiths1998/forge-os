@@ -231,9 +231,25 @@ Future<void> removeDuplicatesPanel(Doer d) async {
   await d.say('Remove duplicates', done.$1 == 0 ? 'No duplicates were found.' : '${done.$1} removed; ${done.$2} left.');
 }
 
+/// A short menu in the middle of the window: arrows or Tab, then Enter.
+Future<String?> choose(Doer d, String title, List<String> items) => showForge<String>(d.context, d.palette,
+    title: title,
+    width: 320,
+    body: Builder(
+      builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, item) in items.indexed)
+          TextButton(
+            autofocus: i == 0,
+            style: TextButton.styleFrom(alignment: Alignment.centerLeft, foregroundColor: d.palette.text, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
+            onPressed: () => Navigator.pop(context, item),
+            child: Text(item),
+          ),
+      ]),
+    ));
+
 Future<void> hideOrShow(Doer d) async {
   const choices = ['Hide rows', 'Hide columns', 'Show rows', 'Show columns', 'Show all rows', 'Show all columns'];
-  final c = await pickOne(d.context, d.palette, 'Hide or show', choices);
+  final c = await choose(d, 'Hide or show', choices);
   if (c == null || d.session.closed) return;
   final columns = c.endsWith('columns');
   if (c.contains('all')) {
@@ -247,7 +263,7 @@ Future<void> hideOrShow(Doer d) async {
 Future<void> printAreaMenu(Doer d) async {
   final set = 'Print only ${d.session.cellAddress}';
   const clear = 'Print everything (clear the print area)';
-  final c = await pickOne(d.context, d.palette, 'Print area', [set, clear]);
+  final c = await choose(d, 'Print area', [set, clear]);
   if (c == null || d.session.closed) return;
   printArea(d.session.engine, set: c == set);
   d.session.touched();
