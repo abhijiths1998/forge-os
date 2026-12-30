@@ -867,6 +867,19 @@ fn a_window_fills_the_screen_it_names_and_covers_the_panel_there_alone() {
     app.client.roundtrip(&mut server).expect("a window again");
     assert!(!win_data(&slides_window, |d| d.fullscreen));
     assert_eq!(server.forge.space.element_location(&slides_window), before);
+
+    // The projector is unplugged in the middle of the show.
+    app.send(slides.toplevel, 11, &[screens[1]]);
+    app.client.roundtrip(&mut server).expect("on the projector");
+    let asked = |w: &Window| w.toplevel().unwrap().with_pending_state(|s| s.size);
+    assert_eq!((at(&server), asked(&slides_window)), ((800, 0).into(), Some((1024, 768).into())));
+    server.forge.output_removed(&second);
+    assert!(win_data(&slides_window, |d| d.fullscreen));
+    assert_eq!((at(&server), asked(&slides_window)), ((0, 0).into(), Some((800, 600).into())));
+    // Plugged in again: the show stays where it is until it asks.
+    server.forge.space.map_output(&second, (800, 0));
+    server.forge.output_added(&second);
+    assert_eq!((at(&server), asked(&slides_window)), ((0, 0).into(), Some((800, 600).into())));
 }
 
 #[test]
