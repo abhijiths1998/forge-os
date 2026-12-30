@@ -15,7 +15,7 @@ done
 bash -eu "$tmp/patch.sh"
 grep -q 'partition\["fs"\].lower() == "btrfs"' "$tmp/modules/fstab/main.py" "$tmp/modules/bootloader/main.py"
 # A second run finds no line to patch and has to stop the build.
-! bash -eu "$tmp/patch.sh" 2>/dev/null
+if bash -eu "$tmp/patch.sh" 2>/dev/null; then echo "patched twice" >&2; exit 1; fi
 
 { awk '/^# Every btrfs subvolume setup mounted/,/^fi$/' "$air/usr/local/bin/forge-postinstall.sh" | sed "s|/etc/fstab|$tmp/fstab|g"; echo 'echo passed'; } >"$tmp/check.sh"
 mkdir "$tmp/bin"
@@ -29,7 +29,7 @@ esac
 F
 chmod +x "$tmp/bin/findmnt"
 printf 'UUID=x / btrfs subvol=/@,defaults 0 0\n' >"$tmp/fstab"
-! PATH="$tmp/bin:$PATH" bash -euo pipefail "$tmp/check.sh" 2>/dev/null
+if PATH="$tmp/bin:$PATH" bash -euo pipefail "$tmp/check.sh" 2>/dev/null; then echo "a missing /home line passed" >&2; exit 1; fi
 printf 'UUID=x /home btrfs subvol=/@home,defaults 0 0\n' >>"$tmp/fstab"
 [[ $(PATH="$tmp/bin:$PATH" bash -euo pipefail "$tmp/check.sh") == passed ]]
 echo "installer btrfs guards: OK"
