@@ -39,7 +39,7 @@ extension SpellingTools on Doer {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(word.first, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: palette.text)),
                   const SizedBox(height: 4),
-                  Wrap(spacing: 6, runSpacing: 6, children: [
+                  Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     for (final offer in word.skip(1)) PillButton(palette: palette, label: offer, onTap: () => change(word, offer)),
                     TextButton(
                         onPressed: () async {

@@ -541,13 +541,22 @@ void heading(Doc d, String words) {
   d.uno('.uno:InsertPara');
 }
 
-/// Undo takes back what a step did and Redo brings it again. Repair: undo what
-/// any view did, as the app's own Undo does.
+/// Undo takes back what a step did and Redo brings it again, as the app does
+/// it: Repair in text and sheets (undo what any view did), and XUndoManager in
+/// slides, where .uno:Undo leaves a step's entries alone.
 Future<void> undoRedo(Doc d, Future<bool> Function() there, Future<bool> Function() again) async {
-  d.uno('.uno:Undo', {'Repair': ('boolean', true)});
-  await d.wait(500);
-  d.uno('.uno:Redo', {'Repair': ('boolean', true)});
-  await d.wait(500);
+  for (final which in ['Undo', 'Redo']) {
+    if (d.ext == 'pptx') {
+      await d.engine.api([
+        {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+        {'call': [r'$u', which.toLowerCase()]},
+      ]);
+    } else {
+      d.uno('.uno:$which', {'Repair': ('boolean', true)});
+    }
+    await d.wait(500);
+    if (which == 'Undo') need(!await there() || d.ext != 'pptx', 'still there after undo');
+  }
   need(await again(), 'gone after undo and redo');
 }
 
