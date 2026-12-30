@@ -97,9 +97,45 @@
    "h": 720,
    "title": "Start menu, spare kernel chosen",
    "is_interactive": true
+  },
+  "RealMenu.dc.html": {
+   "x": 0,
+   "y": -1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Built: kernel menu",
+   "is_interactive": false
+  },
+  "RealSplash.dc.html": {
+   "x": 1360,
+   "y": -1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Built: boot splash",
+   "is_interactive": false
+  },
+  "RealDisk.dc.html": {
+   "x": 2720,
+   "y": -1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Built: disk password",
+   "is_interactive": false
+  },
+  "RealUpdate.dc.html": {
+   "x": 4080,
+   "y": -1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Built: installing an update",
+   "is_interactive": false
   }
  },
  "order": [
+  "RealMenu.dc.html",
+  "RealSplash.dc.html",
+  "RealDisk.dc.html",
+  "RealUpdate.dc.html",
   "Main.dc.html",
   "MenuSpare.dc.html",
   "Boot.dc.html",
@@ -137,9 +173,16 @@
   "n0": {
    "x": 0,
    "y": -300,
-   "text": "Start menu: which kernel to start",
+   "text": "Design: start menu, which kernel to start",
    "kind": "title1",
    "maxW": 4000
+  },
+  "nr": {
+   "x": 0,
+   "y": -1460,
+   "text": "Built: pictures from the real programs in a virtual machine",
+   "kind": "title1",
+   "maxW": 5000
   }
  },
  "designSystems": []
