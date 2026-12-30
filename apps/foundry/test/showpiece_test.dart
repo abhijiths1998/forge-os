@@ -1,3 +1,4 @@
+import 'package:foundry/doc/smartart.dart';
 import 'package:foundry/doc/media.dart';
 import 'dart:async';
 // Showpiece's own work, through real engines: transitions kept and chosen,
@@ -136,6 +137,59 @@ void main() {
       await s.stepBack();
       await s.settled();
       expect(await saved(), ['fade', 'cut', 'flip', 'cover']);
+    });
+
+    test('SmartArt goes into the file, comes back, and takes changed words', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      for (final kind in smartKinds.keys) {
+        s.run('.uno:InsertPage');
+        await s.settled();
+        final items = smartItems(kind == 'Hierarchy' ? 'Boss\n  Ann\n    Cy\n  Ben' : 'Plan\nBuild\nShip');
+        s.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste(kind, items, 20, 11, '$smartName${smartKinds[kind]}-t')});
+        await s.settled();
+      }
+      final dir = Directory.systemTemp.createTempSync('smart');
+      expect(await s.save('${dir.path}/a.pptx'), isNull);
+      Map<String, String> read(String path) {
+        final zip = Zip.read(File(path).readAsBytesSync())!;
+        return {for (final n in zip.names.where((n) => n.startsWith('ppt/diagrams/') || n.startsWith('ppt/slides/s'))) n: zip.text(n)!};
+      }
+
+      final first = read('${dir.path}/a.pptx');
+      expect(first.keys.where((n) => n.contains('diagrams/data')), hasLength(4));
+      expect(first.values.where((x) => x.contains('<dgm:relIds')), hasLength(4));
+      // Hierarchy: Boss over Ann and Ben, Cy under Ann; lines are not items.
+      final tree = first.values.firstWhere((x) => x.contains('layout/hierarchy1') && x.contains('<dgm:cxnLst>'));
+      expect([for (final m in RegExp(r'srcId="(\d+)" destId="(\d+)"').allMatches(tree)) '${m[1]}>${m[2]}'], ['0>1', '1>2', '2>3', '1>4']);
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), source: '${dir.path}/a.pptx');
+      await s.settled();
+      expect(await s.save('${dir.path}/b.pptx'), isNull);
+      final second = read('${dir.path}/b.pptx');
+      expect(second.values.where((x) => x.contains('<dgm:relIds')), hasLength(4));
+      // A new presentation's footer text is told as lost with or without SmartArt.
+      expect((await s.losses)!.where((l) => l != 'some text (Footer)'), isEmpty);
+      dir.deleteSync(recursive: true);
+    });
+
+    test('changed words reach the diagram, more shapes make it a new one', () {
+      const node = '<p:sp><p:nvSpPr><p:cNvPr id="9" name=""/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="5" cy="5"/></a:xfrm>'
+          '<a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>New</a:t></a:r></a:p></p:txBody></p:sp>';
+      const slide = '<p:sld><p:cSld><p:spTree><p:grpSp><p:nvGrpSpPr><p:cNvPr id="4" name="fndKeep-0-slide1"/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="5" cy="5"/></a:xfrm></p:grpSpPr>$node</p:grpSp></p:spTree></p:cSld></p:sld>';
+      final dir = Directory.systemTemp.createTempSync('words');
+      writeZip('${dir.path}/a.pptx', {'[Content_Types].xml': '<Types></Types>', 'ppt/slides/slide1.xml': slide});
+      final zip = Zip.read(File('${dir.path}/a.pptx').readAsBytesSync())!;
+      final kept = KeptDiagram(
+          '<p:graphicFrame><p:cNvPr id="4" name="d"/><p:xfrm></p:xfrm><dgm:relIds r:dm="a"/></p:graphicFrame>',
+          {'data': '<a:t>Old</a:t><dsp:dataModelExt relId="x"/>', 'layout': 'L', 'quickStyle': 'Q', 'colors': 'C', 'drawing': '<a:t>Old</a:t>'},
+          ['Old']);
+      wrapDiagrams(zip, 'ppt/slides/slide1.xml', {'fndKeep-0-slide1': kept});
+      expect(zip.text('ppt/diagrams/data1.xml'), contains('<a:t>New</a:t>'));
+      expect(zip.text('ppt/diagrams/layout1.xml'), 'L');
+      expect(zip.text('ppt/slides/slide1.xml'), contains('<p:xfrm><a:off x="10" y="20"/><a:ext cx="5" cy="5"/></p:xfrm>'));
+      dir.deleteSync(recursive: true);
     });
 
     test('a new presentation keeps them too, and opened again', () async {

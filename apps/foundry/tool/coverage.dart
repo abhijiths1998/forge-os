@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:foundry/doc/deck.dart';
+import 'package:foundry/doc/smartart.dart';
 import 'package:foundry/doc/transitions.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/doc/arrange.dart';
@@ -481,6 +482,11 @@ final features = <Feature>[
     d.uno('.uno:InsertAVMedia', {'URL': ('string', 'file:///work/clip.mp4'), 'IsLink': ('boolean', false)});
     await d.wait(2500);
   }, '<a:videoFile r:link'),
+  show('SmartArt', (d) async {
+    d.deck = Deck(owns: true);
+    d.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste('Basic process', smartItems('Plan\nBuild'), 20, 11, '${smartName}process1-cov')});
+    await d.wait(1500);
+  }, 'drawingml/2006/diagram'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
     await d.wait(600);

@@ -1,5 +1,5 @@
 // What Showpiece keeps of a presentation that LibreOffice does not: each
-// slide's transition. It is read from the file before LibreOffice sees it and
+// slide's transition, and its SmartArt (smartart.dart). It is read from the file before LibreOffice sees it and
 // put back into the .pptx that LibreOffice writes.
 //
 // A slide is known by its page name, which moves with it and comes back with
@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'smartart.dart';
 import 'transitions.dart';
 import 'zip.dart';
 
@@ -35,6 +36,10 @@ class Deck {
   final compounds = <Set<String>>[];
   final artefacts = <String>{};
 
+  /// The opened file's SmartArt, by the name of the group that stands in for
+  /// each.
+  final diagrams = <String, KeptDiagram>{};
+
   String newName() => 'fnd-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${_made++}';
 
   /// Reads the transitions of [copy] (the engine's own copy of the file) and
@@ -44,15 +49,17 @@ class Deck {
       final zip = Zip.read(copy.readAsBytesSync());
       if (zip == null) return null;
       final found = <Transition?>[];
+      final diagrams = <String, KeptDiagram>{};
       for (final (i, name) in zip.slides().indexed) {
         final xml = zip.text(name);
         if (xml == null) return null;
         found.add(transitionOf(xml));
+        unwrapDiagrams(zip, name, diagrams);
         // Without a name of its own a slide is "Slide 3" wherever it is moved.
-        zip.write(name, xml.replaceFirstMapped(RegExp(r'<p:cSld(?![^>]*\sname=)(?=[ />])'), (m) => '${m[0]} name="fnd-file-$i"'));
+        zip.write(name, zip.text(name)!.replaceFirstMapped(RegExp(r'<p:cSld(?![^>]*\sname=)(?=[ />])'), (m) => '${m[0]} name="fnd-file-$i"'));
       }
       if (zip.changed) copy.writeAsBytesSync(zip.bytes(), flush: true);
-      return Deck(owns: true, fromFile: found);
+      return Deck(owns: true, fromFile: found)..diagrams.addAll(diagrams);
     } catch (_) {
       return null;
     }
@@ -95,6 +102,7 @@ class Deck {
     if (slides.length != count) return null;
     final map = from ?? byName;
     for (var i = 0; i < count; i++) {
+      wrapDiagrams(zip, slides[i], diagrams);
       final xml = zip.text(slides[i]);
       if (xml == null || !(owns || map.containsKey(name(i)))) continue;
       zip.write(slides[i], withTransition(xml, map[name(i)]));
@@ -105,6 +113,7 @@ class Deck {
   String toJson() => jsonEncode({
         'owns': owns,
         'slides': {for (final e in byName.entries) e.key: e.value?.toJson()},
+        'diagrams': {for (final e in diagrams.entries) e.key: e.value.toJson()},
       });
 
   static Deck fromJson(String text) {
@@ -112,6 +121,9 @@ class Deck {
     final deck = Deck(owns: j['owns'] == true).._bound = true;
     for (final e in (j['slides'] as Map<String, dynamic>).entries) {
       deck.byName[e.key] = Transition.fromJson(e.value);
+    }
+    for (final e in (j['diagrams'] as Map<String, dynamic>? ?? const {}).entries) {
+      deck.diagrams[e.key] = KeptDiagram.fromJson(e.value as Map<String, dynamic>);
     }
     return deck;
   }

@@ -9,6 +9,7 @@ import '../doc/arrange.dart';
 import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
+import '../doc/smartart.dart';
 import '../engine/engine.dart';
 import 'borders.dart';
 import 'dialogs.dart';
@@ -105,18 +106,43 @@ class Doer {
     if (path == null) return;
     try {
       session.run('.uno:InsertAVMedia', {'URL': ('string', await session.bring(path)), 'IsLink': ('boolean', false)});
-      // LibreOffice puts it half off the slide: it is moved to the middle.
-      for (var i = 0; i < 100 && session.graphic == null && !session.closed; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      final box = session.graphic;
-      if (box == null || session.closed || session.kind != DocKind.slides) return;
-      // LibreOfficeKit takes these in twips, as everything else here is.
-      int place(double whole, double part) => ((whole - part) / 2).round();
-      run('.uno:TransformDialog', {'TransformPosX': ('long', place(session.width.toDouble(), box.width)), 'TransformPosY': ('long', place(session.height.toDouble(), box.height))});
+      // LibreOffice puts it half off the slide.
+      await _centre();
     } catch (e) {
       await say('It could not be added', '$e');
     }
+  }
+
+  Future<void> smartArt() async {
+    final kind = await pickOne(context, palette, 'SmartArt', smartKinds.keys.toList());
+    if (kind == null || !context.mounted) return;
+    final typed = await prompt(context, palette, '$kind: the words', [kind == 'Hierarchy' ? 'One a line; indent what goes under' : 'One a line'],
+        initial: [kind == 'Hierarchy' ? 'Lead\n  First\n  Second' : 'First\nSecond\nThird'], ok: 'Insert', lines: 8);
+    final items = smartItems(typed?[0] ?? '');
+    if (items.isEmpty || session.closed) return;
+    // Out of any text first, or it is pasted into the words.
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+    // Twips to centimetres.
+    const cm = 2.54 / 1440;
+    final name = '$smartName${smartKinds[kind]}-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+    session.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste(kind, items, session.width * cm * 0.8, session.height * cm * 0.6, name)});
+    session.touched();
+    await _centre();
+  }
+
+  /// Puts what has just been inserted in the middle of the slide.
+  Future<void> _centre() async {
+    for (var i = 0; i < 100 && session.graphic == null && !session.closed; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final box = session.graphic;
+    if (box == null || session.closed || session.kind != DocKind.slides) return;
+    // LibreOfficeKit takes these in twips, as everything else here is.
+    int place(double whole, double part) => ((whole - part) / 2).round();
+    run('.uno:TransformDialog', {'TransformPosX': ('long', place(session.width.toDouble(), box.width)), 'TransformPosY': ('long', place(session.height.toDouble(), box.height))});
   }
 
   Future<void> link() async {
@@ -471,6 +497,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Video or sound', Icons.movie_outlined, (d) => d.media(), text: true),
+            Act('SmartArt', Icons.account_tree_outlined, (d) => d.smartArt(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
             Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
