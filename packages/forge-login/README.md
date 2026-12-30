@@ -22,9 +22,10 @@ removes the live session's autologin.
 **From a black screen:** Ctrl+Alt+F3, log in, `sudo forge-login disable`,
 restart. SDDM stays installed.
 
-**Watchdog:** a start fails when greetd stops with a failure and nobody had
-logged in (with or without a picture first), or when the greeter never put a
-picture on a screen; a greeter that has shown nothing after 45 s ends itself.
+**Watchdog:** a start fails when the greeter ends with neither a login nor
+having been told to stop (with or without a picture first: greetd itself ends
+"successfully" then), when it never put a picture on a screen, or when greetd
+fails; a greeter that has shown nothing after 45 s ends itself.
 After two failed starts `forge-greetd.service` switches back to SDDM and starts
 it (`status` says `fallback` until `enable` is run again). If the service stops
 for good any other way, `forge-login-fallback.service` does the same. Only a

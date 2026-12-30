@@ -2,10 +2,11 @@
 # The login screen's watchdog, run as root by forge-greetd.service:
 #   watch begin   before greetd starts; after two failed starts, SDDM
 #   watch end     after it stopped
-# A start failed when greetd stopped with a failure and nobody had logged in,
-# whether or not the greeter had shown a picture; or when the greeter was
-# started and never showed one. Only a login, or a screen that stayed up a
-# minute until greetd was stopped on purpose, forgets earlier failures.
+# greetd ends "successfully" when its greeter crashes, so its result says
+# little. A start failed when the greeter was started and ended with neither a
+# login ("logged") nor having been told to stop ("stopped"), when it never
+# showed a picture, or when greetd itself failed. Only a login, or a screen
+# that stayed up a minute until it was told to stop, forgets earlier failures.
 # Root only ever reads and removes names in the greeter's folder.
 R=${FORGE_LOGIN_ROOT:-}
 S=$R/var/lib/forge-login
@@ -24,21 +25,27 @@ stayed_up() { # the picture has been there a while
 }
 
 forget() { echo 0 >"$S/failures"; }
-fail() { echo $(($(count) + 1)) >"$S/failures"; }
+fail() {
+    echo $(($(count) + 1)) >"$S/failures"
+    echo "forge-login watchdog: that start of the login screen failed ($(count))" >&2
+}
 
 settle() { # "failed" or "clean" as greetd ended; nothing if nobody saw it end
     # A login before this greeter started.
     [ ! -e "$G/earlier" ] || forget
     if [ -e "$G/logged" ]; then
         forget
+    elif [ -e "$G/stopped" ]; then
+        # Told to stop: a black screen and the power button is this too.
+        if [ ! -e "$G/up" ]; then fail; elif stayed_up; then forget; fi
+    elif [ -e "$G/tried" ]; then
+        # It ended by itself, or nobody saw it end: then a picture that was
+        # there says nothing either way (the power was cut).
+        if [ -n "${1:-}" ] || [ ! -e "$G/up" ]; then fail; fi
     elif [ "${1:-}" = failed ]; then
         fail
-    elif [ -e "$G/up" ]; then
-        if [ "${1:-}" = clean ] && stayed_up; then forget; fi
-    elif [ -e "$G/tried" ]; then
-        fail
     fi
-    rm -f "$G/up" "$G/tried" "$G/logged" "$G/earlier"
+    rm -f "$G/up" "$G/tried" "$G/logged" "$G/earlier" "$G/stopped"
 }
 
 case ${1:-} in
@@ -58,9 +65,17 @@ begin)
 end)
     result=clean
     [ "${SERVICE_RESULT:-success}" = success ] || result=failed
-    # Shutting down can end the greeter before greetd is told to stop.
+    # The greeter runs in a session of its own and can be a moment behind a
+    # stopped greetd: give it time to say it was told to.
+    if [ -e "$G/tried" ] && [ ! -e "$G/logged" ]; then
+        for _ in $(seq 50); do
+            [ ! -e "$G/stopped" ] && pgrep -u greeter -x hearth-comp >/dev/null 2>&1 || break
+            sleep 0.1
+        done
+    fi
+    # Shutting down can take the greeter before it can say it was told to.
     if [ -e "$G/up" ] && [ "$(systemctl is-system-running 2>/dev/null)" = stopping ]; then
-        result=clean
+        : >"$G/stopped"
     fi
     settle $result
     sync

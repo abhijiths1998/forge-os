@@ -36,6 +36,8 @@ tries() { faillock --user "$1" | grep -c ' V$'; }
 # Forge's login screen again, after a fallback or for a fresh start.
 ours() {
     systemctl stop forge-greetd sddm
+    # The old greeter is in a session of its own, and goes a moment later.
+    wait_for '! pgrep -u greeter -x hearth-comp' 30
     faillock --user asha --reset
     forge-login enable >/dev/null
     systemctl reset-failed forge-greetd 2>/dev/null
@@ -47,10 +49,17 @@ fell_back() {
     check "$1: SDDM is back" 'wait_for "[[ \$(forge-login status) == fallback ]] && systemctl is-active sddm" '"${2:-90}"
     sleep 3
     check "$1: greetd stopped" '! systemctl is-active forge-greetd'
-    journalctl --since "$(cat $S/mark)" --no-pager -o short-precise | grep -E "forge-greetd|greetd\[|forge-greeter|systemd\[1\].*(sddm|forge)" | grep -v "config: Config" | cut -c1-220 | head -60
+    journalctl --since "$(cat $S/mark)" --no-pager -o short-precise | grep -E "watchdog|check_children|forge-greetd.service|the login screen is up|state: quitting|going back" | cut -c17-200 | head -30
     say "INFO $1: greeter service started $(starts) times, failures $(cat /var/lib/forge-login/failures)"
 }
-crash() { pkill -SEGV -u greeter -x hearth-comp; wait_for '! pgrep -u greeter -x hearth-comp' 15; sleep 1; }
+# Not SIGSEGV: Rust's own handler for it survives one that was only sent.
+crash() {
+    pkill -ABRT -u greeter -x hearth-comp
+    wait_for '! pgrep -u greeter -x hearth-comp' 15 || say "FAIL the greeter did not die"
+    sleep 1
+}
+# The Nth login screen since the mark has a picture up.
+shown() { [ "$(log -t forge-greeter | grep -c 'the login screen is up')" -ge "$1" ]; }
 next() { echo "$1" >$S/phase; sync; say "phase $1"; systemctl reboot; exit 0; }
 
 say "boot: phase $phase, login screen: $(forge-login status)"
@@ -63,6 +72,7 @@ setup)
     check "enable" 'forge-login enable'
     check "status after enable" '[[ $(forge-login status) == forge ]]'
     grep -q 'vmtest.from=again' /proc/cmdline && next again
+    grep -q 'vmtest.from=crash' /proc/cmdline && next crash
     next login
     ;;
 login)
@@ -163,11 +173,14 @@ again)
     word sunshine; keys ret; sleep 8; shot expired
     check "an expired password logs nobody in" '! log -t vmsession | grep -q "SESSION user=" && ! loginctl list-sessions --no-legend | grep -qw asha'
     # Where the line sends one: a text login, which asks for a new password.
-    keys ctrl-alt-f3; sleep 5
-    word asha; keys ret; sleep 3
-    word sunshine; keys ret; sleep 4; shot expired-tty
-    word sunshine; keys ret; sleep 3
-    word quartz9meadow41; keys ret; sleep 3
+    keys ctrl-alt-f3
+    check "Ctrl+Alt+F3 leads to a text console" 'wait_for "grep -qx tty3 /sys/class/tty/tty0/active" 20'
+    wait_for "pgrep -f agetty.*tty3" 30
+    sleep 10
+    word asha; keys ret; sleep 8
+    word sunshine; keys ret; sleep 8; shot expired-tty
+    word sunshine; keys ret; sleep 5
+    word quartz9meadow41; keys ret; sleep 5
     word quartz9meadow41; keys ret; sleep 6
     check "the text login changed it" '[[ $(chage -l asha) != *"must be changed"* ]]'
     pkill -KILL -u asha; sleep 2
@@ -204,16 +217,33 @@ again)
     rm $S/lockshot
     wait_for "log -t vmsession | grep -q 'SESSION hearth ended'" 100
 
+    ;&
+crash)
+    # The VT keys on the login screen, where the expired line sends one.
+    ours; mark; systemctl start --no-block forge-greetd; up 60
+    say "INFO tty before: $(cat /sys/class/tty/tty0/active)"
+    keys ctrl-alt-f3; sleep 8
+    say "INFO tty after Ctrl+Alt+F3: $(cat /sys/class/tty/tty0/active)"
+    log -t forge-greeter | grep -iE "VT|switch|seat|session" | tail -5
+    loginctl list-sessions --no-legend
+    chvt 1; sleep 3
+
+    # Stopping it by hand says nothing against it, however soon.
+    ours; for i in 1 2; do systemctl start --no-block forge-greetd; up 60; systemctl stop forge-greetd; wait_for '! pgrep -u greeter -x hearth-comp' 30; done
+    check "two quick stops count as no failure" 'test "$(cat /var/lib/forge-login/failures 2>/dev/null || echo 0)" = 0'
+
     # A greeter that crashes after its first picture.
     ours; mark; systemctl start --no-block forge-greetd
-    for i in 1 2; do up 60 && crash; done
+    for i in 1 2; do wait_for "shown $i" 90; sleep 3; say "INFO crashing screen $i: $(pgrep -u greeter -x hearth-comp | tr '\n' ' ')"; crash; done
     fell_back "crash after the first frame"
 
     # At the first key.
     ours; mark; systemctl start --no-block forge-greetd
     kbd=$(echo /dev/input/by-path/*i8042*-event-kbd)
     for i in 1 2; do
-        up 60 || break
+        wait_for "shown $i" 90 || break
+        sleep 3
+        say "INFO screen $i waits for a key: $(pgrep -u greeter -x hearth-comp | tr '\n' ' ')"
         (head -c 24 "$kbd" >/dev/null; crash) &
         sleep 1
         keys a

@@ -171,7 +171,7 @@ enable)
     [[ -n $R ]] || systemd-tmpfiles --create forge-login.conf
     folders
     install -d -m 755 "$R/etc/systemd/system"
-    rm -f "$S/fallback" "$S/failures" "$S/greeter/up" "$S/greeter/tried"
+    rm -f "$S/fallback" "$S/failures" "$S/greeter/up" "$S/greeter/tried" "$S/greeter/stopped"
     was=$(current)
     # Safe to repeat: chosen already, only what is missing is made.
     if [[ $was == "$OURS" ]]; then

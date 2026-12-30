@@ -4,7 +4,7 @@
 G=/var/lib/forge-login/greeter
 # The last login screen led to a login: kept for the watchdog.
 [ ! -e "$G/logged" ] || mv -f "$G/logged" "$G/earlier"
-rm -f "$G/up"
+rm -f "$G/up" "$G/stopped"
 : >"$G/tried"
 sync "$G/tried" "$G" 2>/dev/null
 # NVIDIA's own buffers, as hearth-session sets for the desktop.

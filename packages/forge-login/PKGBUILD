@@ -9,7 +9,7 @@ arch=('any')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
 install=forge-login.install
-depends=('greetd' 'greetd-agreety' 'hearth' 'pam' 'systemd')
+depends=('greetd' 'greetd-agreety' 'hearth' 'pam' 'polkit' 'procps-ng' 'systemd')
 # greetd asks for some greeter.
 provides=('greetd-greeter')
 optdepends=('sddm: the login screen it falls back to'

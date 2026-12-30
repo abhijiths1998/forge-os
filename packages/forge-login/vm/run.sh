@@ -2,7 +2,8 @@
 # Runs the machine vm/build.sh made until its script is done. Pictures go to
 # DIR/shots, the serial line to DIR/serial.log.
 #   vm/run.sh DIR
-# VM_FROM=again skips to the later cases (expired password, lock, crashes).
+# VM_FROM=again skips to the later cases (expired password, lock, crashes),
+# VM_FROM=crash to the crashes alone.
 # VM_HEADS=2 gives it a second screen (pictures of it are NAME-2.png).
 set -euo pipefail
 D=$(realpath "${1:?the folder vm/build.sh made}")

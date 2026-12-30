@@ -231,6 +231,14 @@ fn a_name_that_is_not_listed_can_be_typed() {
 }
 
 #[test]
+fn being_told_to_stop_is_told_to_the_watchdog() {
+    let rig = Rig::new("stopped", true);
+    assert!(!own_state(&rig.root, "stopped").exists());
+    rig.state.greeter_told_to_stop();
+    assert!(own_state(&rig.root, "stopped").exists());
+}
+
+#[test]
 fn a_login_service_that_is_gone_is_said() {
     let mut rig = Rig::new("gone", false);
     assert_eq!(rig.line().as_deref(), Some(GONE));

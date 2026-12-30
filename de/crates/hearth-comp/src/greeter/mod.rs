@@ -707,6 +707,17 @@ impl Forge {
         self.request_redraw_all();
     }
 
+    /// A signal ends the login screen: greetd or the system is stopping it.
+    /// The watchdog counts any other end without a login as a failure, since
+    /// greetd ends "successfully" when its greeter crashes.
+    pub fn greeter_told_to_stop(&self) {
+        let Some(g) = self.greeter.as_ref() else { return };
+        let stopped = own_state(&g.root, "stopped");
+        if let Err(e) = std::fs::File::create(&stopped).and_then(|f| f.sync_all()) {
+            tracing::warn!("{}: {e}", stopped.display());
+        }
+    }
+
     pub fn greeter_click(&mut self, hit: Hit) {
         self.lock.entry.read();
         if let Some(g) = self.greeter.as_mut() {

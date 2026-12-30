@@ -152,6 +152,7 @@ pub fn quit_on_signals(state: &Forge) -> std::io::Result<()> {
         .insert_source(Generic::new(read, Interest::READ, Mode::Level), |_, pipe, state| {
             let mut pipe: &UnixStream = pipe;
             let _ = pipe.read(&mut [0; 16]);
+            state.greeter_told_to_stop();
             state.quit();
             Ok(PostAction::Continue)
         })

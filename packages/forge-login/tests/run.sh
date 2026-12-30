@@ -60,9 +60,10 @@ failures() { cat "$R/var/lib/forge-login/failures" 2>/dev/null || echo none; }
 watch() { sh "$here/files/watch" "$1" >/dev/null 2>&1; }
 G=$R/var/lib/forge-login/greeter
 # As files/greeter does it.
-greeter_runs() { [[ ! -e $G/logged ]] || mv -f "$G/logged" "$G/earlier"; rm -f "$G/up"; : >"$G/tried"; }
+greeter_runs() { [[ ! -e $G/logged ]] || mv -f "$G/logged" "$G/earlier"; rm -f "$G/up" "$G/stopped"; : >"$G/tried"; }
 comes_up() { greeter_runs; : >"$G/up"; }
 stays_up() { comes_up; touch -d '2 minutes ago' "$G/up"; }
+told() { : >"$G/stopped"; } # the greeter got the signal
 logs_in() { comes_up; : >"$G/logged"; }
 
 # --- switching and back ---
@@ -178,7 +179,7 @@ is "and what to go back to" sddm.service "$(cat "$R/var/lib/forge-login/previous
 
 # --- the watchdog ---
 fresh; forge-login enable >/dev/null
-watch begin; stays_up
+watch begin; stays_up; told
 SERVICE_RESULT=success watch end
 is "a good start" 0 "$(failures)"
 watch begin; greeter_runs
@@ -200,16 +201,24 @@ is "SDDM is the display manager" /usr/lib/systemd/system/sddm.service "$(readlin
 forge-login enable >/dev/null
 is "enable tries again" "forge none" "$(forge-login status) $(failures)"
 # A picture, then a crash: it counts all the same, however long it was up.
+# greetd says "success" when its greeter crashes.
 for how in comes_up stays_up; do
-    fresh; forge-login enable >/dev/null
-    for i in 1 2; do watch begin; $how; SERVICE_RESULT=core-dump watch end; done
-    watch begin
-    is "crashes after a picture ($how)" fallback "$(forge-login status)"
+    for result in success exit-code; do
+        fresh; forge-login enable >/dev/null
+        for i in 1 2; do watch begin; $how; SERVICE_RESULT=$result watch end; done
+        watch begin
+        is "crashes after a picture ($how, $result)" fallback "$(forge-login status)"
+    done
 done
+# A screen that was up when the power went says nothing.
+fresh; forge-login enable >/dev/null
+for i in 1 2 3; do watch begin; comes_up; done
+watch begin
+is "power cuts at the login screen" "forge 0" "$(forge-login status) $(failures | sed 's/none/0/')"
 # A picture and a clean stop at once says nothing either way.
 fresh; forge-login enable >/dev/null
 watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end
-watch begin; comes_up; SERVICE_RESULT=success watch end
+watch begin; comes_up; told; SERVICE_RESULT=success watch end
 is "a moment's picture does not forget" 1 "$(failures)"
 # A login, then after logout the greeter crashes once: one, not two.
 watch begin; logs_in; greeter_runs; SERVICE_RESULT=exit-code watch end

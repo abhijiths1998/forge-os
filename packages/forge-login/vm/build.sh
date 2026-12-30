@@ -29,7 +29,7 @@ mount -t tmpfs tmpfs "$R/tmp"
 pacman --root "$R" --dbpath "$R/var/lib/pacman" --config "$D/pacman.conf" --cachedir "$D/cache" \
     --cachedir /var/cache/pacman/pkg --logfile "$R/var/log/pacman.log" --disable-sandbox --noconfirm -S \
     base linux mkinitcpio greetd greetd-agreety sddm mesa libglvnd seatd libinput libxkbcommon libdisplay-info \
-    libdrm wayland pam ttf-dejavu >"$D/pacstrap.log" 2>&1 || { tail -30 "$D/pacstrap.log"; exit 1; }
+    libdrm wayland pam polkit ttf-dejavu >"$D/pacstrap.log" 2>&1 || { tail -30 "$D/pacstrap.log"; exit 1; }
 umount -l "$R/dev" "$R/proc" "$R/sys" "$R/tmp"
 test -s "$R/boot/initramfs-linux.img"
 cp "$R/boot/vmlinuz-linux" "$R/boot/initramfs-linux.img" "$D/"
