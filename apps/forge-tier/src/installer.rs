@@ -3,6 +3,9 @@
 
 use crate::{Decision, Look};
 
+/// Without one Calamares shows its own placeholder, a parcel.
+const PICTURE: &str = "/etc/calamares/branding/forge-os/forge-os-logo.png";
+
 /// The page's choices, proposed one among them: (id, name, what it is).
 pub fn choices(d: &Decision) -> (String, Vec<(String, String, String)>) {
     let usual = |tier: u8| if tier >= 3 { Look::Liquid } else { Look::Frosted };
@@ -49,7 +52,7 @@ pub fn config(d: &Decision) -> String {
     let (proposed, list) = choices(d);
     let mut out = format!("# Written by forge-tier for this computer.\n---\nmode: required\nmethod: legacy\nid: tier\nlabels:\n    step: \"This computer\"\ndefault: {}\nitems:\n", q(&proposed));
     for (id, name, text) in list {
-        out.push_str(&format!("    - id: {}\n      name: {}\n      description: {}\n", q(&id), q(&name), q(&text)));
+        out.push_str(&format!("    - id: {}\n      name: {}\n      description: {}\n      screenshot: {}\n", q(&id), q(&name), q(&text), q(PICTURE)));
     }
     out
 }
