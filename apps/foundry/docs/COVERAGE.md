@@ -14,8 +14,8 @@ what people use; it is not a survey.
 |---|---|---|---|---|---|
 | Typecast | 41 | 2 | 11 | 54 | 76 % |
 | Lattice | 43 | 0 | 0 | 43 | 100 % |
-| Showpiece | 25 | 1 | 3 | 29 | 86 % |
-| **All** | 109 | 3 | 14 | 126 | **87 %** |
+| Showpiece | 29 | 0 | 0 | 29 | 100 % |
+| **All** | 113 | 2 | 11 | 126 | **89.7 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -153,7 +153,7 @@ what people use; it is not a survey.
 | Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
 | Showpiece | Themes | works | test/showpiece_test.dart and by hand: five themes (colours, fonts, background) put on the master slides and into the file's theme part, kept after reopening, undone and redone. Slides and text given their own colours keep them. Not tried in PowerPoint |
 | Showpiece | Master slides | works | test/showpiece_test.dart and by hand: Design > Slide master (a panel with a live preview, not a master view, which the engine cannot paint) sets title and text fonts and colours, background, a logo picture and where the title and text go; written to slideMaster and slideLayout, followed by the slides, undone and redone. Not tried in PowerPoint |
-| Showpiece | Print | partly | nothing was printed |
+| Showpiece | Print | works | by hand: Ctrl+P and File > Print to a stand-in `lp`; the PDF it was given holds every slide, one a page, with its words. No handouts or notes pages (the panel offers none); no real printer |
 
 ## Clicked by hand
 
