@@ -10,8 +10,9 @@ agent: `docs/AGENT-RULES.md`. Published like 2.0.2 (`docs/PUBLISHING.md`).
 | 3 | Still Valley live wallpaper, with a picker in Settings and a pause in games | branch `live-sky` | merged, packaged; the laptop's hand-made copy removed |
 | 4 | Weekly security check: one notice a week, urgent ones at once; a firewall that is on by default | `apps/rekindle`, GitHub job, `de/settings` | Weld (ports 1714-1764) still finds a phone when the user allows it |
 | 5 | Faster publishing | `utils/release.sh`, `utils/publish` | several files at once; the live status is in the installed window |
-| 6 | Fixes | `apps/meniscus`, `de/shell`, `de/crates` | terminal fault (symptom not known yet: ask), drawing while idle, a screenshot that says OK but writes nothing, `hearthctl screenshot --help` takes a picture |
+| 6 | Fixes | `de/shell`, `de/crates` | drawing while idle, a screenshot that says OK but writes nothing, `hearthctl screenshot --help` takes a picture |
 | 7 | **Start menu, app launcher and search**, three things in place of one | `de/shell/lib/surfaces`, `de/crates/forge-ipc`, design `docs/design/start/Desk.dc.html` | see below |
+| 8 | **Four tiers of computer**, found out while installing | `apps/forge-tier` (new), `de/crates/hearth-comp`, `packages/forge-groups`, Calamares and Crucible | see below |
 
 Order: 6 and 2 first, then 7, then 3 and 4, with 1 alongside. If Foundry is not at
 90 % when the rest is ready, the user decides: ship it marked early, or wait.
@@ -86,3 +87,30 @@ Today the panel's logo, Super and Super+Space all open the search
 - The panel's logo becomes the Spark-F; Foundry's four icons are redrawn at the
   size of the others.
 - An idle desktop still draws 0 frames; the launcher opens within 100 ms.
+
+## Four tiers of computer
+
+The user, 2026-12-30: older laptops without a graphics card count too. The
+setup looks at the computer, proposes a tier, and the person can change it
+there and later in Temper.
+
+| Tier | Computer | Look | Software |
+|---|---|---|---|
+| 1 Light | weak | frosted glass | the bare minimum |
+| 2 Standard | good processor, no graphics card of its own | frosted glass | everything but Mettle and the AI features |
+| 3 Full | good processor and graphics card | liquid glass | everything |
+| 4 Monster | far above that | liquid glass at its best | everything, and a monster mode offered during setup |
+
+- Frosted: a blur made once per wallpaper change, no bending of light, no live
+  blur of moving windows, short or no animations in tier 1. Plain colour where
+  even that is too slow.
+- Decided by what the computer can do (memory, cores, a short drawing test),
+  not by the name of its chip. A test that fails or cannot run gives the lower
+  tier; never a black screen.
+- "Without AI": Mettle, Ollama, Striker, Ask in the search and the AI part of
+  Etch are neither installed nor shown. Whoever adds them later gets them.
+- Monster mode is a proposal until the user has seen it: best glass, live
+  wallpaper at full rate, the larger local model, performance profile while
+  plugged in. Off unless chosen.
+- A computer that is updated to 2.1 keeps its look and its software; it only
+  learns its tier and may be offered a change. Nothing is ever removed by it.
