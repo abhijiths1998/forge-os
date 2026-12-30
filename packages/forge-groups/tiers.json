@@ -1,0 +1,10 @@
+{
+  "ai": ["mettle", "striker", "ollama", "ollama-vulkan"],
+  "light": [
+    "steam", "lutris", "heroic-games-launcher-bin", "wine-staging", "winetricks", "gamemode", "lib32-gamemode", "mangohud", "lib32-mangohud", "goverlay", "gamescope", "vkbasalt", "lib32-vkbasalt", "discord", "game-devices-udev", "xpadneo-dkms", "protonup-qt", "gamescope-session-steam-git", "gamescope-session-git", "firebrand", "firebrand-daemon", "cinder", "forge-games",
+    "lib32-vulkan-radeon", "lib32-vulkan-intel", "lib32-nvidia-utils", "lib32-vulkan-icd-loader",
+    "smithy", "drophammer", "neovim", "emacs-wayland", "ruff", "shellcheck", "shfmt", "stylua", "lua-language-server", "pyright", "clang", "rust-analyzer", "bash-language-server", "prettier", "taplo-cli", "yaml-language-server", "vscode-json-languageserver", "marksman", "anvil", "mould",
+    "etch", "bellows", "whisper-cpp", "ggml-vulkan",
+    "brave-bin", "weld", "kdeconnect", "sshfs", "diecast"
+  ]
+}
