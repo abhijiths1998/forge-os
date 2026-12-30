@@ -1,7 +1,9 @@
 #!/bin/sh
-# What greetd runs as the `greeter` user: the login screen. The two files tell
+# What greetd runs as the `greeter` user: the login screen. The files here tell
 # /usr/lib/forge-login/watch whether this start came to anything.
 G=/var/lib/forge-login/greeter
+# The last login screen led to a login: kept for the watchdog.
+[ ! -e "$G/logged" ] || mv -f "$G/logged" "$G/earlier"
 rm -f "$G/up"
 : >"$G/tried"
 sync "$G/tried" "$G" 2>/dev/null

@@ -29,14 +29,35 @@ previous() {
     [[ $p =~ ^[A-Za-z0-9@._-]+\.service$ && $p != "$OURS" ]] && echo "$p" || echo sddm.service
 }
 
-people() { # uid user, of accounts a person logs in with
-    getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $3, $1 }'
+# Of passwd lines: uid and name of accounts a person logs in with (60001-60513
+# are systemd-homed's; an empty shell is /bin/sh).
+persons() {
+    awk -F: '(($3 >= 1000 && $3 < 60000) || ($3 >= 60001 && $3 <= 60513)) && $7 !~ /(nologin|false)$/ { print $3, $1 }'
+}
+people() { getent passwd | persons; }
+# By name or uid: also the accounts that are not listed (network, homed).
+person() { getent passwd "$1" 2>/dev/null | persons; }
+
+# A folder is for one account: gone or renamed, its folder goes, so that the
+# next account with that number does not get it.
+prune() {
+    local d uid who
+    for d in "$S"/users/*; do
+        [[ -e $d || -L $d ]] || continue
+        uid=${d##*/}
+        who=$([[ $uid =~ ^[0-9]+$ ]] && person "$uid" | awk '{ print $2 }') || who=
+        if [[ -z $who || $who != "$(cat "$S/owners/$uid" 2>/dev/null)" ]]; then
+            rm -rf -- "$d" "$S/owners/$uid"
+        fi
+    done
 }
 
 folders() {
-    install -d -m 755 "$S" "$S/users"
+    install -d -m 755 "$S" "$S/users" "$S/owners"
+    prune
     local uid user
     people | while read -r uid user; do
+        echo "$user" >"$S/owners/$uid"
         # Only theirs to write, the greeter's to read.
         install -d -m 2750 "$S/users/$uid"
         [[ -n $R ]] || chown "$uid:greeter" "$S/users/$uid"
@@ -55,7 +76,7 @@ session_file() { # name -> the .desktop file's name, if installed
 }
 
 check_person() {
-    [[ $1 =~ ^[a-z_][a-z0-9_.-]*$ ]] && people | awk -v u="$1" '$2 == u { found = 1 } END { exit !found }'
+    [[ $1 =~ ^[a-z_][a-z0-9_.-]*$ ]] && [[ $(person "$1" | awk '{ print $2 }') == "$1" ]]
 }
 
 # [Autologin] as SDDM reads it: the later file wins, /etc/sddm.conf last.
@@ -117,7 +138,8 @@ ready() {
     for what in greetd hearth-comp systemd-cat; do
         command -v "$what" >/dev/null || die "$what is not installed"
     done
-    hearth-comp --greeter-check >/dev/null 2>&1 || die "this Hearth is too old to be the login screen: update it first"
+    local why
+    why=$(hearth-comp --greeter-check 2>&1) || die "Hearth cannot be the login screen: ${why:-update it first}"
     getent passwd greeter >/dev/null || die "there is no 'greeter' account (systemd-sysusers)"
     session_file hearth >/dev/null || die "Forge's session is not installed"
     [[ -f $R/etc/pam.d/forge-greetd && -f $R/etc/pam.d/forge-greeter ]] || die "the PAM files are missing: reinstall forge-login"
@@ -151,6 +173,18 @@ enable)
     ;;
 disable | fallback)
     root "$1"
+    now=$(current)
+    # Another login screen than ours is chosen: it stays. (Nothing chosen,
+    # after a fallback or one that could not finish, is ours to mend.)
+    if [[ $now != "$OURS" && ! ( -z $now && ( $1 == fallback || -e $S/fallback ) ) ]]; then
+        if [[ $1 == disable ]]; then
+            rm -f "$S/fallback"
+            echo "Forge's login screen is not in use: nothing changed."
+        elif [[ -n $now ]]; then
+            systemctl start --no-block "$now"
+        fi
+        exit 0
+    fi
     [[ $1 == fallback ]] && { install -d -m 755 "$S"; : >"$S/fallback"; }
     back=$(previous)
     systemctl disable "$OURS" || true

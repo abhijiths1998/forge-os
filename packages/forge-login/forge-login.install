@@ -6,8 +6,7 @@ post_upgrade() {
     systemd-tmpfiles --create /usr/lib/tmpfiles.d/forge-login.conf
 }
 # Removed while in use, the next start would have no login screen at all.
+# (`disable` leaves any other login screen alone.)
 pre_remove() {
-    if [ "$(forge-login status)" != sddm ]; then
-        forge-login disable || true
-    fi
+    forge-login disable || true
 }

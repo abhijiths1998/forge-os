@@ -2,9 +2,11 @@
 # The login screen's watchdog, run as root by forge-greetd.service:
 #   watch begin   before greetd starts; after two failed starts, SDDM
 #   watch end     after it stopped
-# A start has failed when the greeter was started and never put a frame on a
-# screen (no "up" beside "tried"), or greetd itself failed without one. Root
-# only ever reads and removes names in the greeter's folder, never writes there.
+# A start failed when greetd stopped with a failure and nobody had logged in,
+# whether or not the greeter had shown a picture; or when the greeter was
+# started and never showed one. Only a login, or a screen that stayed up a
+# minute until greetd was stopped on purpose, forgets earlier failures.
+# Root only ever reads and removes names in the greeter's folder.
 R=${FORGE_LOGIN_ROOT:-}
 S=$R/var/lib/forge-login
 G=$S/greeter
@@ -15,31 +17,52 @@ count() {
     echo "$n"
 }
 
-settle() { # "failed" when greetd did
-    if [ -e "$G/up" ]; then
-        echo 0 >"$S/failures"
-    elif [ -e "$G/tried" ] || [ "${1:-}" = failed ]; then
-        echo $(($(count) + 1)) >"$S/failures"
+HEALTHY=60 # seconds
+
+stayed_up() { # the picture has been there a while
+    t=$(stat -c %Y "$G/up" 2>/dev/null) && [ $(($(date +%s) - t)) -ge $HEALTHY ]
+}
+
+forget() { echo 0 >"$S/failures"; }
+fail() { echo $(($(count) + 1)) >"$S/failures"; }
+
+settle() { # "failed" or "clean" as greetd ended; nothing if nobody saw it end
+    # A login before this greeter started.
+    [ ! -e "$G/earlier" ] || forget
+    if [ -e "$G/logged" ]; then
+        forget
+    elif [ "${1:-}" = failed ]; then
+        fail
+    elif [ -e "$G/up" ]; then
+        if [ "${1:-}" = clean ] && stayed_up; then forget; fi
+    elif [ -e "$G/tried" ]; then
+        fail
     fi
-    rm -f "$G/up" "$G/tried"
+    rm -f "$G/up" "$G/tried" "$G/logged" "$G/earlier"
 }
 
 case ${1:-} in
 begin)
     # Left from a start that never stopped properly: the power was cut.
     settle
-    # New accounts get their folder.
-    forge-login folders || true
     if [ "$(count)" -ge 2 ]; then
         echo "the login screen failed twice: going back to SDDM" >&2
         forge-login fallback
         sync
         exit 1
     fi
+    # New accounts get their folder. Never in the way of the login screen.
+    timeout 10 forge-login folders || true
     sync
     ;;
 end)
-    if [ "${SERVICE_RESULT:-success}" = success ]; then settle; else settle failed; fi
+    result=clean
+    [ "${SERVICE_RESULT:-success}" = success ] || result=failed
+    # Shutting down can end the greeter before greetd is told to stop.
+    if [ -e "$G/up" ] && [ "$(systemctl is-system-running 2>/dev/null)" = stopping ]; then
+        result=clean
+    fi
+    settle $result
     sync
     ;;
 *) echo "usage: watch begin|end" >&2; exit 2 ;;

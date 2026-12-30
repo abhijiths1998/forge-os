@@ -21,6 +21,7 @@ package() {
     install -Dm755 "$f/greeter" "$pkgdir/usr/lib/forge-login/greeter"
     install -Dm755 "$f/watch" "$pkgdir/usr/lib/forge-login/watch"
     install -Dm644 "$f/forge-greetd.service" "$pkgdir/usr/lib/systemd/system/forge-greetd.service"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$f/forge-login-fallback.service"
     install -Dm644 "$f/tmpfiles.conf" "$pkgdir/usr/lib/tmpfiles.d/forge-login.conf"
     install -Dm644 "$f/pam-forge-greetd" "$pkgdir/etc/pam.d/forge-greetd"
     install -Dm644 "$f/pam-forge-greeter" "$pkgdir/etc/pam.d/forge-greeter"

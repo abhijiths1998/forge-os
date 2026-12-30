@@ -33,14 +33,18 @@ rows='asha:x:1000:1000:Asha:/home/asha:/bin/bash
 ben:x:1001:1001::/home/ben:/bin/zsh
 svc:x:1002:1002::/:/usr/bin/nologin
 greeter:x:950:950::/:/bin/bash'
-if [[ -n ${2:-} ]]; then grep "^$2:" <<<"$rows"; else echo "$rows"; fi
+[[ ! -e ${FORGE_LOGIN_ROOT%/root}/rows ]] || rows=$(cat "${FORGE_LOGIN_ROOT%/root}/rows")
+if [[ -z ${2:-} ]]; then echo "$rows"
+elif [[ $2 =~ ^[0-9]+$ ]]; then awk -F: -v u="$2" '$3 == u { print; found = 1 } END { exit !found }' <<<"$rows"
+else grep "^$2:" <<<"$rows"; fi
 STUB
 for s in greetd hearth-comp systemd-cat; do printf '#!/bin/sh\nexit 0\n' >"$W/bin/$s"; done
+printf '#!/bin/sh\n[ ! -e %s/nobody ] || { echo "no account would be listed" >&2; exit 1; }\n' "$W" >"$W/bin/hearth-comp"
 chmod +x "$W"/bin/{systemctl,getent,greetd,hearth-comp,systemd-cat}
 export PATH=$W/bin:$PATH
 
 fresh() {
-    rm -rf "$R" "$W/calls" "$W"/refuse-*
+    rm -rf "$R" "$W/calls" "$W"/refuse-* "$W/rows" "$W/nobody"
     mkdir -p "$R/etc/systemd/system" "$R/etc/pam.d" "$R/etc/sddm.conf.d" "$R/usr/share/wayland-sessions"
     : >"$R/etc/pam.d/forge-greetd"; : >"$R/etc/pam.d/forge-greeter"
     : >"$R/usr/share/wayland-sessions/hearth.desktop"
@@ -53,8 +57,12 @@ conf=$R/etc/forge-login/greetd.toml
 initial() { sed -n '/^\[initial_session\]/,$p' "$conf" | grep -E '^(command|user)' | tr '\n' ' '; }
 failures() { cat "$R/var/lib/forge-login/failures" 2>/dev/null || echo none; }
 watch() { sh "$here/files/watch" "$1" >/dev/null 2>&1; }
-greeter_runs() { rm -f "$R/var/lib/forge-login/greeter/up"; : >"$R/var/lib/forge-login/greeter/tried"; }
-comes_up() { greeter_runs; : >"$R/var/lib/forge-login/greeter/up"; }
+G=$R/var/lib/forge-login/greeter
+# As files/greeter does it.
+greeter_runs() { [[ ! -e $G/logged ]] || mv -f "$G/logged" "$G/earlier"; rm -f "$G/up"; : >"$G/tried"; }
+comes_up() { greeter_runs; : >"$G/up"; }
+stays_up() { comes_up; touch -d '2 minutes ago' "$G/up"; }
+logs_in() { comes_up; : >"$G/logged"; }
 
 # --- switching and back ---
 fresh
@@ -96,9 +104,41 @@ fresh
 : >"$W/refuse-forge-greetd.service"
 is "systemd refuses" "1 sddm" "$(forge-login enable >/dev/null 2>&1; echo $?) $(forge-login status)"
 
+# --- nobody to list ---
+fresh
+: >"$W/nobody"
+is "enable says why" "1 sddm Hearth cannot be the login screen: no account would be listed" \
+    "$(out=$(forge-login enable 2>&1); echo "$? $(forge-login status) ${out#forge-login: }")"
+
+# --- another login screen is left alone ---
+fresh
+ln -sfn /usr/lib/systemd/system/gdm.service "$R/etc/systemd/system/display-manager.service"
+forge-login disable >/dev/null
+is "disable, never enabled" "other " "$(forge-login status) $(cat "$W/calls")"
+forge-login fallback >/dev/null
+is "fallback does not replace it" "other start --no-block gdm.service" "$(forge-login status) $(cat "$W/calls")"
+fresh; forge-login enable >/dev/null; forge-login fallback
+ln -sfn /usr/lib/systemd/system/gdm.service "$R/etc/systemd/system/display-manager.service"
+: >"$W/calls"; forge-login disable >/dev/null
+is "disable after fallback and then gdm" "other " "$(forge-login status) $(cat "$W/calls")"
+
+# --- folders follow the account ---
+fresh; forge-login folders
+: >"$R/var/lib/forge-login/users/1000/prefs.json"
+: >"$R/var/lib/forge-login/users/1001/prefs.json"
+printf '%s\n' 'asha:x:1000:1000:Asha:/home/asha:/bin/bash' 'cyn:x:1001:1001::/home/cyn:/bin/zsh' \
+    'hom:x:60100:60100::/home/hom:' 'svc:x:1002:1002::/:/usr/bin/false' >"$W/rows"
+forge-login folders
+is "the same account keeps it" yes "$([[ -e $R/var/lib/forge-login/users/1000/prefs.json ]] && echo yes)"
+is "a new account with the number does not" no "$([[ -e $R/var/lib/forge-login/users/1001/prefs.json ]] && echo yes || echo no)"
+is "homed and empty-shell accounts have one" "1000 1001 60100" "$(ls "$R/var/lib/forge-login/users" | tr '\n' ' ' | sed 's/ $//')"
+printf '%s\n' 'asha:x:1000:1000:Asha:/home/asha:/bin/bash' >"$W/rows"
+forge-login folders
+is "gone accounts' folders go" "1000" "$(ls "$R/var/lib/forge-login/users" | tr '\n' ' ' | sed 's/ $//')"
+
 # --- the watchdog ---
 fresh; forge-login enable >/dev/null
-watch begin; comes_up
+watch begin; stays_up
 SERVICE_RESULT=success watch end
 is "a good start" 0 "$(failures)"
 watch begin; greeter_runs
@@ -106,8 +146,8 @@ SERVICE_RESULT=exit-code watch end
 is "one failure" 1 "$(failures)"
 watch begin
 is "one is not enough" forge "$(forge-login status)"
-comes_up; SERVICE_RESULT=success watch end
-is "a good start forgets" 0 "$(failures)"
+logs_in; SERVICE_RESULT=success watch end
+is "a login forgets" 0 "$(failures)"
 # Twice: greetd dies each time before a frame.
 watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end
 watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end
@@ -119,7 +159,23 @@ is "and started at once" "start --no-block sddm.service" "$(grep '^start' "$W/ca
 is "SDDM is the display manager" /usr/lib/systemd/system/sddm.service "$(readlink "$R/etc/systemd/system/display-manager.service")"
 forge-login enable >/dev/null
 is "enable tries again" "forge none" "$(forge-login status) $(failures)"
+# A picture, then a crash: it counts all the same, however long it was up.
+for how in comes_up stays_up; do
+    fresh; forge-login enable >/dev/null
+    for i in 1 2; do watch begin; $how; SERVICE_RESULT=core-dump watch end; done
+    watch begin
+    is "crashes after a picture ($how)" fallback "$(forge-login status)"
+done
+# A picture and a clean stop at once says nothing either way.
+fresh; forge-login enable >/dev/null
+watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end
+watch begin; comes_up; SERVICE_RESULT=success watch end
+is "a moment's picture does not forget" 1 "$(failures)"
+# A login, then after logout the greeter crashes once: one, not two.
+watch begin; logs_in; greeter_runs; SERVICE_RESULT=exit-code watch end
+is "a login before the crash forgets the old ones" 1 "$(failures)"
 # A black screen and the power button: no `end` ever runs.
+fresh; forge-login enable >/dev/null
 watch begin; greeter_runs
 watch begin; greeter_runs
 is "one power cut counted" 1 "$(failures)"
@@ -135,7 +191,7 @@ fresh; forge-login enable >/dev/null
 for i in 1 2 3; do watch begin; SERVICE_RESULT=success watch end; done
 is "autologin boots count nothing" "forge none" "$(forge-login status) $(failures)"
 # A greeter that worked, then crashes twice after a logout.
-watch begin; comes_up; greeter_runs; SERVICE_RESULT=exit-code watch end
+watch begin; logs_in; greeter_runs; SERVICE_RESULT=exit-code watch end
 watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end
 watch begin
 is "crashes after a logout count too" fallback "$(forge-login status)"

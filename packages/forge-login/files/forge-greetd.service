@@ -6,10 +6,12 @@ Conflicts=getty@tty1.service
 ConditionPathExists=!/var/lib/forge-login/fallback
 StartLimitIntervalSec=300
 StartLimitBurst=8
+# Whatever else stops it for good: the login screen from before, at once.
+OnFailure=forge-login-fallback.service
 
 [Service]
 Type=simple
-# Counts starts that never showed a screen, and after two goes back to SDDM.
+# Counts failed starts, and after two goes back to SDDM.
 ExecStartPre=/usr/lib/forge-login/watch begin
 ExecStart=/usr/bin/greetd --config /etc/forge-login/greetd.toml
 ExecStopPost=/usr/lib/forge-login/watch end
