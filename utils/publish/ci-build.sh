@@ -45,7 +45,7 @@ own=" pamac " wanted=(pacman glib2 libsoup3 json-glib appstream)
 for f in "$root"/{apps,packages}/*/PKGBUILD; do d=${f%/PKGBUILD}; own+=" ${d##*/} "; done
 for f in "$root"/{apps,packages}/*/PKGBUILD; do
     d=${f%/PKGBUILD}
-    [[ ${d##*/} != foundry && ${d##*/} != crucible ]] || continue
+    [[ ${d##*/} != crucible ]] || continue
     info=$(cd "$d" && as_builder makepkg --printsrcinfo)
     while read -r dep; do
         dep=${dep%%[<>=:]*}

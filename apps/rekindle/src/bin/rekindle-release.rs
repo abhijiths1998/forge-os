@@ -459,8 +459,15 @@ fn needs(pkg: &Path, scratch: &Path) -> Result<Vec<String>, String> {
                 continue;
             }
             let dynamic = output(Command::new("/usr/bin/readelf").env("LC_ALL", "C").arg("-d").arg(e.path()))?;
-            for l in dynamic.lines().filter(|l| l.contains("(NEEDED)")) {
-                if let Some(n) = l.split(['[', ']']).nth(1) {
+            let named = |tag: &str| -> Vec<&str> {
+                dynamic.lines().filter(|l| l.contains(tag)).filter_map(|l| l.split(['[', ']']).nth(1)).collect()
+            };
+            // One that comes from another program's own folder, which this one
+            // names (LibreOffice's, for Foundry), is that package's affair.
+            let folders: Vec<&str> =
+                named("(RUNPATH)").iter().flat_map(|p| p.split(':')).filter(|p| p.starts_with('/')).collect();
+            for n in named("(NEEDED)") {
+                if here(n) || !folders.iter().any(|d| Path::new(d).join(n).exists()) {
                     needed.insert(n.to_string());
                 }
             }

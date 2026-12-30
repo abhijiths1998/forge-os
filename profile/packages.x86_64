@@ -396,7 +396,7 @@ forge-tier
 
 # Stockpile (apps/stockpile): backups and clean-up
 stockpile
-#held: foundry the office suite is still being built
+#held: foundry Welcome downloads it with the Office group (it needs LibreOffice)
 # Mettle (apps/mettle): the models of the AI assistant (Striker)
 mettle
 
