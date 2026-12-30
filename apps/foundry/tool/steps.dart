@@ -72,6 +72,8 @@ Future<void> main() async {
 
   await d.close();
   await entryRules();
+  await undoing();
+  await manySheets();
   exit(failed ? 1 : 0);
 }
 
@@ -101,8 +103,8 @@ Future<void> entryRules() async {
     e.events.listen((ev) {
       if (ev['ev'] == 'box') {
         box = ev;
-        // Answered as a person would, once the box is up.
-        if (ev['style'] == 'warning') Future<void>.delayed(const Duration(milliseconds: 300), () => e.send(['box', ev['window']!, answer]));
+        // At once; tool/boxes.dart answers late, over and over.
+        if (ev['style'] == 'warning') e.send(['box', ev['window']!, answer]);
       }
       if (ev['ev'] == 'cb' && ev['type'] == 34) cursor.add('${ev['data']}');
     });
@@ -150,5 +152,96 @@ Future<void> entryRules() async {
   d.go('B2');
   await d.wait(600);
   check('a protected cell\'s box leaves the sheet working (${cursor.lastOrNull})', cursor.lastOrNull == 'B2');
+  await d.close();
+}
+
+/// Every step that changes a document is one entry in Undo's list: one Undo
+/// takes it all back and one Redo brings it again. Text and sheets as the app
+/// undoes them (Repair: a step's edits belong to another view); slides through
+/// XUndoManager, as .uno:Undo leaves such entries alone there.
+Future<void> undoing() async {
+  Future<void> one(String what, String ext, Future<void> Function(Doc) setUp, Future<void> Function(Doc) act, Future<Object?> Function(Doc) state) async {
+    final d = await Doc.blank(ext);
+    Future<String> now() async => '${await state(d)}';
+    Future<void> press(String which) async {
+      if (ext == 'pptx') {
+        await d.engine.api([
+          {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+          {'call': ['\$u', which.toLowerCase()]},
+        ]);
+      } else {
+        d.uno('.uno:$which', {'Repair': ('boolean', true)});
+      }
+      await d.wait(600);
+    }
+
+    try {
+      await setUp(d);
+      await d.wait(800);
+      final before = await now();
+      await act(d);
+      await d.wait(500);
+      final after = await now();
+      await press('Undo');
+      final undone = await now();
+      await press('Redo');
+      final redone = await now();
+      check('$what: one Undo takes it back, one Redo brings it again', before != after && undone == before && redone == after);
+    } catch (e) {
+      check('$what: undo ($e)', false);
+    }
+    await d.close();
+  }
+
+  Future<Object?> of(Doc d, String get, [String ask = 'getCount']) async => (await d.engine.api([
+        {'call': ['doc', get], 'let': 'a'},
+        {'call': ['\$a', ask], 'let': 'n'},
+        {'out': {'\$ref': 'n'}},
+      ])).first;
+  Future<void> chart(Doc d) async {
+    d.uno('.uno:InsertObjectChart');
+    await d.wait(1500);
+    d.key(1281);
+    d.key(1281);
+  }
+
+  Future<String> saved(Doc d, String part) async => parts(await d.save(), part);
+  Future<void> words(Doc d) async => d.type('teh words');
+  await one('toc', 'docx', (d) async => heading(d, 'A'), (d) => d.engine.step('toc'), (d) => of(d, 'getDocumentIndexes'));
+  await one('equation', 'docx', words, (d) => d.engine.step('equation', ['a^2']), (d) => of(d, 'getEmbeddedObjects', 'getElementNames'));
+  await one('page colour', 'docx', words, (d) => d.engine.step('pagecolour', [255]), (d) async => (await saved(d, body)).contains('w:background'));
+  await one('caption', 'docx', words, (d) => d.engine.step('caption.add', ['Figure', 'A']), (d) => d.engine.step('captions'));
+  await one('cross-reference', 'docx', (d) async {
+    await words(d);
+    await d.engine.step('caption.add', ['Figure', 'A']);
+  }, (d) => d.engine.step('crossref', [0]), (d) async => (await saved(d, body)).contains('REF Ref_Figure'));
+  await one('shape', 'docx', words, (d) => d.engine.step('shape', ['textbox', 'BOX']), (d) async => (await saved(d, body)).contains('BOX'));
+  await one('merge field', 'docx', words, (d) => d.engine.step('mergefield', ['Name']), (d) async => (await saved(d, body)).contains('MERGEFIELD'));
+  await one('respell', 'docx', words, (d) => d.engine.step('respell', ['teh', 'the']), (d) async => (await saved(d, body)).contains('>the '));
+  await one('pivot table', 'xlsx', table, (d) => d.engine.step('pivot.make', [0, -1, 1, 'Sum']), (d) => of(d, 'getSheets'));
+  await one('chart in text', 'docx', chart, (d) => d.engine.step('chart.set', ['Pie', '', '']), (d) async => (await d.engine.step('chart.get')).first);
+  await one('chart in a sheet', 'xlsx', (d) async {
+    await table(d);
+    await chart(d);
+  }, (d) => d.engine.step('chart.set', ['Pie', 'A1:B3', '']), (d) async => (await d.engine.step('chart.get')).take(2).join(' '));
+  await one('chart on a slide', 'pptx', chart, (d) => d.engine.step('chart.set', ['Pie', '', '\tS\nN\t41']), (d) async => (await d.engine.step('chart.get')).join(' '));
+  await one('animation', 'pptx', (d) async => d.uno('.uno:BasicShapes.rectangle'), (d) => d.engine.step('anim.add', ['fade']), (d) => d.engine.step('anim.list'));
+}
+
+/// Saving several sheets as CSV opens a box of LibreOffice's own, which the
+/// engine answers: the save must finish, and write the sheet in view.
+Future<void> manySheets() async {
+  final d = await Doc.blank('xlsx');
+  d.cell('A1', 'first');
+  d.uno('.uno:Insert', {'Index': ('unsigned short', 2), 'Name': ('string', 'Second')});
+  await d.wait(600);
+  for (final n in [1, 2]) {
+    try {
+      final file = await d.save('csv').timeout(const Duration(seconds: 30));
+      check('a workbook of two sheets saves as CSV (time $n)', file.existsSync() && file.lengthSync() > 0);
+    } catch (e) {
+      check('a workbook of two sheets saves as CSV (time $n: $e)', false);
+    }
+  }
   await d.close();
 }

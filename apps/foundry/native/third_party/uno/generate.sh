@@ -13,7 +13,7 @@ container.XEnumeration container.XEnumerationAccess container.XIndexAccess conta
 document.XEmbeddedObjectSupplier document.XEmbeddedObjectSupplier2
 frame.XComponentLoader frame.XDesktop2 frame.XModel frame.XController
 lang.Locale lang.XComponent lang.XMultiComponentFactory lang.XMultiServiceFactory lang.XServiceInfo lang.IllegalArgumentException
-uno.XComponentContext uno.XInterface uno.RuntimeException uno.Exception
+uno.XComponentContext uno.XInterface uno.RuntimeException uno.Exception uno.XWeak uno.XAdapter uno.XReference uno.XAggregation lang.XTypeProvider
 text.XTextDocument text.XTextViewCursorSupplier text.XTextViewCursor text.XText text.XTextContent text.XTextRange
 text.XTextCursor text.XParagraphCursor text.ControlCharacter text.XDocumentIndex text.XDocumentIndexesSupplier
 text.XTextFieldsSupplier text.XDependentTextField text.XTextEmbeddedObjectsSupplier text.TextContentAnchorType
@@ -29,13 +29,13 @@ sheet.XDataPilotTables sheet.XDataPilotDescriptor sheet.XCellRangeAddressable sh
 sheet.XUsedAreaCursor sheet.DataPilotFieldOrientation sheet.GeneralFunction sheet.ValidationAlertStyle
 drawing.XDrawPagesSupplier drawing.XDrawPages drawing.XDrawPage drawing.XShape drawing.XShapes drawing.XDrawView
 drawing.FillStyle drawing.LineStyle
-awt.Size awt.Point
+awt.Size awt.Point awt.XCallback awt.XRequestCallback
 animations.XAnimationNodeSupplier animations.XAnimationNode animations.XTimeContainer animations.XAnimateSet
 animations.XTransitionFilter animations.Timing animations.AnimationFill animations.TransitionType animations.TransitionSubType
 presentation.EffectNodeType presentation.EffectPresetClass
 lang.XSingleServiceFactory script.XInvocation script.XTypeConverter script.CannotConvertException
 reflection.theCoreReflection reflection.XIdlReflection reflection.XIdlClass reflection.XIdlField2
-document.XUndoManagerSupplier document.XUndoManager
+document.XUndoManagerSupplier document.XUndoManager document.XUndoAction
 reflection.InvocationTargetException uno.DeploymentException
 "
 list=$(for t in $types; do printf 'com.sun.star.%s;' "$t"; done)

@@ -15,6 +15,7 @@
 
 #include <rtl/ustring.hxx>
 
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -36,6 +37,12 @@ inline std::string s(const OUString& v) {
 }
 
 inline void fail(const char* sentence) { throw std::runtime_error(sentence); }
+
+struct Call;
+
+/// Puts on the document's Undo list an edit that LibreOffice does not record
+/// itself.
+void remember(Call& c, const char* title, std::function<void()> undo, std::function<void()> redo);
 
 /// One step's arguments, and its answer.
 struct Call {

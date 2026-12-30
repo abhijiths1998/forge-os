@@ -156,8 +156,59 @@ void chartGet(Call& c) {
   }
 }
 
+/// All of a chart that chart.set can change.
+struct Look {
+  OUString type;
+  bool vertical = false;
+  Sequence<OUString> rows, columns;
+  Sequence<Sequence<double>> values;
+  Sequence<css::table::CellRangeAddress> ranges;
+};
+
+void showType(const Reference<XChartDocument>& chart, const OUString& type) {
+  if (chart->getDiagram()->getDiagramType() == type) return;
+  Reference<css::lang::XMultiServiceFactory> f(chart, UNO_QUERY_THROW);
+  chart->setDiagram(Reference<css::chart::XDiagram>(f->createInstance(type), UNO_QUERY_THROW));
+}
+
+Look lookOf(const Reference<XChartDocument>& chart, const Reference<css::table::XTableChart>& cells) {
+  Look l;
+  l.type = chart->getDiagram()->getDiagramType();
+  if (l.type == u("com.sun.star.chart.BarDiagram")) l.vertical = get<bool>(chart->getDiagram(), "Vertical");
+  if (cells.is()) {
+    l.ranges = cells->getRanges();
+  } else {
+    Reference<css::chart::XChartDataArray> data(chart->getData(), UNO_QUERY_THROW);
+    l.rows = data->getRowDescriptions();
+    l.columns = data->getColumnDescriptions();
+    l.values = data->getData();
+  }
+  return l;
+}
+
+void restore(const Reference<XChartDocument>& chart, const Reference<css::table::XTableChart>& cells, const Look& l) {
+  if (cells.is()) {
+    cells->setRanges(l.ranges);
+  } else {
+    Reference<css::chart::XChartDataArray> data(chart->getData(), UNO_QUERY_THROW);
+    data->setData(l.values);
+    data->setRowDescriptions(l.rows);
+    data->setColumnDescriptions(l.columns);
+  }
+  showType(chart, l.type);
+  if (l.type == u("com.sun.star.chart.BarDiagram")) set(chart->getDiagram(), "Vertical", l.vertical);
+  Reference<css::util::XModifiable> m(chart, UNO_QUERY);
+  if (m.is()) m->setModified(true);
+}
+
 void chartSet(Call& c) {
   Reference<XChartDocument> chart = theChart(c);
+  Reference<css::table::XTableChart> cells;
+  if (c.isSheet()) {
+    Reference<css::container::XIndexAccess> all(sheetCharts(c), UNO_QUERY_THROW);
+    cells = at<css::table::XTableChart>(all, all->getCount() - 1);
+  }
+  const Look before = lookOf(chart, cells);
   const std::string type = c.arg(0), range = c.arg(1), table = c.arg(2);
   if (!range.empty() && c.isSheet()) {
     Reference<css::table::XCellRange> sheet(activeSheet(c), UNO_QUERY_THROW);
@@ -205,6 +256,10 @@ void chartSet(Call& c) {
   }
   Reference<css::util::XModifiable> m(chart, UNO_QUERY);
   if (m.is()) m->setModified(true);
+  const Look after = lookOf(chart, cells);
+  remember(
+      c, "Change chart", [chart, cells, before] { restore(chart, cells, before); },
+      [chart, cells, after] { restore(chart, cells, after); });
 }
 
 }  // namespace
