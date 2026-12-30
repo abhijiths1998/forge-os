@@ -403,6 +403,20 @@ class DocSession extends ChangeNotifier {
   bool isOn(String command) => states[command] == 'true';
   String state(String command) => states[command] ?? '';
 
+  /// [Engine.step], and the document marked changed unless it only looks.
+  Future<List<String>> step(String name, [List<Object> args = const [], bool changes = true]) async {
+    final out = await engine.step(name, args);
+    if (changes) touched();
+    return out;
+  }
+
+  /// [Engine.api]: with [undo], a change.
+  Future<List<Object?>> api(List<Map<String, Object?>> ops, {String? undo}) async {
+    final out = await engine.api(ops, undo: undo);
+    if (undo != null) touched();
+    return out;
+  }
+
   /// A command that changes the document.
   /// [json] instead of [args] for the few commands that take structures.
   void run(String command, [Map<String, (String, Object)>? args, String? json]) {

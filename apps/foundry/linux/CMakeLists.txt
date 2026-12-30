@@ -130,11 +130,25 @@ endif()
 # The engine: LibreOffice behind LibreOfficeKit, one process per document.
 # Its headers (MPL-2.0) are vendored: Arch's libreoffice packages ship the
 # folder for them empty.
-add_executable(foundry-engine "${CMAKE_SOURCE_DIR}/../native/engine/engine.cpp")
+set(FOUNDRY_NATIVE "${CMAKE_SOURCE_DIR}/../native")
+add_executable(foundry-engine
+  "${FOUNDRY_NATIVE}/engine/engine.cpp"
+  "${FOUNDRY_NATIVE}/engine/steps.cpp"
+  "${FOUNDRY_NATIVE}/engine/steps_api.cpp"
+  "${FOUNDRY_NATIVE}/engine/steps_chart.cpp"
+  "${FOUNDRY_NATIVE}/engine/steps_sheet.cpp"
+  "${FOUNDRY_NATIVE}/engine/steps_slides.cpp"
+  "${FOUNDRY_NATIVE}/engine/steps_text.cpp")
 target_compile_features(foundry-engine PRIVATE cxx_std_17)
 target_compile_options(foundry-engine PRIVATE -O2 -Wall)
-target_include_directories(foundry-engine PRIVATE "${CMAKE_SOURCE_DIR}/../native/third_party")
-target_link_libraries(foundry-engine PRIVATE ${CMAKE_DL_LIBS})
+target_include_directories(foundry-engine PRIVATE "${FOUNDRY_NATIVE}/third_party")
+target_include_directories(foundry-engine SYSTEM PRIVATE "${FOUNDRY_NATIVE}/third_party/uno/include")
+# The UNO runtime LibreOfficeKit itself loads, for the steps (engine/steps.h).
+target_compile_definitions(foundry-engine PRIVATE LINUX UNX GCC CPPU_ENV=gcc3)
+set(FOUNDRY_LO_DIR "/usr/lib/libreoffice/program")
+target_link_libraries(foundry-engine PRIVATE ${CMAKE_DL_LIBS}
+  "${FOUNDRY_LO_DIR}/libuno_cppu.so.3" "${FOUNDRY_LO_DIR}/libuno_sal.so.3")
+set_target_properties(foundry-engine PROPERTIES BUILD_RPATH "${FOUNDRY_LO_DIR}" INSTALL_RPATH "${FOUNDRY_LO_DIR}")
 add_dependencies(${BINARY_NAME} foundry-engine)
 install(TARGETS foundry-engine RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)

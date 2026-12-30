@@ -96,6 +96,32 @@ File macroFile() => odt('macro.odt', '<text:p>untouched</text:p>',
       'Basic/Standard/Module1.xml': '<?xml version="1.0" encoding="UTF-8"?><script:module xmlns:script="http://openoffice.org/2000/script" script:name="Module1" script:language="StarBasic">Sub Main\n  ThisComponent.getText().setString(&quot;MACRO_RAN&quot;)\n  ThisComponent.store()\n  StarDesktop.terminate()\nEnd Sub</script:module>',
     });
 
+/// An OpenDocument file of [kind] whose opening writes a file at [marker].
+File markerFile(String ext, String kind, String marker) {
+  final type = 'application/vnd.oasis.opendocument.${switch (kind) { 'sheet' => 'spreadsheet', 'slides' => 'presentation', _ => 'text' }}';
+  final body = switch (kind) {
+    'sheet' => '<office:spreadsheet xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><table:table table:name="S"><table:table-row><table:table-cell/></table:table-row></table:table></office:spreadsheet>',
+    'slides' => '<office:presentation><draw:page draw:name="p"/></office:presentation>',
+    _ => '<office:text><text:p>untouched</text:p></office:text>',
+  };
+  final code = 'Sub Main\n  Open &quot;file://$marker&quot; For Output As #1\n  Print #1, &quot;ran&quot;\n  Close #1\n  StarDesktop.terminate()\nEnd Sub';
+  const basic = 'xmlns:library="http://openoffice.org/2000/library"';
+  final parts = {
+    'Basic/script-lc.xml': '<?xml version="1.0" encoding="UTF-8"?><library:libraries $basic xmlns:xlink="http://www.w3.org/1999/xlink"><library:library library:name="Standard" library:link="false"/></library:libraries>',
+    'Basic/Standard/script-lb.xml': '<?xml version="1.0" encoding="UTF-8"?><library:library $basic library:name="Standard" library:readonly="false" library:passwordprotected="false"><library:element library:name="Module1"/></library:library>',
+    'Basic/Standard/Module1.xml': '<?xml version="1.0" encoding="UTF-8"?><script:module xmlns:script="http://openoffice.org/2000/script" script:name="Module1" script:language="StarBasic">$code</script:module>',
+  };
+  return zip('marker.$ext', {
+    'mimetype': type,
+    'content.xml': '<?xml version="1.0" encoding="UTF-8"?><office:document-content $ns office:version="1.3"><office:scripts><office:event-listeners><script:event-listener script:language="ooo:script" script:event-name="dom:load" '
+        'xlink:href="vnd.sun.star.script:Standard.Module1.Main?language=Basic&amp;location=document" xlink:type="simple"/></office:event-listeners></office:scripts><office:body>$body</office:body></office:document-content>',
+    ...parts,
+    'META-INF/manifest.xml': '<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">'
+        '<manifest:file-entry manifest:full-path="/" manifest:media-type="$type"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        '${[for (final k in parts.keys) '<manifest:file-entry manifest:full-path="$k" manifest:media-type="text/xml"/>'].join()}</manifest:manifest>',
+  });
+}
+
 /// Settings that let everything through, for the other side of each test.
 void permissive(Directory work) {
   File('${work.path}/profile/user/registrymodifications.xcu')
@@ -213,6 +239,29 @@ Future<void> main() async {
   check('a macro does not run when a file is opened (got "${boxed.trim()}")', boxed.trim() == 'untouched');
   final unboxed = await opened(bare, macro, (e, _) => words(e));
   check('our settings alone stop it too (got "${unboxed.trim()}")', unboxed.trim() == 'untouched');
+
+  // A macro that leaves a file when the document is opened, in each kind of
+  // document, before and after one of Foundry's own steps has been used.
+  for (final (ext, kind) in [('odt', 'text'), ('ods', 'sheet'), ('odp', 'slides')]) {
+    final marker = File('${temp().path}/marker');
+    final bareFile = markerFile(ext, kind, marker.path);
+    await control(bareFile);
+    check('control: the .$ext macro does write its file when allowed', marker.existsSync());
+    for (final (where, engine, path) in [('boxed', spec, '/work/marker'), ('unboxed', bare, marker.path)]) {
+      if (marker.existsSync()) marker.deleteSync();
+      final file = markerFile(ext, kind, path);
+      await opened(engine, file, (e, _) async {
+        final left = where == 'boxed' ? File('${e.work.path}/marker') : marker;
+        check('$where .$ext: opening it leaves no file', !left.existsSync());
+        await e.api([
+          {'call': ['doc', 'getCurrentController'], 'let': 'c'},
+        ]);
+        e.uno('vnd.sun.star.script:Standard.Module1.Main?language=Basic&location=document');
+        await Future<void>.delayed(const Duration(seconds: 2));
+        check('$where .$ext: after our own step, asked outright, still none', !left.existsSync());
+      });
+    }
+  }
 
   // Things outside.
   final asked = <String>[];
