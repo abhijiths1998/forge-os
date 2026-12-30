@@ -70,16 +70,15 @@ String asTyped(String text) {
 
 /// Puts [rows] into the cells of [range] as typed: numbers and dates become
 /// numbers, how the cells look stays. Cells past a row's end are emptied.
+/// Cell by cell: LibreOffice's undo of setFormulaArray leaves behind what went
+/// into cells that were empty.
 Future<void> writeCells(Engine e, CellRange range, List<List<String>> rows, {String undo = 'Text to columns'}) => _api(e, [
       ..._cells(range),
-      _call('cells', 'setFormulaArray', args: [
-        {
-          '\$any': '[]any',
-          'of': [
-            for (var r = 0; r < range.rows; r++) [for (var c = 0; c < range.columns; c++) r < rows.length && c < rows[r].length ? asTyped(rows[r][c]) : '']
-          ]
-        }
-      ]),
+      for (var r = 0; r < range.rows; r++)
+        for (var c = 0; c < range.columns; c++) ...[
+          _call('cells', 'getCellByPosition', args: [c, r], let: 'cell'),
+          _call('cell', 'setFormula', args: [r < rows.length && c < rows[r].length ? asTyped(rows[r][c]) : '']),
+        ],
     ], undo);
 
 // ---------------------------------------------------------------- names

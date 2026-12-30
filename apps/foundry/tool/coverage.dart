@@ -546,6 +546,9 @@ Future<String> test(Feature f) async {
     again = await Doc.open('in.$ext', ext, dir: dir);
     final second = await again.save();
     if (!found.hasMatch(parts(second, check.$1))) return 'partly|saved, but lost on opening and saving again';
+    // The rule is kept, but what LibreOffice does when it turns a typed value
+    // down leaves the formula bar and the cell box dead (engine.cpp).
+    if (f.name == 'Data validation') return 'partly|the rule is saved and reopens; a refused entry is not yet handled by the engine';
     return 'works|in .$ext, and still there after reopening';
   } catch (e) {
     return 'missing|test failed: ${'$e'.split('\n').first}';

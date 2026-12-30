@@ -207,7 +207,7 @@ Future<void> removeDuplicatesPanel(Doer d) async {
   }
   bool number(String v) => double.tryParse(v.replaceAll(RegExp(r'[,%$€£₹ ]'), '')) != null;
   // Words over numbers look like headings.
-  var headings = sample.first.every((v) => v.isNotEmpty && !number(v)) && sample.skip(1).any((r) => r.any(number));
+  var headings = sample.first.any((v) => v.isNotEmpty) && !sample.first.any(number) && sample.skip(1).any((r) => r.any(number));
   final chosen = {for (var i = 0; i < range.columns; i++) i};
   final cells = range;
   final go = await showForge<bool>(d.context, p,

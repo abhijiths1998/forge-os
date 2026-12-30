@@ -1,8 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/sheet_ops.dart';
 import 'package:foundry/doc/sheet_uno.dart';
+import 'package:foundry/ui/sheet_panels.dart';
 
 void main() {
+  test('references and rows to repeat read as in Excel', () {
+    expect(shownReference(r"$Sheet1.$A$1:$B$3"), 'Sheet1!A1:B3');
+    expect(shownReference(r"$'My.sheet'.$C$2"), "'My.sheet'!C2");
+    expect(repeatRows('2'), (2, 2));
+    expect(repeatRows(r'$1:$3'), (1, 3));
+    expect(repeatRows(''), (0, 0));
+    expect(repeatRows('3:1'), null);
+  });
   test('ranges of cells', () {
     expect(CellRange.parse('b3:\$A\$1').toString(), 'A1:B3');
     expect(CellRange.parse('AA10').toString(), 'AA10');
