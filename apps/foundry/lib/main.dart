@@ -73,6 +73,8 @@ class _FoundryAppState extends State<FoundryApp> {
   String? _busy;
   Timer? _themePoll;
   Offset _menuAt = Offset.zero;
+  late final AppLifecycleListener _focus;
+  ServerSocket? _others;
 
   /// What was last copied here, with its formatting.
   Map<String, String> _clip = {};
@@ -86,6 +88,12 @@ class _FoundryAppState extends State<FoundryApp> {
     _window.setMethodCallHandler((call) async {
       if (call.method == 'close') await _quit();
     });
+    _focus = AppLifecycleListener(onResume: () {
+      for (final t in _tabs) {
+        t.session.lookAgain();
+      }
+    });
+    Windows.listen(_showAsked).then((s) => mounted ? _others = s : s?.close());
     _recent = Recent.list();
     _recovered = Recovery.left();
     _themePoll = Timer.periodic(const Duration(seconds: 3), (_) {
@@ -109,8 +117,14 @@ class _FoundryAppState extends State<FoundryApp> {
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      var elsewhere = 0;
       for (final f in files) {
-        await _openPath(f.startsWith('file://') ? Uri.parse(f).toFilePath() : File(f).absolute.path);
+        if (await _openPath(f.startsWith('file://') ? Uri.parse(f).toFilePath() : File(f).absolute.path)) elsewhere++;
+      }
+      // Started only to show what another window already holds.
+      if (elsewhere > 0 && elsewhere == files.length && _tabs.isEmpty) {
+        await _quit();
+        return;
       }
       if (blank && files.isEmpty) await _new(templates.firstWhere((t) => t.kind == (_only ?? DocKind.text)));
     });
@@ -119,6 +133,9 @@ class _FoundryAppState extends State<FoundryApp> {
   @override
   void dispose() {
     _themePoll?.cancel();
+    _focus.dispose();
+    _others?.close();
+    Windows.gone();
     for (final t in _tabs) {
       t.session.close();
     }
@@ -201,21 +218,42 @@ class _FoundryAppState extends State<FoundryApp> {
     }
   }
 
-  Future<void> _openPath(String path) async {
-    final there = _tabs.indexWhere((t) => t.session.path == path);
+  /// The tab holding [path], by whatever name it is reached.
+  int _tabOf(String path) {
+    final real = realPath(path);
+    return _tabs.indexWhere((t) => t.session.path != null && realPath(t.session.path!) == real);
+  }
+
+  /// Another launch was asked to open a file held here.
+  bool _showAsked(String path) {
+    final i = mounted ? _tabOf(path) : -1;
+    if (i < 0) return false;
+    _switch(i);
+    _tabs[i].session.tell('This file is already open here');
+    _window.invokeMethod<void>('present').catchError((Object _) {});
+    return true;
+  }
+
+  /// True if another Foundry window has it and was brought forward.
+  Future<bool> _openPath(String path) async {
+    final there = _tabOf(path);
     if (there >= 0) {
       _switch(there);
-      return;
+      return false;
     }
     if (!File(path).existsSync()) {
       await ask(_ctx, _p, 'No such file', path, ['Close']);
-      return;
+      return false;
     }
+    final holder = FileLock.holder(path)?.foundry;
+    if (holder != null && await Windows.show(holder, realPath(path))) return true;
     final s = await _unlocked(path.split('/').last,
         (password) => _start('Opening ${path.split('/').last}…', () => DocSession.open(_engine, source: path, password: password)));
-    if (s == null) return;
+    if (s == null) return false;
     Recent.add(path);
     _add(s);
+    if (s.readOnly != null) s.tell('Read only: ${s.readOnly} Use Save as to keep changes.');
+    return false;
   }
 
   Future<void> _browse() async {
@@ -266,14 +304,38 @@ class _FoundryAppState extends State<FoundryApp> {
     var target = s.path;
     final ext = target?.split('.').last.toLowerCase();
     // A format we can read but not write (templates, macro files) needs a name.
-    if (as || target == null || !saveFormats(s.kind).containsKey(ext)) {
+    var pick = as || target == null || !saveFormats(s.kind).containsKey(ext);
+    if (!pick) {
+      final why = s.blocked(target);
+      if (why != null) {
+        if (await ask(_ctx, _p, 'This file is read only', '$why\n\nYour changes can be saved under another name.', ['Cancel', 'Save as']) != 'Save as') return false;
+        pick = true;
+        name ??= copyName(target);
+      }
+    }
+    if (pick) {
+      final folder = s.path == null ? null : File(s.path!).parent.path;
       target = await pickFile(_ctx, _p,
           title: 'Save as',
           formats: saveFormats(s.kind),
           name: name ?? suggestedName(s, s.officeExtension),
           extensions: saveFormats(s.kind).keys.toList(),
-          folder: s.path == null ? null : File(s.path!).parent.path);
-      if (target == null) return false;
+          folder: folder == null || whyReadOnly('$folder/new') != null ? null : folder);
+    }
+    if (target == null) return false;
+    final other = _tabOf(target);
+    final why = other >= 0 && _tabs[other].session != s ? 'It is open in another tab.' : s.blocked(target);
+    if (why != null) {
+      if (await ask(_ctx, _p, 'It cannot be saved there', '$why\n\nChoose another name.', ['Cancel', 'Save as']) != 'Save as') return false;
+      return _save(s, as: true, name: copyName(target));
+    }
+    var replace = false;
+    if (await s.changedOutside(target)) {
+      final answer = await ask(_ctx, _p, 'The file has changed',
+          'Another program, or another person, has written to ${target.split('/').last} since you opened it. Replacing it loses what they changed.', ['Cancel', 'Replace', 'Save as a copy']);
+      if (answer == 'Save as a copy') return _save(s, as: true, name: copyName(target));
+      if (answer != 'Replace') return false;
+      replace = true;
     }
     final to = target.split('.').last.toLowerCase();
     final warning = lossWarning(s.kind, s.format, to);
@@ -312,7 +374,7 @@ class _FoundryAppState extends State<FoundryApp> {
         }
       }
     }
-    final error = await _working('Saving…', () => s.save(target));
+    final error = await _working('Saving…', () => s.save(target, replace));
     if (error != null) {
       await ask(_ctx, _p, 'It was not saved', '$error\n\nThe file is as it was before.', ['Close']);
       return false;
@@ -784,7 +846,7 @@ class _FoundryAppState extends State<FoundryApp> {
           child: ListView(scrollDirection: Axis.horizontal, children: [
             _tabChip(-1, 'Home', Icons.home_rounded, null),
             for (final (i, t) in _tabs.indexed)
-              _tabChip(i, '${t.session.title}${t.session.modified ? ' •' : ''}', appIcons[t.session.kind]!, t),
+              _tabChip(i, '${t.session.label}${t.session.modified ? ' •' : ''}', appIcons[t.session.kind]!, t),
           ]),
         ),
       ]),
