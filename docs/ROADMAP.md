@@ -29,9 +29,14 @@ breaks an everyday action, and the update was installed in a test machine.
 | Thu 31 Dec to Sat 2 Jan | 2.1.1 | Faults found in 2.1; Foundry's leftovers (table borders and new shapes in the theme's colours, faster "Apply to all"); the new login for everyone, if it works on the user's laptop |
 | 7 to 9 Jan | 2.1.2 | Accent colours from the wallpaper |
 | 14 to 16 Jan | 2.1.3 | Online wallpapers |
-| 21 to 23 Jan | **2.2, flagship** | To be chosen: Dynamic Island, Prospector on Brave, or Crucible (the new installer) |
+| 21 to 23 Jan | **2.2, flagship** | An assistant that does the work in the real apps: it shows each change first, one undo takes everything back, and it runs on this computer (chosen by the user, 2026-12-30) |
 
-The features and their order are a proposal until the user has confirmed them.
+Later flagships proposed: Rewind (go back in time on the whole computer), Try it
+(run anything in a throwaway copy of this computer, then keep or drop it). A
+flagship has to be something new, not a feature others have. Dynamic Island is
+a normal weekly feature.
+
+The weekly features are a proposal until the user has confirmed them.
 
 ---
 
