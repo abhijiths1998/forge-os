@@ -18,6 +18,17 @@ install -d -o liveuser -g liveuser /home/liveuser/.config /home/liveuser/.config
 install -Dm644 -o liveuser -g liveuser /dev/stdin /home/liveuser/.config/forge/forge.toml <<'EOF'
 # Live session only: open the installer when the desktop is up.
 autostart = ["forge-live-installer"]
+# Never lock, blank or sleep: an install runs for many minutes untouched, the
+# live user has no password, and a sleep would cut the download. 0 is never.
+[idle]
+lock_after_secs = 0
+screen_off_after_secs = 0
+suspend_after_secs = 0
+lock_on_suspend = false
+[power.battery_idle]
+lock_after_secs = 0
+screen_off_after_secs = 0
+suspend_after_secs = 0
 EOF
 
 # --- Version ---
