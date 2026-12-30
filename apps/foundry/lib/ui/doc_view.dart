@@ -91,17 +91,22 @@ class _DocViewState extends State<DocView> {
   /// A sheet has no edge of its own around it.
   double get _margin => s.kind == DocKind.sheet ? 0 : 24;
 
+  /// A text page that fits, though not with its margins: nothing to scroll
+  /// sideways to, so the margins give way.
+  bool get _fitsAcross => s.kind == DocKind.text && s.width * v.scale <= v.size.width;
+
   Size get _content {
     final k = v.scale;
     var w = s.width * k + 2 * _margin, h = s.height * k + 2 * _margin;
     // Room to go on past the last used cell.
     if (s.kind == DocKind.sheet) (w, h) = (w + v.size.width, h + v.size.height);
+    if (_fitsAcross) w = min(w, v.size.width);
     return Size(w, h);
   }
 
   Offset get _origin {
-    final spare = v.size.width - _content.width;
-    final centred = s.kind != DocKind.sheet && spare > 0 ? spare / 2 : 0.0;
+    final spare = v.size.width - s.width * v.scale - 2 * _margin;
+    final centred = s.kind != DocKind.sheet && (spare > 0 || _fitsAcross) ? spare / 2 : 0.0;
     var vertical = 0.0;
     if (s.kind == DocKind.slides && v.size.height > _content.height) vertical = (v.size.height - _content.height) / 2;
     return Offset(_margin + centred, _margin + vertical) - v.scroll;
@@ -347,7 +352,7 @@ class _DocViewState extends State<DocView> {
       List<Widget> page(Offset origin) => [
             // Page white until the first picture of each place arrives.
             if (s.kind != DocKind.text)
-              Positioned(left: origin.dx, top: origin.dy, width: _content.width - 2 * _margin, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
+              Positioned(left: origin.dx, top: origin.dy, width: s.kind == DocKind.sheet ? _content.width : s.width * k, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
             for (final t in placed)
               Positioned(
                 key: ValueKey(t.texture),
