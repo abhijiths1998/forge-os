@@ -1,6 +1,6 @@
 # Rules for every agent on Forge OS 2.0
 
-- Work only in `/home/doomedl/Projects/forge-os-de/de/target/wt-2.0` (branch forge-os-2.0) and only in the files your brief gives you. Several agents share this tree: never touch, revert, format or "fix" files that aren't yours. The main checkout belongs to other sessions.
+- Work only in `/home/doomedl/Projects/forge-os-de/de/target/wt-2.0` (branch rc, the next release; docs/ROADMAP.md says what goes on stable, rc and beta) and only in the files your brief gives you. Several agents share this tree: never touch, revert, format or "fix" files that aren't yours. The main checkout belongs to other sessions.
 - No commits, pushes, installs, sudo or git stash. Read `docs/FORGE-2.0.md` for names and app ids.
 - Run every build, test and app through `~/.local/share/forge-sandbox/safe <cmd>`: it caps all agents together at 5 CPU threads and 7 GB of memory. If a build is killed for memory, run it again with fewer jobs; never go around the wrapper.
 - `/tmp` is RAM and nearly full: build inside your app's own `build/` folder and set `TMPDIR` to `de/target/tmp-<yourapp>` (create it; remove it when done).
