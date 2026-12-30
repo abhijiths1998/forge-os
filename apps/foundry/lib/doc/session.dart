@@ -15,6 +15,7 @@ import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
 import 'csv.dart';
+import 'sheet_uno.dart';
 import 'files.dart';
 import 'tiles.dart';
 
@@ -36,6 +37,8 @@ List<Rect> parseRects(String s) {
   }
   return out;
 }
+
+const csvOriginal = 'csv/original', csvBase = 'csv/base';
 
 class DocSession extends ChangeNotifier {
   DocSession._(this.engine, this.recovery, this.kind, this.path);
@@ -169,6 +172,8 @@ class DocSession extends ChangeNotifier {
     // sheet's tab takes that name.
     Csv? csv;
     var engineFile = load;
+    var filter = '';
+    var decimals = const <(int, int, int, int)>[];
     final table = path != null && path.toLowerCase().endsWith('.csv') && File(path).existsSync();
     if (table) csv = Csv.read(File(path).readAsBytesSync());
     if (table && recover == null) {
@@ -177,15 +182,21 @@ class DocSession extends ChangeNotifier {
       if (name.length > 31) name = name.substring(0, 31);
       if (name.isEmpty) name = 'Sheet1';
       Directory('${recovery.directory.path}/csv').createSync();
-      File('${recovery.directory.path}/csv/$name.csv').writeAsBytesSync(csv!.forEngine(File('${recovery.directory.path}/$load').readAsBytesSync()));
+      final bytes = File('${recovery.directory.path}/$load').readAsBytesSync();
+      // Kept as it was: what nobody changes is saved from it.
+      File('${recovery.directory.path}/$csvOriginal').writeAsBytesSync(bytes);
+      File('${recovery.directory.path}/csv/$name.csv').writeAsBytesSync(csv!.forEngine(bytes));
       engineFile = 'csv/${Uri.encodeComponent(name)}.csv';
+      final look = csv.look(bytes);
+      filter = csv.importOptions(look.text);
+      decimals = look.decimals;
     }
     // Before the engine has the file: the slides are named in its copy.
     Deck? deck;
     if (source != null && recover == null && deckFormats.contains(source.split('.').last.toLowerCase())) {
       deck = Deck.prepare(File('${recovery.directory.path}/$load'));
     }
-    final engine = await Engine.start(spec, recovery.directory, engineFile, password: password, filter: engineFile == load ? '' : csv!.importOptions);
+    final engine = await Engine.start(spec, recovery.directory, engineFile, password: password, filter: filter);
     final loaded = Completer<int>();
     var askedPassword = false;
     final session = DocSession._(engine, recovery, kind ?? DocKind.text, path).._setSpec(spec);
@@ -215,6 +226,13 @@ class DocSession extends ChangeNotifier {
     }
     session.password = password;
     session.csv = csv;
+    if (table && recover == null) {
+      if (decimals.isNotEmpty) await keepDecimals(engine, decimals, comma: csv!.decimalComma);
+      // What LibreOffice writes of it untouched, to tell later what changed.
+      if (await engine.save('base.csv', 'csv', csv!.exportOptions) == null) {
+        File('${recovery.directory.path}/base.csv').renameSync('${recovery.directory.path}/$csvBase');
+      }
+    }
     session.format = (source ?? recover?.original ?? '').split('.').last.toLowerCase();
     if (recover != null) {
       session.untitled = recover.title;
@@ -714,7 +732,9 @@ class DocSession extends ChangeNotifier {
       }
       if (ext == 'csv') {
         final made = File('${recovery.directory.path}/$name');
-        final written = as.write(made.readAsBytesSync());
+        final original = File('${recovery.directory.path}/$csvOriginal'), base = File('${recovery.directory.path}/$csvBase');
+        final keep = original.existsSync() && base.existsSync();
+        final written = as.write(made.readAsBytesSync(), original: keep ? original.readAsBytesSync() : null, base: keep ? base.readAsBytesSync() : null);
         made.writeAsBytesSync(written.$1);
         if (written.changed) tell('Saved as UTF-8: the old encoding cannot hold every character here.');
       }

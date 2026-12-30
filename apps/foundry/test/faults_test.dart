@@ -74,6 +74,24 @@ void main() {
     expect(Csv.read(said).write(Csv.read(said).forEngine(said)).$1, said);
   });
 
+  test('what a number would lose is taken as text; only changed fields are written anew', () {
+    const csv = Csv();
+    for (final v in ['007', '+44 20', '-012', '1234567890123456', '1-2', '3/4', '1/2/26', '1 1/2', 'Mar 5', '1-Jan', '1E5']) {
+      expect(csv.mustStayText(v), isTrue, reason: v);
+    }
+    for (final v in ['7', '0.50', '-0.5', '0', '123456789012345', '2026-12-31', '31/12/2026', '10:30', '00:30', 'May', 'abc', '']) {
+      expect(csv.mustStayText(v), isFalse, reason: v);
+    }
+    const file = 'a,"b",0.50\r\n\r\n"two\nlines",,x\r\nz';
+    const base = 'a,b,0.50\n,,\n"two\nlines",,x\nz,,\n';
+    String write(String made) => String.fromCharCodes(const Csv(crlf: true).write(made.codeUnits, original: file.codeUnits, base: base.codeUnits).$1);
+    expect(write(base), file);
+    expect(write(base.replaceFirst('a,b,', 'a,c,')), file.replaceFirst('"b"', '"c"'));
+    expect(write(base.replaceFirst('z,,', 'z,9,')), '$file,9');
+    expect(write(base.replaceFirst(',,\n', ',,\nnew,,\n')), file.replaceFirst('\r\n\r\n', '\r\n\r\nnew\r\n'));
+    expect(write('${base}end,,\n'), '$file\r\nend');
+  });
+
   test('a pasted formula that reaches outside stays words', () {
     for (final ok in ['=SUM(A1:A3)', '=B4*2', '=Sheet1!D7', '=IF(A1>1,"y","n")']) {
       expect(safeFormula(ok), isTrue, reason: ok);
@@ -101,6 +119,60 @@ void main() {
       await s.close();
       dir.deleteSync(recursive: true);
     });
+
+    test('a nasty .csv of 50,000 rows is saved byte for byte, but for what was changed', () async {
+      final dir = Directory.systemTemp.createTempSync('csv-');
+      final file = File('${dir.path}/nasty.csv');
+      final rows = [
+        'code,phone,long,range,part,price,note,extra',
+        '007,+441632960000,1234567890123456789,1-2,3/4,0.50,"say ""hi"", twice",',
+        '0012,+1,9999999999999999,10-12,1/2,12.00,"first\r\nsecond",',
+        ',,,,,,,',
+        '"quoted", spaced ,=SUM(A1),1E5,Mar 5,7.10,,end',
+        'short,row',
+        '',
+        for (var i = 8; i <= 50000; i++) '0$i,+$i,${i}0000000000000000,$i-2,$i/4,$i.50,"n, $i",',
+        'last,"no new line",,,,1.20,,',
+      ];
+      final bytes = [0xEF, 0xBB, 0xBF, ...rows.join('\r\n').codeUnits];
+      file.writeAsBytesSync(bytes);
+      final took = Stopwatch()..start();
+      var s = await DocSession.open(spec, source: file.path);
+      await pause();
+      expect(s.modified, isFalse);
+      final got = await cells(s, ['A2', 'B2', 'C2', 'D2', 'E2', 'F2', 'F3', 'F9']);
+      expect([for (final c in got) c.$2], ['007', '+441632960000', '1234567890123456789', '1-2', '3/4', '0.50', '12.00', '9.50']);
+      expect(await s.save(), isNull);
+      expect(file.readAsBytesSync(), bytes);
+      // ignore: avoid_print
+      print('50,000 rows opened and saved in ${took.elapsed}');
+
+      await go(s, 'F2');
+      await type(s, '0.75\n');
+      await go(s, 'A40000');
+      await type(s, 'changed\n');
+      await pause();
+      expect(await s.save(), isNull);
+      final want = [...rows];
+      want[1] = want[1].replaceFirst(',0.50,', ',0.75,');
+      want[39999] = want[39999].replaceFirst(RegExp('^[^,]*'), 'changed');
+      final now = String.fromCharCodes(file.readAsBytesSync().skip(3)).split('\r\n');
+      final all = want.join('\r\n').split('\r\n');
+      expect(now.length, all.length);
+      expect([for (var i = 0; i < all.length; i++) if (now[i] != all[i]) '$i: ${now[i]} / ${all[i]}'], isEmpty);
+
+      // A row put in moves the rest without rewriting it.
+      await s.engine.api([
+        {'call': ['controller', 'getActiveSheet'], 'let': 'sheet'},
+        {'call': ['sheet', 'getRows'], 'let': 'rows'},
+        {'call': ['rows', 'insertByIndex', 2, 1]},
+      ], undo: 'row');
+      expect(await s.save(), isNull);
+      all.insert(2, '');
+      expect(String.fromCharCodes(file.readAsBytesSync().skip(3)), all.join('\r\n'));
+      await s.close();
+      dir.deleteSync(recursive: true);
+    }, timeout: const Timeout(Duration(minutes: 5)));
 
     test('formulas typed key by key are what was typed, in Excel\'s way', () async {
       final s = await DocSession.open(spec, kind: DocKind.sheet);

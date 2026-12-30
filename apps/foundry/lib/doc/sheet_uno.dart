@@ -60,6 +60,26 @@ Future<void> setNumberFormat(Engine e, CellRange range, String code) async {
   ], 'Number format');
 }
 
+/// Shows each run of (column, first row, last row, decimals) with that many
+/// decimals, so that 0.50 reads as it was written. Part of opening a file:
+/// nothing to undo, nothing changed.
+Future<void> keepDecimals(Engine e, List<(int, int, int, int)> runs, {bool comma = false}) async {
+  final locale = comma ? _struct('com.sun.star.lang.Locale', {'Language': 'de', 'Country': 'DE'}) : _locale;
+  final formats = _call('doc', 'getNumberFormats', let: 'formats');
+  for (final places in {for (final r in runs) r.$4}) {
+    final code = '0${comma ? ',' : '.'}${'0' * places}';
+    var key = (await _api(e, [formats, _call('formats', 'queryKey', args: [code, locale, false], let: 'key'), _out('key')])).first;
+    if (key == -1) key = (await _api(e, [formats, _call('formats', 'addNew', args: [code, locale], let: 'key'), _out('key')])).first;
+    final these = [for (final r in runs) if (r.$4 == places) r];
+    for (var i = 0; i < these.length; i += 500) {
+      await _api(e, [
+        for (final (column, first, last, _) in these.skip(i).take(500)) ...[..._cells(CellRange(column, first, column, last)), _set('cells', 'NumberFormat', key)],
+      ]);
+    }
+  }
+  await _api(e, [_call('doc', 'getUndoManager', let: 'undone'), _call('undone', 'clear'), _call('doc', 'setModified', args: [false])]);
+}
+
 // ---------------------------------------------------------------- cells
 
 /// Puts [rows] into the cells of [range] as typed: numbers and dates become
@@ -69,6 +89,41 @@ void writeCells(Engine e, CellRange range, List<List<String>> rows) {
   e.uno('.uno:GoToCell', {'ToPoint': ('string', '${CellRange(range.c1, range.r1, range.c1, range.r1)}')});
   e.paste({sylkType: sylk(rows, range.columns, range.rows)});
   e.uno('.uno:GoToCell', {'ToPoint': ('string', '$range')});
+}
+
+/// The selection a fill handle is being dragged from: its size, and whether it
+/// is of plain numbers, which Calc would count on from and Excel copies (with
+/// words that begin no series beside them; a date or a weekday continues).
+Future<({int columns, int rows, bool plain})> fillSource(Engine e) async {
+  final at = await _api(e, [_call('controller', 'getSelection', let: 'picked'), _call('picked', 'getRangeAddress', let: 'at'), _out('at')]);
+  final a = at.first as Map;
+  final columns = (a['EndColumn'] as int) - (a['StartColumn'] as int) + 1, rows = (a['EndRow'] as int) - (a['StartRow'] as int) + 1;
+  if (columns * rows > 64) return (columns: columns, rows: rows, plain: false);
+  final v = await _api(e, [
+    _call('controller', 'getSelection', let: 'picked'),
+    _call('doc', 'getNumberFormats', let: 'formats'),
+    for (var i = 0; i < columns * rows; i++) ...[
+      _call('picked', 'getCellByPosition', args: [i % columns, i ~/ columns], let: 'one'),
+      _call('one', 'getFormula', let: 'f$i'),
+      _get('one', 'NumberFormat', 'key'),
+      _call('formats', 'getByKey', args: [_ref('key')], let: 'format'),
+      _get('format', 'Type', 't$i'),
+      _out('f$i'),
+      _out('t$i'),
+    ],
+  ]);
+  var numbers = 0, others = false;
+  final named = RegExp(r'^(mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)([a-z]*day|[a-z]{0,6})\.?$', caseSensitive: false);
+  for (var i = 0; i < v.length; i += 2) {
+    final words = '${v[i]}', dated = (v[i + 1] as int) & 6 != 0; // DATE | TIME
+    if (words.isEmpty) continue;
+    if (RegExp(r'^-?\d+(\.\d+)?([eE][-+]?\d+)?$').hasMatch(words) && !dated) {
+      numbers++;
+    } else if (words.startsWith('=') || dated || named.hasMatch(words) || RegExp(r'\d$|^\d').hasMatch(words)) {
+      others = true;
+    }
+  }
+  return (columns: columns, rows: rows, plain: numbers > 0 && !others);
 }
 
 /// Moves the chart just made to the right of what the sheet holds, below any
