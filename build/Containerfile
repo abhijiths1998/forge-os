@@ -25,6 +25,9 @@ RUN pacman-key --init \
         'https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-keyring.pkg.tar.zst' \
         'https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst'
 
+# The AUR build leaves the packagechooser module out, and setup's tier page
+# (etc/calamares/settings.conf) is one: without it Calamares refuses to start.
+#
 # calamares itself is on neither the official repos nor Chaotic-AUR (every
 # distro that uses it ships its own build in its own repo), so build it once
 # here from its AUR PKGBUILD and serve it from a local file:// repo that
@@ -40,6 +43,8 @@ RUN pacman -Syu --noconfirm --needed \
         cd /tmp; \
         git clone --depth 1 https://aur.archlinux.org/calamares.git; \
         cd calamares; \
+        sed -i "/^ *packagechooser$/d" PKGBUILD; \
+        test "$(grep -cx " *packagechooser" PKGBUILD)" = 0; \
         makepkg --noconfirm --skippgpcheck \
     ' \
     && mkdir -p /var/cache/forge-os-local-repo \

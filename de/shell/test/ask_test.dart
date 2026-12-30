@@ -9,6 +9,7 @@ import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_bridge/src/rust/frb_generated.dart' show RustLibApi;
 import 'package:hearth_shell/services/ask.dart';
 import 'package:hearth_shell/services/panes.dart';
+import 'package:hearth_shell/services/programs.dart';
 import 'package:hearth_shell/services/shell_state.dart';
 import 'package:hearth_shell/surfaces/launcher.dart';
 
@@ -70,6 +71,7 @@ void main() {
   final s = ShellState.instance;
 
   setUp(() {
+    hasProgram = (_) => true;
     Panes.reset();
     Panes.sender = (seq, p) async {};
     s.apps = [
@@ -181,6 +183,20 @@ void main() {
       await t.pump();
     }
     expect(row('note0.md'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('without Ollama there is no Ask row, and Ctrl+Enter asks nothing', (t) async {
+    hasProgram = (name) => name != 'ollama';
+    await open(t);
+    await type(t, 'what is my deposit?');
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Ask:', findRichText: true), findsNothing);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    expect(api.asked, isEmpty);
     await close(t);
   });
 

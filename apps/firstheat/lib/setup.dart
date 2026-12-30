@@ -63,6 +63,21 @@ List<Group> loadGroups([String? path]) {
   }
 }
 
+/// Whether [name] is a program on PATH.
+bool onPath(String name) =>
+    (Platform.environment['PATH'] ?? '').split(':').any((dir) => dir.isNotEmpty && File('$dir/$name').existsSync());
+
+/// Setup chose a light computer (tier 1 or 2). An updated computer only
+/// learned its tier and is offered everything as before.
+bool lightTier([String path = '/etc/forge/tier.json']) {
+  try {
+    final json = jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
+    return (json['tier'] as int) <= 2 && json['chosen_by'] != 'update';
+  } catch (_) {
+    return false;
+  }
+}
+
 /// What `forge-nvidia status` said about the card.
 class Nvidia {
   const Nvidia({required this.name, required this.supported, required this.ready, this.tested = ''});
