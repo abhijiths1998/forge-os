@@ -198,6 +198,8 @@ Known faults seen there:
   older history was tried: once a header is involved, undoing it crashes the
   engine.
 
+- After Redo brings an equation back it stays selected: what is typed next
+  goes into the formula, and the page is not redrawn until it is zoomed.
 - A sheet's or a slide's comment cannot be replied to or resolved (no buttons
   are shown).
 - A sheet comment's author reads "Unknown Author".
