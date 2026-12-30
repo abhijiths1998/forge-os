@@ -33,8 +33,6 @@ mod watchdog;
 
 use std::time::{Duration, Instant, SystemTime};
 
-use glow::HasContext;
-
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     delegate_compositor, delegate_layer, delegate_output, delegate_registry,
@@ -146,7 +144,6 @@ impl App {
                 continue;
             }
             let (sw, sh) = w.size;
-            let timed = i == 0 && self.watchdog.wants();
             let began = Instant::now();
             match &self.picture {
                 Picture::Shader(shader) => {
@@ -156,11 +153,11 @@ impl App {
                 }
                 Picture::Video(v) => v.draw(sw, sh),
             }
-            let mut verdict = watchdog::Verdict::Fine;
-            if timed {
-                unsafe { g.gl.finish() };
-                verdict = self.watchdog.frame(began.elapsed());
-            }
+            // Here, asleep, and not inside the swap: NVIDIA's spins until the
+            // GPU is done, a third of a processor core for one wallpaper.
+            g.wait_gpu();
+            // One screen is judged: they share the GPU.
+            let verdict = if i == 0 { self.watchdog.frame(began.elapsed()) } else { watchdog::Verdict::Fine };
             // The first poster, then for a shader of the day a new one as the
             // light moves (by the wall clock, so at once after sleep).
             let due = match self.poster_at {
@@ -340,6 +337,10 @@ delegate_output!(App);
 delegate_layer!(App);
 delegate_registry!(App);
 
+fn frame_interval(fps: u32) -> Duration {
+    Duration::from_secs_f64(1.0 / fps as f64)
+}
+
 /// Drawing can't work here and starting again won't help: say why, and leave
 /// the still picture underneath.
 fn give_up(why: &str) -> ! {
@@ -411,14 +412,14 @@ fn run() -> Result<(), String> {
         poster_at: None,
         poster_second: false,
         paused: pause::watch(),
-        watchdog: watchdog::Watchdog::default(),
+        watchdog: watchdog::Watchdog::new(frame_interval(fps)),
         failed: None,
         drawn_at: Instant::now(),
     };
 
     let mut lp: EventLoop<App> = EventLoop::try_new().map_err(|e| e.to_string())?;
     WaylandSource::new(conn, queue).insert(lp.handle()).map_err(|e| e.to_string())?;
-    let frame = Duration::from_secs_f64(1.0 / fps as f64);
+    let frame = frame_interval(fps);
     let mut theme_check = Instant::now();
     lp.handle()
         .insert_source(Timer::from_duration(frame), move |_, _, app: &mut App| {

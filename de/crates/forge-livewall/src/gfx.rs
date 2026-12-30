@@ -13,6 +13,7 @@
 //! canvas.rs has the sizes and the layer of slow parts.
 
 use std::ffi::c_void;
+use std::time::{Duration, Instant};
 
 use glow::HasContext;
 use khronos_egl as egl;
@@ -274,6 +275,21 @@ impl Gfx {
             gl.bind_vertex_array(Some(self.vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
             gl.disable(glow::SCISSOR_TEST);
+        }
+    }
+
+    /// Sleeps until what has been drawn so far is finished (half a second at
+    /// most, for a GPU that has stopped answering).
+    pub fn wait_gpu(&self) {
+        let gl = &self.gl;
+        let began = Instant::now();
+        unsafe {
+            let Ok(fence) = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) else { return };
+            gl.flush();
+            while gl.get_sync_status(fence) != glow::SIGNALED && began.elapsed() < Duration::from_millis(500) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            gl.delete_sync(fence);
         }
     }
 

@@ -1,17 +1,16 @@
-//! Is the GPU keeping up? A few frames are timed to their end (glFinish) when
-//! drawing starts, then one now and then. Too slow: first half the size, then
-//! give up and leave the still picture.
+//! Is the GPU keeping up? Every frame is timed to its end (the fence drawing
+//! waits on). Too slow: first half the size, then give up and leave the still
+//! picture.
 
 use std::time::Duration;
 
-/// The median frame may take this long: longer and the whole desktop feels it.
+/// A frame may always take this long. A GPU with time to spare runs slowly on
+/// purpose, so for a slow shader the limit is most of its frame interval.
 const LIMIT: Duration = Duration::from_millis(40);
 /// The first frames paint everything at once and compile what is left to.
 const SKIP: u32 = 3;
-/// Frames judged together.
-const SAMPLES: usize = 8;
-/// After the first judgement, one frame in this many is timed.
-const EVERY: u32 = 150;
+/// Frames judged together, by their median: a few seconds' worth.
+const SAMPLES: usize = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Verdict {
@@ -20,39 +19,37 @@ pub enum Verdict {
     GiveUp,
 }
 
-#[derive(Default)]
 pub struct Watchdog {
+    limit: Duration,
     frames: u32,
-    times: Vec<Duration>,
-    settled: bool,
+    /// Which of the last frames were too slow.
+    slow: std::collections::VecDeque<bool>,
     smaller: bool,
 }
 
 impl Watchdog {
-    /// Call once per frame: should this one be timed?
-    pub fn wants(&mut self) -> bool {
-        self.frames = self.frames.wrapping_add(1);
-        self.frames > SKIP && (!self.settled || self.frames % EVERY == 0)
+    pub fn new(interval: Duration) -> Watchdog {
+        Watchdog { limit: LIMIT.max(interval * 3 / 4), frames: 0, slow: Default::default(), smaller: false }
     }
 
+    /// Call with how long each frame took.
     pub fn frame(&mut self, took: Duration) -> Verdict {
-        if self.times.len() == SAMPLES {
-            self.times.remove(0);
-        }
-        self.times.push(took);
-        if self.times.len() < SAMPLES {
+        self.frames = self.frames.saturating_add(1);
+        if self.frames <= SKIP {
             return Verdict::Fine;
         }
-        self.settled = true;
-        let mut sorted = self.times.clone();
-        sorted.sort();
-        if sorted[SAMPLES / 2] <= LIMIT {
+        if self.slow.len() == SAMPLES {
+            self.slow.pop_front();
+        }
+        self.slow.push_back(took > self.limit);
+        if self.slow.len() < SAMPLES || self.slow.iter().filter(|s| **s).count() <= SAMPLES / 2 {
             return Verdict::Fine;
         }
         if self.smaller {
             return Verdict::GiveUp;
         }
-        *self = Watchdog { smaller: true, ..Watchdog::default() };
+        (self.frames, self.smaller) = (0, true);
+        self.slow.clear();
         Verdict::Smaller
     }
 }
@@ -68,11 +65,9 @@ mod tests {
 
     fn run(w: &mut Watchdog, ms: u64, frames: u32) -> Verdict {
         for _ in 0..frames {
-            if w.wants() {
-                let v = w.frame(Duration::from_millis(ms));
-                if v != Verdict::Fine {
-                    return v;
-                }
+            let v = w.frame(Duration::from_millis(ms));
+            if v != Verdict::Fine {
+                return v;
             }
         }
         Verdict::Fine
@@ -80,19 +75,26 @@ mod tests {
 
     #[test]
     fn slow_is_made_smaller_then_given_up() {
-        let mut w = Watchdog::default();
+        let mut w = Watchdog::new(Duration::from_millis(33));
         assert_eq!(run(&mut w, 90, 100), Verdict::Smaller);
         assert_eq!(run(&mut w, 90, 100), Verdict::GiveUp);
     }
 
     #[test]
-    fn fast_stays_and_a_stray_slow_frame_is_nothing() {
-        let mut w = Watchdog::default();
+    fn fast_stays_and_a_few_slow_frames_are_nothing() {
+        let mut w = Watchdog::new(Duration::from_millis(33));
         assert_eq!(run(&mut w, 5, 2000), Verdict::Fine);
-        assert_eq!(run(&mut w, 500, 2 * EVERY), Verdict::Fine);
+        assert_eq!(run(&mut w, 500, SAMPLES as u32 / 2), Verdict::Fine);
         assert_eq!(run(&mut w, 5, 2000), Verdict::Fine);
         // Slow for good, later on (another program has taken the GPU).
-        assert_eq!(run(&mut w, 90, 20 * EVERY), Verdict::Smaller);
+        assert_eq!(run(&mut w, 90, 100), Verdict::Smaller);
+    }
+
+    #[test]
+    fn a_slow_shader_has_longer() {
+        let mut w = Watchdog::new(Duration::from_secs(1) / 15);
+        assert_eq!(run(&mut w, 45, 200), Verdict::Fine);
+        assert_eq!(run(&mut w, 60, 200), Verdict::Smaller);
     }
 
     #[test]

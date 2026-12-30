@@ -61,7 +61,9 @@ exits at once.
 - **Video**: libmpv's render API, loaded only when a video is asked for
   (install `mpv`): muted, looping, hardware decoding (`hwdec=auto-safe`).
 - **Frames**: 30 a second by default (15 or 60 if asked), paced by a timer
-  and the compositor's frame callbacks.
+  and the compositor's frame callbacks. Each frame is waited for on a GL
+  fence, asleep, before the swap: left to the swap, NVIDIA's driver spins
+  (Still Valley then cost 30 % of a core; so, 2 %).
 - **Pausing** (`pause.rs`, on its own thread every 2 s, every second while
   paused): the screen locked, and as set: a full-screen window you can see
   (not minimized, not on another workspace), a game (`forge-game`), a battery
@@ -69,7 +71,8 @@ exits at once.
   asks for no frames, so none are drawn. Paused means no drawing at all; the
   last frame stays, and on waking the clock is read afresh.
 - **Falling back** (`watchdog.rs`): a shader that will not compile, a GPU
-  whose frames take over 40 ms even at half the size, and a shader that draws
+  whose frames mostly take over 40 ms (or three quarters of a frame's time,
+  if that is longer) even at half the size, and a shader that draws
   only black end forge-livewall with the still wallpaper left up. Why is in
   `$XDG_RUNTIME_DIR/forge/livewall-status`, which `hearthctl wallpaper live`
   and Patina show.
