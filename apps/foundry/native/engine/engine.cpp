@@ -486,6 +486,7 @@ void letGo() {
 }
 
 void signAs(const std::string& name);
+void hideComments();
 
 void command(const std::vector<std::string>& a) {
   if (a.empty()) return;
@@ -510,6 +511,8 @@ void command(const std::vector<std::string>& a) {
     k->postKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3));
   } else if (c == "author") {
     signAs(str(a, 1));
+    // Telling the view who is writing starts it afresh, comment boxes and all.
+    hideComments();
     try {
       runStep(g_program, {"author", str(a, 1)});
     } catch (const std::exception&) {  // the view has it all the same
@@ -781,6 +784,17 @@ void signAs(const std::string& name) {
                  .c_str());
 }
 
+/// LibreOffice draws a text's comments beside the page, badly: the app has a
+/// panel for them. The page is narrower once they are gone, so that is waited
+/// for before the size is told.
+void hideComments() {
+  if (g_type != LOK_DOCTYPE_TEXT) return;
+  g_doc->pClass->postUnoCommand(g_doc, ".uno:ShowAnnotations",
+                                "{\"ShowAnnotations\":{\"type\":\"boolean\",\"value\":false}}", false);
+  settle();
+  sendSize();
+}
+
 void load() {
   g_office->pClass->registerCallback(g_office, officeCallback, nullptr);
   g_office->pClass->setOptionalFeatures(
@@ -806,14 +820,7 @@ void load() {
   if (g_type == LOK_DOCTYPE_SPREADSHEET)
     if (void* set = dlsym(RTLD_DEFAULT, "_ZN11Application19SetDialogCancelModeE16DialogCancelMode"))
       reinterpret_cast<void (*)(int)>(set)(0);
-  // LibreOffice draws a text's comments beside the page, badly: the app has a
-  // panel for them. The page is narrower once they are gone, so that is
-  // waited for before the size is told.
-  if (g_type == LOK_DOCTYPE_TEXT) {
-    g_doc->pClass->postUnoCommand(g_doc, ".uno:ShowAnnotations",
-                                  "{\"ShowAnnotations\":{\"type\":\"boolean\",\"value\":false}}", false);
-    settle();
-  }
+  hideComments();
   // A text document opened on its second page is still painted as one.
   g_part = g_type == LOK_DOCTYPE_TEXT ? 0 : g_doc->pClass->getPart(g_doc);
   json("{\"ev\":\"loaded\",\"type\":" + std::to_string(g_type) + "}");

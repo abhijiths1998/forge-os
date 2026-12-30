@@ -95,6 +95,8 @@ class EngineSpec {
       '--symlink', 'usr/lib', '/lib64',
       '--symlink', 'usr/bin', '/bin',
       '--ro-bind-try', '/etc/fonts', '/etc/fonts',
+      // The time zone, for the times on comments and changes.
+      '--ro-bind-try', '/etc/localtime', '/etc/localtime',
       '--ro-bind-try', '/etc/libreoffice', '/etc/libreoffice',
       '--ro-bind-try', '/var/cache/fontconfig', '/var/cache/fontconfig',
       '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
@@ -106,6 +108,7 @@ class EngineSpec {
       '--setenv', 'PATH', '/usr/bin',
       '--setenv', 'LANG', Platform.environment['LANG'] ?? 'C.UTF-8',
       '--setenv', 'FOUNDRY_LANGUAGE', preferredLanguage(),
+      if (Platform.environment['TZ'] != null) ...['--setenv', 'TZ', Platform.environment['TZ']!],
       // The box has no screen. Painting a video makes a player, and GStreamer's
       // sink for the bare display card then looks for one for many seconds,
       // over and over, with the engine stopped meanwhile.

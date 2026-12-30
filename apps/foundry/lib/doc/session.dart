@@ -14,6 +14,7 @@ import '../engine/engine.dart';
 import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
+import 'fields.dart';
 import 'csv.dart';
 import 'sheet_ops.dart';
 import 'sheet_uno.dart';
@@ -310,6 +311,9 @@ class DocSession extends ChangeNotifier {
     await session.refreshLanguage();
     // From the file as it came, before anything writes it again.
     if (source != null || recover != null) {
+      if (session.format == 'docx' || session.format == 'docm') {
+        session._dateCodes = dateCodes(File('${recovery.directory.path}/$load'));
+      }
       session.fontUse = await FontUse.read(File('${recovery.directory.path}/$load'));
       final note = session.fontUse.note;
       if (note != null && firstTelling(path, note)) session.fontNote = note;
@@ -943,6 +947,7 @@ class DocSession extends ChangeNotifier {
         return put;
       }
       final written = '${recovery.directory.path}/$name';
+      if (ext == 'docx') keepDateCodes(File(written), _dateCodes);
       if (ext == 'csv') {
         final made = File(written);
         final original = File('${recovery.directory.path}/$csvOriginal'), base = File('${recovery.directory.path}/$csvBase');
@@ -985,9 +990,10 @@ class DocSession extends ChangeNotifier {
     }
   }
 
-  Future<String?> exportPdf(String target) async {
+  Future<String?> exportPdf(String target, {bool comments = false}) async {
     try {
-      final error = await engine.save('export.pdf', 'pdf');
+      // Comments stay out of the PDF unless asked for.
+      final error = await engine.save('export.pdf', 'pdf', pdfOptions(comments: comments));
       if (error != null) return error;
       await replaceFile(File('${recovery.directory.path}/export.pdf'), target);
       File('${recovery.directory.path}/export.pdf').deleteSync();
@@ -1008,6 +1014,9 @@ class DocSession extends ChangeNotifier {
   void sign() {
     if (!closed) engine.send(['author', authorName]);
   }
+
+  /// The date fields' codes as the file came.
+  List<String> _dateCodes = const [];
 
   /// The language the document's words are checked in, "en-GB".
   String language = '';

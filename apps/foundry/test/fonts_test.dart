@@ -4,12 +4,15 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/fonts.dart';
 
+import 'apart.dart';
+
 Map<String, Uint8List> parts(Map<String, String> p) => {for (final e in p.entries) e.key: utf8.encode(e.value)};
 
 const theme = '<a:fontScheme><a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont>'
     '<a:minorFont><a:latin typeface="Aptos"/></a:minorFont></a:fontScheme>';
 
 void main() {
+  apart();
   test('a document: its text, the styles it uses and the theme they point at', () {
     final found = documentFonts(parts({
       'word/document.xml': '<w:p><w:pPr><w:pStyle w:val="H"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/></w:rPr></w:r>'

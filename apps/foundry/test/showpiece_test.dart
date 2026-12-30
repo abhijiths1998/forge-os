@@ -17,6 +17,7 @@ import 'package:foundry/doc/zip.dart';
 import 'package:foundry/engine/engine.dart';
 
 import '../tool/corpus.dart';
+import 'apart.dart';
 
 const fromFile = [
   '<p:transition spd="med"><p:fade/></p:transition>',
@@ -44,6 +45,7 @@ List<String?> effects(String path) {
 }
 
 void main() {
+  apart();
   final engine = Platform.environment['FOUNDRY_ENGINE'];
 
   test('a transition is read, written and put at its place', () {

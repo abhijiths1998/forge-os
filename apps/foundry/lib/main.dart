@@ -110,6 +110,14 @@ class _FoundryAppState extends State<FoundryApp> {
   List<Recovery> _recovered = [];
   String _group = 'Home';
   bool _find = false, _replace = false, _review = false;
+
+  /// What a small window has folded away until asked for: the ribbon's
+  /// buttons, the list of slides and the speaker's notes.
+  bool _ribbonOpen = false, _slidesOpen = false, _notesOpen = false;
+
+  /// Under this height the document is given the room the ribbon and the
+  /// panels would take; under this width the panels lie over it.
+  static const _low = 680.0, _narrow = 1100.0;
   String? _busy;
   Timer? _themePoll;
   Offset _menuAt = Offset.zero;
@@ -147,6 +155,7 @@ class _FoundryAppState extends State<FoundryApp> {
       if (p.theme.toJson().toString() != _p.theme.toJson().toString()) setState(() => _p = p);
     });
     final files = <String>[];
+    notesShown.addListener(_notesAsked);
     var blank = false;
     for (final a in widget.args) {
       switch (a) {
@@ -189,6 +198,9 @@ class _FoundryAppState extends State<FoundryApp> {
     keyboardRings.value = false;
   }
 
+  /// "Notes" chosen: in a small window that unfolds them too.
+  void _notesAsked() => setState(() => _notesOpen = notesShown.value);
+
   /// The part of the window the keyboard is in.
   String get _part => _parts.entries.where((p) => p.value.hasFocus).firstOrNull?.key ?? 'page';
 
@@ -221,6 +233,7 @@ class _FoundryAppState extends State<FoundryApp> {
 
   @override
   void dispose() {
+    notesShown.removeListener(_notesAsked);
     HardwareKeyboard.instance.removeHandler(_watchAlt);
     _away.dispose();
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointed);
@@ -258,14 +271,19 @@ class _FoundryAppState extends State<FoundryApp> {
       _tabs.add(tab);
       _switch(_tabs.length - 1);
     });
-    s.refreshComments();
+    // Comments are shown beside the page where there is room for them.
+    s.refreshComments().then((_) {
+      if (!mounted || _tab != tab || s.comments.isEmpty) return;
+      final size = MediaQuery.sizeOf(_ctx);
+      if (size.width >= _narrow && size.height >= _low) setState(() => _review = true);
+    });
   }
 
   void _switch(int i) {
     setState(() {
       _active = i;
       _group = 'Home';
-      _find = false;
+      _find = _ribbonOpen = _slidesOpen = false;
       if (i < 0) {
         _recent = Recent.list();
       } else {
@@ -383,11 +401,16 @@ class _FoundryAppState extends State<FoundryApp> {
   }
 
   Future<void> _recover(Recovery r) async {
-    r.adopt();
+    if (!r.adopt()) return _takenElsewhere(r);
     final s = await _unlocked(r.title, (password) => _start('Recovering ${r.title}…', () => DocSession.open(_engine, recover: r, password: password)));
     if (s == null) return;
     setState(() => _recovered.remove(r));
     _add(s);
+  }
+
+  Future<void> _takenElsewhere(Recovery r) async {
+    setState(() => _recovered.remove(r));
+    await ask(_ctx, _p, 'Not here any more', 'Another Foundry window has taken up the unsaved copy of ${r.title}.', ['Close']);
   }
 
   /// The engine of [tab] died: the others are untouched; this one opens again
@@ -517,7 +540,14 @@ class _FoundryAppState extends State<FoundryApp> {
       final go = await ask(_ctx, _p, 'Export without the password?', 'The PDF will not be locked: anyone could read it.', ['Cancel', 'Export']);
       if (go != 'Export') return;
     }
-    final error = await _working('Exporting…', () => s.exportPdf(target));
+    var comments = false;
+    await s.refreshComments();
+    if (s.comments.isNotEmpty) {
+      final answer = await ask(_ctx, _p, 'Put the comments in the PDF?', 'They are left out unless you include them.', ['Cancel', 'Include them', 'Leave them out']);
+      if (answer == null || answer == 'Cancel') return;
+      comments = answer == 'Include them';
+    }
+    final error = await _working('Exporting…', () => s.exportPdf(target, comments: comments));
     if (error != null) await ask(_ctx, _p, 'The PDF was not written', error, ['Close']);
   }
 
@@ -778,6 +808,11 @@ class _FoundryAppState extends State<FoundryApp> {
         _toRibbon();
         return KeyEventResult.handled;
       }
+      if (k == LogicalKeyboardKey.escape && _ribbonOpen) {
+        setState(() => _ribbonOpen = false);
+        _pageFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
       if (k == LogicalKeyboardKey.escape && !_pageFocus.hasFocus && !_notesFocus.hasFocus && _part != 'page') {
         _pageFocus.requestFocus();
         return KeyEventResult.handled;
@@ -967,6 +1002,7 @@ class _FoundryAppState extends State<FoundryApp> {
         onRecover: _recover,
         onDiscard: (r) async {
           if (await ask(_ctx, _p, 'Discard the unsaved copy of ${r.title}?', 'It cannot be brought back.', ['Cancel', 'Discard']) != 'Discard') return;
+          if (!r.claim()) return _takenElsewhere(r);
           await r.remove();
           setState(() => _recovered.remove(r));
         },
@@ -1110,6 +1146,7 @@ class _FoundryAppState extends State<FoundryApp> {
             borderRadius: BorderRadius.circular(8),
             onTap: () async {
               a.run(d);
+              if (_ribbonOpen) setState(() => _ribbonOpen = false);
               // The keyboard goes back to the page unless a dialog took it.
               if (!(_navigator.currentState?.canPop() ?? false)) _pageFocus.requestFocus();
             },
@@ -1155,6 +1192,104 @@ class _FoundryAppState extends State<FoundryApp> {
       final d = Doer(context, _p, s);
       final groups = toolbarFor(s.kind);
       final group = groups.containsKey(_group) ? _group : 'Home';
+      // A small window keeps the ribbon to its tabs and unfolds the rest over
+      // the document, which keeps most of the height.
+      final size = MediaQuery.sizeOf(context);
+      final low = size.height < _low, narrow = low || size.width < _narrow;
+      Widget sheet(Widget child, {double radius = 0}) =>
+          Material(color: _p.surface.withValues(alpha: 1), elevation: 6, borderRadius: BorderRadius.circular(radius), child: child);
+      final tools = Padding(
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+        child: Focus(
+          focusNode: _toolsFocus,
+          canRequestFocus: false,
+          skipTraversal: true,
+          child: group == 'Transitions' && s.deck != null
+              ? TransitionBar(palette: _p, session: s, page: _pageFocus)
+              : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+        ),
+      );
+      void unfold(String g) => setState(() {
+            _ribbonOpen = g != group || !_ribbonOpen;
+            _group = g;
+          });
+      final find = !_find
+          ? null
+          : FindBar(
+              palette: _p,
+              session: s,
+              replace: _replace,
+              onClose: () {
+                setState(() => _find = false);
+                _pageFocus.requestFocus();
+              });
+      final headings = s.kind != DocKind.text
+          ? null
+          : ValueListenableBuilder(
+              valueListenable: headingsShown,
+              builder: (context, shown, _) => shown
+                  ? _framed('headings', HeadingsPanel(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, onClose: () => headingsShown.value = false))
+                  : const SizedBox.shrink(),
+            );
+      final slides = s.kind == DocKind.slides && (!low || _slidesOpen) ? _framed('slides', SlideList(palette: _p, session: s)) : null;
+      final notes = s.kind == DocKind.slides && (!low || _notesOpen) ? NotesPane(key: ValueKey(s), palette: _p, session: s, focus: _notesFocus, page: _pageFocus) : null;
+      final panels = [
+        if (group == 'Transitions' && s.deck != null)
+          _framed('panel', TransitionPanel(
+              key: ValueKey('transitions ${s.engine.pid}'),
+              palette: _p,
+              session: s,
+              page: _pageFocus,
+              focus: _panelFocus,
+              onClose: () {
+                setState(() => _group = 'Home');
+                _pageFocus.requestFocus();
+              })),
+        if (_review)
+          _framed('panel', ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
+            setState(() => _review = false);
+            _pageFocus.requestFocus();
+          })),
+      ];
+      final status = _framed('status', StatusBar(
+          palette: _p,
+          session: s,
+          view: tab.view,
+          onLanguage: () async {
+            final names = {for (final d in dictionaries()) languageName(d): d};
+            if (names.isEmpty) {
+              await ask(_ctx, _p, 'Spelling language', 'No spelling dictionary is installed.', ['Close']);
+            } else {
+              final pick = await pickOne(_ctx, _p, 'Spelling language', names.keys.toList(), current: languageName(s.language));
+              if (pick != null) await s.setLanguage(names[pick]!);
+            }
+            _pageFocus.requestFocus();
+          }));
+      Widget fold(String label, bool open, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: PillButton(palette: _p, label: label, filled: open, onTap: onTap));
+      final doc = Stack(children: [
+        Positioned.fill(
+          child: Listener(
+            // A click on the document folds the ribbon away again.
+            onPointerDown: (_) {
+              if (_ribbonOpen) setState(() => _ribbonOpen = false);
+            },
+            child: Focus(
+              focusNode: _pageFocus,
+              autofocus: true,
+              onKeyEvent: _pageKey,
+              child: _page(tab),
+            ),
+          ),
+        ),
+        if (s.graphic != null)
+          Positioned(
+              top: 6,
+              left: 8,
+              right: 8,
+              child: Center(child: ObjectTools(palette: _p, session: s, page: _pageFocus))),
+      ]);
       return Focus(
         canRequestFocus: false,
         skipTraversal: true,
@@ -1175,19 +1310,27 @@ class _FoundryAppState extends State<FoundryApp> {
                       }),
                 ),
                 const SizedBox(width: 8),
-                RibbonTabs(
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: RibbonTabs(
                   palette: _p,
                   tabs: groups.keys.toList(),
                   value: group,
                   nodes: (g) => _tabFocus[g] ??= FocusNode(debugLabel: 'tab $g'),
-                  onChanged: (g) => setState(() => _group = g),
+                  onChanged: (g) => low ? unfold(g) : setState(() => _group = g),
                   onEntered: (g) {
-                    setState(() => _group = g);
+                    setState(() {
+                      _group = g;
+                      _ribbonOpen = true;
+                    });
                     // On to its buttons, once they are there.
                     WidgetsBinding.instance.addPostFrameCallback((_) => enter(_toolsFocus));
                   },
                 ),
-                const Spacer(),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 if (s.kind == DocKind.slides) PillButton(palette: _p, label: 'Present', icon: Icons.play_arrow_rounded, onTap: () => present(_ctx, s)),
                 const SizedBox(width: 6),
                 IconButton(tooltip: 'Find and replace (Ctrl+H)', icon: const Icon(Icons.search_rounded, size: 18), onPressed: () => setState(() {
@@ -1204,91 +1347,59 @@ class _FoundryAppState extends State<FoundryApp> {
                     }),
               ]),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-              child: Focus(
-                focusNode: _toolsFocus,
-                canRequestFocus: false,
-                skipTraversal: true,
-                child: group == 'Transitions' && s.deck != null
-                    ? TransitionBar(palette: _p, session: s, page: _pageFocus)
-                    : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
-              ),
-            ),
+            if (!low) tools,
             ])),
-            if (_find) FindBar(palette: _p, session: s, replace: _replace, onClose: () {
-              setState(() => _find = false);
-              _pageFocus.requestFocus();
-            }),
-            if (s.kind == DocKind.sheet) FormulaBar(key: ValueKey(s), palette: _p, session: s, page: _pageFocus),
+            if (!low && find != null) find,
+            if (s.kind == DocKind.sheet) FormulaBar(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, dense: low),
             Expanded(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (s.kind == DocKind.slides) _framed('slides', SlideList(palette: _p, session: s)),
-                if (s.kind == DocKind.text)
-                  ValueListenableBuilder(
-                    valueListenable: headingsShown,
-                    builder: (context, shown, _) => shown
-                        ? _framed('headings', HeadingsPanel(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, onClose: () => headingsShown.value = false))
-                        : const SizedBox.shrink(),
-                  ),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              child: Stack(children: [
+                Positioned.fill(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (!low && slides != null) slides,
+                    if (!low && headings != null) headings,
                     Expanded(
-                      child: Stack(children: [
-                        Positioned.fill(
-                          child: Focus(
-                            focusNode: _pageFocus,
-                            autofocus: true,
-                            onKeyEvent: _pageKey,
-                            child: _page(tab),
-                          ),
-                        ),
-                        if (s.graphic != null)
-                          Positioned(
-                              top: 6,
-                              left: 8,
-                              right: 8,
-                              child: Center(child: ObjectTools(palette: _p, session: s, page: _pageFocus))),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Expanded(child: doc),
+                        if (!low && notes != null) notes,
                       ]),
                     ),
-                    if (s.kind == DocKind.slides) NotesPane(key: ValueKey(s), palette: _p, session: s, focus: _notesFocus, page: _pageFocus),
+                    if (!narrow) ...panels,
                   ]),
                 ),
-                if (group == 'Transitions' && s.deck != null)
-                  _framed('panel', TransitionPanel(
-                      key: ValueKey('transitions ${s.engine.pid}'),
-                      palette: _p,
-                      session: s,
-                      page: _pageFocus,
-                      focus: _panelFocus,
-                      onClose: () {
-                        setState(() => _group = 'Home');
-                        _pageFocus.requestFocus();
-                      })),
-                if (_review)
-                  _framed('panel', ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
-                    setState(() => _review = false);
-                    _pageFocus.requestFocus();
-                  })),
+                // Folded away: these lie over the document and take none of it.
+                if (low && (slides ?? headings) != null) Positioned(top: 0, bottom: 0, left: 0, child: Row(children: [if (slides != null) sheet(slides), if (headings != null) sheet(headings)])),
+                if (low && notes != null) Positioned(left: 0, right: 0, bottom: 0, child: sheet(notes)),
+                if (narrow && panels.isNotEmpty) Positioned(top: 0, bottom: 0, right: 0, child: sheet(Row(children: panels))),
+                if (low && _ribbonOpen) Positioned(top: 0, left: 8, right: 8, child: sheet(tools, radius: 12)),
+                if (low && find != null) Positioned(top: 0, left: 0, right: 0, child: sheet(find)),
+                if (low && (s.fontNote != null || s.csvNote != null))
+                  Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: sheet(Column(mainAxisSize: MainAxisSize.min, children: [if (s.fontNote != null) _fontNote(s), if (s.csvNote != null) _csvNote(s)]))),
               ]),
             ),
-            if (s.kind == DocKind.sheet) SheetTabs(doer: d),
-            if (s.fontNote != null) _fontNote(s),
-            if (s.csvNote != null) _csvNote(s),
-            _framed('status', StatusBar(
-                palette: _p,
-                session: s,
-                view: tab.view,
-                onLanguage: () async {
-                  final names = {for (final d in dictionaries()) languageName(d): d};
-                  if (names.isEmpty) {
-                    await ask(_ctx, _p, 'Spelling language', 'No spelling dictionary is installed.', ['Close']);
+            if (!low && s.kind == DocKind.sheet) SheetTabs(doer: d),
+            if (!low && s.fontNote != null) _fontNote(s),
+            if (!low && s.csvNote != null) _csvNote(s),
+            // One row for both in a small window.
+            if (low && s.kind == DocKind.sheet)
+              Row(children: [Expanded(flex: 2, child: SheetTabs(doer: d)), Expanded(flex: 3, child: status)])
+            else if (low && s.kind == DocKind.slides)
+              Row(children: [
+                fold('Slides', _slidesOpen, () => setState(() => _slidesOpen = !_slidesOpen)),
+                fold('Notes', _notesOpen, () {
+                  if (!notesShown.value) {
+                    toggleNotes();
                   } else {
-                    final pick = await pickOne(_ctx, _p, 'Spelling language', names.keys.toList(), current: languageName(s.language));
-                    if (pick != null) await s.setLanguage(names[pick]!);
+                    setState(() => _notesOpen = !_notesOpen);
                   }
-                  _pageFocus.requestFocus();
-                })),
+                }),
+                Expanded(child: status),
+              ])
+            else
+              status,
           ]),
           Positioned.fill(child: LoWindows(palette: _p, session: s)),
         ]),

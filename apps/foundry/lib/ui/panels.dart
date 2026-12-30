@@ -157,7 +157,7 @@ class ReviewPanel extends StatelessWidget {
             if (s.comments.isEmpty && s.changes.isEmpty)
               Padding(padding: const EdgeInsets.all(8), child: Text('No comments or tracked changes.', style: TextStyle(fontSize: 12.5, color: p.dimText))),
             for (final c in s.comments)
-              card('${c['author'] ?? ''}${c['resolved'] == 'true' ? '  · resolved' : ''}', _plain('${c['text'] ?? c['html'] ?? ''}'), [
+              card('${c['author'] ?? ''}${_when(c['dateTime'])}${c['resolved'] == 'true' ? '  · resolved' : ''}', _plain('${c['text'] ?? c['html'] ?? ''}'), [
                 // LibreOfficeKit has no reply to a sheet's or a slide's comment.
                 if (s.kind == DocKind.text) small('Reply', () async {
                   if (!await named(context, p) || !context.mounted) return;
@@ -190,7 +190,7 @@ class ReviewPanel extends StatelessWidget {
                 }),
               ]),
             for (final c in s.changes)
-              card('${c['author'] ?? ''}', '${c['description'] ?? c['type'] ?? 'Change'}${c['comment'] == null || c['comment'] == '' ? '' : '\n${c['comment']}'}', [
+              card('${c['author'] ?? ''}${_when(c['dateTime'])}', '${c['description'] ?? c['type'] ?? 'Change'}${c['comment'] == null || c['comment'] == '' ? '' : '\n${c['comment']}'}', [
                 small('Accept', () async {
                   s.run('.uno:AcceptTrackedChange', {'AcceptTrackedChange': ('unsigned short', c['index']!)});
                   await s.refreshChanges();
@@ -206,6 +206,15 @@ class ReviewPanel extends StatelessWidget {
     );
   }
 
+  /// "  · 30 Dec 13:32", as the engine wrote it: in this computer's time.
+  static String _when(Object? stamp) {
+    final t = DateTime.tryParse('${stamp ?? ''}'.split(RegExp(r'[,.]')).first);
+    if (t == null || t.year < 1990) return '';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    String two(int n) => '$n'.padLeft(2, '0');
+    return '  · ${t.day} ${months[t.month - 1]} ${two(t.hour)}:${two(t.minute)}';
+  }
+
   static String _plain(String s) => s
       .replaceAll(RegExp(r'<[^>]*>'), '')
       .replaceAll('&quot;', '"')
@@ -218,7 +227,10 @@ class ReviewPanel extends StatelessWidget {
 
 /// The cell's name and what is in it, with the functions offered as one types.
 class FormulaBar extends StatefulWidget {
-  const FormulaBar({super.key, required this.palette, required this.session, required this.page});
+  const FormulaBar({super.key, required this.palette, required this.session, required this.page, this.dense = false});
+
+  /// Less tall, for a small window.
+  final bool dense;
 
   final ForgePalette palette;
   final DocSession session;
@@ -291,6 +303,8 @@ class _FormulaBarState extends State<FormulaBar> {
     }
   }
 
+  EdgeInsets? get _padding => widget.dense ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6) : null;
+
   KeyEventResult _key(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
     final k = e.logicalKey;
@@ -324,7 +338,7 @@ class _FormulaBarState extends State<FormulaBar> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 2, 10, 4),
+      padding: widget.dense ? const EdgeInsets.fromLTRB(10, 0, 10, 2) : const EdgeInsets.fromLTRB(10, 2, 10, 4),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           SizedBox(
@@ -338,7 +352,7 @@ class _FormulaBarState extends State<FormulaBar> {
                 widget.page.requestFocus();
               },
               style: TextStyle(fontSize: 13, color: p.text),
-              decoration: const InputDecoration(isDense: true, hintText: 'Cell'),
+              decoration: InputDecoration(isDense: true, hintText: 'Cell', contentPadding: _padding),
             ),
           ),
           Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('fx', style: TextStyle(fontStyle: FontStyle.italic, color: p.dimText))),
@@ -351,7 +365,7 @@ class _FormulaBarState extends State<FormulaBar> {
                 focusNode: _focus,
                 onChanged: _typed,
                 style: TextStyle(fontSize: 13, color: p.text),
-                decoration: const InputDecoration(isDense: true),
+                decoration: InputDecoration(isDense: true, contentPadding: _padding),
               ),
             ),
           ),

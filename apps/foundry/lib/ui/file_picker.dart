@@ -7,6 +7,15 @@ import 'package:forge_ui/forge_ui.dart';
 import '../doc/files.dart';
 import 'dialogs.dart';
 
+/// "x.pdf.pdf" as "x.pdf". The box opens with only the stem picked out, so a
+/// whole name typed over it keeps our ending too: theirs is the one meant.
+String oneExtension(String path, Iterable<String> formats) {
+  final parts = path.split('/').last.split('.');
+  if (parts.length < 3) return path;
+  final last = parts.last.toLowerCase(), before = parts[parts.length - 2].toLowerCase();
+  return formats.contains(last) && formats.contains(before) ? path.substring(0, path.length - last.length - 1) : path;
+}
+
 /// The chosen path, or null. With [saveFormats] it asks for a name and format.
 Future<String?> pickFile(BuildContext context, ForgePalette p,
     {required String title, List<String>? extensions, Map<String, String>? formats, String? name, String? folder}) {
@@ -62,6 +71,7 @@ Future<String?> pickFile(BuildContext context, ForgePalette p,
           if (formats != null) {
             final ext = path.split('/').last.contains('.') ? path.split('.').last.toLowerCase() : '';
             if (!formats.containsKey(ext)) path = '$path.$format';
+            path = oneExtension(path, formats.keys);
             if (File(path).existsSync()) {
               final yes = await ask(context, p, 'Replace the file?', '${path.split('/').last} is already there.', ['Cancel', 'Replace']);
               if (yes != 'Replace') return;
@@ -86,7 +96,8 @@ Future<String?> pickFile(BuildContext context, ForgePalette p,
             );
 
         return SizedBox(
-          height: 440,
+          // Its path and buttons stay in view in a small window.
+          height: (MediaQuery.sizeOf(context).height - 150).clamp(160, 440),
           child: Column(children: [
             Row(children: [
               IconButton(

@@ -11,6 +11,8 @@ import 'package:foundry/doc/sheet_uno.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/sheet_tools.dart';
 
+import 'apart.dart';
+
 final binary = File('build/linux/x64/release/bundle/foundry-engine');
 final noEngine = binary.existsSync() ? false : 'no engine built';
 final spec = EngineSpec(binary: binary.absolute.path);
@@ -54,6 +56,7 @@ Future<List<(String, String)>> cells(DocSession s, List<String> names) async {
 }
 
 void main() {
+  apart();
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('a .csv says how it is written and is written so again', () {

@@ -2,6 +2,7 @@
 // recent documents, and the recovery copies a crash leaves behind.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:io' as io show FileLock;
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
@@ -14,7 +15,10 @@ String _xdg(String variable, String fallback) {
   return v != null && v.startsWith('/') ? v : '$homeDir/$fallback';
 }
 
-String get stateDir => '${_xdg('XDG_STATE_HOME', '.local/state')}/foundry';
+/// Set by a test, so that each has a state folder of its own.
+String? stateHome;
+
+String get stateDir => '${stateHome ?? _xdg('XDG_STATE_HOME', '.local/state')}/foundry';
 String get configDir => '${_xdg('XDG_CONFIG_HOME', '.config')}/foundry';
 
 const openExtensions = {
@@ -246,6 +250,12 @@ bool _isProcess(int process, String name) {
   }
 }
 
+/// How LibreOffice is told to write a PDF.
+String pdfOptions({bool comments = false}) => jsonEncode({
+      'ExportNotes': {'type': 'boolean', 'value': '$comments'},
+      'ExportNotesInMargin': {'type': 'boolean', 'value': 'false'},
+    });
+
 /// Who else has a file open.
 class LockHolder {
   const LockHolder(this.user, this.host, this.foundry);
@@ -434,8 +444,34 @@ class Recovery {
     root.createSync(recursive: true);
     Process.runSync('chmod', ['700', root.path]);
     final d = root.createTempSync('doc-');
+    // Locked before it has an owner: until then nobody looks at it.
+    final r = Recovery(d)..claim();
     File('${d.path}/owner').writeAsStringSync('$pid');
-    return Recovery(d);
+    return r;
+  }
+
+  RandomAccessFile? _lock;
+
+  /// Takes the folder for this run; false if another run has it. The system
+  /// lets the lock go when the process ends, however it ends, so no name in a
+  /// process list is trusted with another's unsaved work.
+  bool claim() {
+    if (_lock != null) return true;
+    RandomAccessFile? file;
+    try {
+      file = File('${directory.path}/lock').openSync(mode: FileMode.append);
+      file.lockSync(io.FileLock.exclusive);
+    } on FileSystemException {
+      file?.closeSync();
+      return false;
+    }
+    _lock = file;
+    return true;
+  }
+
+  void release() {
+    _lock?.closeSync();
+    _lock = null;
   }
 
   /// Copies a file in under a name of our own (the engine never sees the
@@ -472,9 +508,12 @@ class Recovery {
   }
 
   Future<void> remove() async {
+    // Never a folder another run is working in.
+    if (!directory.existsSync() || !claim()) return;
     try {
-      if (directory.existsSync()) await directory.delete(recursive: true);
+      await directory.delete(recursive: true);
     } catch (_) {}
+    release();
   }
 
   /// Unsaved work of runs that are gone; folders without any are cleared.
@@ -482,9 +521,11 @@ class Recovery {
     final out = <Recovery>[];
     if (!root.existsSync()) return out;
     for (final d in root.listSync().whereType<Directory>()) {
+      final found = Recovery(d);
       try {
         final owner = int.tryParse(File('${d.path}/owner').readAsStringSync()) ?? 0;
-        if (owner == pid || _isFoundry(owner)) continue;
+        // Our own are not even opened: closing the file would drop our lock.
+        if (owner == pid || !found.claim() || _isFoundry(owner)) continue;
         final meta = File('${d.path}/meta.json');
         final j = meta.existsSync() ? jsonDecode(meta.readAsStringSync()) as Map<String, dynamic> : const <String, dynamic>{};
         final copy = j['copy'];
@@ -498,7 +539,11 @@ class Recovery {
             copyName: copy,
             stamp: FileStamp.fromJson(j['stamp']),
             time: DateTime.tryParse(j['time'] as String? ?? '')));
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        // Listed, not taken: whoever recovers or discards it claims it then.
+        found.release();
+      }
     }
     return out..sort((a, b) => (b.time ?? DateTime(0)).compareTo(a.time ?? DateTime(0)));
   }
@@ -506,7 +551,12 @@ class Recovery {
   static bool _isFoundry(int process) => _isProcess(process, 'foundry');
 
   /// Taken over by this run.
-  void adopt() => File('${directory.path}/owner').writeAsStringSync('$pid');
+  /// False if another run got there first, or it is gone.
+  bool adopt() {
+    if (!claim()) return false;
+    File('${directory.path}/owner').writeAsStringSync('$pid');
+    return true;
+  }
 }
 
 class Recent {
