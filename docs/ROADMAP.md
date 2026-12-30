@@ -5,13 +5,27 @@ The user's rules, 2026-12-30:
 - **A release every week.** Work starts on Thursday, the release is published by
   Saturday. The publishing itself is the user's click.
 - **Every fourth release has a flagship feature.** It does not fit in three days, so
-  it is worked on beside the weekly releases, on its own branch, from the week after the
+  it is worked on beside the weekly releases, on a branch off `beta`, from the week after the
   last one.
 - **Disk:** all of Forge's work (sources, builds, test machines, caches) stays
   within 30 % of the 512 GB drive: 150 GB. Measured every Thursday; at 120 GB
   old builds go before anything new starts.
 - What is not ready on Saturday morning moves to the next week. The release
   still goes out with what is ready.
+
+Three branches (the user, 2026-12-30):
+
+| Branch | What is on it | What may go in |
+|---|---|---|
+| `stable` | Exactly what is published | Only a release that was just published, or an urgent fix for one |
+| `rc` | The next release while it is tested | Fixes only, no new features |
+| `beta` | The weeks after that, flagships too | New work, once its own tests pass |
+
+Work moves one way: `beta` to `rc` when a release is put together, `rc` to
+`stable` once it is published. A fix made on `stable` or `rc` is merged into the
+branches after it the same day, so no fault comes back. Each release keeps its
+tag. The branches are for the source: which computers get what is decided by the
+update channel, and everyone is on the stable one.
 
 How each week goes:
 

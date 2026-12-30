@@ -132,26 +132,17 @@ zsh
 # --- forge-os additions below (see docs/ROADMAP.md for rationale) ---
 
 # One kernel: Arch's latest stable `linux` (above). Its headers are for the NVIDIA module.
-linux-headers
 
 # NVIDIA (open kernel modules: NVIDIA's default for Turing/2018+ GPUs.
 # Legacy proprietary drivers for pre-Turing cards are chaotic-aur-only
 # version-pinned packages, e.g. nvidia-470xx-dkms; deferred, see ROADMAP)
-nvidia-open-dkms
-nvidia-utils
-lib32-nvidia-utils
-nvidia-settings
 egl-wayland
 vulkan-icd-loader
-lib32-vulkan-icd-loader
-libva-nvidia-driver
 # AMD and Intel GPUs: Vulkan (64- and 32-bit, which Proton needs) and
 # hardware video decode. Without these, games don't start on non-NVIDIA
 # machines; mesa alone only brings OpenGL.
 vulkan-radeon
-lib32-vulkan-radeon
 vulkan-intel
-lib32-vulkan-intel
 intel-media-driver
 # Codecs, as Nobara ships them: gstreamer is what Qt apps, Lutris/Wine
 # games' cutscenes and web video in Qt apps play through.
@@ -247,7 +238,6 @@ blueman
 gpu-screen-recorder
 noto-fonts
 noto-fonts-emoji
-noto-fonts-cjk
 # The widths of Calibri, Cambria, Arial, Times New Roman and Courier New (OFL),
 # so that Word's files break the same (Foundry). Never Microsoft's own fonts.
 ttf-carlito
@@ -259,18 +249,12 @@ ttf-liberation
 firesteel
 
 # Smithy (packages/smithy): Neovim with Forge's offline config.
-neovim
-smithy
+#held: smithy Welcome downloads it with the Developer group
 
 # Drophammer (packages/drophammer): Emacs with Forge's offline config:
 # Evil, language servers, lint, word prediction, Dirvish, Magit, the local
 # model. Its language servers and linters are the optional ones below.
-emacs-wayland
-drophammer
-ruff
-shellcheck
-shfmt
-stylua
+#held: drophammer Welcome downloads it with the Developer group
 
 # Firstheat (apps/firstheat): first-boot choices + Keyboard Dojo.
 firstheat
@@ -301,7 +285,6 @@ pamac
 # WebEngine doesn't ship. Brave stays as a second browser.
 prospector
 chromium-widevine
-brave-bin
 
 # Forge's everyday apps (apps/meniscus, ingot, daymark):
 # Forge's terminal, file manager and calendar, the defaults in both
@@ -348,29 +331,10 @@ sshfs
 smelter
 
 # Gaming stack
-steam
-lutris
-heroic-games-launcher-bin
-wine-staging
-winetricks
-gamemode
-lib32-gamemode
-mangohud
-lib32-mangohud
-goverlay
-gamescope
-vkbasalt
-lib32-vkbasalt
-discord
-game-devices-udev
 # Xbox One/Series controllers over Bluetooth (rumble, correct mapping)
-xpadneo-dkms
-protonup-qt
 
 # SteamOS-style Big Picture session, selectable from the SDDM login screen
 # (Session dropdown) alongside the default session.
-gamescope-session-git
-gamescope-session-steam-git
 
 # Snapshots / rollback safety net (btrfs-progs already listed above)
 snapper
@@ -403,8 +367,6 @@ python-gobject
 pacman-contrib
 # Forge Mind's local model runtime; the model itself is downloaded at install
 # time (forge-mind-model). Vulkan, not CUDA: 40 MB instead of 6 GB, any GPU.
-ollama
-ollama-vulkan
 
 # Cinder (cinder): the launcher for the games in forge-games
 # (built from games/ in this repo by packages/forge-games)
@@ -424,18 +386,6 @@ firebrand
 # Language servers for Smithy (listed above; it replaces
 # gnome-text-editor). They are optional on purpose; these
 # are the ones Smithy supports out of the box (docs/HYPRLAND.md, M8).
-ripgrep
-fd
-lua-language-server
-pyright
-clang
-rust-analyzer
-bash-language-server
-prettier
-taplo-cli
-yaml-language-server
-vscode-json-languageserver
-marksman
 
 # Program groups for Firstheat, and the tested NVIDIA driver installer. Its fix
 # for linux 7.3 is also in airootfs (etc/dkms, usr/src/nvidia-*), where dkms
@@ -446,8 +396,7 @@ forge-tier
 
 # Stockpile (apps/stockpile): backups and clean-up
 stockpile
-# Foundry (apps/foundry): documents, spreadsheets and presentations
-foundry
+#held: foundry Welcome downloads it with the Office group (it needs LibreOffice)
 # Mettle (apps/mettle): the models of the AI assistant (Striker)
 mettle
 
@@ -461,3 +410,25 @@ forge-start
 forge-firewall
 # Forge's login screen; installing it switches nothing (packages/forge-login)
 forge-login
+
+# Not on the image (the user, 2026-12-28): the groups in
+# packages/forge-groups/groups.json (games, developer tools, AI, Brave, Asian
+# fonts). Welcome (Firstheat) offers them with their
+# sizes when the new system is first used, and downloads what is chosen.
+
+# What the NVIDIA driver is built with and needs, of the image's own kernel and
+# versions: setup then downloads only NVIDIA's own four packages, and a newer
+# kernel at Arch cannot make that fail (forge-nvidia-setup).
+linux-headers
+dkms
+base-devel
+egl-wayland2
+egl-gbm
+egl-x11
+libva-nvidia-driver
+libxnvctrl
+libxv
+libvdpau
+lib32-gcc-libs
+lib32-libglvnd
+lib32-zlib

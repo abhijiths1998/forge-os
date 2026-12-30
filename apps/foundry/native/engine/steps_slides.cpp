@@ -11,6 +11,7 @@
 //   theme.prompts line…  makes those prompts again after a change of theme
 //   notes.get slide      -> the speaker's notes of that slide, one answer
 //   notes.set slide text writes them, one entry in Undo's list
+//   notes.auto           -> what on the notes pages has no colour of its own
 #include "uno.h"
 
 #include <com/sun/star/animations/AnimationFill.hpp>
@@ -218,6 +219,47 @@ void notesSet(Call& c) {
   remember(c, "Edit notes", [box, was] { write(box, was); }, [box, now] { write(box, now); });
 }
 
+/// Whether [of] is in LibreOffice's automatic colour: none of its own.
+bool automatic(const Reference<css::uno::XInterface>& of) {
+  Reference<css::beans::XPropertySet> props(of, UNO_QUERY);
+  sal_Int32 colour = 0;
+  return props.is() && (props->getPropertyValue(u("CharColor")) >>= colour) && colour == -1;
+}
+
+/// For each paragraph on the notes pages and the notes master, four answers:
+/// the slide ("m" for the master), its words, for each UTF-16 unit of them 1
+/// where it has no colour of its own, and the same for its end.
+void notesAuto(Call& c) {
+  auto read = [&](const std::string& page, const Any& of) {
+    Reference<css::container::XIndexAccess> shapes(invoke(c, of, "getNotesPage"), UNO_QUERY_THROW);
+    for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
+      Reference<css::container::XEnumerationAccess> text(shapes->getByIndex(i), UNO_QUERY);
+      if (!text.is()) continue;
+      Reference<css::container::XEnumeration> paragraphs = text->createEnumeration();
+      while (paragraphs->hasMoreElements()) {
+        Reference<css::text::XTextRange> paragraph(paragraphs->nextElement(), UNO_QUERY);
+        Reference<css::container::XEnumerationAccess> runs(paragraph, UNO_QUERY);
+        if (!paragraph.is() || !runs.is()) continue;
+        std::string mask;
+        Reference<css::container::XEnumeration> portions = runs->createEnumeration();
+        while (portions->hasMoreElements()) {
+          Reference<css::text::XTextRange> portion(portions->nextElement(), UNO_QUERY);
+          if (portion.is()) mask.append(portion->getString().getLength(), automatic(portion) ? '1' : '0');
+        }
+        c.out.push_back(page);
+        c.out.push_back(s(paragraph->getString()));
+        c.out.push_back(mask);
+        c.out.push_back(automatic(paragraph) ? "1" : "0");
+      }
+    }
+  };
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
+  for (sal_Int32 p = 0; p < pages->getCount(); ++p) read(std::to_string(p), pages->getByIndex(p));
+  Reference<css::container::XIndexAccess> masters(invoke(c, Any(c.doc), "getMasterPages"), UNO_QUERY_THROW);
+  for (sal_Int32 i = 0; i < masters->getCount(); ++i) read("m", masters->getByIndex(i));
+}
+
 /// A function of the LibreOffice already loaded, by its C++ name.
 template <class F>
 F found(const char* name) {
@@ -226,10 +268,11 @@ F found(const char* name) {
   return reinterpret_cast<F>(f);
 }
 
-/// The places on slides and notes pages that still only show their prompt
-/// ("Click to add Title"), as "slide side shape"; side 1 is the notes page.
-/// Given such lines, makes those prompts again: painting a slide anew turns a
-/// prompt into words of its own, which would be shown and saved.
+/// The places on slides and notes pages that have no words of their own, as
+/// "slide side shape prompt"; side 1 is the notes page, prompt 1 one that shows
+/// its prompt ("Click to add Title") and 0 one that is just empty, as a file
+/// read again leaves them. Given such lines, makes them so again: painting a
+/// slide anew writes the prompt into both as words, shown and saved.
 void prompts(Call& c) {
   Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
   Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
@@ -239,16 +282,20 @@ void prompts(Call& c) {
     return Reference<css::container::XIndexAccess>(notes ? invoke(c, page, "getNotesPage") : page, UNO_QUERY_THROW);
   };
   for (const std::string& line : c.a) {
-    int p, notes, i;
-    if (sscanf(line.c_str(), "%d %d %d", &p, &notes, &i) != 3 || p >= pages->getCount()) continue;
+    int p, notes, i, prompt;
+    if (sscanf(line.c_str(), "%d %d %d %d", &p, &notes, &i, &prompt) != 4 || p >= pages->getCount()) continue;
     Reference<css::container::XIndexAccess> shapes = side(p, notes);
     if (i >= shapes->getCount()) continue;
     Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(shapes, i);
+    Reference<css::text::XTextRange> words(shape, UNO_QUERY);
+    if (!prompt) {
+      if (words.is() && !words->getString().isEmpty()) words->setString(u(""));
+      continue;
+    }
     bool empty = false;
     if ((shape->getPropertyValue(name) >>= empty) && empty) continue;
     // With words first: LibreOffice makes the prompt from the text object the
     // shape has, and crashes where Undo has left it none.
-    Reference<css::text::XTextRange> words(shape, UNO_QUERY);
     if (words.is()) words->setString(u(" "));
     shape->setPropertyValue(name, Any(true));
   }
@@ -259,8 +306,11 @@ void prompts(Call& c) {
       for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
         Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(shapes, i);
         bool empty = false;
-        if (shape.is() && shape->getPropertySetInfo()->hasPropertyByName(name) && (shape->getPropertyValue(name) >>= empty) && empty)
-          c.out.push_back(std::to_string(p) + " " + std::to_string(notes) + " " + std::to_string(i));
+        if (!shape.is()) continue;
+        if (shape->getPropertySetInfo()->hasPropertyByName(name)) shape->getPropertyValue(name) >>= empty;
+        Reference<css::text::XTextRange> words(shape, UNO_QUERY);
+        if (empty || (words.is() && words->getString().isEmpty()))
+          c.out.push_back(std::to_string(p) + " " + std::to_string(notes) + " " + std::to_string(i) + " " + std::to_string(int(empty)));
       }
     }
 }
@@ -354,6 +404,8 @@ bool slideStep(const std::string& name, Call& c) {
     notesGet(c);
   else if (name == "notes.set")
     notesSet(c);
+  else if (name == "notes.auto")
+    notesAuto(c);
   else if (name == "theme.prompts")
     prompts(c);
   else if (name == "theme.colours")

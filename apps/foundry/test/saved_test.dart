@@ -125,6 +125,35 @@ void main() {
     }
   }, skip: noEngine, timeout: slow);
 
+  test('a themed presentation with empty boxes is not said to lose a font', () async {
+    final spec = EngineSpec(binary: binary.absolute.path);
+    var s = await DocSession.open(spec, kind: DocKind.slides);
+    try {
+      await pause(2000);
+      s.run('.uno:InsertPage');
+      await s.settled();
+      await s.applyTheme('Midnight');
+      final first = '${dir.path}/themed.pptx', again = '${dir.path}/themed2.pptx';
+      expect(await s.save(first), isNull);
+      await s.close();
+      s = await DocSession.open(spec, source: first);
+      await pause(2000);
+      expect(await s.save(again), isNull);
+      expect(compareFiles(first, again), isEmpty);
+      // Read again, themed, taken back and saved.
+      await s.close();
+      s = await DocSession.open(spec, source: again);
+      await pause(2000);
+      await s.applyTheme('Forest');
+      await s.stepBack();
+      final last = '${dir.path}/themed3.pptx';
+      expect(await s.save(last), isNull);
+      expect(compareFiles(again, last), isEmpty);
+    } finally {
+      await s.close();
+    }
+  }, skip: noEngine, timeout: slow);
+
   test('a new slide\'s title is still centred after saving and opening again', () async {
     Future<int> align(DocSession s) async {
       final got = await s.api([

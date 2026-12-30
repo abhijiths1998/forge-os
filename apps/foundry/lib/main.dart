@@ -447,7 +447,7 @@ class _FoundryAppState extends State<FoundryApp> {
     try {
       return await _saveNow(s, as: as, name: name);
     } finally {
-      s.engine.release(); // given up half way: what was typed goes on
+      s.releaseInput(); // given up half way: what was typed goes on
     }
   }
 
@@ -474,8 +474,8 @@ class _FoundryAppState extends State<FoundryApp> {
           folder: folder == null || whyReadOnly('$folder/new') != null ? null : folder);
     }
     if (target == null) return false;
-    // What has been typed is saved; what is typed while this is checked waits.
-    s.commitAndHold();
+    // What is typed while this is checked waits.
+    s.holdInput();
     final other = _tabOf(target);
     final why = other >= 0 && _tabs[other].session != s ? 'It is open in another tab.' : s.blocked(target);
     if (why != null) {
@@ -842,6 +842,15 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.keyS) run = () => _save(s, as: shift);
         if (k == LogicalKeyboardKey.keyP) run = () => printDocument(_ctx, _p, s);
         if (k == LogicalKeyboardKey.keyW) run = () => _closeTab(tab!);
+        // New slide from the notes or anywhere else; on the page it is among
+        // the page's own keys, which wait their turn.
+        if (k == LogicalKeyboardKey.keyM && !shift && s.kind == DocKind.slides && !_pageFocus.hasFocus) {
+          run = () {
+            s.flushNotes?.call();
+            _pageFocus.requestFocus();
+            Doer(_ctx, _p, s).run('.uno:InsertPage');
+          };
+        }
         if (k == LogicalKeyboardKey.keyF) run = () => setState(() {
           _find = true;
           _replace = false;

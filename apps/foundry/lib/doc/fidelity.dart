@@ -128,9 +128,12 @@ Inventory? inventory(Uint8List bytes) {
 
     // LibreOffice writes "Footer" into the empty footer place of the layouts
     // it makes, and leaves it out the next time: a stand-in, nobody's words.
-    final theirs = name.startsWith('ppt/slideLayouts/')
+    final standsIn = name.startsWith('ppt/slideLayouts/') || name.startsWith('ppt/slideMasters/');
+    final footless = name.startsWith('ppt/slideLayouts/')
         ? xml.replaceAllMapped(RegExp(r'<p:sp>(?:(?!</p:sp>).)*?<p:ph type="ftr"(?:(?!</p:sp>).)*?</p:sp>', dotAll: true), (m) => m[0]!.replaceAll('<a:t>Footer</a:t>', ''))
         : xml;
+    // Nor are the lines a master or layout shows where words will come.
+    final theirs = standsIn ? footless.replaceAll(RegExp(r'<a:t>(Click to edit the (title|outline) text format|(Second|Third|Fourth|Fifth|Sixth|Seventh) Outline Level)</a:t>'), '') : footless;
 
     // What a field shows is worked out again (today's date, a page number):
     // the field itself is counted below.
@@ -142,8 +145,11 @@ Inventory? inventory(Uint8List bytes) {
       // "<header>" and the like are a page's stand-ins, not its words.
       inv.words.addAll(unescape(m[1]!).split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !(w.startsWith('<') && w.endsWith('>'))));
     }
-    for (final m in RegExp(r'<(?:w:rFonts [^>]*?w:ascii|a:latin [^>]*?typeface|rFont [^>]*?val)="([^"+][^"]*)"').allMatches(xml)) {
-      if (!name.contains('theme') && !name.endsWith('styles.xml') && !name.contains('slideMaster') && !name.contains('slideLayout')) inv.fonts.add(m[1]!);
+    // Not the font noted at the end of a paragraph for words still to come:
+    // nothing is written in it, and LibreOffice notes another the next time.
+    final written = xml.replaceAll(RegExp(r'<a:endParaRPr\b[^>]*?(?:/>|>.*?</a:endParaRPr>)', dotAll: true), '');
+    for (final m in RegExp(r'<(?:w:rFonts [^>]*?w:ascii|a:latin [^>]*?typeface|rFont [^>]*?val)="([^"+][^"]*)"').allMatches(written)) {
+      if (!name.contains('theme') && !name.endsWith('styles.xml') && !name.contains('Master') && !name.contains('slideLayout')) inv.fonts.add(m[1]!);
     }
     inv.add('pictures', count(xml, r'<a:blip [^>]*r:(embed|link)=|<v:imagedata '));
     inv.add('links', count(xml, r'<w:hyperlink |<a:hlinkClick [^>]*r:id="[^"]|<hyperlink [^>]*ref='));

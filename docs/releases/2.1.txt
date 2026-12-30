@@ -1,5 +1,5 @@
 # Shown in Updates and on the release page. One "Title: text" a line.
-Foundry, your office suite: Write documents, work in spreadsheets and make presentations, and open and save Word, Excel and PowerPoint files. Its fonts are as wide as Calibri, Cambria, Arial and Times New Roman, so pages break where they should. Very complex Microsoft files can still look different: Foundry tells you before it saves over something it can't keep.
+Foundry, your office suite: To get it, open Welcome (Firstheat), tick Office and choose Finish setup. Write documents, work in spreadsheets and make presentations, and open and save Word, Excel and PowerPoint files. Its fonts are as wide as Calibri, Cambria, Arial and Times New Roman, so pages break where they should. Very complex Microsoft files can still look different: Foundry tells you before it saves over something it can't keep.
 Start menu, apps and search: Click the logo at the top left for the new start menu, with your pinned apps, recent files and the power buttons. Super shows every app on the whole screen. Super+Space searches, as before.
 One look from the start: The list of systems, the starting screen and the lock screen now look like your desktop.
 A wallpaper that lives: Still Valley follows the real sun and moon where you are. Choose it in Settings, under wallpapers. It rests while you play.

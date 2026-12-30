@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome, the first time
+Exec=/usr/local/bin/forge-welcome-once
+Icon=org.forgeos.firstheat
+NoDisplay=true

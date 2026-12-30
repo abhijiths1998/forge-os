@@ -892,7 +892,12 @@ class DocSession extends ChangeNotifier {
     try {
       final error = await engine.save('new-$name', nativeExtension, lockOptions(nativeExtension, password));
       if (error == null) {
-        if (deck != null) File('${recovery.directory.path}/$deckFile').writeAsStringSync(deck!.toJson());
+        if (deck != null) {
+          File('${recovery.directory.path}/$deckFile').writeAsStringSync(deck!.toJson());
+          final copy = File('${recovery.directory.path}/new-$name');
+          final plain = await plainedNotes(copy.readAsBytesSync(), nativeExtension);
+          if (plain != null) copy.writeAsBytesSync(plain);
+        }
         File('${recovery.directory.path}/new-$name').renameSync('${recovery.directory.path}/$name');
         recovery.copyName = name;
         await recovery.describe(original: path, title: title);
@@ -969,11 +974,20 @@ class DocSession extends ChangeNotifier {
     }
   }
 
-  /// Ends the cell being typed in, so that it is part of what is saved next,
-  /// and holds further typing until that save is on its way.
-  void commitAndHold() {
-    if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
+  /// The formula bar's words while they are not yet in the sheet.
+  String? Function()? barEntry;
+  String? _draft;
+
+  /// Keeps further typing back until the save being made ready is on its way,
+  /// and notes what the formula bar holds, which a dialog may take from it.
+  void holdInput() {
+    _draft ??= barEntry?.call();
     engine.hold();
+  }
+
+  void releaseInput() {
+    _draft = null;
+    engine.release();
   }
 
   /// Writes to [target] (or where it came from). The old file stays as it
@@ -983,7 +997,8 @@ class DocSession extends ChangeNotifier {
     final to = target ?? path!;
     final ext = to.contains('.') ? to.split('.').last.toLowerCase() : '';
     if (!saveFormats(kind).containsKey(ext)) return 'Foundry cannot save this as ".$ext"';
-    commitAndHold();
+    holdInput();
+    var resumed = false;
     await flushNotes?.call();
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -1004,7 +1019,7 @@ class DocSession extends ChangeNotifier {
       final name = 'saved.$ext';
       final as = csv ?? const Csv();
       final error = await outsideUndo(() {
-        final saved = engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password));
+        final saved = engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password), _draft, () => resumed = true);
         engine.release(); // what was typed meanwhile now follows it
         return saved;
       });
@@ -1050,13 +1065,15 @@ class DocSession extends ChangeNotifier {
       _savedAt = DateTime.now();
       _unsavedCopy = modified;
       recovery.discardCopy();
+      // An entry still open is not in the file as a finished thing.
+      if (resumed) touched();
       await recovery.describe(original: path, title: title);
       return null;
     } catch (e) {
       modified = wasModified;
       return plainError(e);
     } finally {
-      engine.release();
+      releaseInput();
       _writing = false;
       _saving = false;
       _changed();
@@ -1073,7 +1090,7 @@ class DocSession extends ChangeNotifier {
         restore = await layoutForPrint(engine, fit: fitWide);
       }
       // Comments stay out of the PDF unless asked for.
-      final error = await engine.save('export.pdf', 'pdf', pdfOptions(comments: comments));
+      final error = await engine.save('export.pdf', 'pdf', pdfOptions(comments: comments), barEntry?.call());
       if (error != null) return error;
       await replaceFile(File('${recovery.directory.path}/export.pdf'), target);
       File('${recovery.directory.path}/export.pdf').deleteSync();

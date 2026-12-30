@@ -440,10 +440,13 @@ bool sheetBox(const char* payload) {
 
 /// Whether a cell (or a shape's words) is being typed into.
 bool g_entering = false;
+/// What the formula bar was last told.
+std::string g_formula;
 
 void documentCallback(int type, const char* payload, void*) {
   g_heard = now();
   if (type == LOK_CALLBACK_CURSOR_VISIBLE && payload) g_entering = strcmp(payload, "true") == 0;
+  if (type == LOK_CALLBACK_CELL_FORMULA && payload) g_formula = payload;
   if (type == LOK_CALLBACK_GRAPHIC_SELECTION && payload) g_object = *payload && strncmp(payload, "EMPTY", 5) != 0;
   if (type == LOK_CALLBACK_INVALIDATE_TILES) {
     invalidate(payload ? payload : "EMPTY");
@@ -489,6 +492,93 @@ void afterCommands() {
   caughtUp(g_program);
   caughtUp(g_program);
   g_told = false;
+}
+
+// Saving a sheet ends the entry being typed. So it is ended here, saved,
+// taken back, and begun again with the same words and cursor: typing goes on,
+// and Escape still gives the cell what it held before.
+
+/// A key for LibreOffice from here.
+void press(int code) {
+  g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYINPUT, 0, code);
+  g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYUP, 0, code);
+}
+
+/// Words put in at the cursor as they are, with no correcting; begins an
+/// entry if there is none.
+void insert(const std::string& words) {
+  g_doc->pClass->postWindowExtTextInputEvent(g_doc, 0, LOK_EXT_TEXTINPUT, words.c_str());
+  g_doc->pClass->postWindowExtTextInputEvent(g_doc, 0, LOK_EXT_TEXTINPUT_END, words.c_str());
+}
+
+void done() {
+  caughtUp(g_program);
+  settle();
+}
+
+struct Entry {
+  bool open = false;  // begun again after the save
+  bool taken = false;  // there is something to take back
+  std::string words;
+  size_t after = 0;  // characters after the cursor
+};
+
+/// Ends the entry for a save. [draft] is what stands in the formula bar, not
+/// yet given to LibreOffice: it is what is saved, and the bar keeps it.
+Entry suspendEntry(const char* draft) {
+  Entry e;
+  if (g_type != LOK_DOCTYPE_SPREADSHEET || g_object || (!draft && !g_entering)) return e;
+  if (!draft) {
+    // Where the cursor is, and the words: a mark put in there shows both.
+    const std::string mark = "\xee\x80\x80";
+    g_formula.clear();
+    insert(mark);
+    done();
+    const size_t at = g_formula.find(mark);
+    if (at != std::string::npos) e.words = g_formula.substr(0, at) + g_formula.substr(at + mark.size());
+    press(1283);  // Backspace
+    done();
+    if (at == std::string::npos) return e;  // not a cell's entry: a note's
+    for (size_t i = at; i < e.words.size(); ++i)
+      if ((e.words[i] & 0xC0) != 0x80) ++e.after;
+    e.open = true;
+  } else if (g_entering) {
+    g_doc->pClass->postUnoCommand(g_doc, ".uno:Cancel", nullptr, false);
+    done();
+  }
+  markUndo(g_program, "Saving");
+  e.taken = true;
+  if (draft)
+    g_doc->pClass->postUnoCommand(
+        g_doc, ".uno:EnterString",
+        ("{\"StringName\":{\"type\":\"string\",\"value\":" + quote(draft) + "}}").c_str(), false);
+  else
+    g_doc->pClass->postUnoCommand(g_doc, ".uno:AcceptFormula", nullptr, false);
+  caughtUp(g_program);
+  done();
+  return e;
+}
+
+void resumeEntry(const Entry& e) {
+  if (e.taken) {
+    takeBack(g_program, "Saving");
+    done();
+  }
+  if (!e.open) return;
+  if (e.after) {
+    // The cursor was inside the words: the entry is one the arrows move about
+    // in (F2), over what the cell held, all of it picked and typed over.
+    press(769);
+    done();
+    press(1028 | 0x3000);  // Ctrl+Shift+Home
+    done();
+  }
+  insert(e.words);
+  done();
+  if (e.after) {
+    for (size_t i = 0; i < e.after; ++i) press(1026);
+    done();
+  }
 }
 
 /// Undo and Redo leave a restored object picked, where the next letter typed
@@ -606,6 +696,10 @@ void command(const std::vector<std::string>& a) {
     g_mode = num(a, 2);
     k->setPartMode(g_doc, g_mode);
     k->setPart(g_doc, g_part);
+    // That slide alone: Undo can leave several picked, and Duplicate and
+    // Delete would then take them all.
+    if (g_mode == 0 && (g_type == LOK_DOCTYPE_PRESENTATION || g_type == LOK_DOCTYPE_DRAWING))
+      for (int i = 0, n = k->getParts(g_doc); i < n; ++i) k->selectPart(g_doc, i, i == g_part);
     g_told = true;
     wantTiles();
     sendSize();
@@ -652,7 +746,7 @@ void command(const std::vector<std::string>& a) {
     // save <id> <name in the work folder> <format> <filter options>
     settle();
     std::string name = str(a, 2);
-    bool ok = false;
+    bool ok = false, resumed = false;
     std::string error;
     g_told = true;
     // Saving a sheet ends the entry being typed, so that what is typed next
@@ -662,14 +756,17 @@ void command(const std::vector<std::string>& a) {
     } else if (name.find('/') == std::string::npos && !name.empty()) {
       std::string url = "file://" + g_work + "/" + name;
       const char* options = a.size() > 4 && !a[4].empty() ? a[4].c_str() : nullptr;
+      const Entry entry = suspendEntry(a.size() > 5 ? a[5].c_str() : nullptr);
       g_saving_csv = strcmp(str(a, 3), "csv") == 0;
       ok = k->saveAs(g_doc, url.c_str(), str(a, 3), options);
       g_saving_csv = false;
       if (!ok) error = take(g_office->pClass->getError(g_office));
       if (g_type == LOK_DOCTYPE_SPREADSHEET) keepSeparators();
+      resumeEntry(entry);
+      resumed = entry.taken;
     }
     json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
-         ",\"error\":" + quote(error.c_str()) + "}");
+         ",\"resumed\":" + (resumed ? "true" : "false") + ",\"error\":" + quote(error.c_str()) + "}");
   } else if (c == "step") {
     // step <id> <name> <arguments…>: one of Foundry's own (steps.h).
     g_told = true;
