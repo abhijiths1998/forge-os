@@ -171,12 +171,14 @@ class ReviewPanel extends StatelessWidget {
                     await s.refreshComments();
                   }
                 }),
-                small('Resolve', () async {
+                // Only a text's comment can be marked resolved.
+                if (s.kind == DocKind.text) small('Resolve', () async {
                   s.run('.uno:ResolveComment', {'Id': ('string', c['id']!)});
                   await s.refreshComments();
                 }),
                 small('Delete', () async {
-                  s.run('.uno:DeleteComment', {'Id': ('string', c['id']!)});
+                  final delete = switch (s.kind) { DocKind.sheet => '.uno:DeleteNote', DocKind.slides => '.uno:DeleteAnnotation', _ => '.uno:DeleteComment' };
+                  s.run(delete, {'Id': ('string', c['id']!)});
                   await s.refreshComments();
                 }),
               ]),

@@ -275,12 +275,12 @@ class _FoundryAppState extends State<FoundryApp> {
     final overwrites = target == s.original;
     var told = false;
     if (ooxml.contains(to) && !(overwrites ? s.gaveUpOriginal : s.toldOfLosses)) {
-      final lost = await _working('Checking…', () => s.losses);
+      final lost = await _working('Still checking what saving would keep…', () => s.losses);
       if (lost == null || lost.isNotEmpty) {
         told = true;
         final what = lost == null
             ? 'Foundry could not look inside this file (a locked one cannot be checked), so it may hold things that will not be kept.'
-            : 'This file has things Foundry cannot keep: ${lost.join(', ')}.';
+            : 'Saving it here would not keep everything: ${lost.join('; ')}.';
         final answer = await ask(_ctx, _p, overwrites ? 'Keep the original whole?' : 'Save without these?',
             overwrites ? '$what\n\nA copy leaves the original as it is.' : what, ['Cancel', if (overwrites) 'Save over it', if (overwrites) 'Save a copy' else 'Save']);
         if (answer == null || answer == 'Cancel') return false;

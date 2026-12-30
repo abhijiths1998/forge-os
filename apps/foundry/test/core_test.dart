@@ -163,4 +163,28 @@ void main() {
     expect([for (final s in slides) s.hidden], [false, false, false, true]);
     dir.deleteSync(recursive: true);
   });
+
+  test('a changed cell is named by its address, a volatile one is not', () {
+    Uint8List book(String rows) {
+      final dir = Directory.systemTemp.createTempSync('cells');
+      writeZip('${dir.path}/a.xlsx', {
+        'xl/workbook.xml': '<workbook><sheets><sheet name="S" sheetId="1" r:id="a"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="a" Type="x/worksheet" Target="s.xml"/></Relationships>',
+        'xl/s.xml': '<worksheet><sheetData><row r="1">$rows</row></sheetData></worksheet>',
+      });
+      final bytes = File('${dir.path}/a.xlsx').readAsBytesSync();
+      dir.deleteSync(recursive: true);
+      return bytes;
+    }
+
+    final before = book('<c r="A1"><v>1.5</v></c><c r="B1"><f t="shared" si="0" ref="B1:C1">A1*2</f><v>3</v></c><c r="C1"><f t="shared" si="0"/><v>6</v></c>'
+        '<c r="D1"><f>NOW()</f><v>1</v></c><c r="E1"><f>D1+1</f><v>2</v></c><c r="F1" t="b"><v>1</v></c>');
+    // The same written another way, with other values where time has passed.
+    final same = book('<c r="A1"><v>1.5000000000001</v></c><c r="B1"><f>a1 * 2</f><v>3</v></c><c r="C1"><f>B1*2</f><v>6</v></c>'
+        '<c r="D1"><f>NOW()</f><v>7</v></c><c r="E1"><f>D1+1</f><v>8</v></c><c r="F1" t="b"><f>TRUE()</f><v>1</v></c>');
+    expect(losses(inventory(before)!, inventory(same)!), isEmpty);
+    final changed = book('<c r="A1"><v>1.6</v></c><c r="B1"><f>A1*3</f><v>3</v></c><c r="C1"><f>B1*2</f><v>6</v></c>'
+        '<c r="D1"><f>NOW()</f><v>7</v></c><c r="E1"><f>D1+1</f><v>8</v></c><c r="F1" t="b"><v>1</v></c>');
+    expect(losses(inventory(before)!, inventory(changed)!).first, '2 cells would change: A1, B1');
+  });
 }

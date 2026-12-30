@@ -167,21 +167,21 @@ Chart in all three apps (saved and reopened), the chart note beside it on a
 slide, the warning on saving with "Save a copy", a reply to a comment, a link
 on a slide and the slide show's fade and hidden slide.
 
-Not clicked: the Report, Meeting notes, Invoice and Showpiece templates; the
-spelling button in Lattice and Showpiece; Resolve and Delete for a sheet's
-comment; most choices inside the Spacing, Borders and Layout lists
-(one each was picked); Ctrl+C, Ctrl+X and Ctrl+V.
+Also clicked on the 29th: the Report, Meeting notes and Invoice templates, and
+Ctrl+C, Ctrl+X and Ctrl+V in a sheet.
+
+Not clicked: the spelling button in Lattice and Showpiece (with nothing
+misspelt it showed nothing); Delete for a sheet's or slide's comment since its
+command was corrected (tried on the engine only); most choices inside the
+Spacing, Borders and Layout lists (one each was picked); the slide show's cut
+and reduced motion since the fade was rewritten.
 
 Known faults seen there:
 
-- A sheet's or a slide's comment cannot be replied to (no button is shown).
+- A sheet's or a slide's comment cannot be replied to or resolved (no buttons
+  are shown).
 - A sheet comment's author reads "Unknown Author".
-- Slide comments open in LibreOffice's own small box and are not listed in the
-  panel.
-- A presentation can show as "Not saved" straight after opening: LibreOffice
-  itself reports it as changed while loading some files.
-- A new chart can be moved and resized, but its type and numbers cannot be
-  changed here; on a slide or page it can cover what was there.
+- A new slide comment opens in LibreOffice's own small box.
 
 ## Fixed on 29 December
 
@@ -196,25 +196,32 @@ Known faults seen there:
 
 `tool/fidelity.dart` opens nine Office files (written by hand in
 `tool/corpus.dart`, and the same after LibreOffice wrote them), saves each
-unchanged and after a small edit, and compares what is inside. Kept: charts,
-pictures, SmartArt, embedded sheets, comments, tracked changes, footnotes,
-fields, styles, conditional formats, pivot tables, data validation, named
-ranges, notes, animations, masters, font choices. Lost, each one named before
-the first save, with "Save a copy" as the default:
+unchanged and after a small edit, and compares what is inside. A sheet is
+compared cell by cell (value, formula, number format, hidden rows, columns and
+sheets, widths, sheet names); a value that changes only because a formula is
+volatile (NOW, TODAY, RAND) does not count. A kind of part the app has no name
+for, gone after saving, is told of too. Lost or changed, each named before the
+first save, with "Save a copy" as the default:
 
-| Lost | From |
+| Lost or changed | From |
 |---|---|
+| cells with LAMBDA (it comes back as #VALUE!); other newer functions tried (XLOOKUP, LET, IFS, TEXTJOIN, SEQUENCE, SORT) came through | .xlsx |
 | plain "cut" slide transitions | .pptx |
-| the data sheets inside charts (Word and PowerPoint cannot then edit the numbers) | .pptx |
+| the data sheets inside charts (the numbers can no longer be edited in Word or PowerPoint) | .pptx |
 | links to other workbooks (tried with a web address only) | .xlsx |
-| macros | .docm, .xlsm, .pptm (tried with a stand-in, not a real macro project) |
+| macros (tried with a stand-in, not a real macro project) | .docm, .xlsm, .pptm |
+| add-in task panes, the stand-in for "a part the app does not know" | all three |
 
-The app makes the same comparison on every Office file it opens, so what it
-catches is what the list in `lib/doc/fidelity.dart` counts. It does not compare
-layout, positions, colours or the settings inside a chart or table, so a change
-to those goes unsaid. A locked file cannot be looked into, and saving one says
-that. Old .doc, .xls and .ppt files are not checked. The warning was clicked in
-the window for a .pptx only.
+The app makes the same comparison on every Office file it opens, in a second
+engine, so the one being worked in does not wait. It does not compare layout,
+positions, colours or the settings inside a chart or table, so a change to
+those goes unsaid. A locked file cannot be looked into, and saving one says
+that; so does a file too large to look through (a part over 256 MB). Old .doc,
+.xls and .ppt files are not checked.
+
+`tool/large.dart`, on this machine: a 45 MB sheet of 200,000 rows opens in 3 s
+and is checked in 27 s more; a 50 MB presentation opens in 1 s and is checked
+in 1.3 s. A save made before the check ends waits for it and says so.
 
 ## Keeping formatting
 

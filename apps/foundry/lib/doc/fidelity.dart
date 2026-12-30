@@ -4,11 +4,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'cells.dart';
+
 /// The formats that are a zip of XML, which is what can be looked into.
 const ooxml = {'docx', 'docm', 'dotx', 'dotm', 'xlsx', 'xlsm', 'xltx', 'xltm', 'pptx', 'pptm', 'potx', 'ppsx'};
 
 /// The parts of a zip by name; null if it is not one (a locked Office file is
-/// not). Parts over 64 MB are listed but left empty.
+/// not), or too large to be looked through.
 Map<String, Uint8List>? unzip(Uint8List bytes) {
   try {
     final data = ByteData.sublistView(bytes);
@@ -32,10 +34,12 @@ Map<String, Uint8List>? unzip(Uint8List bytes) {
       final name = utf8.decode(bytes.sublist(at + 46, at + 46 + nameLength), allowMalformed: true);
       final start = local + 30 + data.getUint16(local + 26, Endian.little) + data.getUint16(local + 28, Endian.little);
       total += size;
-      if (total > 512 << 20) return null; // A file made to fill memory.
+      // A file made to fill memory, or one too big to compare: said to be
+      // unchecked, never half checked.
+      if (total > 1 << 30 || (size > 256 << 20 && name.endsWith('.xml'))) return null;
       final raw = Uint8List.sublistView(bytes, start, start + packed);
-      out[name] = size > 64 << 20
-          ? Uint8List(0)
+      out[name] = size > 256 << 20
+          ? Uint8List(0) // A film or a picture; only its being there counts.
           : method == 0
               ? raw
               : Uint8List.fromList(ZLibDecoder(raw: true).convert(raw));
@@ -55,6 +59,12 @@ class Inventory {
   final styles = <String>{};
   final fonts = <String>{};
 
+  /// The kinds of relationship between parts, for what has no name here.
+  final kinds = <String>{};
+
+  /// A workbook's sheets, cell by cell.
+  List<Sheet> book = const [];
+
   void add(String what, int n) {
     if (n > 0) counts[what] = (counts[what] ?? 0) + n;
   }
@@ -68,6 +78,8 @@ Inventory? inventory(Uint8List bytes) {
   final usedStyles = <String>{};
 
   int count(String text, String pattern) => RegExp(pattern).allMatches(text).length;
+
+  if (parts.containsKey('xl/workbook.xml')) inv.book = sheets(parts);
 
   for (final MapEntry(key: name, value: body) in parts.entries) {
     void part(String what, String pattern) {
@@ -90,6 +102,11 @@ Inventory? inventory(Uint8List bytes) {
     part('data kept for other programs', r'^customXml/item\d+\.xml$');
     part('slide masters', r'^ppt/slideMasters/[^/]*\.xml$');
 
+    if (name.endsWith('.rels')) {
+      for (final m in RegExp(r'<Relationship [^>]*?Type="[^"]*/([^"/]+)"').allMatches(utf8.decode(body, allowMalformed: true))) {
+        inv.kinds.add(m[1]!);
+      }
+    }
     if (!name.endsWith('.xml') && !name.endsWith('.vml')) continue;
     // What an older program would be shown in its place is not a second one.
     final xml = utf8.decode(body, allowMalformed: true).replaceAll(RegExp(r'<mc:Fallback[ >].*?</mc:Fallback>', dotAll: true), '');
@@ -116,7 +133,7 @@ Inventory? inventory(Uint8List bytes) {
 
     for (final m in RegExp(r'<(?:w:t|w:delText|a:t|t)(?: [^>]*)?>([^<]*)<').allMatches(shown)) {
       // "<header>" and the like are a page's stand-ins, not its words.
-      inv.words.addAll(_unescape(m[1]!).split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !(w.startsWith('<') && w.endsWith('>'))));
+      inv.words.addAll(unescape(m[1]!).split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !(w.startsWith('<') && w.endsWith('>'))));
     }
     for (final m in RegExp(r'<(?:w:rFonts [^>]*?w:ascii|a:latin [^>]*?typeface|rFont [^>]*?val)="([^"+][^"]*)"').allMatches(xml)) {
       if (!name.contains('theme') && !name.endsWith('styles.xml') && !name.contains('slideMaster') && !name.contains('slideLayout')) inv.fonts.add(m[1]!);
@@ -197,11 +214,28 @@ Inventory? inventory(Uint8List bytes) {
   return inv;
 }
 
-String _unescape(String s) => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&');
+/// Kinds of part that are either counted by name above, or written anew by
+/// every program that saves (indexes, settings, thumbnails): their going says
+/// nothing. Any other kind that is gone is told of.
+const _knownKinds = {
+  'officeDocument', 'core-properties', 'extended-properties', 'custom-properties', 'thumbnail', //
+  'styles', 'stylesWithEffects', 'theme', 'themeOverride', 'settings', 'webSettings', 'fontTable', 'numbering', //
+  'sharedStrings', 'calcChain', 'printerSettings', 'volatileDependencies', 'sheetMetadata', //
+  'presProps', 'viewProps', 'tableStyles', 'notesMaster', 'notesSlide', 'handoutMaster', 'commentAuthors', 'authors', //
+  'worksheet', 'slide', 'slideLayout', 'slideMaster', 'drawing', 'vmlDrawing', 'header', 'footer', //
+  'chartStyle', 'chartColorStyle', 'chartUserShapes', //
+  'chart', 'comments', 'commentsExtended', 'commentsIds', 'commentsExtensible', 'people', 'footnotes', 'endnotes', //
+  'table', 'pivotTable', 'pivotCacheDefinition', 'pivotCacheRecords', 'externalLink', 'externalLinkPath', 'hyperlink', //
+  'vbaProject', 'diagramData', 'diagramLayout', 'diagramQuickStyle', 'diagramColors', 'diagramDrawing', //
+  'package', 'oleObject', 'image', 'video', 'audio', 'media', 'font', 'control', 'ctrlProp', 'activeXControlBinary', //
+  'slicer', 'slicerCache', 'timeline', 'timelineCacheDefinition', 'threadedComment', 'person', //
+  'customXml', 'customXmlProps', 'connections', 'queryTable', 'origin', 'signature',
+};
 
 /// What [before] held that [after] does not, in words for the user.
 List<String> losses(Inventory before, Inventory after) {
-  final out = <String>[];
+  // A changed number is worse than anything lost beside it: first.
+  final out = <String>[...cellChanges(before.book, after.book)];
   for (final MapEntry(key: what, value: n) in before.counts.entries) {
     final left = after.counts[what] ?? 0;
     if (left < n) out.add(left == 0 ? what : 'some $what (${n - left} of $n)');
@@ -214,6 +248,8 @@ List<String> losses(Inventory before, Inventory after) {
   if (styles.isNotEmpty) out.add('styles (${some(styles)})');
   final fonts = before.fonts.difference(after.fonts);
   if (fonts.isNotEmpty) out.add('the font choice ${some(fonts)}');
+  final gone = before.kinds.difference(after.kinds).difference(_knownKinds);
+  if (gone.isNotEmpty) out.add('something Foundry does not recognise (${some(gone)})');
   return out;
 }
 

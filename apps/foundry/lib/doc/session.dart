@@ -84,6 +84,9 @@ class DocSession extends ChangeNotifier {
   bool crashed = false;
   bool closed = false;
 
+  /// LibreOffice has said this document was unchanged.
+  bool _wasClean = false;
+
   /// Edits since the last save, and since the last recovery copy.
   bool modified = false;
   bool _unsavedCopy = false;
@@ -164,7 +167,7 @@ class DocSession extends ChangeNotifier {
     session.original = path;
     final opened = recover == null ? source == null ? null : '${recovery.directory.path}/$load' : path;
     if (opened != null && ooxml.contains(session.format) && File(opened).existsSync()) {
-      session.losses = session._findLosses(opened);
+      session.losses = session._findLosses(spec, opened, password);
     }
     session._autosave = Timer.periodic(const Duration(seconds: 30), (_) => session.autosave());
     return session;
@@ -223,16 +226,19 @@ class DocSession extends ChangeNotifier {
   }
 
   Timer? _thumbs;
+  final _stale = <int>{};
 
   /// Fresh pictures of the slides, a moment after they stop changing.
   void thumbnail([List<int>? only]) {
     if (kind != DocKind.slides) return;
+    _stale.addAll(only ?? [for (var i = 0; i < parts.length; i++) i]);
     _thumbs?.cancel();
     _thumbs = Timer(const Duration(milliseconds: 600), () {
       if (width <= 0) return;
-      for (var i = 0; i < parts.length; i++) {
-        if (only == null || only.contains(i)) engine.send(['thumb', i, 280, (280 * height / width).round()]);
+      for (final i in _stale) {
+        if (i < parts.length) engine.send(['thumb', i, 280, (280 * height / width).round()]);
       }
+      _stale.clear();
     });
   }
 
@@ -275,7 +281,16 @@ class DocSession extends ChangeNotifier {
           final name = data.substring(0, i), value = data.substring(i + 1);
           states[name] = value;
           _frozen(name, value);
-          if (name == '.uno:ModifiedStatus' && value == 'true') touched();
+          // Some files come in already "modified" by LibreOffice's own doing:
+          // only a change from clean counts, or something there to undo.
+          if (name == '.uno:ModifiedStatus') {
+            if (value == 'false') {
+              _wasClean = true;
+            } else if (_wasClean) {
+              touched();
+            }
+          }
+          if (name == '.uno:Undo' && value == 'enabled') touched();
         }
       case 12:
         searchFailed = true;
@@ -441,7 +456,9 @@ class DocSession extends ChangeNotifier {
 
   Future<void> refreshComments() async {
     final j = await _json('.uno:ViewAnnotations');
-    final list = j is Map ? j['comments'] : null;
+    var list = j is Map ? j['comments'] : null;
+    // A presentation's come named one by one, not in a list.
+    if (list is Map) list = list.values.toList();
     comments = list is List ? [for (final c in list) (c as Map).cast<String, Object?>()] : [];
     _changed();
   }
@@ -477,20 +494,31 @@ class DocSession extends ChangeNotifier {
     }
   }
 
-  /// Saves the document, unchanged, beside [opened] and compares the two.
-  Future<List<String>?> _findLosses(String opened) async {
-    _saving = true;
+  Engine? _checker;
+
+  /// What opening and saving [opened] loses by itself. Another engine does the
+  /// saving, so that the one being worked in never waits for it, and nothing
+  /// done meanwhile gets into the comparison. Null if it could not be told.
+  Future<List<String>?> _findLosses(EngineSpec spec, String opened, String password) async {
+    final work = Directory('${recovery.directory.path}/check');
     try {
+      work.createSync();
       final ext = saveFormats(kind).containsKey(format) ? format : officeExtension;
-      final made = '${recovery.directory.path}/check.$ext';
-      if (await engine.save('check.$ext', ext) != null) return null;
-      final lost = await Isolate.run(() => compareFiles(opened, made));
-      File(made).deleteSync();
-      return lost;
+      File(opened).copySync('${work.path}/in.$format');
+      final other = _checker = await Engine.start(spec, work, 'in.$format', password: password);
+      final loaded = other.events.firstWhere((e) => e['ev'] == 'loaded' || e['ev'] == 'failed' || e['ev'] == 'exit');
+      if ((await loaded.timeout(const Duration(minutes: 5)))['ev'] != 'loaded' || closed) return null;
+      if (await other.save('check.$ext', ext) != null) return null;
+      final made = '${work.path}/check.$ext', original = '${work.path}/in.$format';
+      return await Isolate.run(() => compareFiles(original, made));
     } catch (_) {
       return null;
     } finally {
-      _saving = false;
+      _checker?.kill();
+      _checker = null;
+      try {
+        work.deleteSync(recursive: true);
+      } catch (_) {}
     }
   }
 
@@ -573,6 +601,7 @@ class DocSession extends ChangeNotifier {
   Future<void> close({bool keep = false}) async {
     if (closed) return;
     closed = true;
+    _checker?.kill();
     _autosave?.cancel();
     _soon?.cancel();
     _thumbs?.cancel();
