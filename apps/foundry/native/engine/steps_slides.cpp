@@ -69,6 +69,15 @@ Reference<anim::XAnimationNode> mainSequence(const Reference<anim::XAnimationNod
   return {};
 }
 
+/// Puts [child] into [parent] or takes it out, as far as it is not already so.
+void attach(const Reference<anim::XAnimationNode>& parent, const Reference<anim::XAnimationNode>& child, bool in) {
+  bool there = false;
+  for (const auto& n : children(parent)) there |= n == child;
+  Reference<anim::XTimeContainer> list(parent, UNO_QUERY_THROW);
+  if (in && !there) list->appendChild(child);
+  if (!in && there) list->removeChild(child);
+}
+
 void add(Call& c) {
   const bool fade = c.arg(0) == "fade";
   Reference<css::view::XSelectionSupplier> sel(c.doc->getCurrentController(), UNO_QUERY_THROW);
@@ -112,12 +121,16 @@ void add(Call& c) {
     filter->setMode(true);
     append(effect, filter);
   }
+  remember(
+      c, "Animation", [seq, click] { attach(seq, click, false); }, [seq, click] { attach(seq, click, true); });
 }
 
 void clear(Call& c) {
   Reference<anim::XAnimationNode> root = currentRoot(c);
   Reference<anim::XAnimationNode> seq = mainSequence(root);
-  if (seq.is()) Reference<anim::XTimeContainer>(root, UNO_QUERY_THROW)->removeChild(seq);
+  if (!seq.is()) return;
+  attach(root, seq, false);
+  remember(c, "Remove animations", [root, seq] { attach(root, seq, true); }, [root, seq] { attach(root, seq, false); });
 }
 
 void list(Call& c) {

@@ -5,6 +5,13 @@
 
 #include <com/sun/star/frame/XDesktop2.hpp>
 #include <com/sun/star/lang/XServiceInfo.hpp>
+#include <com/sun/star/awt/XCallback.hpp>
+#include <com/sun/star/awt/XRequestCallback.hpp>
+#include <com/sun/star/document/XUndoAction.hpp>
+#include <com/sun/star/document/XUndoManager.hpp>
+#include <com/sun/star/document/XUndoManagerSupplier.hpp>
+
+#include <cppuhelper/implbase1.hxx>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 
 #include <dlfcn.h>
@@ -45,6 +52,67 @@ Reference<css::frame::XModel> openDocument(const Reference<css::uno::XComponentC
 
 }  // namespace
 
+namespace {
+
+class Edit : public cppu::WeakImplHelper1<css::document::XUndoAction> {
+ public:
+  Edit(const char* title, std::function<void()> undo, std::function<void()> redo)
+      : title_(title), undo_(std::move(undo)), redo_(std::move(redo)) {}
+  OUString SAL_CALL getTitle() override { return u(title_); }
+  void SAL_CALL undo() override { undo_(); }
+  void SAL_CALL redo() override { redo_(); }
+
+ private:
+  const char* title_;
+  std::function<void()> undo_, redo_;
+};
+
+/// A VclPtr as LibreOffice returns one: an object with a destructor, so it
+/// comes back through memory. The reference it holds is kept, which keeps the
+/// closed box in memory and nothing worse.
+struct Held {
+  void* window = nullptr;
+  ~Held() {}
+};
+
+class Later : public cppu::WeakImplHelper1<css::awt::XCallback> {
+ public:
+  explicit Later(std::function<void()> then) : then_(std::move(then)) {}
+  void SAL_CALL notify(const Any&) override { then_(); }
+
+ private:
+  std::function<void()> then_;
+};
+
+}  // namespace
+
+bool endBox(const std::string& programDir, unsigned window, long response, std::function<void()> then) {
+  auto find = reinterpret_cast<Held (*)(unsigned)>(dlsym(RTLD_DEFAULT, "_ZN3vcl6Window13FindLOKWindowEj"));
+  auto end = reinterpret_cast<void (*)(void*, long)>(dlsym(RTLD_DEFAULT, "_ZN6Dialog9EndDialogEl"));
+  if (!find || !end) return false;
+  try {
+    Reference<css::uno::XComponentContext> context = processContext(programDir);
+    Reference<css::awt::XRequestCallback> queue(
+        context->getServiceManager()->createInstanceWithContext(u("com.sun.star.awt.AsyncCallback"), context),
+        UNO_QUERY_THROW);
+    queue->addCallback(new Later([find, end, window, response, then] {
+                         Held box = find(window);
+                         if (box.window) end(box.window, response);
+                         if (then) then();
+                       }),
+                       Any());
+  } catch (const css::uno::Exception&) {
+    return false;
+  }
+  return true;
+}
+
+void foundry::remember(Call& c, const char* title, std::function<void()> undo, std::function<void()> redo) {
+  Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY);
+  if (!supplier.is()) return;
+  supplier->getUndoManager()->addUndoAction(new Edit(title, std::move(undo), std::move(redo)));
+}
+
 std::vector<std::string> runStep(const std::string& programDir, const std::vector<std::string>& a) {
   if (a.empty()) fail("no step was named");
   try {
@@ -52,6 +120,26 @@ std::vector<std::string> runStep(const std::string& programDir, const std::vecto
     c.context = processContext(programDir);
     c.doc = openDocument(c.context);
     c.a.assign(a.begin() + 1, a.end());
+    // Whatever a step changes is one entry in Undo's list. One that changes
+    // nothing leaves none: an empty context is dropped. The api step has its
+    // own, and those that only read must not touch the list at all.
+    Reference<css::document::XUndoManager> list;
+    for (const char* name : {"toc", "caption.add", "crossref", "equation", "shape", "pagecolour", "mergefield", "respell",
+                             "pivot.make", "chart.set", "anim.add", "anim.clear"})
+      if (a[0] == name) {
+        Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY);
+        if (supplier.is()) list = supplier->getUndoManager();
+      }
+    if (list.is()) list->enterUndoContext(u(a[0]));
+    struct Leave {
+      Reference<css::document::XUndoManager> list;
+      ~Leave() {
+        try {
+          if (list.is()) list->leaveUndoContext();
+        } catch (const css::uno::Exception&) {
+        }
+      }
+    } leave{list};
     if (textStep(a[0], c) || chartStep(a[0], c) || sheetStep(a[0], c) || slideStep(a[0], c) || apiStep(a[0], c))
       return c.out;
     fail("no such step");

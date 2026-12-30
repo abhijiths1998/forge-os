@@ -4,6 +4,7 @@
 // macros stay as forbidden as before.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -11,3 +12,9 @@
 /// and returns its answer, a line each. Throws std::runtime_error with a
 /// sentence for the user.
 std::vector<std::string> runStep(const std::string& programDir, const std::vector<std::string>& a);
+
+/// Ends LibreOffice's open box [window] with [response] (0 Cancel, 1 OK), as
+/// pressing that button would, whatever has the focus; [then] runs after. It
+/// all happens a moment later, on LibreOffice's own thread. False if this
+/// LibreOffice cannot be told so, and then nothing is done.
+bool endBox(const std::string& programDir, unsigned window, long response, std::function<void()> then);
