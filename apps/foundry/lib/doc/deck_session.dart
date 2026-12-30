@@ -703,7 +703,14 @@ extension DeckSession on DocSession {
   }
 
   /// Undo or redo: a change of several all at once, and past what saving left.
-  Future<void> stepBack({bool redo = false}) => hold(() => _stepBack(redo));
+  Future<void> stepBack({bool redo = false}) => hold(() async {
+        final words = typing;
+        await _stepBack(redo);
+        if (kind != DocKind.slides || words || closed) return;
+        // One slide picked again, the one in view.
+        await settled();
+        setPart(part.clamp(0, parts.length - 1));
+      });
 
   Future<void> _stepBack(bool redo) async {
     final d = deck;

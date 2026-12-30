@@ -181,6 +181,25 @@ void main() {
     }
   }, skip: noEngine, timeout: slow);
 
+  test('after Undo, Duplicate and Delete take the one slide in view', () async {
+    final s = await open(await made('after-undo'));
+    try {
+      final slides = s.parts.length;
+      s.setPart(1);
+      await run(s, '.uno:DeletePage');
+      await s.save('${dir.path}/between.pptx');
+      await s.stepBack();
+      await s.settled();
+      expect(s.parts.length, slides);
+      await s.duplicateSlide();
+      expect(s.parts.length, slides + 1);
+      await run(s, '.uno:DeletePage');
+      expect(s.parts.length, slides);
+    } finally {
+      await s.close();
+    }
+  }, skip: noEngine, timeout: slow);
+
   test('no step writes a prompt into an empty box, in a deck made here', () async {
     await every(await made('ours'));
   }, skip: noEngine, timeout: slow);

@@ -606,6 +606,10 @@ void command(const std::vector<std::string>& a) {
     g_mode = num(a, 2);
     k->setPartMode(g_doc, g_mode);
     k->setPart(g_doc, g_part);
+    // That slide alone: Undo can leave several picked, and Duplicate and
+    // Delete would then take them all.
+    if (g_mode == 0 && (g_type == LOK_DOCTYPE_PRESENTATION || g_type == LOK_DOCTYPE_DRAWING))
+      for (int i = 0, n = k->getParts(g_doc); i < n; ++i) k->selectPart(g_doc, i, i == g_part);
     g_told = true;
     wantTiles();
     sendSize();
