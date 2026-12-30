@@ -193,6 +193,19 @@ void main() {
       await s.close();
     }, skip: skip);
 
+    test('a presentation saved, opened again and saved is not called changed', () async {
+      final a = '${dir.path}/a.pptx';
+      var s = await DocSession.open(EngineSpec(binary: binary.absolute.path), kind: DocKind.slides);
+      await wait();
+      expect(await s.save(a), isNull);
+      await s.close();
+      s = await open(a);
+      await wait();
+      expect(await s.changedOutside(a), isFalse);
+      expect(await s.save(), isNull);
+      await s.close();
+    }, skip: skip);
+
     test('the lock is there while it is open', () async {
       final a = '${dir.path}/a.docx';
       docx(a, 'Dear Sir');

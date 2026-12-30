@@ -158,11 +158,14 @@ class DocSession extends ChangeNotifier {
     final recovery = recover ?? await Recovery.create();
     final String load;
     var path = source;
+    FileStamp? stamp;
     if (recover != null) {
       load = recover.copyName!;
       path = recover.original;
     } else if (source != null) {
       load = await recovery.bringIn(source);
+      // Of the bytes as they came: a presentation's copy is written into next.
+      stamp = await FileStamp.of(source, contents: '${recovery.directory.path}/$load');
     } else {
       load = 'private:factory/${switch (kind!) {
         DocKind.text => 'swriter',
@@ -219,7 +222,7 @@ class DocSession extends ChangeNotifier {
     }
     if (path != null) {
       // A recovered document was read from the file when it was first opened.
-      session._stamp = recover != null ? recover.stamp : await FileStamp.of(path, contents: '${recovery.directory.path}/$load');
+      session._stamp = recover != null ? recover.stamp : stamp;
       recovery.stamp = session._stamp;
       session._hold(path);
     }
