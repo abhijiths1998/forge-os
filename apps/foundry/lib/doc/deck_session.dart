@@ -124,18 +124,33 @@ extension DeckSession on DocSession {
     if (part != back) setPart(back);
   }
 
+  /// One entry back, or again, by the document's own undo manager: .uno:Undo
+  /// passes over what Foundry's steps (api) made, as another view's doing.
+  Future<void> _one(bool redo) async {
+    try {
+      await api([
+        {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+        {'call': ['u', redo ? 'redo' : 'undo']},
+      ]);
+      touched();
+    } on StepError {
+      // Nothing left.
+    }
+  }
+
   /// Undo or redo: a change of several all at once, and past what saving left.
   Future<void> stepBack({bool redo = false}) async {
     final d = deck;
     final command = redo ? '.uno:Redo' : '.uno:Undo';
-    if (d == null) return run(command);
+    // Text being typed has its own undo.
+    if (d == null || (cursorVisible && cursor != null)) return run(command);
     var list = await history(redo: redo);
     final artefacts = redo ? 0 : list.takeWhile(d.artefacts.contains).length;
     // Nothing but what saving left: nothing of the user's to take back.
     if (list.length <= artefacts) return;
     final before = [...parts], back = part;
     for (var i = 0; i < artefacts; i++) {
-      run(command);
+      await _one(redo);
     }
     var times = 1;
     for (final c in d.compounds.reversed) {
@@ -145,7 +160,7 @@ extension DeckSession on DocSession {
       }
     }
     for (var i = 0; i < times; i++) {
-      run(command);
+      await _one(redo);
     }
     await settled();
     if (artefacts == 0) return;
