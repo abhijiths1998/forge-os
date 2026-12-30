@@ -282,11 +282,56 @@ class DocSession extends ChangeNotifier {
     _thumbs = Timer(const Duration(milliseconds: 600), () {
       if (width <= 0) return;
       for (final i in _stale) {
-        if (i < parts.length) engine.send(['thumb', i, 280, (280 * height / width).round()]);
+        drawSlide(i, 280, (280 * height / width).round());
       }
       _stale.clear();
     });
   }
+
+  Future<void> _drawing = Future.value();
+  int _drawn = 0;
+
+  /// Slide [i] as people see it, into [thumbnails]: by the office's export,
+  /// which leaves out what only an editor shows (an empty box and its "Click
+  /// to add"), where LibreOfficeKit's own painting does not. One at a time.
+  Future<void> drawSlide(int i, int w, int h) => _drawing = _drawing.then((_) async {
+        if (closed || i < 0 || i >= parts.length || w <= 0 || h <= 0) return;
+        final file = File('${recovery.directory.path}/slide-${_drawn++}.png');
+        try {
+          await engine.api([
+            {'call': ['doc', 'getDrawPages'], 'let': 'pages'},
+            {'call': ['pages', 'getByIndex', i], 'let': 'page'},
+            {'new': 'com.sun.star.drawing.GraphicExportFilter', 'let': 'filter'},
+            {'call': ['filter', 'setSourceDocument', {r'$ref': 'page'}]},
+            {
+              'call': [
+                'filter',
+                'filter',
+                {
+                  r'$props': {
+                    'URL': 'file:///work/${file.uri.pathSegments.last}',
+                    'MediaType': 'image/png',
+                    'FilterData': {r'$props': {'PixelWidth': w, 'PixelHeight': h}},
+                  },
+                },
+              ],
+            },
+          ]);
+          final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+          final image = (await codec.getNextFrame()).image;
+          codec.dispose();
+          if (closed) return image.dispose();
+          thumbnails[i]?.dispose();
+          thumbnails[i] = image;
+          _changed();
+        } catch (_) {
+          // The old picture stands.
+        } finally {
+          try {
+            file.deleteSync();
+          } catch (_) {}
+        }
+      });
 
   /// Told of a cell's entry rule turning a value down (see ui/entry_box.dart).
   void Function(Map<String, Object?> box)? onBox;

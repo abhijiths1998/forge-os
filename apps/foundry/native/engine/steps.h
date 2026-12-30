@@ -13,10 +13,6 @@
 /// sentence for the user.
 std::vector<std::string> runStep(const std::string& programDir, const std::vector<std::string>& a);
 
-/// Painting another slide unmarks what is picked on the one shown, telling
-/// nobody: [keep] true before it notes the picking, false after puts it back.
-void keepPicked(const std::string& programDir, bool keep);
-
 /// Ends LibreOffice's open box [window] with [response] (0 Cancel, 1 OK), as
 /// pressing that button would, whatever has the focus; [then] runs after. It
 /// all happens a moment later, on LibreOffice's own thread. False if this

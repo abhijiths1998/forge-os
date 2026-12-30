@@ -167,7 +167,7 @@ class Show extends ChangeNotifier {
     if (_width <= 0 || session.width <= 0) return;
     final height = (_width * session.height / session.width).round();
     void thumb(int i) {
-      if (i >= 0 && i < session.parts.length) session.engine.send(['thumb', i, _width, height]);
+      session.drawSlide(i, _width, height);
     }
 
     thumb(slide);

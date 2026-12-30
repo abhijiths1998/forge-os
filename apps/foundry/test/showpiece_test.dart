@@ -370,10 +370,25 @@ void main() {
       await s.settled();
       s.run('.uno:BasicShapes.rectangle');
       await s.settled();
-      s.engine.send(['thumb', 0, 280, 158]);
-      await s.settled();
+      await s.drawSlide(0, 280, 158);
       expect(await s.step('anim.add', ['appear'], false), isNotNull);
       expect(await s.step('anim.list', const [], false), hasLength(1));
+    });
+
+    test('an empty box and its "Click to add" are not drawn for people', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      await s.drawSlide(0, 320, 180);
+      final pixels = (await s.thumbnails[0]!.toByteData())!.buffer.asUint8List();
+      expect(s.thumbnails[0]!.width, 320);
+      expect(pixels.indexed.where((p) => p.$1 % 4 != 3 && p.$2 != 255), isEmpty, reason: 'a new slide is blank');
+      expect(s.modified, isFalse);
+      // Nor on paper: print gets the same PDF.
+      expect(await s.engine.save('print.pdf', 'pdf'), isNull);
+      final text = await Process.run('pdftotext', ['${s.recovery.directory.path}/print.pdf', '-']);
+      expect(text.exitCode, 0);
+      expect(text.stdout, isNot(contains('Click to add')));
     });
 
     test('a new presentation keeps them too, and opened again', () async {

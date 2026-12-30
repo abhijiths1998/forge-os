@@ -121,21 +121,6 @@ void foundry::remember(Call& c, const char* title, std::function<void()> undo, s
   supplier->getUndoManager()->addUndoAction(new Edit(title, std::move(undo), std::move(redo)));
 }
 
-void keepPicked(const std::string& programDir, bool keep) {
-  static Any picked;
-  try {
-    Reference<css::frame::XModel> doc(openDocument(processContext(programDir)), UNO_QUERY_THROW);
-    Reference<css::view::XSelectionSupplier> view(doc->getCurrentController(), UNO_QUERY_THROW);
-    if (keep) {
-      picked = view->getSelection();
-      return;
-    }
-    if (picked.hasValue() && !view->getSelection().hasValue()) view->select(picked);
-    picked.clear();
-  } catch (const css::uno::Exception&) {  // then it stays unpicked
-  }
-}
-
 std::vector<std::string> runStep(const std::string& programDir, const std::vector<std::string>& a) {
   if (a.empty()) fail("no step was named");
   try {

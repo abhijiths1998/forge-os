@@ -27,6 +27,8 @@ Future<void> present(BuildContext context, DocSession s, {int from = 0, bool pre
   } on MissingPluginException {
     // Tests.
   }
+  // Out of a box being typed in, or its frame is drawn in the show.
+  s.endTyping();
   // A show changes nothing: LibreOffice would count the copy made for it, and
   // the marks put away, as changes.
   final modified = s.modified;
