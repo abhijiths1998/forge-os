@@ -1,0 +1,12 @@
+# After the start-up images (90-) and Rekindle's choice of kernel (95-).
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = forge-start
+Target = grub
+
+[Action]
+Description = Forge OS's start menu and splash
+When = PostTransaction
+Exec = /usr/lib/forge-start/forge-start apply

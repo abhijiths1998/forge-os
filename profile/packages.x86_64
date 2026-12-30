@@ -445,3 +445,5 @@ mettle
 rekindle
 # Forge's package signing key and repository, for pacman (docs/UPDATES.md)
 forge-keyring
+# The start menu and boot splash (packages/forge-start)
+forge-start

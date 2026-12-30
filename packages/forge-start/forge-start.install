@@ -1,0 +1,5 @@
+# The menu and the splash are put on by the pacman hook. They are taken off
+# here, while the files that do it are still there.
+pre_remove() {
+    /usr/lib/forge-start/forge-start remove || true
+}

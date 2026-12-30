@@ -1,0 +1,25 @@
+# forge-start: the look of starting up, the GRUB theme and the Plymouth theme,
+# with plain names in the start menu (docs/FORGE-2.1.md, "Start, login and
+# lock"). The pictures are made by draw.sh and committed.
+pkgname=forge-start
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="Forge OS's start menu and boot splash"
+arch=('any')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('bash' 'coreutils' 'gawk' 'sed' 'grep' 'util-linux' 'grub' 'mkinitcpio' 'plymouth')
+install=forge-start.install
+backup=('etc/default/grub.d/forge-start.cfg')
+
+package() {
+    cd "${startdir}"
+    install -Dm755 forge-start "${pkgdir}/usr/lib/forge-start/forge-start"
+    install -d "${pkgdir}/usr/bin"
+    ln -s ../lib/forge-start/forge-start "${pkgdir}/usr/bin/forge-start"
+    install -Dm755 10_forge "${pkgdir}/etc/grub.d/10_forge"
+    install -Dm644 forge-start.cfg "${pkgdir}/etc/default/grub.d/forge-start.cfg"
+    install -Dm644 -t "${pkgdir}/usr/share/forge-start/grub" grub/*
+    install -Dm644 -t "${pkgdir}/usr/share/plymouth/themes/forge" plymouth/*
+    install -Dm644 -t "${pkgdir}/usr/share/libalpm/hooks" 96-forge-start.hook 97-forge-start-menu.hook
+}
