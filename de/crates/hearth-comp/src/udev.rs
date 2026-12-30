@@ -22,7 +22,7 @@ use smithay::{
         },
         drm::{
             DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType,
-            compositor::FrameFlags,
+            compositor::{FrameFlags, PrimaryPlaneElement},
             exporter::gbm::GbmFramebufferExporter,
             output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements},
         },
@@ -660,13 +660,23 @@ impl Forge {
         let composite = screen.composite_until.is_some_and(|t| Instant::now() < t) || std::env::var_os("FORGE_NO_PLANES").is_some();
         let flags = if composite { FrameFlags::empty() } else { FrameFlags::DEFAULT };
         match screen.drm.render_frame(&mut udev.renderer, &elements, clear, flags) {
-            Ok(result) if !result.is_empty => match screen.drm.queue_frame(()) {
-                Ok(()) => {
-                    screen.queued = true;
-                    Drawn::Queued
+            Ok(result) if !result.is_empty => {
+                // With no fence the kernel can wait on (the processor drawing,
+                // older drivers), a frame queued now may be shown, or copied
+                // to the screen's memory, half drawn and stay like that.
+                if result.needs_sync() {
+                    if let PrimaryPlaneElement::Swapchain(element) = &result.primary_element {
+                        let _ = element.sync.wait();
+                    }
                 }
-                Err(e) => Drawn::Failed(format!("couldn't queue a frame: {e}")),
-            },
+                match screen.drm.queue_frame(()) {
+                    Ok(()) => {
+                        screen.queued = true;
+                        Drawn::Queued
+                    }
+                    Err(e) => Drawn::Failed(format!("couldn't queue a frame: {e}")),
+                }
+            }
             Ok(_) => Drawn::Idle,
             Err(e) => Drawn::Failed(format!("render failed: {e}")),
         }
