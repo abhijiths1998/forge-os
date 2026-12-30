@@ -10,7 +10,9 @@
 #include <com/sun/star/chart/XChartDataArray.hpp>
 #include <com/sun/star/chart/XChartDocument.hpp>
 #include <com/sun/star/chart/XDiagram.hpp>
+#include <com/sun/star/document/XEmbeddedObjectSupplier.hpp>
 #include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
+#include <com/sun/star/lang/XComponent.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
 #include <com/sun/star/drawing/XDrawView.hpp>
 #include <com/sun/star/sheet/XSpreadsheet.hpp>
@@ -41,8 +43,11 @@ Reference<css::sheet::XSpreadsheet> activeSheet(Call& c) {
 
 Reference<XChartDocument> ofObject(const Reference<css::uno::XInterface>& object) {
   Reference<css::document::XEmbeddedObjectSupplier2> e(object, UNO_QUERY);
-  if (!e.is()) return {};
-  return Reference<XChartDocument>(e->getEmbeddedObject(), UNO_QUERY);
+  if (e.is()) return Reference<XChartDocument>(e->getEmbeddedObject(), UNO_QUERY);
+  // A sheet's charts offer only the older one.
+  Reference<css::document::XEmbeddedObjectSupplier> older(object, UNO_QUERY);
+  if (!older.is()) return {};
+  return Reference<XChartDocument>(older->getEmbeddedObject(), UNO_QUERY);
 }
 
 Reference<css::table::XTableCharts> sheetCharts(Call& c) {

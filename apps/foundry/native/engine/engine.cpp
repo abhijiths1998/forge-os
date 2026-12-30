@@ -380,9 +380,9 @@ bool commits(long code) {
 
 /// A spreadsheet's dialogs are let open (see load): in LibreOffice's silent
 /// mode a refused cell entry never finishes, and the formula bar stays dead.
-/// Every one is taken here and none reaches the app as a window. A validation
+/// Its message boxes are taken here and never reach the app as windows. A validation
 /// rule's box is told to the app in the rule's own words and answered as its
-/// style says; a warning's answer is the person's. Any other box is turned
+/// style says; a warning's answer is the person's. Any other message box is turned
 /// down, as silent mode did. True if the callback was such a box's.
 bool sheetBox(const char* payload) {
   unsigned window = windowId(payload);
@@ -391,14 +391,23 @@ bool sheetBox(const char* payload) {
     return true;
   }
   if (!strstr(payload, "\"created\"") || !strstr(payload, "\"dialog\"")) return false;
+  // The wizard a new chart opens: silent mode kept the chart, so it is
+  // finished (Enter); turning it down would take the chart away again.
+  const bool wizard = strstr(payload, "\"Chart Wizard\"") != nullptr;
+  // A window built from a layout names itself; the message boxes this is for
+  // do not. Any other such window is the app's to show, as it was before.
+  if (!wizard && strstr(payload, "\"unique_id\"")) return false;
   g_boxes.insert(window);
   std::vector<std::string> rule;
   {
     std::lock_guard<std::mutex> hold(g_state);
     rule = g_rule;
   }
-  if (rule.size() != 3) {
-    windowKey(window, 27, 1281);
+  if (wizard || rule.size() != 3) {
+    if (wizard)
+      windowKey(window, 13, 1280);
+    else
+      windowKey(window, 27, 1281);
     return true;
   }
   const bool ask = rule[0] == "warning";

@@ -10,7 +10,7 @@ program=/usr/lib/libreoffice/program
 types="
 beans.NamedValue beans.PropertyValue beans.XPropertySet
 container.XEnumeration container.XEnumerationAccess container.XIndexAccess container.XNameAccess container.XNameContainer container.XNamed
-document.XEmbeddedObjectSupplier2
+document.XEmbeddedObjectSupplier document.XEmbeddedObjectSupplier2
 frame.XComponentLoader frame.XDesktop2 frame.XModel frame.XController
 lang.Locale lang.XComponent lang.XMultiComponentFactory lang.XMultiServiceFactory lang.XServiceInfo lang.IllegalArgumentException
 uno.XComponentContext uno.XInterface uno.RuntimeException uno.Exception
