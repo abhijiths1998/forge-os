@@ -47,6 +47,7 @@ ours() {
 starts() { log -u forge-greetd | grep -c '^Started '; }
 fell_back() {
     check "$1: SDDM is back" 'wait_for "[[ \$(forge-login status) == fallback ]] && systemctl is-active sddm" '"${2:-90}"
+    systemctl is-active -q sddm || { say "INFO $1: not back; $(forge-login status)"; journalctl --since "$(cat $S/mark)" --no-pager -o short-precise | grep -vE "config: Config|kernel:" | cut -c17-220 | tail -60; }
     sleep 3
     check "$1: greetd stopped" '! systemctl is-active forge-greetd'
     journalctl --since "$(cat $S/mark)" --no-pager -o short-precise | grep -E "watchdog|check_children|forge-greetd.service|the login screen is up|state: quitting|going back" | cut -c17-200 | head -30
