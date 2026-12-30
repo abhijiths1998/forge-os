@@ -1,3 +1,5 @@
+import 'package:foundry/doc/media.dart';
+import 'dart:async';
 // Showpiece's own work, through real engines: transitions kept and chosen,
 // followed through moving, undo and saving. Needs FOUNDRY_ENGINE.
 import 'dart:convert';
@@ -155,6 +157,38 @@ void main() {
       expect(s.transitionAt(1)?.options['orient'], 'vert');
       expect(await saved('again.pptx'), [null, 'split']);
     });
+  });
+
+  test('a video in a saved file is found, placed, and plays', () async {
+    final dir = Directory.systemTemp.createTempSync('media');
+    final clip = '${dir.path}/clip.mp4';
+    final made = Process.runSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', clip]);
+    expect(made.exitCode, 0, reason: '${made.stderr}');
+    final xml = '<p:sld><p:cSld><p:spTree><p:pic><p:nvPicPr><p:nvPr><a:videoFile r:link="rId7"/></p:nvPr></p:nvPicPr>'
+        '<p:spPr><a:xfrm><a:off x="1000" y="2000"/><a:ext cx="5000" cy="3000"/></a:xfrm></p:spPr></p:pic></p:spTree></p:cSld></p:sld>';
+    writeZip('${dir.path}/a.pptx', {
+      'ppt/presentation.xml': '<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="10000" cy="10000"/></p:presentation>',
+      'ppt/_rels/presentation.xml.rels': '<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/></Relationships>',
+      'ppt/slides/slide1.xml': xml,
+      'ppt/slides/_rels/slide1.xml.rels': '<Relationships><Relationship Id="rId7" Type="x/video" Target="../media/media1.mp4"/></Relationships>',
+    });
+    // The media itself, which is not text.
+    final zip = Zip.read(File('${dir.path}/a.pptx').readAsBytesSync())!..write('ppt/media/media1.mp4', '');
+    var bytes = zip.bytes();
+    var media = slideShow(bytes).single.media.single;
+    expect([media.left, media.top, media.width, media.height, media.video], [0.1, 0.2, 0.5, 0.3, true]);
+    media = SlideMedia(0, 0, 1, 1, true, File(clip).readAsBytesSync());
+    var frames = 0;
+    final done = Completer<void>();
+    final player = MediaPlayer(media, dir, width: 160, height: 90, onFrame: (f) {
+      expect(f.length, 160 * 90 * 4);
+      frames++;
+    }, onEnd: done.complete);
+    unawaited(player.start());
+    await done.future.timeout(const Duration(seconds: 30));
+    player.stop();
+    expect(frames, inInclusiveRange(9, 11));
+    dir.deleteSync(recursive: true);
   });
 
   test('a zip written again holds what it held', () {

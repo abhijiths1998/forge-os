@@ -42,7 +42,7 @@ class _PresenterViewState extends State<PresenterView> {
         listenable: show,
         builder: (context, _) {
           final notes = show.info(show.slide).notes;
-          final next = show.next < s.parts.length ? s.thumbnails[show.next] : null;
+          final next = show.next < s.parts.length ? show.picture(show.next) : null;
           return Padding(
             padding: const EdgeInsets.all(20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -60,7 +60,7 @@ class _PresenterViewState extends State<PresenterView> {
                   Expanded(
                     flex: 3,
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Expanded(child: GestureDetector(onTap: show.click, child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Stage(show: show, leads: widget.onSwap == null)))),
+                      Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Stage(show: show, leads: widget.onSwap == null))),
                       const SizedBox(height: 12),
                       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                         PillButton(key: const ValueKey('show-back'), palette: p, label: 'Back', icon: Icons.chevron_left_rounded, onTap: show.slide > 0 ? show.back : null),

@@ -476,6 +476,11 @@ final features = <Feature>[
     // What dragging the second slide to the front does.
     d.uno('.uno:MovePageUp');
   }, 'prst="ellipse"', r'ppt/slides/slide1\.xml'),
+  show('Video and sound', (d) async {
+    Process.runSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', '${d.dir.path}/clip.mp4']);
+    d.uno('.uno:InsertAVMedia', {'URL': ('string', 'file:///work/clip.mp4'), 'IsLink': ('boolean', false)});
+    await d.wait(2500);
+  }, '<a:videoFile r:link'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
     await d.wait(600);

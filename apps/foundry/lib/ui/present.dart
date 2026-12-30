@@ -189,6 +189,9 @@ class _PresentationState extends State<_Presentation> with WidgetsBindingObserve
       show.blank();
     } else if (k == LogicalKeyboardKey.keyV || (alt && k == LogicalKeyboardKey.f5)) {
       if (_audienceId == null) setState(() => _presenter = !_presenter);
+    } else if (alt && k == LogicalKeyboardKey.keyP) {
+      final media = show.info(show.slide).media;
+      if (media.isNotEmpty) show.play(media.first);
     } else if (k == LogicalKeyboardKey.keyS) {
       if (_audienceId != null) _swap();
     }
@@ -196,7 +199,6 @@ class _PresentationState extends State<_Presentation> with WidgetsBindingObserve
   }
 
   Widget _slides() => GestureDetector(
-        onTap: _show!.click,
         onSecondaryTap: _show!.back,
         child: Stage(show: _show!),
       );

@@ -100,6 +100,25 @@ class Doer {
     }
   }
 
+  Future<void> media() async {
+    final path = await pickFile(context, palette, title: 'Insert video or sound', extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'ogg', 'm4a', 'flac']);
+    if (path == null) return;
+    try {
+      session.run('.uno:InsertAVMedia', {'URL': ('string', await session.bring(path)), 'IsLink': ('boolean', false)});
+      // LibreOffice puts it half off the slide: it is moved to the middle.
+      for (var i = 0; i < 100 && session.graphic == null && !session.closed; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      final box = session.graphic;
+      if (box == null || session.closed || session.kind != DocKind.slides) return;
+      // LibreOfficeKit takes these in twips, as everything else here is.
+      int place(double whole, double part) => ((whole - part) / 2).round();
+      run('.uno:TransformDialog', {'TransformPosX': ('long', place(session.width.toDouble(), box.width)), 'TransformPosY': ('long', place(session.height.toDouble(), box.height))});
+    } catch (e) {
+      await say('It could not be added', '$e');
+    }
+  }
+
   Future<void> link() async {
     final selected = (await session.engine.copy())['text/plain;charset=utf-8'] ?? '';
     if (!context.mounted) return;
@@ -451,6 +470,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Video or sound', Icons.movie_outlined, (d) => d.media(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
             Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),

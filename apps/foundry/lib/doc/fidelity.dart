@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'cells.dart';
+import 'media.dart';
 
 /// The formats that are a zip of XML, which is what can be looked into.
 const ooxml = {'docx', 'docm', 'dotx', 'dotm', 'xlsx', 'xlsm', 'xltx', 'xltm', 'pptx', 'pptm', 'potx', 'ppsx'};
@@ -265,8 +266,9 @@ List<String>? compareFiles(String original, String made) {
 /// How one slide comes on in the show: [transition] is PowerPoint's name for
 /// it ("fade", "cut", "wipe"…), null when it has none.
 class SlideInfo {
-  const SlideInfo({this.hidden = false, this.notes = ''});
+  const SlideInfo({this.hidden = false, this.notes = '', this.media = const []});
   final bool hidden;
+  final List<SlideMedia> media;
 
   /// The speaker's notes, a line to each paragraph.
   final String notes;
@@ -294,6 +296,8 @@ List<SlideInfo> slideShow(Uint8List pptx) {
     for (final m in RegExp(r'<Relationship [^>]*>').allMatches(text('ppt/_rels/presentation.xml.rels')))
       attribute(m[0]!, 'Id'): attribute(m[0]!, 'Target')?.replaceFirst('/ppt/', ''),
   };
+  final page = RegExp(r'<p:sldSz [^>]*>').firstMatch(text('ppt/presentation.xml'))?[0] ?? '';
+  final wide = int.tryParse(attribute(page, 'cx') ?? '') ?? 0, high = int.tryParse(attribute(page, 'cy') ?? '') ?? 0;
   return [
     for (final m in RegExp(r'<p:sldId [^>]*>').allMatches(text('ppt/presentation.xml')))
       () {
@@ -301,7 +305,18 @@ List<SlideInfo> slideShow(Uint8List pptx) {
         final xml = text('ppt/$slide');
         final rels = text('ppt/${slide.replaceFirst('slides/', 'slides/_rels/')}.rels');
         final notes = RegExp(r'Target="(?:\.\./|/ppt/)(notesSlides/[^"]+)"').firstMatch(rels)?[1];
-        return SlideInfo(hidden: RegExp(r'<p:sld [^>]*show="(0|false)"').hasMatch(xml), notes: notes == null ? '' : notesText(text('ppt/$notes')));
+        final media = <SlideMedia>[];
+        for (final pic in RegExp(r'<p:pic>.*?</p:pic>', dotAll: true).allMatches(xml)) {
+          final file = RegExp(r'<a:(video|audio)File [^>]*r:link="([^"]*)"').firstMatch(pic[0]!);
+          final off = RegExp(r'<a:off x="(-?\d+)" y="(-?\d+)"').firstMatch(pic[0]!);
+          final ext = RegExp(r'<a:ext cx="(\d+)" cy="(\d+)"').firstMatch(pic[0]!);
+          if (file == null || off == null || ext == null || wide <= 0 || high <= 0) continue;
+          final target = RegExp('Id="${RegExp.escape(file[2]!)}"[^>]*Target="(?:\\.\\./|/ppt/)(media/[^"]+)"').firstMatch(rels)?[1];
+          final bytes = parts['ppt/$target'];
+          if (bytes == null) continue;
+          media.add(SlideMedia(int.parse(off[1]!) / wide, int.parse(off[2]!) / high, int.parse(ext[1]!) / wide, int.parse(ext[2]!) / high, file[1] == 'video', bytes));
+        }
+        return SlideInfo(hidden: RegExp(r'<p:sld [^>]*show="(0|false)"').hasMatch(xml), notes: notes == null ? '' : notesText(text('ppt/$notes')), media: media);
       }(),
   ];
 }
