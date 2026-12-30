@@ -60,6 +60,22 @@ pub fn restore_for(cmd: &mut Command) {
     }
 }
 
+/// Starts a child in a session of its own, away from the text console the
+/// login gave us. With that console, a program that wants a password (pamac)
+/// asks for it there, behind the desktop, and waits for ever; without one it
+/// asks in a window. It also keeps a crash of ours from taking it along.
+pub fn own_session(cmd: &mut Command) {
+    cmd.stdin(std::process::Stdio::null());
+    // SAFETY: setsid is async-signal-safe and touches nothing but the child.
+    // It can't fail there: a process just forked leads no group.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+}
+
 /// Raises this process's score to the children's (never lowers it). Only
 /// async-signal-safe calls: it runs between fork and exec.
 fn raise_oom_score() {
@@ -98,6 +114,16 @@ mod tests {
         restore_for(&mut cmd);
         let out = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
         assert!(out.trim().parse::<i32>().unwrap() >= 200, "{out}");
+    }
+
+    #[test]
+    fn a_child_has_no_console_to_ask_for_a_password_on() {
+        let mut cmd = Command::new("/bin/sh");
+        // Of /proc/PID/stat: the session (6th) and the terminal (7th).
+        cmd.arg("-c").arg("read -r pid _ _ _ _ session tty _ </proc/$$/stat; echo $((pid == session)) $tty; readlink /proc/$$/fd/0");
+        own_session(&mut cmd);
+        let out = String::from_utf8(cmd.output().unwrap().stdout).unwrap();
+        assert_eq!(out, "1 0\n/dev/null\n");
     }
 
     #[test]

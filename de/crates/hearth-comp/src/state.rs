@@ -524,10 +524,7 @@ impl Forge {
                 cmd.env_remove("DISPLAY");
             }
         }
-        // Children don't inherit our stdio noise; they get their own group
-        // so a shell crash doesn't take them along.
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
+        crate::rlimit::own_session(&mut cmd);
         crate::rlimit::restore_for(&mut cmd);
         match cmd.spawn() {
             Ok(mut child) => {
