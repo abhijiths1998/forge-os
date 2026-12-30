@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/sheet_ops.dart';
+import 'package:foundry/doc/sheet_uno.dart';
 
 void main() {
   test('ranges of cells', () {
@@ -19,16 +20,24 @@ void main() {
     expect(splitText('"a ""b"""', {' '}), ['a "b"']);
   });
 
-  test('a part is never a formula, and is escaped', () {
-    final html = htmlTable([
-      ['=1+1', '<b>', '007', '-2.5'],
-      ['x']
-    ]);
-    expect(html, contains('<td sdnum="1033;0;@">=1+1</td>'));
-    expect(html, contains('<td>&lt;b&gt;</td>'));
-    expect(html, contains('<td>007</td>'));
-    expect(html, contains('<td sdval="-2.5" sdnum="1033;">-2.5</td>'));
-    expect(html, contains('<tr><td>x</td><td></td><td></td><td></td></tr>'));
+  test('words that begin like a formula stay words', () {
+    expect(asTyped('=1+1'), "'=1+1");
+    expect(asTyped("-x"), "'-x");
+    expect(asTyped("'quoted"), "''quoted");
+    expect(asTyped(' -2.5 '), '-2.5');
+    expect(asTyped('007'), '007');
+  });
+
+  test('a name is not a cell, and what it stands for is quoted', () {
+    for (final ok in ['Prices', '_a.b', 'total_2026']) {
+      expect(goodName(ok), isTrue, reason: ok);
+    }
+    for (final bad in ['A1', 'r1c2', 'R', '1st', 'two words', r'$x', '']) {
+      expect(goodName(bad), isFalse, reason: bad);
+    }
+    expect(reference("Bo's", const CellRange(1, 1, 2, 3)), r"$'Bo''s'.$A$1:$B$3");
+    expect(listFormula('a, b "c",'), '"a";"b ""c"""');
+    expect(listEntries('"a";"b ""c"""'), 'a, b "c"');
   });
 
   test('repeats are found without regard to case, the first kept', () {

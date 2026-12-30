@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/sheet_ops.dart';
+import '../doc/sheet_uno.dart';
+import '../engine/engine.dart';
 import 'actions.dart';
 import 'dialogs.dart';
 
@@ -76,7 +78,15 @@ Future<void> pasteValues(Doer d) async {
     // Copied elsewhere: only its words and numbers can be had anyway.
     final lines = text.replaceAll('\r', '').split('\n');
     if (lines.isNotEmpty && lines.last.isEmpty) lines.removeLast();
-    s.engine.paste({'text/html': htmlTable([for (final l in lines) l.split('\t')])});
+    final rows = [for (final l in lines) l.split('\t')];
+    final width = rows.fold(0, (n, r) => r.length > n ? r.length : n);
+    final at = selectedCells(d);
+    if (at == null || rows.isEmpty) return;
+    try {
+      await writeCells(s.engine, CellRange(at.c1, at.r1, at.c1 + width - 1, at.r1 + rows.length - 1), rows, undo: 'Paste values');
+    } on StepError catch (e) {
+      await d.say('Paste values', e.message);
+    }
   }
   s.touched();
 }

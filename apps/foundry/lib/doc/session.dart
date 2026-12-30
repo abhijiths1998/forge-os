@@ -420,6 +420,9 @@ class DocSession extends ChangeNotifier {
   /// A command that changes the document.
   /// [json] instead of [args] for the few commands that take structures.
   void run(String command, [Map<String, (String, Object)>? args, String? json]) {
+    // What [api] changes belongs to no view, and a plain undo passes over it.
+    // There is only ever the one view, so "repair" (any view's) is safe.
+    if (command == '.uno:Undo' || command == '.uno:Redo') args = {'Repair': ('boolean', true)};
     if (json != null) {
       engine.send(['uno', command, json, 1]);
     } else {

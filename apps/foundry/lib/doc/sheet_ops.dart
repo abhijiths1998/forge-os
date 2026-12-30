@@ -1,9 +1,8 @@
 // What Lattice does to cells with LibreOffice's plain commands, no dialog:
 // text to columns, duplicates, hidden rows and columns, print area, values
 // only. No Flutter here, so tool/coverage.dart does it the way the app does.
-import 'dart:convert';
-
 import '../engine/engine.dart';
+import 'sheet_uno.dart';
 
 /// Cells from ([c1],[r1]) to ([c2],[r2]), counted from 1.
 class CellRange {
@@ -80,24 +79,6 @@ List<String> splitText(String line, Set<String> marks, {bool merge = false}) {
   return out;
 }
 
-final _number = RegExp(r'^-?(0|[1-9]\d{0,14})(\.\d+)?$');
-
-/// The parts as LibreOffice reads a table: plain numbers as numbers, a part
-/// that begins with "=" as text and never as a formula.
-String htmlTable(List<List<String>> rows) {
-  const escape = HtmlEscape(HtmlEscapeMode.element);
-  final width = rows.fold(0, (n, r) => r.length > n ? r.length : n);
-  String cell(String s) {
-    final t = s.trim();
-    if (_number.hasMatch(t)) return '<td sdval="$t" sdnum="1033;">$t</td>';
-    final body = escape.convert(t).replaceAll('\n', '<br>');
-    return t.startsWith('=') ? '<td sdnum="1033;0;@">$body</td>' : '<td>$body</td>';
-  }
-
-  return '<html><head><meta charset="utf-8"></head><body><table>${[
-    for (final r in rows) '<tr>${[for (var i = 0; i < width; i++) cell(i < r.length ? r[i] : '')].join()}</tr>'
-  ].join()}</table></body></html>';
-}
 
 /// Why a column could not be split.
 enum SplitProblem { occupied, hidden, nothing }
@@ -122,8 +103,8 @@ Future<SplitProblem?> splitColumn(Engine e, CellRange source, CellRange to, Set<
       }
     }
   }
-  _go(e, CellRange(to.c1, to.r1, to.c1, to.r1));
-  e.paste({'text/html': htmlTable(rows)});
+  await writeCells(e, target, rows);
+  _go(e, target);
   return null;
 }
 

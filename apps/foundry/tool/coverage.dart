@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:foundry/doc/sheet_ops.dart';
+import 'package:foundry/doc/sheet_uno.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/borders.dart';
 
@@ -373,7 +374,11 @@ final features = <Feature>[
     await table(d);
     d.uno('.uno:DataDataPilotRun');
   }, null),
-  calc('Conditional formatting', (d) async => d.uno('.uno:ConditionalFormatDialog'), null),
+  calc('Conditional formatting', (d) async {
+    await table(d);
+    await addCondition(d.engine, const CellRange(2, 2, 2, 4), Condition.greater, '1', '', 'Red fill');
+    await addCondition(d.engine, const CellRange(1, 2, 1, 4), Condition.duplicate, '', '', 'Green fill');
+  }, r'(?=.*<conditionalFormatting sqref="B2:B4">.*?type="cellIs")(?=.*<conditionalFormatting sqref="A2:A4">.*?COUNTIF)'),
   calc('Cell borders', (d) async {
     d.cell('A1', 'x');
     d.go('A1');
@@ -386,7 +391,10 @@ final features = <Feature>[
     d.uno('.uno:AutoFill', {'EndCell': ('string', 'A4')});
   }, r'<c r="A4"[^>]*><v>4</v>'),
   calc('Export CSV', (d) async => d.cell('A1', 'x'), null),
-  calc('Data validation', (d) async => d.uno('.uno:Validation'), null),
+  calc('Data validation', (d) async {
+    await setValidation(d.engine, const CellRange(1, 1, 1, 3), Validation(type: Validation.list, first: 'Yes, No', error: 'PICKONE'));
+    await setValidation(d.engine, const CellRange(2, 1, 2, 3), Validation(type: Validation.whole, operator: 7, first: '1', second: '10', input: 'ONETOTEN'));
+  }, r'(?=.*type="list".*?<formula1>&quot;Yes,No&quot;</formula1>)(?=.*type="whole".*?<formula1>1</formula1><formula2>10</formula2>)'),
   calc('Sort by a chosen column', (d) async {
     await table(d);
     d.uno('.uno:DataSort', {'ByRows': ('boolean', true), 'HasHeader': ('boolean', true), 'Col1': ('long', 2), 'Ascending1': ('boolean', false)});
@@ -428,6 +436,29 @@ final features = <Feature>[
     final text = Process.runSync('pdftotext', [pdf.path, '-']).stdout as String;
     if (!text.contains('ALSOINSIDE') || text.contains('OUTSIDE')) throw StateError('not the print area: $text');
   }, null),
+  calc('Custom number format', (d) async {
+    d.cell('A1', '1234.5');
+    d.cell('A2', '7');
+    await setNumberFormat(d.engine, const CellRange(1, 1, 1, 1), r'$#,##0.00');
+    await setNumberFormat(d.engine, const CellRange(1, 2, 1, 2), '0.000 "kg"');
+  }, r'(?=.*formatCode="[^"]*\$[^"]*#,##0\.00)(?=.*formatCode="[^"]*0\.000&quot; kg)', r'xl/styles\.xml'),
+  calc('Named ranges', (d) async {
+    await table(d);
+    await defineName(d.engine, 'Prices', const CellRange(2, 2, 2, 4));
+    d.cell('D1', '=SUM(Prices)');
+  }, r'(?=.*<definedName [^>]*name="Prices"[^>]*>[^<]*\$B\$2:\$B\$4<)(?=.*SUM\(Prices\)</f><v>6</v>)', r'xl/(workbook|worksheets/sheet1)\.xml'),
+  calc('Protect a sheet', (d) async {
+    d.cell('A1', 'kept');
+    if (!await setProtected(d.engine, true, 'pass word')) throw StateError('not protected');
+    if (await setProtected(d.engine, false, 'wrong')) throw StateError('a wrong password took it off');
+    d.cell('A1', 'changed');
+    if (!await setProtected(d.engine, false, 'pass word')) throw StateError('the right password did not take it off');
+    if (!await setProtected(d.engine, true, 'pass word')) throw StateError('not protected again');
+  }, r'(?=.*<sheetProtection [^>]*(password|hashValue)=)(?=.*>kept<)(?!.*>changed<)', r'xl/(sharedStrings|worksheets/sheet1)\.xml'),
+  calc('Print area and page setup', (d) async {
+    await table(d);
+    await setPageSetup(d.engine, PageSetup(width: 29700, height: 21000, left: 2540, right: 2540, fitWide: 1, fitTall: 0, grid: true, repeatFrom: 1, repeatTo: 1, area: const CellRange(1, 1, 2, 4)));
+  }, r'(?=.*_xlnm\.Print_Area[^>]*>[^<]*\$A\$1:\$B\$4)(?=.*_xlnm\.Print_Titles)(?=.*orientation="landscape")(?=.*fitToPage="true")(?=.*<pageMargins left="1" right="1")', r'xl/(workbook|worksheets/sheet1)\.xml'),
   show('New slide', (d) async => d.uno('.uno:InsertPage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
   show('Duplicate slide', (d) async => d.uno('.uno:DuplicatePage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
   show('Delete slide', (d) async {
