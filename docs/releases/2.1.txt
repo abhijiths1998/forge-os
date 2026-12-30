@@ -6,4 +6,4 @@ A wallpaper that lives: Still Valley follows the real sun and moon where you are
 Weekly security check: Once a week Forge looks for known security problems in what is installed, and tells you once. Urgent ones are told at once.
 Firewall: It is on from now on and lets nothing in that you didn't ask for. Weld asks before it lets your phone in, and a computer you reach over SSH stays reachable.
 Older and stronger computers: Setup looks at the computer and suggests what suits it, from a light Forge for old laptops to everything on strong ones. A computer that is updated keeps its look and its programs.
-Fixes: A maximised window is maximised again after full screen. Full screen goes to the screen you meant. An idle desktop no longer draws for nothing, and a screenshot that fails says so.
+Fixes: An app no longer freezes while its window opens or changes size. A maximised window is maximised again after full screen. Full screen goes to the screen you meant. An idle desktop no longer draws for nothing, and a screenshot that fails says so.
