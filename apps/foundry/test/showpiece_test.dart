@@ -391,6 +391,37 @@ void main() {
       expect(text.stdout, isNot(contains('Click to add')));
     });
 
+    test('speaker notes go with their slide, into the file, and can be undone', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      Future<String> notes(int i) async => (await s.step('notes.get', [i], false)).single;
+      expect(await notes(0), '', reason: 'the prompt is not notes');
+      await s.step('notes.set', [0, 'Say hello\nThen wave']);
+      s.run('.uno:InsertPage');
+      await s.settled();
+      await s.step('notes.set', [1, 'The second']);
+      // Duplicated and moved, they go along.
+      s.setPart(0);
+      s.run('.uno:DuplicatePage');
+      await s.settled();
+      expect(await notes(1), 'Say hello\nThen wave');
+      await s.moveSlide(2, 0);
+      await s.settled();
+      expect([await notes(0), await notes(1)], ['The second', 'Say hello\nThen wave']);
+      await s.step('notes.set', [0, 'Changed']);
+      await s.stepBack();
+      expect(await notes(0), 'The second');
+      await s.stepBack(redo: true);
+      expect(await notes(0), 'Changed');
+      final out = '${s.recovery.directory.path}/kept.pptx';
+      expect(await s.save(out), isNull);
+      final zip = Zip.read(File(out).readAsBytesSync())!;
+      final kept = [for (final n in zip.names) if (n.startsWith('ppt/notesSlides/') && n.endsWith('.xml')) zip.text(n)!].join();
+      expect(kept, allOf(contains('Changed'), contains('Say hello'), contains('Then wave'), isNot(contains('Click to add'))));
+      expect((await s.show()).map((i) => i.notes), ['Changed', 'Say hello\nThen wave', 'Say hello\nThen wave']);
+    });
+
     test('a new presentation keeps them too, and opened again', () async {
       await s.close();
       s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);

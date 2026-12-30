@@ -17,6 +17,7 @@ import 'borders.dart';
 import 'chart_tools.dart';
 import 'dialogs.dart';
 import 'master_panel.dart';
+import 'notes_pane.dart';
 import 'file_picker.dart';
 import 'present.dart';
 import 'headings.dart';
@@ -564,6 +565,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('From the start', Icons.play_arrow_rounded, (d) => present(d.context, d.session), key: 'F5', text: true),
             Act('From this slide', Icons.play_circle_outline_rounded, (d) => present(d.context, d.session, from: d.session.part), key: 'Shift+F5', text: true),
             Act('Presenter view', Icons.co_present_rounded, (d) => present(d.context, d.session, from: d.session.part, presenter: true), key: 'Alt+F5', text: true),
+            Act('Notes', Icons.speaker_notes_outlined, (d) => toggleNotes(), text: true),
           ],
           // Its toolbar and gallery are in transition_panel.dart.
           'Transitions': [],

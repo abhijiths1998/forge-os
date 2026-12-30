@@ -135,6 +135,7 @@ extension DeckSession on DocSession {
         {'call': ['u', redo ? 'redo' : 'undo']},
       ]);
       engine.send(['repaint']);
+      notesEpoch++;
       touched();
     } on StepError {
       // Nothing left.

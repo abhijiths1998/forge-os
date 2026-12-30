@@ -22,6 +22,7 @@ import 'doc/sheet_ops.dart';
 import 'engine/engine.dart';
 import 'ui/entry_box.dart';
 import 'ui/headings.dart';
+import 'ui/notes_pane.dart';
 import 'ui/actions.dart';
 import 'ui/spelling.dart';
 import 'ui/dialogs.dart';
@@ -63,6 +64,7 @@ class _FoundryAppState extends State<FoundryApp> {
   final _navigator = GlobalKey<NavigatorState>();
   final _pageFocus = FocusNode(debugLabel: 'page');
   final _panelFocus = FocusNode(debugLabel: 'transitions');
+  final _notesFocus = FocusNode(debugLabel: 'notes');
   final _tabs = <Tab>[];
   int _active = -1; // the start screen
   DocKind? _only;
@@ -943,12 +945,17 @@ class _FoundryAppState extends State<FoundryApp> {
                         : const SizedBox.shrink(),
                   ),
                 Expanded(
-                  child: Focus(
-                    focusNode: _pageFocus,
-                    autofocus: true,
-                    onKeyEvent: _pageKey,
-                    child: _page(tab),
-                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Expanded(
+                      child: Focus(
+                        focusNode: _pageFocus,
+                        autofocus: true,
+                        onKeyEvent: _pageKey,
+                        child: _page(tab),
+                      ),
+                    ),
+                    if (s.kind == DocKind.slides) NotesPane(key: ValueKey(s), palette: _p, session: s, focus: _notesFocus, page: _pageFocus),
+                  ]),
                 ),
                 if (group == 'Transitions' && s.deck != null)
                   TransitionPanel(

@@ -527,6 +527,12 @@ class DocSession extends ChangeNotifier {
   /// The undos asked of a presentation, one after another.
   Future<void> undoing = Future.value();
 
+  /// The notes field: puts in what is still only there, before a save.
+  Future<void> Function()? flushNotes;
+
+  /// Counts undos and redos, after which the notes are read again.
+  int notesEpoch = 0;
+
   /// [Engine.step], and the document marked changed unless it only looks.
   Future<List<String>> step(String name, [List<Object> args = const [], bool changes = true]) async {
     if (changes) endTyping();
@@ -684,6 +690,7 @@ class DocSession extends ChangeNotifier {
   /// Hidden slides and notes as they stand now, read from a .pptx of the
   /// presentation; LibreOfficeKit has no way to ask for them.
   Future<List<SlideInfo>> show() async {
+    await flushNotes?.call();
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -707,6 +714,7 @@ class DocSession extends ChangeNotifier {
     final to = target ?? path!;
     final ext = to.contains('.') ? to.split('.').last.toLowerCase() : '';
     if (!saveFormats(kind).containsKey(ext)) return 'Foundry cannot save this as ".$ext"';
+    await flushNotes?.call();
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
