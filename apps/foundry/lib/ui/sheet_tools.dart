@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/session.dart';
 import '../doc/sheet_ops.dart';
+import '../doc/sheet_paste.dart';
 import '../doc/sheet_uno.dart';
 import '../engine/engine.dart';
 import 'actions.dart';
@@ -76,18 +78,34 @@ Future<void> pasteValues(Doer d) async {
     pasteCopiedValues(s.engine);
   } else {
     // Copied elsewhere: only its words and numbers can be had anyway.
-    final lines = text.replaceAll('\r', '').split('\n');
-    if (lines.isNotEmpty && lines.last.isEmpty) lines.removeLast();
-    final rows = [for (final l in lines) l.split('\t')];
-    final width = rows.fold(0, (n, r) => r.length > n ? r.length : n);
-    final at = selectedCells(d);
-    if (at == null || rows.isEmpty) return;
-    try {
-      await writeCells(s.engine, CellRange(at.c1, at.r1, at.c1 + width - 1, at.r1 + rows.length - 1), rows, undo: 'Paste values');
-    } on StepError catch (e) {
-      await d.say('Paste values', e.message);
-    }
+    await pasteTable(s, tableOfText(text));
+    return;
   }
+  s.touched();
+}
+
+/// Said, once, where a protected cell was to be changed.
+const lockedNote = 'This sheet is protected. Review, Protect sheet takes the protection off.';
+
+/// Puts [rows] at the selected cell, as Excel does with a table from outside.
+Future<void> pasteTable(DocSession s, List<List<String>> rows) async {
+  final at = CellRange.parse(s.cellAddress);
+  if (at == null || rows.isEmpty) return;
+  // What runs off the sheet is left out.
+  final width = rows.fold(0, (n, r) => r.length > n ? r.length : n).clamp(0, 16385 - at.c1);
+  final height = rows.length.clamp(0, 1048577 - at.r1);
+  if (width == 0 || height == 0) return;
+  final range = CellRange(at.c1, at.r1, at.c1 + width - 1, at.r1 + height - 1);
+  try {
+    if (await isLocked(s.engine, range)) {
+      s.tell(lockedNote);
+      return;
+    }
+  } on StepError {
+    return;
+  }
+  if (s.closed) return;
+  writeCells(s.engine, range, rows);
   s.touched();
 }
 

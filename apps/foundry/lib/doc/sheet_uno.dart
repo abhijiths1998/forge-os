@@ -4,6 +4,7 @@
 // No Flutter here, so tool/coverage.dart does it the way the app does.
 import '../engine/engine.dart';
 import 'sheet_ops.dart';
+import 'sheet_paste.dart';
 
 typedef Op = Map<String, Object?>;
 
@@ -61,25 +62,27 @@ Future<void> setNumberFormat(Engine e, CellRange range, String code) async {
 
 // ---------------------------------------------------------------- cells
 
-/// A part as typing it would take it, except that words beginning like a
-/// formula stay words.
-String asTyped(String text) {
-  final t = text.trim();
-  return RegExp(r"^[='+@-]").hasMatch(t) && double.tryParse(t) == null ? "'$t" : t;
+/// Puts [rows] into the cells of [range] as typed: numbers and dates become
+/// numbers, how the cells look stays. Cells past a row's end are emptied. One
+/// step to undo (doc/sheet_paste.dart says why it is a paste).
+void writeCells(Engine e, CellRange range, List<List<String>> rows) {
+  e.uno('.uno:GoToCell', {'ToPoint': ('string', '${CellRange(range.c1, range.r1, range.c1, range.r1)}')});
+  e.paste({sylkType: sylk(rows, range.columns, range.rows)});
+  e.uno('.uno:GoToCell', {'ToPoint': ('string', '$range')});
 }
 
-/// Puts [rows] into the cells of [range] as typed: numbers and dates become
-/// numbers, how the cells look stays. Cells past a row's end are emptied.
-/// Cell by cell: LibreOffice's undo of setFormulaArray leaves behind what went
-/// into cells that were empty.
-Future<void> writeCells(Engine e, CellRange range, List<List<String>> rows, {String undo = 'Text to columns'}) => _api(e, [
-      ..._cells(range),
-      for (var r = 0; r < range.rows; r++)
-        for (var c = 0; c < range.columns; c++) ...[
-          _call('cells', 'getCellByPosition', args: [c, r], let: 'cell'),
-          _call('cell', 'setFormula', args: [r < rows.length && c < rows[r].length ? asTyped(rows[r][c]) : '']),
-        ],
-    ], undo);
+/// Whether [range]'s first cell cannot be changed: its sheet is protected and
+/// the cell is locked.
+Future<bool> isLocked(Engine e, CellRange range) async {
+  final v = await _api(e, [
+    ..._cells(CellRange(range.c1, range.r1, range.c1, range.r1)),
+    _call('sheet', 'isProtected', let: 'on'),
+    _out('on'),
+    _get('cells', 'CellProtection', 'lock'),
+    _out('lock'),
+  ]);
+  return v[0] == true && (v[1] as Map)['IsLocked'] == true;
+}
 
 // ---------------------------------------------------------------- names
 
@@ -316,6 +319,42 @@ Future<Validation> validationOf(Engine e, CellRange range) async {
     first: type == Validation.list ? listEntries('${v[7]}') : '${v[7]}',
     second: '${v[8]}',
   );
+}
+
+/// What the list rule of [cell] offers; none if it has no list or hides it.
+Future<List<String>> listChoices(Engine e, CellRange cell) async {
+  final v = await _api(e, [
+    ..._cells(CellRange(cell.c1, cell.r1, cell.c1, cell.r1)),
+    _get('cells', 'Validation', 'v'),
+    _get('v', 'Type', 'type'),
+    _out('type'),
+    _get('v', 'ShowList', 'show'),
+    _out('show'),
+    _call('v', 'getFormula1', let: 'f'),
+    _out('f'),
+  ]);
+  if (v[0] != Validation.list || v[1] == 0) return const [];
+  var formula = '${v[2]}';
+  if (formula.startsWith('"')) return [for (final m in RegExp(r'"((?:[^"]|"")*)"').allMatches(formula)) m[1]!.replaceAll('""', '"')];
+  // Cells, or a name for cells: what is in them.
+  if (goodName(formula)) formula = (await namedRanges(e))[formula] ?? formula;
+  final m = RegExp(r"^(?:\$?('(?:[^']|'')*'|[^.']*)\.)?(\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)$").firstMatch(formula);
+  if (m == null) return const [];
+  var sheet = m[1] ?? '';
+  if (sheet.startsWith("'")) sheet = sheet.substring(1, sheet.length - 1).replaceAll("''", "'");
+  final range = CellRange.parse(m[2]!);
+  if (range == null || range.rows > 5000 || range.columns > 50) return const [];
+  final data = await _api(e, [
+    if (sheet.isEmpty) _sheet else ...[_call('doc', 'getSheets', let: 'sheets'), _call('sheets', 'getByName', args: [sheet], let: 'sheet')],
+    _call('sheet', 'getCellRangeByName', args: ['$range'], let: 'cells'),
+    _call('cells', 'getDataArray', let: 'data'),
+    _out('data'),
+  ]);
+  return [
+    for (final row in data.first as List)
+      for (final x in row as List)
+        if ('$x'.isNotEmpty) x is double && x == x.roundToDouble() ? '${x.round()}' : '$x',
+  ];
 }
 
 Future<void> setValidation(Engine e, CellRange range, Validation r) {

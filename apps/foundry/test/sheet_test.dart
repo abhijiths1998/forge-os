@@ -1,9 +1,41 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/sheet_ops.dart';
+import 'package:foundry/doc/sheet_paste.dart';
 import 'package:foundry/doc/sheet_uno.dart';
 import 'package:foundry/ui/sheet_panels.dart';
 
 void main() {
+  test('text from another program becomes rows and columns', () {
+    expect(tableOfText('a\tb\r\n1\t2\n'), [['a', 'b'], ['1', '2']]);
+    expect(tableOfText('"two\nlines"\t6" nails\t"say ""hi"""'), [['two\nlines', '6" nails', 'say "hi"']]);
+    expect(tableOfText('a\t'), [['a', '']]);
+    expect(tableOfText('a\n\nb'), [['a'], [''], ['b']]);
+    expect(isTable('one line\n'), false);
+    expect(isTable('two\nlines'), true);
+  });
+
+  test('an HTML table becomes rows and columns', () {
+    const html = '<style>td{}</style><table><tr><th colspan=2>A &amp; B</th><th>C</th></tr>'
+        '<tr><td rowspan="2"><b>x</b><br>y</td><td>&#8377;5</td><td> </td></tr><tr><td>2</td><td>3</td></tr></table>';
+    expect(tableOfHtml(html), [['A & B', '', 'C'], ['x\ny', '\u20B95', ''], ['', '2', '3']]);
+    expect(tableOfHtml('<p>no table</p>'), null);
+  });
+
+  test('pasted words are values as Excel reads them, never formulas', () {
+    expect(cellValue('007'), (7, null));
+    expect(cellValue('1,234.50'), (1234.5, '#,##0.00'));
+    expect(cellValue('12%'), (0.12, '0%'));
+    expect(cellValue(r'$5'), (5, r'$#,##0'));
+    expect(cellValue('2026-03-04'), (46085, 'YYYY-MM-DD'));
+    expect(cellValue('2026-02-30'), (null, null));
+    expect(cellValue('1234567890123456'), (null, null));
+    expect(cellValue('=1+1'), (null, null));
+    final made = sylk([['=A1;B', 'x\r\nE\nC;Y9']], 2, 1);
+    expect(made, contains('K"=A1;;B"\r\n'));
+    expect(made, contains('K"x\x1b :E\x1b :C;;Y9"\r\n'));
+    expect('\r\nE\r\n'.allMatches(made).length, 1);
+  });
+
   test('references and rows to repeat read as in Excel', () {
     expect(shownReference(r"$Sheet1.$A$1:$B$3"), 'Sheet1!A1:B3');
     expect(shownReference(r"$'My.sheet'.$C$2"), "'My.sheet'!C2");
@@ -29,13 +61,6 @@ void main() {
     expect(splitText('"a ""b"""', {' '}), ['a "b"']);
   });
 
-  test('words that begin like a formula stay words', () {
-    expect(asTyped('=1+1'), "'=1+1");
-    expect(asTyped("-x"), "'-x");
-    expect(asTyped("'quoted"), "''quoted");
-    expect(asTyped(' -2.5 '), '-2.5');
-    expect(asTyped('007'), '007');
-  });
 
   test('a name is not a cell, and what it stands for is quoted', () {
     for (final ok in ['Prices', '_a.b', 'total_2026']) {

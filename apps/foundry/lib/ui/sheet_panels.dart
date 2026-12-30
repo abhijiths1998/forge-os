@@ -221,6 +221,8 @@ Future<void> protectPanel(Doer d) async {
     await d.say(title, 'That password did not open it.');
     return;
   }
+  s.protectedSheets.clear();
+  s.toldProtected = false;
   s.touched();
 }
 
@@ -413,7 +415,10 @@ Future<void> validationPanel(Doer d) async {
     return;
   }
   final rule = Validation(type: type, operator: operator, style: style, first: first.text, second: second.text, input: input.text, error: error.text);
-  if (await _attempt(d, 'Data validation', () => setValidation(s.engine, range, rule))) s.touched();
+  if (await _attempt(d, 'Data validation', () => setValidation(s.engine, range, rule))) {
+    s.ruleStamp++;
+    s.touched();
+  }
 }
 
 // ---------------------------------------------------------------- conditions

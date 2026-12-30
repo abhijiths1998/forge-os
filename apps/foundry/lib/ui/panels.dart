@@ -510,7 +510,10 @@ class StatusBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(children: [
-          Expanded(child: Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
+          Expanded(
+              child: s.note.isNotEmpty
+                  ? Text(s.note, overflow: TextOverflow.ellipsis, style: style.copyWith(color: p.text))
+                  : Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
           Text(s.modified ? 'Not saved' : (s.path == null ? '' : 'Saved'), style: style),
           const SizedBox(width: 14),
           ListenableBuilder(

@@ -103,8 +103,7 @@ Future<SplitProblem?> splitColumn(Engine e, CellRange source, CellRange to, Set<
       }
     }
   }
-  await writeCells(e, target, rows);
-  _go(e, target);
+  writeCells(e, target, rows);
   return null;
 }
 

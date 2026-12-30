@@ -70,6 +70,32 @@ class DocSession extends ChangeNotifier {
   /// their values takes them from there, whole.
   String? held;
 
+  /// A short word from the app in the status bar, gone after a few seconds.
+  String note = '';
+  Timer? _noted;
+  void tell(String text) {
+    note = text;
+    _noted?.cancel();
+    _noted = Timer(const Duration(seconds: 6), () {
+      note = '';
+      if (!closed) notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Which sheets are protected, as far as it has been asked; and whether the
+  /// person has been told that typing into one does nothing.
+  final protectedSheets = <int, bool>{};
+  bool toldProtected = false;
+
+  /// Counted up when entry rules are changed, so that a list is asked anew.
+  int ruleStamp = 0;
+
+  /// Opens the selected cell's list (false if it has none), and where its
+  /// arrow stands in the view (see ui/sheet_list.dart).
+  bool Function()? openList;
+  Rect? listArrow;
+
   /// `.uno:Command` to its latest state.
   final states = <String, String>{};
   List<Map<String, Object?>> comments = [];
@@ -630,6 +656,7 @@ class DocSession extends ChangeNotifier {
 
   /// Ends it; [keep] leaves the recovery copy for next time.
   Future<void> close({bool keep = false}) async {
+    _noted?.cancel();
     if (closed) return;
     closed = true;
     _checker?.kill();
