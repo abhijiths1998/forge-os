@@ -13,6 +13,10 @@
 /// sentence for the user.
 std::vector<std::string> runStep(const std::string& programDir, const std::vector<std::string>& a);
 
+/// Waits until LibreOffice's own thread has done everything queued for it
+/// before this call: keys, clicks and commands sent off to be run.
+void caughtUp(const std::string& programDir);
+
 /// Ends LibreOffice's open box [window] with [response] (0 Cancel, 1 OK), as
 /// pressing that button would, whatever has the focus; [then] runs after. It
 /// all happens a moment later, on LibreOffice's own thread. False if this

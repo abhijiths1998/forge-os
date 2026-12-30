@@ -313,6 +313,7 @@ class _FormulaBarState extends State<FormulaBar> {
       return KeyEventResult.handled;
     }
     if (k == LogicalKeyboardKey.escape) {
+      s.cancelEntry();
       _text.text = s.cellFormula;
       widget.page.requestFocus();
       return KeyEventResult.handled;

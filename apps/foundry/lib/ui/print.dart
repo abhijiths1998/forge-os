@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/session.dart';
+import '../doc/sheet_uno.dart';
+import '../engine/engine.dart';
 import 'dialogs.dart';
 
 /// The arguments `lp` gets; [pages] such as "1-3,5", empty for all.
@@ -25,6 +27,14 @@ Future<List<String>> _printers() async {
   }
 }
 
+Future<bool> _wide(DocSession s) async {
+  try {
+    return await tooWide(s.engine);
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<void> printDocument(BuildContext context, ForgePalette p, DocSession s) async {
   final printers = await _printers();
   if (!context.mounted) return;
@@ -33,7 +43,9 @@ Future<void> printDocument(BuildContext context, ForgePalette p, DocSession s) a
     return;
   }
   var printer = printers.first;
-  var duplex = false;
+  var duplex = false, fit = false;
+  final wide = s.kind == DocKind.sheet && await _wide(s);
+  if (!context.mounted) return;
   final copies = TextEditingController(text: '1'), pages = TextEditingController();
   final go = await showForge<bool>(context, p,
       title: 'Print',
@@ -49,6 +61,8 @@ Future<void> printDocument(BuildContext context, ForgePalette p, DocSession s) a
           forgeField(p, copies, label: 'Copies'),
           forgeField(p, pages, label: 'Pages (all, or such as 1-3,5)'),
           CheckboxListTile(value: duplex, dense: true, contentPadding: EdgeInsets.zero, title: Text('Both sides', style: TextStyle(color: p.text)), onChanged: (v) => set(() => duplex = v!)),
+          if (wide)
+            CheckboxListTile(value: fit, dense: true, contentPadding: EdgeInsets.zero, title: Text('Fit each sheet to one page wide', style: TextStyle(color: p.text)), onChanged: (v) => set(() => fit = v!)),
         ]),
       ),
       actions: (c) => [
@@ -57,7 +71,7 @@ Future<void> printDocument(BuildContext context, ForgePalette p, DocSession s) a
           ]);
   if (go != true || !context.mounted) return;
   final file = '${s.recovery.directory.path}/print-job.pdf';
-  final failed = await s.exportPdf(file);
+  final failed = await s.exportPdf(file, fitWide: fit);
   String? error = failed;
   if (error == null) {
     final args = lpArguments(printer, copies.text, pages.text, duplex, file);

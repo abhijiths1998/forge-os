@@ -432,8 +432,12 @@ bool sheetBox(const char* payload) {
   return true;
 }
 
+/// Whether a cell (or a shape's words) is being typed into.
+bool g_entering = false;
+
 void documentCallback(int type, const char* payload, void*) {
   g_heard = now();
+  if (type == LOK_CALLBACK_CURSOR_VISIBLE && payload) g_entering = strcmp(payload, "true") == 0;
   if (type == LOK_CALLBACK_GRAPHIC_SELECTION && payload) g_object = *payload && strncmp(payload, "EMPTY", 5) != 0;
   if (type == LOK_CALLBACK_INVALIDATE_TILES) {
     invalidate(payload ? payload : "EMPTY");
@@ -461,13 +465,24 @@ void officeCallback(int type, const char* payload, void*) {
 long num(const std::vector<std::string>& a, size_t i) { return i < a.size() ? strtol(a[i].c_str(), nullptr, 10) : 0; }
 const char* str(const std::vector<std::string>& a, size_t i) { return i < a.size() ? a[i].c_str() : ""; }
 
-// Keys and clicks reach LibreOffice by another queue than commands do, so a
-// command sent right after one could overtake it.
-long long g_input_at = 0;
+// Keys and clicks reach LibreOffice by another queue than commands do, and a
+// command run from here goes past both: without waiting, a save could run in
+// the middle of what was typed before it, or a key overtake the command before.
+bool g_typed = false, g_told = false;
 
+/// Before a command: all input sent before it has been taken.
 void afterInput() {
-  long long since = now() - g_input_at;
-  if (since < 30) usleep((30 - since) * 1000);
+  if (g_typed) caughtUp(g_program);
+  g_typed = false;
+}
+
+/// Before input: all commands sent before it have been run, including what
+/// they queued for later (the second wait).
+void afterCommands() {
+  if (!g_told) return;
+  caughtUp(g_program);
+  caughtUp(g_program);
+  g_told = false;
 }
 
 /// Undo and Redo leave a restored object picked, where the next letter typed
@@ -479,7 +494,6 @@ void letGo() {
   for (int i = 0; i < 2 && g_object; ++i) {  // out of editing it, then off it
     g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYINPUT, 0, 1281);  // Escape
     g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYUP, 0, 1281);
-    g_input_at = now();
     settle();
   }
   invalidate("EMPTY");
@@ -493,6 +507,11 @@ void command(const std::vector<std::string>& a) {
   if (c == "quit") _exit(0);
   if (!g_doc) return;
   auto* k = g_doc->pClass;
+  const bool input = c == "key" || c == "mouse" || c == "text" || c == "wkey" || c == "wmouse";
+  if (input)
+    afterCommands();
+  else if (c != "view" && c != "repaint" && c != "wpaint" && c != "state")
+    afterInput();
   if (c == "view") {
     std::unique_lock<std::mutex> hold(g_state);
     g_view = {static_cast<int>(num(a, 1)), static_cast<int>(num(a, 2)), static_cast<int>(num(a, 3)),
@@ -505,8 +524,11 @@ void command(const std::vector<std::string>& a) {
     k->setClientVisibleArea(g_doc, g_view.x * t, g_view.y * t, g_view.w * t, g_view.h * t);
     wantTiles();
   } else if (c == "key") {
-    if (num(a, 1) == LOK_KEYEVENT_KEYINPUT && commits(num(a, 3))) rememberRule();
-    g_input_at = now();
+    if (num(a, 1) == LOK_KEYEVENT_KEYINPUT && commits(num(a, 3))) {
+      afterInput();  // the cell it commits, not one typed past
+      rememberRule();
+    }
+    g_typed = true;
     k->postKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3));
   } else if (c == "author") {
     signAs(str(a, 1));
@@ -515,20 +537,27 @@ void command(const std::vector<std::string>& a) {
     } catch (const std::exception&) {  // the view has it all the same
     }
   } else if (c == "text") {
+    g_typed = true;
     k->postWindowExtTextInputEvent(g_doc, 0, num(a, 1), str(a, 2));
   } else if (c == "mouse") {
-    if (num(a, 1) == LOK_MOUSEEVENT_MOUSEBUTTONDOWN) rememberRule();
-    g_input_at = now();
+    if (num(a, 1) == LOK_MOUSEEVENT_MOUSEBUTTONDOWN) {
+      afterInput();
+      rememberRule();
+    }
+    g_typed = true;
     k->postMouseEvent(g_doc, num(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5), num(a, 6));
   } else if (c == "sel") {
+    g_told = true;
     k->setTextSelection(g_doc, num(a, 1), num(a, 2), num(a, 3));
   } else if (c == "gsel") {
+    g_told = true;
     k->setGraphicSelection(g_doc, num(a, 1), num(a, 2), num(a, 3));
   } else if (c == "reset") {
+    g_told = true;
     k->resetSelection(g_doc);
   } else if (c == "uno") {
-    afterInput();
     rememberRule();
+    g_told = true;
     k->postUnoCommand(g_doc, str(a, 1), a.size() > 2 && !a[2].empty() ? a[2].c_str() : nullptr, num(a, 3) != 0);
     if (strcmp(str(a, 1), ".uno:Undo") == 0 || strcmp(str(a, 1), ".uno:Redo") == 0) letGo();
     // The page's width changes with the comments beside it, unannounced.
@@ -568,6 +597,7 @@ void command(const std::vector<std::string>& a) {
     g_mode = num(a, 2);
     k->setPartMode(g_doc, g_mode);
     k->setPart(g_doc, g_part);
+    g_told = true;
     wantTiles();
     sendSize();
   } else if (c == "copy") {
@@ -598,7 +628,7 @@ void command(const std::vector<std::string>& a) {
     }
     json(s + "}}");
   } else if (c == "paste") {
-    afterInput();
+    g_told = true;
     settle();
     std::vector<const char*> types, datas;
     std::vector<size_t> sizes;
@@ -615,7 +645,12 @@ void command(const std::vector<std::string>& a) {
     std::string name = str(a, 2);
     bool ok = false;
     std::string error;
-    if (name.find('/') == std::string::npos && !name.empty()) {
+    g_told = true;
+    // Saving a sheet ends the entry being typed, so that what is typed next
+    // replaces it: the copy kept against a crash waits instead.
+    if (name.rfind("new-autosave", 0) == 0 && g_type == LOK_DOCTYPE_SPREADSHEET && g_entering) {
+      error = "a cell is being typed in";
+    } else if (name.find('/') == std::string::npos && !name.empty()) {
       std::string url = "file://" + g_work + "/" + name;
       const char* options = a.size() > 4 && !a[4].empty() ? a[4].c_str() : nullptr;
       g_saving_csv = strcmp(str(a, 3), "csv") == 0;
@@ -628,7 +663,7 @@ void command(const std::vector<std::string>& a) {
          ",\"error\":" + quote(error.c_str()) + "}");
   } else if (c == "step") {
     // step <id> <name> <arguments…>: one of Foundry's own (steps.h).
-    afterInput();
+    g_told = true;
     settle();
     std::string data, error;
     try {
@@ -659,6 +694,7 @@ void command(const std::vector<std::string>& a) {
   } else if (c == "wkey") {
     k->postWindowKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3), num(a, 4));
   } else if (c == "wclose") {
+    g_told = true;
     k->postWindow(g_doc, num(a, 1), LOK_WINDOW_CLOSE, nullptr);
   }
 }

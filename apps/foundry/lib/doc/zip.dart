@@ -59,12 +59,22 @@ class Zip {
     return utf8.decode(raw, allowMalformed: true);
   }
 
-  void write(String name, String content) {
-    if (text(name) == content) return;
-    final raw = utf8.encode(content);
+  /// A part's bytes as they are.
+  Uint8List? data(String name) {
+    final e = _entries[name];
+    if (e == null || e.size > 256 << 20) return null;
+    return e.method == 0 ? e.packed : Uint8List.fromList(ZLibDecoder(raw: true).convert(e.packed));
+  }
+
+  void put(String name, List<int> raw) {
     final packed = Uint8List.fromList(ZLibEncoder(raw: true).convert(raw));
     _entries[name] = _Entry(8, _crc(raw), raw.length, packed);
     changed = true;
+  }
+
+  void write(String name, String content) {
+    if (text(name) == content) return;
+    put(name, utf8.encode(content));
   }
 
   void remove(String name) {

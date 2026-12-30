@@ -236,6 +236,92 @@ void main() {
       await s.close();
     });
 
+    test('one Esc gives up an entry, also after picking a cell, here or on another sheet', () async {
+      final s = await DocSession.open(spec, kind: DocKind.sheet);
+      await pause();
+      s.engine.view(3840, 0, 0, 1200, 800);
+      await go(s, 'A1');
+      final a1 = s.cell!.center;
+      s.run('.uno:Insert', {'Name': ('string', 'Other'), 'Index': ('unsigned short', 2)});
+      await pause();
+      s.setPart(0);
+      await go(s, 'B1');
+      await type(s, 'keep\n');
+      for (final other in [false, true]) {
+        await go(s, 'B1');
+        await type(s, '=SUM(');
+        if (other) s.setPart(1);
+        await pause();
+        s.engine.mouse(0, a1.dx.round(), a1.dy.round(), 1, 1, 0);
+        s.engine.mouse(1, a1.dx.round(), a1.dy.round(), 1, 1, 0);
+        await pause();
+        s.cancelEntry();
+        await pause();
+        expect((s.typing, s.part), (false, 0), reason: 'other sheet: $other');
+        expect((await cells(s, ['B1'])).single, ('keep', 'keep'));
+      }
+      await s.close();
+    });
+
+    test('the copy kept against a crash does not cut an entry in two', () async {
+      final s = await DocSession.open(spec, kind: DocKind.sheet);
+      await pause();
+      await go(s, 'A1');
+      await type(s, 'hello ');
+      await pause();
+      s.touched();
+      await s.autosave();
+      await type(s, 'world\n');
+      await pause();
+      expect((await cells(s, ['A1'])).single.$2, 'hello world');
+      await s.close();
+    });
+
+    test('200 entries of 200 characters typed fast, saved between, are all there in the file', () async {
+      final dir = Directory.systemTemp.createTempSync('fast-');
+      final s = await DocSession.open(spec, kind: DocKind.sheet);
+      await pause();
+      await go(s, 'A1');
+      final want = <String>[];
+      final saves = <Future<Object?>>[];
+      var k = 0;
+      for (var row = 0; row < 200; row++) {
+        final text = 'r$row ${List.generate(200, (i) => 'abcdefghij klmnopqrstuvwxyz0123456789'[(row * 7 + i * 3) % 37]).join()}'.substring(0, 199);
+        want.add('${text}z');
+        for (final c in [...want.last.codeUnits, 13]) {
+          final code = c == 13 ? 1280 : c >= 97 ? 512 + c - 97 : c >= 48 && c <= 57 ? 256 + c - 48 : 0;
+          s.engine.key(0, c, code);
+          s.engine.key(1, c, code);
+          await Future<void>.delayed(Duration(milliseconds: 2 + k++ % 4));
+          // Between entries a person's save; inside one, the copy kept
+          // against a crash, and commands as the app sends them.
+          if (k % 997 == 0) {
+            s.touched();
+            saves.add(s.autosave());
+          }
+          if (k % 1501 == 0) s.engine.send(['state']);
+          if (k % 2003 == 0) s.look('.uno:Save_nothing');
+        }
+        if (row % 40 == 17) saves.add(s.save('${dir.path}/t.ods', true));
+        if (row % 40 == 37) saves.add(s.save('${dir.path}/t.csv', true));
+      }
+      await Future.wait(saves);
+      expect(await s.save('${dir.path}/all.csv'), isNull);
+      final got = File('${dir.path}/all.csv').readAsLinesSync();
+      expect(got.length, want.length);
+      expect([for (var i = 0; i < want.length; i++) if (got[i] != want[i]) '$i: ${got[i]}'], isEmpty);
+
+      // Saving asked for, and typing on at once: all of it is one entry.
+      await go(s, 'C1');
+      final done = s.save('${dir.path}/after.csv', true);
+      await type(s, '${'long words ' * 20}end\n');
+      expect(await done, isNull);
+      await pause();
+      expect((await cells(s, ['C1'])).single.$2, '${'long words ' * 20}end');
+      await s.close();
+      dir.deleteSync(recursive: true);
+    }, timeout: const Timeout(Duration(minutes: 8)));
+
     test('pasted formulas become formulas, the unsafe stay words, a chart lands beside', () async {
       final s = await DocSession.open(spec, kind: DocKind.sheet);
       await pause();

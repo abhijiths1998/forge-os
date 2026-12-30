@@ -210,9 +210,26 @@ class Engine {
     });
   }
 
-  void key(int type, int char, int code) => send(['key', type, char, code]);
+  void key(int type, int char, int code) => _input(['key', type, char, code]);
   void mouse(int type, int x, int y, int count, int buttons, int modifiers) =>
-      send(['mouse', type, x, y, count, buttons, modifiers]);
+      _input(['mouse', type, x, y, count, buttons, modifiers]);
+
+  List<List<Object>>? _held;
+
+  void _input(List<Object> fields) {
+    final held = _held;
+    held == null ? send(fields) : held.add(fields);
+  }
+
+  /// Keeps keys and clicks back until [release], for while a save is being
+  /// made ready: what is typed then is neither part of it nor cut in two.
+  void hold() => _held ??= [];
+
+  void release() {
+    final held = _held;
+    _held = null;
+    held?.forEach(send);
+  }
   /// What is on screen, in pixels of this zoom; [frozenWidth] and
   /// [frozenHeight] are a sheet's columns and rows that stay put beside it.
   void view(int twipsPerTile, int x, int y, int width, int height, [int frozenWidth = 0, int frozenHeight = 0]) =>

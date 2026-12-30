@@ -285,6 +285,163 @@ Future<bool> setProtected(Engine e, bool on, String password) async {
 // ---------------------------------------------------------------- page
 
 /// How the sheet in view is printed. Lengths are hundredths of a millimetre.
+// ---------------------------------------------------------------- printing
+
+/// How many sheets there are.
+Future<int> _sheetCount(Engine e) async =>
+    (await _api(e, [_call('doc', 'getSheets', let: 'all'), _call('all', 'getCount', let: 'n'), _out('n')])).first as int;
+
+List<Op> _nth(int i) => [_call('doc', 'getSheets', let: 'all'), _call('all', 'getByIndex', args: [i], let: 'sheet')];
+
+/// Where new pages begin across and down sheet [i].
+Future<(List<int>, List<int>)> _breaks(Engine e, int i) async {
+  final v = await _api(e, [
+    ..._nth(i),
+    _call('sheet', 'getColumnPageBreaks', let: 'c'),
+    _call('sheet', 'getRowPageBreaks', let: 'r'),
+    _out('c'),
+    _out('r'),
+  ]);
+  List<int> at(Object? list) => [for (final b in list as List) (b as Map)['Position'] as int];
+  return (at(v[0]), at(v[1]));
+}
+
+/// The first and last column (or row) under [from] to [to], in 1/100 mm.
+Future<(int, int)> _under(Engine e, int sheet, bool column, int from, int to) async {
+  var first = 0;
+  for (var start = 0;; start += 128) {
+    final v = await _api(e, [
+      ..._nth(sheet),
+      for (var i = start; i < start + 128; i++) ...[
+        _call('sheet', 'getCellByPosition', args: column ? [i, 0] : [0, i], let: 'c'),
+        _get('c', 'Position', 'p'),
+        _out('p'),
+      ],
+    ]);
+    for (var i = 0; i < v.length; i++) {
+      final at = (v[i] as Map)[column ? 'X' : 'Y'] as int;
+      if (at <= from) first = start + i;
+      if (at >= to) return (first, start + i - 1);
+    }
+    if (start > 8000) return (first, start);
+  }
+}
+
+/// Whether a sheet runs on to further pages sideways. LibreOffice lists the
+/// breaks of the whole grid, so only those within what there is to print count.
+Future<bool> tooWide(Engine e) async {
+  for (var i = 0; i < await _sheetCount(e); i++) {
+    final v = await _api(e, [
+      ..._nth(i),
+      _call('sheet', 'createCursor', let: 'cursor'),
+      _call('cursor', 'gotoEndOfUsedArea', args: [false]),
+      _call('cursor', 'getRangeAddress', let: 'at'),
+      _out('at'),
+      _call('sheet', 'getDrawPage', let: 'page'),
+      _call('page', 'getCount', let: 'n'),
+      _out('n'),
+    ]);
+    var last = (v[0] as Map)['EndColumn'] as int;
+    for (var shape = 0; shape < (v[1] as int); shape++) {
+      final box = await _api(e, [
+        ..._nth(i),
+        _call('sheet', 'getDrawPage', let: 'page'),
+        _call('page', 'getByIndex', args: [shape], let: 's'),
+        _call('s', 'getPosition', let: 'p'),
+        _call('s', 'getSize', let: 'z'),
+        _out('p'),
+        _out('z'),
+      ]);
+      final x = (box[0] as Map)['X'] as int;
+      final under = await _under(e, i, true, x, x + ((box[1] as Map)['Width'] as int));
+      if (under.$2 > last) last = under.$2;
+    }
+    if ((await _breaks(e, i)).$1.any((b) => b > 0 && b <= last)) return true;
+  }
+  return false;
+}
+
+/// Readies a workbook for paper, and gives what puts it back as it was: each
+/// sheet one page wide if [fit], and a new page begun before a chart that would
+/// otherwise be cut in two. Nothing of it is for Undo or counts as a change.
+Future<Future<void> Function()> layoutForPrint(Engine e, {bool fit = false}) async {
+  final back = <List<Op>>[];
+  final was = (await _api(e, [_call('doc', 'isModified', let: 'm'), _out('m')])).first == true;
+  await _api(e, [_call('doc', 'getUndoManager', let: 'u'), _call('u', 'lock')]);
+  Future<void> restore() async {
+    for (final ops in back.reversed) {
+      await _api(e, ops);
+    }
+    await _api(e, [_call('doc', 'getUndoManager', let: 'u'), _call('u', 'unlock'), _call('doc', 'setModified', args: [was])]);
+  }
+
+  try {
+    for (var sheet = 0; sheet < await _sheetCount(e); sheet++) {
+      if (fit) {
+        final style = [
+          ..._nth(sheet),
+          _get('sheet', 'PageStyle', 'name'),
+          _call('doc', 'getStyleFamilies', let: 'families'),
+          _call('families', 'getByName', args: ['PageStyles'], let: 'pages'),
+          _call('pages', 'getByName', args: [_ref('name')], let: 'style'),
+        ];
+        const names = ['ScaleToPagesX', 'ScaleToPagesY', 'PageScale'];
+        final old = await _api(e, [...style, for (final n in names) ...[_get('style', n, 'v'), _out('v')]]);
+        back.add([...style, for (var i = 0; i < names.length; i++) if (i < 2 || old[0] == 0 && old[1] == 0) _set('style', names[i], old[i])]);
+        await _api(e, [...style, _set('style', 'ScaleToPagesX', 1), _set('style', 'ScaleToPagesY', 0)]);
+      }
+      final page = [..._nth(sheet), _call('sheet', 'getDrawPage', let: 'page')];
+      final count = (await _api(e, [...page, _call('page', 'getCount', let: 'n'), _out('n')])).first as int;
+      for (var i = 0; i < count; i++) {
+        final box = await _api(e, [
+          ...page,
+          _call('page', 'getByIndex', args: [i], let: 's'),
+          _call('s', 'getPosition', let: 'p'),
+          _call('s', 'getSize', let: 'z'),
+          _out('p'),
+          _out('z'),
+        ]);
+        final p = box[0] as Map, z = box[1] as Map;
+        for (final column in [true, false]) {
+          final from = p[column ? 'X' : 'Y'] as int;
+          final (first, last) = await _under(e, sheet, column, from, from + (z[column ? 'Width' : 'Height'] as int));
+          final breaks = await _breaks(e, sheet);
+          if (first == 0 || !(column ? breaks.$1 : breaks.$2).any((b) => b > first && b <= last)) continue;
+          final band = [
+            ..._nth(sheet),
+            _call('sheet', column ? 'getColumns' : 'getRows', let: 'bands'),
+            _call('bands', 'getByIndex', args: [first], let: 'band'),
+          ];
+          await _api(e, [...band, _set('band', 'IsStartOfNewPage', true)]);
+          back.add([...band, _set('band', 'IsStartOfNewPage', false)]);
+          // A page holds whole columns, which may still not be enough for it:
+          // then the sheet is printed a little smaller.
+          final style = [
+            ..._nth(sheet),
+            _get('sheet', 'PageStyle', 'name'),
+            _call('doc', 'getStyleFamilies', let: 'families'),
+            _call('families', 'getByName', args: ['PageStyles'], let: 'pages'),
+            _call('pages', 'getByName', args: [_ref('name')], let: 'style'),
+          ];
+          for (var tries = 0; tries < 8; tries++) {
+            final now = await _breaks(e, sheet);
+            if (!(column ? now.$1 : now.$2).any((b) => b > first && b <= last)) break;
+            final old = await _api(e, [...style, _get('style', 'PageScale', 'v'), _out('v'), _get('style', 'ScaleToPagesX', 'x'), _out('x'), _get('style', 'ScaleToPagesY', 'y'), _out('y')]);
+            final scale = old[0] as int;
+            if (scale <= 50 || old[1] != 0 || old[2] != 0) break;
+            back.add([...style, _set('style', 'PageScale', scale)]);
+            await _api(e, [...style, _set('style', 'PageScale', scale - 6)]);
+          }
+        }
+      }
+    }
+  } catch (_) {
+    await restore();
+    rethrow;
+  }
+  return restore;
+}
+
 class PageSetup {
   PageSetup({
     this.width = 21000,

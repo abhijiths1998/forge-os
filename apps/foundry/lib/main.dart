@@ -421,6 +421,14 @@ class _FoundryAppState extends State<FoundryApp> {
   // ------------------------------------------------------------ saving
 
   Future<bool> _save(DocSession s, {bool as = false, String? name}) async {
+    try {
+      return await _saveNow(s, as: as, name: name);
+    } finally {
+      s.engine.release(); // given up half way: what was typed goes on
+    }
+  }
+
+  Future<bool> _saveNow(DocSession s, {bool as = false, String? name}) async {
     var target = s.path;
     final ext = target?.split('.').last.toLowerCase();
     // A format we can read but not write (templates, macro files) needs a name.
@@ -443,6 +451,8 @@ class _FoundryAppState extends State<FoundryApp> {
           folder: folder == null || whyReadOnly('$folder/new') != null ? null : folder);
     }
     if (target == null) return false;
+    // What has been typed is saved; what is typed while this is checked waits.
+    s.commitAndHold();
     final other = _tabOf(target);
     final why = other >= 0 && _tabs[other].session != s ? 'It is open in another tab.' : s.blocked(target);
     if (why != null) {
@@ -517,7 +527,13 @@ class _FoundryAppState extends State<FoundryApp> {
       final go = await ask(_ctx, _p, 'Export without the password?', 'The PDF will not be locked: anyone could read it.', ['Cancel', 'Export']);
       if (go != 'Export') return;
     }
-    final error = await _working('Exporting…', () => s.exportPdf(target));
+    var fit = false;
+    if (s.kind == DocKind.sheet && await tooWide(s.engine).catchError((Object _) => false)) {
+      final answer = await ask(_ctx, _p, 'Fit to the width of a page?', 'A sheet is wider than one page and would be spread over several.', ['Cancel', 'As it is', 'Fit to width']);
+      if (answer == null || answer == 'Cancel') return;
+      fit = answer == 'Fit to width';
+    }
+    final error = await _working('Exporting…', () => s.exportPdf(target, fitWide: fit));
     if (error != null) await ask(_ctx, _p, 'The PDF was not written', error, ['Close']);
   }
 
@@ -864,7 +880,11 @@ class _FoundryAppState extends State<FoundryApp> {
     }
     final key = loKey(e, shift: shift, ctrl: ctrl, alt: alt);
     if (key == null) return KeyEventResult.ignored;
-    s.engine.key(e is KeyUpEvent ? 1 : 0, key.$1, key.$2);
+    if (key.$2 == 1281 && s.kind == DocKind.sheet) {
+      if (e is! KeyUpEvent) s.cancelEntry();
+    } else {
+      s.engine.key(e is KeyUpEvent ? 1 : 0, key.$1, key.$2);
+    }
     if (e is KeyUpEvent) s.askIfChanged();
     final code = key.$2 & 0x0FFF;
     // Printable keys, Delete, Backspace and F2 are what would change a cell.

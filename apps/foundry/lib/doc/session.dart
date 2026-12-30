@@ -14,6 +14,7 @@ import '../engine/engine.dart';
 import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
+import 'chart_data.dart';
 import 'csv.dart';
 import 'sheet_ops.dart';
 import 'sheet_uno.dart';
@@ -184,6 +185,9 @@ class DocSession extends ChangeNotifier {
   /// The user has been told of [losses] for a copy, and for [original] itself.
   bool toldOfLosses = false, gaveUpOriginal = false;
 
+  /// The copy of the file as it was opened, if there was one.
+  String? _openedCopy;
+
   /// A presentation's transitions (deck.dart); null for other kinds.
   Deck? deck;
   late final EngineSpec spec;
@@ -318,6 +322,7 @@ class DocSession extends ChangeNotifier {
     // by itself is found.
     session.original = path;
     final opened = recover == null ? source == null ? null : '${recovery.directory.path}/$load' : path;
+    session._openedCopy = opened;
     if (opened != null && ooxml.contains(session.format) && File(opened).existsSync()) {
       session.losses = session._findLosses(spec, opened, password);
     }
@@ -732,6 +737,15 @@ class DocSession extends ChangeNotifier {
   /// pick its cells: LibreOffice's text cursor is then nowhere to follow.
   int? editPart;
 
+  /// Gives up the whole of what is being typed into a cell, at one go: after
+  /// a click that picked a reference, LibreOffice's own Escape only ends the
+  /// picking.
+  void cancelEntry() {
+    engine.key(0, 0, 1281);
+    engine.key(1, 0, 1281);
+    if (kind == DocKind.sheet && graphic == null) engine.uno('.uno:Cancel');
+  }
+
   void setPart(int p, {bool notes = false}) {
     if (kind == DocKind.sheet && cursorVisible) editPart ??= part;
     part = p;
@@ -856,6 +870,15 @@ class DocSession extends ChangeNotifier {
   /// What opening and saving [opened] loses by itself. Another engine does the
   /// saving, so that the one being worked in never waits for it, and nothing
   /// done meanwhile gets into the comparison. Null if it could not be told.
+  /// Gives the charts of [made] their workbooks (chart_data.dart); a file it
+  /// cannot do that to is kept as LibreOffice wrote it.
+  static void _keepChartData(File made, File original) {
+    try {
+      final whole = keepChartData(made.readAsBytesSync(), original.existsSync() ? original.readAsBytesSync() : null);
+      if (whole != null) made.writeAsBytesSync(whole);
+    } catch (_) {}
+  }
+
   Future<List<String>?> _findLosses(EngineSpec spec, String opened, String password) async {
     final work = Directory('${recovery.directory.path}/check');
     try {
@@ -870,6 +893,7 @@ class DocSession extends ChangeNotifier {
       final patched = File('${work.path}/check.$ext');
       final whole = deck?.patchByPosition(patched.readAsBytesSync());
       if (whole != null) patched.writeAsBytesSync(whole);
+      if (ext == 'pptx' || ext == 'docx') _keepChartData(patched, File('${work.path}/in.$format'));
       final made = '${work.path}/check.$ext', original = '${work.path}/in.$format';
       return await Isolate.run(() => compareFiles(original, made));
     } catch (_) {
@@ -904,6 +928,13 @@ class DocSession extends ChangeNotifier {
     }
   }
 
+  /// Ends the cell being typed in, so that it is part of what is saved next,
+  /// and holds further typing until that save is on its way.
+  void commitAndHold() {
+    if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
+    engine.hold();
+  }
+
   /// Writes to [target] (or where it came from). The old file stays as it
   /// was unless the new one is complete. Null, or what went wrong. A file
   /// changed by another program is only written over with [replace].
@@ -911,6 +942,7 @@ class DocSession extends ChangeNotifier {
     final to = target ?? path!;
     final ext = to.contains('.') ? to.split('.').last.toLowerCase() : '';
     if (!saveFormats(kind).containsKey(ext)) return 'Foundry cannot save this as ".$ext"';
+    commitAndHold();
     await flushNotes?.call();
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -927,12 +959,14 @@ class DocSession extends ChangeNotifier {
         modified = wasModified;
         return why;
       }
-      // A cell still being typed in is part of what is saved.
-      if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
       if (kind == DocKind.slides && ext != 'odp') await alignMasters();
       final name = 'saved.$ext';
       final as = csv ?? const Csv();
-      final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password)));
+      final error = await outsideUndo(() {
+        final saved = engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password));
+        engine.release(); // what was typed meanwhile now follows it
+        return saved;
+      });
       if (error != null) {
         modified = wasModified;
         return error;
@@ -943,6 +977,7 @@ class DocSession extends ChangeNotifier {
         return put;
       }
       final written = '${recovery.directory.path}/$name';
+      if (ext == 'pptx' || ext == 'docx') _keepChartData(File(written), File(_openedCopy ?? to));
       if (ext == 'csv') {
         final made = File(written);
         final original = File('${recovery.directory.path}/$csvOriginal'), base = File('${recovery.directory.path}/$csvBase');
@@ -979,14 +1014,22 @@ class DocSession extends ChangeNotifier {
       modified = wasModified;
       return plainError(e);
     } finally {
+      engine.release();
       _writing = false;
       _saving = false;
       _changed();
     }
   }
 
-  Future<String?> exportPdf(String target) async {
+  /// [fitWide] puts each sheet on one page across. A sheet's charts are not
+  /// cut in two where a new page before them will do.
+  Future<String?> exportPdf(String target, {bool fitWide = false}) async {
+    Future<void> Function()? restore;
     try {
+      if (kind == DocKind.sheet) {
+        _writing = true; // laid out for paper, not changed
+        restore = await layoutForPrint(engine, fit: fitWide);
+      }
       final error = await engine.save('export.pdf', 'pdf');
       if (error != null) return error;
       await replaceFile(File('${recovery.directory.path}/export.pdf'), target);
@@ -994,6 +1037,13 @@ class DocSession extends ChangeNotifier {
       return null;
     } catch (e) {
       return plainError(e);
+    } finally {
+      if (restore != null) {
+        try {
+          await restore();
+        } catch (_) {}
+      }
+      _writing = false;
     }
   }
 

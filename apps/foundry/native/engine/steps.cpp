@@ -1,6 +1,11 @@
 // Finding the open document, and handing a step to whoever knows it.
 #include "steps.h"
 
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+
 #include "uno.h"
 
 #include <com/sun/star/frame/XModel.hpp>
@@ -107,6 +112,27 @@ bool endBox(const std::string& programDir, unsigned window, long response, std::
     return false;
   }
   return true;
+}
+
+void caughtUp(const std::string& programDir) {
+  struct Seen {
+    std::mutex m;
+    std::condition_variable c;
+    bool done = false;
+  };
+  auto seen = std::make_shared<Seen>();
+  try {
+    // Its queue is one line: ours is reached when all before it have been.
+    foundry::onLibreOffice(processContext(programDir), [seen] {
+      std::lock_guard<std::mutex> hold(seen->m);
+      seen->done = true;
+      seen->c.notify_one();
+    });
+  } catch (const css::uno::Exception&) {
+    return;
+  }
+  std::unique_lock<std::mutex> hold(seen->m);
+  seen->c.wait_for(hold, std::chrono::seconds(10), [&seen] { return seen->done; });
 }
 
 void foundry::onLibreOffice(const Reference<css::uno::XComponentContext>& context, std::function<void()> then) {
