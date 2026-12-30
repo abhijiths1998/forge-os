@@ -1,0 +1,6 @@
+[Unit]
+Description=Copy this desktop's wallpaper and theme for the login screen
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/hearth-comp --publish-login

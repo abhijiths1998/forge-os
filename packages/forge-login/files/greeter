@@ -1,0 +1,12 @@
+#!/bin/sh
+# What greetd runs as the `greeter` user: the login screen. The two files tell
+# /usr/lib/forge-login/watch whether this start came to anything.
+G=/var/lib/forge-login/greeter
+rm -f "$G/up"
+: >"$G/tried"
+sync "$G/tried" "$G" 2>/dev/null
+# NVIDIA's own buffers, as hearth-session sets for the desktop.
+if [ -e /proc/driver/nvidia/version ]; then
+    export GBM_BACKEND=nvidia-drm __GLX_VENDOR_LIBRARY_NAME=nvidia
+fi
+exec systemd-cat -t forge-greeter /usr/bin/hearth-comp --greeter

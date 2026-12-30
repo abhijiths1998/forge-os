@@ -1,0 +1,8 @@
+#%PAM-1.0
+# The session the login screen itself runs in, as the `greeter` user. No
+# password is asked and none could be: greetd does not authenticate it.
+auth        required    pam_deny.so
+account     required    pam_unix.so
+session     required    pam_env.so
+session     required    pam_unix.so
+-session    optional    pam_systemd.so          class=greeter type=wayland

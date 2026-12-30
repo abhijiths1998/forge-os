@@ -1,0 +1,46 @@
+#!/bin/sh
+# The login screen's watchdog, run as root by forge-greetd.service:
+#   watch begin   before greetd starts; after two failed starts, SDDM
+#   watch end     after it stopped
+# A start has failed when the greeter was started and never put a frame on a
+# screen (no "up" beside "tried"), or greetd itself failed without one. Root
+# only ever reads and removes names in the greeter's folder, never writes there.
+R=${FORGE_LOGIN_ROOT:-}
+S=$R/var/lib/forge-login
+G=$S/greeter
+
+count() {
+    n=$(cat "$S/failures" 2>/dev/null)
+    case $n in '' | *[!0-9]*) n=0 ;; esac
+    echo "$n"
+}
+
+settle() { # "failed" when greetd did
+    if [ -e "$G/up" ]; then
+        echo 0 >"$S/failures"
+    elif [ -e "$G/tried" ] || [ "${1:-}" = failed ]; then
+        echo $(($(count) + 1)) >"$S/failures"
+    fi
+    rm -f "$G/up" "$G/tried"
+}
+
+case ${1:-} in
+begin)
+    # Left from a start that never stopped properly: the power was cut.
+    settle
+    # New accounts get their folder.
+    forge-login folders || true
+    if [ "$(count)" -ge 2 ]; then
+        echo "the login screen failed twice: going back to SDDM" >&2
+        forge-login fallback
+        sync
+        exit 1
+    fi
+    sync
+    ;;
+end)
+    if [ "${SERVICE_RESULT:-success}" = success ]; then settle; else settle failed; fi
+    sync
+    ;;
+*) echo "usage: watch begin|end" >&2; exit 2 ;;
+esac
