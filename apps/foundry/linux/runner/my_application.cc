@@ -49,6 +49,22 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
     } else {
       gtk_window_fullscreen(self->window);
     }
+  } else if (strcmp(name, "clipboardHtml") == 0) {
+    // Flutter reads plain text only; a table from a web page or another
+    // program is better had as HTML.
+    g_autoptr(FlValue) html = fl_value_new_null();
+    GtkSelectionData* data = gtk_clipboard_wait_for_contents(
+        gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
+        gdk_atom_intern_static_string("text/html"));
+    if (data != nullptr) {
+      gint length = gtk_selection_data_get_length(data);
+      if (length > 0 && length < 32 * 1024 * 1024) {
+        fl_value_unref(html);
+        html = fl_value_new_uint8_list(gtk_selection_data_get_data(data), length);
+      }
+      gtk_selection_data_free(data);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(html));
   } else if (strcmp(name, "clipboardImage") == 0) {
     g_autoptr(GdkPixbuf) image = gtk_clipboard_wait_for_image(
         gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));

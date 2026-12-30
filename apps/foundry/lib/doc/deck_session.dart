@@ -210,6 +210,7 @@ extension DeckSession on DocSession {
   Future<void> applyTheme(String name) async {
     final d = deck, theme = slideThemes[name];
     if (d == null || theme == null || closed) return;
+    endTyping();
     final before = await _looks();
     final after = [for (final _ in before) MasterLook.of(theme)];
     await _paint(after);
@@ -235,7 +236,10 @@ extension DeckSession on DocSession {
     final d = deck;
     final command = redo ? '.uno:Redo' : '.uno:Undo';
     // Text being typed has its own undo.
-    if (d == null || (cursorVisible && cursor != null)) return run(command);
+    if (typing) return run(command);
+    // Only what [run] does not come back here for.
+    if (kind != DocKind.slides) return run(command);
+    if (d == null) return _one(redo);
     if (await _themeBack(redo)) return;
     var list = await history(redo: redo);
     final artefacts = redo ? 0 : list.takeWhile(d.artefacts.contains).length;

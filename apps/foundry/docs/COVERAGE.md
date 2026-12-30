@@ -13,9 +13,9 @@ what people use; it is not a survey.
 | App | Works | Partly | Missing | All | Works |
 |---|---|---|---|---|---|
 | Typecast | 41 | 2 | 11 | 54 | 76 % |
-| Lattice | 31 | 2 | 10 | 43 | 72 % |
+| Lattice | 43 | 0 | 0 | 43 | 100 % |
 | Showpiece | 25 | 1 | 3 | 29 | 86 % |
-| **All** | 97 | 5 | 24 | 126 | **77 %** |
+| **All** | 109 | 3 | 14 | 126 | **87 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -90,12 +90,12 @@ what people use; it is not a survey.
 | Lattice | Comment | works | in .xlsx, and still there after reopening |
 | Lattice | Freeze panes | works | in .xlsx, and still there after reopening |
 | Lattice | Chart | works | in .xlsx, and still there after reopening |
-| Lattice | Pivot table | missing | no dialog appeared |
-| Lattice | Conditional formatting | partly | LibreOffice's dialog opens inside the window; its result not tested |
+| Lattice | Pivot table | works | in .xlsx, and still there after reopening |
+| Lattice | Conditional formatting | works | in .xlsx, and still there after reopening |
 | Lattice | Cell borders | works | in .xlsx, and still there after reopening |
 | Lattice | Fill handle (series) | works | in .xlsx, and still there after reopening |
 | Lattice | Export CSV | works | a file was written |
-| Lattice | Data validation | missing | no dialog appeared |
+| Lattice | Data validation | works | in .xlsx, and still there after reopening |
 | Lattice | Sort by a chosen column | works | in .xlsx, and still there after reopening |
 | Lattice | Link in a cell | works | in .xlsx, and still there after reopening |
 | Lattice | Picture | works | in .xlsx, and still there after reopening |
@@ -136,16 +136,16 @@ what people use; it is not a survey.
 | Typecast | Navigation by headings | missing | not built |
 | Typecast | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
 | Typecast | Print | partly | the arguments to `lp` are unit tested; nothing was printed |
-| Lattice | Custom number format | missing | not built |
-| Lattice | Paste values only | missing | not built |
-| Lattice | Named ranges | missing | not built |
-| Lattice | Text to columns, remove duplicates | missing | not built |
-| Lattice | Hide rows and columns | missing | not built |
-| Lattice | Protect a sheet | missing | not built |
-| Lattice | Change a chart's type or data range | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; delete it, select other cells and insert again |
-| Lattice | Print area and page setup | missing | not built |
+| Lattice | Custom number format | works | in .xlsx, and still there after reopening |
+| Lattice | Paste values only | works | in .xlsx, and still there after reopening |
+| Lattice | Named ranges | works | in .xlsx, and still there after reopening |
+| Lattice | Text to columns, remove duplicates | works | in .xlsx, and still there after reopening |
+| Lattice | Hide rows and columns | works | in .xlsx, and still there after reopening |
+| Lattice | Protect a sheet | works | in .xlsx, and still there after reopening |
+| Lattice | Change a chart's type or data range | works | in .xlsx, and still there after reopening |
+| Lattice | Print area and page setup | works | in .xlsx, and still there after reopening |
 | Lattice | Column letters and row numbers, resizing | works | by hand: click, drag a column and a row edge, double click to fit |
-| Lattice | Print | partly | nothing was printed |
+| Lattice | Print | works | the PDF for the printer holds the print area and nothing outside it |
 | Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
 | Showpiece | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
 | Showpiece | Presenter view on a second screen | works | by hand on the test desktop with two screens: Alt+F5 or Present, current and next slide, notes, clock, time spent, swap, Esc, a screen taken away; with one screen, V |
@@ -169,6 +169,15 @@ on a slide and the slide show's fade and hidden slide.
 
 Also clicked on the 29th: the Report, Meeting notes and Invoice templates, and
 Ctrl+C, Ctrl+X and Ctrl+V in a sheet.
+
+On the 30th, in Lattice: paste values (button and Ctrl+Shift+V), text to
+columns and remove duplicates, hide and show rows and columns (menu, header,
+Ctrl+9), number format, named ranges (panel and cell box), protect and
+unprotect, page setup, print area, print (to a stand-in `lp`, the PDF checked),
+data validation and conditional formatting, in dark, light and a green accent.
+Later that day: a warning rule answered both ways after up to 20 s, a list's
+arrow and Alt+Down, tables pasted from other programs, the note on a locked
+cell, each kind of conditional rule, and landscape print after reopening.
 
 Not clicked: the spelling button in Lattice and Showpiece (with nothing
 misspelt it showed nothing); Delete for a sheet's or slide's comment since its

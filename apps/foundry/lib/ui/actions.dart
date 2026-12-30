@@ -20,6 +20,9 @@ import 'file_picker.dart';
 import 'present.dart';
 import 'headings.dart';
 import 'pivot_tools.dart';
+import 'print.dart';
+import 'sheet_panels.dart';
+import 'sheet_tools.dart';
 import 'spelling.dart';
 import 'writer_tools.dart';
 
@@ -165,6 +168,7 @@ class Doer {
 
   Future<void> link() async {
     final selected = (await session.engine.copy())['text/plain;charset=utf-8'] ?? '';
+    session.held = null;
     if (!context.mounted) return;
     final v = await prompt(context, palette, 'Link', ['Text', 'Address'], initial: [session.kind == DocKind.sheet ? '' : selected, ''], ok: 'Insert');
     if (v == null || v[1].isEmpty) return;
@@ -354,8 +358,8 @@ void _nothing(Doer d) {}
 bool isGap(Act a) => identical(a, _gap);
 
 List<Act> _clipboard() => [
-      Act('Undo', Icons.undo_rounded, (d) => d.session.deck == null ? d.run('.uno:Undo') : d.session.stepBack(), key: 'Ctrl+Z'),
-      Act('Redo', Icons.redo_rounded, (d) => d.session.deck == null ? d.run('.uno:Redo') : d.session.stepBack(redo: true), key: 'Ctrl+Y'),
+      Act('Undo', Icons.undo_rounded, (d) => d.run('.uno:Undo'), key: 'Ctrl+Z'),
+      Act('Redo', Icons.redo_rounded, (d) => d.run('.uno:Redo'), key: 'Ctrl+Y'),
       _gap,
     ];
 
@@ -447,6 +451,8 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
       DocKind.sheet => {
           'Home': [
             ..._clipboard(),
+            Act('Paste values', Icons.content_paste_go_rounded, pasteValues, key: 'Ctrl+Shift+V'),
+            _gap,
             ..._character(),
             Act('Fill colour', Icons.format_color_fill_rounded, (d) => d.colour('.uno:BackgroundColor', 'BackgroundColor', 'Fill colour')),
             Act('Borders', Icons.border_all_rounded, (d) => d.borders()),
@@ -457,14 +463,16 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Wrap text', Icons.wrap_text_rounded, '.uno:WrapText', toggle: '.uno:WrapText'),
             _u('Merge', Icons.merge_type_rounded, '.uno:ToggleMergeCells', toggle: '.uno:ToggleMergeCells'),
             _gap,
+            Act('Number format', Icons.pin_rounded, numberFormatPanel, key: 'Ctrl+1'),
             _u('Currency', Icons.attach_money_rounded, '.uno:NumberFormatCurrency'),
             _u('Percent', Icons.percent_rounded, '.uno:NumberFormatPercent'),
             _u('Date', Icons.calendar_today_rounded, '.uno:NumberFormatDate'),
             _u('Plain number', Icons.numbers_rounded, '.uno:NumberFormatStandard'),
             _u('More decimals', Icons.exposure_plus_1_rounded, '.uno:NumberFormatIncDecimals'),
             _u('Fewer decimals', Icons.exposure_neg_1_rounded, '.uno:NumberFormatDecDecimals'),
-            _look('Conditional formatting', Icons.gradient_rounded, '.uno:ConditionalFormatDialog'),
+            Act('Conditional formatting', Icons.gradient_rounded, conditionPanel),
             Act('Cell style', Icons.style_outlined, (d) => d.style()),
+            Act('Hide or show', Icons.visibility_off_outlined, hideOrShow, text: true),
           ],
           'Insert': [
             Act('Pivot table', Icons.pivot_table_chart_rounded, (d) => d.pivotTable(), text: true),
@@ -494,8 +502,22 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Ungroup rows', Icons.unfold_more_rounded, (d) => d.run('.uno:Ungroup', {'RowOrCol': ('string', 'R')}), text: true),
             _u('Hide group', Icons.visibility_off_outlined, '.uno:HideDetail', text: true),
             _u('Show group', Icons.visibility_outlined, '.uno:ShowDetail', text: true),
+            _gap,
+            Act('Text to columns', Icons.view_week_outlined, textToColumns, text: true),
+            Act('Remove duplicates', Icons.playlist_remove_rounded, removeDuplicatesPanel, text: true),
+            Act('Validation', Icons.rule_rounded, validationPanel, text: true),
+            Act('Names', Icons.label_outline_rounded, namesPanel, text: true),
           ],
-          'Review': _review(),
+          'Page layout': [
+            Act('Page setup', Icons.description_outlined, pageSetupPanel, text: true),
+            Act('Print area', Icons.crop_free_rounded, printAreaMenu, text: true),
+            Act('Print', Icons.print_outlined, (d) => printDocument(d.context, d.palette, d.session), key: 'Ctrl+P', text: true),
+          ],
+          'Review': [
+            ..._review(),
+            _gap,
+            Act('Protect sheet', Icons.lock_outline_rounded, protectPanel, text: true),
+          ],
           'View': [
             _u('Freeze panes', Icons.grid_on_rounded, '.uno:FreezePanes', toggle: '.uno:FreezePanes', text: true),
             Act('Freeze first row', Icons.horizontal_rule_rounded, (d) => d.freezeAt('A2'), text: true),

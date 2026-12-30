@@ -11,6 +11,8 @@ import '../doc/deck_session.dart';
 import '../doc/functions.dart';
 import '../doc/keys.dart';
 import '../doc/session.dart';
+import '../doc/sheet_ops.dart';
+import '../doc/sheet_uno.dart';
 import '../engine/engine.dart';
 import 'actions.dart';
 import 'dialogs.dart';
@@ -327,7 +329,7 @@ class _FormulaBarState extends State<FormulaBar> {
               controller: _address,
               focusNode: _addressFocus,
               onSubmitted: (v) {
-                s.look('.uno:GoToCell', {'ToPoint': ('string', v)});
+                nameOrGo(s, v.trim());
                 widget.page.requestFocus();
               },
               style: TextStyle(fontSize: 13, color: p.text),
@@ -372,6 +374,25 @@ class _FormulaBarState extends State<FormulaBar> {
       ]),
     );
   }
+}
+
+/// What the cell box does with [text]: a cell or a name there is is gone to,
+/// a new name is given to what is selected.
+Future<void> nameOrGo(DocSession s, String text) async {
+  final range = CellRange.parse(s.cellAddress);
+  if (range != null && goodName(text)) {
+    try {
+      final names = await namedRanges(s.engine);
+      if (!names.keys.any((n) => n.toLowerCase() == text.toLowerCase())) {
+        await defineName(s.engine, text, range);
+        s.touched();
+        return;
+      }
+    } on StepError {
+      return;
+    }
+  }
+  s.look('.uno:GoToCell', {'ToPoint': ('string', text)});
 }
 
 class SheetTabs extends StatelessWidget {
@@ -504,7 +525,10 @@ class StatusBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(children: [
-          Expanded(child: Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
+          Expanded(
+              child: s.note.isNotEmpty
+                  ? Text(s.note, overflow: TextOverflow.ellipsis, style: style.copyWith(color: p.text))
+                  : Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
           Text(s.modified ? 'Not saved' : (s.path == null ? '' : 'Saved'), style: style),
           const SizedBox(width: 14),
           ListenableBuilder(

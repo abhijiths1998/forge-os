@@ -19,6 +19,8 @@
 #include <com/sun/star/container/XEnumerationAccess.hpp>
 #include <com/sun/star/container/XNameAccess.hpp>
 #include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
+#include <com/sun/star/document/XUndoManager.hpp>
+#include <com/sun/star/document/XUndoManagerSupplier.hpp>
 #include <com/sun/star/lang/XComponent.hpp>
 #include <com/sun/star/drawing/FillStyle.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
@@ -243,7 +245,24 @@ std::vector<Paint> paints(const std::vector<Reference<css::beans::XPropertySet>>
   return out;
 }
 
-void repaint(const std::vector<Paint>& all) {
+/// Keeps LibreOffice from recording while it lasts. Setting a page style
+/// otherwise empties the whole Undo list.
+struct Unrecorded {
+  Reference<css::document::XUndoManager> list;
+  explicit Unrecorded(const Reference<css::frame::XModel>& doc) {
+    list = Reference<css::document::XUndoManagerSupplier>(doc, UNO_QUERY_THROW)->getUndoManager();
+    list->lock();
+  }
+  ~Unrecorded() {
+    try {
+      list->unlock();
+    } catch (const css::uno::Exception&) {
+    }
+  }
+};
+
+void repaint(const Reference<css::frame::XModel>& doc, const std::vector<Paint>& all) {
+  Unrecorded quiet(doc);
   for (const Paint& p : all) {
     p.style->setPropertyValue(u("BackColor"), p.colour);
     p.style->setPropertyValue(u("BackTransparent"), p.transparent);
@@ -261,18 +280,22 @@ void pageColour(Call& c) {
     if (get<bool>(style, "IsPhysical")) used.push_back(style);
   }
   const std::vector<Paint> before = paints(used);
-  for (const auto& style : used) {
-    if (colour < 0) {
-      set(style, "FillStyle", css::drawing::FillStyle_NONE);
-      set(style, "BackTransparent", true);
-    } else {
-      set(style, "BackColor", colour);
+  {
+    Unrecorded quiet(c.doc);
+    for (const auto& style : used) {
+      if (colour < 0) {
+        set(style, "FillStyle", css::drawing::FillStyle_NONE);
+        set(style, "BackTransparent", true);
+      } else {
+        set(style, "BackColor", colour);
+      }
     }
   }
   const std::vector<Paint> after = paints(used);
-  // A page style's own changes are not recorded.
+  // So it records itself.
+  auto doc = c.doc;
   remember(
-      c, "Page colour", [before] { repaint(before); }, [after] { repaint(after); });
+      c, "Page colour", [doc, before] { repaint(doc, before); }, [doc, after] { repaint(doc, after); });
 }
 
 /// A field Word knows as MERGEFIELD, showing «name» until the merge.
