@@ -118,18 +118,27 @@ extension DeckSession on DocSession {
     final d = deck;
     if (d == null || closed) return;
     final back = part;
-    await compound(() async {
-      for (final i in which) {
-        if (i >= parts.length) continue;
-        if (part != i) setPart(i);
-        final name = d.newName();
-        d.byName[name] = t;
-        run('.uno:RenamePage', {'Name': ('string', name)});
-        await settled();
-        if (i >= parts.length || parts[i] != name) d.byName.remove(name);
+    walking = true;
+    try {
+      await compound(() async {
+        for (final i in which) {
+          if (i >= parts.length) continue;
+          if (part != i) setPart(i);
+          final name = d.newName();
+          d.byName[name] = t;
+          run('.uno:RenamePage', {'Name': ('string', name)});
+          await settled();
+          if (i >= parts.length || parts[i] != name) d.byName.remove(name);
+        }
+      });
+    } finally {
+      walking = false;
+      if (part != back) {
+        setPart(back);
+      } else {
+        touched();
       }
-    });
-    if (part != back) setPart(back);
+    }
   }
 
   /// One entry back, or again, by the document's own undo manager: .uno:Undo

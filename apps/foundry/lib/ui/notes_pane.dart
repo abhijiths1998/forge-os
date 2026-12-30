@@ -90,7 +90,7 @@ class _NotesPaneState extends State<NotesPane> {
   /// Another slide, or an undo: what was being written goes to its own slide
   /// and the field is read again.
   void _changed() {
-    if (s.closed || s.crashed || s.part >= s.partIds.length) return;
+    if (s.closed || s.crashed || s.walking || s.part >= s.partIds.length) return;
     final id = s.partIds[s.part];
     if (id == _id && s.notesEpoch == _epoch) return;
     // Undone: the field's words are the ones taken back.
