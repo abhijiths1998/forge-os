@@ -66,10 +66,14 @@ class Doer {
   }
 
   Future<void> font() async {
-    final fonts = await session.fonts();
-    if (!context.mounted || fonts.isEmpty) return;
-    final f = await pickOne(context, palette, 'Font', fonts);
-    if (f != null) run('.uno:CharFontName', {'CharFontName.FamilyName': ('string', f)});
+    final use = session.fontUse;
+    // The document's own names too, so Calibri can be picked and stays Calibri.
+    final names = {...await session.fonts(), ...use.matched.keys, ...use.missing.keys}.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    if (!context.mounted || names.isEmpty) return;
+    final labels = {for (final n in names) use.label(n): n};
+    final f = await pickOne(context, palette, 'Font', labels.keys.toList());
+    if (f != null) run('.uno:CharFontName', {'CharFontName.FamilyName': ('string', labels[f]!)});
   }
 
   Future<void> fontSize() async {

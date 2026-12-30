@@ -821,11 +821,36 @@ class _FoundryAppState extends State<FoundryApp> {
         ),
       );
 
+  /// Quietly, above the status line: no box to answer, nothing blocked.
+  Widget _fontNote(DocSession s) => Semantics(
+        liveRegion: true,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+          padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+          decoration: BoxDecoration(color: _p.surface, borderRadius: BorderRadius.circular(10)),
+          child: Row(children: [
+            Icon(Icons.font_download_off_outlined, size: 16, color: _p.accent),
+            const SizedBox(width: 8),
+            Expanded(child: Text(s.fontNote!, style: TextStyle(fontSize: 12.5, color: _p.text))),
+            const SizedBox(width: 8),
+            PillButton(
+                palette: _p,
+                label: 'OK',
+                onTap: () {
+                  s.dismissFontNote();
+                  _pageFocus.requestFocus();
+                }),
+          ]),
+        ),
+      );
+
   Widget _toolButton(Act a, Doer d) {
     if (isGap(a)) return Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 6), color: _p.dimText.withValues(alpha: 0.3));
     final on = a.toggle != null && d.session.isOn(a.toggle!);
+    // The font box says when another font is drawing the name it shows.
+    final shown = a.label == 'Font' ? d.session.state(a.value!) : '';
     return Tooltip(
-      message: a.key == null ? a.label : '${a.label} (${a.key})',
+      message: a.key != null ? '${a.label} (${a.key})' : (d.session.fontUse.standIn(shown) == null ? a.label : d.session.fontUse.label(shown)),
       waitDuration: const Duration(milliseconds: 400),
       child: Semantics(
         button: true,
@@ -969,6 +994,7 @@ class _FoundryAppState extends State<FoundryApp> {
               ]),
             ),
             if (s.kind == DocKind.sheet) SheetTabs(doer: d),
+            if (s.fontNote != null) _fontNote(s),
             StatusBar(
                 palette: _p,
                 session: s,
