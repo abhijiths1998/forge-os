@@ -1,0 +1,217 @@
+// Charts, in all three apps.
+//   chart.get            -> type, the cells shown (a sheet's) or "", then the
+//                           table: a line a row, tabs between, headings first
+//   chart.set type range table
+//                        type: Column, Bar, Line, Area, Pie or Scatter; range:
+//                        a sheet's cells ("A1:C4") or ""; table: as chart.get
+//                        gave it, lines joined by "\n", or ""
+#include "uno.h"
+
+#include <com/sun/star/chart/XChartDataArray.hpp>
+#include <com/sun/star/chart/XChartDocument.hpp>
+#include <com/sun/star/chart/XDiagram.hpp>
+#include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
+#include <com/sun/star/drawing/XDrawPage.hpp>
+#include <com/sun/star/drawing/XDrawView.hpp>
+#include <com/sun/star/sheet/XSpreadsheet.hpp>
+#include <com/sun/star/sheet/XSpreadsheetView.hpp>
+#include <com/sun/star/table/CellRangeAddress.hpp>
+#include <com/sun/star/table/XCellRange.hpp>
+#include <com/sun/star/sheet/XCellRangeAddressable.hpp>
+#include <com/sun/star/table/XTableChart.hpp>
+#include <com/sun/star/table/XTableCharts.hpp>
+#include <com/sun/star/table/XTableChartsSupplier.hpp>
+#include <com/sun/star/text/XTextEmbeddedObjectsSupplier.hpp>
+#include <com/sun/star/util/XModifiable.hpp>
+#include <com/sun/star/view/XSelectionSupplier.hpp>
+
+#include <cfloat>
+#include <cmath>
+#include <cstdio>
+
+namespace foundry {
+namespace {
+
+using css::chart::XChartDocument;
+
+Reference<css::sheet::XSpreadsheet> activeSheet(Call& c) {
+  Reference<css::sheet::XSpreadsheetView> view(c.doc->getCurrentController(), UNO_QUERY_THROW);
+  return view->getActiveSheet();
+}
+
+Reference<XChartDocument> ofObject(const Reference<css::uno::XInterface>& object) {
+  Reference<css::document::XEmbeddedObjectSupplier2> e(object, UNO_QUERY);
+  if (!e.is()) return {};
+  return Reference<XChartDocument>(e->getEmbeddedObject(), UNO_QUERY);
+}
+
+Reference<css::table::XTableCharts> sheetCharts(Call& c) {
+  Reference<css::table::XTableChartsSupplier> supplier(activeSheet(c), UNO_QUERY_THROW);
+  return supplier->getCharts();
+}
+
+/// The chart picked, or else the last one in view.
+Reference<XChartDocument> theChart(Call& c) {
+  Reference<XChartDocument> found;
+  if (c.isText()) {
+    Reference<css::view::XSelectionSupplier> sel(c.doc->getCurrentController(), UNO_QUERY_THROW);
+    Reference<css::uno::XInterface> picked(sel->getSelection(), UNO_QUERY);
+    found = ofObject(picked);
+    if (found.is()) return found;
+    Reference<css::text::XTextEmbeddedObjectsSupplier> supplier(c.doc, UNO_QUERY_THROW);
+    Reference<css::container::XIndexAccess> all(supplier->getEmbeddedObjects(), UNO_QUERY_THROW);
+    for (sal_Int32 i = 0; i < all->getCount(); ++i) {
+      Reference<XChartDocument> chart = ofObject(at<css::uno::XInterface>(all, i));
+      if (chart.is()) found = chart;
+    }
+  } else if (c.isSheet()) {
+    Reference<css::container::XIndexAccess> all(sheetCharts(c), UNO_QUERY_THROW);
+    if (all->getCount() > 0) found = ofObject(at<css::uno::XInterface>(all, all->getCount() - 1));
+  } else {
+    Reference<css::drawing::XDrawView> view(c.doc->getCurrentController(), UNO_QUERY_THROW);
+    Reference<css::container::XIndexAccess> page(view->getCurrentPage(), UNO_QUERY_THROW);
+    for (sal_Int32 i = 0; i < page->getCount(); ++i) {
+      Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(page, i);
+      Reference<css::lang::XServiceInfo> info(shape, UNO_QUERY);
+      if (!info.is() || !info->supportsService(u("com.sun.star.drawing.OLE2Shape"))) continue;
+      Reference<XChartDocument> chart(get<Reference<css::frame::XModel>>(shape, "Model"), UNO_QUERY);
+      if (chart.is()) found = chart;
+    }
+  }
+  if (!found.is()) fail("there is no chart here");
+  return found;
+}
+
+std::string columnName(int n) {
+  std::string out;
+  do {
+    out.insert(out.begin(), static_cast<char>('A' + n % 26));
+    n = n / 26 - 1;
+  } while (n >= 0);
+  return out;
+}
+
+const struct {
+  const char* name;
+  const char* service;
+} kTypes[] = {
+    {"Column", "com.sun.star.chart.BarDiagram"}, {"Bar", "com.sun.star.chart.BarDiagram"},
+    {"Line", "com.sun.star.chart.LineDiagram"},  {"Area", "com.sun.star.chart.AreaDiagram"},
+    {"Pie", "com.sun.star.chart.PieDiagram"},    {"Scatter", "com.sun.star.chart.XYDiagram"},
+};
+
+std::vector<std::string> cut(const std::string& text, char by) {
+  std::vector<std::string> out{""};
+  for (char ch : text) {
+    if (ch == by)
+      out.emplace_back();
+    else
+      out.back() += ch;
+  }
+  return out;
+}
+
+std::string number(double v) {
+  if (v == -DBL_MAX || std::isnan(v)) return "";
+  char b[32];
+  snprintf(b, sizeof b, "%.10g", v);
+  return b;
+}
+
+void chartGet(Call& c) {
+  Reference<XChartDocument> chart = theChart(c);
+  Reference<css::chart::XDiagram> diagram = chart->getDiagram();
+  std::string service = s(diagram->getDiagramType()), type = "Other";
+  for (const auto& t : kTypes)
+    if (service == t.service) {
+      type = t.name;
+      break;
+    }
+  if (type == "Column" && get<bool>(diagram, "Vertical")) type = "Bar";
+  c.out.push_back(type);
+  std::string range;
+  if (c.isSheet()) {
+    Reference<css::container::XIndexAccess> all(sheetCharts(c), UNO_QUERY_THROW);
+    Sequence<css::table::CellRangeAddress> r = at<css::table::XTableChart>(all, all->getCount() - 1)->getRanges();
+    if (r.getLength() > 0)
+      range = columnName(r[0].StartColumn) + std::to_string(r[0].StartRow + 1) + ":" + columnName(r[0].EndColumn) +
+              std::to_string(r[0].EndRow + 1);
+  }
+  c.out.push_back(range);
+  Reference<css::chart::XChartDataArray> data(chart->getData(), UNO_QUERY_THROW);
+  Sequence<OUString> rows = data->getRowDescriptions(), columns = data->getColumnDescriptions();
+  Sequence<Sequence<double>> values = data->getData();
+  std::string line;
+  for (const OUString& h : columns) line += "\t" + s(h);
+  c.out.push_back(line);
+  for (sal_Int32 i = 0; i < values.getLength(); ++i) {
+    line = i < rows.getLength() ? s(rows[i]) : "";
+    for (double v : values[i]) line += "\t" + number(v);
+    c.out.push_back(line);
+  }
+}
+
+void chartSet(Call& c) {
+  Reference<XChartDocument> chart = theChart(c);
+  const std::string type = c.arg(0), range = c.arg(1), table = c.arg(2);
+  if (!range.empty() && c.isSheet()) {
+    Reference<css::table::XCellRange> sheet(activeSheet(c), UNO_QUERY_THROW);
+    Reference<css::sheet::XCellRangeAddressable> cells(sheet->getCellRangeByName(u(range)), UNO_QUERY_THROW);
+    Reference<css::container::XIndexAccess> all(sheetCharts(c), UNO_QUERY_THROW);
+    css::table::CellRangeAddress shown = cells->getRangeAddress();
+    at<css::table::XTableChart>(all, all->getCount() - 1)->setRanges(Sequence<css::table::CellRangeAddress>(&shown, 1));
+  }
+  if (!table.empty()) {
+    std::vector<std::string> lines = cut(table, '\n');
+    while (!lines.empty() && lines.back().empty()) lines.pop_back();
+    if (lines.size() < 2) fail("a chart needs a row and a column of numbers");
+    std::vector<std::string> head = cut(lines[0], '\t');
+    if (head.size() < 2) fail("a chart needs a row and a column of numbers");
+    sal_Int32 wide = head.size() - 1, high = lines.size() - 1;
+    Sequence<OUString> columns(wide), rows(high);
+    Sequence<Sequence<double>> values(high);
+    for (sal_Int32 j = 0; j < wide; ++j) columns.getArray()[j] = u(head[j + 1]);
+    for (sal_Int32 i = 0; i < high; ++i) {
+      std::vector<std::string> parts = cut(lines[i + 1], '\t');
+      rows.getArray()[i] = u(parts[0]);
+      Sequence<double> row(wide);
+      for (sal_Int32 j = 0; j < wide; ++j) {
+        std::string v = j + 1 < static_cast<sal_Int32>(parts.size()) ? parts[j + 1] : "";
+        char* end = nullptr;
+        double n = strtod(v.c_str(), &end);
+        if (!v.empty() && *end) fail("a chart's cells hold numbers only");
+        row.getArray()[j] = v.empty() ? -DBL_MAX : n;
+      }
+      values.getArray()[i] = row;
+    }
+    Reference<css::chart::XChartDataArray> data(chart->getData(), UNO_QUERY_THROW);
+    data->setData(values);
+    data->setRowDescriptions(rows);
+    data->setColumnDescriptions(columns);
+  }
+  for (const auto& t : kTypes) {
+    if (type != t.name) continue;
+    if (s(chart->getDiagram()->getDiagramType()) != t.service) {
+      Reference<css::lang::XMultiServiceFactory> f(chart, UNO_QUERY_THROW);
+      chart->setDiagram(Reference<css::chart::XDiagram>(f->createInstance(u(t.service)), UNO_QUERY_THROW));
+    }
+    if (type == "Column" || type == "Bar") set(chart->getDiagram(), "Vertical", type == "Bar");
+    break;
+  }
+  Reference<css::util::XModifiable> m(chart, UNO_QUERY);
+  if (m.is()) m->setModified(true);
+}
+
+}  // namespace
+
+bool chartStep(const std::string& name, Call& c) {
+  if (name == "chart.get")
+    chartGet(c);
+  else if (name == "chart.set")
+    chartSet(c);
+  else
+    return false;
+  return true;
+}
+
+}  // namespace foundry

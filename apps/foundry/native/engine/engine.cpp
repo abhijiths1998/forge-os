@@ -15,6 +15,8 @@
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <LibreOfficeKit/LibreOfficeKitInit.h>
 
+#include "steps.h"
+
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -54,7 +56,7 @@ std::atomic<long long> g_heard{0};
 int g_wake[2] = {-1, -1};
 LibreOfficeKit* g_office = nullptr;
 LibreOfficeKitDocument* g_doc = nullptr;
-std::string g_work, g_file, g_url, g_password;
+std::string g_work, g_file, g_url, g_password, g_program;
 std::string g_input;
 bool g_eof = false;
 int g_type = 0;
@@ -482,6 +484,21 @@ void command(const std::vector<std::string>& a) {
     }
     json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
          ",\"error\":" + quote(error.c_str()) + "}");
+  } else if (c == "step") {
+    // step <id> <name> <arguments…>: one of Foundry's own (steps.h).
+    afterInput();
+    settle();
+    std::string data, error;
+    try {
+      for (const std::string& line : runStep(g_program, {a.begin() + std::min<size_t>(2, a.size()), a.end()}))
+        data += (data.empty() ? "" : ",") + quote(line.c_str());
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    settle();
+    json("{\"ev\":\"step\",\"id\":" + std::to_string(num(a, 1)) + ",\"error\":" + quote(error.c_str()) +
+         ",\"data\":[" + data + "]}");
+    sendSize();
   } else if (c == "state") {
     sendSize();
   } else if (c == "thumb") {
@@ -697,6 +714,7 @@ int main(int argc, char** argv) {
   setenv("SAL_USE_VCLPLUGIN", "svp", 1);
   const char* program = getenv("FOUNDRY_LO_PROGRAM");
   if (!program) program = "/usr/lib/libreoffice/program";
+  g_program = program;
   g_office = lok_init_2(program, ("file://" + g_work + "/profile").c_str());
   if (!g_office) {
     json("{\"ev\":\"failed\",\"error\":\"LibreOffice could not be started\"}");
