@@ -59,6 +59,11 @@ got=1
 for p in "${pids[@]}"; do wait "${p}" || got=0; done
 (( got )) || later "The driver could not be downloaded."
 
+# After a setup without internet there are no package lists yet, and pacman
+# then knows no package by name: the driver's companions "could not be
+# installed" at every try.
+[[ -f /var/lib/pacman/sync/core.db && -f /var/lib/pacman/sync/extra.db ]] ||
+    pacman -Sy --noconfirm >/dev/null || later "The package lists could not be fetched."
 forge-nvidia install || later "The driver could not be installed."
 [[ "$(forge-nvidia status | jq -r .ready)" == true ]] || later "The driver is not complete."
 
