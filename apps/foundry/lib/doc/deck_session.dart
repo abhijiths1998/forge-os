@@ -4,13 +4,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'dart:ui' show Offset, Rect;
 
 import '../engine/engine.dart';
 import 'deck.dart';
+import 'notes_colours.dart';
 import 'session.dart';
 import 'themes.dart';
 import 'transitions.dart';
+import 'zip.dart';
 
 /// What LibreOffice gives a new chart's series.
 const _chartColours = [0x004586, 0xff420e, 0xffd320, 0x579d1c, 0x7e0021, 0x83caff, 0x314004, 0xaecf00, 0x4b1f6f, 0xff950e, 0xc5000b, 0x0084d1];
@@ -24,7 +27,9 @@ extension DeckSession on DocSession {
   Future<String?> finishDeck(File saved, String ext) async {
     final d = deck;
     if (d == null || !deckFormats.contains(ext) || password.isNotEmpty) return null;
-    final whole = d.patch(await saved.readAsBytes(), parts);
+    final made = await saved.readAsBytes();
+    final patched = d.patch(made, parts);
+    final whole = await plainedNotes(patched ?? made, ext) ?? patched;
     if (whole == null) return null;
     final work = Directory('${recovery.directory.path}/verify');
     Engine? other;
@@ -50,6 +55,20 @@ extension DeckSession on DocSession {
         work.deleteSync(recursive: true);
       } catch (_) {}
     }
+  }
+
+  /// [saved] with the notes' colours as they are in the document; null if
+  /// there is nothing to put right.
+  Future<Uint8List?> plainedNotes(Uint8List saved, String ext) async {
+    if (deck == null || !const ['pptx', 'ppsx', 'potx'].contains(ext)) return null;
+    final zip = Zip.read(saved);
+    if (zip == null) return null;
+    try {
+      plainNotes(zip, notesParagraphs(await step('notes.auto', const [], false)));
+    } on StepError {
+      return null;
+    }
+    return zip.changed ? zip.bytes() : null;
   }
 
   /// When LibreOffice has done what it was told and told of its slides.

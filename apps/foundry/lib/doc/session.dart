@@ -892,7 +892,12 @@ class DocSession extends ChangeNotifier {
     try {
       final error = await engine.save('new-$name', nativeExtension, lockOptions(nativeExtension, password));
       if (error == null) {
-        if (deck != null) File('${recovery.directory.path}/$deckFile').writeAsStringSync(deck!.toJson());
+        if (deck != null) {
+          File('${recovery.directory.path}/$deckFile').writeAsStringSync(deck!.toJson());
+          final copy = File('${recovery.directory.path}/new-$name');
+          final plain = await plainedNotes(copy.readAsBytesSync(), nativeExtension);
+          if (plain != null) copy.writeAsBytesSync(plain);
+        }
         File('${recovery.directory.path}/new-$name').renameSync('${recovery.directory.path}/$name');
         recovery.copyName = name;
         await recovery.describe(original: path, title: title);
