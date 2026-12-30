@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "screens.h"
 #include "tiles.h"
 
 struct _MyApplication {
@@ -26,7 +27,8 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 }
 
 // "forge/window": quit (the app has nothing left to lose), fullscreen (a
-// presentation; {monitor: n}), unfullscreen.
+// presentation; {monitor: n}), unfullscreen, monitors, and clipboardImage
+// (the picture on the clipboard as PNG, or nothing).
 static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
                              gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -47,6 +49,36 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
     } else {
       gtk_window_fullscreen(self->window);
     }
+  } else if (strcmp(name, "clipboardHtml") == 0) {
+    // Flutter reads plain text only; a table from a web page or another
+    // program is better had as HTML.
+    g_autoptr(FlValue) html = fl_value_new_null();
+    GtkSelectionData* data = gtk_clipboard_wait_for_contents(
+        gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
+        gdk_atom_intern_static_string("text/html"));
+    if (data != nullptr) {
+      gint length = gtk_selection_data_get_length(data);
+      if (length > 0 && length < 32 * 1024 * 1024) {
+        fl_value_unref(html);
+        html = fl_value_new_uint8_list(gtk_selection_data_get_data(data), length);
+      }
+      gtk_selection_data_free(data);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(html));
+  } else if (strcmp(name, "clipboardImage") == 0) {
+    g_autoptr(GdkPixbuf) image = gtk_clipboard_wait_for_image(
+        gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+    gchar* data = nullptr;
+    gsize size = 0;
+    g_autoptr(FlValue) png = nullptr;
+    if (image != nullptr &&
+        gdk_pixbuf_save_to_buffer(image, &data, &size, "png", nullptr,
+                                  nullptr)) {
+      png = fl_value_new_uint8_list(reinterpret_cast<const uint8_t*>(data),
+                                    size);
+      g_free(data);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(png));
   } else if (strcmp(name, "unfullscreen") == 0) {
     gtk_window_unfullscreen(self->window);
   } else if (strcmp(name, "monitors") == 0) {
@@ -97,6 +129,7 @@ static void create_window(MyApplication* self) {
   gtk_widget_realize(GTK_WIDGET(view));
   forge_window_channel(window, view);
   forge_tiles_channel(view);
+  screens_channel(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(

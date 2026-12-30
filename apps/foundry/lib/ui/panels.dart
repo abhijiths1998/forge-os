@@ -7,9 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/deck_session.dart';
 import '../doc/functions.dart';
 import '../doc/keys.dart';
 import '../doc/session.dart';
+import '../doc/sheet_ops.dart';
+import '../doc/sheet_uno.dart';
 import '../engine/engine.dart';
 import 'actions.dart';
 import 'dialogs.dart';
@@ -171,12 +174,14 @@ class ReviewPanel extends StatelessWidget {
                     await s.refreshComments();
                   }
                 }),
-                small('Resolve', () async {
+                // Only a text's comment can be marked resolved.
+                if (s.kind == DocKind.text) small('Resolve', () async {
                   s.run('.uno:ResolveComment', {'Id': ('string', c['id']!)});
                   await s.refreshComments();
                 }),
                 small('Delete', () async {
-                  s.run('.uno:DeleteComment', {'Id': ('string', c['id']!)});
+                  final delete = switch (s.kind) { DocKind.sheet => '.uno:DeleteNote', DocKind.slides => '.uno:DeleteAnnotation', _ => '.uno:DeleteComment' };
+                  s.run(delete, {'Id': ('string', c['id']!)});
                   await s.refreshComments();
                 }),
               ]),
@@ -324,7 +329,7 @@ class _FormulaBarState extends State<FormulaBar> {
               controller: _address,
               focusNode: _addressFocus,
               onSubmitted: (v) {
-                s.look('.uno:GoToCell', {'ToPoint': ('string', v)});
+                nameOrGo(s, v.trim());
                 widget.page.requestFocus();
               },
               style: TextStyle(fontSize: 13, color: p.text),
@@ -369,6 +374,25 @@ class _FormulaBarState extends State<FormulaBar> {
       ]),
     );
   }
+}
+
+/// What the cell box does with [text]: a cell or a name there is is gone to,
+/// a new name is given to what is selected.
+Future<void> nameOrGo(DocSession s, String text) async {
+  final range = CellRange.parse(s.cellAddress);
+  if (range != null && goodName(text)) {
+    try {
+      final names = await namedRanges(s.engine);
+      if (!names.keys.any((n) => n.toLowerCase() == text.toLowerCase())) {
+        await defineName(s.engine, text, range);
+        s.touched();
+        return;
+      }
+    } on StepError {
+      return;
+    }
+  }
+  s.look('.uno:GoToCell', {'ToPoint': ('string', text)});
 }
 
 class SheetTabs extends StatelessWidget {
@@ -436,17 +460,31 @@ class SlideList extends StatelessWidget {
     final aspect = s.height > 0 ? s.width / s.height : 16 / 9;
     return SizedBox(
       width: 170,
-      child: ListView.builder(
+      // Dragged, as in PowerPoint; "Arrange" moves them from the keyboard.
+      child: ReorderableListView.builder(
         padding: const EdgeInsets.all(8),
+        buildDefaultDragHandles: false,
         itemCount: s.parts.length,
+        onReorderItem: s.moveSlide,
         itemBuilder: (context, i) {
           final picture = s.thumbnails[i];
-          return Padding(
+          return ReorderableDragStartListener(
+            key: ValueKey(i),
+            index: i,
+            child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: InkWell(
               onTap: () => s.setPart(i),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 20, child: Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText))),
+                SizedBox(
+                  width: 20,
+                  child: Column(children: [
+                    Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText)),
+                    // As PowerPoint's star: this one has a transition.
+                    if (s.transitionAt(i) != null)
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Icon(Icons.auto_awesome_motion_rounded, size: 13, color: p.accent, semanticLabel: 'Has a transition')),
+                  ]),
+                ),
                 Expanded(
                   child: AspectRatio(
                     aspectRatio: aspect,
@@ -459,7 +497,7 @@ class SlideList extends StatelessWidget {
                 ),
               ]),
             ),
-          );
+          ));
         },
       ),
     );
@@ -487,7 +525,10 @@ class StatusBar extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(children: [
-          Expanded(child: Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
+          Expanded(
+              child: s.note.isNotEmpty
+                  ? Text(s.note, overflow: TextOverflow.ellipsis, style: style.copyWith(color: p.text))
+                  : Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
           Text(s.modified ? 'Not saved' : (s.path == null ? '' : 'Saved'), style: style),
           const SizedBox(width: 14),
           ListenableBuilder(

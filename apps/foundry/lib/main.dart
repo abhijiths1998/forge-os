@@ -2,6 +2,7 @@
 // and Showpiece (slides) are one shell around LibreOffice's engine, one boxed
 // engine process per open document.
 //   foundry [--text|--sheet|--slides] [--new] [file…]
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -9,12 +10,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'doc/deck.dart';
+import 'doc/deck_session.dart';
 import 'doc/fidelity.dart';
 import 'doc/files.dart';
 import 'doc/keys.dart';
 import 'doc/session.dart';
+import 'doc/sheet_uno.dart';
+import 'doc/sheet_paste.dart';
+import 'doc/sheet_ops.dart';
 import 'engine/engine.dart';
+import 'ui/entry_box.dart';
+import 'ui/headings.dart';
 import 'ui/actions.dart';
+import 'ui/spelling.dart';
 import 'ui/dialogs.dart';
 import 'ui/doc_view.dart';
 import 'ui/file_picker.dart';
@@ -22,8 +31,11 @@ import 'ui/panels.dart';
 import 'ui/present.dart';
 import 'ui/print.dart';
 import 'ui/sheet_headers.dart';
+import 'ui/sheet_panels.dart';
+import 'ui/sheet_tools.dart';
 import 'ui/start.dart';
 import 'ui/templates.dart';
+import 'ui/transition_panel.dart';
 
 void main(List<String> args) => runApp(FoundryApp(args: args));
 
@@ -50,6 +62,7 @@ class _FoundryAppState extends State<FoundryApp> {
   ForgePalette _p = ForgePalette.current();
   final _navigator = GlobalKey<NavigatorState>();
   final _pageFocus = FocusNode(debugLabel: 'page');
+  final _panelFocus = FocusNode(debugLabel: 'transitions');
   final _tabs = <Tab>[];
   int _active = -1; // the start screen
   DocKind? _only;
@@ -124,6 +137,7 @@ class _FoundryAppState extends State<FoundryApp> {
     final tab = Tab(s);
     s.addListener(_changed);
     s.onContextMenu = (menu) => _contextMenu(s, menu);
+    s.onBox = (box) => entryBox(_ctx, _p, s, box).then((_) => _pageFocus.requestFocus());
     setState(() {
       _tabs.add(tab);
       _switch(_tabs.length - 1);
@@ -267,6 +281,14 @@ class _FoundryAppState extends State<FoundryApp> {
       final go = await ask(_ctx, _p, 'Save as .$to?', warning, ['Cancel', 'Save']);
       if (go != 'Save') return false;
     }
+    if (s.deck?.hasAny(s.parts) ?? false) {
+      final why = !deckFormats.contains(to)
+          ? 'Transitions are only kept in PowerPoint files (.pptx).'
+          : s.password.isNotEmpty
+              ? 'A locked presentation cannot be given its transitions: save it without the password to keep them.'
+              : null;
+      if (why != null && await ask(_ctx, _p, 'Save without the transitions?', why, ['Cancel', 'Save']) != 'Save') return false;
+    }
     if (s.password.isNotEmpty && !lockable.contains(to)) {
       final go = await ask(_ctx, _p, 'Save without the password?', 'A .$to file cannot be locked: anyone could read it.', ['Cancel', 'Save']);
       if (go != 'Save') return false;
@@ -275,12 +297,12 @@ class _FoundryAppState extends State<FoundryApp> {
     final overwrites = target == s.original;
     var told = false;
     if (ooxml.contains(to) && !(overwrites ? s.gaveUpOriginal : s.toldOfLosses)) {
-      final lost = await _working('Checking…', () => s.losses);
+      final lost = await _working('Still checking what saving would keep…', () => s.losses);
       if (lost == null || lost.isNotEmpty) {
         told = true;
         final what = lost == null
             ? 'Foundry could not look inside this file (a locked one cannot be checked), so it may hold things that will not be kept.'
-            : 'This file has things Foundry cannot keep: ${lost.join(', ')}.';
+            : 'Saving it here would not keep everything: ${lost.join('; ')}.';
         final answer = await ask(_ctx, _p, overwrites ? 'Keep the original whole?' : 'Save without these?',
             overwrites ? '$what\n\nA copy leaves the original as it is.' : what, ['Cancel', if (overwrites) 'Save over it', if (overwrites) 'Save a copy' else 'Save']);
         if (answer == null || answer == 'Cancel') return false;
@@ -354,21 +376,84 @@ class _FoundryAppState extends State<FoundryApp> {
     final data = await s.engine.copy();
     if (data.isEmpty) return;
     _clip = data;
+    s.held = data['text/plain;charset=utf-8'];
     await Clipboard.setData(ClipboardData(text: data['text/plain;charset=utf-8'] ?? ''));
     if (cut) s.run('.uno:Cut');
   }
 
+  /// Typing, pasting or deleting on a locked cell does nothing: say why, once.
+  Future<void> _warnLocked(DocSession s) async {
+    if (s.kind != DocKind.sheet || s.toldProtected || s.protectedSheets[s.part] == false) return;
+    final at = CellRange.parse(s.cellAddress), part = s.part;
+    if (at == null) return;
+    try {
+      final on = s.protectedSheets[part] ??= await isProtected(s.engine);
+      if (on && !s.toldProtected && await isLocked(s.engine, at)) {
+        s.toldProtected = true;
+        s.tell(lockedNote);
+      }
+    } on StepError {
+      // Nothing to say.
+    }
+  }
+
   Future<void> _paste(DocSession s, {bool plain = false}) async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    _warnLocked(s);
+    final ours = !plain && _clip.isNotEmpty && (text ?? '') == (_clip['text/plain;charset=utf-8'] ?? '');
+    // In a sheet, a table from elsewhere goes into cells of its own, unless a
+    // cell's words are being written.
+    if (!ours && s.kind == DocKind.sheet && !s.cursorVisible) {
+      final html = plain ? null : await _clipboardHtml();
+      final rows = (html == null ? null : tableOfHtml(html)) ?? (text != null && isTable(text) ? tableOfText(text) : null);
+      if (rows != null) {
+        await pasteTable(s, rows);
+        return;
+      }
+    }
     // Ours, with formatting, if the clipboard still holds what we put there.
-    if (!plain && _clip.isNotEmpty && (text ?? '') == (_clip['text/plain;charset=utf-8'] ?? '')) {
+    if (ours) {
       s.engine.paste(_clip);
     } else if (text != null && text.isNotEmpty) {
       s.engine.paste({'text/plain;charset=utf-8': text});
+    } else if (!plain && await _pastePicture(s)) {
     } else {
       return;
     }
     s.touched();
+  }
+
+  /// The clipboard's HTML, which Flutter does not hand over.
+  Future<String?> _clipboardHtml() async {
+    try {
+      final b = await _window.invokeMethod<Uint8List>('clipboardHtml');
+      if (b == null || b.length < 2) return null;
+      // Some programs write it as UTF-16, marked so.
+      if (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
+        final little = b[0] == 0xFF;
+        return String.fromCharCodes([for (var i = 2; i + 1 < b.length; i += 2) little ? b[i] | b[i + 1] << 8 : b[i] << 8 | b[i + 1]]);
+      }
+      return utf8.decode(b, allowMalformed: true);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// A picture another program put on the clipboard (a screenshot, say).
+  Future<bool> _pastePicture(DocSession s) async {
+    final Uint8List? png;
+    try {
+      png = await _window.invokeMethod<Uint8List>('clipboardImage');
+    } on MissingPluginException {
+      return false;
+    }
+    if (png == null) return false;
+    // Left in the work folder, which goes with the document: LibreOffice reads
+    // it when it gets to the command.
+    final name = 'pasted-${DateTime.now().microsecondsSinceEpoch}.png';
+    File('${s.recovery.directory.path}/$name').writeAsBytesSync(png);
+    await s.insertPlaced(() => s.run('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/$name')}));
+    return true;
   }
 
   // ------------------------------------------------------------ menus
@@ -513,8 +598,18 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.tab) run = () => _switch((_active + (shift ? _tabs.length - 1 : 1)) % _tabs.length);
       }
     } else if (s != null) {
+      // PowerPoint's Alt+K: the transitions, with the keyboard in them.
+      if (hw.isAltPressed && k == LogicalKeyboardKey.keyK && s.deck != null) {
+        run = () {
+          setState(() => _group = 'Transitions');
+          WidgetsBinding.instance.addPostFrameCallback((_) => _panelFocus.requestFocus());
+        };
+      }
+      // Alt+Down opens the list of a cell that has one, as in Excel.
+      if (hw.isAltPressed && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
-      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
+      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift || hw.isAltPressed ? s.part : 0, presenter: hw.isAltPressed, palette: _p);
+      if (k == LogicalKeyboardKey.f7 && s.kind == DocKind.text) run = () => Doer(_ctx, _p, s).spellingPanel();
     }
     if (run == null) return KeyEventResult.ignored;
     run();
@@ -540,7 +635,8 @@ class _FoundryAppState extends State<FoundryApp> {
           return KeyEventResult.handled;
         }
         if (k == LogicalKeyboardKey.keyV) {
-          _paste(s, plain: shift);
+          // In a sheet, Ctrl+Shift+V is Excel's paste of values.
+          shift && s.kind == DocKind.sheet ? pasteValues(Doer(_ctx, _p, s)) : _paste(s, plain: shift);
           return KeyEventResult.handled;
         }
       }
@@ -548,10 +644,14 @@ class _FoundryAppState extends State<FoundryApp> {
       if (command != null) {
         if (command == 'comment') {
           Doer(_ctx, _p, s).comment();
+        } else if (command == 'format') {
+          numberFormatPanel(Doer(_ctx, _p, s));
         } else if (command == 'link') {
           Doer(_ctx, _p, s).link();
-        } else {
+        } else if (command.startsWith('.uno:')) {
           s.run(command);
+        } else {
+          s.run('.uno:StyleApply', {'Style': ('string', command), 'FamilyName': ('string', 'ParagraphStyles')});
         }
         return KeyEventResult.handled;
       }
@@ -560,6 +660,8 @@ class _FoundryAppState extends State<FoundryApp> {
     if (key == null) return KeyEventResult.ignored;
     s.engine.key(e is KeyUpEvent ? 1 : 0, key.$1, key.$2);
     final code = key.$2 & 0x0FFF;
+    // Printable keys, Delete, Backspace and F2 are what would change a cell.
+    if (e is! KeyUpEvent && !ctrl && (key.$1 != 0 || code == 1286 || code == 1283 || code == 769)) _warnLocked(s);
     if (e is! KeyUpEvent && (key.$1 != 0 || code == 1280 || code == 1283 || code == 1286 || code == 1282)) s.touched();
     return KeyEventResult.handled;
   }
@@ -567,6 +669,11 @@ class _FoundryAppState extends State<FoundryApp> {
   String? _shortcut(DocKind kind, LogicalKeyboardKey k, {required bool shift, required bool alt}) {
     if (alt) {
       if (k == LogicalKeyboardKey.keyM) return 'comment';
+      // Word's: Heading 1 to 3, and back to body text.
+      if (kind == DocKind.text) {
+        final level = [LogicalKeyboardKey.digit0, LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2, LogicalKeyboardKey.digit3].indexOf(k);
+        if (level >= 0) return level == 0 ? 'Text body' : 'Heading $level';
+      }
       return null;
     }
     if (k == LogicalKeyboardKey.keyK) return 'link';
@@ -578,10 +685,13 @@ class _FoundryAppState extends State<FoundryApp> {
     if (k == LogicalKeyboardKey.keyU) return '.uno:Underline';
     if (shift && k == LogicalKeyboardKey.keyE) return '.uno:TrackChanges';
     if (kind == DocKind.sheet) {
+      if (k == LogicalKeyboardKey.digit1) return 'format';
       if (shift && k == LogicalKeyboardKey.keyL) return '.uno:DataFilterAutoFilter';
+      if (k == LogicalKeyboardKey.digit9 || k == LogicalKeyboardKey.parenthesisLeft) return shift ? '.uno:ShowRow' : '.uno:HideRow';
       return null;
     }
     if (kind == DocKind.slides && k == LogicalKeyboardKey.keyM) return '.uno:InsertPage';
+    if (kind == DocKind.slides && k == LogicalKeyboardKey.keyG) return shift ? '.uno:FormatUngroup' : '.uno:FormatGroup';
     if (k == LogicalKeyboardKey.keyL) return '.uno:LeftPara';
     if (k == LogicalKeyboardKey.keyE) return '.uno:CenterPara';
     if (k == LogicalKeyboardKey.keyR) return '.uno:RightPara';
@@ -813,7 +923,9 @@ class _FoundryAppState extends State<FoundryApp> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-              child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+              child: group == 'Transitions' && s.deck != null
+                  ? TransitionBar(palette: _p, session: s, page: _pageFocus)
+                  : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
             ),
             if (_find) FindBar(palette: _p, session: s, replace: _replace, onClose: () {
               setState(() => _find = false);
@@ -823,6 +935,13 @@ class _FoundryAppState extends State<FoundryApp> {
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (s.kind == DocKind.slides) SlideList(palette: _p, session: s),
+                if (s.kind == DocKind.text)
+                  ValueListenableBuilder(
+                    valueListenable: headingsShown,
+                    builder: (context, shown, _) => shown
+                        ? HeadingsPanel(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, onClose: () => headingsShown.value = false)
+                        : const SizedBox.shrink(),
+                  ),
                 Expanded(
                   child: Focus(
                     focusNode: _pageFocus,
@@ -831,6 +950,17 @@ class _FoundryAppState extends State<FoundryApp> {
                     child: _page(tab),
                   ),
                 ),
+                if (group == 'Transitions' && s.deck != null)
+                  TransitionPanel(
+                      key: ValueKey('transitions ${s.engine.pid}'),
+                      palette: _p,
+                      session: s,
+                      page: _pageFocus,
+                      focus: _panelFocus,
+                      onClose: () {
+                        setState(() => _group = 'Home');
+                        _pageFocus.requestFocus();
+                      }),
                 if (_review)
                   ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
                     setState(() => _review = false);

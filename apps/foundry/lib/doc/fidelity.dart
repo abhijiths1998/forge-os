@@ -4,11 +4,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'cells.dart';
+import 'media.dart';
+
 /// The formats that are a zip of XML, which is what can be looked into.
 const ooxml = {'docx', 'docm', 'dotx', 'dotm', 'xlsx', 'xlsm', 'xltx', 'xltm', 'pptx', 'pptm', 'potx', 'ppsx'};
 
 /// The parts of a zip by name; null if it is not one (a locked Office file is
-/// not). Parts over 64 MB are listed but left empty.
+/// not), or too large to be looked through.
 Map<String, Uint8List>? unzip(Uint8List bytes) {
   try {
     final data = ByteData.sublistView(bytes);
@@ -32,10 +35,12 @@ Map<String, Uint8List>? unzip(Uint8List bytes) {
       final name = utf8.decode(bytes.sublist(at + 46, at + 46 + nameLength), allowMalformed: true);
       final start = local + 30 + data.getUint16(local + 26, Endian.little) + data.getUint16(local + 28, Endian.little);
       total += size;
-      if (total > 512 << 20) return null; // A file made to fill memory.
+      // A file made to fill memory, or one too big to compare: said to be
+      // unchecked, never half checked.
+      if (total > 1 << 30 || (size > 256 << 20 && name.endsWith('.xml'))) return null;
       final raw = Uint8List.sublistView(bytes, start, start + packed);
-      out[name] = size > 64 << 20
-          ? Uint8List(0)
+      out[name] = size > 256 << 20
+          ? Uint8List(0) // A film or a picture; only its being there counts.
           : method == 0
               ? raw
               : Uint8List.fromList(ZLibDecoder(raw: true).convert(raw));
@@ -55,6 +60,12 @@ class Inventory {
   final styles = <String>{};
   final fonts = <String>{};
 
+  /// The kinds of relationship between parts, for what has no name here.
+  final kinds = <String>{};
+
+  /// A workbook's sheets, cell by cell.
+  List<Sheet> book = const [];
+
   void add(String what, int n) {
     if (n > 0) counts[what] = (counts[what] ?? 0) + n;
   }
@@ -68,6 +79,8 @@ Inventory? inventory(Uint8List bytes) {
   final usedStyles = <String>{};
 
   int count(String text, String pattern) => RegExp(pattern).allMatches(text).length;
+
+  if (parts.containsKey('xl/workbook.xml')) inv.book = sheets(parts);
 
   for (final MapEntry(key: name, value: body) in parts.entries) {
     void part(String what, String pattern) {
@@ -90,6 +103,11 @@ Inventory? inventory(Uint8List bytes) {
     part('data kept for other programs', r'^customXml/item\d+\.xml$');
     part('slide masters', r'^ppt/slideMasters/[^/]*\.xml$');
 
+    if (name.endsWith('.rels')) {
+      for (final m in RegExp(r'<Relationship [^>]*?Type="[^"]*/([^"/]+)"').allMatches(utf8.decode(body, allowMalformed: true))) {
+        inv.kinds.add(m[1]!);
+      }
+    }
     if (!name.endsWith('.xml') && !name.endsWith('.vml')) continue;
     // What an older program would be shown in its place is not a second one.
     final xml = utf8.decode(body, allowMalformed: true).replaceAll(RegExp(r'<mc:Fallback[ >].*?</mc:Fallback>', dotAll: true), '');
@@ -116,7 +134,7 @@ Inventory? inventory(Uint8List bytes) {
 
     for (final m in RegExp(r'<(?:w:t|w:delText|a:t|t)(?: [^>]*)?>([^<]*)<').allMatches(shown)) {
       // "<header>" and the like are a page's stand-ins, not its words.
-      inv.words.addAll(_unescape(m[1]!).split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !(w.startsWith('<') && w.endsWith('>'))));
+      inv.words.addAll(unescape(m[1]!).split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !(w.startsWith('<') && w.endsWith('>'))));
     }
     for (final m in RegExp(r'<(?:w:rFonts [^>]*?w:ascii|a:latin [^>]*?typeface|rFont [^>]*?val)="([^"+][^"]*)"').allMatches(xml)) {
       if (!name.contains('theme') && !name.endsWith('styles.xml') && !name.contains('slideMaster') && !name.contains('slideLayout')) inv.fonts.add(m[1]!);
@@ -171,10 +189,10 @@ Inventory? inventory(Uint8List bytes) {
     } else if (name.startsWith('ppt/')) {
       if (RegExp(r'^ppt/slides/slide\d+\.xml$').hasMatch(name)) {
         inv.add('slides', 1);
-        for (final m in RegExp(r'<p:(fade|cut|wipe|push|dissolve|cover|pull|split|wheel|zoom|blinds|checker|comb|randomBar|strips|circle|diamond|plus|wedge|newsflash|random)[ />]').allMatches(xml)) {
+        for (final m in RegExp(r'<p:transition\b[^>]*?(?<!/)>\s*<p\d*:(?!sndAc|extLst)([A-Za-z]+)').allMatches(xml)) {
           inv.add('${m[1]} transitions', 1);
         }
-        inv.add('slide transitions', RegExp(r'<p:transition[^>]*[^/]>\s*<(?!p:sndAc|p:extLst)').hasMatch(xml) ? 1 : 0);
+        inv.add('transition sounds', count(xml, r'<p:sndAc>'));
         inv.add('animations', count(xml, r'<p:(anim|animEffect|animMotion|animRot|animScale|animClr|set)[ >]'));
         inv.add('tables', count(xml, r'<a:tbl>'));
         inv.add('hidden slides', count(xml, r'<p:sld [^>]*show="(0|false)"'));
@@ -197,11 +215,28 @@ Inventory? inventory(Uint8List bytes) {
   return inv;
 }
 
-String _unescape(String s) => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&apos;', "'").replaceAll('&amp;', '&');
+/// Kinds of part that are either counted by name above, or written anew by
+/// every program that saves (indexes, settings, thumbnails): their going says
+/// nothing. Any other kind that is gone is told of.
+const _knownKinds = {
+  'officeDocument', 'core-properties', 'extended-properties', 'custom-properties', 'thumbnail', //
+  'styles', 'stylesWithEffects', 'theme', 'themeOverride', 'settings', 'webSettings', 'fontTable', 'numbering', //
+  'sharedStrings', 'calcChain', 'printerSettings', 'volatileDependencies', 'sheetMetadata', //
+  'presProps', 'viewProps', 'tableStyles', 'notesMaster', 'notesSlide', 'handoutMaster', 'commentAuthors', 'authors', //
+  'worksheet', 'slide', 'slideLayout', 'slideMaster', 'drawing', 'vmlDrawing', 'header', 'footer', //
+  'chartStyle', 'chartColorStyle', 'chartUserShapes', //
+  'chart', 'comments', 'commentsExtended', 'commentsIds', 'commentsExtensible', 'people', 'footnotes', 'endnotes', //
+  'table', 'pivotTable', 'pivotCacheDefinition', 'pivotCacheRecords', 'externalLink', 'externalLinkPath', 'hyperlink', //
+  'vbaProject', 'diagramData', 'diagramLayout', 'diagramQuickStyle', 'diagramColors', 'diagramDrawing', //
+  'package', 'oleObject', 'image', 'video', 'audio', 'media', 'font', 'control', 'ctrlProp', 'activeXControlBinary', //
+  'slicer', 'slicerCache', 'timeline', 'timelineCacheDefinition', 'threadedComment', 'person', //
+  'customXml', 'customXmlProps', 'connections', 'queryTable', 'origin', 'signature',
+};
 
 /// What [before] held that [after] does not, in words for the user.
 List<String> losses(Inventory before, Inventory after) {
-  final out = <String>[];
+  // A changed number is worse than anything lost beside it: first.
+  final out = <String>[...cellChanges(before.book, after.book)];
   for (final MapEntry(key: what, value: n) in before.counts.entries) {
     final left = after.counts[what] ?? 0;
     if (left < n) out.add(left == 0 ? what : 'some $what (${n - left} of $n)');
@@ -214,6 +249,8 @@ List<String> losses(Inventory before, Inventory after) {
   if (styles.isNotEmpty) out.add('styles (${some(styles)})');
   final fonts = before.fonts.difference(after.fonts);
   if (fonts.isNotEmpty) out.add('the font choice ${some(fonts)}');
+  final gone = before.kinds.difference(after.kinds).difference(_knownKinds);
+  if (gone.isNotEmpty) out.add('something Foundry does not recognise (${some(gone)})');
   return out;
 }
 
@@ -229,10 +266,24 @@ List<String>? compareFiles(String original, String made) {
 /// How one slide comes on in the show: [transition] is PowerPoint's name for
 /// it ("fade", "cut", "wipe"…), null when it has none.
 class SlideInfo {
-  const SlideInfo({this.transition, this.time = Duration.zero, this.hidden = false});
-  final String? transition;
-  final Duration time;
+  const SlideInfo({this.hidden = false, this.notes = '', this.media = const []});
   final bool hidden;
+  final List<SlideMedia> media;
+
+  /// The speaker's notes, a line to each paragraph.
+  final String notes;
+}
+
+/// The words of a notes page: its body's paragraphs.
+String notesText(String xml) {
+  for (final shape in RegExp(r'<p:sp>.*?</p:sp>', dotAll: true).allMatches(xml)) {
+    if (!RegExp(r'<p:ph\b[^>]*type="body"').hasMatch(shape[0]!)) continue;
+    return [
+      for (final p in RegExp(r'<a:p>.*?</a:p>|<a:p/>', dotAll: true).allMatches(shape[0]!))
+        unescape(RegExp(r'<a:t>([^<]*)</a:t>|<a:br\b').allMatches(p[0]!).map((m) => m[1] ?? '\n').join()),
+    ].join('\n').trim();
+  }
+  return '';
 }
 
 /// The slides of a .pptx in the order they are shown.
@@ -245,14 +296,27 @@ List<SlideInfo> slideShow(Uint8List pptx) {
     for (final m in RegExp(r'<Relationship [^>]*>').allMatches(text('ppt/_rels/presentation.xml.rels')))
       attribute(m[0]!, 'Id'): attribute(m[0]!, 'Target')?.replaceFirst('/ppt/', ''),
   };
+  final page = RegExp(r'<p:sldSz [^>]*>').firstMatch(text('ppt/presentation.xml'))?[0] ?? '';
+  final wide = int.tryParse(attribute(page, 'cx') ?? '') ?? 0, high = int.tryParse(attribute(page, 'cy') ?? '') ?? 0;
   return [
     for (final m in RegExp(r'<p:sldId [^>]*>').allMatches(text('ppt/presentation.xml')))
       () {
-        final xml = text('ppt/${targets[attribute(m[0]!, 'r:id')]}');
-        final t = RegExp(r'<p:transition([^>]*)(?<!/)>\s*<(?:p\d*:)?(?!sndAc|extLst)([A-Za-z]+)').firstMatch(xml);
-        final speed = t == null ? null : attribute(t[1]!, 'spd');
-        final ms = t == null ? 0 : int.tryParse(attribute(t[1]!, 'p14:dur') ?? '') ?? (speed == 'slow' ? 1000 : speed == 'med' ? 750 : 500);
-        return SlideInfo(transition: t?[2], time: Duration(milliseconds: ms.clamp(0, 5000)), hidden: RegExp(r'<p:sld [^>]*show="(0|false)"').hasMatch(xml));
+        final slide = targets[attribute(m[0]!, 'r:id')] ?? '';
+        final xml = text('ppt/$slide');
+        final rels = text('ppt/${slide.replaceFirst('slides/', 'slides/_rels/')}.rels');
+        final notes = RegExp(r'Target="(?:\.\./|/ppt/)(notesSlides/[^"]+)"').firstMatch(rels)?[1];
+        final media = <SlideMedia>[];
+        for (final pic in RegExp(r'<p:pic>.*?</p:pic>', dotAll: true).allMatches(xml)) {
+          final file = RegExp(r'<a:(video|audio)File [^>]*r:link="([^"]*)"').firstMatch(pic[0]!);
+          final off = RegExp(r'<a:off x="(-?\d+)" y="(-?\d+)"').firstMatch(pic[0]!);
+          final ext = RegExp(r'<a:ext cx="(\d+)" cy="(\d+)"').firstMatch(pic[0]!);
+          if (file == null || off == null || ext == null || wide <= 0 || high <= 0) continue;
+          final target = RegExp('Id="${RegExp.escape(file[2]!)}"[^>]*Target="(?:\\.\\./|/ppt/)(media/[^"]+)"').firstMatch(rels)?[1];
+          final bytes = parts['ppt/$target'];
+          if (bytes == null) continue;
+          media.add(SlideMedia(int.parse(off[1]!) / wide, int.parse(off[2]!) / high, int.parse(ext[1]!) / wide, int.parse(ext[2]!) / high, file[1] == 'video', bytes));
+        }
+        return SlideInfo(hidden: RegExp(r'<p:sld [^>]*show="(0|false)"').hasMatch(xml), notes: notes == null ? '' : notesText(text('ppt/$notes')), media: media);
       }(),
   ];
 }

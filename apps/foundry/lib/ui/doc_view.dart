@@ -11,6 +11,7 @@ import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/keys.dart';
 import '../doc/session.dart';
+import 'sheet_list.dart';
 import '../engine/engine.dart';
 
 /// Zoom and scroll of one tab, and the view's size, kept when it is not shown.
@@ -23,6 +24,10 @@ class ViewState extends ChangeNotifier {
   /// A sheet's frozen columns and rows, in twips; the headers work it out.
   Size frozenTwips = Size.zero;
   bool fitted = false;
+
+  /// The zoom a slide was last fitted at: while it is still that, it is fitted
+  /// again when the room changes, as when a panel opens beside it.
+  double? fit;
 
   /// Twips across one 512 px tile.
   int get tileTwips => max(32, (512 * 1440 / (96 * zoom * dpr)).round());
@@ -90,17 +95,22 @@ class _DocViewState extends State<DocView> {
   /// A sheet has no edge of its own around it.
   double get _margin => s.kind == DocKind.sheet ? 0 : 24;
 
+  /// A text page that fits, though not with its margins: nothing to scroll
+  /// sideways to, so the margins give way.
+  bool get _fitsAcross => s.kind == DocKind.text && s.width * v.scale <= v.size.width;
+
   Size get _content {
     final k = v.scale;
     var w = s.width * k + 2 * _margin, h = s.height * k + 2 * _margin;
     // Room to go on past the last used cell.
     if (s.kind == DocKind.sheet) (w, h) = (w + v.size.width, h + v.size.height);
+    if (_fitsAcross) w = min(w, v.size.width);
     return Size(w, h);
   }
 
   Offset get _origin {
-    final spare = v.size.width - _content.width;
-    final centred = s.kind != DocKind.sheet && spare > 0 ? spare / 2 : 0.0;
+    final spare = v.size.width - s.width * v.scale - 2 * _margin;
+    final centred = s.kind != DocKind.sheet && (spare > 0 || _fitsAcross) ? spare / 2 : 0.0;
     var vertical = 0.0;
     if (s.kind == DocKind.slides && v.size.height > _content.height) vertical = (v.size.height - _content.height) / 2;
     return Offset(_margin + centred, _margin + vertical) - v.scroll;
@@ -211,6 +221,8 @@ class _DocViewState extends State<DocView> {
 
   void _down(PointerDownEvent e) {
     widget.focus.requestFocus();
+    // The list's arrow is pressed, not the cell under it.
+    if (s.listArrow?.contains(e.localPosition) ?? false) return;
     // A scrollbar is being taken hold of, not what is under it.
     final at = e.localPosition, c = _content;
     if ((c.height > v.size.height + 1 && at.dx > v.size.width - 14) || (c.width > v.size.width + 1 && at.dy > v.size.height - 14)) return;
@@ -324,12 +336,15 @@ class _DocViewState extends State<DocView> {
       v.size = box.biggest;
       v.dpr = dpr;
       if (s.width <= 0) return Center(child: CircularProgressIndicator(color: p.accent));
-      if (!v.fitted) {
+      final slide = s.kind == DocKind.slides;
+      if (!v.fitted || slide && v.zoom == v.fit) {
         // A page wider than the window, or a slide, is fitted to it.
         v.fitted = true;
         final wide = (v.size.width - 48) / (s.width * 96 / 1440);
         if (s.kind == DocKind.slides) {
-          v.zoom = min(wide, (v.size.height - 48) / (s.height * 96 / 1440)).clamp(0.25, 3.0);
+          final z = min(wide, (v.size.height - 48) / (s.height * 96 / 1440)).clamp(0.25, 3.0);
+          if (z != v.zoom) v.scroll = Offset.zero;
+          v.zoom = v.fit = z;
         } else if (s.kind == DocKind.text) {
           v.zoom = wide.clamp(0.25, 1.2);
         }
@@ -344,7 +359,7 @@ class _DocViewState extends State<DocView> {
       List<Widget> page(Offset origin) => [
             // Page white until the first picture of each place arrives.
             if (s.kind != DocKind.text)
-              Positioned(left: origin.dx, top: origin.dy, width: _content.width - 2 * _margin, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
+              Positioned(left: origin.dx, top: origin.dy, width: s.kind == DocKind.sheet ? _content.width : s.width * k, height: _content.height - 2 * _margin, child: const ColoredBox(color: Colors.white)),
             for (final t in placed)
               Positioned(
                 key: ValueKey(t.texture),
@@ -401,6 +416,15 @@ class _DocViewState extends State<DocView> {
                 if (f.width > 0 && f.height > 0) held(Offset.zero & f, Offset.zero),
                 if (f.height > 0) Positioned(left: 0, right: 0, top: f.height - 0.5, height: 1.5, child: ColoredBox(color: rule)),
                 if (f.width > 0) Positioned(top: 0, bottom: 0, left: f.width - 0.5, width: 1.5, child: ColoredBox(color: rule)),
+                if (s.kind == DocKind.sheet && s.cell != null)
+                  ListArrow(
+                    key: ValueKey(s),
+                    session: s,
+                    palette: p,
+                    focus: widget.focus,
+                    cell: Rect.fromLTWH(s.cell!.left * k, s.cell!.top * k, s.cell!.width * k, s.cell!.height * k)
+                        .shift(Offset(s.cell!.left * k < f.width ? 0 : origin.dx, s.cell!.top * k < f.height ? 0 : origin.dy)),
+                  ),
                 _scrollbar(Axis.vertical),
                 _scrollbar(Axis.horizontal),
               ]),

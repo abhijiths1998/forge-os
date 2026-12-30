@@ -5,12 +5,27 @@
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/arrange.dart';
+import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
+import '../doc/smartart.dart';
+import '../doc/themes.dart';
 import '../engine/engine.dart';
+import 'animation_tools.dart';
 import 'borders.dart';
+import 'chart_tools.dart';
 import 'dialogs.dart';
+import 'master_panel.dart';
 import 'file_picker.dart';
+import 'present.dart';
+import 'headings.dart';
+import 'pivot_tools.dart';
+import 'print.dart';
+import 'sheet_panels.dart';
+import 'sheet_tools.dart';
+import 'spelling.dart';
+import 'writer_tools.dart';
 
 /// A toolbar entry. [toggle] is the command whose state lights it.
 class Act {
@@ -67,25 +82,93 @@ class Doer {
     if (c != null) run(command, {arg: ('long', c)});
   }
 
+  /// PowerPoint's Arrange: for the shapes that are selected (Shift+click
+  /// takes several), and the slide's own place.
+  Future<void> arrange() async {
+    final what = await pickOne(context, palette, 'Arrange', [...arrangements.keys, 'Move slide up', 'Move slide down']);
+    if (what == null) return;
+    final command = arrangements[what];
+    if (command != null) {
+      run(command);
+    } else {
+      await session.moveSlide(session.part, session.part + (what == 'Move slide up' ? -1 : 1));
+    }
+  }
+
   Future<void> table() async {
     final v = await prompt(context, palette, 'Insert table', ['Columns', 'Rows'], initial: ['3', '3'], ok: 'Insert');
     if (v == null) return;
     final c = int.tryParse(v[0]) ?? 0, r = int.tryParse(v[1]) ?? 0;
-    if (c > 0 && r > 0 && c <= 64 && r <= 1000) run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)});
+    if (c > 0 && r > 0 && c <= 64 && r <= 1000) {
+      await session.insertPlaced(() => run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)}), 'wide');
+    }
   }
 
   Future<void> picture() async {
     final path = await pickFile(context, palette, title: 'Insert picture', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'tif', 'tiff']);
     if (path == null) return;
     try {
-      run('.uno:InsertGraphic', {'FileName': ('string', await session.bring(path))});
+      final url = await session.bring(path);
+      await session.insertPlaced(() => run('.uno:InsertGraphic', {'FileName': ('string', url)}));
     } catch (e) {
       await say('The picture could not be added', '$e');
     }
   }
 
+  Future<void> media() async {
+    final path = await pickFile(context, palette, title: 'Insert video or sound', extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'ogg', 'm4a', 'flac']);
+    if (path == null) return;
+    try {
+      final url = await session.bring(path);
+      await session.insertPlaced(() => session.run('.uno:InsertAVMedia', {'URL': ('string', url), 'IsLink': ('boolean', false)}));
+    } catch (e) {
+      await say('It could not be added', '$e');
+    }
+  }
+
+  Future<void> smartArt() async {
+    final kind = await pickOne(context, palette, 'SmartArt', smartKinds.keys.toList());
+    if (kind == null || !context.mounted) return;
+    final typed = await prompt(context, palette, '$kind: the words', [kind == 'Hierarchy' ? 'One a line; indent what goes under' : 'One a line'],
+        initial: [kind == 'Hierarchy' ? 'Lead\n  First\n  Second' : 'First\nSecond\nThird'], ok: 'Insert', lines: 8);
+    final items = smartItems(typed?[0] ?? '');
+    if (items.isEmpty || session.closed) return;
+    // Out of any text first, or it is pasted into the words.
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+    // Twips to centimetres.
+    const cm = 2.54 / 1440;
+    final name = '$smartName${smartKinds[kind]}-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+    await session.insertPlaced(() {
+      session.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste(kind, items, session.width * cm * 0.6, session.height * cm * 0.6, name)});
+      session.touched();
+    }, 'box');
+  }
+
+  Future<void> themes() async {
+    if (session.deck == null) return say('Themes', 'Themes are only kept in PowerPoint files (.pptx).');
+    final name = await pickOne(context, palette, 'Themes', slideThemes.keys.toList(), current: session.deck!.theme);
+    if (name == null || session.closed) return;
+    try {
+      await session.applyTheme(name);
+    } on StepError catch (e) {
+      await say('The theme could not be applied', e.message);
+    }
+  }
+
+  Future<void> slideMaster() async {
+    try {
+      await editSlideMaster(context, palette, session);
+    } on StepError catch (e) {
+      await say('The slide master could not be changed', e.message);
+    }
+  }
+
   Future<void> link() async {
     final selected = (await session.engine.copy())['text/plain;charset=utf-8'] ?? '';
+    session.held = null;
     if (!context.mounted) return;
     final v = await prompt(context, palette, 'Link', ['Text', 'Address'], initial: [session.kind == DocKind.sheet ? '' : selected, ''], ok: 'Insert');
     if (v == null || v[1].isEmpty) return;
@@ -133,25 +216,18 @@ class Doer {
     if (back.isNotEmpty) go(back);
   }
 
-  /// Said plainly rather than left to be searched for.
-  Future<void> chartHelp() => ask(
-      context,
-      palette,
-      'Charts cannot be changed here',
-      session.kind == DocKind.sheet
-          ? 'Foundry inserts column charts. To show other cells, delete the chart, select them and insert it again. Its type can only be changed in another program.'
-          : 'Foundry inserts a column chart with sample numbers. Its type and numbers can only be changed in another program.',
-      ['Close']);
-
   /// A column chart: of the selected cells in a sheet, of sample numbers
   /// elsewhere. LibreOffice starts its wizard, which a LibreOfficeKit window
   /// cannot show, and leaves the chart open for editing: Escape puts it down.
   Future<void> chart() async {
-    run('.uno:InsertObjectChart');
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
-    if (session.closed) return;
-    session.engine.key(0, 0, 1281);
-    session.engine.key(1, 0, 1281);
+    // It opens for editing: once out of that it is picked, and is placed.
+    await session.insertPlaced(() async {
+      run('.uno:InsertObjectChart');
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (session.closed) return;
+      session.engine.key(0, 0, 1281);
+      session.engine.key(1, 0, 1281);
+    }, 'box');
   }
 
   Future<void> insertSheet() async {
@@ -255,7 +331,7 @@ class Doer {
 
   /// Every cell of the selection boxed, its outline only, or nothing.
   Future<void> borders() async {
-    final how = await pickOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
+    final how = await chooseOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
     if (how != null) session.run('.uno:SetBorderStyle', null, borderArguments(how));
   }
 }
@@ -285,8 +361,8 @@ void _nothing(Doer d) {}
 bool isGap(Act a) => identical(a, _gap);
 
 List<Act> _clipboard() => [
-      _u('Undo', Icons.undo_rounded, '.uno:Undo', key: 'Ctrl+Z'),
-      _u('Redo', Icons.redo_rounded, '.uno:Redo', key: 'Ctrl+Y'),
+      Act('Undo', Icons.undo_rounded, (d) => d.run('.uno:Undo'), key: 'Ctrl+Z'),
+      Act('Redo', Icons.redo_rounded, (d) => d.run('.uno:Redo'), key: 'Ctrl+Y'),
       _gap,
     ];
 
@@ -326,6 +402,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Superscript', Icons.superscript_rounded, '.uno:SuperScript', toggle: '.uno:SuperScript'),
             _u('Subscript', Icons.subscript_rounded, '.uno:SubScript', toggle: '.uno:SubScript'),
             _u('Clear formatting', Icons.format_clear_rounded, '.uno:ResetAttributes'),
+            _look('Format painter', Icons.format_paint_outlined, '.uno:FormatPaintbrush', toggle: '.uno:FormatPaintbrush'),
             _gap,
             ..._align(),
             ..._lists(),
@@ -333,9 +410,11 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           ],
           'Insert': [
             Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
+            Act('Text box or shape', Icons.category_outlined, (d) => d.shapeOrBox(), text: true),
+            Act('Equation', Icons.calculate_outlined, (d) => d.equation(), text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
-            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
+            Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), key: 'Ctrl+Alt+M', text: true),
             _gap,
@@ -343,11 +422,12 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Header', Icons.vertical_align_top_rounded, (d) => d.run('.uno:InsertPageHeader', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
             Act('Footer', Icons.vertical_align_bottom_rounded, (d) => d.run('.uno:InsertPageFooter', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
             _u('Page number', Icons.pin_outlined, '.uno:InsertPageNumberField', text: true),
-            _u('Footnote', Icons.notes_rounded, '.uno:InsertFootnote', text: true),
             Act('Symbol', Icons.emoji_symbols_rounded, (d) => d.symbol()),
           ],
           'Layout': [
             Act('Page setup', Icons.description_outlined, (d) => d.pageSetup(), text: true),
+            Act('Page colour', Icons.format_color_fill_rounded, (d) => d.pageColour(), text: true),
+            Act('Watermark', Icons.water_drop_outlined, (d) => d.watermark(), text: true),
             Act('Columns', Icons.view_column_outlined, (d) => d.columns(), text: true),
             ..._spacing(),
             _gap,
@@ -358,13 +438,24 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Delete row', Icons.delete_sweep_outlined, '.uno:DeleteRows'),
             _u('Delete column', Icons.delete_outline_rounded, '.uno:DeleteColumns'),
             _u('Merge cells', Icons.merge_type_rounded, '.uno:MergeCells'),
+            Act('Table borders', Icons.border_all_rounded, (d) => d.borders()),
+            Act('Cell shading', Icons.format_color_fill_rounded, (d) => d.cellShading()),
+          ],
+          'References': [
+            Act('Table of contents', Icons.toc_rounded, (d) => d.tableOfContents(), text: true),
+            _u('Footnote', Icons.notes_rounded, '.uno:InsertFootnote', text: true),
+            Act('Caption', Icons.label_outline_rounded, (d) => d.caption(), text: true),
+            Act('Cross-reference', Icons.south_east_rounded, (d) => d.crossReference(), text: true),
+            Act('Mail merge', Icons.mail_outline_rounded, (d) => d.mailMergePanel(), text: true),
           ],
           'Review': _review(tracked: true),
-          'View': _view(),
+          'View': [Act('Headings', Icons.segment_rounded, (d) => headingsShown.value = !headingsShown.value, text: true), ..._view()],
         },
       DocKind.sheet => {
           'Home': [
             ..._clipboard(),
+            Act('Paste values', Icons.content_paste_go_rounded, pasteValues, key: 'Ctrl+Shift+V'),
+            _gap,
             ..._character(),
             Act('Fill colour', Icons.format_color_fill_rounded, (d) => d.colour('.uno:BackgroundColor', 'BackgroundColor', 'Fill colour')),
             Act('Borders', Icons.border_all_rounded, (d) => d.borders()),
@@ -375,19 +466,22 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Wrap text', Icons.wrap_text_rounded, '.uno:WrapText', toggle: '.uno:WrapText'),
             _u('Merge', Icons.merge_type_rounded, '.uno:ToggleMergeCells', toggle: '.uno:ToggleMergeCells'),
             _gap,
+            Act('Number format', Icons.pin_rounded, numberFormatPanel, key: 'Ctrl+1'),
             _u('Currency', Icons.attach_money_rounded, '.uno:NumberFormatCurrency'),
             _u('Percent', Icons.percent_rounded, '.uno:NumberFormatPercent'),
             _u('Date', Icons.calendar_today_rounded, '.uno:NumberFormatDate'),
             _u('Plain number', Icons.numbers_rounded, '.uno:NumberFormatStandard'),
             _u('More decimals', Icons.exposure_plus_1_rounded, '.uno:NumberFormatIncDecimals'),
             _u('Fewer decimals', Icons.exposure_neg_1_rounded, '.uno:NumberFormatDecDecimals'),
-            _look('Conditional formatting', Icons.gradient_rounded, '.uno:ConditionalFormatDialog'),
+            Act('Conditional formatting', Icons.gradient_rounded, conditionPanel),
             Act('Cell style', Icons.style_outlined, (d) => d.style()),
+            Act('Hide or show', Icons.visibility_off_outlined, hideOrShow, text: true),
           ],
           'Insert': [
+            Act('Pivot table', Icons.pivot_table_chart_rounded, (d) => d.pivotTable(), text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
-            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
+            Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
             _gap,
@@ -411,8 +505,22 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Ungroup rows', Icons.unfold_more_rounded, (d) => d.run('.uno:Ungroup', {'RowOrCol': ('string', 'R')}), text: true),
             _u('Hide group', Icons.visibility_off_outlined, '.uno:HideDetail', text: true),
             _u('Show group', Icons.visibility_outlined, '.uno:ShowDetail', text: true),
+            _gap,
+            Act('Text to columns', Icons.view_week_outlined, textToColumns, text: true),
+            Act('Remove duplicates', Icons.playlist_remove_rounded, removeDuplicatesPanel, text: true),
+            Act('Validation', Icons.rule_rounded, validationPanel, text: true),
+            Act('Names', Icons.label_outline_rounded, namesPanel, text: true),
           ],
-          'Review': _review(),
+          'Page layout': [
+            Act('Page setup', Icons.description_outlined, pageSetupPanel, text: true),
+            Act('Print area', Icons.crop_free_rounded, printAreaMenu, text: true),
+            Act('Print', Icons.print_outlined, (d) => printDocument(d.context, d.palette, d.session), key: 'Ctrl+P', text: true),
+          ],
+          'Review': [
+            ..._review(),
+            _gap,
+            Act('Protect sheet', Icons.lock_outline_rounded, protectPanel, text: true),
+          ],
           'View': [
             _u('Freeze panes', Icons.grid_on_rounded, '.uno:FreezePanes', toggle: '.uno:FreezePanes', text: true),
             Act('Freeze first row', Icons.horizontal_rule_rounded, (d) => d.freezeAt('A2'), text: true),
@@ -426,6 +534,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Duplicate', Icons.copy_rounded, '.uno:DuplicatePage', text: true),
             _u('Delete slide', Icons.delete_outline_rounded, '.uno:DeletePage'),
             Act('Layout', Icons.dashboard_outlined, (d) => d.layout(), text: true),
+            Act('Arrange', Icons.align_horizontal_left_rounded, (d) => d.arrange(), text: true),
             _gap,
             ..._character(),
             ..._align(),
@@ -434,8 +543,10 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Video or sound', Icons.movie_outlined, (d) => d.media(), text: true),
+            Act('SmartArt', Icons.account_tree_outlined, (d) => d.smartArt(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
-            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
+            Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
             _shape('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
             _shape('Line', Icons.horizontal_rule_rounded, '.uno:Line'),
@@ -449,12 +560,21 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Bring forward', Icons.flip_to_front_rounded, '.uno:Forward'),
             _u('Send back', Icons.flip_to_back_rounded, '.uno:Backward'),
           ],
-          // No master slide view (the engine paints the ordinary slides there),
-          // and no transitions (.uno:SlideTransition saves none).
+          'Slide show': [
+            Act('From the start', Icons.play_arrow_rounded, (d) => present(d.context, d.session), key: 'F5', text: true),
+            Act('From this slide', Icons.play_circle_outline_rounded, (d) => present(d.context, d.session, from: d.session.part), key: 'Shift+F5', text: true),
+            Act('Presenter view', Icons.co_present_rounded, (d) => present(d.context, d.session, from: d.session.part, presenter: true), key: 'Alt+F5', text: true),
+          ],
+          // Its toolbar and gallery are in transition_panel.dart.
+          'Transitions': [],
+          // No master slide view (the engine paints the ordinary slides there).
           'Design': [
+            Act('Themes', Icons.palette_outlined, (d) => d.themes(), text: true),
+            Act('Slide master', Icons.auto_awesome_mosaic_outlined, (d) => d.slideMaster(), text: true),
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
           ],
+          'Animations': [Act('Animations', Icons.animation_rounded, (d) => d.animations(), text: true)],
           'Review': _review(),
         },
     };
@@ -462,7 +582,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
 /// Tracked changes are Writer's alone here: Calc's are not kept in .xlsx and
 /// Impress has none.
 List<Act> _review({bool tracked = false}) => [
-      _look('Spelling', Icons.spellcheck_rounded, '.uno:SpellingAndGrammarDialog', key: 'F7', text: true),
+      Act('Spelling', Icons.spellcheck_rounded, (d) => d.spellingPanel(), key: 'F7', text: true),
       _look('Mark misspellings', Icons.abc_rounded, '.uno:SpellOnline', toggle: '.uno:SpellOnline', text: true),
       Act('New comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
       if (tracked) ...[

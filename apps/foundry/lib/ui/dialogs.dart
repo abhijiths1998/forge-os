@@ -162,3 +162,13 @@ class Escapes extends StatelessWidget {
   Widget build(BuildContext context) =>
       CallbackShortcuts(bindings: {const SingleActivator(LogicalKeyboardKey.escape): onEscape}, child: child);
 }
+
+/// A few choices, each a button: no list to search. Null if put away.
+Future<String?> chooseOne(BuildContext context, ForgePalette p, String title, List<String> options) => showForge<String>(context, p,
+    title: title,
+    body: Builder(
+      builder: (context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final o in options) PillButton(palette: p, label: o, onTap: () => Navigator.pop(context, o)),
+      ]),
+    ),
+    actions: (c) => [PillButton(palette: p, label: 'Cancel', onTap: () => Navigator.pop(c))]);

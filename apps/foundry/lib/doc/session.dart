@@ -11,6 +11,8 @@ import 'dart:ui' show Rect;
 import 'package:flutter/foundation.dart';
 
 import '../engine/engine.dart';
+import 'deck.dart';
+import 'deck_session.dart';
 import 'fidelity.dart';
 import 'files.dart';
 import 'tiles.dart';
@@ -66,6 +68,36 @@ class DocSession extends ChangeNotifier {
   int cellColumn = 0, cellRow = 0;
   String cellAddress = '', cellFormula = '';
 
+  /// The words of the cells LibreOffice's own clipboard holds, so that pasting
+  /// their values takes them from there, whole.
+  String? held;
+
+  /// A short word from the app in the status bar, gone after a few seconds.
+  String note = '';
+  Timer? _noted;
+  void tell(String text) {
+    note = text;
+    _noted?.cancel();
+    _noted = Timer(const Duration(seconds: 6), () {
+      note = '';
+      if (!closed) notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Which sheets are protected, as far as it has been asked; and whether the
+  /// person has been told that typing into one does nothing.
+  final protectedSheets = <int, bool>{};
+  bool toldProtected = false;
+
+  /// Counted up when entry rules are changed, so that a list is asked anew.
+  int ruleStamp = 0;
+
+  /// Opens the selected cell's list (false if it has none), and where its
+  /// arrow stands in the view (see ui/sheet_list.dart).
+  bool Function()? openList;
+  Rect? listArrow;
+
   /// `.uno:Command` to its latest state.
   final states = <String, String>{};
   List<Map<String, Object?>> comments = [];
@@ -84,6 +116,9 @@ class DocSession extends ChangeNotifier {
   bool crashed = false;
   bool closed = false;
 
+  /// LibreOffice has said this document was unchanged.
+  bool _wasClean = false;
+
   /// Edits since the last save, and since the last recovery copy.
   bool modified = false;
   bool _unsavedCopy = false;
@@ -97,6 +132,11 @@ class DocSession extends ChangeNotifier {
 
   /// The user has been told of [losses] for a copy, and for [original] itself.
   bool toldOfLosses = false, gaveUpOriginal = false;
+
+  /// A presentation's transitions (deck.dart); null for other kinds.
+  Deck? deck;
+  late final EngineSpec spec;
+  void _setSpec(EngineSpec value) => spec = value;
 
   late final TileStore tiles = TileStore(engine.pid);
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -121,14 +161,23 @@ class DocSession extends ChangeNotifier {
         DocKind.drawing => 'sdraw',
       }}';
     }
+    // Before the engine has the file: the slides are named in its copy.
+    Deck? deck;
+    if (source != null && recover == null && deckFormats.contains(source.split('.').last.toLowerCase())) {
+      deck = Deck.prepare(File('${recovery.directory.path}/$load'));
+    }
     final engine = await Engine.start(spec, recovery.directory, load, password: password);
     final loaded = Completer<int>();
     var askedPassword = false;
-    final session = DocSession._(engine, recovery, kind ?? DocKind.text, path);
+    final session = DocSession._(engine, recovery, kind ?? DocKind.text, path).._setSpec(spec);
     session._subscriptions.add(engine.events.listen((e) {
       if (e['ev'] == 'loaded' && !loaded.isCompleted) {
         // Before the next event, which already depends on it.
         session.kind = DocKind.values[(e['type'] as int).clamp(0, 3)];
+        if (session.kind == DocKind.slides) {
+          final kept = File('${recovery.directory.path}/$deckFile');
+          session.deck = deck ?? (recover != null && kept.existsSync() ? Deck.fromJson(kept.readAsStringSync()) : Deck(owns: source == null && recover == null));
+        }
         loaded.complete(e['type'] as int);
       }
       if (e['ev'] == 'password') askedPassword = true;
@@ -164,7 +213,7 @@ class DocSession extends ChangeNotifier {
     session.original = path;
     final opened = recover == null ? source == null ? null : '${recovery.directory.path}/$load' : path;
     if (opened != null && ooxml.contains(session.format) && File(opened).existsSync()) {
-      session.losses = session._findLosses(opened);
+      session.losses = session._findLosses(spec, opened, password);
     }
     session._autosave = Timer.periodic(const Duration(seconds: 30), (_) => session.autosave());
     return session;
@@ -223,26 +272,51 @@ class DocSession extends ChangeNotifier {
   }
 
   Timer? _thumbs;
+  final _stale = <int>{};
 
   /// Fresh pictures of the slides, a moment after they stop changing.
   void thumbnail([List<int>? only]) {
     if (kind != DocKind.slides) return;
+    _stale.addAll(only ?? [for (var i = 0; i < parts.length; i++) i]);
     _thumbs?.cancel();
     _thumbs = Timer(const Duration(milliseconds: 600), () {
       if (width <= 0) return;
-      for (var i = 0; i < parts.length; i++) {
-        if (only == null || only.contains(i)) engine.send(['thumb', i, 280, (280 * height / width).round()]);
+      for (final i in _stale) {
+        if (i < parts.length) engine.send(['thumb', i, 280, (280 * height / width).round()]);
       }
+      _stale.clear();
     });
+  }
+
+  /// Told of a cell's entry rule turning a value down (see ui/entry_box.dart).
+  void Function(Map<String, Object?> box)? onBox;
+
+  final _asked = <int, bool>{};
+
+  /// The person's answer to a warning's box. If LibreOffice then does
+  /// otherwise, [onBox] is told with style "lost".
+  void answerBox(int window, bool keep) {
+    _asked[window] = keep;
+    engine.send(['box', window, keep ? 1 : 0]);
   }
 
   void _event(Map<String, Object?> e) {
     switch (e['ev']) {
+      case 'answered':
+        final asked = _asked.remove(e['window']);
+        if (asked != null && asked != e['kept']) onBox?.call({'style': 'lost'});
+      case 'box':
+        if (onBox != null) {
+          onBox!(e);
+        } else if (e['style'] == 'warning') {
+          answerBox(e['window']! as int, false);
+        }
       case 'size':
         width = (e['w'] as num).toDouble();
         height = (e['h'] as num).toDouble();
         part = kind == DocKind.text ? 0 : e['part'] as int;
         parts = (e['names'] as List).cast<String>();
+        deck?.bind(parts);
         thumbnail();
       case 'drop':
         tiles.drop(e['slot'] as int);
@@ -275,7 +349,16 @@ class DocSession extends ChangeNotifier {
           final name = data.substring(0, i), value = data.substring(i + 1);
           states[name] = value;
           _frozen(name, value);
-          if (name == '.uno:ModifiedStatus' && value == 'true') touched();
+          // Some files come in already "modified" by LibreOffice's own doing:
+          // only a change from clean counts, or something there to undo.
+          if (name == '.uno:ModifiedStatus') {
+            if (value == 'false') {
+              _wasClean = true;
+            } else if (_wasClean) {
+              touched();
+            }
+          }
+          if (name == '.uno:Undo' && value == 'enabled') touched();
         }
       case 12:
         searchFailed = true;
@@ -384,9 +467,50 @@ class DocSession extends ChangeNotifier {
   bool isOn(String command) => states[command] == 'true';
   String state(String command) => states[command] ?? '';
 
+  /// Whether words are being typed into something.
+  bool get typing => cursorVisible && cursor != null;
+
+  /// On a slide, words still being typed are not yet in Undo's list and not
+  /// safe under a step: the box is left first, as clicking away leaves it.
+  void endTyping() {
+    if (kind != DocKind.slides || !typing) return;
+    engine.key(0, 0, 1281);
+    engine.key(1, 0, 1281);
+    cursorVisible = false;
+  }
+
+  /// The undos asked of a presentation, one after another.
+  Future<void> undoing = Future.value();
+
+  /// [Engine.step], and the document marked changed unless it only looks.
+  Future<List<String>> step(String name, [List<Object> args = const [], bool changes = true]) async {
+    if (changes) endTyping();
+    final out = await engine.step(name, args);
+    if (changes) touched();
+    return out;
+  }
+
+  /// [Engine.api]: with [undo], a change.
+  Future<List<Object?>> api(List<Map<String, Object?>> ops, {String? undo}) async {
+    if (undo != null) endTyping();
+    final out = await engine.api(ops, undo: undo);
+    if (undo != null) touched();
+    return out;
+  }
+
   /// A command that changes the document.
   /// [json] instead of [args] for the few commands that take structures.
   void run(String command, [Map<String, (String, Object)>? args, String? json]) {
+    // What [api] changes belongs to no view, and a plain undo passes over it.
+    // There is only ever the one view, so "repair" (any view's) is safe. Not in
+    // a presentation: there it takes the engine down.
+    if ((command == '.uno:Undo' || command == '.uno:Redo') && (kind == DocKind.text || kind == DocKind.sheet)) args = {'Repair': ('boolean', true)};
+    // A presentation's undo goes its own way (deck_session.dart), unless it is
+    // of words being typed.
+    if ((command == '.uno:Undo' || command == '.uno:Redo') && kind == DocKind.slides && !typing) {
+      undoing = undoing.then((_) => stepBack(redo: command == '.uno:Redo')).catchError((Object _) {});
+      return;
+    }
     if (json != null) {
       engine.send(['uno', command, json, 1]);
     } else {
@@ -441,7 +565,9 @@ class DocSession extends ChangeNotifier {
 
   Future<void> refreshComments() async {
     final j = await _json('.uno:ViewAnnotations');
-    final list = j is Map ? j['comments'] : null;
+    var list = j is Map ? j['comments'] : null;
+    // A presentation's come named one by one, not in a list.
+    if (list is Map) list = list.values.toList();
     comments = list is List ? [for (final c in list) (c as Map).cast<String, Object?>()] : [];
     _changed();
   }
@@ -464,6 +590,7 @@ class DocSession extends ChangeNotifier {
     try {
       final error = await engine.save('new-$name', nativeExtension, lockOptions(nativeExtension, password));
       if (error == null) {
+        if (deck != null) File('${recovery.directory.path}/$deckFile').writeAsStringSync(deck!.toJson());
         File('${recovery.directory.path}/new-$name').renameSync('${recovery.directory.path}/$name');
         recovery.copyName = name;
         await recovery.describe(original: path, title: title);
@@ -477,32 +604,47 @@ class DocSession extends ChangeNotifier {
     }
   }
 
-  /// Saves the document, unchanged, beside [opened] and compares the two.
-  Future<List<String>?> _findLosses(String opened) async {
-    _saving = true;
+  Engine? _checker;
+
+  /// What opening and saving [opened] loses by itself. Another engine does the
+  /// saving, so that the one being worked in never waits for it, and nothing
+  /// done meanwhile gets into the comparison. Null if it could not be told.
+  Future<List<String>?> _findLosses(EngineSpec spec, String opened, String password) async {
+    final work = Directory('${recovery.directory.path}/check');
     try {
+      work.createSync();
       final ext = saveFormats(kind).containsKey(format) ? format : officeExtension;
-      final made = '${recovery.directory.path}/check.$ext';
-      if (await engine.save('check.$ext', ext) != null) return null;
-      final lost = await Isolate.run(() => compareFiles(opened, made));
-      File(made).deleteSync();
-      return lost;
+      File(opened).copySync('${work.path}/in.$format');
+      final other = _checker = await Engine.start(spec, work, 'in.$format', password: password);
+      final loaded = other.events.firstWhere((e) => e['ev'] == 'loaded' || e['ev'] == 'failed' || e['ev'] == 'exit');
+      if ((await loaded.timeout(const Duration(minutes: 5)))['ev'] != 'loaded' || closed) return null;
+      if (await other.save('check.$ext', ext) != null) return null;
+      // What Foundry itself puts back when it saves is not lost.
+      final patched = File('${work.path}/check.$ext');
+      final whole = deck?.patchByPosition(patched.readAsBytesSync());
+      if (whole != null) patched.writeAsBytesSync(whole);
+      final made = '${work.path}/check.$ext', original = '${work.path}/in.$format';
+      return await Isolate.run(() => compareFiles(original, made));
     } catch (_) {
       return null;
     } finally {
-      _saving = false;
+      _checker?.kill();
+      _checker = null;
+      try {
+        work.deleteSync(recursive: true);
+      } catch (_) {}
     }
   }
 
-  /// Transitions and hidden slides as they stand now, read from a .pptx of
-  /// the presentation; LibreOfficeKit has no way to ask for them.
+  /// Hidden slides and notes as they stand now, read from a .pptx of the
+  /// presentation; LibreOfficeKit has no way to ask for them.
   Future<List<SlideInfo>> show() async {
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     _saving = true;
     try {
-      if (await engine.save('show.pptx', 'pptx') != null) return const [];
+      if (await outsideUndo(() => engine.save('show.pptx', 'pptx')) != null) return const [];
       final made = File('${recovery.directory.path}/show.pptx');
       final slides = slideShow(await made.readAsBytes());
       made.deleteSync();
@@ -530,10 +672,15 @@ class DocSession extends ChangeNotifier {
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
       final name = 'saved.$ext';
-      final error = await engine.save(name, ext, ext == 'csv' ? '44,34,76' : lockOptions(ext, password));
+      final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? '44,34,76' : lockOptions(ext, password)));
       if (error != null) {
         modified = wasModified;
         return error;
+      }
+      final put = await finishDeck(File('${recovery.directory.path}/$name'), ext);
+      if (put != null) {
+        modified = wasModified;
+        return put;
       }
       await replaceFile(File('${recovery.directory.path}/$name'), to);
       path = to;
@@ -571,8 +718,10 @@ class DocSession extends ChangeNotifier {
 
   /// Ends it; [keep] leaves the recovery copy for next time.
   Future<void> close({bool keep = false}) async {
+    _noted?.cancel();
     if (closed) return;
     closed = true;
+    _checker?.kill();
     _autosave?.cancel();
     _soon?.cancel();
     _thumbs?.cancel();

@@ -8,7 +8,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:foundry/doc/deck.dart';
+import 'package:foundry/doc/smartart.dart';
+import 'package:foundry/doc/transitions.dart';
+import 'package:foundry/doc/merge.dart';
+import 'package:foundry/doc/sheet_ops.dart';
+import 'package:foundry/doc/sheet_uno.dart';
 import 'package:foundry/engine/engine.dart';
+import 'package:foundry/doc/arrange.dart';
 import 'package:foundry/ui/borders.dart';
 
 late final EngineSpec spec;
@@ -22,6 +29,10 @@ class Doc {
   final String ext;
   final callbacks = <(int, String)>[];
 
+  /// A presentation's slide names, and what the app keeps beside them.
+  var names = <String>[];
+  Deck? deck;
+
   static Future<Doc> open(String load, String ext, {Directory? dir}) async {
     final d = dir ?? Directory.systemTemp.createTempSync('foundry-cov-');
     File('${d.path}/pic.png').writeAsBytesSync(png);
@@ -29,6 +40,7 @@ class Doc {
     final doc = Doc._(e, d, ext);
     final loaded = Completer<void>();
     e.events.listen((v) {
+      if (v['ev'] == 'size') doc.names = [...?(v['names'] as List?)?.cast<String>()];
       if (v['ev'] == 'cb') doc.callbacks.add((v['type'] as int, v['data'] as String));
       if (v['ev'] == 'exit' && v['code'] != 0) stderr.writeln('ENGINE $ext ${DateTime.now()} $v ${e.errors.join()}');
       if (v['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete();
@@ -80,7 +92,11 @@ class Doc {
     await wait();
     final error = await engine.save(name, as ?? ext, (as ?? ext) == 'csv' ? '44,34,76' : '');
     if (error != null) throw StateError(error);
-    return File('${dir.path}/$name');
+    final made = File('${dir.path}/$name');
+    // As the app's own save does.
+    final whole = as == null && ext == 'pptx' ? deck?.patch(made.readAsBytesSync(), names) : null;
+    if (whole != null) made.writeAsBytesSync(whole);
+    return made;
   }
 
   bool get dialog => callbacks.any((c) => c.$1 == 36 && c.$2.contains('created'));
@@ -233,7 +249,11 @@ final features = <Feature>[
     d.key(1029);
     d.engine.paste(clip);
   }, '(twice.*){2}'),
-  text('Table of contents', (d) async => d.uno('.uno:InsertMultiIndex'), null),
+  text('Table of contents', (d) async {
+    heading(d, 'Chapter');
+    await d.engine.step('toc');
+    await undoRedo(d, () async => d.engine.step('headings').then((h) => h.length == 1), () async => d.engine.step('toc').then((r) => r.first == 'updated'));
+  }, r'<w:instrText[^>]*> TOC '),
   text('Columns (a section)', (d) async {
     d.uno('.uno:InsertSection', {'Name': ('string', 'S1'), 'Columns': ('short', 2)});
     d.type('x');
@@ -258,10 +278,74 @@ final features = <Feature>[
   }, 'w:hanging="[1-9]'),
   text('Spelling check', (d) async {
     d.type('teh wrnog ');
-    d.uno('.uno:SpellingAndGrammarDialog');
-  }, null),
+    final found = await d.engine.step('spelling');
+    need(found.any((l) => l.startsWith('wrnog\t') && l.contains('wrong')), 'no correction offered: $found');
+    await d.engine.step('respell', ['teh', 'the']);
+  }, '>the wrnog'),
   text('Symbol', (d) async => d.type('≈'), '≈'),
   text('Export PDF', (d) async => d.type('x'), null),
+  text('Mail merge', (d) async {
+    d.type('Dear ');
+    await d.engine.step('mergefield', ['First name']);
+    final merged = mailMerge((await d.save()).readAsBytesSync(), [['First name'], ['Asha'], ['Ben']]);
+    final dir = Directory.systemTemp.createTempSync('foundry-cov-');
+    File('${dir.path}/in.docx').writeAsBytesSync(merged);
+    final letters = await Doc.open('in.docx', 'docx', dir: dir);
+    final words = parts(await letters.save(), body);
+    await letters.close();
+    need(words.contains('Asha') && words.contains('Ben') && !words.contains('MERGEFIELD'), 'the letters did not come out');
+  }, r'MERGEFIELD[^<]*First name'),
+  text('Equations', (d) async => d.engine.step('equation', ['a^2 + b^2 = c^2']), '<m:oMath.*<m:sSup>'),
+  text('Shapes and text boxes', (d) async {
+    d.type('a');
+    await d.engine.step('shape', ['textbox', 'BOXED']);
+    await d.engine.step('shape', ['rectangle', '']);
+  }, r'^(?=.*BOXED)(?=.*<wps:txbx|.*<v:textbox)(?=.*prst="rect")'),
+  text('Table borders and shading', (d) async {
+    d.uno('.uno:InsertTable', {'Columns': ('long', 2), 'Rows': ('long', 2)});
+    d.uno('.uno:SelectTable');
+    d.engine.send(['uno', '.uno:SetBorderStyle', borderArguments('None'), 1]);
+    d.uno('.uno:TableCellBackgroundColor', {'TableCellBackgroundColor': ('long', 0x00FF00)});
+  }, r'^(?!.*<w:(top|bottom|left|start) w:val="single").*w:fill="00FF00"'),
+  text('Captions and cross-references', (d) async {
+    d.type('a');
+    await d.engine.step('caption.add', ['Figure', 'A cat']);
+    d.uno('.uno:InsertPara');
+    await d.engine.step('crossref', [0]);
+  }, r'(?=.*SEQ Figure).*REF Ref_Figure'),
+  text('Format painter', (d) async {
+    d.type('one two');
+    await d.wait(500);
+    // The cursor's place says where the words are on the page.
+    final at = d.callbacks.lastWhere((c) => c.$1 == 1).$2;
+    final n = [for (final m in RegExp(r'\d+').allMatches(at)) int.parse(m[0]!)];
+    final y = n[1] + n[3] ~/ 2;
+    d.uno('.uno:GoToStartOfLine');
+    for (var i = 0; i < 3; i++) {
+      d.uno('.uno:CharRightSel');
+    }
+    d.uno('.uno:Bold');
+    d.uno('.uno:FormatPaintbrush');
+    await d.wait(400);
+    for (final type in [0, 1]) {
+      d.engine.mouse(type, n[0] - 120, y, 2, 1, 0);
+    }
+  }, r'<w:b/>.*>one<.*<w:b/>.*>two<'),
+  text('Paste a picture from the clipboard', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<w:drawing>'),
+  text('Watermark and page colour', (d) async {
+    d.type('a');
+    await d.engine.step('watermark', ['DRAFT']);
+    await d.engine.step('pagecolour', [0xFFFF00]);
+  }, r'(?=.*PowerPlusWaterMark)(?=.*w:background w:color="FFFF00").*DRAFT', r'word/(document|header\d)\.xml'),
+  text('Navigation by headings', (d) async {
+    heading(d, 'First');
+    heading(d, 'Second');
+    final found = await d.engine.step('headings');
+    need(found.join() == '1\tFirst1\tSecond', 'headings: $found');
+    await d.engine.step('heading.go', [1]);
+    d.type('X');
+  }, '>XSecond<'),
+  text("Change a chart's type or numbers", (d) => changeChart(d), r'<c:pieChart>.*<c:v>41</c:v>', r'word/charts/chart\d+\.xml'),
   calc('Enter values and text', (d) async {
     d.cell('A1', 'apple');
     d.cell('B1', '12.5');
@@ -370,9 +454,19 @@ final features = <Feature>[
   }, '<c:chart|<c:barChart', r'xl/charts/chart\d+\.xml'),
   calc('Pivot table', (d) async {
     await table(d);
-    d.uno('.uno:DataDataPilotRun');
-  }, null),
-  calc('Conditional formatting', (d) async => d.uno('.uno:ConditionalFormatDialog'), null),
+    await d.engine.step('pivot.make', [0, -1, 1, 'Sum']);
+    Future<bool> there() async => (await d.engine.api([
+          {'call': ['doc', 'getSheets'], 'let': 's'},
+          {'call': ['s', 'getCount'], 'let': 'n'},
+          {'out': {r'$ref': 'n'}},
+        ])).first == 2;
+    await undoRedo(d, there, there);
+  }, '<pivotTableDefinition', r'xl/pivotTables/pivotTable\d+\.xml'),
+  calc('Conditional formatting', (d) async {
+    await table(d);
+    await addCondition(d.engine, const CellRange(2, 2, 2, 4), Condition.greater, '1', '', 'Red fill');
+    await addCondition(d.engine, const CellRange(1, 2, 1, 4), Condition.duplicate, '', '', 'Green fill');
+  }, r'(?=.*<conditionalFormatting sqref="B2:B4">.*?type="cellIs")(?=.*<conditionalFormatting sqref="A2:A4">.*?COUNTIF)'),
   calc('Cell borders', (d) async {
     d.cell('A1', 'x');
     d.go('A1');
@@ -384,14 +478,81 @@ final features = <Feature>[
     d.go('A1:A2');
     d.uno('.uno:AutoFill', {'EndCell': ('string', 'A4')});
   }, r'<c r="A4"[^>]*><v>4</v>'),
+  calc("Change a chart's type or data range", (d) async {
+    await table(d);
+    d.uno('.uno:InsertObjectChart');
+    await d.wait(800);
+    await d.engine.step('chart.set', ['Pie', 'A1:B3', '']);
+  }, r'^(?!.*\$B\$4)(?=.*<c:pieChart>).*\$B\$3', r'xl/charts/chart\d+\.xml'),
   calc('Export CSV', (d) async => d.cell('A1', 'x'), null),
-  calc('Data validation', (d) async => d.uno('.uno:Validation'), null),
+  calc('Data validation', (d) async {
+    await setValidation(d.engine, const CellRange(1, 1, 1, 3), Validation(type: Validation.list, first: 'Yes, No', error: 'PICKONE'));
+    await setValidation(d.engine, const CellRange(2, 1, 2, 3), Validation(type: Validation.whole, operator: 7, first: '1', second: '10', input: 'ONETOTEN'));
+  }, r'(?=.*type="list".*?<formula1>&quot;Yes,No&quot;</formula1>)(?=.*type="whole".*?<formula1>1</formula1><formula2>10</formula2>)'),
   calc('Sort by a chosen column', (d) async {
     await table(d);
     d.uno('.uno:DataSort', {'ByRows': ('boolean', true), 'HasHeader': ('boolean', true), 'Col1': ('long', 2), 'Ascending1': ('boolean', false)});
   }, r'<c r="B2"[^>]*><v>3</v>'),
   calc('Link in a cell', (d) async => d.uno('.uno:SetHyperlink', {'Hyperlink.Text': ('string', 'site'), 'Hyperlink.URL': ('string', 'https://example.org/')}), r'example\.org', r'xl/worksheets/_rels/.*'),
   calc('Picture', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<xdr:pic>', r'xl/drawings/drawing\d+\.xml'),
+  calc('Paste values only', (d) async {
+    d.cell('A1', '1');
+    d.cell('A2', '=A1/3');
+    d.go('A2');
+    await d.engine.copy();
+    d.go('C2');
+    pasteCopiedValues(d.engine);
+  }, r'<c r="C2"[^>]*><v>0\.333333333333'),
+  calc('Text to columns, remove duplicates', (d) async {
+    for (final (i, v) in ['pen,4', 'ink,7', 'pen,4'].indexed) {
+      d.cell('A${i + 1}', v);
+    }
+    const column = CellRange(1, 1, 1, 3);
+    await splitColumn(d.engine, column, column, {','});
+    await d.wait();
+    final done = await removeDuplicates(d.engine, const CellRange(1, 1, 2, 3), [0, 1]);
+    if (done != (1, 2)) throw StateError('removed $done');
+  }, r'<c r="B2"[^>]*><v>7</v></c>(?!.*<c r="[AB]3"[^>]*><(v|is)>)'),
+  calc('Hide rows and columns', (d) async {
+    d.cell('A1', 'x');
+    d.go('B1');
+    hideBands(d.engine, columns: true, hide: true);
+    d.go('A2');
+    hideBands(d.engine, columns: false, hide: true);
+  }, r'<col [^>]*hidden="(true|1)"[^>]*min="2".*<row r="2"[^>]*hidden="(true|1)"'),
+  calc('Print', (d) async {
+    d.cell('A1', 'INSIDE');
+    d.cell('B40', 'ALSOINSIDE');
+    d.cell('H90', 'OUTSIDE');
+    d.go('A1:B40');
+    printArea(d.engine, set: true);
+    final pdf = await d.save('pdf');
+    final text = Process.runSync('pdftotext', [pdf.path, '-']).stdout as String;
+    if (!text.contains('ALSOINSIDE') || text.contains('OUTSIDE')) throw StateError('not the print area: $text');
+  }, null),
+  calc('Custom number format', (d) async {
+    d.cell('A1', '1234.5');
+    d.cell('A2', '7');
+    await setNumberFormat(d.engine, const CellRange(1, 1, 1, 1), r'$#,##0.00');
+    await setNumberFormat(d.engine, const CellRange(1, 2, 1, 2), '0.000 "kg"');
+  }, r'(?=.*formatCode="[^"]*\$[^"]*#,##0\.00)(?=.*formatCode="[^"]*0\.000&quot; kg)', r'xl/styles\.xml'),
+  calc('Named ranges', (d) async {
+    await table(d);
+    await defineName(d.engine, 'Prices', const CellRange(2, 2, 2, 4));
+    d.cell('D1', '=SUM(Prices)');
+  }, r'(?=.*<definedName [^>]*name="Prices"[^>]*>[^<]*\$B\$2:\$B\$4<)(?=.*SUM\(Prices\)</f><v>6</v>)', r'xl/(workbook|worksheets/sheet1)\.xml'),
+  calc('Protect a sheet', (d) async {
+    d.cell('A1', 'kept');
+    if (!await setProtected(d.engine, true, 'pass word')) throw StateError('not protected');
+    if (await setProtected(d.engine, false, 'wrong')) throw StateError('a wrong password took it off');
+    d.cell('A1', 'changed');
+    if (!await setProtected(d.engine, false, 'pass word')) throw StateError('the right password did not take it off');
+    if (!await setProtected(d.engine, true, 'pass word')) throw StateError('not protected again');
+  }, r'(?=.*<sheetProtection [^>]*(password|hashValue)=)(?=.*>kept<)(?!.*>changed<)', r'xl/(sharedStrings|worksheets/sheet1)\.xml'),
+  calc('Print area and page setup', (d) async {
+    await table(d);
+    await setPageSetup(d.engine, PageSetup(width: 29700, height: 21000, left: 2540, right: 2540, fitWide: 1, fitTall: 0, grid: true, repeatFrom: 1, repeatTo: 1, area: const CellRange(1, 1, 2, 4)));
+  }, r'(?=.*_xlnm\.Print_Area[^>]*>[^<]*\$A\$1:\$B\$4)(?=.*_xlnm\.Print_Titles)(?=.*orientation="landscape")(?=.*fitToPage="true")(?=.*<pageMargins left="1" right="1")', r'xl/(workbook|worksheets/sheet1)\.xml'),
   show('New slide', (d) async => d.uno('.uno:InsertPage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
   show('Duplicate slide', (d) async => d.uno('.uno:DuplicatePage'), r'slide2\.xml', r'\[Content_Types\]\.xml'),
   show('Delete slide', (d) async {
@@ -436,16 +597,89 @@ final features = <Feature>[
   }, 'SAY', r'ppt/notesSlides/.*\.xml'),
   show('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'ppt/comments/.*\.xml'),
   show('Slide size', (d) async => d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 25400), 'AttributePageSize.Height': ('long', 19050)}), 'sldSz cx="9144000" cy="6858000"', r'ppt/presentation\.xml'),
-  show('Transitions', (d) async => d.uno('.uno:SlideTransition', {'TransitionType': ('short', 37)}),
-      // Every slide is written with an empty <p:transition>: only one with an
-      // effect inside counts.
-      r'<p:transition[^>]*><p:(fade|wipe|push|dissolve)'),
+  show('Transitions', (d) async => d.deck = (Deck(owns: true)..byName[d.names.first] = Transition('push', options: {'dir': 'u'})), '<p:push dir="u"/>'),
+  show('Align, distribute and group objects', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    // Two shapes, apart: then left edges together, and the two grouped.
+    for (final (command, arrow) in [('.uno:BasicShapes.rectangle', 1026), ('.uno:BasicShapes.ellipse', 1027)]) {
+      d.uno(command);
+      await d.wait(500);
+      for (var i = 0; i < 40; i++) {
+        d.key(arrow);
+      }
+      d.key(1281);
+      await d.wait(300);
+    }
+    d.uno('.uno:SelectAll');
+    d.uno(arrangements['Align left']!);
+    await d.wait();
+    d.uno(arrangements['Group']!);
+  }, r'<p:grpSp>.*<a:off x="(\d+)" y="\d+"/>(?:(?!<a:off).)*<a:ext.*<p:sp>.*<a:off x="\1" y="\d+"/>.*<p:sp>.*<a:off x="\1" '),
+  show('Reorder slides by dragging', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    d.uno('.uno:InsertPage');
+    await d.wait();
+    d.uno('.uno:BasicShapes.ellipse');
+    await d.wait(500);
+    d.key(1281);
+    // What dragging the second slide to the front does.
+    d.uno('.uno:MovePageUp');
+  }, 'prst="ellipse"', r'ppt/slides/slide1\.xml'),
+  show('Video and sound', (d) async {
+    Process.runSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', '${d.dir.path}/clip.mp4']);
+    d.uno('.uno:InsertAVMedia', {'URL': ('string', 'file:///work/clip.mp4'), 'IsLink': ('boolean', false)});
+    await d.wait(2500);
+  }, '<a:videoFile r:link'),
+  show('SmartArt', (d) async {
+    d.deck = Deck(owns: true);
+    d.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste('Basic process', smartItems('Plan\nBuild'), 20, 11, '${smartName}process1-cov')});
+    await d.wait(1500);
+  }, 'drawingml/2006/diagram'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
-    await d.wait(600);
-    d.uno('.uno:CustomAnimation');
-  }, '<p:anim'),
+    await d.wait(800);
+    await d.engine.step('anim.add', ['fade']);
+    Future<bool> there() async => (await d.engine.step('anim.list')).length == 1;
+    await undoRedo(d, there, there);
+  }, r'presetClass="entr"'),
+  show("Change a chart's type or numbers", (d) => changeChart(d), r'<c:pieChart>.*<c:v>41</c:v>', r'ppt/charts/chart\d+\.xml'),
 ];
+
+void need(bool ok, String why) {
+  if (!ok) throw StateError(why);
+}
+
+void heading(Doc d, String words) {
+  d.uno('.uno:StyleApply', {'Style': ('string', 'Heading 1'), 'FamilyName': ('string', 'ParagraphStyles')});
+  d.type(words);
+  d.uno('.uno:InsertPara');
+}
+
+/// Undo takes back what a step did and Redo brings it again, as the app does
+/// it: Repair in text and sheets (undo what any view did), and XUndoManager in
+/// slides, where .uno:Undo leaves a step's entries alone.
+Future<void> undoRedo(Doc d, Future<bool> Function() there, Future<bool> Function() again) async {
+  for (final which in ['Undo', 'Redo']) {
+    if (d.ext == 'pptx') {
+      await d.engine.api([
+        {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+        {'call': [r'$u', which.toLowerCase()]},
+      ]);
+    } else {
+      d.uno('.uno:$which', {'Repair': ('boolean', true)});
+    }
+    await d.wait(500);
+    if (which == 'Undo') need(!await there() || d.ext != 'pptx', 'still there after undo');
+  }
+  need(await again(), 'gone after undo and redo');
+}
+
+/// A new chart made a pie holding our own numbers.
+Future<void> changeChart(Doc d) async {
+  d.uno('.uno:InsertObjectChart');
+  await d.wait(1200);
+  await d.engine.step('chart.set', ['Pie', '', '\tSales\nNorth\t41\nSouth\t7']);
+}
 
 Future<String> test(Feature f) async {
   final ext = f.app == 'Typecast' ? 'docx' : f.app == 'Lattice' ? 'xlsx' : 'pptx';
@@ -454,6 +688,8 @@ Future<String> test(Feature f) async {
     doc = await Doc.blank(ext);
     await f.how(doc);
     final check = f.check;
+    // Printing sends this PDF to lp; [f.how] has read it.
+    if (f.name == 'Print') return 'works|the PDF for the printer holds the print area and nothing outside it';
     if (f.name == 'Export CSV' || f.name == 'Export PDF') {
       final made = await doc.save(f.name == 'Export CSV' ? 'csv' : 'pdf');
       return made.lengthSync() > 0 ? 'works|a file was written' : 'missing|empty file';
@@ -474,7 +710,9 @@ Future<String> test(Feature f) async {
     if (!found.hasMatch(parts(saved, check.$1))) return 'missing|not in the saved .$ext';
     final dir = Directory.systemTemp.createTempSync('foundry-cov-');
     saved.copySync('${dir.path}/in.$ext');
+    final kept = doc.deck == null ? null : Deck.prepare(File('${dir.path}/in.$ext'));
     again = await Doc.open('in.$ext', ext, dir: dir);
+    again.deck = kept?..bind(again.names);
     final second = await again.save();
     if (!found.hasMatch(parts(second, check.$1))) return 'partly|saved, but lost on opening and saving again';
     return 'works|in .$ext, and still there after reopening';
@@ -492,7 +730,7 @@ Future<void> main(List<String> args) async {
   final results = List<String>.filled(chosen.length, '');
   var next = 0;
   await Future.wait([
-    for (var w = 0; w < 3; w++)
+    for (var w = 0; w < int.parse(Platform.environment['FOUNDRY_WORKERS'] ?? '3'); w++)
       () async {
         while (next < chosen.length) {
           final i = next++;

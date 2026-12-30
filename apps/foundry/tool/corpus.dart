@@ -92,6 +92,36 @@ Map<String, String> _diagram(String dir) {
 String _graphic(int id, String uri, String inner) => '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/$uri">$inner</a:graphicData></a:graphic>';
 String _inline(int id, String graphic) => '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="2743200" cy="1828800"/><wp:docPr id="$id" name="Object $id"/>$graphic</wp:inline></w:drawing></w:r>';
 
+/// A part of a kind the app has no name for (an add-in's pane), to see that its
+/// going is told of.
+const _webext = 'http://schemas.microsoft.com/office/2011/relationships/webextensiontaskpanes';
+const _webextType = 'application/vnd.ms-office.webextensiontaskpanes+xml';
+const _webextPart = '$_head<wetp:taskpanes xmlns:wetp="http://schemas.microsoft.com/office/webextensions/taskpanes/2010/11"/>';
+
+/// Functions newer than LibreOffice may know, number formats, rows and columns
+/// hidden, and formulas whose value is another every time.
+String _functions() {
+  String f(String ref, String formula, String v, {String type = '', String array = '', int style = 0}) =>
+      '<c r="$ref"${type.isEmpty ? '' : ' t="$type"'}${style == 0 ? '' : ' s="$style"'}${array.isEmpty ? '' : ' cm="1"'}>'
+      '<f${array.isEmpty ? '' : ' t="array" ref="$array"'}>$formula</f><v>$v</v></c>';
+  String n(String ref, num v, [int style = 0]) => '<c r="$ref" s="$style"><v>$v</v></c>';
+  final rows = [
+    '<row r="1">${f('A1', '_xlfn.XLOOKUP("Feb",Sheet1!A2:A5,Sheet1!B2:B5)', '5')}${n('B1', 1234.5, 2)}<c r="D1"><f t="shared" ref="D1:D3" si="0">B1*2</f><v>2469</v></c></row>',
+    '<row r="2">${f('A2', '_xlfn.LET(_xlpm.x,2,_xlpm.x*3)', '6')}${n('B2', 0.25, 3)}<c r="D2"><f t="shared" si="0"/><v>0.5</v></c></row>',
+    '<row r="3">${f('A3', '_xlfn.LAMBDA(_xlpm.a,_xlpm.a+1)(4)', '5')}${n('B3', 45000, 4)}<c r="D3"><f t="shared" si="0"/><v>90000</v></c></row>',
+    '<row r="4">${f('A4', '_xlfn.IFS(1&gt;0,"yes")', 'yes', type: 'str')}${n('B4', 99.5, 5)}</row>',
+    '<row r="5">${f('A5', '_xlfn.SEQUENCE(3)', '1', array: 'A5:A7')}${n('B5', 0.5625, 6)}</row>',
+    '<row r="6"><c r="A6"><v>2</v></c>${n('B6', 123456, 7)}</row>',
+    '<row r="7"><c r="A7"><v>3</v></c><c r="B7" t="b"><v>1</v></c></row>',
+    '<row r="8">${f('A8', '_xlfn._xlws.SORT(Sheet1!B2:B5)', '3', array: 'A8:A11')}<c r="B8" t="e"><v>#N/A</v></c></row>',
+    '<row r="9"><c r="A9"><v>4</v></c></row><row r="10"><c r="A10"><v>5</v></c></row><row r="11"><c r="A11"><v>6</v></c></row>',
+    '<row r="12" hidden="1">${n('A12', 7)}</row>',
+    '<row r="13">${f('A13', 'NOW()', '1')}${f('B13', 'A13+1', '2')}${f('C13', 'RAND()', '0.5')}</row>',
+    '<row r="14">${f('A14', '_xlfn.TEXTJOIN(",",TRUE,Sheet1!A2:A3)', 'Jan,Feb', type: 'str')}</row>',
+  ].join();
+  return '$_head<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="2" max="2" width="30" customWidth="1"/><col min="3" max="3" width="9" hidden="1"/></cols><sheetData>$rows</sheetData></worksheet>';
+}
+
 void docx(String path, {bool macros = false}) {
   const w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" $_ns '
       'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
@@ -131,6 +161,7 @@ void docx(String path, {bool macros = false}) {
   writeZip(path, {
     '[Content_Types].xml': _types({
       'word/document.xml': main,
+      'word/webext.xml': _webextType,
       'word/styles.xml': '$_ct.wordprocessingml.styles+xml',
       'word/comments.xml': '$_ct.wordprocessingml.comments+xml',
       'word/footnotes.xml': '$_ct.wordprocessingml.footnotes+xml',
@@ -148,6 +179,7 @@ void docx(String path, {bool macros = false}) {
     'customXml/_rels/item1.xml.rels': _rels({'a': ('customXmlProps', 'itemProps1.xml')}),
     'word/_rels/document.xml.rels': _rels({
       'st': ('styles', 'styles.xml'),
+      'wx': (_webext, 'webext.xml'),
       'cm': ('comments', 'comments.xml'),
       'fn': ('footnotes', 'footnotes.xml'),
       'en': ('endnotes', 'endnotes.xml'),
@@ -163,6 +195,7 @@ void docx(String path, {bool macros = false}) {
       'cx': ('customXml', '../customXml/item1.xml'),
       if (macros) 'vba': ('http://schemas.microsoft.com/office/2006/relationships/vbaProject', 'vbaProject.bin'),
     }),
+    'word/webext.xml': _webextPart,
     'word/document.xml': '$_head<w:document $w><w:body>$body</w:body></w:document>',
     'word/styles.xml': '$_head<w:styles $w><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
         '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>'
@@ -219,6 +252,10 @@ void xlsx(String path, {bool macros = false}) {
       'xl/workbook.xml': main,
       'xl/worksheets/sheet1.xml': '$_ct.spreadsheetml.worksheet+xml',
       'xl/worksheets/sheet2.xml': '$_ct.spreadsheetml.worksheet+xml',
+      'xl/worksheets/sheet3.xml': '$_ct.spreadsheetml.worksheet+xml',
+      'xl/worksheets/sheet4.xml': '$_ct.spreadsheetml.worksheet+xml',
+      'xl/metadata.xml': '$_ct.spreadsheetml.sheetMetadata+xml',
+      'xl/webext.xml': _webextType,
       'xl/styles.xml': '$_ct.spreadsheetml.styles+xml',
       'xl/comments1.xml': '$_ct.spreadsheetml.comments+xml',
       'xl/tables/table1.xml': '$_ct.spreadsheetml.table+xml',
@@ -232,7 +269,7 @@ void xlsx(String path, {bool macros = false}) {
       'xl/externalLinks/externalLink1.xml': '$_ct.spreadsheetml.externalLink+xml',
     }),
     '_rels/.rels': _rels({'a': ('officeDocument', 'xl/workbook.xml')}),
-    'xl/workbook.xml': '$_head<workbook $m><sheets><sheet name="Sheet1" sheetId="1" r:id="s1"/><sheet name="Summary" sheetId="2" r:id="s2"/></sheets>'
+    'xl/workbook.xml': '$_head<workbook $m><sheets><sheet name="Sheet1" sheetId="1" r:id="s1"/><sheet name="Summary" sheetId="2" r:id="s2"/><sheet name="Functions" sheetId="3" r:id="s3"/><sheet name="Old" sheetId="4" state="hidden" r:id="s4"/></sheets>'
         '<definedNames><definedName name="SalesRange">Sheet1!\$B\$2:\$B\$5</definedName></definedNames><pivotCaches><pivotCache cacheId="1" r:id="pc"/></pivotCaches></workbook>',
     'xl/externalLinks/externalLink1.xml': '$_head<externalLink $m><externalBook r:id="a"><sheetNames><sheetName val="Other"/></sheetNames></externalBook></externalLink>',
     'xl/externalLinks/_rels/externalLink1.xml.rels': _rels({'a': ('externalLinkPath', 'https://example.org/other.xlsx')}),
@@ -242,12 +279,20 @@ void xlsx(String path, {bool macros = false}) {
       's1': ('worksheet', 'worksheets/sheet1.xml'),
       's2': ('worksheet', 'worksheets/sheet2.xml'),
       'st': ('styles', 'styles.xml'),
+      's3': ('worksheet', 'worksheets/sheet3.xml'),
+      's4': ('worksheet', 'worksheets/sheet4.xml'),
+      'md': ('sheetMetadata', 'metadata.xml'),
+      'wx': (_webext, 'webext.xml'),
       'pc': ('pivotCacheDefinition', 'pivotCache/pivotCacheDefinition1.xml'),
       'ext': ('externalLink', 'externalLinks/externalLink1.xml'),
       'pl': ('http://schemas.microsoft.com/office/2017/10/relationships/person', 'persons/person.xml'),
       if (macros) 'vba': ('http://schemas.microsoft.com/office/2006/relationships/vbaProject', 'vbaProject.bin'),
     }),
-    'xl/styles.xml': '$_head<styleSheet $m><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Garamond Premier"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs><dxfs count="1"><dxf><font><color rgb="FFFF0000"/></font></dxf></dxfs></styleSheet>',
+    'xl/styles.xml': '$_head<styleSheet $m><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;£&quot;#,##0.00;[Red]\\-&quot;£&quot;#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Garamond Premier"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8"><xf/><xf fontId="1" applyFont="1"/>${[for (final id in [4, 10, 14, 164, 20, 11]) '<xf numFmtId="$id" applyNumberFormat="1"/>'].join()}</cellXfs><dxfs count="1"><dxf><font><color rgb="FFFF0000"/></font></dxf></dxfs></styleSheet>',
+    'xl/webext.xml': _webextPart,
+    'xl/metadata.xml': '$_head<metadata $m xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray"><metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" cellMeta="1"/></metadataTypes><futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata><cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>',
+    'xl/worksheets/sheet3.xml': _functions(),
+    'xl/worksheets/sheet4.xml': '$_head<worksheet $m><sheetData><row r="1">${s('A1', 'Old figures')}</row></sheetData></worksheet>',
     'xl/worksheets/sheet1.xml': '$_head<worksheet $m><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData>$rows</sheetData>'
         '<mergeCells count="1"><mergeCell ref="A8:C8"/></mergeCells>'
         '${cf('B2:B5', '<cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>4</formula></cfRule>')}'
@@ -320,6 +365,7 @@ void pptx(String path, {bool macros = false}) {
   writeZip(path, {
     '[Content_Types].xml': _types({
       'ppt/presentation.xml': main,
+      'ppt/webext.xml': _webextType,
       'ppt/slideMasters/slideMaster1.xml': '$_ct.presentationml.slideMaster+xml',
       'ppt/slideLayouts/slideLayout1.xml': '$_ct.presentationml.slideLayout+xml',
       'ppt/theme/theme1.xml': '$_ct.theme+xml',
@@ -331,10 +377,12 @@ void pptx(String path, {bool macros = false}) {
       for (final e in _dgmTypes.entries) 'ppt/diagrams/${e.key}1.xml': e.value,
     }),
     '_rels/.rels': _rels({'a': ('officeDocument', 'ppt/presentation.xml')}),
+    'ppt/webext.xml': _webextPart,
     'ppt/presentation.xml': '$_head<p:presentation $pm><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="m"/></p:sldMasterIdLst><p:sldIdLst>${[for (var i = 1; i <= 4; i++) '<p:sldId id="${255 + i}" r:id="s$i"/>'].join()}</p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/>'
         '<p:custShowLst><p:custShow name="Short" id="0"><p:sldLst><p:sld r:id="s1"/></p:sldLst></p:custShow></p:custShowLst>'
         '<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p14:section name="Opening" id="{11111111-1111-1111-1111-111111111111}"><p14:sldIdLst>${[for (var i = 1; i <= 4; i++) '<p14:sldId id="${255 + i}"/>'].join()}</p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst></p:presentation>',
     'ppt/_rels/presentation.xml.rels': _rels({
+      'wx': (_webext, 'webext.xml'),
       'm': ('slideMaster', 'slideMasters/slideMaster1.xml'),
       for (var i = 1; i <= 4; i++) 's$i': ('slide', 'slides/slide$i.xml'),
       'ca': ('commentAuthors', 'commentAuthors.xml'),
