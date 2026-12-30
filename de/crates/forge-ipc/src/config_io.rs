@@ -1,7 +1,7 @@
 //! forge.toml on disk, key bindings and default-app lookups: the behaviour
 //! behind config.rs's plain data (kept apart so the Dart bindings only see data).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config::*;
 
@@ -107,6 +107,70 @@ pub fn add_new_keybinds(text: &str) -> Option<String> {
         }
     }
     added.then_some(out)
+}
+
+/// Once per install: the later default keys go into a forge.toml that has its
+/// own `[keybinds]`. A stamp beside it remembers, so a key taken out
+/// afterwards stays out.
+fn add_later_keybinds(path: &Path) -> std::io::Result<()> {
+    let stamp = path.with_file_name("keybinds-added");
+    if stamp.exists() {
+        return Ok(());
+    }
+    let Ok(text) = std::fs::read_to_string(path) else { return Ok(()) };
+    // A broken file is tried again when it has been put right.
+    if Config::parse(&text).is_err() {
+        return Ok(());
+    }
+    if let Some(new) = add_new_keybinds(&text) {
+        crate::save::write_atomic(path, &new)?;
+    }
+    std::fs::write(stamp, "2.0\n")
+}
+
+/// forge.toml's text with `hot_corner = true` turned off, the rest as written;
+/// None when it doesn't say so.
+pub fn without_hot_corner(text: &str) -> Option<String> {
+    let crlf = text.contains("\r\n");
+    let mut doc: toml_edit::DocumentMut = text.replace("\r\n", "\n").parse().ok()?;
+    let value = doc.get_mut("general")?.get_mut("hot_corner")?.as_value_mut()?;
+    if value.as_bool() != Some(true) {
+        return None;
+    }
+    let decor = value.decor().clone();
+    *value = false.into();
+    *value.decor_mut() = decor;
+    let out = doc.to_string();
+    Some(if crlf { out.replace('\n', "\r\n") } else { out })
+}
+
+/// Once per install: the hot corner was on by default until 2.1, so a file
+/// that says `hot_corner = true` says it because the defaults were saved, not
+/// by anybody's choice. The stamp is written even with no file to change, so
+/// whoever turns it on afterwards keeps it.
+pub(crate) fn turn_hot_corner_off(path: &Path) -> std::io::Result<()> {
+    let stamp = path.with_file_name("hot-corner-off");
+    if stamp.exists() {
+        return Ok(());
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            // A broken file is tried again when it has been put right.
+            if Config::parse(&text).is_err() {
+                return Ok(());
+            }
+            if let Some(new) = without_hot_corner(&text) {
+                crate::save::write_atomic(path, &new)?;
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(dir) = stamp.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+        }
+        Err(e) => return Err(e),
+    }
+    std::fs::write(stamp, "2.1\n")
 }
 
 /// What a key binding does. Parsed from the right-hand side of `[keybinds]`.
@@ -271,24 +335,13 @@ impl Config {
         }
     }
 
-    /// Once per install: the later default keys go into a forge.toml that has
-    /// its own `[keybinds]`. A stamp beside it remembers, so a key taken out
-    /// afterwards stays out.
+    /// The once-per-install changes to forge.toml, made as the desktop
+    /// starts: the later default keys, and the hot corner going off.
     pub fn migrate_keybinds() -> std::io::Result<()> {
         let path = Self::path();
-        let stamp = path.with_file_name("keybinds-added");
-        if stamp.exists() {
-            return Ok(());
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
-        // A broken file is tried again when it has been put right.
-        if Self::parse(&text).is_err() {
-            return Ok(());
-        }
-        if let Some(new) = add_new_keybinds(&text) {
-            crate::save::write_atomic(&path, &new)?;
-        }
-        std::fs::write(stamp, "2.0\n")
+        let corner = turn_hot_corner_off(&path);
+        add_later_keybinds(&path)?;
+        corner
     }
 
     pub fn to_toml(&self) -> String {
