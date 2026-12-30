@@ -128,6 +128,20 @@ void main() {
     expect(explain([]), 'It did not finish. Try again.');
   });
 
+  test('what pamac says about having no terminal is not shown', () async {
+    const line = "Error creating textual authentication agent: Error opening current controlling terminal for the process "
+        "(`/dev/tty'): No such device or address (polkit-error-quark, 0)";
+    final s = Setup(Fake(flathub: true).run);
+    final shown = <String>{};
+    s.addListener(() => shown.add(s.progress));
+    await s.finish();
+    expect(shown, contains('Installing...'));
+    final quiet = Setup((Fake(flathub: true)..error = line).run)..addListener(() => shown.add('x'));
+    await quiet.finish();
+    expect(quiet.progress, isNot(contains('textual')));
+    expect(quiet.note[SetupStep.codecs], 'It did not finish. Try again.');
+  });
+
   const groups = [
     Group('gaming', 'Gaming', 'Games and their tools.', ['steam', 'lutris', 'cinder']),
     Group('office', 'Office', 'Documents.', ['libreoffice-fresh']),

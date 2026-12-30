@@ -325,6 +325,8 @@ class Setup extends ChangeNotifier {
     final lines = <String>[];
     // As Bloomery installs: pamac asks for the password itself.
     await run('pamac', ['install', ...wanted, '--no-confirm'], (l) {
+      // Outside a terminal it says it can't ask there; the desktop asks.
+      if (l.contains('textual authentication agent')) return;
       lines.add(l);
       _line(l);
     });
