@@ -15,12 +15,12 @@
    "y": 0,
    "w": 1280,
    "h": 720,
-   "title": "Starting up (press Play, then click)",
+   "title": "Start menu (press Play, then choose Forge OS)",
    "is_interactive": true
   },
   "Disk.dc.html": {
    "x": 1360,
-   "y": 0,
+   "y": 1160,
    "w": 1280,
    "h": 720,
    "title": "Start-up with a locked disk",
@@ -28,7 +28,7 @@
   },
   "Update.dc.html": {
    "x": 2720,
-   "y": 0,
+   "y": 1160,
    "w": 1280,
    "h": 720,
    "title": "Start-up while an update installs",
@@ -36,7 +36,7 @@
   },
   "Login.dc.html": {
    "x": 0,
-   "y": 1160,
+   "y": 2320,
    "w": 1280,
    "h": 720,
    "title": "Login, dusk",
@@ -44,7 +44,7 @@
   },
   "LoginNight.dc.html": {
    "x": 1360,
-   "y": 1160,
+   "y": 2320,
    "w": 1280,
    "h": 720,
    "title": "Login, night",
@@ -52,7 +52,7 @@
   },
   "LoginDay.dc.html": {
    "x": 2720,
-   "y": 1160,
+   "y": 2320,
    "w": 1280,
    "h": 720,
    "title": "Login, day",
@@ -60,7 +60,7 @@
   },
   "Lock.dc.html": {
    "x": 0,
-   "y": 2320,
+   "y": 3480,
    "w": 1280,
    "h": 720,
    "title": "Lock screen at rest",
@@ -68,7 +68,7 @@
   },
   "LockTyping.dc.html": {
    "x": 1360,
-   "y": 2320,
+   "y": 3480,
    "w": 1280,
    "h": 720,
    "title": "Lock screen while typing",
@@ -76,15 +76,33 @@
   },
   "LockWrong.dc.html": {
    "x": 2720,
-   "y": 2320,
+   "y": 3480,
    "w": 1280,
    "h": 720,
    "title": "Lock screen, wrong password, day",
+   "is_interactive": true
+  },
+  "Boot.dc.html": {
+   "x": 0,
+   "y": 1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Boot splash",
+   "is_interactive": true
+  },
+  "MenuSpare.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "title": "Start menu, spare kernel chosen",
    "is_interactive": true
   }
  },
  "order": [
   "Main.dc.html",
+  "MenuSpare.dc.html",
+  "Boot.dc.html",
   "Disk.dc.html",
   "Update.dc.html",
   "Login.dc.html",
@@ -97,22 +115,29 @@
  "notes": {
   "n1": {
    "x": 0,
-   "y": -300,
+   "y": 860,
    "text": "Boot splash: light spreads along the horizon",
    "kind": "title1",
    "maxW": 4000
   },
   "n2": {
    "x": 0,
-   "y": 860,
+   "y": 2020,
    "text": "Login: the same lake, in place of SDDM",
    "kind": "title1",
    "maxW": 4000
   },
   "n3": {
    "x": 0,
-   "y": 2020,
+   "y": 3180,
    "text": "Lock screen: glass clock, quiet until you type",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "n0": {
+   "x": 0,
+   "y": -300,
+   "text": "Start menu: which kernel to start",
    "kind": "title1",
    "maxW": 4000
   }

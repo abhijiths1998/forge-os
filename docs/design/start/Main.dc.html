@@ -36,6 +36,13 @@ body{margin:0}
 <div class="g" style="position:absolute;left:584px;top:196px;width:112px;height:112px;border-radius:32px;display:flex;align-items:center;justify-content:center">
 <svg width="92" height="92" viewBox="0 0 100 100" role="img" aria-label="Forge OS"><g fill="#f2efea"><rect x="26" y="22" width="13" height="58" rx="3"/><rect x="26" y="22" width="46" height="13" rx="3"/><rect x="26" y="45" width="30" height="12" rx="3"/></g><circle class="br" cx="68" cy="51" r="6.5" fill="#ff6a1a"/></svg></div>
 
+<sc-if value="{{menu}}" hint-placeholder-val="{{true}}">
+<div aria-hidden="true" style="position:absolute;left:0;top:433px;height:4px;width:{{left}};background:linear-gradient(90deg,#dfe5ff33,#fff);box-shadow:0 0 14px 1px #aab6ffb3"></div>
+<p role="status" style="position:absolute;left:0;right:0;top:392px;margin:0;text-align:center;font-size:15px;text-shadow:var(--sh)">{{soon}}</p>
+<div class="g" style="position:absolute;left:380px;top:458px;width:520px;border-radius:26px;padding:8px;display:grid;gap:4px"><sc-for list="{{entries}}" as="e" hint-placeholder-count="3"><button onClick="{{e.start}}" onMouseEnter="{{e.point}}" onFocus="{{e.point}}" style="height:56px;border:0;border-radius:18px;background:{{e.bg}};color:{{e.ink}};padding:0 22px;display:flex;align-items:center;cursor:pointer;text-align:left;font-size:17px;font-weight:600">{{e.n}}</button></sc-for></div>
+<p class="d" style="position:absolute;left:0;right:0;top:674px;margin:0;text-align:center;font-size:14px;text-shadow:var(--sh)">Up and down to choose, Enter to start</p>
+</sc-if>
+
 <sc-if value="{{update}}" hint-placeholder-val="{{false}}">
 <div role="status" style="position:absolute;left:0;right:0;top:484px;text-align:center;text-shadow:var(--sh)"><h1 style="margin:0;font-size:30px;line-height:38px;font-weight:300;letter-spacing:-.02em">Updating to Forge 2.1</h1><p style="margin:8px 0 0;font-size:16px">62 %, building the graphics driver</p><p class="d" style="margin:22px auto 0;width:290px;font-size:15px">Leave the computer on and plugged in. If anything goes wrong, 2.0.2 comes back by itself.</p></div>
 </sc-if>
@@ -80,29 +87,37 @@ body{margin:0}
 </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["dusk","night","day"],"default":"dusk"},"screen":{"editor":"enum","options":["boot","disk","update","login","lock"],"default":"boot"},"typed":{"editor":null},"wrong":{"editor":null},"quiet":{"editor":null},"$preview":{"width":1280,"height":720}}'>
+<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["dusk","night","day"],"default":"dusk"},"screen":{"editor":"enum","options":["menu","boot","disk","update","login","lock"],"default":"menu"},"pick":{"editor":null},"typed":{"editor":null},"wrong":{"editor":null},"quiet":{"editor":null},"$preview":{"width":1280,"height":720}}'>
 class Component extends DCLogic {
   constructor(p) {
     super(p);
     const n = Number(this.props.typed ?? 0);
-    this.state = { s: this.props.screen ?? 'boot', pct: 58, pw: 'x'.repeat(n), kinds: [4, 0, 3, 1, 2, 4, 1, 0].slice(0, n), msg: this.props.wrong ? 'Wrong password' : '', shake: false, ses: 0, playing: true };
+    this.state = { s: this.props.screen ?? 'menu', sel: this.props.pick ?? 0, pct: 58, pw: 'x'.repeat(n), kinds: [4, 0, 3, 1, 2, 4, 1, 0].slice(0, n), msg: this.props.wrong ? 'Wrong password' : '', shake: false, ses: 0, playing: true };
   }
   componentWillUnmount() { clearInterval(this.t); clearTimeout(this.m); }
   renderVals() {
-    const { s, pct, pw, kinds, msg, shake, ses, playing } = this.state;
+    const { s, sel, pct, pw, kinds, msg, shake, ses, playing } = this.state;
     const look = this.props.look ?? 'dusk', day = look === 'day';
-    const boot = ['boot', 'disk', 'update'].includes(s), quiet = !!this.props.quiet && s === 'lock' && !pw;
+    const boot = ['menu', 'boot', 'disk', 'update'].includes(s), quiet = !!this.props.quiet && s === 'lock' && !pw;
     const wall = '/_blob/' + (boot || look === 'night' ? '6a50fa55e22ce749ac1b7ac81138ca46' : day ? '4383607150852f4edd33a9c4f7dcd765' : 'e178915b570b355a4147dfc203170edf');
     const shapes = ['M0-5.8A5.8 5.8 0 1 1 0 5.8A5.8 5.8 0 1 1 0-5.8Z', 'M-3-5.200H3A2.200 2.200 0 0 1 5.200-3V3A2.200 2.200 0 0 1 3 5.200H-3A2.200 2.200 0 0 1-5.200 3V-3A2.200 2.200 0 0 1-3-5.200Z', 'M0-6L6.300 5H-6.300Z', 'M0-6.700L6.700 0L0 6.700L-6.700 0Z', 'M0-8Q0 0 8 0Q0 0 0 8Q0 0-8 0Q0 0 0-8Z'];
     const shown = kinds.slice(-11), go = (s) => () => { clearInterval(this.t); this.setState({ s, pw: '', kinds: [], msg: '', pct: s === 'boot' ? 58 : 100 }); };
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const run = () => { clearInterval(this.t); this.t = setInterval(() => { const p = this.state.pct + 1.4; if (p >= 100) go('login')(); else this.setState({ pct: p }); }, 40); };
     return {
-      root: 'k ' + (boot ? 'night' : look), wall, boot, plain: s === 'boot', disk: s === 'disk', update: s === 'update', login: s === 'login', lock: s === 'lock', desk: s === 'desk',
-      span: Math.round((s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px',
-      glow: Math.round(Math.max(30, s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px', time: day ? '10:42' : '20:14',
+      root: 'k ' + (boot ? 'night' : look), wall, boot, menu: s === 'menu', plain: s === 'boot', disk: s === 'disk', update: s === 'update', login: s === 'login', lock: s === 'lock', desk: s === 'desk',
+      span: Math.round((s === 'menu' ? 0 : s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px',
+      glow: s === 'menu' ? '0px' : Math.round(Math.max(30, s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px', time: day ? '10:42' : '20:14',
+      left: sel ? '0px' : '768px', soon: sel ? '' : 'Starts by itself in 3 seconds',
+      entries: ['Forge OS (Linux 7.3.11)', 'Forge OS, spare kernel (Linux 6.18.71 LTS)', 'Firmware settings (BIOS)'].map((n, i) => ({
+        n, bg: i === sel ? 'var(--a)' : 'transparent', ink: i === sel ? 'var(--oa)' : 'var(--i)',
+        point: () => { if (sel !== i) this.setState({ sel: i }); },
+        start: () => { if (i < 2) { this.setState({ s: 'boot', pct: 4 }); if (!still) run(); } },
+      })),
       finish: () => {
         clearInterval(this.t);
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return go('login')();
-        this.t = setInterval(() => { const p = this.state.pct + 1.4; if (p >= 100) go('login')(); else this.setState({ pct: p }); }, 40);
+        if (still) return go('login')();
+        run();
       },
       clock: s === 'login' || s === 'lock', cs: s === 'login' ? '148px' : '208px', ct: s === 'login' ? '92px' : '88px', dt: s === 'login' ? '254px' : '310px',
       veil: day ? 'linear-gradient(#ffffff26,#ffffff00 50%)' : 'linear-gradient(#0a0e2252,#0a0e2200 45%,#0a0e2240)',
@@ -120,7 +135,7 @@ class Component extends DCLogic {
       },
       s0: ses === 0, s1: ses === 1, p0: () => this.setState({ ses: 0 }), p1: () => this.setState({ ses: 1 }),
       playing, play: () => this.setState({ playing: !playing }), playIcon: playing ? 'M7 5h3.500v14H7zM13.500 5H17v14h-3.500z' : 'M8 5l11 7-11 7z',
-      toLock: go('lock'), toBoot: go('boot'),
+      toLock: go('lock'), toBoot: go('menu'),
     };
   }
 }

@@ -25,6 +25,15 @@ petals, and the desktop Still Water glass. They look like three systems. An X
 server that did not fit the NVIDIA driver also stopped SDDM on 2026-12-29 and
 took the first 2.0.1 install with it.
 
+- **Start menu** (GRUB, where the kernels are listed): a theme of its own on the
+  same lake, the logo where the splash has it, plain names ("Forge OS", "spare
+  kernel") with the version in brackets, "Advanced options" flattened. GRUB
+  can't blur, so the glass is drawn beforehand; a row is one line of text; the
+  countdown is its timeout bar, laid on the horizon. Names come from a
+  grub.d script, so `grub-mkconfig` and `utils/grub-default-kernel.sh` keep
+  working, and Rekindle's kernel choice (GRUB_TOP_LEVEL) with them. Without the
+  theme, or on a text screen, the plain menu must still start every entry.
+  The maker's logo before it belongs to the firmware and is left alone.
 - **Boot splash** (Plymouth theme): the lake at night, the Spark-F on a glass
   tile, and the light on the horizon as the progress. Also the disk password
   (missing today) and an update being installed. Plymouth cannot blur: its
@@ -40,6 +49,6 @@ A computer that cannot log in is the worst fault an update can cause:
 2. If the new login fails to come up twice, the next start uses SDDM.
 3. Rekindle's "marked good after login" must work with the new login.
 4. Tested in a VM: login, wrong password, faillock, autologin, Steam session,
-   two people, two screens, 125 % and 200 %, no GPU, disk password, an update,
+   the start menu with each kernel, two people, two screens, 125 % and 200 %, no GPU, disk password, an update,
    going back. Then on the laptop's NVIDIA card before it is published.
 5. A security review of the greeter before release.
