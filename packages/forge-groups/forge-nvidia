@@ -301,7 +301,11 @@ install_driver() {
     fi
     # Held as soon as it is there, whatever fails after.
     hold
-    in_root pacman -S --needed --noconfirm egl-wayland libva-nvidia-driver ||
+    # Asked for by name only where they are missing: without package lists (a setup
+    # without internet) pacman knows no names.
+    missing=()
+    for p in egl-wayland libva-nvidia-driver; do [[ -n $(installed_version "${p}") ]] || missing+=("${p}"); done
+    ((${#missing[@]} == 0)) || in_root pacman -S --needed --noconfirm "${missing[@]}" ||
         die "egl-wayland and libva-nvidia-driver could not be installed. Check the internet connection and try again."
     kernel_parameter
 
