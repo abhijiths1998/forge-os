@@ -2,7 +2,7 @@
 // surfaces (multi-view), so the whole shell costs one engine's memory:
 //
 //   panel    Top layer, along the top edge, reserves its height. Always shown.
-//   overlay  Overlay layer, the whole screen, transparent. Hidden until
+//   overlay  Overlay layer, the whole screen, transparent. Off the screen until
 //            something opens (launcher, shortcut panel, quick settings,
 //            notifications, OSD, toasts); while shown, only the rectangles
 //            Dart reports take clicks, the rest goes to the windows below.
@@ -36,6 +36,7 @@
 #include <epoxy/egl.h>
 #include <epoxy/gl.h>
 #include <flutter_linux/flutter_linux.h>
+#include <gdk/gdkwayland.h>
 #include <gtk-layer-shell.h>
 #include <wayland-client.h>
 
@@ -323,7 +324,7 @@ static gboolean widgets_focus_out(GtkWidget*, GdkEventFocus*, gpointer user_data
   return FALSE;
 }
 
-// Like the overlay, the widget layer is never unmapped (a hidden view would
+// The widget layer too is never unmapped (a hidden view would
 // stall the shared engine): without widgets it's a 1x1 corner.
 static void set_widgets_full(MyApplication* self, gboolean full) {
   GtkWindow* w = self->widgets;
@@ -387,18 +388,36 @@ static void set_playing(MyApplication* self, gboolean visible, int width, int he
   gtk_window_resize(w, self->playing_width, self->playing_height);
 }
 
+// Tell the compositor now what has just been asked of the window. Left to GTK
+// it waits for the next frame it paints, two screen refreshes later; the
+// picture on the window at rest is empty, so nothing old is shown meanwhile.
+static void commit_now(GtkWindow* window) {
+  GdkWindow* gdk = gtk_widget_get_window(GTK_WIDGET(window));
+  if (gdk == nullptr || !gtk_layer_is_supported()) return;
+  wl_surface_commit(gdk_wayland_window_get_wl_surface(gdk));
+  wl_display_flush(gdk_wayland_display_get_wl_display(gdk_window_get_display(gdk)));
+}
+
 // The overlay is never unmapped: a hidden view gets no frame callbacks,
 // which would stall the engine's shared raster thread (and so the panel).
-// At rest it's a 1x1 transparent, click-through surface in the corner.
+// Nor is it made smaller: resizing a 1x1 corner to the screen cost the app
+// launcher some 50 ms at every opening. At rest it keeps the screen's size,
+// stands off the screen above it (margins take nothing from its size), takes
+// no input and has nothing to draw.
+static const int kOffScreen = 20000;
+
 static void set_overlay_full(MyApplication* self, gboolean full) {
   GtkWindow* w = self->overlay;
   if (gtk_layer_is_supported()) {
-    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_BOTTOM, full);
-    gtk_layer_set_anchor(w, GTK_LAYER_SHELL_EDGE_LEFT, full);
     if (!full) gtk_layer_set_keyboard_mode(w, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+    gtk_layer_set_margin(w, GTK_LAYER_SHELL_EDGE_TOP, full ? 0 : -kOffScreen);
+    gtk_layer_set_margin(w, GTK_LAYER_SHELL_EDGE_BOTTOM, full ? 0 : kOffScreen);
+    // A commit, or the move waits for the next drawing.
+    gtk_widget_queue_draw(GTK_WIDGET(w));
+  } else {
+    // Only when run outside a session, for work on the panels themselves.
+    gtk_widget_set_opacity(GTK_WIDGET(w), full ? 1 : 0);
   }
-  gtk_widget_set_size_request(GTK_WIDGET(w), full ? -1 : 1, full ? -1 : 1);
-  if (!full) gtk_window_resize(w, 1, 1);
 }
 
 // The part of `window` that takes input (null: all of it). GDK hands it over
@@ -476,9 +495,12 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       if (strcmp(k, "exclusive") == 0) mode = GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE;
       gtk_layer_set_keyboard_mode(self->overlay, mode);
     }
-    if (show != self->overlay_visible) set_overlay_full(self, show);
+    gboolean changed = show != self->overlay_visible;
+    if (changed) set_overlay_full(self, show);
     self->overlay_visible = show;
     set_input_regions(self->overlay, show ? lookup(args, "regions") : nullptr);
+    // Only as it arrives: later commits are GTK's, with what it has drawn.
+    if (show && changed) commit_now(self->overlay);
     if (show) gtk_widget_grab_focus(GTK_WIDGET(self->overlay_view));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (strcmp(method, "widgets") == 0) {

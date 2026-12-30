@@ -164,7 +164,7 @@ class _GlassSurfaceState extends State<GlassSurface> {
   }
 
   void _measured(Rect rect) {
-    // The overlay is a 1x1 corner until the compositor has made it full:
+    // A surface the compositor has not yet given its size may be a 1x1 corner:
     // nothing laid out in that says where anything is.
     if (!mounted || MediaQuery.sizeOf(context).shortestSide <= 2) return;
     _rect = rect;

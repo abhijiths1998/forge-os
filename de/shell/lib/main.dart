@@ -16,6 +16,7 @@ import 'package:forge_widget_kit/forge_widget_kit.dart';
 import 'forge_widgets/data.dart';
 import 'forge_widgets/desktop.dart';
 import 'services/changed_views.dart';
+import 'services/icon_warmer.dart';
 import 'services/shell_state.dart';
 import 'services/surfaces.dart';
 import 'surfaces/ask.dart';
@@ -46,6 +47,7 @@ Future<void> main() async {
   registerWidgets();
   await WidgetsStore.instance.load();
   await ShellState.instance.start();
+  IconWarmer(ShellState.instance).start();
   // The shell is who says a focus phase has ended.
   FocusTimer.instance.arm(data.focusEnded);
   runWidget(ShellViews(roles: roles));
