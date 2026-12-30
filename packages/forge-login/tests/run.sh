@@ -22,6 +22,12 @@ echo "\$*" >>"$W/calls"
 link=$R/etc/systemd/system/display-manager.service
 case \$1 in
 show) # up for a number of looks, then stopped
+    if [[ \$3 == Job ]]; then
+        n=\$(cat "$W/queued" 2>/dev/null || echo 0); echo \$((n - 1)) >"$W/queued"
+        ((n > 0)) && echo 42
+        exit 0
+    fi
+    [[ \$(cat "$W/queued" 2>/dev/null || echo 0) -le 0 ]] || { echo inactive; exit 0; }
     n=\$(cat "$W/looks" 2>/dev/null || echo 0); echo \$((n - 1)) >"$W/looks"
     ((n > 0)) && echo active || echo inactive ;;
 enable) [[ \${!#} == getty@* ]] || ln -sfn "/usr/lib/systemd/system/\${!#}" "\$link" ;;
@@ -319,6 +325,9 @@ arm
 is "no greeter was ever started" fallback "$(look 9)"
 is "greetd is stopped, then SDDM started" "stop forge-greetd.service|start --no-block sddm.service|" \
     "$(grep -E '^(start|stop)' "$W/calls" | tr '\n' '|')"
+arm; echo 5 >"$W/queued"
+is "still queued at first, then never a greeter" fallback "$(look 9)"
+rm -f "$W/queued"
 arm; comes_up; : >"$W/greeter-lives"
 is "a picture and its greeter" forge "$(look 9)"
 arm; comes_up

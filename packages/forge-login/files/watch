@@ -91,7 +91,11 @@ deadline)
     missing=0
     while sleep "${FORGE_LOGIN_TICK:-5}"; do
         case $(systemctl show -p ActiveState --value forge-greetd.service) in
-        inactive | failed) exit 0 ;;
+        inactive | failed)
+            # Still waiting its turn in the start: nothing to judge yet.
+            [ -n "$(systemctl show -p Job --value forge-greetd.service)" ] || exit 0
+            continue
+            ;;
         esac
         [ "$(systemctl is-system-running 2>/dev/null)" != stopping ] || exit 0
         if usable; then
