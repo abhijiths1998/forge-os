@@ -133,8 +133,8 @@ std::vector<std::string> runStep(const std::string& programDir, const std::vecto
     // own, and those that only read must not touch the list at all.
     Reference<css::document::XUndoManager> list;
     for (const char* name : {"toc", "caption.add", "crossref", "equation", "shape", "pagecolour", "mergefield", "respell",
-                             "pivot.make", "chart.set", "anim.add", "anim.clear"})
-      if (a[0] == name) {
+                             "pivot.make", "chart.set", "anim.add", "anim.clear", "language"})
+      if (a[0] == name && (a[0] != "language" || a.size() > 1)) {
         Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY);
         if (supplier.is()) list = supplier->getUndoManager();
       }

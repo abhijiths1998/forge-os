@@ -17,6 +17,8 @@
 
 #include "steps.h"
 
+#include <rtl/ustring.hxx>
+
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -53,10 +55,12 @@ int g_out = 1;
 std::mutex g_state, g_write;
 // When LibreOffice last had something to say.
 std::atomic<long long> g_heard{0};
+// Whether LibreOffice has an object (picture, shape, equation) picked.
+std::atomic<bool> g_object{false};
 int g_wake[2] = {-1, -1};
 LibreOfficeKit* g_office = nullptr;
 LibreOfficeKitDocument* g_doc = nullptr;
-std::string g_work, g_file, g_url, g_password, g_program;
+std::string g_work, g_file, g_url, g_password, g_program, g_filter;
 std::string g_input;
 bool g_eof = false;
 int g_type = 0;
@@ -329,6 +333,16 @@ void sendSize() {
 
 bool g_saving_csv = false;
 
+/// Saving as OpenDocument (the recovery copy too) leaves Calc reading formulas
+/// with the locale's ";" again, so that a typed "=IF(1,2,3)" turns into an
+/// error. The commas of the profile (writeProfile) are put back.
+void keepSeparators() {
+  void* set = dlsym(RTLD_DEFAULT, "_ZN7formula15FormulaCompiler22UpdateSeparatorsNativeERKN3rtl8OUStringES4_S4_");
+  if (!set) return;
+  const rtl::OUString comma(","), row(";");
+  reinterpret_cast<void (*)(const rtl::OUString&, const rtl::OUString&, const rtl::OUString&)>(set)(comma, comma, row);
+}
+
 /// The unsigned number after `"id"` in a window callback.
 unsigned windowId(const char* payload) {
   const char* id = strstr(payload, "\"id\"");
@@ -420,6 +434,7 @@ bool sheetBox(const char* payload) {
 
 void documentCallback(int type, const char* payload, void*) {
   g_heard = now();
+  if (type == LOK_CALLBACK_GRAPHIC_SELECTION && payload) g_object = *payload && strncmp(payload, "EMPTY", 5) != 0;
   if (type == LOK_CALLBACK_INVALIDATE_TILES) {
     invalidate(payload ? payload : "EMPTY");
     return;
@@ -455,6 +470,23 @@ void afterInput() {
   if (since < 30) usleep((30 - since) * 1000);
 }
 
+/// Undo and Redo leave a restored object picked, where the next letter typed
+/// goes into it (into a formula, unseen) and the page is not repainted. Let
+/// go of it and paint afresh. Slides have their own way back.
+void letGo() {
+  settle();
+  if (!g_object || g_type == LOK_DOCTYPE_PRESENTATION || g_type == LOK_DOCTYPE_DRAWING) return;
+  for (int i = 0; i < 2 && g_object; ++i) {  // out of editing it, then off it
+    g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYINPUT, 0, 1281);  // Escape
+    g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYUP, 0, 1281);
+    g_input_at = now();
+    settle();
+  }
+  invalidate("EMPTY");
+}
+
+void signAs(const std::string& name);
+
 void command(const std::vector<std::string>& a) {
   if (a.empty()) return;
   const std::string& c = a[0];
@@ -476,6 +508,12 @@ void command(const std::vector<std::string>& a) {
     if (num(a, 1) == LOK_KEYEVENT_KEYINPUT && commits(num(a, 3))) rememberRule();
     g_input_at = now();
     k->postKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3));
+  } else if (c == "author") {
+    signAs(str(a, 1));
+    try {
+      runStep(g_program, {"author", str(a, 1)});
+    } catch (const std::exception&) {  // the view has it all the same
+    }
   } else if (c == "text") {
     k->postWindowExtTextInputEvent(g_doc, 0, num(a, 1), str(a, 2));
   } else if (c == "mouse") {
@@ -492,6 +530,7 @@ void command(const std::vector<std::string>& a) {
     afterInput();
     rememberRule();
     k->postUnoCommand(g_doc, str(a, 1), a.size() > 2 && !a[2].empty() ? a[2].c_str() : nullptr, num(a, 3) != 0);
+    if (strcmp(str(a, 1), ".uno:Undo") == 0 || strcmp(str(a, 1), ".uno:Redo") == 0) letGo();
     // The page's width changes with the comments beside it, unannounced.
     if (strcmp(str(a, 1), ".uno:ShowAnnotations") == 0) {
       settle();
@@ -583,6 +622,7 @@ void command(const std::vector<std::string>& a) {
       ok = k->saveAs(g_doc, url.c_str(), str(a, 3), options);
       g_saving_csv = false;
       if (!ok) error = take(g_office->pClass->getError(g_office));
+      if (g_type == LOK_DOCTYPE_SPREADSHEET) keepSeparators();
     }
     json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
          ",\"error\":" + quote(error.c_str()) + "}");
@@ -669,6 +709,27 @@ bool readInput(int timeoutMs) {
 
 /// The settings every document opens under: no macros, no active content,
 /// and links to anything outside are never followed.
+/// Names of Microsoft's (and the old printer fonts') that LibreOffice would
+/// otherwise draw in the default font. Each is only preferred after the named
+/// font itself; the document keeps the name.
+void useAliases(const std::string& dir) {
+  const std::string path = dir + "/fonts.conf";
+  FILE* f = fopen(path.c_str(), "w");
+  if (!f) return;
+  const char* system = getenv("FONTCONFIG_FILE");
+  fprintf(f, "<?xml version=\"1.0\"?>\n<fontconfig>\n<include>%s</include>\n",
+          system ? system : "/etc/fonts/fonts.conf");
+  for (const auto& [name, open] : {std::pair<const char*, const char*>{"Calibri Light", "Carlito"},
+                                   {"Cambria Math", "DejaVu Math TeX Gyre</family><family>Noto Sans Math"},
+                                   {"Helvetica", "Liberation Sans"},
+                                   {"Times", "Liberation Serif"},
+                                   {"Courier", "Liberation Mono"}})
+    fprintf(f, "<alias binding=\"same\"><family>%s</family><accept><family>%s</family></accept></alias>\n", name, open);
+  fputs("</fontconfig>\n", f);
+  fclose(f);
+  setenv("FONTCONFIG_FILE", path.c_str(), 1);
+}
+
 void writeProfile(const std::string& dir) {
   mkdir(dir.c_str(), 0700);
   mkdir((dir + "/user").c_str(), 0700);
@@ -692,10 +753,32 @@ void writeProfile(const std::string& dir) {
   item(sec, "DisableOLEAutomation", "true");
   item("/org.openoffice.Office.Writer/Content/Update", "Link", "0");
   item("/org.openoffice.Office.Calc/Content/Update", "Link", "1");
+  // Formulas are typed and shown as in Excel: Sheet1!A1, commas between
+  // arguments. Files keep their own notation either way.
+  const char* syntax = "/org.openoffice.Office.Calc/Formula/Syntax";
+  item(syntax, "Grammar", "1");
+  item(syntax, "EnglishFunctionName", "true");
+  item(syntax, "SeparatorArg", ",");
+  item(syntax, "SeparatorArrayColumn", ",");
+  item(syntax, "SeparatorArrayRow", ";");
   item("/org.openoffice.Office.Common/Misc", "FirstRun", "false");
   item("/org.openoffice.Setup/Office", "ooSetupInstCompleted", "true");
+  // New documents are written in the person's own language.
+  if (const char* language = getenv("FOUNDRY_LANGUAGE"))
+    if (strspn(language, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == strlen(language)) {
+      item("/org.openoffice.Office.Linguistic/General", "DefaultLocale", language);
+      item("/org.openoffice.Setup/L10N", "ooSetupSystemLocale", language);
+    }
   fputs("</oor:items>\n", f);
   fclose(f);
+}
+
+/// The name new comments and tracked changes carry.
+void signAs(const std::string& name) {
+  g_doc->pClass->initializeForRendering(
+      g_doc, ("{\".uno:Author\":{\"type\":\"string\",\"value\":" + quote(name.c_str()) +
+              "},\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}")
+                 .c_str());
 }
 
 void load() {
@@ -705,21 +788,19 @@ void load() {
       // a client that paints by part.
       g_office, LOK_FEATURE_DOCUMENT_PASSWORD | LOK_FEATURE_DOCUMENT_PASSWORD_TO_MODIFY |
                     LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK);
-  g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "Batch=true");
+  const std::string how = g_filter.empty() ? "" : "," + g_filter;
+  g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), ("Batch=true" + how).c_str());
   // "Batch" loads in silence, which also means a locked Office file is turned
   // down without the password being asked for: once more, not silent. Macros
   // stay off either way (LibreOfficeKit never runs them unless told to).
-  if (!g_doc) g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "");
+  if (!g_doc) g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), g_filter.c_str());
   if (!g_doc) {
     std::string e = take(g_office->pClass->getError(g_office));
     json("{\"ev\":\"failed\",\"error\":" + quote(e.c_str()) + "}");
     _exit(2);
   }
   g_type = g_doc->pClass->getDocumentType(g_doc);
-  g_doc->pClass->initializeForRendering(
-      g_doc,
-      "{\".uno:Author\":{\"type\":\"string\",\"value\":\"You\"},"
-      "\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}");
+  signAs("Author");
   g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
   // "Batch" also turns every dialog down unseen, for the whole process.
   if (g_type == LOK_DOCTYPE_SPREADSHEET)
@@ -797,6 +878,7 @@ int main(int argc, char** argv) {
   std::vector<std::string> first;
   while (!takeCommand(first) && !g_eof) readInput(-1);
   if (first.size() > 1 && first[0] == "password") g_password = first[1];
+  if (first.size() > 2 && first[0] == "password") g_filter = first[2];
   g_url = g_file.rfind("private:", 0) == 0 ? g_file : "file://" + g_work + "/" + g_file;
 
   // Keep the channel to the app clean of anything LibreOffice prints.
@@ -805,6 +887,7 @@ int main(int argc, char** argv) {
 
   if (pipe2(g_wake, O_NONBLOCK | O_CLOEXEC) != 0) return 3;
   writeProfile(g_work + "/profile");
+  useAliases(g_work);
   setenv("SAL_USE_VCLPLUGIN", "svp", 1);
   const char* program = getenv("FOUNDRY_LO_PROGRAM");
   if (!program) program = "/usr/lib/libreoffice/program";

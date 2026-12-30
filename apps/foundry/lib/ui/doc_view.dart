@@ -12,6 +12,7 @@ import 'package:forge_ui/forge_ui.dart';
 import '../doc/keys.dart';
 import '../doc/deck_session.dart';
 import '../doc/session.dart';
+import '../doc/sheet_uno.dart';
 import 'sheet_list.dart';
 import '../engine/engine.dart';
 
@@ -152,7 +153,7 @@ class _DocViewState extends State<DocView> {
     if (s.cursor != _lastCursor) {
       _lastCursor = s.cursor;
       _cursorOn = true;
-      _follow(s.cursor);
+      if (s.editPart == null || s.editPart == s.part) _follow(s.cursor);
     }
     if (s.cell != _lastCell) {
       _lastCell = s.cell;
@@ -248,11 +249,33 @@ class _DocViewState extends State<DocView> {
     _clicks = now.difference(_lastClick) < kDoubleTapTimeout && (e.localPosition - _lastClickAt).distance < 6 ? _clicks % 3 + 1 : 1;
     _lastClick = now;
     _lastClickAt = e.localPosition;
-    _mouse(0, _twips(e.localPosition), _clicks, _buttons);
+    _fill = null;
+    final pressed = _twips(e.localPosition);
+    final corner = s.selection.isEmpty ? s.cell : s.selection.reduce((a, b) => a.expandToInclude(b));
+    if (s.kind == DocKind.sheet && _buttons == 1 && corner != null && (corner.bottomRight - pressed).distance * v.scale < 7) {
+      _fill = (box: corner, source: fillSource(s.engine).then<({int columns, int rows, bool plain})?>((f) => f, onError: (_) => null));
+    }
+    _mouse(0, pressed, _clicks, _buttons);
   }
 
-  void _mouse(int type, Offset at, int count, int buttons) =>
-      s.engine.mouse(type, at.dx.round(), at.dy.round(), count, buttons, _modifiers);
+  /// A drag that began on the fill handle: from what, and what is in it.
+  ({Rect box, Future<({int columns, int rows, bool plain})?> source})? _fill;
+
+  void _mouse(int type, Offset at, int count, int buttons, [int? modifiers]) =>
+      // Ctrl on the fill handle is read when it is let go.
+      s.engine.mouse(type, at.dx.round(), at.dy.round(), count, buttons, modifiers ?? (_fill == null ? _modifiers : _modifiers & ~ctrlMask));
+
+  /// Calc counts on from a single number and copies it with Ctrl; Excel, and
+  /// so we, the other way about.
+  Future<void> _filled(Offset to, int count, int buttons) async {
+    final fill = _fill!;
+    _fill = null;
+    var modifiers = _modifiers;
+    final from = await fill.source;
+    final down = to.dy > fill.box.bottom || to.dy < fill.box.top;
+    if (from != null && from.plain && (down ? from.rows : from.columns) == 1) modifiers ^= ctrlMask;
+    _mouse(1, to, count, buttons, modifiers);
+  }
 
   Offset? _dragFrom;
 
@@ -279,6 +302,8 @@ class _DocViewState extends State<DocView> {
       s.engine.send(['gsel', 1, to.dx.round(), to.dy.round()]);
       s.touched();
       setState(() => _handle = _handleTo = null);
+    } else if (_fill != null) {
+      _filled(_twips(e.localPosition), _clicks, _buttons);
     } else {
       _mouse(1, _twips(e.localPosition), _clicks, _buttons);
       if (e is PointerUpEvent && _clicks == 1 && _buttons == 1 && _modifiers == 0 && (e.localPosition - _lastClickAt).distance < 4) {
