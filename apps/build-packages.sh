@@ -85,6 +85,18 @@ fi
 version="$("${REPO_ROOT}/profile/airootfs/usr/local/bin/forge-os-release" --counts-as)"
 for pkgbuild in "${pkgbuilds[@]}"; do
     app="$(basename "$(dirname "${pkgbuild}")")"
+    # A published release's own packages, taken as they are (FORGE_PREBUILT: a
+    # folder of them), so that the image holds what computers run.
+    if [ -n "${FORGE_PREBUILT:-}" ]; then
+        published=("${FORGE_PREBUILT}/${app}"-[0-9]*.pkg.tar.zst)
+        if [ ${#published[@]} -ne 1 ]; then
+            echo "==> ${#published[@]} published packages of ${app} in ${FORGE_PREBUILT}" >&2
+            exit 1
+        fi
+        echo "==> published: $(basename "${published[0]}")"
+        cp "${published[0]}" "${LOCAL_REPO}/"
+        continue
+    fi
     echo "==> building ${app}"
     dir="${work}/${app}"
     [[ ${pkgbuild} != "${REPO_ROOT}"/apps/* ]] || dir="${work}/apps/${app}"

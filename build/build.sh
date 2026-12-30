@@ -24,6 +24,11 @@ OUT_DIR="${FORGE_OUT_DIR:-$REPO_ROOT/out}"
 # computer usable meanwhile.
 read -r -a LIMITS <<<"${FORGE_DOCKER_ARGS:-}"
 
+# FORGE_PREBUILT: a folder with a published release's packages, to put into the
+# image instead of building them (apps/build-packages.sh).
+PREBUILT=()
+[ -z "${FORGE_PREBUILT:-}" ] || PREBUILT=(-v "$(realpath "$FORGE_PREBUILT"):/prebuilt:ro" -e FORGE_PREBUILT=/prebuilt)
+
 build_image() {
     # Both take the same limits.
     docker build "${LIMITS[@]}" -t "$IMAGE_NAME" -f "$REPO_ROOT/build/Containerfile" "$REPO_ROOT/build"
@@ -69,6 +74,7 @@ case "$cmd" in
             -v "$REPO_ROOT:/build" \
             -v "$WORK_DIR:/work" \
             -v "$OUT_DIR:/out" \
+            "${PREBUILT[@]}" \
             -v "$PKGCACHE_VOLUME:/var/cache/pacman/pkg" \
             -w /build \
             "$IMAGE_NAME" \
