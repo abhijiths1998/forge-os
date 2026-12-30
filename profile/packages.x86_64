@@ -434,6 +434,8 @@ marksman
 # for linux 7.3 is also in airootfs (etc/dkms, usr/src/nvidia-*), where dkms
 # finds it while the image is built: keep the copies the same.
 forge-groups
+# Which of the four tiers the computer is (docs/FORGE-2.1.md): setup asks it.
+forge-tier
 
 # Stockpile (apps/stockpile): backups and clean-up
 stockpile

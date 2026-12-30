@@ -1,0 +1,31 @@
+# forge-tier: which tier this computer is (docs/FORGE-2.1.md). Built from
+# this directory by apps/build-packages.sh during the ISO build.
+pkgname=forge-tier
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Forge OS: finds out which tier this computer is, and sets it"
+arch=('x86_64')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'libglvnd' 'mesa' 'pacman')
+optdepends=('nvidia-utils: the video memory of NVIDIA cards'
+            'power-profiles-daemon: monster mode')
+makedepends=('cargo')
+options=('!debug')
+
+build() {
+    cd "${startdir}"
+    cargo build --release --locked --target-dir build/cargo
+}
+
+package() {
+    cd "${startdir}"
+    install -Dm755 build/cargo/release/forge-tier "${pkgdir}/usr/bin/forge-tier"
+    install -Dm644 -t "${pkgdir}/usr/lib/systemd/system" data/*.service
+    install -d "${pkgdir}/usr/lib/systemd/system/multi-user.target.wants"
+    local unit
+    for unit in data/*.service; do
+        ln -s "../${unit##*/}" "${pkgdir}/usr/lib/systemd/system/multi-user.target.wants/"
+    done
+    install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+}
