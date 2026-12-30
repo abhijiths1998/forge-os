@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# forge-nvidia-setup: the NVIDIA driver without anybody having to ask for it.
+#
+#   forge-nvidia-setup installer   in the new system, by setup (Calamares)
+#   forge-nvidia-setup boot        by forge-nvidia-setup.service, if setup had
+#                                  no internet or was too slow
+#
+# forge-nvidia finds the card and installs, builds and holds the tested driver.
+# This runs it, writes the driver's settings and puts them into the start-up
+# image. It never makes setup fail: without the driver the computer starts with
+# the open one, and the service tries again at the next start with internet.
+set -uo pipefail
+mode="${1:-}"
+[[ ${mode} == installer || ${mode} == boot ]] || { sed -n '2,8p' "$0"; exit 2; }
+(( EUID == 0 )) || { echo "forge-nvidia-setup: needs root" >&2; exit 1; }
+
+VERSION="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' /usr/bin/forge-nvidia)"
+CACHE=/var/cache/pacman/pkg
+SERVICE=forge-nvidia-setup.service
+CONF=/etc/modprobe.d/forge-nvidia.conf
+say() { echo "forge-nvidia-setup: $*"; }
+
+later() {
+    say "$* The open driver is used until then; it is tried again when the computer starts with internet."
+    rm -f "${CONF}"
+    systemctl enable "${SERVICE}" 2>/dev/null || true
+    [[ ${mode} == installer ]] && exit 0
+    exit 1
+}
+
+card="$(forge-nvidia detect)" || later "The graphics card could not be looked up."
+if ! jq -e '.found and .supported' <<<"${card}" >/dev/null; then
+    say "No NVIDIA card that needs the driver: $(jq -r '.name // "none found"' <<<"${card}")"
+    systemctl disable "${SERVICE}" 2>/dev/null || true
+    exit 0
+fi
+say "Found $(jq -r '.name' <<<"${card}")"
+
+# The big files first, together and with a limit, so that a slow line cannot
+# hold up setup. What is there already is taken up by the next try, and
+# forge-nvidia checks every signature.
+limit=1500
+[[ ${mode} == installer ]] || limit=7200
+mkdir -p "${CACHE}"
+pids=()
+for p in nvidia-utils lib32-nvidia-utils nvidia-open-dkms nvidia-settings; do
+    f="${p}-${VERSION}-x86_64.pkg.tar.zst"
+    [[ ! -f ${CACHE}/${f} ]] || continue
+    url="https://archive.archlinux.org/packages/${p:0:1}/${p}/${f}"
+    (
+        timeout "${limit}" curl -fL -sS -C - --connect-timeout 20 --speed-limit 2000 --speed-time 60 \
+            --retry 5 --retry-all-errors -o "${CACHE}/${f}.part" "${url}" &&
+            timeout 120 curl -fL -sS --connect-timeout 20 --retry 5 -o "${CACHE}/${f}.sig" "${url}.sig" &&
+            mv "${CACHE}/${f}.part" "${CACHE}/${f}"
+    ) &
+    pids+=($!)
+done
+got=1
+for p in "${pids[@]}"; do wait "${p}" || got=0; done
+(( got )) || later "The driver could not be downloaded."
+
+forge-nvidia install || later "The driver could not be installed."
+[[ "$(forge-nvidia status | jq -r .ready)" == true ]] || later "The driver is not complete."
+
+cat > "${CONF}" <<'EOF'
+# Written by Forge OS's setup for the NVIDIA driver.
+# The open driver must not take the card first.
+blacklist nouveau
+# The desktop draws through this; both are the driver's defaults, said here so
+# that a new default cannot leave the screen black.
+options nvidia_drm modeset=1 fbdev=1
+EOF
+# The start-up image carries these settings (its modconf hook).
+if ! mkinitcpio -P; then
+    rm -f "${CONF}"
+    mkinitcpio -P || { say "The start-up image could not be made."; exit 1; }
+fi
+systemctl disable "${SERVICE}" 2>/dev/null || true
+say "The driver $(jq -r .installed <<<"$(forge-nvidia status)") is installed, held at this version and set up."
+[[ ${mode} == installer ]] || say "Restart to use it."

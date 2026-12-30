@@ -32,6 +32,7 @@ file_permissions=(
   ["/usr/local/bin/forge-mind-model"]="0:0:755"
   ["/usr/local/bin/forge-os-release"]="0:0:755"
   ["/usr/local/bin/forge-welcome-once"]="0:0:755"
+  ["/usr/local/bin/forge-nvidia-setup"]="0:0:755"
   ["/usr/local/bin/forged"]="0:0:755"
   ["/usr/local/bin/forge-theme-login"]="0:0:755"
   ["/usr/local/bin/forge-theme-sync"]="0:0:755"

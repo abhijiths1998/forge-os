@@ -413,5 +413,22 @@ forge-login
 
 # Not on the image (the user, 2026-12-28): the groups in
 # packages/forge-groups/groups.json (games, developer tools, AI, Brave, Asian
-# fonts) and the NVIDIA driver. Welcome (Firstheat) offers them with their
+# fonts). Welcome (Firstheat) offers them with their
 # sizes when the new system is first used, and downloads what is chosen.
+
+# What the NVIDIA driver is built with and needs, of the image's own kernel and
+# versions: setup then downloads only NVIDIA's own four packages, and a newer
+# kernel at Arch cannot make that fail (forge-nvidia-setup).
+linux-headers
+dkms
+base-devel
+egl-wayland2
+egl-gbm
+egl-x11
+libva-nvidia-driver
+libxnvctrl
+libxv
+libvdpau
+lib32-gcc-libs
+lib32-libglvnd
+lib32-zlib

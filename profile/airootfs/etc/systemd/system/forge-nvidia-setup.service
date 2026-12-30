@@ -1,0 +1,17 @@
+# Installs the NVIDIA driver when setup could not (no internet, a slow line).
+# Only setup enables this, and it switches itself off when it is done.
+[Unit]
+Description=Forge OS: install the NVIDIA driver
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+# Not oneshot: the download must not hold up starting.
+Type=exec
+ExecStart=/usr/local/bin/forge-nvidia-setup boot
+Restart=on-failure
+RestartSec=10min
+
+[Install]
+WantedBy=multi-user.target
