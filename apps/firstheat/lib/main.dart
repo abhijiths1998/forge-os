@@ -13,7 +13,16 @@ import 'package:forge_ui/forge_ui.dart';
 
 import 'setup.dart';
 
-void main() => runApp(WelcomeApp(groups: loadGroups()));
+void main() {
+  // What the computer's tier left out is not offered again, until it is there.
+  final light = lightTier();
+  runApp(WelcomeApp(
+    groups: [for (final g in loadGroups()) if (g.id != 'ai' || !light || onPath('ollama')) g],
+    assistant: onPath('mettle'),
+    striker: onPath('striker'),
+    voice: onPath('bellows'),
+  ));
+}
 
 /// Mettle, on its own: it stays open after Welcome. False when it isn't there.
 Future<bool> openMettle() async {
@@ -26,7 +35,11 @@ Future<bool> openMettle() async {
 }
 
 class WelcomeApp extends StatelessWidget {
-  const WelcomeApp({super.key, this.runner = runProgram, this.groups = const [], this.mettle = openMettle});
+  const WelcomeApp(
+      {super.key, this.runner = runProgram, this.groups = const [], this.mettle = openMettle, this.assistant = true, this.striker = true, this.voice = true});
+
+  /// Whether Mettle, Striker and voice typing are installed.
+  final bool assistant, striker, voice;
   final Future<bool> Function() mettle;
   final Runner runner;
   final List<Group> groups;
@@ -39,13 +52,15 @@ class WelcomeApp extends StatelessWidget {
       title: 'Firstheat',
       color: Colors.transparent,
       theme: p.materialTheme(),
-      home: WelcomeHome(runner: runner, groups: groups, mettle: mettle),
+      home: WelcomeHome(runner: runner, groups: groups, mettle: mettle, assistant: assistant, striker: striker, voice: voice),
     );
   }
 }
 
 class WelcomeHome extends StatefulWidget {
-  const WelcomeHome({super.key, required this.runner, this.groups = const [], this.mettle = openMettle});
+  const WelcomeHome(
+      {super.key, required this.runner, this.groups = const [], this.mettle = openMettle, this.assistant = true, this.striker = true, this.voice = true});
+  final bool assistant, striker, voice;
   final Future<bool> Function() mettle;
   final Runner runner;
   final List<Group> groups;
@@ -66,8 +81,8 @@ class _WelcomeHomeState extends State<WelcomeHome> {
   }
 
   late final _pages = <(String, WidgetBuilder)>[
-    ('Welcome', (_) => WelcomePage(setup: _setup, mettle: widget.mettle)),
-    ('Keyboard Dojo', (_) => const SingleChildScrollView(child: DojoPage())),
+    ('Welcome', (_) => WelcomePage(setup: _setup, mettle: widget.mettle, assistant: widget.assistant)),
+    ('Keyboard Dojo', (_) => SingleChildScrollView(child: DojoPage(striker: widget.striker, voice: widget.voice))),
   ];
 
   @override
@@ -145,7 +160,8 @@ class _WelcomeHomeState extends State<WelcomeHome> {
 /// First-boot choices: Flathub, codecs, extra apps, the program groups and
 /// the NVIDIA driver. What would happen, and how it went, stays in view.
 class WelcomePage extends StatelessWidget {
-  const WelcomePage({super.key, required this.setup, this.mettle = openMettle});
+  const WelcomePage({super.key, required this.setup, this.mettle = openMettle, this.assistant = true});
+  final bool assistant;
   final Setup setup;
   final Future<bool> Function() mettle;
 
@@ -182,8 +198,10 @@ class WelcomePage extends StatelessWidget {
                         GlassCard(palette: p, child: _group(p, games, label: 'Everything for games')),
                         const SizedBox(height: 16),
                       ],
-                      GlassCard(palette: p, child: _AssistantCard(open: mettle)),
-                      const SizedBox(height: 16),
+                      if (assistant) ...[
+                        GlassCard(palette: p, child: _AssistantCard(open: mettle)),
+                        const SizedBox(height: 16),
+                      ],
                       if (setup.nvidia != null) ..._nvidia(p, setup.nvidia!),
                       for (final MapEntry(key: step, value: (label, desc)) in _steps.entries)
                         _padded(_row(p, step, label, desc)),
@@ -391,7 +409,8 @@ class _ScrolledState extends State<_Scrolled> {
 
 /// Keyboard Dojo: interactive shortcut tutorial.
 class DojoPage extends StatefulWidget {
-  const DojoPage({super.key});
+  const DojoPage({super.key, this.striker = true, this.voice = true});
+  final bool striker, voice;
 
   @override
   State<DojoPage> createState() => _DojoPageState();
@@ -400,7 +419,7 @@ class DojoPage extends StatefulWidget {
 class _DojoPageState extends State<DojoPage> {
   int _lesson = 0;
 
-  static final _lessons = <(String, String, String)>[
+  late final _lessons = <(String, String, String)>[
     ('Super + Space', 'Open Firesteel', 'Press Super + Space to open the command bar.'),
     ('Super + Q', 'Close a window', 'Press Super + Q to close the focused window.'),
     ('Super + E', 'Open Ingot', 'Press Super + E to open Ingot, your files.'),
@@ -413,8 +432,8 @@ class _DojoPageState extends State<DojoPage> {
     ('Super + W', 'Toggle tiling', 'Press Super + W to turn tiling on or off for this workspace.'),
     ('Super + V', 'Clipboard history', 'Press Super + V to find something you copied earlier.'),
     ('Super + .', 'Emoji and symbols', 'Press Super and the full stop to pick an emoji or symbol.'),
-    ('Super + H', 'Voice typing', 'Press Super + H, speak, then press it again: the words are typed for you.'),
-    ('Super + S', 'Striker', 'Press Super + S and say what to change. Every change has an Undo.'),
+    if (widget.voice) ('Super + H', 'Voice typing', 'Press Super + H, speak, then press it again: the words are typed for you.'),
+    if (widget.striker) ('Super + S', 'Striker', 'Press Super + S and say what to change. Every change has an Undo.'),
   ];
 
   @override

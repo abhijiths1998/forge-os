@@ -525,9 +525,9 @@ impl XdgShellHandler for Forge {
         }
     }
 
-    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         if let Some(window) = self.window_for(surface.wl_surface()).filter(|w| self.may_come_forward(w)) {
-            self.set_fullscreen(&window, true);
+            self.fill_screen(&window, output.as_ref().and_then(Output::from_resource));
         }
     }
 

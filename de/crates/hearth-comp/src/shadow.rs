@@ -63,7 +63,7 @@ float blurred(vec2 p, vec2 b, float r, float sigma) {
     return clamp(sum, 0.0, 1.0);
 }
 
-float cast(vec2 p, vec4 s) {
+float cast_one(vec2 p, vec4 s) {
     vec2 b = max(pane.zw + s.z, 0.5);
     float r = clamp(radius + s.z, 0.0, min(b.x, b.y));
     return s.w * blurred(p - vec2(0.0, s.x), b, r, max(s.y, 0.5));
@@ -77,9 +77,9 @@ void main() {
     float outside = clamp(d + 0.5, 0.0, 1.0);
     float a = 0.0;
     if (outside > 0.0) {
-        a = cast(p, first);
+        a = cast_one(p, first);
         if (second.w > 0.0) {
-            a += cast(p, second) * (1.0 - a);
+            a += cast_one(p, second) * (1.0 - a);
         }
     }
     gl_FragColor = vec4(colour.rgb, 1.0) * (a * outside * alpha);

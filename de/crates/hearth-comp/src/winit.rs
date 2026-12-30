@@ -32,8 +32,10 @@ pub struct Winit {
     last_render: Instant,
     scheduled: bool,
     /// FORGE_FRAME_STATS=1 (tools/shot.sh --bench): every frame is drawn in
-    /// full, waited for on the GPU and its time logged.
+    /// full, waited for on the GPU and its time logged. =damage times the
+    /// frames as they are really drawn, only what changed.
     stats: bool,
+    full: bool,
     /// How old the next back buffer is, asked right after the swap: the
     /// window's surface is current only then (the glass and screenshots
     /// bind textures, and EGL then can't say).
@@ -84,7 +86,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     }
     let glass = Some(crate::glass::Glass::new(backend.renderer()));
     let damage_tracker = OutputDamageTracker::from_output(&output);
-    state.winit = Some(Winit { backend, damage_tracker, glass, output, global, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), age: 0, second });
+    state.winit = Some(Winit { backend, damage_tracker, glass, output, global, last_render: Instant::now(), scheduled: false, stats: std::env::var_os("FORGE_FRAME_STATS").is_some(), full: std::env::var_os("FORGE_FRAME_STATS").is_some_and(|v| v != "damage"), age: 0, second });
 
     event_loop.handle().insert_source(winit, move |event, _, state| match event {
         WinitEvent::Resized { size, .. } => state.winit_resized(size),
@@ -156,7 +158,7 @@ impl Forge {
         // Before the window is bound: popups draw into textures of their own.
         let elements = render::elements(self, w.backend.renderer(), &output, w.glass.as_ref());
         let built = ms();
-        let age = if stats { 0 } else { w.age };
+        let age = if w.full { 0 } else { w.age };
         let damage = match w.backend.bind() {
             Ok((renderer, mut framebuffer)) => {
                 let bound = ms();
@@ -170,12 +172,13 @@ impl Forge {
                             let _ = result.sync.wait();
                             let done = ms();
                             tracing::info!(
-                                "frame {done:.3} ms (glass {glass_done:.3}, elements {:.3}, bind {:.3}, draw {:.3}, gpu {:.3}, blur passes so far {})",
+                                "frame {done:.3} ms (glass {glass_done:.3}, elements {:.3}, bind {:.3}, draw {:.3}, gpu {:.3}, blur passes so far {}, {} pixels)",
                                 built - glass_done,
                                 bound - built,
                                 drawn - bound,
                                 done - drawn,
-                                w.glass.as_ref().map_or(0, |g| g.blur_passes())
+                                w.glass.as_ref().map_or(0, |g| g.blur_passes()),
+                                result.damage.map_or(0, |d| d.iter().map(|r| r.size.w as i64 * r.size.h as i64).sum::<i64>())
                             );
                         }
                         result.damage.cloned()

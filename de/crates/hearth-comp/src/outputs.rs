@@ -84,6 +84,10 @@ impl Forge {
                 if crate::win::is_override_redirect(&window) {
                     continue;
                 }
+                if crate::state::win_data(&window, |d| d.fullscreen) {
+                    self.refill(&window, &screens);
+                    continue;
+                }
                 let (Some(frame), Some(loc)) = (self.frame(&window), self.space.element_location(&window)) else { continue };
                 if let Some(to) = recovery::rescue(frame, &screens) {
                     self.move_window(&window, to + (loc - frame.loc), false);
@@ -94,6 +98,16 @@ impl Forge {
             self.focus_exclusive_layer();
         }
         self.ipc_changed();
+    }
+
+    /// A fullscreen window covers its screen as that is now; if the screen is
+    /// gone (a projector unplugged), the one the pointer is on.
+    fn refill(&mut self, window: &smithay::desktop::Window, screens: &[Rectangle<i32, Logical>]) {
+        let Some(at) = self.space.element_location(window) else { return };
+        let own = screens.iter().find(|s| s.contains(at)).copied();
+        let Some(area) = own.or_else(|| self.output.as_ref().and_then(|o| self.space.output_geometry(o))) else { return };
+        crate::win::configure(window, area.loc, Some(area.size));
+        self.move_window(window, area.loc, false);
     }
 
     /// Keeps the pointer on a screen and has what's under it enter it afresh,

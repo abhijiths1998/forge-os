@@ -140,3 +140,70 @@ fn a_drawing_test_that_failed_gives_the_lower_tier() {
 fn nothing_known_at_all() {
     is(Facts::default(), 1, Look::Frosted);
 }
+
+#[test]
+fn an_old_radeon_with_2_gb() {
+    let card = gpu(AMD, 0x683f, GpuKind::Discrete, "amdgpu", Some(2048), true);
+    let d = is(pc(8, 4, 600.0, vec![card], drawn(4.0)), 2, Look::Frosted);
+    assert!(d.reasons.iter().any(|r| r.contains("too old or small")), "{:?}", d.reasons);
+}
+#[test]
+fn a_radeon_on_the_old_driver_does_not_count_as_strong() {
+    // HD 5000 and 6000 cards: the driver tells no memory size.
+    let card = gpu(AMD, 0x68f9, GpuKind::Discrete, "radeon", None, true);
+    is(pc(16, 8, 700.0, vec![card], drawn(4.0)), 2, Look::Frosted);
+}
+#[test]
+fn a_radeon_card_of_4_gb_or_more_gets_everything() {
+    let card = gpu(AMD, 0x67df, GpuKind::Discrete, "amdgpu", Some(8192), true);
+    is(pc(16, 8, 700.0, vec![card], drawn(0.9)), 3, Look::Liquid);
+}
+#[test]
+fn a_small_intel_card() {
+    // Arc A310: the video memory is not read for Intel, so it is not held
+    // against the card; the drawing test still picks the glass.
+    let card = gpu(INTEL, 0x56a6, GpuKind::Discrete, "i915", None, true);
+    is(pc(16, 8, 700.0, vec![card.clone()], drawn(1.5)), 3, Look::Liquid);
+    is(pc(16, 8, 700.0, vec![card], drawn(9.0)), 3, Look::Frosted);
+}
+#[test]
+fn a_hybrid_laptop_with_a_radeon_where_the_integrated_gpu_draws() {
+    let card = gpu(AMD, 0x73ff, GpuKind::Discrete, "amdgpu", Some(8176), false);
+    is(pc(16, 12, 900.0, vec![igpu(), card.clone()], drawn(3.0)), 3, Look::Liquid);
+    is(pc(16, 12, 900.0, vec![igpu(), card], drawn(12.0)), 3, Look::Frosted);
+}
+#[test]
+fn a_hybrid_laptop_with_a_small_radeon() {
+    let card = gpu(AMD, 0x6901, GpuKind::Discrete, "amdgpu", Some(2048), false);
+    assert!(is(pc(8, 4, 600.0, vec![igpu(), card], drawn(3.0)), 2, Look::Frosted).can_liquid);
+}
+#[test]
+fn a_strong_amd_card_whose_drawing_test_fails() {
+    let card = gpu(AMD, 0x744c, GpuKind::Discrete, "amdgpu", Some(20480), true);
+    let d = is(pc(64, 32, 1300.0, vec![card.clone()], None), 2, Look::Frosted);
+    assert!(!d.can_liquid);
+    assert!(d.reasons.iter().any(|r| r.contains("could not run")));
+    is(pc(16, 12, 900.0, vec![card], None), 2, Look::Frosted);
+}
+
+#[test]
+fn no_tier_leaves_out_what_a_computer_needs() {
+    let image = include_str!("../../../profile/packages.x86_64");
+    let lists: apply::Lists = serde_json::from_str(include_str!("../../../packages/forge-groups/tiers.json")).unwrap();
+    for name in ["prospector", "rekindle", "bloomery", "networkmanager", "pipewire", "cups", "polkit", "linux-firmware", "hearth"] {
+        for tier in 1..=4 {
+            assert!(!lists.left_out(tier).contains(&name), "tier {tier} would remove {name}");
+        }
+    }
+    // The browser a light computer keeps is in the image.
+    assert!(image.lines().any(|l| l.trim() == "prospector"));
+}
+
+#[test]
+fn the_installer_is_built_with_the_module_the_tier_page_needs() {
+    // The AUR build skips packagechooser; Calamares then refuses to start.
+    let settings = include_str!("../../../profile/airootfs/etc/calamares/settings.conf");
+    assert!(settings.contains("module: packagechooser"));
+    let build = include_str!("../../../build/Containerfile");
+    assert!(build.contains("/^ *packagechooser$/d"));
+}

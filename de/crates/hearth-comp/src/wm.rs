@@ -9,6 +9,7 @@ use smithay::{
         PopupKind, Window, WindowSurfaceType, find_popup_root_surface, get_popup_toplevel_coords,
         layer_map_for_output,
     },
+    output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::shell::{
@@ -393,7 +394,36 @@ impl Forge {
     /// Fullscreen covers the whole screen, bar and dock too (games, video).
     pub fn set_fullscreen(&mut self, window: &Window, on: bool) {
         let Some(output) = self.output.clone() else { return };
+        self.fullscreen_at(window, on, &output, false);
+    }
+
+    /// The same, on the screen the app names (slides on the projector); one
+    /// that is fullscreen already moves there.
+    pub fn fill_screen(&mut self, window: &Window, output: Option<Output>) {
+        match output.filter(|o| self.space.outputs().any(|mapped| mapped == o)) {
+            Some(output) => self.fullscreen_at(window, true, &output, true),
+            None => self.set_fullscreen(window, true),
+        }
+    }
+
+    /// Whether the front window on this screen is a fullscreen one: it covers
+    /// the bar and dock there, whatever is in front on another screen.
+    pub fn fullscreen_on(&self, output: &Output) -> bool {
+        let Some(area) = self.space.output_geometry(output) else { return false };
+        let front = self.space.elements().rev().find(|w| self.frame(w).is_some_and(|f| f.overlaps(area)));
+        front.is_some_and(|w| win_data(w, |d| d.fullscreen))
+    }
+
+    fn fullscreen_at(&mut self, window: &Window, on: bool, output: &Output, named: bool) {
         let was = win_data(window, |d| d.fullscreen);
+        let geo = self.space.output_geometry(output).unwrap_or_default();
+        if on && was && named && self.space.element_location(window).is_some_and(|at| at != geo.loc) {
+            win::configure(window, geo.loc, Some(geo.size));
+            self.map(window, geo.loc, true);
+            self.focus_window(window);
+            self.relayout();
+            return;
+        }
         if on == was {
             win::send(window);
             return;
@@ -405,7 +435,6 @@ impl Forge {
                 d.fullscreen = true;
                 d.parked = Some(loc);
             });
-            let geo = self.space.output_geometry(&output).unwrap_or_default();
             win::set_state(window, win::State::Fullscreen, true);
             win::configure(window, geo.loc, Some(geo.size));
             self.map(window, geo.loc, true);
@@ -502,7 +531,7 @@ impl Forge {
         };
 
         // A fullscreen window on top covers the bar and dock.
-        let fullscreen_top = self.space.elements().last().is_some_and(|w| win_data(w, |d| d.fullscreen));
+        let fullscreen_top = self.fullscreen_on(output);
         if !fullscreen_top {
             if let Some(hit) = layer_hit(&[Layer::Overlay, Layer::Top]) {
                 return hit;
