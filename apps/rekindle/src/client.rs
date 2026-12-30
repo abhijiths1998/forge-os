@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 mod choice;
 mod one_click;
+mod security;
 pub use one_click::Progress;
 
 const HELPER: &str = "/usr/lib/rekindle/rekindle-root";
@@ -27,6 +28,8 @@ pub struct Settings {
     /// Download by itself; never on a metered connection.
     pub download: bool,
     pub early: bool,
+    /// Check installed programs against Arch's security list.
+    pub security: bool,
 }
 
 /// Files of a release downloaded at the same time.
@@ -35,7 +38,7 @@ const NOT_THERE: &str = "A file of this version is not on the server.";
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { look: "daily".into(), download: true, early: false }
+        Settings { look: "daily".into(), download: true, early: false, security: true }
     }
 }
 
@@ -104,6 +107,8 @@ pub struct Mine {
     pub notified: String,
     pub urgent_told: String,
     pub welcomed: u64,
+    /// It was said once that the firewall is on.
+    pub firewall_told: bool,
     /// Why the last "Update" stopped, when nothing else on the page says it.
     pub note: String,
     /// Bytes of the download that were here before it began.
@@ -756,6 +761,9 @@ impl Client {
         mine.ready = false;
         mine.have = 0;
         mine.notified.clear();
+        // What the security check listed has been installed, or will be found
+        // again at its next look.
+        let _ = std::fs::remove_file(self.state.join("security.json"));
     }
 
     fn root_step(&self, args: &[&str]) -> Result<(), String> {
@@ -788,7 +796,7 @@ impl Client {
                 return Err("Nothing is ready to install, so nothing was done.".into());
             };
             let why = "That notification was about an update that is no longer waiting. Nothing was done.";
-            let _ = self.notify("Nothing was restarted", why);
+            let _ = self.notify("updates", "Nothing was restarted", why);
             return Err(why.into());
         }
         if self.tell_run(word)? || word != "restart" {
@@ -900,6 +908,7 @@ impl Client {
             "note": if run.is_some() { "" } else { mine.note.as_str() },
             "downloaded_bytes": done.saturating_sub(mine.have),
             "choices": self.choices_said(),
+            "security": self.security_said(),
             "tonight": root.tonight,
             "checked": mine.checked,
             "held": mine.held,
@@ -939,20 +948,31 @@ impl Client {
         if settings.look == "asked" {
             return Ok(());
         }
+        let looked = self.look(&settings);
+        // Offline or a list that cannot be read: silent, and tried again.
+        if let Err(e) = self.security_watch() {
+            eprintln!("rekindle: {e}");
+        }
+        if looked? { self.tell() } else { Ok(()) }
+    }
+
+    /// The look for updates and the quiet download; true: there may be
+    /// something to tell.
+    fn look(&self, settings: &Settings) -> Result<bool, String> {
         let mut mine = self.mine();
         let every = if settings.look == "weekly" { 7 * 86400 - 4 * 3600 } else { 20 * 3600 };
         if now().saturating_sub(mine.checked) < every {
             // A failure is said at the next full look.
-            let Ok((c, _)) = self.feed(&mut mine) else { return Ok(()) };
+            let Ok((c, _)) = self.feed(&mut mine) else { return Ok(false) };
             if c.urgent.is_empty() || c.urgent == mine.urgent_told {
-                return Ok(());
+                return Ok(false);
             }
         }
         self.check()?;
-        let Some(a) = self.mine().available else { return Ok(()) };
+        let Some(a) = self.mine().available else { return Ok(false) };
         let root = State::load(&self.sys);
         if a.set == mine.skipped || (matches!(root.phase, Phase::WentBack | Phase::Failed) && a.set == root.set) {
-            return Ok(());
+            return Ok(false);
         }
         // Arch changes every day: downloaded once a week, unless there is news.
         let mine = self.mine();
@@ -971,7 +991,7 @@ impl Client {
                 self.save(&mine)?;
             }
         }
-        self.tell()
+        Ok(true)
     }
 
     /// A new Forge version and an urgent fix are told at once, once. Arch's
@@ -998,11 +1018,12 @@ impl Client {
             _ if a.restart => "It installs with a restart, whenever it suits you.",
             _ => "Apps only: no restart needed.",
         };
-        self.notify(&head, text)
+        self.notify("updates", &head, text)
     }
 
     /// At login: says once how the last update went.
     pub fn welcome(&self) -> Result<(), String> {
+        self.firewall_news()?;
         let root = State::load(&self.sys);
         let mut mine = self.mine();
         if root.when <= mine.welcomed || !matches!(root.phase, Phase::Installed | Phase::Good | Phase::WentBack | Phase::Failed) {
@@ -1019,27 +1040,47 @@ impl Client {
                 if root::kept_until(&root.kept) > feed::now() {
                     text.push_str(" Anything saved on the system disk since the update is kept for 14 days: see Updates.");
                 }
-                self.notify(&format!("You are back on Forge {}", self.sys.installed_version()), &text)
+                self.notify("updates", &format!("You are back on Forge {}", self.sys.installed_version()), &text)
             }
-            Phase::Failed => self.notify("The update was not installed", &root.message),
+            Phase::Failed => self.notify("updates", "The update was not installed", &root.message),
             // Applications applied at once were seen being applied.
             _ if root.live => Ok(()),
             _ => self.notify(
+                "updates",
                 &format!("You are on Forge {}", self.sys.installed_version()),
                 if root.undo { "If something is not right, you can go back for 14 days." } else { "The update went well." },
             ),
         }
     }
 
-    /// Quiet, and opening Updates if asked. It waits for that in a unit of its
-    /// own so that the caller can end.
-    fn notify(&self, head: &str, text: &str) -> Result<(), String> {
+    /// Says once that forge-firewall switched itself on (not where it found
+    /// another firewall and stayed off).
+    fn firewall_news(&self) -> Result<(), String> {
+        let conf = std::fs::read_to_string(self.sys.path("etc/forge-firewall.conf")).unwrap_or_default();
+        let says = |line: &str| conf.lines().any(|l| l == line);
+        let mut mine = self.mine();
+        // Not on the installation medium.
+        if mine.firewall_told || !says("first=on") || !says("enabled=yes") || self.sys.path("run/archiso").exists() {
+            return Ok(());
+        }
+        mine.firewall_told = true;
+        self.save(&mine)?;
+        self.notify(
+            "firewall",
+            "The firewall is now on",
+            "Connections nobody here asked for are now refused. Change it in Settings.",
+        )
+    }
+
+    /// Quiet, and opening that page of Temper if asked. It waits for that in a
+    /// unit of its own so that the caller can end.
+    fn notify(&self, page: &str, head: &str, text: &str) -> Result<(), String> {
         if !self.sys.is_real() {
             return self.sys.run("notify-send", &[head, text]).map(|_| ());
         }
-        let script = "a=$(notify-send -a Forge -i org.forgeos.temper -h boolean:suppress-sound:true -A open='Open Updates' -- \"$1\" \"$2\") && [ \"$a\" = open ] && exec temper --page updates";
+        let script = "a=$(notify-send -a Forge -i org.forgeos.temper -h boolean:suppress-sound:true -A open=Open -- \"$1\" \"$2\") && [ \"$a\" = open ] && exec temper --page \"$3\"";
         let mut c = Command::new("/usr/bin/systemd-run");
-        c.args(["--user", "--collect", "--quiet", "--property=KillMode=process", "--", "/usr/bin/sh", "-c", script, "sh", head, text]);
+        c.args(["--user", "--collect", "--quiet", "--property=KillMode=process", "--", "/usr/bin/sh", "-c", script, "sh", head, text, page]);
         output(&mut c).map(|_| ())
     }
 }

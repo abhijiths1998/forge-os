@@ -459,7 +459,7 @@ impl Client {
             }
             if let Some(why) = v["ask"].as_str() {
                 let why = why.trim_start_matches("NO-UNDO ");
-                let _ = self.notify("Updates needs an answer", why);
+                let _ = self.notify("updates", "Updates needs an answer", why);
                 self.show(at, "consent", why, at.percent, 0);
                 loop {
                     let word = self.command_word();
@@ -551,7 +551,7 @@ impl Client {
                 // Without a notification the page still says it.
                 if told != *why {
                     told = why.clone();
-                    let _ = self.notify("The update is ready; the restart waits", why);
+                    let _ = self.notify("updates", "The update is ready; the restart waits", why);
                 }
                 self.show(at, "waiting-restart", why, at.percent, 0);
             } else {

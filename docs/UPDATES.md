@@ -77,6 +77,27 @@ still installs only what it has verified itself, and only after that user's pass
   and the trial build uses the same ones.
 7. Power: at least 30 % battery or plugged in. Room: checked for download, snapshot and /boot.
 
+## Security fixes (2.1)
+
+`rekindle` compares the installed packages with Arch's public list
+(`security.archlinux.org/issues/all.json`, address in `/usr/share/rekindle/advisories`).
+
+- **Where it is fetched:** by the computer itself, a plain download with nothing about it in it. A GitHub job
+  preparing a signed list was not used: GitHub holds no key of ours (the release robot holds none on purpose), and
+  such a list would only be a later copy of Arch's.
+- **Trust:** Arch does not sign the list. It is read strictly (16 MB at most; names, versions and levels of the
+  expected shape, or nothing of it is used) and all it can cause is a notice that opens Updates.
+- **What counts:** installed, older than the fixed version, and the fixed version is in the repositories this
+  computer updates from. Not counted: held by `IgnorePkg` or by Rekindle, Arch's part waiting, fixed only in
+  testing, not fixed at all.
+- **When:** fetched once a day (from the 4-hourly timer), so that a critical fix is heard of within a day. A
+  notice at most once a week; a critical one at once, once. In a game, Focus or Do Not Disturb nothing is done and
+  it is said afterwards. Not on a metered connection; offline it is silent. With "Look for updates: when I ask"
+  only the page's "Look now" fetches it.
+- **Off:** Temper, Updates, "Security check" (`rekindle settings security off`).
+
+The firewall is `packages/forge-firewall` (see its README).
+
 ## [forge-os]: the same packages for pacman (2.0.1)
 
 The package `forge-keyring` trusts Forge's package key and puts this above the first repository of

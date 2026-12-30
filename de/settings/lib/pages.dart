@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_bridge/forge_bridge.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'firewall.dart';
 import 'focus.dart';
 import 'main.dart';
 import 'permissions.dart';
@@ -38,6 +39,7 @@ final pages = <PageDef>[
   PageDef('apps', 'Default apps', Icons.apps_rounded, (m) => AppsPage(m: m)),
   PageDef('permissions', 'Permissions', Icons.shield_rounded, (m) => PermissionsPage(model: m.permissions, palette: m.palette), fills: true),
   PageDef('network', 'Network', Icons.wifi_rounded, (m) => NetworkPage(m: m)),
+  PageDef('firewall', 'Firewall', Icons.fence_rounded, (m) => FirewallPage(palette: m.palette)),
   PageDef('bluetooth', 'Bluetooth', Icons.bluetooth_rounded, (m) => BluetoothPage(m: m)),
   PageDef('sound', 'Sound', Icons.volume_up_rounded, (m) => SoundPage(m: m)),
   PageDef('power', 'Power & battery', Icons.bolt_rounded, (m) => PowerPage(m: m)),
