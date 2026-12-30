@@ -5,7 +5,7 @@
 //! images are built, so that it also works when an older Rekindle installs the
 //! update. Packages go only once the new system is marked good.
 
-use super::drivers;
+use super::{drivers, login};
 use super::prepare::{pacman_command, running_kernel};
 use crate::sys::{Sys, output, write_atomic};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,10 @@ const LINUX: &str = "vmlinuz-linux";
 pub struct Choices {
     pub newest_kernel: bool,
     pub remove: Vec<String>,
+    /// Leave the login screen as it is (root/login.rs). Written only when set:
+    /// an older Rekindle takes no choice that names it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_sddm: bool,
 }
 
 /// What was done, for the page. A file of its own: an older Rekindle that
@@ -119,6 +123,7 @@ pub fn choices(sys: &Sys) -> Choices {
             Ok(Some(c)) => {
                 let all = got.get_or_insert_default();
                 all.newest_kernel |= c.newest_kernel;
+                all.keep_sddm |= c.keep_sddm;
                 all.remove.extend(c.remove);
                 all.remove.sort();
                 all.remove.dedup();
@@ -490,6 +495,7 @@ pub(super) fn pending(sys: &Sys) -> bool {
         || chosen.remove.iter().any(|n| installed(sys, n))
         || stale_menu(sys, &chosen)
         || database_missing(sys)
+        || login::pending(sys)
 }
 
 fn installed(sys: &Sys, package: &str) -> bool {
@@ -509,9 +515,10 @@ pub(super) fn after_update(sys: &Sys) {
     settle(sys);
     fetch_database(sys);
     {
-        // mkinitcpio and grub-mkconfig are not to be cut off half way.
+        // mkinitcpio, grub-mkconfig and forge-login are not to be cut off half way.
         let _whole = Uncut::new();
         kernel_default(sys);
+        login::switch(sys);
     }
     let chosen = choices(sys);
     if chosen.remove.is_empty() {

@@ -221,6 +221,7 @@ pub fn restore(sys: &Sys, why: &str, kernel_too: bool) -> Result<(), String> {
         // Else the next update would choose that kernel all over again.
         if kernel_too {
             super::cleanup::stay(sys, &target);
+            super::login::stay(sys, &target);
         }
         let _ = fs::remove_file(new.join("system-update"));
         // Networks and paired devices joined since are not the update's doing.
@@ -258,6 +259,7 @@ pub fn back(sys: &Sys) -> Result<(), String> {
     if feed::now() > state.when + super::KEEP_DAYS * 86400 {
         return Err("The version from before is no longer kept.".into());
     }
+    super::login::off(sys);
     restore(sys, "You went back.", true)
 }
 

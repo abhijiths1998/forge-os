@@ -2700,3 +2700,128 @@ fn a_lock_left_by_a_cut_clean_up_is_cleared_at_the_next_start() {
     assert!(!lock.exists() && GONE.iter().all(|n| !there(&got, n)), "{got} {}", s.pc.cleanup());
     assert_ne!(s.pc.cleanup()["removing"], true);
 }
+
+// ---------- Forge's login screen, switched once an update is good ----------
+
+impl Computer {
+    /// Stands for the `forge-login` package: says what `login-status` holds.
+    fn login_package(&self, status: &str) {
+        let d = self.dir.display();
+        let path = self.root().join("usr/bin/forge-login");
+        write(&path, format!(
+            "#!/bin/sh\nD={d}\necho \"$1\" >>$D/login-calls\ncase $1 in\n\
+             status) cat $D/login-status ;;\n\
+             enable) [ ! -f $D/login-fail ] || {{ echo 'forge-login: Hearth is too old' >&2; exit 1; }}; echo forge >$D/login-status ;;\n\
+             disable) [ ! -f $D/login-fail ] || exit 1; echo sddm >$D/login-status ;;\nesac\n"
+        ));
+        ok(Command::new("chmod").arg("+x").arg(&path));
+        self.login_says(status);
+    }
+
+    fn login_says(&self, status: &str) {
+        write(self.dir.join("login-status"), format!("{status}\n"));
+    }
+
+    /// What was asked of it besides `status`.
+    fn login_changes(&self) -> Vec<String> {
+        read(self.dir.join("login-calls")).lines().filter(|l| *l != "status").map(String::from).collect()
+    }
+}
+
+/// 2.1 installed, not yet seen to work, and it brought forge-login.
+fn login_update(name: &str, status: &str) -> Start {
+    let s = start(name);
+    s.release_21();
+    s.pc.arch(&[kernel(&s.pk, "6.2-1", false)]);
+    s.prepared();
+    let out = s.pc.helper(&["boot-apply"], b"");
+    assert!(out.status.success(), "{}", text(&out));
+    s.pc.login_package(status);
+    s
+}
+
+#[test]
+fn the_login_screen_is_switched_once_and_only_after_the_update_is_good() {
+    let s = login_update("login", "sddm");
+    // Nobody has logged in: not good, so nothing is asked of forge-login.
+    s.pc.helper(&["watch"], b"");
+    assert_eq!(s.pc.root_state()["phase"], "installed");
+    assert_eq!(s.pc.login_changes(), Vec::<String>::new());
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    assert_eq!(s.pc.login_changes(), ["enable"]);
+    // A login screen that lets nobody in does not take the update back.
+    std::fs::remove_file(s.pc.dir.join("session")).unwrap();
+    for _ in 0..4 {
+        s.pc.helper(&["watch"], b"");
+    }
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    // Switched off by hand: it stays off.
+    s.pc.login_says("sddm");
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), ["enable"]);
+}
+
+#[test]
+fn a_login_screen_that_failed_or_is_someone_elses_is_left_alone() {
+    for status in ["fallback", "other", "forge"] {
+        let s = login_update(&format!("login-{status}"), status);
+        s.pc.next_start();
+        s.pc.login_says("sddm");
+        s.pc.next_start();
+        assert_eq!(s.pc.login_changes(), Vec::<String>::new(), "{status}");
+    }
+}
+
+#[test]
+fn a_login_screen_that_comes_later_or_says_no_is_asked_again() {
+    let s = login_update("login-later", "sddm");
+    std::fs::remove_file(s.pc.root().join("usr/bin/forge-login")).unwrap();
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    s.pc.login_package("sddm");
+    write(s.pc.dir.join("login-fail"), "");
+    let said = s.pc.next_start();
+    assert!(said.contains("Hearth is too old"), "{said}");
+    std::fs::remove_file(s.pc.dir.join("login-fail")).unwrap();
+    s.pc.next_start();
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), ["enable", "enable"]);
+}
+
+#[test]
+fn a_person_who_keeps_sddm_keeps_it() {
+    let s = login_update("login-no", "sddm");
+    write(s.pc.root().join("var/lib/rekindle/choices.json"), r#"{"keep_sddm":true}"#);
+    s.pc.next_start();
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), Vec::<String>::new());
+}
+
+#[test]
+fn going_back_switches_off_the_login_screen_first() {
+    for fails in [false, true] {
+        let s = login_update(&format!("login-back-{fails}"), "sddm");
+        s.pc.next_start();
+        if fails {
+            write(s.pc.dir.join("login-fail"), "");
+        }
+        let (ok, st) = s.pc.client(&["back"]);
+        assert!(ok, "{st}");
+        old_system(&s.pc);
+        assert_eq!(s.pc.login_changes(), ["enable", "disable"]);
+        // The system gone back to does not switch it on again, whatever it gets.
+        let kept = read(s.pc.root().join("var/lib/rekindle/login.json"));
+        assert!(kept.contains("went back"), "{kept}");
+    }
+}
+
+#[test]
+fn going_back_without_forge_login_still_works() {
+    let s = login_update("login-gone", "sddm");
+    s.pc.next_start();
+    std::fs::remove_file(s.pc.root().join("usr/bin/forge-login")).unwrap();
+    let (ok, st) = s.pc.client(&["back"]);
+    assert!(ok, "{st}");
+    old_system(&s.pc);
+}
