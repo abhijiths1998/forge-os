@@ -13,6 +13,11 @@
 /// sentence for the user.
 std::vector<std::string> runStep(const std::string& programDir, const std::vector<std::string>& a);
 
+/// Opens one step of Undo called [title]; [takeBack] undoes and forgets it,
+/// if anything went into it. For what is changed only to be saved.
+void markUndo(const std::string& programDir, const std::string& title);
+void takeBack(const std::string& programDir, const std::string& title);
+
 /// Waits until LibreOffice's own thread has done everything queued for it
 /// before this call: keys, clicks and commands sent off to be run.
 void caughtUp(const std::string& programDir);
