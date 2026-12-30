@@ -5,7 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/session.dart';
 import 'package:foundry/engine/engine.dart';
 
+import 'apart.dart';
+
 void main() {
+  apart();
   final binary = File('build/linux/x64/release/bundle/foundry-engine');
 
   test('undo after a rectangle leaves a presentation\'s engine alive', () async {

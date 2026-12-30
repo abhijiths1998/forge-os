@@ -1,6 +1,6 @@
 // What the first tester found: the signature on comments and changes, the
 // tools for a picture, solid dialogs and the spelling language. The engine
-// part needs FOUNDRY_ENGINE (and XDG_STATE_HOME set aside, for the name).
+// part needs FOUNDRY_ENGINE.
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,7 +14,10 @@ import 'package:foundry/doc/session.dart';
 import 'package:foundry/doc/zip.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/dialogs.dart';
+import 'package:foundry/ui/file_picker.dart';
 import 'package:foundry/ui/object_tools.dart';
+
+import 'apart.dart';
 
 const _pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAFElEQVR4nGP8z4APMOGVHbHSAEEsAAGfAR2lQ2Q4AAAAAElFTkSuQmCC';
 
@@ -35,6 +38,7 @@ String parts(String path, String pattern) {
 }
 
 void main() {
+  apart();
   test('the menu for a picture keeps only what works', () {
     final menu = <Object?>[
       {'type': 'command', 'command': '.uno:Cut', 'text': 'Cut'},
@@ -45,6 +49,13 @@ void main() {
     ];
     final kept = objectMenu(menu).cast<Map>();
     expect([for (final m in kept) m['command'] ?? m['text'] ?? m['type']], ['.uno:Cut', 'separator', 'Arrange']);
+  });
+
+  test('a name typed with its ending gets no second one', () {
+    expect(oneExtension('/a/x.pdf.pdf', ['pdf']), '/a/x.pdf');
+    expect(oneExtension('/a/x.odt.docx', ['docx', 'odt']), '/a/x.odt');
+    expect(oneExtension('/a/v1.2.pdf', ['pdf']), '/a/v1.2.pdf');
+    expect(oneExtension('/a.pdf/x.pdf', ['pdf']), '/a.pdf/x.pdf');
   });
 
   test('new documents get a language that can be checked', () {
@@ -67,7 +78,7 @@ void main() {
   });
 
   final engine = Platform.environment['FOUNDRY_ENGINE'];
-  group('through the engine', skip: engine == null || Platform.environment['XDG_STATE_HOME'] == null ? 'FOUNDRY_ENGINE and XDG_STATE_HOME are not set' : null, () {
+  group('through the engine', skip: engine == null ? 'FOUNDRY_ENGINE is not set' : null, () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('foundry-try-'));
     tearDown(() => dir.deleteSync(recursive: true));
@@ -187,6 +198,36 @@ void main() {
       expect(xml, contains('descr="A square on a slide"'));
       expect(xml, contains('cx="1800000" cy="900000"'));
       expect(xml, contains('<a:off x="0"'));
+      await s.close();
+    });
+
+    test('comment boxes stay off the page, times are local, and the PDF has no notes', () async {
+      saveAuthor('Ada Lovelace');
+      var s = await blank(DocKind.text);
+      final alone = s.width;
+      type(s, 'words ');
+      s.run('.uno:InsertAnnotation', {'Text': ('string', 'a note')});
+      await pause(900);
+      s.leaveComment();
+      await pause(700);
+      await s.refreshComments();
+      final written = DateTime.parse('${s.comments.single['dateTime']}'.split(RegExp(r'[,.]')).first);
+      expect(written.difference(DateTime.now()).inMinutes.abs(), lessThan(3), reason: 'local time');
+      final file = await saved(s, 'n.docx');
+      await s.close();
+      // Opened again, and signed again as on every open.
+      s = await DocSession.open(EngineSpec.find(), source: file);
+      await pause(1500);
+      expect(s.width, alone, reason: 'no margin of comment boxes beside the page');
+      saveAuthor('Grace Hopper');
+      s.sign();
+      await pause(900);
+      expect(s.width, alone);
+      for (final (asked, name) in const [(false, 'without.pdf'), (true, 'with.pdf')]) {
+        expect(await s.exportPdf('${dir.path}/$name', comments: asked), isNull);
+        final pdf = latin1.decode(File('${dir.path}/$name').readAsBytesSync());
+        expect(RegExp(r'/Subtype\s*/Text\b').hasMatch(pdf), asked, reason: name);
+      }
       await s.close();
     });
   });

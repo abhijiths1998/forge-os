@@ -15,6 +15,7 @@ import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
 import 'chart_data.dart';
+import 'fields.dart';
 import 'csv.dart';
 import 'sheet_ops.dart';
 import 'sheet_uno.dart';
@@ -314,6 +315,9 @@ class DocSession extends ChangeNotifier {
     await session.refreshLanguage();
     // From the file as it came, before anything writes it again.
     if (source != null || recover != null) {
+      if (session.format == 'docx' || session.format == 'docm') {
+        session._dateCodes = dateCodes(File('${recovery.directory.path}/$load'));
+      }
       session.fontUse = await FontUse.read(File('${recovery.directory.path}/$load'));
       final note = session.fontUse.note;
       if (note != null && firstTelling(path, note)) session.fontNote = note;
@@ -978,6 +982,7 @@ class DocSession extends ChangeNotifier {
       }
       final written = '${recovery.directory.path}/$name';
       if (ext == 'pptx' || ext == 'docx') _keepChartData(File(written), File(_openedCopy ?? to));
+      if (ext == 'docx') keepDateCodes(File(written), _dateCodes);
       if (ext == 'csv') {
         final made = File(written);
         final original = File('${recovery.directory.path}/$csvOriginal'), base = File('${recovery.directory.path}/$csvBase');
@@ -1023,14 +1028,15 @@ class DocSession extends ChangeNotifier {
 
   /// [fitWide] puts each sheet on one page across. A sheet's charts are not
   /// cut in two where a new page before them will do.
-  Future<String?> exportPdf(String target, {bool fitWide = false}) async {
+  Future<String?> exportPdf(String target, {bool fitWide = false, bool comments = false}) async {
     Future<void> Function()? restore;
     try {
       if (kind == DocKind.sheet) {
         _writing = true; // laid out for paper, not changed
         restore = await layoutForPrint(engine, fit: fitWide);
       }
-      final error = await engine.save('export.pdf', 'pdf');
+      // Comments stay out of the PDF unless asked for.
+      final error = await engine.save('export.pdf', 'pdf', pdfOptions(comments: comments));
       if (error != null) return error;
       await replaceFile(File('${recovery.directory.path}/export.pdf'), target);
       File('${recovery.directory.path}/export.pdf').deleteSync();
@@ -1058,6 +1064,9 @@ class DocSession extends ChangeNotifier {
   void sign() {
     if (!closed) engine.send(['author', authorName]);
   }
+
+  /// The date fields' codes as the file came.
+  List<String> _dateCodes = const [];
 
   /// The language the document's words are checked in, "en-GB".
   String language = '';

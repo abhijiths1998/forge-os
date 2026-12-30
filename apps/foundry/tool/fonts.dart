@@ -58,6 +58,18 @@ String widths(String bbox) {
 }
 
 Future<void> main() async {
+  // Asked as the boxed engine sees it: the system's fonts and the person's own.
+  final home = Platform.environment['HOME'] ?? '/nonexistent';
+  final have = Process.runSync('fc-list', [':', 'family'], environment: {'XDG_DATA_HOME': '$home/.local/share', 'XDG_CONFIG_HOME': '/nonexistent'}).stdout as String;
+  final installed = {for (final line in have.split('\n')) ...line.split(',')};
+  final absent = [
+    for (final (family, package) in const [('Carlito', 'ttf-carlito'), ('Caladea', 'ttf-caladea'), ('Liberation Sans', 'ttf-liberation')])
+      if (!installed.contains(family)) package
+  ];
+  if (absent.isNotEmpty) {
+    print('skipped: package not installed (${absent.join(', ')})');
+    exit(0);
+  }
   spec = EngineSpec(binary: File(Platform.environment['FOUNDRY_ENGINE']!).absolute.path);
   for (final (name, open) in const [
     ('Calibri', 'Carlito'),

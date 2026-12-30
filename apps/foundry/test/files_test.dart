@@ -14,6 +14,7 @@ import 'package:foundry/ui/actions.dart';
 import 'package:foundry/ui/file_picker.dart';
 
 import '../tool/corpus.dart';
+import 'apart.dart';
 
 const _w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 
@@ -29,6 +30,7 @@ void docx(String path, String words) => writeZip(path, {
 String body(String path, [String part = 'word/document.xml']) => utf8.decode(unzip(File(path).readAsBytesSync())![part] ?? []);
 
 void main() {
+  apart();
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('foundry-files-'));
   tearDown(() {

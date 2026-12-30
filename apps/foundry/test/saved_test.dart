@@ -10,12 +10,15 @@ import 'package:foundry/doc/transitions.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/transition_panel.dart';
 
+import 'apart.dart';
+
 final binary = File('build/linux/x64/release/bundle/foundry-engine');
 final noEngine = binary.existsSync() ? false : 'no engine built';
 
 Future<void> pause([int ms = 800]) => Future<void>.delayed(Duration(milliseconds: ms));
 
 void main() {
+  apart();
   TestWidgetsFlutterBinding.ensureInitialized();
   final dir = Directory.systemTemp.createTempSync('foundry-saved');
   tearDownAll(() => dir.deleteSync(recursive: true));
