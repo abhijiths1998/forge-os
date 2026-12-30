@@ -1,3 +1,4 @@
+import 'package:foundry/doc/themes.dart';
 import 'package:foundry/doc/smartart.dart';
 import 'package:foundry/doc/media.dart';
 import 'dart:async';
@@ -262,6 +263,49 @@ void main() {
         await rest();
         expect(await now(), want);
       }
+    });
+
+    test('the slide master reaches the file and the slides, logo and all, and is undone', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      final dir = Directory.systemTemp.createTempSync('master');
+      File('${dir.path}/logo.png').writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DwHwqYGBgYAAAj/wL+hkpAsQAAAABJRU5ErkJggg=='));
+      Future<(String, String, List<String>)> saved() async {
+        expect(await s.save('${dir.path}/a.pptx'), isNull);
+        final zip = Zip.read(File('${dir.path}/a.pptx').readAsBytesSync())!;
+        final slide = zip.text('ppt/slides/slide1.xml')!;
+        return (zip.text('ppt/slideMasters/slideMaster1.xml')!, zip.text('ppt/slideLayouts/slideLayout1.xml')!, [for (final m in RegExp(r'<a:off x="\d+" y="\d+"/>').allMatches(slide)) m[0]!]);
+      }
+
+      final plain = await saved();
+      await s.addLogo('${dir.path}/logo.png', const [-0.03, 0.03, 0.12]);
+      final was = (await s.masterLooks()).first;
+      await s.changeMaster(MasterLook(1, 0x102030, 0xffcc00, 0xeeeeee, 'Caladea', 'Carlito',
+          titleBox: [was.titleBox![0], 14000, was.titleBox![2], was.titleBox![3]], bodyBox: was.bodyBox));
+      final made = await saved();
+      // The logo: a ninth of the width or so, at the top right.
+      final logo = RegExp('<p:pic>.*?<a:off x="(\\d+)" y="(\\d+)"/><a:ext cx="(\\d+)"', dotAll: true).firstMatch(made.$1)!;
+      expect(int.parse(logo[1]!), greaterThan(8000000));
+      expect(int.parse(logo[2]!), lessThan(600000));
+      expect(int.parse(logo[3]!), lessThan(1500000));
+      expect(made.$1, allOf(contains('<p:pic>'), contains('val="102030"'), contains('val="FFCC00"'), contains('typeface="Cambria"')));
+      // The title's place: in the master, its layout, and the slide.
+      final y = RegExp('y="5040000"');
+      expect(y.hasMatch(made.$1), isTrue);
+      expect(y.hasMatch(made.$2), isTrue);
+      expect(y.hasMatch(made.$3.join()), isTrue);
+      await s.stepBack();
+      expect((await saved()).$3, plain.$3);
+      await s.stepBack(redo: true);
+      expect((await saved()).$1, contains('val="102030"'));
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), source: '${dir.path}/a.pptx');
+      await s.settled();
+      final again = await saved();
+      expect(again.$1, allOf(contains('<p:pic>'), contains('val="102030"')));
+      expect(y.hasMatch(again.$3.join()), isTrue);
+      dir.deleteSync(recursive: true);
     });
 
     test('a new presentation keeps them too, and opened again', () async {

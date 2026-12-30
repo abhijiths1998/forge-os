@@ -1,4 +1,5 @@
-// Themes: a set of colours and fonts for the whole presentation. They are put
+// The master slides' look, and themes: a set of colours and fonts for the
+// whole presentation. They are put
 // on the master slides through LibreOffice, so every slide that has not been
 // given its own follows, and into the saved file's theme part. These are the
 // colours of documents, not of Foundry's window.
@@ -19,7 +20,11 @@ const slideThemes = {
 
 /// What one master slide looks like: enough to put it back.
 class MasterLook {
-  const MasterLook(this.fill, this.background, this.title, this.body, this.headingFont, this.bodyFont);
+  const MasterLook(this.fill, this.background, this.title, this.body, this.headingFont, this.bodyFont, {this.titleBox, this.bodyBox});
+
+  /// Where the title's and the text's places are: left, top, width and height
+  /// in hundredths of a millimetre. Null leaves them.
+  final List<int>? titleBox, bodyBox;
 
   /// LibreOffice's FillStyle: 0 none, 1 one colour.
   final int fill, background, title, body;

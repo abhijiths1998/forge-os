@@ -16,6 +16,7 @@ import 'animation_tools.dart';
 import 'borders.dart';
 import 'chart_tools.dart';
 import 'dialogs.dart';
+import 'master_panel.dart';
 import 'file_picker.dart';
 import 'present.dart';
 import 'headings.dart';
@@ -163,6 +164,14 @@ class Doer {
       await session.applyTheme(name);
     } on StepError catch (e) {
       await say('The theme could not be applied', e.message);
+    }
+  }
+
+  Future<void> slideMaster() async {
+    try {
+      await editSlideMaster(context, palette, session);
+    } on StepError catch (e) {
+      await say('The slide master could not be changed', e.message);
     }
   }
 
@@ -567,6 +576,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           // No master slide view (the engine paints the ordinary slides there).
           'Design': [
             Act('Themes', Icons.palette_outlined, (d) => d.themes(), text: true),
+            Act('Slide master', Icons.auto_awesome_mosaic_outlined, (d) => d.slideMaster(), text: true),
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
           ],

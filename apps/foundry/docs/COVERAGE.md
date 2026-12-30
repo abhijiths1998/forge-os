@@ -152,7 +152,7 @@ what people use; it is not a survey.
 | Showpiece | Play transitions | works | test/show_test.dart: every kind draws as itself; by hand: seen playing in the show |
 | Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
 | Showpiece | Themes | works | test/showpiece_test.dart and by hand: five themes (colours, fonts, background) put on the master slides and into the file's theme part, kept after reopening, undone and redone. Slides and text given their own colours keep them. Not tried in PowerPoint |
-| Showpiece | Master slides | missing | the window painted ordinary slides in master view, so the buttons were removed |
+| Showpiece | Master slides | works | test/showpiece_test.dart and by hand: Design > Slide master (a panel with a live preview, not a master view, which the engine cannot paint) sets title and text fonts and colours, background, a logo picture and where the title and text go; written to slideMaster and slideLayout, followed by the slides, undone and redone. Not tried in PowerPoint |
 | Showpiece | Print | partly | nothing was printed |
 
 ## Clicked by hand

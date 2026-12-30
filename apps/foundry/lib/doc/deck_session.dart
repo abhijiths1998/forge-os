@@ -139,48 +139,19 @@ extension DeckSession on DocSession {
     }
   }
 
-  Future<List<MasterLook>> _looks() async {
-    final count = (await api([
-      {'call': ['doc', 'getMasterPages'], 'let': 'm'},
-      {'call': ['m', 'getCount'], 'let': 'n'},
-      {'out': {r'$ref': 'n'}},
-    ])).single as int;
-    return [
-      for (var i = 0; i < count; i++)
-        await api([
-          ..._master(i),
-          {'get': ['title', 'CharColor'], 'let': 'tc'},
-          {'get': ['title', 'CharFontName'], 'let': 'tf'},
-          {'get': ['body', 'CharColor'], 'let': 'bc'},
-          {'get': ['body', 'CharFontName'], 'let': 'bf'},
-          {'out': {r'$ref': 'tc'}},
-          {'out': {r'$ref': 'bc'}},
-          {'out': {r'$ref': 'tf'}},
-          {'out': {r'$ref': 'bf'}},
-        ]).then((v) async {
-          var fill = 0, colour = 0xffffff;
-          try {
-            final b = await api([
-              ..._master(i),
-              {'get': ['page', 'Background'], 'let': 'bg'},
-              {'get': ['bg', 'FillStyle'], 'let': 's'},
-              {'get': ['bg', 'FillColor'], 'let': 'c'},
-              {'out': {r'$ref': 's'}},
-              {'out': {r'$ref': 'c'}},
-            ]);
-            fill = b[0] == 0 || '${b[0]}' == 'NONE' ? 0 : 1;
-            colour = b[1] as int;
-          } on StepError {
-            // A master with no background of its own.
-          }
-          return MasterLook(fill, colour, v[0] as int, v[1] as int, v[2] as String, v[3] as String);
-        }),
-    ];
-  }
+  Future<int> _count(String pages) async => (await api([
+        {'call': ['doc', pages], 'let': 'm'},
+        {'call': ['m', 'getCount'], 'let': 'n'},
+        {'out': {r'$ref': 'n'}},
+      ])).single as int;
+
+  List<Map<String, Object?>> _page(String pages, int i) => [
+        {'call': ['doc', pages], 'let': 'pages'},
+        {'call': ['pages', 'getByIndex', i], 'let': 'page'},
+      ];
 
   List<Map<String, Object?>> _master(int i) => [
-        {'call': ['doc', 'getMasterPages'], 'let': 'pages'},
-        {'call': ['pages', 'getByIndex', i], 'let': 'page'},
+        ..._page('getMasterPages', i),
         {'call': ['page', 'getName'], 'let': 'name'},
         {'call': ['doc', 'getStyleFamilies'], 'let': 'families'},
         {'call': ['families', 'getByName', {r'$ref': 'name'}], 'let': 'family'},
@@ -188,7 +159,88 @@ extension DeckSession on DocSession {
         {'call': ['family', 'getByName', 'outline1'], 'let': 'body'},
       ];
 
-  Future<void> _paint(List<MasterLook> looks) async {
+  /// The title's and the text's places on a page, with where they are.
+  Future<({PlaceMoved? title, PlaceMoved? body})> _places(String pages, int i) async {
+    PlaceMoved? title, body;
+    final count = (await api([..._page(pages, i), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+    for (var n = 0; n < count && (title == null || body == null); n++) {
+      final v = await api([
+        ..._page(pages, i),
+        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+        {'call': ['shape', 'getShapeType'], 'let': 't'},
+        {'call': ['shape', 'getPosition'], 'let': 'p'},
+        {'call': ['shape', 'getSize'], 'let': 's'},
+        {'out': {r'$ref': 't'}},
+        {'out': {r'$ref': 'p'}},
+        {'out': {r'$ref': 's'}},
+      ]);
+      final kind = '${v[0]}';
+      if (!kind.endsWith('TitleTextShape') && !kind.endsWith('OutlinerShape')) continue;
+      final words = await api([
+        ..._page(pages, i),
+        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+        {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+        {'call': ['words', 'gotoStart', false]},
+        {'call': ['words', 'gotoEnd', true]},
+        {'get': ['words', 'CharColor'], 'let': 'c'},
+        {'get': ['words', 'CharFontName'], 'let': 'f'},
+        {'out': {r'$ref': 'c'}},
+        {'out': {r'$ref': 'f'}},
+      ]);
+      final at = v[1] as Map, size = v[2] as Map;
+      final place = (slide: i, shape: n, box: [at['X'] as int, at['Y'] as int, size['Width'] as int, size['Height'] as int], colour: words[0] as int, font: words[1] as String);
+      if (kind.endsWith('TitleTextShape')) title ??= place;
+      if (kind.endsWith('OutlinerShape')) body ??= place;
+    }
+    return (title: title, body: body);
+  }
+
+  Future<void> _put(String pages, int page, int shape, List<int> box) => api([
+        ..._page(pages, page),
+        {'call': ['page', 'getByIndex', shape], 'let': 'shape'},
+        // Or it grows to its words and will not be the height asked for.
+        {'set': ['shape', 'TextAutoGrowHeight', false]},
+        {'call': ['shape', 'setPosition', {r'$struct': 'com.sun.star.awt.Point', 'X': box[0], 'Y': box[1]}]},
+        {'call': ['shape', 'setSize', {r'$struct': 'com.sun.star.awt.Size', 'Width': box[2], 'Height': box[3]}]},
+      ]);
+
+  /// Each master slide as it looks.
+  Future<List<MasterLook>> masterLooks() async {
+    final out = <MasterLook>[];
+    for (var i = 0, count = await _count('getMasterPages'); i < count; i++) {
+      final v = await api([
+        ..._master(i),
+        {'get': ['title', 'CharColor'], 'let': 'tc'},
+        {'get': ['title', 'CharFontName'], 'let': 'tf'},
+        {'get': ['body', 'CharColor'], 'let': 'bc'},
+        {'get': ['body', 'CharFontName'], 'let': 'bf'},
+        {'out': {r'$ref': 'tc'}},
+        {'out': {r'$ref': 'bc'}},
+        {'out': {r'$ref': 'tf'}},
+        {'out': {r'$ref': 'bf'}},
+      ]);
+      var fill = 0, colour = 0xffffff;
+      try {
+        final b = await api([
+          ..._page('getMasterPages', i),
+          {'get': ['page', 'Background'], 'let': 'bg'},
+          {'get': ['bg', 'FillStyle'], 'let': 's'},
+          {'get': ['bg', 'FillColor'], 'let': 'c'},
+          {'out': {r'$ref': 's'}},
+          {'out': {r'$ref': 'c'}},
+        ]);
+        fill = b[0] == 0 || '${b[0]}' == 'NONE' ? 0 : 1;
+        colour = b[1] as int;
+      } on StepError {
+        // A master with no background of its own.
+      }
+      final places = await _places('getMasterPages', i);
+      out.add(MasterLook(fill, colour, v[0] as int, v[1] as int, v[2] as String, v[3] as String, titleBox: places.title?.box, bodyBox: places.body?.box));
+    }
+    return out;
+  }
+
+  Future<void> _paint(List<MasterLook> looks, [List<PlaceMoved> slides = const []]) async {
     for (final (i, look) in looks.indexed) {
       await api([
         ..._master(i),
@@ -201,31 +253,140 @@ extension DeckSession on DocSession {
         {'set': ['bg', 'FillColor', look.background]},
         {'set': ['page', 'Background', {r'$ref': 'bg'}]},
       ]);
+      if (look.titleBox != null || look.bodyBox != null) {
+        final places = await _places('getMasterPages', i);
+        if (look.titleBox != null && places.title != null) await _put('getMasterPages', i, places.title!.shape, look.titleBox!);
+        if (look.bodyBox != null && places.body != null) await _put('getMasterPages', i, places.body!.shape, look.bodyBox!);
+      }
+    }
+    for (final s in slides) {
+      await _put('getDrawPages', s.slide, s.shape, s.box);
+      await api([
+        ..._page('getDrawPages', s.slide),
+        {'call': ['page', 'getByIndex', s.shape], 'let': 'shape'},
+        // Over the words themselves: what a file wrote on each run of them
+        // wins over the shape's own.
+        {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+        {'call': ['words', 'gotoStart', false]},
+        {'call': ['words', 'gotoEnd', true]},
+        {'set': ['words', 'CharColor', s.colour]},
+        {'set': ['words', 'CharFontName', s.font]},
+      ]);
     }
     touched();
     thumbnail();
   }
 
-  /// Gives the whole presentation the theme [name].
-  Future<void> applyTheme(String name) async {
-    final d = deck, theme = slideThemes[name];
-    if (d == null || theme == null || closed) return;
-    endTyping();
-    final before = await _looks();
-    final after = [for (final _ in before) MasterLook.of(theme)];
-    await _paint(after);
-    d.themeUndo.add(ThemeStep((await history()).firstOrNull, before, after, d.theme, name));
+  Future<void> _change(List<MasterLook> before, List<MasterLook> after, String? name) async {
+    final d = deck!;
+    final slidesBefore = <PlaceMoved>[], slidesAfter = <PlaceMoved>[];
+    // PowerPoint's slides follow their master; LibreOffice's, read from a
+    // file, have everything written on them. So what a slide's title and text
+    // still share with the old master is changed to the new on each of them,
+    // and what was given something of its own keeps it.
+    final was = before.first, to = after.first;
+    for (var i = 0, count = await _count('getDrawPages'); i < count; i++) {
+      final now = await _places('getDrawPages', i);
+      for (final (place, box, newBox, colour, newColour, font, newFont) in [
+        (now.title, was.titleBox, to.titleBox, was.title, to.title, was.headingFont, to.headingFont),
+        (now.body, was.bodyBox, to.bodyBox, was.body, to.body, was.bodyFont, to.bodyFont),
+      ]) {
+        if (place == null) continue;
+        // "Automatic" is black on a light page.
+        final followed = place.colour == colour || place.colour == -1 || colour == -1 && place.colour == 0;
+        final next = (
+          slide: place.slide,
+          shape: place.shape,
+          box: newBox != null && '$box' != '$newBox' ? newBox : place.box,
+          colour: followed ? newColour : place.colour,
+          font: place.font == font ? newFont : place.font,
+        );
+        if ('${next.box}' == '${place.box}' && next.colour == place.colour && next.font == place.font) continue;
+        slidesBefore.add(place);
+        slidesAfter.add(next);
+      }
+    }
+    await _paint(after, slidesAfter);
+    d.themeUndo.add(ThemeStep((await history()).firstOrNull, before, after, d.theme, name, slidesBefore, slidesAfter));
     d.themeRedo.clear();
     d.theme = name;
   }
 
-  /// Undoes (or redoes) a theme, if that was the last thing done.
+  /// Gives the whole presentation the theme [name].
+  Future<void> applyTheme(String name) async {
+    final theme = slideThemes[name];
+    if (deck == null || theme == null || closed) return;
+    endTyping();
+    final before = await masterLooks();
+    await _change(before, [for (final _ in before) MasterLook.of(theme)], name);
+  }
+
+  /// The slide master edited: [look] for every master slide. A place left
+  /// where it was is not moved on any slide.
+  Future<void> changeMaster(MasterLook look) async {
+    if (deck == null || closed) return;
+    endTyping();
+    final before = await masterLooks();
+    await _change(before, [for (final _ in before) look], deck!.theme);
+  }
+
+  /// Puts the picture at [path] on the master slide, [at] giving its left,
+  /// top and width as parts of the page.
+  Future<void> addLogo(String path, List<double> at) async {
+    if (deck == null || closed) return;
+    endTyping();
+    final back = part, url = await bring(path);
+    // Twips to hundredths of a millimetre.
+    final wide = width * 2540 / 1440, high = height * 2540 / 1440;
+    look('.uno:SlideMasterPage');
+    await settled();
+    try {
+      // The master now shown is the one of the slide that was.
+      Future<int> shapes() async => (await api([
+            {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+            {'call': ['page', 'getCount'], 'let': 'n'},
+            {'out': {r'$ref': 'n'}},
+          ])).single as int;
+      final before = await shapes();
+      run('.uno:InsertGraphic', {'FileName': ('string', url)});
+      var count = before;
+      for (var i = 0; i < 100 && count == before && !closed; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        count = await shapes();
+      }
+      if (count == before) return;
+      final picture = [
+        {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+        {'call': ['page', 'getByIndex', count - 1], 'let': 'shape'},
+      ];
+      final size = (await api([...picture, {'call': ['shape', 'getSize'], 'let': 's'}, {'out': {r'$ref': 's'}}])).single as Map;
+      final w = wide * at[2], h = w * (size['Height'] as int) / (size['Width'] as int);
+      // A place from the right or the bottom is given as below 0.
+      final x = at[0] < 0 ? wide * (1 + at[0]) - w : wide * at[0];
+      final y = at[1] < 0 ? high * (1 + at[1]) - h : high * at[1];
+      await api([
+        ...picture,
+        {'call': ['shape', 'setSize', {r'$struct': 'com.sun.star.awt.Size', 'Width': w.round(), 'Height': h.round()}]},
+        {'call': ['shape', 'setPosition', {r'$struct': 'com.sun.star.awt.Point', 'X': x.round(), 'Y': y.round()}]},
+      ]);
+      engine.key(0, 0, 1281);
+      engine.key(1, 0, 1281);
+    } finally {
+      look('.uno:CloseMasterView');
+      await settled();
+      setPart(back.clamp(0, parts.length - 1));
+      thumbnail();
+    }
+  }
+
+  /// Undoes (or redoes) a change of the masters, if that was the last thing
+  /// done.
   Future<bool> _themeBack(bool redo) async {
     final d = deck!;
     final from = redo ? d.themeRedo : d.themeUndo;
     if (from.isEmpty || from.last.at != (await history()).firstOrNull) return false;
     final step = from.removeLast();
-    await _paint(redo ? step.after : step.before);
+    await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
     d.theme = redo ? step.nameAfter : step.nameBefore;
     (redo ? d.themeUndo : d.themeRedo).add(step);
     return true;

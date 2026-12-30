@@ -142,10 +142,16 @@ class Deck {
   }
 }
 
-/// One choosing of a theme: what LibreOffice's undo list began with then, and
-/// the masters before and after.
+/// A slide's title or text place: which slide, which shape, where, and its
+/// words' colour and font.
+typedef PlaceMoved = ({int slide, int shape, List<int> box, int colour, String font});
+
+/// One change of the masters' look (a theme chosen, or the slide master
+/// edited): what LibreOffice's undo list began with then, and the masters,
+/// and the places on slides that went with them, before and after.
 class ThemeStep {
-  ThemeStep(this.at, this.before, this.after, this.nameBefore, this.nameAfter);
+  ThemeStep(this.at, this.before, this.after, this.nameBefore, this.nameAfter, [this.slidesBefore = const [], this.slidesAfter = const []]);
   final String? at, nameBefore, nameAfter;
   final List<MasterLook> before, after;
+  final List<PlaceMoved> slidesBefore, slidesAfter;
 }
