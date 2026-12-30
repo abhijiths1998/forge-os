@@ -210,6 +210,7 @@ Future<void> undoing() async {
   await one('toc', 'docx', (d) async => heading(d, 'A'), (d) => d.engine.step('toc'), (d) => of(d, 'getDocumentIndexes'));
   await one('equation', 'docx', words, (d) => d.engine.step('equation', ['a^2']), (d) => of(d, 'getEmbeddedObjects', 'getElementNames'));
   await one('page colour', 'docx', words, (d) => d.engine.step('pagecolour', [255]), (d) async => (await saved(d, body)).contains('w:background'));
+  await pageColourKeepsHistory();
   await one('caption', 'docx', words, (d) => d.engine.step('caption.add', ['Figure', 'A']), (d) => d.engine.step('captions'));
   await one('cross-reference', 'docx', (d) async {
     await words(d);
@@ -243,5 +244,20 @@ Future<void> manySheets() async {
       check('a workbook of two sheets saves as CSV (time $n: $e)', false);
     }
   }
+  await d.close();
+}
+
+/// Setting a page style empties LibreOffice's Undo list unless it is told not
+/// to record: what was typed before a page colour can still be undone.
+Future<void> pageColourKeepsHistory() async {
+  final d = await Doc.blank('docx');
+  d.type('typed');
+  await d.wait(600);
+  await d.engine.step('pagecolour', [255]);
+  for (var i = 0; i < 3; i++) {
+    d.uno('.uno:Undo', {'Repair': ('boolean', true)});
+    await d.wait(500);
+  }
+  check('typing done before a page colour can still be undone', !parts(await d.save(), body).contains('typed'));
   await d.close();
 }
