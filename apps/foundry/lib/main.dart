@@ -368,10 +368,28 @@ class _FoundryAppState extends State<FoundryApp> {
       s.engine.paste(_clip);
     } else if (text != null && text.isNotEmpty) {
       s.engine.paste({'text/plain;charset=utf-8': text});
+    } else if (!plain && await _pastePicture(s)) {
     } else {
       return;
     }
     s.touched();
+  }
+
+  /// A picture another program put on the clipboard (a screenshot, say).
+  Future<bool> _pastePicture(DocSession s) async {
+    final Uint8List? png;
+    try {
+      png = await _window.invokeMethod<Uint8List>('clipboardImage');
+    } on MissingPluginException {
+      return false;
+    }
+    if (png == null) return false;
+    // Left in the work folder, which goes with the document: LibreOffice reads
+    // it when it gets to the command.
+    final name = 'pasted-${DateTime.now().microsecondsSinceEpoch}.png';
+    File('${s.recovery.directory.path}/$name').writeAsBytesSync(png);
+    s.run('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/$name')});
+    return true;
   }
 
   // ------------------------------------------------------------ menus

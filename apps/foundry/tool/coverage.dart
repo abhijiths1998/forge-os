@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:foundry/doc/merge.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/borders.dart';
 
@@ -233,7 +234,11 @@ final features = <Feature>[
     d.key(1029);
     d.engine.paste(clip);
   }, '(twice.*){2}'),
-  text('Table of contents', (d) async => d.uno('.uno:InsertMultiIndex'), null),
+  text('Table of contents', (d) async {
+    heading(d, 'Chapter');
+    await d.engine.step('toc');
+    await undoRedo(d, () async => d.engine.step('headings').then((h) => h.length == 1), () async => d.engine.step('toc').then((r) => r.first == 'updated'));
+  }, r'<w:instrText[^>]*> TOC '),
   text('Columns (a section)', (d) async {
     d.uno('.uno:InsertSection', {'Name': ('string', 'S1'), 'Columns': ('short', 2)});
     d.type('x');
@@ -258,10 +263,74 @@ final features = <Feature>[
   }, 'w:hanging="[1-9]'),
   text('Spelling check', (d) async {
     d.type('teh wrnog ');
-    d.uno('.uno:SpellingAndGrammarDialog');
-  }, null),
+    final found = await d.engine.step('spelling');
+    need(found.any((l) => l.startsWith('wrnog\t') && l.contains('wrong')), 'no correction offered: $found');
+    await d.engine.step('respell', ['teh', 'the']);
+  }, '>the wrnog'),
   text('Symbol', (d) async => d.type('≈'), '≈'),
   text('Export PDF', (d) async => d.type('x'), null),
+  text('Mail merge', (d) async {
+    d.type('Dear ');
+    await d.engine.step('mergefield', ['First name']);
+    final merged = mailMerge((await d.save()).readAsBytesSync(), [['First name'], ['Asha'], ['Ben']]);
+    final dir = Directory.systemTemp.createTempSync('foundry-cov-');
+    File('${dir.path}/in.docx').writeAsBytesSync(merged);
+    final letters = await Doc.open('in.docx', 'docx', dir: dir);
+    final words = parts(await letters.save(), body);
+    await letters.close();
+    need(words.contains('Asha') && words.contains('Ben') && !words.contains('MERGEFIELD'), 'the letters did not come out');
+  }, r'MERGEFIELD[^<]*First name'),
+  text('Equations', (d) async => d.engine.step('equation', ['a^2 + b^2 = c^2']), '<m:oMath.*<m:sSup>'),
+  text('Shapes and text boxes', (d) async {
+    d.type('a');
+    await d.engine.step('shape', ['textbox', 'BOXED']);
+    await d.engine.step('shape', ['rectangle', '']);
+  }, r'^(?=.*BOXED)(?=.*<wps:txbx|.*<v:textbox)(?=.*prst="rect")'),
+  text('Table borders and shading', (d) async {
+    d.uno('.uno:InsertTable', {'Columns': ('long', 2), 'Rows': ('long', 2)});
+    d.uno('.uno:SelectTable');
+    d.engine.send(['uno', '.uno:SetBorderStyle', borderArguments('None'), 1]);
+    d.uno('.uno:TableCellBackgroundColor', {'TableCellBackgroundColor': ('long', 0x00FF00)});
+  }, r'^(?!.*<w:(top|bottom|left|start) w:val="single").*w:fill="00FF00"'),
+  text('Captions and cross-references', (d) async {
+    d.type('a');
+    await d.engine.step('caption.add', ['Figure', 'A cat']);
+    d.uno('.uno:InsertPara');
+    await d.engine.step('crossref', [0]);
+  }, r'(?=.*SEQ Figure).*REF Ref_Figure'),
+  text('Format painter', (d) async {
+    d.type('one two');
+    await d.wait(500);
+    // The cursor's place says where the words are on the page.
+    final at = d.callbacks.lastWhere((c) => c.$1 == 1).$2;
+    final n = [for (final m in RegExp(r'\d+').allMatches(at)) int.parse(m[0]!)];
+    final y = n[1] + n[3] ~/ 2;
+    d.uno('.uno:GoToStartOfLine');
+    for (var i = 0; i < 3; i++) {
+      d.uno('.uno:CharRightSel');
+    }
+    d.uno('.uno:Bold');
+    d.uno('.uno:FormatPaintbrush');
+    await d.wait(400);
+    for (final type in [0, 1]) {
+      d.engine.mouse(type, n[0] - 120, y, 2, 1, 0);
+    }
+  }, r'<w:b/>.*>one<.*<w:b/>.*>two<'),
+  text('Paste a picture from the clipboard', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<w:drawing>'),
+  text('Watermark and page colour', (d) async {
+    d.type('a');
+    d.uno('.uno:Watermark', {'Text': ('string', 'DRAFT'), 'Font': ('string', 'Liberation Sans'), 'Angle': ('short', 45), 'Transparency': ('short', 50), 'Color': ('long', 0xC0C0C0)});
+    await d.engine.step('pagecolour', [0xFFFF00]);
+  }, r'(?=.*PowerPlusWaterMark)(?=.*w:background w:color="FFFF00").*DRAFT', r'word/(document|header\d)\.xml'),
+  text('Navigation by headings', (d) async {
+    heading(d, 'First');
+    heading(d, 'Second');
+    final found = await d.engine.step('headings');
+    need(found.join() == '1\tFirst1\tSecond', 'headings: $found');
+    await d.engine.step('heading.go', [1]);
+    d.type('X');
+  }, '>XSecond<'),
+  text("Change a chart's type or numbers", (d) => changeChart(d), r'<c:pieChart>.*<c:v>41</c:v>', r'word/charts/chart\d+\.xml'),
   calc('Enter values and text', (d) async {
     d.cell('A1', 'apple');
     d.cell('B1', '12.5');
@@ -370,8 +439,14 @@ final features = <Feature>[
   }, '<c:chart|<c:barChart', r'xl/charts/chart\d+\.xml'),
   calc('Pivot table', (d) async {
     await table(d);
-    d.uno('.uno:DataDataPilotRun');
-  }, null),
+    await d.engine.step('pivot.make', [0, -1, 1, 'Sum']);
+    Future<bool> there() async => (await d.engine.api([
+          {'call': ['doc', 'getSheets'], 'let': 's'},
+          {'call': ['s', 'getCount'], 'let': 'n'},
+          {'out': {r'$ref': 'n'}},
+        ])).first == 2;
+    await undoRedo(d, there, there);
+  }, '<pivotTableDefinition', r'xl/pivotTables/pivotTable\d+\.xml'),
   calc('Conditional formatting', (d) async => d.uno('.uno:ConditionalFormatDialog'), null),
   calc('Cell borders', (d) async {
     d.cell('A1', 'x');
@@ -384,6 +459,12 @@ final features = <Feature>[
     d.go('A1:A2');
     d.uno('.uno:AutoFill', {'EndCell': ('string', 'A4')});
   }, r'<c r="A4"[^>]*><v>4</v>'),
+  calc("Change a chart's type or data range", (d) async {
+    await table(d);
+    d.uno('.uno:InsertObjectChart');
+    await d.wait(800);
+    await d.engine.step('chart.set', ['Pie', 'A1:B3', '']);
+  }, r'^(?!.*\$B\$4)(?=.*<c:pieChart>).*\$B\$3', r'xl/charts/chart\d+\.xml'),
   calc('Export CSV', (d) async => d.cell('A1', 'x'), null),
   calc('Data validation', (d) async => d.uno('.uno:Validation'), null),
   calc('Sort by a chosen column', (d) async {
@@ -442,10 +523,40 @@ final features = <Feature>[
       r'<p:transition[^>]*><p:(fade|wipe|push|dissolve)'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
-    await d.wait(600);
-    d.uno('.uno:CustomAnimation');
-  }, '<p:anim'),
+    await d.wait(800);
+    await d.engine.step('anim.add', ['fade']);
+    Future<bool> there() async => (await d.engine.step('anim.list')).length == 1;
+    await undoRedo(d, there, there);
+  }, r'presetClass="entr"'),
+  show("Change a chart's type or numbers", (d) => changeChart(d), r'<c:pieChart>.*<c:v>41</c:v>', r'ppt/charts/chart\d+\.xml'),
 ];
+
+void need(bool ok, String why) {
+  if (!ok) throw StateError(why);
+}
+
+void heading(Doc d, String words) {
+  d.uno('.uno:StyleApply', {'Style': ('string', 'Heading 1'), 'FamilyName': ('string', 'ParagraphStyles')});
+  d.type(words);
+  d.uno('.uno:InsertPara');
+}
+
+/// Undo takes back what a step did and Redo brings it again. Repair: undo what
+/// any view did, as the app's own Undo does.
+Future<void> undoRedo(Doc d, Future<bool> Function() there, Future<bool> Function() again) async {
+  d.uno('.uno:Undo', {'Repair': ('boolean', true)});
+  await d.wait(500);
+  d.uno('.uno:Redo', {'Repair': ('boolean', true)});
+  await d.wait(500);
+  need(await again(), 'gone after undo and redo');
+}
+
+/// A new chart made a pie holding our own numbers.
+Future<void> changeChart(Doc d) async {
+  d.uno('.uno:InsertObjectChart');
+  await d.wait(1200);
+  await d.engine.step('chart.set', ['Pie', '', '\tSales\nNorth\t41\nSouth\t7']);
+}
 
 Future<String> test(Feature f) async {
   final ext = f.app == 'Typecast' ? 'docx' : f.app == 'Lattice' ? 'xlsx' : 'pptx';
@@ -492,7 +603,7 @@ Future<void> main(List<String> args) async {
   final results = List<String>.filled(chosen.length, '');
   var next = 0;
   await Future.wait([
-    for (var w = 0; w < 3; w++)
+    for (var w = 0; w < int.parse(Platform.environment['FOUNDRY_WORKERS'] ?? '3'); w++)
       () async {
         while (next < chosen.length) {
           final i = next++;

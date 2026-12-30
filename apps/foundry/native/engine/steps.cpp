@@ -4,6 +4,7 @@
 #include "uno.h"
 
 #include <com/sun/star/frame/XDesktop2.hpp>
+#include <com/sun/star/lang/XServiceInfo.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 
 #include <dlfcn.h>
@@ -31,7 +32,12 @@ Reference<css::frame::XModel> openDocument(const Reference<css::uno::XComponentC
   Reference<css::container::XEnumeration> all = desktop->getComponents()->createEnumeration();
   while (all->hasMoreElements()) {
     Reference<css::frame::XModel> model(all->nextElement(), UNO_QUERY);
-    if (model.is()) return model;
+    // Not a chart being edited in place, which is a component too.
+    Reference<css::lang::XServiceInfo> info(model, UNO_QUERY);
+    if (!info.is()) continue;
+    for (const char* kind : {"com.sun.star.text.TextDocument", "com.sun.star.sheet.SpreadsheetDocument",
+                             "com.sun.star.presentation.PresentationDocument", "com.sun.star.drawing.DrawingDocument"})
+      if (info->supportsService(u(kind))) return model;
   }
   fail("no document is open");
   return {};
