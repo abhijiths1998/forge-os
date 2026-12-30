@@ -277,6 +277,34 @@ extension DeckSession on DocSession {
         {'call': ['family', 'getByName', 'outline1'], 'let': 'body'},
       ];
 
+  /// LibreOffice reads a master's centred title into the title's style and
+  /// leaves the master's own words at the left, which is what it then writes:
+  /// on opening again, new slides have their titles at the left. So the
+  /// master's words are given their style's alignment before a save.
+  Future<void> alignMasters() async {
+    try {
+      for (var i = 0, masters = await _count('getMasterPages'); i < masters; i++) {
+        final page = _page('getMasterPages', i);
+        final shapes = (await api([...page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+        for (var n = 0; n < shapes; n++) {
+          final shape = [..._master(i), {'call': ['page', 'getByIndex', n], 'let': 'shape'}];
+          final type = (await api([...shape, {'call': ['shape', 'getShapeType'], 'let': 't'}, {'out': {r'$ref': 't'}}])).single;
+          if (!'$type'.endsWith('TitleTextShape')) continue;
+          await api([
+            ...shape,
+            {'get': ['title', 'ParaAdjust'], 'let': 'as'},
+            {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+            {'call': ['words', 'gotoStart', false]},
+            {'call': ['words', 'gotoEnd', true]},
+            {'set': ['words', 'ParaAdjust', {r'$ref': 'as'}]},
+          ]);
+        }
+      }
+    } on StepError {
+      // Then the file is as LibreOffice writes it.
+    }
+  }
+
   /// The title's and the text's places on a page, with where they are.
   Future<({PlaceMoved? title, PlaceMoved? body})> _places(String pages, int i) async {
     PlaceMoved? title, body;

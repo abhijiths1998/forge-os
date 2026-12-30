@@ -929,6 +929,7 @@ class DocSession extends ChangeNotifier {
       }
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
+      if (kind == DocKind.slides && ext != 'odp') await alignMasters();
       final name = 'saved.$ext';
       final as = csv ?? const Csv();
       final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password)));

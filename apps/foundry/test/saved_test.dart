@@ -94,4 +94,33 @@ void main() {
         'notes': (s) => s.step('notes.set', [0, 'say this']),
         'a transition': (s) => applyTransition(s, const Transition('fade'), all: true),
       }), skip: noEngine, timeout: slow);
+
+  test('a new slide\'s title is still centred after saving and opening again', () async {
+    Future<int> align(DocSession s) async {
+      final got = await s.api([
+        {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+        {'call': ['page', 'getByIndex', 0], 'let': 'shape'},
+        {'call': ['shape', 'createTextCursor'], 'let': 'c'},
+        {'get': ['c', 'ParaAdjust'], 'let': 'a'},
+        {'out': {r'$ref': 'a'}},
+      ]);
+      return got.single as int;
+    }
+
+    final spec = EngineSpec(binary: binary.absolute.path);
+    var s = await DocSession.open(spec, kind: DocKind.slides);
+    final to = '${dir.path}/centred.pptx';
+    await s.settled();
+    expect(await s.save(to), isNull);
+    await s.close();
+    for (var i = 0; i < 2; i++) {
+      s = await DocSession.open(spec, source: to);
+      await s.settled();
+      s.run('.uno:InsertPage');
+      await s.settled();
+      expect(await align(s), 3, reason: 'centred, opening number ${i + 1}');
+      expect(await s.save(), isNull);
+      await s.close();
+    }
+  }, skip: noEngine, timeout: slow);
 }
