@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/arrange.dart';
 import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
@@ -67,6 +68,19 @@ class Doer {
   Future<void> colour(String command, String arg, String title) async {
     final c = await pickColour(context, palette, title);
     if (c != null) run(command, {arg: ('long', c)});
+  }
+
+  /// PowerPoint's Arrange: for the shapes that are selected (Shift+click
+  /// takes several), and the slide's own place.
+  Future<void> arrange() async {
+    final what = await pickOne(context, palette, 'Arrange', [...arrangements.keys, 'Move slide up', 'Move slide down']);
+    if (what == null) return;
+    final command = arrangements[what];
+    if (command != null) {
+      run(command);
+    } else {
+      await session.moveSlide(session.part, session.part + (what == 'Move slide up' ? -1 : 1));
+    }
   }
 
   Future<void> table() async {
@@ -428,6 +442,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Duplicate', Icons.copy_rounded, '.uno:DuplicatePage', text: true),
             _u('Delete slide', Icons.delete_outline_rounded, '.uno:DeletePage'),
             Act('Layout', Icons.dashboard_outlined, (d) => d.layout(), text: true),
+            Act('Arrange', Icons.align_horizontal_left_rounded, (d) => d.arrange(), text: true),
             _gap,
             ..._character(),
             ..._align(),

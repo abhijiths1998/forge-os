@@ -439,12 +439,18 @@ class SlideList extends StatelessWidget {
     final aspect = s.height > 0 ? s.width / s.height : 16 / 9;
     return SizedBox(
       width: 170,
-      child: ListView.builder(
+      // Dragged, as in PowerPoint; "Arrange" moves them from the keyboard.
+      child: ReorderableListView.builder(
         padding: const EdgeInsets.all(8),
+        buildDefaultDragHandles: false,
         itemCount: s.parts.length,
+        onReorderItem: s.moveSlide,
         itemBuilder: (context, i) {
           final picture = s.thumbnails[i];
-          return Padding(
+          return ReorderableDragStartListener(
+            key: ValueKey(i),
+            index: i,
+            child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: InkWell(
               onTap: () => s.setPart(i),
@@ -470,7 +476,7 @@ class SlideList extends StatelessWidget {
                 ),
               ]),
             ),
-          );
+          ));
         },
       ),
     );

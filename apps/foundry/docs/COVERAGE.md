@@ -115,6 +115,8 @@ what people use; it is not a survey.
 | Showpiece | Comment | works | in .pptx, and still there after reopening |
 | Showpiece | Slide size | works | in .pptx, and still there after reopening |
 | Showpiece | Transitions | works | in .pptx, and still there after reopening |
+| Showpiece | Align, distribute and group objects | works | in .pptx, and still there after reopening |
+| Showpiece | Reorder slides by dragging | works | in .pptx, and still there after reopening |
 | Showpiece | Animations | missing | not in the saved .pptx |
 
 ## The rest
@@ -149,8 +151,6 @@ what people use; it is not a survey.
 | Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
 | Showpiece | SmartArt | missing | not built |
 | Showpiece | Video and sound | missing | not built |
-| Showpiece | Align, distribute and group objects | missing | not built |
-| Showpiece | Reorder slides by dragging | missing | not built |
 | Showpiece | Themes | missing | not built |
 | Showpiece | Master slides | missing | the window painted ordinary slides in master view, so the buttons were removed |
 | Showpiece | Print | partly | nothing was printed |

@@ -91,6 +91,20 @@ extension DeckSession on DocSession {
     if (made.length > 1) deck?.compounds.add(made);
   }
 
+  /// Moves a slide from [from] to [to], as one change.
+  Future<void> moveSlide(int from, int to) async {
+    if (closed || from == to || from < 0 || to < 0 || from >= parts.length || to >= parts.length) return;
+    await compound(() async {
+      setPart(from);
+      for (var i = from; i != to; i += to > from ? 1 : -1) {
+        run(to > from ? '.uno:MovePageDown' : '.uno:MovePageUp');
+        await settled();
+      }
+    });
+    setPart(to);
+    thumbnail();
+  }
+
   /// Gives the slides at [which] the transition [t] (none if null).
   Future<void> setTransition(List<int> which, Transition? t) async {
     final d = deck;

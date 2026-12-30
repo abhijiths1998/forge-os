@@ -127,6 +127,15 @@ void main() {
       expect(await saved(), ['cut', 'fade', 'flip', 'cover']);
     });
 
+    test('a dragged slide takes its transition with it, and one undo puts it back', () async {
+      await s.moveSlide(0, 2);
+      expect(s.part, 2);
+      expect(await saved(), ['cut', 'flip', 'fade', 'cover']);
+      await s.stepBack();
+      await s.settled();
+      expect(await saved(), ['fade', 'cut', 'flip', 'cover']);
+    });
+
     test('a new presentation keeps them too, and opened again', () async {
       await s.close();
       s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);

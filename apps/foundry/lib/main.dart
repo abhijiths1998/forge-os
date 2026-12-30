@@ -603,6 +603,7 @@ class _FoundryAppState extends State<FoundryApp> {
       return null;
     }
     if (kind == DocKind.slides && k == LogicalKeyboardKey.keyM) return '.uno:InsertPage';
+    if (kind == DocKind.slides && k == LogicalKeyboardKey.keyG) return shift ? '.uno:FormatUngroup' : '.uno:FormatGroup';
     if (k == LogicalKeyboardKey.keyL) return '.uno:LeftPara';
     if (k == LogicalKeyboardKey.keyE) return '.uno:CenterPara';
     if (k == LogicalKeyboardKey.keyR) return '.uno:RightPara';

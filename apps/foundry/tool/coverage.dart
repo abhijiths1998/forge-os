@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:foundry/doc/deck.dart';
 import 'package:foundry/doc/transitions.dart';
 import 'package:foundry/engine/engine.dart';
+import 'package:foundry/doc/arrange.dart';
 import 'package:foundry/ui/borders.dart';
 
 late final EngineSpec spec;
@@ -448,6 +449,33 @@ final features = <Feature>[
   show('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'ppt/comments/.*\.xml'),
   show('Slide size', (d) async => d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 25400), 'AttributePageSize.Height': ('long', 19050)}), 'sldSz cx="9144000" cy="6858000"', r'ppt/presentation\.xml'),
   show('Transitions', (d) async => d.deck = (Deck(owns: true)..byName[d.names.first] = Transition('push', options: {'dir': 'u'})), '<p:push dir="u"/>'),
+  show('Align, distribute and group objects', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    // Two shapes, apart: then left edges together, and the two grouped.
+    for (final (command, arrow) in [('.uno:BasicShapes.rectangle', 1026), ('.uno:BasicShapes.ellipse', 1027)]) {
+      d.uno(command);
+      await d.wait(500);
+      for (var i = 0; i < 40; i++) {
+        d.key(arrow);
+      }
+      d.key(1281);
+      await d.wait(300);
+    }
+    d.uno('.uno:SelectAll');
+    d.uno(arrangements['Align left']!);
+    await d.wait();
+    d.uno(arrangements['Group']!);
+  }, r'<p:grpSp>.*<a:off x="(\d+)" y="\d+"/>(?:(?!<a:off).)*<a:ext.*<p:sp>.*<a:off x="\1" y="\d+"/>.*<p:sp>.*<a:off x="\1" '),
+  show('Reorder slides by dragging', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    d.uno('.uno:InsertPage');
+    await d.wait();
+    d.uno('.uno:BasicShapes.ellipse');
+    await d.wait(500);
+    d.key(1281);
+    // What dragging the second slide to the front does.
+    d.uno('.uno:MovePageUp');
+  }, 'prst="ellipse"', r'ppt/slides/slide1\.xml'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
     await d.wait(600);
