@@ -580,7 +580,8 @@ fn popup_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Outpu
     let scale = output.current_scale().fractional_scale();
     let theme = state.theme.theme.clone();
     let out_loc = state.space.output_geometry(output).unwrap_or_default().loc;
-    let overlay = find_layer(output, "forge-overlay").filter(|(_, geo)| geo.size.w > 1 && geo.size.h > 1);
+    // At rest the shell keeps it the screen's size, above the screen.
+    let overlay = find_layer(output, "forge-overlay").filter(|(_, geo)| geo.size.w > 1 && geo.size.h > 1 && geo.loc.y + geo.size.h > 0);
     if state.panes.step(Instant::now(), speed) && overlay.is_some() {
         state.animating_now = true;
     }

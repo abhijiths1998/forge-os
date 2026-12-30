@@ -619,9 +619,13 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
                     println!("now: {}  ({} fps, scale {})", if l.source.is_empty() { "off" } else { &l.source }, l.fps, l.scale);
                     let yes = |b: bool| if b { "on" } else { "off" };
                     println!(
-                        "pause: fullscreen={} games={} battery={} battery_below={} low_power={}",
-                        yes(l.pause_fullscreen), yes(l.pause_games), yes(l.pause_on_battery), l.battery_below, yes(l.pause_low_power)
+                        "pause: fullscreen={} games={} battery={} low_battery={} battery_below={} low_power={}",
+                        yes(l.pause_fullscreen), yes(l.pause_games), yes(l.pause_on_battery), yes(l.pause_low_battery), l.battery_below, yes(l.pause_low_power)
                     );
+                    println!("place: {}", l.place.as_deref().unwrap_or("auto (the timezone's)"));
+                    if let Some(why) = live::status() {
+                        println!("status: {why}");
+                    }
                     for (name, path) in live::shaders() {
                         println!("  {name:<14} {}", path.display());
                     }
@@ -635,13 +639,19 @@ fn wallpaper(args: &[String]) -> Result<(), String> {
                         let l = &mut st.live;
                         match k {
                             "fps" => l.fps = v.parse().map_err(|_| "fps: a number")?,
-                            "scale" => l.scale = v.parse().map_err(|_| "scale: 0.1-1")?,
+                            "scale" => l.scale = v.parse().map_err(|_| "scale: 0.1-2")?,
                             "fullscreen" => l.pause_fullscreen = on(v),
                             "games" => l.pause_games = on(v),
                             "battery" => l.pause_on_battery = on(v),
+                            "low_battery" => l.pause_low_battery = on(v),
                             "battery_below" => l.battery_below = v.parse().map_err(|_| "battery_below: a percent")?,
                             "low_power" => l.pause_low_power = on(v),
-                            _ => return Err(format!("{k}? fps, scale, fullscreen, games, battery, battery_below, low_power")),
+                            "place" if v.is_empty() || v == "auto" => l.place = None,
+                            "place" => {
+                                live::parse_place(v)?;
+                                l.place = Some(v.to_string());
+                            }
+                            _ => return Err(format!("{k}? fps, scale, fullscreen, games, battery, low_battery, battery_below, low_power, place")),
                         }
                     }
                     st.save()?;

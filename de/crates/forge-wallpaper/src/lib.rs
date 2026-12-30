@@ -97,12 +97,46 @@ impl Settings {
         std::fs::read_to_string(Self::path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
     }
 
+    /// Writes the file, keeping what is in it that this version doesn't know
+    /// (a newer Forge's keys, or your own). A file that can't be read as
+    /// settings is left alone: saving over it would lose all of it.
     pub fn save(&self) -> Result<(), String> {
-        let text = format!("# Forge's wallpapers (hearthctl wallpaper, Patina).\n{}", toml::to_string(self).map_err(|e| e.to_string())?);
+        let mut new = toml::Table::try_from(self).map_err(|e| e.to_string())?;
+        match std::fs::read_to_string(Self::path()) {
+            Ok(text) => {
+                let bad = |e: toml::de::Error| format!("{}: not saved, put it right first: {}", Self::path().display(), e.message());
+                let had: toml::Table = toml::from_str(&text).map_err(bad)?;
+                let read: Settings = toml::from_str(&text).map_err(bad)?;
+                let known = toml::Table::try_from(&read).map_err(|e| e.to_string())?;
+                keep_unknown(&mut new, &had, &known);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("{}: {e}", Self::path().display())),
+        }
+        let text = format!("# Forge's wallpapers (hearthctl wallpaper, Patina).\n{}", toml::to_string(&new).map_err(|e| e.to_string())?);
         write_atomic(&Self::path(), text.as_bytes())?;
         // API keys are in here: for the user only.
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(Self::path(), std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())
+    }
+}
+
+/// Copies into `new` what `had` holds that `known` (`had`, read and written
+/// back) does not: the keys nothing here understands. A known key that is now
+/// unset stays unset.
+fn keep_unknown(new: &mut toml::Table, had: &toml::Table, known: &toml::Table) {
+    for (key, value) in had {
+        match (known.get(key), value) {
+            (None, _) => {
+                new.entry(key.clone()).or_insert_with(|| value.clone());
+            }
+            (Some(toml::Value::Table(known)), toml::Value::Table(had)) => {
+                if let Some(toml::Value::Table(new)) = new.get_mut(key) {
+                    keep_unknown(new, had, known);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -622,6 +656,52 @@ mod tests {
         s.rotation.interval = "hourly".into();
         s.save().unwrap();
         assert!(matches!(now(Trigger::Timer), Decision::Skip(_)));
+        // Live posters: a refresh replaces only a poster, and a newer one as
+        // bright as the last leaves a light or dark chosen by hand.
+        let poster = |second, rgb| {
+            let p = live::poster_path(second);
+            save(&p, rgb);
+            p
+        };
+        let a = poster(false, [20, 22, 40]);
+        assert!(!live::show_poster(&a, true).unwrap() && !live::poster_is_current());
+        assert!(live::show_poster(&a, false).unwrap() && live::poster_is_current());
+        assert_eq!(read_theme()["dark"], true);
+        set_mode(false).unwrap();
+        let b = poster(true, [24, 26, 48]);
+        assert!(live::show_poster(&b, true).unwrap());
+        assert_eq!((current().unwrap(), read_theme()["dark"].clone()), (b.clone(), Value::Bool(false)));
+        live::prune_posters(&b);
+        assert!(!a.exists() && b.exists());
+        // Night to day does move it.
+        let day = poster(false, [230, 230, 240]);
+        set_mode(true).unwrap();
+        assert!(live::show_poster(&day, true).unwrap());
+        assert_eq!(read_theme()["dark"], false);
+        // Saving keeps what this version doesn't know, and only that.
+        std::fs::write(
+            Settings::path(),
+            "from_later = 7\n[live]\nplace = \"1,2\"\nsource = \"aurora\"\ntilt = \"new\"\n[later]\nx = true\n[keys]\nmine = \"k\"\n",
+        )
+        .unwrap();
+        let mut s = Settings::load();
+        assert_eq!(s.live.place.as_deref(), Some("1,2"));
+        s.live.place = None;
+        s.live.fps = 15;
+        s.save().unwrap();
+        let t: toml::Table = toml::from_str(&std::fs::read_to_string(Settings::path()).unwrap()).unwrap();
+        assert_eq!(t["from_later"].as_integer(), Some(7));
+        assert_eq!(t["live"]["tilt"].as_str(), Some("new"));
+        assert_eq!(t["later"]["x"].as_bool(), Some(true));
+        assert_eq!(t["keys"]["mine"].as_str(), Some("k"));
+        assert_eq!(t["live"]["fps"].as_integer(), Some(15));
+        assert!(t["live"].get("place").is_none());
+        // What can't be read isn't written over.
+        for bad in ["[live]\nfps = \"fast\"\n", "[live\n"] {
+            std::fs::write(Settings::path(), bad).unwrap();
+            assert!(Settings::default().save().is_err());
+            assert_eq!(std::fs::read_to_string(Settings::path()).unwrap(), bad);
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

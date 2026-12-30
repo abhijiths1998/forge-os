@@ -114,6 +114,9 @@ class AppTile extends StatefulWidget {
     }
   }
 
+  /// Measures the picture once; true if it is a tile of its own.
+  static Future<bool> look(String path) async => _full[path] ??= await _measure(path);
+
   @override
   State<AppTile> createState() => _AppTileState();
 }
@@ -134,8 +137,7 @@ class _AppTileState extends State<AppTile> {
   void _look() {
     final path = widget.path;
     if (!_drawable || AppTile._full.containsKey(path)) return;
-    AppTile._measure(path).then((full) {
-      AppTile._full[path] = full;
+    AppTile.look(path).then((_) {
       if (mounted) setState(() {});
     });
   }
