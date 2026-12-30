@@ -51,6 +51,12 @@ fn run(args: &[&str]) -> Result<(), String> {
                 let lists_file = file("FORGE_TIER_LISTS", apply::LISTS);
                 let text = std::fs::read_to_string(&lists_file).map_err(|e| format!("{}: {e}", lists_file.display()))?;
                 let lists: apply::Lists = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", lists_file.display()))?;
+                if !lists.left_out(chosen.tier).is_empty() {
+                    // Fails quietly for one that isn't installed.
+                    for name in &lists.keep {
+                        apply::pacman(&["-D", "--asexplicit", name]);
+                    }
+                }
                 let left = apply::remove(&lists.left_out(chosen.tier), &apply::pacman);
                 if !left.is_empty() {
                     eprintln!("forge-tier: still needed, so kept: {}", left.join(" "));

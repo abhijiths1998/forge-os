@@ -1,4 +1,5 @@
 {
+  "keep": ["unzip", "7zip", "wget", "lsof", "alsa-plugins", "python-dbus", "python-gobject"],
   "ai": ["mettle", "striker", "ollama", "ollama-vulkan"],
   "light": [
     "steam", "lutris", "heroic-games-launcher-bin", "wine-staging", "winetricks", "gamemode", "lib32-gamemode", "mangohud", "lib32-mangohud", "goverlay", "gamescope", "vkbasalt", "lib32-vkbasalt", "discord", "game-devices-udev", "xpadneo-dkms", "protonup-qt", "gamescope-session-steam-git", "gamescope-session-git", "firebrand", "firebrand-daemon", "cinder", "forge-games",

@@ -60,6 +60,10 @@ pub fn write(file: &Path, chosen: &Chosen) -> io::Result<()> {
 
 #[derive(Deserialize, Default)]
 pub struct Lists {
+    /// Stay although they came as a dependency of something left out:
+    /// tools people and apps use on their own.
+    #[serde(default)]
+    pub keep: Vec<String>,
     /// The AI features: not in tiers 1 and 2.
     #[serde(default)]
     pub ai: Vec<String>,
@@ -147,7 +151,7 @@ mod tests {
 
     #[test]
     fn each_tier_leaves_out_its_own() {
-        let l = Lists { ai: vec!["a".into()], light: vec!["g".into()] };
+        let l = Lists { keep: vec![], ai: vec!["a".into()], light: vec!["g".into()] };
         assert_eq!(l.left_out(1), ["a", "g"]);
         assert_eq!(l.left_out(2), ["a"]);
         assert!(l.left_out(3).is_empty() && l.left_out(4).is_empty());
