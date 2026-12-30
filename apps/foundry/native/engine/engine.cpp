@@ -643,21 +643,6 @@ void command(const std::vector<std::string>& a) {
     sendSize();
   } else if (c == "state") {
     sendSize();
-  } else if (c == "thumb") {
-    // thumb <part> <width> <height>: a whole slide, small (or full screen).
-    int part = num(a, 1), w = std::clamp<long>(num(a, 2), 1, 3840), h = std::clamp<long>(num(a, 3), 1, 2400);
-    long dw, dh;
-    docSize(dw, dh);
-    if (part < 0 || part >= k->getParts(g_doc) || dw <= 0) return;
-    std::vector<unsigned char> px(static_cast<size_t>(w) * h * 4, 0);
-    const bool other = g_type == LOK_DOCTYPE_PRESENTATION && part != g_part;
-    if (other) keepPicked(g_program, true);
-    k->paintPartTile(g_doc, px.data(), part, 0, w, h, 0, 0, dw, dh);
-    if (other) keepPicked(g_program, false);
-    if (k->getTileMode(g_doc) == LOK_TILEMODE_BGRA)
-      for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
-    int32_t head[7] = {0, w, h, 0, 0, 0, part};
-    send('T', head, sizeof head, px.data(), px.size());
   } else if (c == "wpaint") {
     // A LibreOffice dialog we have none of our own for, drawn for the app.
     unsigned id = num(a, 1);

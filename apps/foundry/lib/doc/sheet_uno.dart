@@ -60,6 +60,34 @@ Future<void> setNumberFormat(Engine e, CellRange range, String code) async {
   ], 'Number format');
 }
 
+/// Makes numbers of the words in [columns] (from 1) that are numbers, as
+/// [read] has it; words that are not stay. One step to undo.
+Future<void> wordsToNumbers(Engine e, List<int> columns, double? Function(String) read) async {
+  final used = await _api(e, [
+    _sheet,
+    _call('sheet', 'createCursor', let: 'cursor'),
+    _call('cursor', 'gotoEndOfUsedArea', args: [false]),
+    _call('cursor', 'getRangeAddress', let: 'at'),
+    _out('at'),
+  ]);
+  final rows = ((used.first as Map)['EndRow'] as int) + 1;
+  final ops = <Op>[_sheet];
+  for (final column in columns) {
+    final data = await _api(e, [..._cells(CellRange(column, 1, column, rows)), _call('cells', 'getDataArray', let: 'data'), _out('data')]);
+    for (final (row, line) in (data.first as List).indexed) {
+      final value = (line as List).first;
+      final number = value is String ? read(value) : null;
+      if (number == null) continue;
+      ops.addAll([
+        _call('sheet', 'getCellByPosition', args: [column - 1, row], let: 'cell'),
+        _set('cell', 'NumberFormat', 0),
+        _call('cell', 'setValue', args: [number]),
+      ]);
+    }
+  }
+  if (ops.length > 1) await _api(e, ops, 'Use as numbers');
+}
+
 /// Shows each run of (column, first row, last row, decimals) with that many
 /// decimals, so that 0.50 reads as it was written. Part of opening a file:
 /// nothing to undo, nothing changed.

@@ -6,7 +6,8 @@
 //   {"call": [target, method, argument…], "let": name}
 //   {"get": [target, property], "let": name}
 //   {"set": [target, property, value]}
-//   {"new": service, "let": name}         made by the document itself
+//   {"new": service, "let": name}         made by the document itself (the
+//                                         graphic export filter by the office)
 //   {"out": value}
 // A target is "doc", "controller" or a name from an earlier "let" (a leading
 // "$" there is allowed and means the same). A value
@@ -376,8 +377,13 @@ struct Api {
     } else if (const Json* service = j.field("new")) {
       const std::string& name = service->s;
       if (name.rfind("com.sun.star.", 0) != 0 || refused(name)) fail("that is not allowed");
-      Reference<css::lang::XMultiServiceFactory> f(c.doc, UNO_QUERY_THROW);
-      result <<= f->createInstance(u(name));
+      if (name == "com.sun.star.drawing.GraphicExportFilter") {
+        // The office's own, not a document's: draws a slide as a show does.
+        result <<= c.context->getServiceManager()->createInstanceWithContext(u(name), c.context);
+      } else {
+        Reference<css::lang::XMultiServiceFactory> f(c.doc, UNO_QUERY_THROW);
+        result <<= f->createInstance(u(name));
+      }
     } else if (const Json* out = j.field("out")) {
       std::string o;
       write(o, make(*out));

@@ -6,6 +6,7 @@ import 'dart:async';
 // followed through moving, undo and saving. Needs FOUNDRY_ENGINE.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Offset;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/deck_session.dart';
@@ -370,10 +371,101 @@ void main() {
       await s.settled();
       s.run('.uno:BasicShapes.rectangle');
       await s.settled();
-      s.engine.send(['thumb', 0, 280, 158]);
-      await s.settled();
+      await s.drawSlide(0, 280, 158);
       expect(await s.step('anim.add', ['appear'], false), isNotNull);
       expect(await s.step('anim.list', const [], false), hasLength(1));
+    });
+
+    test('an empty box and its "Click to add" are not drawn for people', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      await s.drawSlide(0, 320, 180);
+      final pixels = (await s.thumbnails[0]!.toByteData())!.buffer.asUint8List();
+      expect(s.thumbnails[0]!.width, 320);
+      expect(pixels.indexed.where((p) => p.$1 % 4 != 3 && p.$2 != 255), isEmpty, reason: 'a new slide is blank');
+      expect(s.modified, isFalse);
+      // Nor on paper: print gets the same PDF.
+      expect(await s.engine.save('print.pdf', 'pdf'), isNull);
+      final text = await Process.run('pdftotext', ['${s.recovery.directory.path}/print.pdf', '-']);
+      expect(text.exitCode, 0);
+      expect(text.stdout, isNot(contains('Click to add')));
+    });
+
+    test('speaker notes go with their slide, into the file, and can be undone', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      Future<String> notes(int i) async => (await s.step('notes.get', [i], false)).single;
+      expect(await notes(0), '', reason: 'the prompt is not notes');
+      await s.step('notes.set', [0, 'Say hello\nThen wave']);
+      s.run('.uno:InsertPage');
+      await s.settled();
+      await s.step('notes.set', [1, 'The second']);
+      // Duplicated and moved, they go along.
+      s.setPart(0);
+      s.run('.uno:DuplicatePage');
+      await s.settled();
+      expect(await notes(1), 'Say hello\nThen wave');
+      await s.moveSlide(2, 0);
+      await s.settled();
+      expect([await notes(0), await notes(1)], ['The second', 'Say hello\nThen wave']);
+      await s.step('notes.set', [0, 'Changed']);
+      await s.stepBack();
+      expect(await notes(0), 'The second');
+      await s.stepBack(redo: true);
+      expect(await notes(0), 'Changed');
+      final out = '${s.recovery.directory.path}/kept.pptx';
+      expect(await s.save(out), isNull);
+      final zip = Zip.read(File(out).readAsBytesSync())!;
+      final kept = [for (final n in zip.names) if (n.startsWith('ppt/notesSlides/') && n.endsWith('.xml')) zip.text(n)!].join();
+      expect(kept, allOf(contains('Changed'), contains('Say hello'), contains('Then wave'), isNot(contains('Click to add'))));
+      expect((await s.show()).map((i) => i.notes), ['Changed', 'Say hello\nThen wave', 'Say hello\nThen wave']);
+    });
+
+    test('from typing in the title, a click on an empty part of the text box moves the typing there', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      Future<void> wait([int ms = 700]) => Future<void>.delayed(Duration(milliseconds: ms));
+      Future<List<Object?>> box(int n, String get) => s.api([
+            {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+            {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+            {'call': ['shape', get], 'let': 'v'},
+            {'out': {r'$ref': 'v'}},
+          ]);
+      // As the view does a click: LibreOffice's, then ours.
+      Future<void> click(double x, double y) async {
+        final at = Offset(x * 1440 / 2540, y * 1440 / 2540);
+        for (final type in [0, 1]) {
+          s.engine.mouse(type, at.dx.round(), at.dy.round(), 1, 1, 0);
+        }
+        await s.clickedSlide(at);
+      }
+
+      for (final (fx, fy) in [(0.5, 0.5), (0.95, 0.05), (0.05, 0.95)]) {
+        s.run('.uno:InsertPage');
+        await s.settled();
+        final spots = <(double, double)>[];
+        for (var n = 0; n < 2; n++) {
+          final at = (await box(n, 'getPosition')).single as Map, size = (await box(n, 'getSize')).single as Map;
+          final (px, py) = n == 0 ? (0.5, 0.5) : (fx, fy);
+          spots.add(((at['X'] as int) + (size['Width'] as int) * px, (at['Y'] as int) + (size['Height'] as int) * py));
+        }
+        await click(spots[0].$1, spots[0].$2);
+        await wait();
+        s.engine.key(0, 'a'.codeUnitAt(0), 512);
+        s.engine.key(1, 'a'.codeUnitAt(0), 512);
+        await wait();
+        await click(spots[1].$1, spots[1].$2);
+        await wait();
+        s.engine.key(0, 'b'.codeUnitAt(0), 513);
+        s.engine.key(1, 'b'.codeUnitAt(0), 513);
+        await wait();
+        s.endTyping();
+        await wait();
+        expect([(await box(0, 'getString')).single, (await box(1, 'getString')).single], ['a', 'b'], reason: 'click at $fx, $fy');
+      }
     });
 
     test('a new presentation keeps them too, and opened again', () async {

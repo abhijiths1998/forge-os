@@ -3,6 +3,8 @@
 //                        "appear" or "fade"
 //   anim.clear           takes the slide's entrances away
 //   anim.list            -> one line per entrance on the slide, in order
+//   notes.get slide      -> the speaker's notes of that slide, one answer
+//   notes.set slide text writes them, one entry in Undo's list
 #include "uno.h"
 
 #include <com/sun/star/animations/AnimationFill.hpp>
@@ -13,12 +15,17 @@
 #include <com/sun/star/animations/XAnimationNodeSupplier.hpp>
 #include <com/sun/star/animations/XTimeContainer.hpp>
 #include <com/sun/star/animations/XTransitionFilter.hpp>
+#include <com/sun/star/drawing/XDrawPage.hpp>
+#include <com/sun/star/drawing/XDrawPagesSupplier.hpp>
 #include <com/sun/star/drawing/XDrawView.hpp>
 #include <com/sun/star/drawing/XShape.hpp>
 #include <com/sun/star/drawing/XShapes.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 #include <com/sun/star/presentation/EffectNodeType.hpp>
 #include <com/sun/star/presentation/EffectPresetClass.hpp>
+#include <com/sun/star/lang/XSingleServiceFactory.hpp>
+#include <com/sun/star/script/XInvocation.hpp>
+#include <com/sun/star/text/XTextRange.hpp>
 #include <com/sun/star/view/XSelectionSupplier.hpp>
 
 namespace foundry {
@@ -145,6 +152,49 @@ void list(Call& c) {
       }
 }
 
+/// The box that holds a slide's notes, on its notes page. That page is asked
+/// for by name, as no header of ours has its interface.
+Reference<css::drawing::XShape> notesBox(Call& c, sal_Int32 slide) {
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Any page = doc->getDrawPages()->getByIndex(slide);
+  Reference<css::lang::XSingleServiceFactory> wrap(
+      c.context->getServiceManager()->createInstanceWithContext(u("com.sun.star.script.Invocation"), c.context), UNO_QUERY_THROW);
+  Reference<css::script::XInvocation> call(wrap->createInstanceWithArguments(Sequence<Any>(&page, 1)), UNO_QUERY_THROW);
+  Sequence<sal_Int16> at;
+  Sequence<Any> back;
+  Reference<css::container::XIndexAccess> shapes(call->invoke(u("getNotesPage"), Sequence<Any>(), at, back), UNO_QUERY_THROW);
+  for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
+    Reference<css::drawing::XShape> shape(shapes->getByIndex(i), UNO_QUERY);
+    if (shape.is() && shape->getShapeType() == u("com.sun.star.presentation.NotesShape")) return shape;
+  }
+  fail("this slide has no place for notes");
+}
+
+/// Writes [text] into [box]; an empty one that only shows its prompt stops
+/// being empty first, or what is written is not saved.
+void write(const Reference<css::drawing::XShape>& box, const OUString& text) {
+  Reference<css::beans::XPropertySet> props(box, UNO_QUERY_THROW);
+  props->setPropertyValue(u("IsEmptyPresentationObject"), Any(false));
+  Reference<css::text::XTextRange>(box, UNO_QUERY_THROW)->setString(text);
+}
+
+std::string notesOf(const Reference<css::drawing::XShape>& box) {
+  bool empty = false;
+  Reference<css::beans::XPropertySet>(box, UNO_QUERY_THROW)->getPropertyValue(u("IsEmptyPresentationObject")) >>= empty;
+  return empty ? std::string() : s(Reference<css::text::XTextRange>(box, UNO_QUERY_THROW)->getString());
+}
+
+void notesGet(Call& c) { c.out.push_back(notesOf(notesBox(c, std::stoi(c.arg(0))))); }
+
+void notesSet(Call& c) {
+  Reference<css::drawing::XShape> box = notesBox(c, std::stoi(c.arg(0)));
+  const OUString was = u(notesOf(box)), now = u(c.arg(1));
+  if (was == now) return;
+  write(box, now);
+  // The box itself is held, so it goes with its slide wherever that moves.
+  remember(c, "Edit notes", [box, was] { write(box, was); }, [box, now] { write(box, now); });
+}
+
 }  // namespace
 
 bool slideStep(const std::string& name, Call& c) {
@@ -154,6 +204,10 @@ bool slideStep(const std::string& name, Call& c) {
     clear(c);
   else if (name == "anim.list")
     list(c);
+  else if (name == "notes.get")
+    notesGet(c);
+  else if (name == "notes.set")
+    notesSet(c);
   else
     return false;
   return true;

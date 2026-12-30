@@ -102,6 +102,29 @@ void main() {
   });
 
   group('through the engine', skip: noEngine, () {
+    test('a column kept as words for its 007 is said, and can be made numbers', () async {
+      final dir = Directory.systemTemp.createTempSync('foundry-kept');
+      final file = File('${dir.path}/kept.csv')..writeAsStringSync('name,code,n\nbolt,007,1\nnut,+5,2\nwasher,x12,3\n');
+      final s = await DocSession.open(spec, kind: DocKind.sheet, source: file.path);
+      await pause();
+      expect(s.csvNote!.text, 'Column B is kept as text so that 007 stays as it is. Sums skip it.');
+      Future<List<String>> read() async => [for (final c in await cells(s, ['B1', 'B2', 'B3', 'B4', 'D2'])) c.$2];
+      s.look('.uno:GoToCell', {'ToPoint': ('string', 'D2')});
+      await pause(300);
+      await type(s, '=SUM(B2:B4)\n');
+      await pause();
+      expect(await read(), ['code', '007', '+5', 'x12', '0']);
+      await s.useAsNumbers(s.csvNote!.columns);
+      await pause();
+      expect(s.csvNote, isNull);
+      expect(await read(), ['code', '7', '5', 'x12', '12']);
+      expect(s.modified, isTrue);
+      expect(await s.save(), isNull);
+      expect(file.readAsStringSync(), startsWith('name,code,n\nbolt,7,1,12\nnut,5,2\nwasher,x12,3\n'));
+      await s.close();
+      dir.deleteSync(recursive: true);
+    });
+
     test('a semicolon .csv opens in columns, its tab named, and saves as it was', () async {
       final dir = Directory.systemTemp.createTempSync('csv-');
       final file = File('${dir.path}/my prices.csv');

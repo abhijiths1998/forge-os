@@ -19,6 +19,7 @@ import 'borders.dart';
 import 'chart_tools.dart';
 import 'dialogs.dart';
 import 'master_panel.dart';
+import 'notes_pane.dart';
 import 'file_picker.dart';
 import 'present.dart';
 import 'headings.dart';
@@ -206,7 +207,22 @@ class Doer {
     if (!await named(context, palette) || !context.mounted) return;
     final v = await prompt(context, palette, 'New comment', ['Comment'], ok: 'Add', lines: 4);
     if (v != null && v[0].trim().isNotEmpty) {
+      final before = {...session.windows.keys};
       run('.uno:InsertAnnotation', {'Text': ('string', v[0])});
+      // Impress puts its own box of the comment over the slide, drawn blank:
+      // the words are in ours already, and the panel has them.
+      if (session.kind == DocKind.slides) {
+        for (var i = 0; i < 30 && !session.closed; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          final mine = session.windows.keys.where((id) => !before.contains(id)).toList();
+          if (mine.isEmpty) continue;
+          for (final id in mine) {
+            session.engine.send(['wclose', id]);
+            session.windows.remove(id);
+          }
+          break;
+        }
+      }
       // Writer leaves the keyboard inside the new comment: back to the text.
       if (session.kind == DocKind.text) session.leaveComment();
       await session.refreshComments();
@@ -587,6 +603,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('From the start', Icons.play_arrow_rounded, (d) => present(d.context, d.session), key: 'F5', text: true),
             Act('From this slide', Icons.play_circle_outline_rounded, (d) => present(d.context, d.session, from: d.session.part), key: 'Shift+F5', text: true),
             Act('Presenter view', Icons.co_present_rounded, (d) => present(d.context, d.session, from: d.session.part, presenter: true), key: 'Alt+F5', text: true),
+            Act('Notes', Icons.speaker_notes_outlined, (d) => toggleNotes(), text: true),
           ],
           // Its toolbar and gallery are in transition_panel.dart.
           'Transitions': [],

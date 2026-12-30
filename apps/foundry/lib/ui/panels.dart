@@ -666,7 +666,10 @@ class _LoDialogState extends State<_LoDialog> {
               mouse(0, e.localPosition, 1);
             },
             onPointerMove: (e) => mouse(2, e.localPosition, 1),
-            onPointerUp: (e) => mouse(1, e.localPosition, 1),
+            onPointerUp: (e) {
+              mouse(1, e.localPosition, 1);
+              widget.session.askIfChanged();
+            },
             child: SizedBox(
               width: w.width.toDouble(),
               height: w.height.toDouble(),

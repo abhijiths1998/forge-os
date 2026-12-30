@@ -159,18 +159,24 @@ class Csv {
   /// What of [bytes] needs telling to LibreOffice: the columns (from 1) to be
   /// taken as text, and the runs of numbers whose closing zeros only a number
   /// format keeps, as (column, first row, last row, decimals).
-  ({List<int> text, List<(int, int, int, int)> decimals}) look(List<int> bytes) {
+  /// [kept] has, for each column kept as text though a number could be read
+  /// from it, the first value that would have changed.
+  ({List<int> text, List<(int, int, int, int)> decimals, Map<int, String> kept}) look(List<int> bytes) {
     var content = decode(bytes);
     if (separatorLine) content = content.substring(content.indexOf('\n') + 1);
     final number = RegExp('^-?\\d+${decimalComma ? ',' : r'\.'}(\\d+)\$');
     final text = <int>{}, zeros = <int>{};
+    final kept = <int, String>{};
     final columns = <int, List<(int, int)>>{};
     var row = 0;
     for (final record in records(content, separator)) {
       row++;
       for (var c = 0; c < record.fields.length; c++) {
         final v = _value(record.fields[c]);
-        if (mustStayText(v)) text.add(c + 1);
+        if (mustStayText(v)) {
+          text.add(c + 1);
+          if (asNumber(v) != null) kept[c + 1] ??= v.trim();
+        }
         final m = number.firstMatch(v);
         if (m != null) {
           (columns[c + 1] ??= []).add((row, m[1]!.length));
@@ -188,7 +194,15 @@ class Csv {
         }
       }
     }
-    return (text: text.toList()..sort(), decimals: runs);
+    return (text: text.toList()..sort(), decimals: runs, kept: kept);
+  }
+
+  /// The number [value] would be, or null if it is not one.
+  double? asNumber(String value) {
+    final v = value.trim();
+    final point = decimalComma ? ',' : r'\.';
+    if (!RegExp('^[-+]?\\d+($point\\d+)?([eE][-+]?\\d+)?\$').hasMatch(v)) return null;
+    return double.tryParse(v.replaceFirst(',', '.'));
   }
 
   static String _value(String raw) => raw.length > 1 && raw.startsWith('"') && raw.endsWith('"') ? raw.substring(1, raw.length - 1).replaceAll('""', '"') : raw;

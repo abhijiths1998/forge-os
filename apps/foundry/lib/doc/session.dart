@@ -15,6 +15,7 @@ import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
 import 'csv.dart';
+import 'sheet_ops.dart';
 import 'sheet_uno.dart';
 import 'files.dart';
 import 'author.dart';
@@ -60,6 +61,26 @@ class DocSession extends ChangeNotifier {
 
   void dismissFontNote() {
     fontNote = null;
+    _changed();
+  }
+
+  /// The columns of a .csv kept as words because a number would lose
+  /// something of them, and what to say of it. Shown until put away.
+  ({List<int> columns, String text})? csvNote;
+
+  void dismissCsvNote() {
+    csvNote = null;
+    _changed();
+  }
+
+  Future<void> useAsNumbers(List<int> columns) async {
+    csvNote = null;
+    try {
+      await wordsToNumbers(engine, columns, csv!.asNumber);
+      touched();
+    } on StepError catch (e) {
+      tell(e.message);
+    }
     _changed();
   }
 
@@ -200,6 +221,7 @@ class DocSession extends ChangeNotifier {
     var engineFile = load;
     var filter = '';
     var decimals = const <(int, int, int, int)>[];
+    var kept = const <int, String>{};
     final table = path != null && path.toLowerCase().endsWith('.csv') && File(path).existsSync();
     if (table) csv = Csv.read(File(path).readAsBytesSync());
     if (table && recover == null) {
@@ -216,6 +238,7 @@ class DocSession extends ChangeNotifier {
       final look = csv.look(bytes);
       filter = csv.importOptions(look.text);
       decimals = look.decimals;
+      kept = look.kept;
     }
     // Before the engine has the file: the slides are named in its copy.
     Deck? deck;
@@ -258,6 +281,10 @@ class DocSession extends ChangeNotifier {
       if (await engine.save('base.csv', 'csv', csv!.exportOptions) == null) {
         File('${recovery.directory.path}/base.csv').renameSync('${recovery.directory.path}/$csvBase');
       }
+    }
+    if (kept.isNotEmpty) {
+      final note = keptNote(kept);
+      if (firstTelling('$path#csv', note)) session.csvNote = (columns: kept.keys.toList()..sort(), text: note);
     }
     session.format = (source ?? recover?.original ?? '').split('.').last.toLowerCase();
     if (recover != null) {
@@ -331,6 +358,31 @@ class DocSession extends ChangeNotifier {
     _edits = edits;
   }
 
+  /// Whether a save has told LibreOffice its document is unmodified, after
+  /// which its flag is the truth about changes since.
+  bool _cleared = false;
+  Timer? _asking;
+
+  /// After input that may have changed something by a way LibreOffice does
+  /// not report (a fill dragged, its own shortcut or dialog): a sheet and a
+  /// presentation say "modified" once and not again after a save, so ask.
+  void askIfChanged() {
+    if (!_cleared || modified) return;
+    _asking?.cancel();
+    _asking = Timer(const Duration(milliseconds: 700), () async {
+      if (closed || modified) return;
+      try {
+        final got = await engine.api([
+          {'call': ['doc', 'isModified'], 'let': 'm'},
+          {'out': {r'$ref': 'm'}},
+        ]);
+        if (!closed && !_saving && got.single == true) touched();
+      } on StepError {
+        // Then the reports are all there is.
+      }
+    });
+  }
+
   /// What the engine reports, given to the session by a test.
   @visibleForTesting
   void reported(Map<String, Object?> event) => _event(event);
@@ -381,11 +433,56 @@ class DocSession extends ChangeNotifier {
     _thumbs = Timer(const Duration(milliseconds: 600), () {
       if (width <= 0) return;
       for (final i in _stale) {
-        if (i < parts.length) engine.send(['thumb', i, 280, (280 * height / width).round()]);
+        drawSlide(i, 280, (280 * height / width).round());
       }
       _stale.clear();
     });
   }
+
+  Future<void> _drawing = Future.value();
+  int _drawn = 0;
+
+  /// Slide [i] as people see it, into [thumbnails]: by the office's export,
+  /// which leaves out what only an editor shows (an empty box and its "Click
+  /// to add"), where LibreOfficeKit's own painting does not. One at a time.
+  Future<void> drawSlide(int i, int w, int h) => _drawing = _drawing.then((_) async {
+        if (closed || i < 0 || i >= parts.length || w <= 0 || h <= 0) return;
+        final file = File('${recovery.directory.path}/slide-${_drawn++}.png');
+        try {
+          await engine.api([
+            {'call': ['doc', 'getDrawPages'], 'let': 'pages'},
+            {'call': ['pages', 'getByIndex', i], 'let': 'page'},
+            {'new': 'com.sun.star.drawing.GraphicExportFilter', 'let': 'filter'},
+            {'call': ['filter', 'setSourceDocument', {r'$ref': 'page'}]},
+            {
+              'call': [
+                'filter',
+                'filter',
+                {
+                  r'$props': {
+                    'URL': 'file:///work/${file.uri.pathSegments.last}',
+                    'MediaType': 'image/png',
+                    'FilterData': {r'$props': {'PixelWidth': w, 'PixelHeight': h}},
+                  },
+                },
+              ],
+            },
+          ]);
+          final codec = await ui.instantiateImageCodec(await file.readAsBytes());
+          final image = (await codec.getNextFrame()).image;
+          codec.dispose();
+          if (closed) return image.dispose();
+          thumbnails[i]?.dispose();
+          thumbnails[i] = image;
+          _changed();
+        } catch (_) {
+          // The old picture stands.
+        } finally {
+          try {
+            file.deleteSync();
+          } catch (_) {}
+        }
+      });
 
   /// Told of a cell's entry rule turning a value down (see ui/entry_box.dart).
   void Function(Map<String, Object?> box)? onBox;
@@ -585,6 +682,12 @@ class DocSession extends ChangeNotifier {
   /// The undos asked of a presentation, one after another.
   Future<void> undoing = Future.value();
 
+  /// The notes field: puts in what is still only there, before a save.
+  Future<void> Function()? flushNotes;
+
+  /// Counts undos and redos, after which the notes are read again.
+  int notesEpoch = 0;
+
   /// [Engine.step], and the document marked changed unless it only looks.
   Future<List<String>> step(String name, [List<Object> args = const [], bool changes = true]) async {
     if (changes) endTyping();
@@ -783,6 +886,7 @@ class DocSession extends ChangeNotifier {
   /// Hidden slides and notes as they stand now, read from a .pptx of the
   /// presentation; LibreOfficeKit has no way to ask for them.
   Future<List<SlideInfo>> show() async {
+    await flushNotes?.call();
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -807,6 +911,7 @@ class DocSession extends ChangeNotifier {
     final to = target ?? path!;
     final ext = to.contains('.') ? to.split('.').last.toLowerCase() : '';
     if (!saveFormats(kind).containsKey(ext)) return 'Foundry cannot save this as ".$ext"';
+    await flushNotes?.call();
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -824,6 +929,7 @@ class DocSession extends ChangeNotifier {
       }
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
+      if (kind == DocKind.slides && ext != 'odp') await alignMasters();
       final name = 'saved.$ext';
       final as = csv ?? const Csv();
       final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password)));
@@ -848,6 +954,16 @@ class DocSession extends ChangeNotifier {
       await replaceFile(File(written), to);
       path = to;
       format = ext;
+      // A save is to a copy, so LibreOffice still calls the document modified
+      // and would not say when it next is: told here that it is not.
+      try {
+        await engine.api([
+          {'call': ['doc', 'setModified', false]},
+        ]);
+        _cleared = true;
+      } on StepError {
+        // Then only our own record of changes is left, which is as it was.
+      }
       _stamp = await FileStamp.of(to, contents: written);
       recovery.stamp = _stamp;
       _toldOfChange = false;
@@ -914,6 +1030,7 @@ class DocSession extends ChangeNotifier {
   }
 
   Future<void> close({bool keep = false}) async {
+    _asking?.cancel();
     live.remove(this);
     _noted?.cancel();
     if (closed) return;
@@ -938,4 +1055,14 @@ class DocSession extends ChangeNotifier {
 
 class PasswordNeeded implements Exception {
   const PasswordNeeded();
+}
+
+/// "Column B is kept as text so that 007 stays as it is. Sums skip it."
+String keptNote(Map<int, String> kept) {
+  String all(List<String> of) => of.length < 2 ? of.join() : '${of.sublist(0, of.length - 1).join(', ')} and ${of.last}';
+  final columns = kept.keys.toList()..sort();
+  final values = {for (final c in columns) kept[c]!}.take(3).toList();
+  return columns.length == 1
+      ? 'Column ${columnName(columns.first)} is kept as text so that ${values.first} stays as it is. Sums skip it.'
+      : 'Columns ${all([for (final c in columns) columnName(c)])} are kept as text so that ${all(values)} ${values.length == 1 ? 'stays as it is' : 'stay as they are'}. Sums skip them.';
 }
