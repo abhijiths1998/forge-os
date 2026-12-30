@@ -116,6 +116,9 @@ pub struct Decision {
 /// its driver may not be the final one.
 fn strong_card(g: &Gpu) -> bool {
     g.kind == GpuKind::Discrete
+        // The old `radeon` driver is left to cards from before 2012, and it
+        // doesn't say how much memory they have.
+        && g.driver != "radeon"
         && g.vram_mib.is_none_or(|v| v >= limits::FULL_VRAM_MIB)
         && (g.vendor != NVIDIA || g.device >= limits::NVIDIA_MODERN_ID)
 }
