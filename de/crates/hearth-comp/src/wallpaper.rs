@@ -45,6 +45,9 @@ pub struct Picture {
     id: Id,
     pub tex: GlesTexture,
     grid: Arc<Grid>,
+    /// No pixel lets anything through: it can be copied rather than blended,
+    /// and nothing under it needs drawing.
+    opaque: bool,
 }
 
 #[derive(Default)]
@@ -165,6 +168,7 @@ fn element(renderer: &GlesRenderer, picture: &Picture, size: Size<i32, Physical>
     let t = picture.tex.size();
     // The element's size is logical: the renderer scales it up again.
     let logical: Size<i32, Logical> = size.to_f64().to_logical(scale).to_i32_round();
+    let regions = (picture.opaque && alpha.is_none_or(|a| a >= 1.0)).then(|| vec![Rectangle::from_size((t.w, t.h).into())]);
     TextureRenderElement::from_static_texture(
         picture.id.clone(),
         renderer.context_id(),
@@ -175,7 +179,7 @@ fn element(renderer: &GlesRenderer, picture: &Picture, size: Size<i32, Physical>
         alpha,
         Some(cover((t.w, t.h), (size.w, size.h))),
         Some(logical),
-        None,
+        regions,
         Kind::Unspecified,
     )
 }
@@ -220,7 +224,8 @@ impl Forge {
             Ok(tex) => {
                 tracing::info!("wallpaper {w}x{h} uploaded in {:.1} ms: {}", start.elapsed().as_secs_f64() * 1000.0, job.source.path.display());
                 let grid = Arc::new(Grid::of(&rgba, w as usize, h as usize));
-                self.wallpaper.staged = Some((job, Picture { id: Id::new(), tex, grid }));
+                let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+                self.wallpaper.staged = Some((job, Picture { id: Id::new(), tex, grid, opaque }));
                 // Another frame, to show it.
                 self.animating_now = true;
             }
@@ -238,7 +243,7 @@ impl Forge {
             crate::glass::composite(renderer, (size.w, size.h), &from.tex, &to.tex, t)
                 .inspect_err(|e| tracing::warn!("wallpaper mix: {e}"))
                 .ok()
-                .map(|tex| Picture { id: Id::new(), tex, grid: to.grid.clone() })
+                .map(|tex| Picture { id: Id::new(), tex, grid: to.grid.clone(), opaque: from.opaque && to.opaque })
         });
         // The colours start with it.
         self.animating_now = true;
