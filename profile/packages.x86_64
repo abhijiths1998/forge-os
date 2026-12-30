@@ -246,6 +246,11 @@ gpu-screen-recorder
 noto-fonts
 noto-fonts-emoji
 noto-fonts-cjk
+# The widths of Calibri, Cambria, Arial, Times New Roman and Courier New (OFL),
+# so that Word's files break the same (Foundry). Never Microsoft's own fonts.
+ttf-carlito
+ttf-caladea
+ttf-liberation
 
 # Firesteel (apps/firesteel, built into the local repo by
 # apps/build-packages.sh): the Meta+Space command bar, in place of KRunner.

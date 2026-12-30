@@ -1,7 +1,7 @@
 name: foundry
 description: "Foundry: Forge OS's office suite (Typecast, Lattice, Showpiece) on LibreOffice's engine."
 publish_to: 'none'
-version: 1.0.0
+version: 1.1.0
 
 environment:
   sdk: ^3.13.5
