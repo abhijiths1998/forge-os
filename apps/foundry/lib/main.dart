@@ -629,8 +629,10 @@ class _FoundryAppState extends State<FoundryApp> {
           numberFormatPanel(Doer(_ctx, _p, s));
         } else if (command == 'link') {
           Doer(_ctx, _p, s).link();
-        } else {
+        } else if (command.startsWith('.uno:')) {
           s.run(command);
+        } else {
+          s.run('.uno:StyleApply', {'Style': ('string', command), 'FamilyName': ('string', 'ParagraphStyles')});
         }
         return KeyEventResult.handled;
       }
@@ -648,6 +650,11 @@ class _FoundryAppState extends State<FoundryApp> {
   String? _shortcut(DocKind kind, LogicalKeyboardKey k, {required bool shift, required bool alt}) {
     if (alt) {
       if (k == LogicalKeyboardKey.keyM) return 'comment';
+      // Word's: Heading 1 to 3, and back to body text.
+      if (kind == DocKind.text) {
+        final level = [LogicalKeyboardKey.digit0, LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2, LogicalKeyboardKey.digit3].indexOf(k);
+        if (level >= 0) return level == 0 ? 'Text body' : 'Heading $level';
+      }
       return null;
     }
     if (k == LogicalKeyboardKey.keyK) return 'link';
