@@ -40,6 +40,10 @@ inline void fail(const char* sentence) { throw std::runtime_error(sentence); }
 
 struct Call;
 
+/// Runs [then] on LibreOffice's own thread, after the step: for what takes
+/// LibreOffice's main lock while holding another, and would deadlock from here.
+void onLibreOffice(const Reference<css::uno::XComponentContext>& context, std::function<void()> then);
+
 /// Puts on the document's Undo list an edit that LibreOffice does not record
 /// itself.
 void remember(Call& c, const char* title, std::function<void()> undo, std::function<void()> redo);

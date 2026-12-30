@@ -29,6 +29,7 @@ sheet.XDataPilotTables sheet.XDataPilotDescriptor sheet.XCellRangeAddressable sh
 sheet.XUsedAreaCursor sheet.DataPilotFieldOrientation sheet.GeneralFunction sheet.ValidationAlertStyle
 drawing.XDrawPagesSupplier drawing.XDrawPages drawing.XDrawPage drawing.XShape drawing.XShapes drawing.XDrawView
 drawing.FillStyle drawing.LineStyle
+embed.XEmbeddedObject embed.EmbedStates chart2.XChartDocument chart2.XChartTypeContainer chart2.XCoordinateSystemContainer chart2.XDataSeriesContainer
 awt.Size awt.Point awt.XCallback awt.XRequestCallback
 animations.XAnimationNodeSupplier animations.XAnimationNode animations.XTimeContainer animations.XAnimateSet
 animations.XTransitionFilter animations.Timing animations.AnimationFill animations.TransitionType animations.TransitionSubType

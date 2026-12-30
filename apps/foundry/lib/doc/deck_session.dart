@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../engine/engine.dart';
 import 'deck.dart';
@@ -137,6 +138,70 @@ extension DeckSession on DocSession {
     } on StepError {
       // Nothing left.
     }
+  }
+
+  /// What is on the slide: each shape's type.
+  Future<List<String>> slideShapes() async {
+    const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+    final count = (await api([page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+    return [
+      for (var i = 0; i < count; i++)
+        '${(await api([page, {'call': ['page', 'getByIndex', i], 'let': 's'}, {'call': ['s', 'getShapeType'], 'let': 't'}, {'out': {r'$ref': 't'}}])).single}',
+    ];
+  }
+
+  /// Inserts something on a slide with [insert] and puts it in the middle,
+  /// inside the slide. By [fit] it is made 60 % of the slide's width and
+  /// height ('box'), 60 % of its width ('wide'), or as large as fits in 60 %
+  /// by 70 % with its shape kept ('keep'). Gives the shape's number on the
+  /// slide. Elsewhere it is only inserted.
+  Future<int?> insertPlaced(FutureOr<void> Function() insert, [String fit = 'keep']) async {
+    if (kind != DocKind.slides) {
+      await insert();
+      return null;
+    }
+    // Nothing picked, or it may be put into what is.
+    endTyping();
+    for (var i = 0; i < 2; i++) {
+      engine.key(0, 0, 1281);
+      engine.key(1, 0, 1281);
+    }
+    final before = await slideShapes();
+    await insert();
+    // What came is a shape more, or what an empty place has become.
+    int? at;
+    for (var i = 0; i < 100 && at == null && !closed; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final now = await slideShapes();
+      for (var n = now.length - 1; n >= 0 && at == null; n--) {
+        if (n >= before.length || now[n] != before[n]) at = n;
+      }
+    }
+    if (at == null || closed) return null;
+    final picked = [
+      {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+      {'call': ['page', 'getByIndex', at], 'let': 'shape'},
+    ];
+    final size = (await api([...picked, {'call': ['shape', 'getSize'], 'let': 's'}, {'out': {r'$ref': 's'}}])).single as Map;
+    // Twips to hundredths of a millimetre.
+    final wide = width * 2540 / 1440, high = height * 2540 / 1440;
+    var w = (size['Width'] as int).toDouble(), h = (size['Height'] as int).toDouble();
+    if (fit == 'keep' && w > 0 && h > 0) {
+      final by = min(wide * 0.6 / w, high * 0.7 / h);
+      (w, h) = (w * by, h * by);
+    } else {
+      w = wide * 0.6;
+      h = fit == 'box' ? high * 0.6 : min(h, high * 0.8);
+    }
+    Future<void> put(double w, double h) => api([
+          ...picked,
+          {'call': ['shape', 'setSize', {r'$struct': 'com.sun.star.awt.Size', 'Width': w.round(), 'Height': h.round()}]},
+          {'call': ['shape', 'setPosition', {r'$struct': 'com.sun.star.awt.Point', 'X': ((wide - w) / 2).round(), 'Y': ((high - h) / 2).round()}]},
+        ]);
+    await put(w, h);
+    touched();
+    thumbnail([part]);
+    return at;
   }
 
   Future<int> _count(String pages) async => (await api([

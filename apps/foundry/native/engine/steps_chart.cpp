@@ -10,11 +10,17 @@
 #include <com/sun/star/chart/XChartDataArray.hpp>
 #include <com/sun/star/chart/XChartDocument.hpp>
 #include <com/sun/star/chart/XDiagram.hpp>
+#include <com/sun/star/chart2/XChartDocument.hpp>
+#include <com/sun/star/chart2/XChartTypeContainer.hpp>
+#include <com/sun/star/chart2/XCoordinateSystemContainer.hpp>
+#include <com/sun/star/chart2/XDataSeriesContainer.hpp>
 #include <com/sun/star/document/XEmbeddedObjectSupplier.hpp>
 #include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
 #include <com/sun/star/lang/XComponent.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
 #include <com/sun/star/drawing/XDrawView.hpp>
+#include <com/sun/star/embed/XEmbeddedObject.hpp>
+#include <com/sun/star/embed/EmbedStates.hpp>
 #include <com/sun/star/sheet/XSpreadsheet.hpp>
 #include <com/sun/star/sheet/XSpreadsheetView.hpp>
 #include <com/sun/star/table/CellRangeAddress.hpp>
@@ -41,6 +47,47 @@ Reference<css::sheet::XSpreadsheet> activeSheet(Call& c) {
   return view->getActiveSheet();
 }
 
+/// A pie tells its slices apart by colour; every other type tells the series
+/// apart, and a chart that was a pie would go on colouring by point, both by
+/// that setting and by the colour it gave each point ([wasPie] clears those).
+void varyColours(const Reference<XChartDocument>& chart, bool byPoint, bool wasPie) {
+  Reference<css::chart2::XChartDocument> two(chart, UNO_QUERY);
+  if (!two.is()) return;
+  Reference<css::chart2::XCoordinateSystemContainer> systems(two->getFirstDiagram(), UNO_QUERY_THROW);
+  for (const auto& system : systems->getCoordinateSystems()) {
+    Reference<css::chart2::XChartTypeContainer> types(system, UNO_QUERY_THROW);
+    for (const auto& type : types->getChartTypes()) {
+      Reference<css::chart2::XDataSeriesContainer> all(type, UNO_QUERY_THROW);
+      for (const auto& series : all->getDataSeries()) {
+        Reference<css::beans::XPropertySet> look(series, UNO_QUERY_THROW);
+        set(look, "VaryColorsByPoint", byPoint);
+        if (wasPie && !byPoint) series->resetAllDataPoints();
+      }
+    }
+  }
+}
+
+/// A text or slide document keeps a picture of each chart and paints that:
+/// it is made anew after a change.
+void redraw(const Reference<css::uno::XComponentContext>& context, const Reference<XChartDocument>& chart,
+            const Reference<css::uno::XInterface>& holder) {
+  Reference<css::util::XModifiable> m(chart, UNO_QUERY);
+  if (m.is()) m->setModified(true);
+  // Text keeps its own drawing of the chart, and makes it anew only when the
+  // object has been opened and shut.
+  Reference<css::document::XEmbeddedObjectSupplier2> e(holder, UNO_QUERY);
+  if (!e.is()) return;
+  Reference<css::embed::XEmbeddedObject> object = e->getExtendedControlOverEmbeddedObject();
+  if (!object.is()) return;
+  onLibreOffice(context, [object] {
+    try {
+      object->changeState(css::embed::EmbedStates::UI_ACTIVE);
+      object->changeState(css::embed::EmbedStates::RUNNING);
+    } catch (const css::uno::Exception&) {  // the saved file is right either way
+    }
+  });
+}
+
 Reference<XChartDocument> ofObject(const Reference<css::uno::XInterface>& object) {
   Reference<css::document::XEmbeddedObjectSupplier2> e(object, UNO_QUERY);
   if (e.is()) return Reference<XChartDocument>(e->getEmbeddedObject(), UNO_QUERY);
@@ -55,19 +102,25 @@ Reference<css::table::XTableCharts> sheetCharts(Call& c) {
   return supplier->getCharts();
 }
 
-/// The chart picked, or else the last one in view.
-Reference<XChartDocument> theChart(Call& c) {
+/// The chart picked, or else the last one in view; in a text, [holder] is the
+/// object on the page that shows it.
+Reference<XChartDocument> theChart(Call& c, Reference<css::uno::XInterface>* holder = nullptr) {
   Reference<XChartDocument> found;
   if (c.isText()) {
     Reference<css::view::XSelectionSupplier> sel(c.doc->getCurrentController(), UNO_QUERY_THROW);
     Reference<css::uno::XInterface> picked(sel->getSelection(), UNO_QUERY);
     found = ofObject(picked);
-    if (found.is()) return found;
+    if (found.is()) {
+      if (holder) *holder = picked;
+      return found;
+    }
     Reference<css::text::XTextEmbeddedObjectsSupplier> supplier(c.doc, UNO_QUERY_THROW);
     Reference<css::container::XIndexAccess> all(supplier->getEmbeddedObjects(), UNO_QUERY_THROW);
     for (sal_Int32 i = 0; i < all->getCount(); ++i) {
       Reference<XChartDocument> chart = ofObject(at<css::uno::XInterface>(all, i));
-      if (chart.is()) found = chart;
+      if (!chart.is()) continue;
+      found = chart;
+      if (holder) *holder = at<css::uno::XInterface>(all, i);
     }
   } else if (c.isSheet()) {
     Reference<css::container::XIndexAccess> all(sheetCharts(c), UNO_QUERY_THROW);
@@ -186,7 +239,8 @@ Look lookOf(const Reference<XChartDocument>& chart, const Reference<css::table::
   return l;
 }
 
-void restore(const Reference<XChartDocument>& chart, const Reference<css::table::XTableChart>& cells, const Look& l) {
+void restore(const Reference<css::uno::XComponentContext>& context, const Reference<XChartDocument>& chart, const Reference<css::table::XTableChart>& cells,
+             const Reference<css::uno::XInterface>& holder, const Look& l) {
   if (cells.is()) {
     cells->setRanges(l.ranges);
   } else {
@@ -195,14 +249,17 @@ void restore(const Reference<XChartDocument>& chart, const Reference<css::table:
     data->setRowDescriptions(l.rows);
     data->setColumnDescriptions(l.columns);
   }
+  const OUString pie = u("com.sun.star.chart.PieDiagram");
+  const bool wasPie = chart->getDiagram()->getDiagramType() == pie;
   showType(chart, l.type);
+  varyColours(chart, l.type == pie, wasPie);
   if (l.type == u("com.sun.star.chart.BarDiagram")) set(chart->getDiagram(), "Vertical", l.vertical);
-  Reference<css::util::XModifiable> m(chart, UNO_QUERY);
-  if (m.is()) m->setModified(true);
+  redraw(context, chart, holder);
 }
 
 void chartSet(Call& c) {
-  Reference<XChartDocument> chart = theChart(c);
+  Reference<css::uno::XInterface> holder;
+  Reference<XChartDocument> chart = theChart(c, &holder);
   Reference<css::table::XTableChart> cells;
   if (c.isSheet()) {
     Reference<css::container::XIndexAccess> all(sheetCharts(c), UNO_QUERY_THROW);
@@ -249,17 +306,19 @@ void chartSet(Call& c) {
     if (type != t.name) continue;
     if (s(chart->getDiagram()->getDiagramType()) != t.service) {
       Reference<css::lang::XMultiServiceFactory> f(chart, UNO_QUERY_THROW);
+      const bool wasPie = chart->getDiagram()->getDiagramType() == u("com.sun.star.chart.PieDiagram");
       chart->setDiagram(Reference<css::chart::XDiagram>(f->createInstance(u(t.service)), UNO_QUERY_THROW));
+      varyColours(chart, type == "Pie", wasPie);
     }
     if (type == "Column" || type == "Bar") set(chart->getDiagram(), "Vertical", type == "Bar");
     break;
   }
-  Reference<css::util::XModifiable> m(chart, UNO_QUERY);
-  if (m.is()) m->setModified(true);
+  redraw(c.context, chart, holder);
   const Look after = lookOf(chart, cells);
   remember(
-      c, "Change chart", [chart, cells, before] { restore(chart, cells, before); },
-      [chart, cells, after] { restore(chart, cells, after); });
+      c, "Change chart",
+      [context = c.context, chart, cells, holder, before] { restore(context, chart, cells, holder, before); },
+      [context = c.context, chart, cells, holder, after] { restore(context, chart, cells, holder, after); });
 }
 
 }  // namespace

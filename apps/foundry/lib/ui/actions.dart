@@ -99,14 +99,17 @@ class Doer {
     final v = await prompt(context, palette, 'Insert table', ['Columns', 'Rows'], initial: ['3', '3'], ok: 'Insert');
     if (v == null) return;
     final c = int.tryParse(v[0]) ?? 0, r = int.tryParse(v[1]) ?? 0;
-    if (c > 0 && r > 0 && c <= 64 && r <= 1000) run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)});
+    if (c > 0 && r > 0 && c <= 64 && r <= 1000) {
+      await session.insertPlaced(() => run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)}), 'wide');
+    }
   }
 
   Future<void> picture() async {
     final path = await pickFile(context, palette, title: 'Insert picture', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'tif', 'tiff']);
     if (path == null) return;
     try {
-      run('.uno:InsertGraphic', {'FileName': ('string', await session.bring(path))});
+      final url = await session.bring(path);
+      await session.insertPlaced(() => run('.uno:InsertGraphic', {'FileName': ('string', url)}));
     } catch (e) {
       await say('The picture could not be added', '$e');
     }
@@ -116,9 +119,8 @@ class Doer {
     final path = await pickFile(context, palette, title: 'Insert video or sound', extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'ogg', 'm4a', 'flac']);
     if (path == null) return;
     try {
-      session.run('.uno:InsertAVMedia', {'URL': ('string', await session.bring(path)), 'IsLink': ('boolean', false)});
-      // LibreOffice puts it half off the slide.
-      await _centre();
+      final url = await session.bring(path);
+      await session.insertPlaced(() => session.run('.uno:InsertAVMedia', {'URL': ('string', url), 'IsLink': ('boolean', false)}));
     } catch (e) {
       await say('It could not be added', '$e');
     }
@@ -139,21 +141,10 @@ class Doer {
     // Twips to centimetres.
     const cm = 2.54 / 1440;
     final name = '$smartName${smartKinds[kind]}-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
-    session.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste(kind, items, session.width * cm * 0.8, session.height * cm * 0.6, name)});
-    session.touched();
-    await _centre();
-  }
-
-  /// Puts what has just been inserted in the middle of the slide.
-  Future<void> _centre() async {
-    for (var i = 0; i < 100 && session.graphic == null && !session.closed; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    final box = session.graphic;
-    if (box == null || session.closed || session.kind != DocKind.slides) return;
-    // LibreOfficeKit takes these in twips, as everything else here is.
-    int place(double whole, double part) => ((whole - part) / 2).round();
-    run('.uno:TransformDialog', {'TransformPosX': ('long', place(session.width.toDouble(), box.width)), 'TransformPosY': ('long', place(session.height.toDouble(), box.height))});
+    await session.insertPlaced(() {
+      session.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste(kind, items, session.width * cm * 0.6, session.height * cm * 0.6, name)});
+      session.touched();
+    }, 'box');
   }
 
   Future<void> themes() async {
@@ -229,11 +220,14 @@ class Doer {
   /// elsewhere. LibreOffice starts its wizard, which a LibreOfficeKit window
   /// cannot show, and leaves the chart open for editing: Escape puts it down.
   Future<void> chart() async {
-    run('.uno:InsertObjectChart');
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
-    if (session.closed) return;
-    session.engine.key(0, 0, 1281);
-    session.engine.key(1, 0, 1281);
+    // It opens for editing: once out of that it is picked, and is placed.
+    await session.insertPlaced(() async {
+      run('.uno:InsertObjectChart');
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (session.closed) return;
+      session.engine.key(0, 0, 1281);
+      session.engine.key(1, 0, 1281);
+    }, 'box');
   }
 
   Future<void> insertSheet() async {
@@ -337,7 +331,7 @@ class Doer {
 
   /// Every cell of the selection boxed, its outline only, or nothing.
   Future<void> borders() async {
-    final how = await pickOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
+    final how = await chooseOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
     if (how != null) session.run('.uno:SetBorderStyle', null, borderArguments(how));
   }
 }

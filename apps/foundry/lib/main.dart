@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'doc/deck.dart';
+import 'doc/deck_session.dart';
 import 'doc/fidelity.dart';
 import 'doc/files.dart';
 import 'doc/keys.dart';
@@ -22,6 +23,7 @@ import 'engine/engine.dart';
 import 'ui/entry_box.dart';
 import 'ui/headings.dart';
 import 'ui/actions.dart';
+import 'ui/spelling.dart';
 import 'ui/dialogs.dart';
 import 'ui/doc_view.dart';
 import 'ui/file_picker.dart';
@@ -450,7 +452,7 @@ class _FoundryAppState extends State<FoundryApp> {
     // it when it gets to the command.
     final name = 'pasted-${DateTime.now().microsecondsSinceEpoch}.png';
     File('${s.recovery.directory.path}/$name').writeAsBytesSync(png);
-    s.run('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/$name')});
+    await s.insertPlaced(() => s.run('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/$name')}));
     return true;
   }
 
@@ -607,6 +609,7 @@ class _FoundryAppState extends State<FoundryApp> {
       if (hw.isAltPressed && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
       if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift || hw.isAltPressed ? s.part : 0, presenter: hw.isAltPressed, palette: _p);
+      if (k == LogicalKeyboardKey.f7 && s.kind == DocKind.text) run = () => Doer(_ctx, _p, s).spellingPanel();
     }
     if (run == null) return KeyEventResult.ignored;
     run();

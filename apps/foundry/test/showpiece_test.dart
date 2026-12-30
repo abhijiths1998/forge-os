@@ -308,6 +308,63 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
+    test('what is inserted lands in the middle, inside the slide, on 16:9 and 4:3', () async {
+      final dir = Directory.systemTemp.createTempSync('place');
+      File('${dir.path}/p.png').writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DwHwqYGBgYAAAj/wL+hkpAsQAAAABJRU5ErkJggg=='));
+      final made = await Process.run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=10:duration=1', '-pix_fmt', 'yuv420p', '${dir.path}/v.mp4']);
+      expect(made.exitCode, 0);
+      for (final (wide, high) in [(28000, 15750), (25400, 19050)]) {
+        await s.close();
+        s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+        await s.settled();
+        s.run('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', wide), 'AttributePageSize.Height': ('long', high)});
+        await s.settled();
+        final inserts = <String, Future<int?> Function()>{
+          'chart': () => s.insertPlaced(() async {
+                s.run('.uno:InsertObjectChart');
+                await Future<void>.delayed(const Duration(milliseconds: 1500));
+                s.engine.key(0, 0, 1281);
+                s.engine.key(1, 0, 1281);
+              }, 'box'),
+          'table': () => s.insertPlaced(() => s.run('.uno:InsertTable', {'Columns': ('long', 3), 'Rows': ('long', 3)}), 'wide'),
+          'picture': () async {
+            final url = await s.bring('${dir.path}/p.png');
+            return s.insertPlaced(() => s.run('.uno:InsertGraphic', {'FileName': ('string', url)}));
+          },
+          'video': () async {
+            final url = await s.bring('${dir.path}/v.mp4');
+            return s.insertPlaced(() => s.run('.uno:InsertAVMedia', {'URL': ('string', url), 'IsLink': ('boolean', false)}));
+          },
+          'smartart': () => s.insertPlaced(() => s.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste('Basic process', smartItems('A\nB\nC'), wide * 0.0006, high * 0.0006, '${smartName}process1-p')}), 'box'),
+        };
+        for (final entry in inserts.entries) {
+          s.run('.uno:InsertPage');
+          await s.settled();
+          final n = await entry.value();
+          await s.settled();
+          expect(n, isNotNull, reason: entry.key);
+          final got = await s.api([
+            {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+            {'call': ['page', 'getByIndex', n!], 'let': 'shape'},
+            {'call': ['shape', 'getPosition'], 'let': 'p'},
+            {'call': ['shape', 'getSize'], 'let': 's'},
+            {'out': {r'$ref': 'p'}},
+            {'out': {r'$ref': 's'}},
+          ]);
+          final at = got[0] as Map, size = got[1] as Map;
+          final x = at['X'] as int, y = at['Y'] as int, w = size['Width'] as int, h = size['Height'] as int;
+          final why = '${entry.key} on ${wide}x$high: $x,$y ${w}x$h';
+          expect(x >= 0 && y >= 0 && x + w <= wide && y + h <= high, isTrue, reason: why);
+          expect((x + w / 2 - wide / 2).abs(), lessThan(wide * 0.03), reason: why);
+          expect((y + h / 2 - high / 2).abs(), lessThan(high * 0.05), reason: why);
+          // A picture or a video keeps its shape, so may be less wide.
+          final least = entry.key == 'picture' || entry.key == 'video' ? 0.35 : 0.55;
+          expect(w / wide, inInclusiveRange(least, 0.65), reason: why);
+        }
+      }
+      dir.deleteSync(recursive: true);
+    }, timeout: const Timeout(Duration(minutes: 5)));
+
     test('a new presentation keeps them too, and opened again', () async {
       await s.close();
       s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);

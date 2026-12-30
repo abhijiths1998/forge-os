@@ -107,6 +107,12 @@ bool endBox(const std::string& programDir, unsigned window, long response, std::
   return true;
 }
 
+void foundry::onLibreOffice(const Reference<css::uno::XComponentContext>& context, std::function<void()> then) {
+  Reference<css::awt::XRequestCallback> queue(
+      context->getServiceManager()->createInstanceWithContext(u("com.sun.star.awt.AsyncCallback"), context), UNO_QUERY_THROW);
+  queue->addCallback(new Later(std::move(then)), Any());
+}
+
 void foundry::remember(Call& c, const char* title, std::function<void()> undo, std::function<void()> redo) {
   Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY);
   if (!supplier.is()) return;
