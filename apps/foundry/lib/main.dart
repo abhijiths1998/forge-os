@@ -585,6 +585,8 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.tab) run = () => _switch((_active + (shift ? _tabs.length - 1 : 1)) % _tabs.length);
       }
     } else if (s != null) {
+      // Alt+Down opens the list of a cell that has one, as in Excel.
+      if (hw.isAltPressed && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
       if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
     }
@@ -617,8 +619,6 @@ class _FoundryAppState extends State<FoundryApp> {
           return KeyEventResult.handled;
         }
       }
-      // Alt+Down opens the list of a cell that has one, as in Excel.
-      if (alt && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       final command = _shortcut(s.kind, k, shift: shift, alt: alt);
       if (command != null) {
         if (command == 'comment') {
