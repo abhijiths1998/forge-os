@@ -227,7 +227,14 @@ pub fn chosen_look(setting: &str, tier: Tier, safe: bool) -> Look {
 /// is denser: never less than liquid glass has, and nearly solid on what pops
 /// up over windows.
 fn frosted_alpha(tint: f32, popup: bool) -> f32 {
-    (tint + 0.10).max(if popup { 0.88 } else { 0.0 }).min(0.97)
+    (tint + 0.10).max(if popup { 0.86 } else { 0.0 }).min(0.97)
+}
+
+/// Where the glass is nearly or wholly opaque: in light mode a soft grey,
+/// so that the white tiles apps and popups lay on it still show.
+fn solid_base(tint: [f32; 3], darkness: f32) -> [f32; 3] {
+    let shade = [18.0, 18.0, 10.0].map(|v: f32| v / 255.0 * (1.0 - darkness));
+    [0, 1, 2].map(|i| tint[i] - shade[i])
 }
 
 /// The pane. `uv_rect` is the pane's part of the screen (and so of the
@@ -1146,13 +1153,14 @@ impl Glass {
             (true, _) => m.tint_alpha,
         }
         .max(pane.floor);
+        let tint = if self.look == Look::Frosted && pane.live { solid_base(m.tint, m.darkness) } else { m.tint };
         let sheen = material::gradient_dir(material::SHEEN_ANGLE);
         let rim = material::gradient_dir(material::RIM_ANGLE);
         let strength = m.rim * pane.rim * if pane.focused { 1.0 } else { material::UNFOCUSED_RIM };
         let uniforms: Vec<(&str, [f32; 4])> = vec![
             ("uv_rect", uv),
             ("radius", pane.radii),
-            ("tint", [m.tint[0], m.tint[1], m.tint[2], tint_alpha]),
+            ("tint", [tint[0], tint[1], tint[2], tint_alpha]),
             ("lens", [m.band * scale, m.bend * scale, scale, m.saturation]),
             ("glow", [glow.y * scale, glow.blur / 2.0 * scale, glow.spread * scale, glow.alpha]),
             ("sheen", [sheen.0, sheen.1, material::SHEEN[0].1, material::SHEEN[1].1]),
@@ -1209,7 +1217,8 @@ impl Glass {
         let (w, h) = (pane.rect.size.w, pane.rect.size.h);
         let opaque = self.look == Look::Plain;
         let alpha = if opaque { 1.0 } else { solid_alpha(m.tint_alpha).max(pane.floor) };
-        let tint = Rgba(m.tint[0], m.tint[1], m.tint[2], alpha);
+        let base = if opaque { solid_base(m.tint, m.darkness) } else { m.tint };
+        let tint = Rgba(base[0], base[1], base[2], alpha);
         // Opaque light colour needs a dark edge to have one.
         let edge = if opaque && m.darkness < 0.5 { Rgba(0.08, 0.14, 0.20, (0.20 * pane.rim).min(1.0)) } else { Rgba(1.0, 1.0, 1.0, (0.22 * pane.rim).min(1.0)) };
         let mut hasher = DefaultHasher::new();
@@ -1578,7 +1587,8 @@ mod tests {
                 }
                 // Popups over windows have no measured floor: they must do
                 // on their own.
-                let popup = contrast::primary(worst, &m, frosted_alpha(m.tint_alpha, true), dark);
+                let shaded = Material { tint: solid_base(m.tint, m.darkness), ..m };
+                let popup = contrast::primary(worst, &shaded, frosted_alpha(m.tint_alpha, true), dark);
                 assert!(popup >= contrast::WANTED, "{t:?} {dark}: popup {popup}");
             }
         }

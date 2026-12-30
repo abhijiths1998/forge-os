@@ -327,7 +327,7 @@ class AppearancePage extends StatelessWidget {
           fx.look = v;
           fx.blur = true;
         }),
-        ListTile(subtitle: Text('Frosted and Plain are easier on older computers', style: TextStyle(color: p.dimText, fontSize: 12))),
+        ListTile(dense: true, visualDensity: const VisualDensity(vertical: -4), subtitle: Text('Frosted and Plain are easier on older computers', style: TextStyle(color: p.dimText, fontSize: 12))),
         toggle(m, 'Shadows', null, fx.shadows, (v) => fx.shadows = v),
         if (glassLook(fx.look, fx.blur) != 'plain')
           slider(m, 'Blur strength', fx.blurRadius.toDouble(), 2, 32, (v) => fx.blurRadius = v.round(), divisions: 15),
