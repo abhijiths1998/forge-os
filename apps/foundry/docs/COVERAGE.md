@@ -13,9 +13,9 @@ what people use; it is not a survey.
 | App | Works | Partly | Missing | All | Works |
 |---|---|---|---|---|---|
 | Typecast | 41 | 2 | 11 | 54 | 76 % |
-| Lattice | 40 | 1 | 2 | 43 | 93 % |
+| Lattice | 43 | 0 | 0 | 43 | 100 % |
 | Showpiece | 16 | 3 | 10 | 29 | 55 % |
-| **All** | 97 | 6 | 23 | 126 | **77 %** |
+| **All** | 100 | 5 | 21 | 126 | **79 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -90,12 +90,12 @@ what people use; it is not a survey.
 | Lattice | Comment | works | in .xlsx, and still there after reopening |
 | Lattice | Freeze panes | works | in .xlsx, and still there after reopening |
 | Lattice | Chart | works | in .xlsx, and still there after reopening |
-| Lattice | Pivot table | missing | no dialog appeared |
+| Lattice | Pivot table | works | in .xlsx, and still there after reopening |
 | Lattice | Conditional formatting | works | in .xlsx, and still there after reopening |
 | Lattice | Cell borders | works | in .xlsx, and still there after reopening |
 | Lattice | Fill handle (series) | works | in .xlsx, and still there after reopening |
 | Lattice | Export CSV | works | a file was written |
-| Lattice | Data validation | partly | the rule is saved and reopens; a refused entry is not yet handled by the engine |
+| Lattice | Data validation | works | in .xlsx, and still there after reopening |
 | Lattice | Sort by a chosen column | works | in .xlsx, and still there after reopening |
 | Lattice | Link in a cell | works | in .xlsx, and still there after reopening |
 | Lattice | Picture | works | in .xlsx, and still there after reopening |
@@ -138,7 +138,7 @@ what people use; it is not a survey.
 | Lattice | Text to columns, remove duplicates | works | in .xlsx, and still there after reopening |
 | Lattice | Hide rows and columns | works | in .xlsx, and still there after reopening |
 | Lattice | Protect a sheet | works | in .xlsx, and still there after reopening |
-| Lattice | Change a chart's type or data range | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; delete it, select other cells and insert again |
+| Lattice | Change a chart's type or data range | works | in .xlsx, and still there after reopening |
 | Lattice | Print area and page setup | works | in .xlsx, and still there after reopening |
 | Lattice | Column letters and row numbers, resizing | works | by hand: click, drag a column and a row edge, double click to fit |
 | Lattice | Print | works | the PDF for the printer holds the print area and nothing outside it |
@@ -175,6 +175,9 @@ columns and remove duplicates, hide and show rows and columns (menu, header,
 Ctrl+9), number format, named ranges (panel and cell box), protect and
 unprotect, page setup, print area, print (to a stand-in `lp`, the PDF checked),
 data validation and conditional formatting, in dark, light and a green accent.
+Later that day: a warning rule answered both ways after up to 20 s, a list's
+arrow and Alt+Down, tables pasted from other programs, the note on a locked
+cell, each kind of conditional rule, and landscape print after reopening.
 
 Not clicked: the spelling button in Lattice and Showpiece (with nothing
 misspelt it showed nothing); Delete for a sheet's or slide's comment since its
