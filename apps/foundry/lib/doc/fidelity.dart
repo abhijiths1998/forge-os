@@ -188,10 +188,10 @@ Inventory? inventory(Uint8List bytes) {
     } else if (name.startsWith('ppt/')) {
       if (RegExp(r'^ppt/slides/slide\d+\.xml$').hasMatch(name)) {
         inv.add('slides', 1);
-        for (final m in RegExp(r'<p:(fade|cut|wipe|push|dissolve|cover|pull|split|wheel|zoom|blinds|checker|comb|randomBar|strips|circle|diamond|plus|wedge|newsflash|random)[ />]').allMatches(xml)) {
+        for (final m in RegExp(r'<p:transition\b[^>]*?(?<!/)>\s*<p\d*:(?!sndAc|extLst)([A-Za-z]+)').allMatches(xml)) {
           inv.add('${m[1]} transitions', 1);
         }
-        inv.add('slide transitions', RegExp(r'<p:transition[^>]*[^/]>\s*<(?!p:sndAc|p:extLst)').hasMatch(xml) ? 1 : 0);
+        inv.add('transition sounds', count(xml, r'<p:sndAc>'));
         inv.add('animations', count(xml, r'<p:(anim|animEffect|animMotion|animRot|animScale|animClr|set)[ >]'));
         inv.add('tables', count(xml, r'<a:tbl>'));
         inv.add('hidden slides', count(xml, r'<p:sld [^>]*show="(0|false)"'));

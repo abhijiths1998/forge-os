@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'doc/deck.dart';
+import 'doc/deck_session.dart';
 import 'doc/fidelity.dart';
 import 'doc/files.dart';
 import 'doc/keys.dart';
@@ -266,6 +268,14 @@ class _FoundryAppState extends State<FoundryApp> {
     if (warning != null && (to != s.format || to == 'txt' || to == 'csv')) {
       final go = await ask(_ctx, _p, 'Save as .$to?', warning, ['Cancel', 'Save']);
       if (go != 'Save') return false;
+    }
+    if (s.deck?.hasAny(s.parts) ?? false) {
+      final why = !deckFormats.contains(to)
+          ? 'Transitions are only kept in PowerPoint files (.pptx).'
+          : s.password.isNotEmpty
+              ? 'A locked presentation cannot be given its transitions: save it without the password to keep them.'
+              : null;
+      if (why != null && await ask(_ctx, _p, 'Save without the transitions?', why, ['Cancel', 'Save']) != 'Save') return false;
     }
     if (s.password.isNotEmpty && !lockable.contains(to)) {
       final go = await ask(_ctx, _p, 'Save without the password?', 'A .$to file cannot be locked: anyone could read it.', ['Cancel', 'Save']);
@@ -550,6 +560,8 @@ class _FoundryAppState extends State<FoundryApp> {
           Doer(_ctx, _p, s).comment();
         } else if (command == 'link') {
           Doer(_ctx, _p, s).link();
+        } else if (s.deck != null && (command == '.uno:Undo' || command == '.uno:Redo')) {
+          s.stepBack(redo: command == '.uno:Redo');
         } else {
           s.run(command);
         }

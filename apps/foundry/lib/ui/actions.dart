@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
 import '../engine/engine.dart';
@@ -285,8 +286,8 @@ void _nothing(Doer d) {}
 bool isGap(Act a) => identical(a, _gap);
 
 List<Act> _clipboard() => [
-      _u('Undo', Icons.undo_rounded, '.uno:Undo', key: 'Ctrl+Z'),
-      _u('Redo', Icons.redo_rounded, '.uno:Redo', key: 'Ctrl+Y'),
+      Act('Undo', Icons.undo_rounded, (d) => d.session.deck == null ? d.run('.uno:Undo') : d.session.stepBack(), key: 'Ctrl+Z'),
+      Act('Redo', Icons.redo_rounded, (d) => d.session.deck == null ? d.run('.uno:Redo') : d.session.stepBack(redo: true), key: 'Ctrl+Y'),
       _gap,
     ];
 

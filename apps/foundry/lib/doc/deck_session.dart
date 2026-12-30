@@ -1,0 +1,151 @@
+// What an open presentation does with its deck: saving it in, giving slides a
+// transition, and undo for changes made of several of LibreOffice's.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../engine/engine.dart';
+import 'deck.dart';
+import 'session.dart';
+import 'transitions.dart';
+
+/// Where the deck is kept beside a recovery copy.
+const deckFile = 'showpiece.json';
+
+extension DeckSession on DocSession {
+  /// Puts into [saved] what LibreOffice left out, and opens it once to see
+  /// that it is whole. Null, or what went wrong.
+  Future<String?> finishDeck(File saved, String ext) async {
+    final d = deck;
+    if (d == null || !deckFormats.contains(ext) || password.isNotEmpty) return null;
+    final whole = d.patch(await saved.readAsBytes(), parts);
+    if (whole == null) return null;
+    final work = Directory('${recovery.directory.path}/verify');
+    Engine? other;
+    try {
+      work.createSync();
+      await File('${work.path}/in.$ext').writeAsBytes(whole, flush: true);
+      other = await Engine.start(spec, work, 'in.$ext');
+      var count = -1;
+      final sized = Completer<void>();
+      other.events.listen((e) {
+        if (e['ev'] == 'size') count = (e['names'] as List).length;
+        if ((e['ev'] == 'size' || e['ev'] == 'failed' || e['ev'] == 'exit') && !sized.isCompleted) sized.complete();
+      });
+      await sized.future.timeout(const Duration(minutes: 2));
+      if (count != parts.length) return 'The file Foundry made did not open again with every slide, so it was not kept';
+      await saved.writeAsBytes(whole, flush: true);
+      return null;
+    } on TimeoutException {
+      return 'The file Foundry made could not be checked, so it was not kept';
+    } finally {
+      other?.kill();
+      try {
+        work.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+  }
+
+  /// When LibreOffice has done what it was told and told of its slides.
+  Future<void> settled() async {
+    try {
+      await engine.values('.uno:ViewAnnotations');
+      final told = engine.events.firstWhere((e) => e['ev'] == 'size').timeout(const Duration(seconds: 5));
+      engine.send(['state']);
+      await told;
+      // The session's own listener has had it too.
+      await Future<void>.delayed(Duration.zero);
+    } catch (_) {}
+  }
+
+  Transition? transitionAt(int i) => deck?.of(parts, i);
+
+  /// What LibreOffice could undo (or redo), the next first: each entry's
+  /// time, which tells it apart.
+  Future<List<String>> history({bool redo = false}) async {
+    try {
+      final j = jsonDecode(await engine.values(redo ? '.uno:Redo' : '.uno:Undo'));
+      return [for (final a in (j as Map)['actions'] as List) '${(a as Map)['dateTime']}'];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Saving a .pptx, LibreOffice adds a slide for a moment and leaves taking
+  /// it away again in the undo list: [save] is run and such entries are noted,
+  /// for [stepBack] to get past.
+  Future<T> outsideUndo<T>(Future<T> Function() save) async {
+    final d = deck;
+    if (d == null) return save();
+    final before = (await history()).toSet();
+    final result = await save();
+    d.artefacts.addAll((await history()).where((t) => !before.contains(t)));
+    return result;
+  }
+
+  /// Runs [change], several of LibreOffice's own, as one for undo.
+  Future<void> compound(Future<void> Function() change) async {
+    final before = (await history()).toSet();
+    await change();
+    final made = (await history()).where((t) => !before.contains(t)).toSet();
+    if (made.length > 1) deck?.compounds.add(made);
+  }
+
+  /// Gives the slides at [which] the transition [t] (none if null).
+  Future<void> setTransition(List<int> which, Transition? t) async {
+    final d = deck;
+    if (d == null || closed) return;
+    final back = part;
+    await compound(() async {
+      for (final i in which) {
+        if (i >= parts.length) continue;
+        if (part != i) setPart(i);
+        final name = d.newName();
+        d.byName[name] = t;
+        run('.uno:RenamePage', {'Name': ('string', name)});
+        await settled();
+        if (i >= parts.length || parts[i] != name) d.byName.remove(name);
+      }
+    });
+    if (part != back) setPart(back);
+  }
+
+  /// Undo or redo: a change of several all at once, and past what saving left.
+  Future<void> stepBack({bool redo = false}) async {
+    final d = deck;
+    final command = redo ? '.uno:Redo' : '.uno:Undo';
+    if (d == null) return run(command);
+    var list = await history(redo: redo);
+    final artefacts = redo ? 0 : list.takeWhile(d.artefacts.contains).length;
+    // Nothing but what saving left: nothing of the user's to take back.
+    if (list.length <= artefacts) return;
+    final before = [...parts], back = part;
+    for (var i = 0; i < artefacts; i++) {
+      run(command);
+    }
+    var times = 1;
+    for (final c in d.compounds.reversed) {
+      if (c.contains(list[artefacts])) {
+        times = c.length;
+        break;
+      }
+    }
+    for (var i = 0; i < times; i++) {
+      run(command);
+    }
+    await settled();
+    if (artefacts == 0) return;
+    // The slides LibreOffice had added for saving have come back: away again.
+    final seen = (await history()).toSet();
+    var left = artefacts;
+    for (var i = parts.length - 1; i >= 0 && left > 0; i--) {
+      if (before.contains(parts[i]) || d.byName.containsKey(parts[i])) continue;
+      setPart(i);
+      run('.uno:DeletePage');
+      await settled();
+      left--;
+    }
+    d.artefacts.addAll((await history()).where((t) => !seen.contains(t)));
+    setPart(back.clamp(0, parts.length - 1));
+  }
+}

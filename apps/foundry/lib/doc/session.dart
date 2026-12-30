@@ -11,6 +11,8 @@ import 'dart:ui' show Rect;
 import 'package:flutter/foundation.dart';
 
 import '../engine/engine.dart';
+import 'deck.dart';
+import 'deck_session.dart';
 import 'fidelity.dart';
 import 'files.dart';
 import 'tiles.dart';
@@ -101,6 +103,11 @@ class DocSession extends ChangeNotifier {
   /// The user has been told of [losses] for a copy, and for [original] itself.
   bool toldOfLosses = false, gaveUpOriginal = false;
 
+  /// A presentation's transitions (deck.dart); null for other kinds.
+  Deck? deck;
+  late final EngineSpec spec;
+  void _setSpec(EngineSpec value) => spec = value;
+
   late final TileStore tiles = TileStore(engine.pid);
   final _subscriptions = <StreamSubscription<Object?>>[];
 
@@ -124,14 +131,23 @@ class DocSession extends ChangeNotifier {
         DocKind.drawing => 'sdraw',
       }}';
     }
+    // Before the engine has the file: the slides are named in its copy.
+    Deck? deck;
+    if (source != null && recover == null && deckFormats.contains(source.split('.').last.toLowerCase())) {
+      deck = Deck.prepare(File('${recovery.directory.path}/$load'));
+    }
     final engine = await Engine.start(spec, recovery.directory, load, password: password);
     final loaded = Completer<int>();
     var askedPassword = false;
-    final session = DocSession._(engine, recovery, kind ?? DocKind.text, path);
+    final session = DocSession._(engine, recovery, kind ?? DocKind.text, path).._setSpec(spec);
     session._subscriptions.add(engine.events.listen((e) {
       if (e['ev'] == 'loaded' && !loaded.isCompleted) {
         // Before the next event, which already depends on it.
         session.kind = DocKind.values[(e['type'] as int).clamp(0, 3)];
+        if (session.kind == DocKind.slides) {
+          final kept = File('${recovery.directory.path}/$deckFile');
+          session.deck = deck ?? (recover != null && kept.existsSync() ? Deck.fromJson(kept.readAsStringSync()) : Deck(owns: source == null && recover == null));
+        }
         loaded.complete(e['type'] as int);
       }
       if (e['ev'] == 'password') askedPassword = true;
@@ -249,6 +265,7 @@ class DocSession extends ChangeNotifier {
         height = (e['h'] as num).toDouble();
         part = kind == DocKind.text ? 0 : e['part'] as int;
         parts = (e['names'] as List).cast<String>();
+        deck?.bind(parts);
         thumbnail();
       case 'drop':
         tiles.drop(e['slot'] as int);
@@ -481,6 +498,7 @@ class DocSession extends ChangeNotifier {
     try {
       final error = await engine.save('new-$name', nativeExtension, lockOptions(nativeExtension, password));
       if (error == null) {
+        if (deck != null) File('${recovery.directory.path}/$deckFile').writeAsStringSync(deck!.toJson());
         File('${recovery.directory.path}/new-$name').renameSync('${recovery.directory.path}/$name');
         recovery.copyName = name;
         await recovery.describe(original: path, title: title);
@@ -509,6 +527,10 @@ class DocSession extends ChangeNotifier {
       final loaded = other.events.firstWhere((e) => e['ev'] == 'loaded' || e['ev'] == 'failed' || e['ev'] == 'exit');
       if ((await loaded.timeout(const Duration(minutes: 5)))['ev'] != 'loaded' || closed) return null;
       if (await other.save('check.$ext', ext) != null) return null;
+      // What Foundry itself puts back when it saves is not lost.
+      final patched = File('${work.path}/check.$ext');
+      final whole = deck?.patchByPosition(patched.readAsBytesSync());
+      if (whole != null) patched.writeAsBytesSync(whole);
       final made = '${work.path}/check.$ext', original = '${work.path}/in.$format';
       return await Isolate.run(() => compareFiles(original, made));
     } catch (_) {
@@ -530,9 +552,10 @@ class DocSession extends ChangeNotifier {
     }
     _saving = true;
     try {
-      if (await engine.save('show.pptx', 'pptx') != null) return const [];
+      if (await outsideUndo(() => engine.save('show.pptx', 'pptx')) != null) return const [];
       final made = File('${recovery.directory.path}/show.pptx');
-      final slides = slideShow(await made.readAsBytes());
+      final bytes = await made.readAsBytes();
+      final slides = slideShow(deck?.patch(bytes, parts) ?? bytes);
       made.deleteSync();
       return slides.length == parts.length ? slides : const [];
     } catch (_) {
@@ -558,10 +581,15 @@ class DocSession extends ChangeNotifier {
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
       final name = 'saved.$ext';
-      final error = await engine.save(name, ext, ext == 'csv' ? '44,34,76' : lockOptions(ext, password));
+      final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? '44,34,76' : lockOptions(ext, password)));
       if (error != null) {
         modified = wasModified;
         return error;
+      }
+      final put = await finishDeck(File('${recovery.directory.path}/$name'), ext);
+      if (put != null) {
+        modified = wasModified;
+        return put;
       }
       await replaceFile(File('${recovery.directory.path}/$name'), to);
       path = to;
