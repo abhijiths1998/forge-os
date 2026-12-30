@@ -223,7 +223,8 @@ impl Entry {
             _ => {}
         }
         if self.failed_at.is_some_and(|t| now.duration_since(t) < FAILED_FOR) {
-            return Some("Wrong password".into());
+            // Caps Lock is the likeliest reason, so it is said beside it.
+            return Some(if caps { "Wrong password · Caps Lock is on" } else { "Wrong password" }.into());
         }
         caps.then(|| "Caps Lock is on".into())
     }
@@ -250,7 +251,7 @@ pub struct LockState {
     locked: bool,
     pub entry: Entry,
     /// By picture, which of its kind on the screen, and output scale (bits).
-    drawn: HashMap<(Art, u16, u64), MemoryRenderBuffer>,
+    drawn: HashMap<(Art, u16, u64, (u32, u32)), Picture>,
     pub locked_at: Option<Instant>,
     /// Since when the lock screen has been fading away.
     pub leaving: Option<Instant>,
@@ -304,10 +305,12 @@ impl LockState {
     }
 
     /// A piece's picture at `scale`, drawn once.
-    fn picture(&mut self, art: &Art, size: (f64, f64), nth: u16, scale: f64) -> Option<MemoryRenderBuffer> {
-        let key = (art.clone(), nth, scale.to_bits());
-        if let Some(buf) = self.drawn.get(&key) {
-            return Some(buf.clone());
+    fn picture(&mut self, art: &Art, size: (f64, f64), nth: u16, scale: f64) -> Option<Picture> {
+        // The size too: the same fill is drawn at another size for another line
+        // or screen.
+        let key = (art.clone(), nth, scale.to_bits(), (size.0.round() as u32, size.1.round() as u32));
+        if let Some(picture) = self.drawn.get(&key) {
+            return Some(picture.clone());
         }
         // Only what is on screen now is worth keeping.
         if self.drawn.len() >= 64 {
@@ -320,9 +323,17 @@ impl LockState {
             mem.copy_from_slice(pixmap.data());
             Ok::<_, std::convert::Infallible>(vec![smithay::utils::Rectangle::from_size((w, h).into())])
         });
-        self.drawn.insert(key, buffer.clone());
-        Some(buffer)
+        let picture = Picture { buffer, pixels: (w, h) };
+        self.drawn.insert(key, picture.clone());
+        Some(picture)
     }
+}
+
+/// A drawn piece, and the pixels it has.
+#[derive(Clone)]
+struct Picture {
+    buffer: MemoryRenderBuffer,
+    pixels: (i32, i32),
 }
 
 impl Forge {
@@ -654,10 +665,13 @@ pub fn layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
     out
 }
 
-fn push_art(renderer: &mut GlesRenderer, out: &mut Vec<ForgeElement>, buf: &MemoryRenderBuffer, at: (f64, f64), size: (f64, f64), scale: f64, alpha: f32) {
+fn push_art(renderer: &mut GlesRenderer, out: &mut Vec<ForgeElement>, picture: &Picture, at: (f64, f64), size: (f64, f64), scale: f64, alpha: f32) {
     let at = Point::<f64, Logical>::from(at).to_physical(scale);
     let size: Size<i32, Logical> = (size.0.round() as i32, size.1.round() as i32).into();
-    if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_i32_round::<i32>().to_f64(), buf, Some(alpha), None, Some(size), Kind::Unspecified) {
+    // The whole picture: left out, only its first `size` pixels are shown,
+    // which at any scale but 1 is a corner of it.
+    let whole = Rectangle::<f64, Logical>::from_size((picture.pixels.0 as f64, picture.pixels.1 as f64).into());
+    if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_i32_round::<i32>().to_f64(), &picture.buffer, Some(alpha), Some(whole), Some(size), Kind::Unspecified) {
         out.push(ForgeElement::Bar(e));
     }
 }
@@ -707,7 +721,8 @@ mod tests {
         assert_eq!(outcome, Outcome::Wrong);
         e.refused(outcome, now);
         assert!(e.shapes.is_empty());
-        assert_eq!(e.line(true, now).as_deref(), Some("Wrong password"));
+        assert_eq!(e.line(true, now).as_deref(), Some("Wrong password · Caps Lock is on"));
+        assert_eq!(e.line(false, now).as_deref(), Some("Wrong password"));
         assert!(e.shake(now + Duration::from_millis(60), 1.0).is_some_and(|x| x.abs() > 1.0));
         assert_eq!(e.shake(now + Duration::from_millis(500), 1.0), None);
         assert_eq!(e.shake(now, 0.0), None);

@@ -639,7 +639,7 @@ pub fn line(g: &Greeter, entry: &crate::lock::Entry, caps: bool, now: Instant) -
     entry
         .line(false, now)
         .or_else(|| g.confirm_line())
-        .or_else(|| g.said.clone())
+        .or_else(|| g.said.clone().map(|said| if caps { format!("{said} · Caps Lock is on") } else { said }))
         .or_else(|| g.prompt.as_ref().filter(|p| !p.0.eq_ignore_ascii_case("password")).map(|p| p.0.clone()))
         .or_else(|| caps.then(|| "Caps Lock is on".into()))
 }
