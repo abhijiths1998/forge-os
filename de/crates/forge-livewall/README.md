@@ -8,16 +8,17 @@ alike), behind the windows and over the still wallpaper.
 hearthctl wallpaper live [list]        what's on, its settings, the shaders
 hearthctl wallpaper live aurora        a shader by name, a .frag file, or a video
 hearthctl wallpaper live off           back to the still wallpaper from before
-hearthctl wallpaper live set fps=15 scale=0.5 fullscreen=on games=on battery=off battery_below=20 low_power=on
+hearthctl wallpaper live set fps=15 scale=0.5 fullscreen=on games=on battery=off low_battery=on battery_below=20 low_power=on
 hearthctl wallpaper live set place=12.97,77.59     (place=auto: the timezone's again)
 ```
-Patina has a Live page for the same. systemd runs it
+Patina has a Live page for the same, with a still picture of each shader. systemd runs it
 (`forge-livewall.service`, at login and after a crash); with nothing set it
 exits at once.
 
 - **Shaders** (`shaders/`, installed to `/usr/share/forge/livewall/`;
   yours in `~/.local/share/forge/livewall/`): aurora, glass-blobs, rain,
-  starfield, petals, all original. GLSL ES 3.00 with
+  starfield, petals and still-valley (a lake valley under your own sun and
+  moon), all original. GLSL ES 3.00 with
   `void mainImage(out vec4 c, in vec2 p)` and `iTime`, `iResolution`,
   `uAccent`, `uDark`, and the sky below. Drawn at `scale` (0.5; 0.1-2) of the
   screen and scaled to it: above 1 is supersampling (2 averages four pixels
@@ -61,10 +62,21 @@ exits at once.
   (install `mpv`): muted, looping, hardware decoding (`hwdec=auto-safe`).
 - **Frames**: 30 a second by default (15 or 60 if asked), paced by a timer
   and the compositor's frame callbacks.
-- **Pausing** (`pause.rs`, every 2 s on its own thread): the screen locked,
-  and as set: a window full screen, a game (firebrand-daemon), on battery or
-  below N %, power saver. Paused means no drawing at all; the last frame
-  stays.
+- **Pausing** (`pause.rs`, on its own thread every 2 s, every second while
+  paused): the screen locked, and as set: a full-screen window you can see
+  (not minimized, not on another workspace), a game (`forge-game`), a battery
+  below N % (on by default), any battery, power saver. A screen that is off
+  asks for no frames, so none are drawn. Paused means no drawing at all; the
+  last frame stays, and on waking the clock is read afresh.
+- **Falling back** (`watchdog.rs`): a shader that will not compile, a GPU
+  whose frames take over 40 ms even at half the size, and a shader that draws
+  only black end forge-livewall with the still wallpaper left up. Why is in
+  `$XDG_RUNTIME_DIR/forge/livewall-status`, which `hearthctl wallpaper live`
+  and Patina show.
+- **Tiers** (`/etc/forge/tier.json`): nothing turns a live wallpaper on by
+  itself; Patina tells tiers 1 and 2 that a still one suits them better.
+  Tier 4's monster mode draws at 60 while plugged in, whatever `fps` and the
+  shader say.
 - **Colours and glass**: the first frame (a shader at 8 s) is saved as a
   poster and made the still wallpaper, so the accent (colour from
   wallpaper) and hearth-comp's glass come from it and stay steady;
@@ -90,6 +102,25 @@ with the shader's hints (scale 1 without one), so supersampled and scaled
 down; `--raw` never goes above 1. `--bench` then times 60 such frames,
 layer strips included, and prints median, 95th centile and worst. `--at` is local time in `--zone` (or the
 system's). The place is `--place`, else `--zone`'s city, else as above.
+
+## Removing a copy installed by hand
+
+Before 2.1, Still Valley could be had as a copy in your home folder. It
+shadows the packaged one (your shaders come first), so after installing 2.1:
+
+```
+systemctl --user stop forge-livewall.service
+rm ~/.config/systemd/user/forge-livewall.service.d/still-valley.conf
+rmdir ~/.config/systemd/user/forge-livewall.service.d
+rm ~/.local/bin/forge-livewall
+rm ~/.local/share/forge/livewall/still-valley.frag
+systemctl --user daemon-reload
+hearthctl wallpaper live still-valley        # if it was on
+```
+Leave `~/.config/forge/wallpapers.toml`: its `[live]` settings, `place`
+among them, carry over. Check with `systemctl --user cat forge-livewall`
+(it should run `/usr/bin/forge-livewall`) and `hearthctl wallpaper live`
+(still-valley from `/usr/share/forge/livewall`).
 
 ## Tested (29 Nov 2026, nested Hearth on the RTX 3050)
 - Every shader compiles and draws; the poster becomes the wallpaper and
