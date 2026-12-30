@@ -22,6 +22,7 @@ import 'ui/panels.dart';
 import 'ui/present.dart';
 import 'ui/print.dart';
 import 'ui/sheet_headers.dart';
+import 'ui/sheet_panels.dart';
 import 'ui/sheet_tools.dart';
 import 'ui/start.dart';
 import 'ui/templates.dart';
@@ -551,6 +552,8 @@ class _FoundryAppState extends State<FoundryApp> {
       if (command != null) {
         if (command == 'comment') {
           Doer(_ctx, _p, s).comment();
+        } else if (command == 'format') {
+          numberFormatPanel(Doer(_ctx, _p, s));
         } else if (command == 'link') {
           Doer(_ctx, _p, s).link();
         } else {
@@ -581,6 +584,7 @@ class _FoundryAppState extends State<FoundryApp> {
     if (k == LogicalKeyboardKey.keyU) return '.uno:Underline';
     if (shift && k == LogicalKeyboardKey.keyE) return '.uno:TrackChanges';
     if (kind == DocKind.sheet) {
+      if (k == LogicalKeyboardKey.digit1) return 'format';
       if (shift && k == LogicalKeyboardKey.keyL) return '.uno:DataFilterAutoFilter';
       if (k == LogicalKeyboardKey.digit9 || k == LogicalKeyboardKey.parenthesisLeft) return shift ? '.uno:ShowRow' : '.uno:HideRow';
       return null;

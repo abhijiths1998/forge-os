@@ -12,6 +12,7 @@ import 'borders.dart';
 import 'dialogs.dart';
 import 'file_picker.dart';
 import 'print.dart';
+import 'sheet_panels.dart';
 import 'sheet_tools.dart';
 
 /// A toolbar entry. [toggle] is the command whose state lights it.
@@ -380,13 +381,14 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Wrap text', Icons.wrap_text_rounded, '.uno:WrapText', toggle: '.uno:WrapText'),
             _u('Merge', Icons.merge_type_rounded, '.uno:ToggleMergeCells', toggle: '.uno:ToggleMergeCells'),
             _gap,
+            Act('Number format', Icons.pin_rounded, numberFormatPanel, key: 'Ctrl+1'),
             _u('Currency', Icons.attach_money_rounded, '.uno:NumberFormatCurrency'),
             _u('Percent', Icons.percent_rounded, '.uno:NumberFormatPercent'),
             _u('Date', Icons.calendar_today_rounded, '.uno:NumberFormatDate'),
             _u('Plain number', Icons.numbers_rounded, '.uno:NumberFormatStandard'),
             _u('More decimals', Icons.exposure_plus_1_rounded, '.uno:NumberFormatIncDecimals'),
             _u('Fewer decimals', Icons.exposure_neg_1_rounded, '.uno:NumberFormatDecDecimals'),
-            _look('Conditional formatting', Icons.gradient_rounded, '.uno:ConditionalFormatDialog'),
+            Act('Conditional formatting', Icons.gradient_rounded, conditionPanel),
             Act('Cell style', Icons.style_outlined, (d) => d.style()),
             Act('Hide or show', Icons.visibility_off_outlined, hideOrShow, text: true),
           ],
@@ -420,12 +422,19 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _gap,
             Act('Text to columns', Icons.view_week_outlined, textToColumns, text: true),
             Act('Remove duplicates', Icons.playlist_remove_rounded, removeDuplicatesPanel, text: true),
+            Act('Validation', Icons.rule_rounded, validationPanel, text: true),
+            Act('Names', Icons.label_outline_rounded, namesPanel, text: true),
           ],
           'Page layout': [
+            Act('Page setup', Icons.description_outlined, pageSetupPanel, text: true),
             Act('Print area', Icons.crop_free_rounded, printAreaMenu, text: true),
             Act('Print', Icons.print_outlined, (d) => printDocument(d.context, d.palette, d.session), key: 'Ctrl+P', text: true),
           ],
-          'Review': _review(),
+          'Review': [
+            ..._review(),
+            _gap,
+            Act('Protect sheet', Icons.lock_outline_rounded, protectPanel, text: true),
+          ],
           'View': [
             _u('Freeze panes', Icons.grid_on_rounded, '.uno:FreezePanes', toggle: '.uno:FreezePanes', text: true),
             Act('Freeze first row', Icons.horizontal_rule_rounded, (d) => d.freezeAt('A2'), text: true),

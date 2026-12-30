@@ -10,6 +10,8 @@ import 'package:forge_ui/forge_ui.dart';
 import '../doc/functions.dart';
 import '../doc/keys.dart';
 import '../doc/session.dart';
+import '../doc/sheet_ops.dart';
+import '../doc/sheet_uno.dart';
 import '../engine/engine.dart';
 import 'actions.dart';
 import 'dialogs.dart';
@@ -326,7 +328,7 @@ class _FormulaBarState extends State<FormulaBar> {
               controller: _address,
               focusNode: _addressFocus,
               onSubmitted: (v) {
-                s.look('.uno:GoToCell', {'ToPoint': ('string', v)});
+                nameOrGo(s, v.trim());
                 widget.page.requestFocus();
               },
               style: TextStyle(fontSize: 13, color: p.text),
@@ -371,6 +373,25 @@ class _FormulaBarState extends State<FormulaBar> {
       ]),
     );
   }
+}
+
+/// What the cell box does with [text]: a cell or a name there is is gone to,
+/// a new name is given to what is selected.
+Future<void> nameOrGo(DocSession s, String text) async {
+  final range = CellRange.parse(s.cellAddress);
+  if (range != null && goodName(text)) {
+    try {
+      final names = await namedRanges(s.engine);
+      if (!names.keys.any((n) => n.toLowerCase() == text.toLowerCase())) {
+        await defineName(s.engine, text, range);
+        s.touched();
+        return;
+      }
+    } on StepError {
+      return;
+    }
+  }
+  s.look('.uno:GoToCell', {'ToPoint': ('string', text)});
 }
 
 class SheetTabs extends StatelessWidget {
