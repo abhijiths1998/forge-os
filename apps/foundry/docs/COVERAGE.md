@@ -119,7 +119,8 @@ what people use; it is not a survey.
 | Showpiece | Reorder slides by dragging | works | in .pptx, and still there after reopening |
 | Showpiece | Video and sound | works | in .pptx, and still there after reopening; plays in the show on a click or Alt+P (ffmpeg, boxed); the sound was not heard in the test desktop |
 | Showpiece | SmartArt | works | in .pptx, and still there after reopening: list, process, cycle and hierarchy inserted as real diagrams, their words editable; a file's own SmartArt is kept. Not tried in PowerPoint |
-| Showpiece | Animations | missing | not in the saved .pptx |
+| Showpiece | Animations | works | in .pptx, and still there after reopening (entrances: appear and fade) |
+| Showpiece | Change a chart's type or numbers | works | in .pptx, and still there after reopening |
 
 ## The rest
 
@@ -147,7 +148,6 @@ what people use; it is not a survey.
 | Lattice | Column letters and row numbers, resizing | works | by hand: click, drag a column and a row edge, double click to fit |
 | Lattice | Print | works | the PDF for the printer holds the print area and nothing outside it |
 | Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
-| Showpiece | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
 | Showpiece | Presenter view on a second screen | works | by hand on the test desktop with two screens: Alt+F5 or Present, current and next slide, notes, clock, time spent, swap, Esc, a screen taken away; with one screen, V |
 | Showpiece | Play transitions | works | test/show_test.dart: every kind draws as itself; by hand: seen playing in the show |
 | Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
