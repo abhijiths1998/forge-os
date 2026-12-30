@@ -132,6 +132,16 @@ void main() {
     });
   });
 
+  test('pieces of one tracked change are one; a lost one is still told', () {
+    String ins(String who, String t) => '<w:ins w:id="1" w:author="$who"><w:r><w:t>$t</w:t></w:r></w:ins>';
+    const plain = '<w:r><w:t>and</w:t></w:r>';
+    expect(trackedChanges('${ins('A', 'we ')}${ins('A', 'will')}'), trackedChanges(ins('A', 'we will')));
+    expect(trackedChanges('${ins('A', 'we')}$plain${ins('A', 'will')}'), 2);
+    expect(trackedChanges('${ins('A', 'we')}${ins('B', 'will')}'), 2);
+    expect(trackedChanges('<w:pPr><w:rPr><w:ins w:id="0" w:author="A"/></w:rPr></w:pPr>${ins('A', 'x')}<w:del w:id="2" w:author="A"><w:r><w:delText>y</w:delText></w:r></w:del>'), 2);
+    expect(trackedChanges('<w:rPr><w:rPrChange w:id="3" w:author="A"><w:rPr/></w:rPrChange></w:rPr>'), 1);
+  });
+
   testWidgets('Save as picks the name without its ending', (tester) async {
     final palette = ForgePalette.current();
     late BuildContext context;
