@@ -4,7 +4,6 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 class Appearance {
@@ -289,6 +288,7 @@ class Effects {
   bool shadows;
   bool blur;
   int blurRadius;
+  String look;
   double dimInactive;
 
   Effects({
@@ -298,6 +298,7 @@ class Effects {
     required this.shadows,
     required this.blur,
     required this.blurRadius,
+    required this.look,
     required this.dimInactive,
   });
 
@@ -309,6 +310,7 @@ class Effects {
       shadows.hashCode ^
       blur.hashCode ^
       blurRadius.hashCode ^
+      look.hashCode ^
       dimInactive.hashCode;
 
   @override
@@ -322,6 +324,7 @@ class Effects {
           shadows == other.shadows &&
           blur == other.blur &&
           blurRadius == other.blurRadius &&
+          look == other.look &&
           dimInactive == other.dimInactive;
 }
 

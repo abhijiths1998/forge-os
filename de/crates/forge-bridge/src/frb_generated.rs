@@ -2042,6 +2042,7 @@ const _: fn() = || {
         let _: bool = Effects.shadows;
         let _: bool = Effects.blur;
         let _: u32 = Effects.blur_radius;
+        let _: String = Effects.look;
         let _: f64 = Effects.dim_inactive;
     }
     match None::<crate::api::mirror::Event>.unwrap() {
@@ -3441,6 +3442,7 @@ impl SseDecode for crate::api::config_mirror::Effects {
         let mut var_shadows = <bool>::sse_decode(deserializer);
         let mut var_blur = <bool>::sse_decode(deserializer);
         let mut var_blurRadius = <u32>::sse_decode(deserializer);
+        let mut var_look = <String>::sse_decode(deserializer);
         let mut var_dimInactive = <f64>::sse_decode(deserializer);
         return crate::api::config_mirror::Effects {
             animations: var_animations,
@@ -3449,6 +3451,7 @@ impl SseDecode for crate::api::config_mirror::Effects {
             shadows: var_shadows,
             blur: var_blur,
             blur_radius: var_blurRadius,
+            look: var_look,
             dim_inactive: var_dimInactive,
         };
     }
@@ -6396,6 +6399,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::Eff
             self.0.shadows.into_into_dart().into_dart(),
             self.0.blur.into_into_dart().into_dart(),
             self.0.blur_radius.into_into_dart().into_dart(),
+            self.0.look.into_into_dart().into_dart(),
             self.0.dim_inactive.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -8436,6 +8440,7 @@ impl SseEncode for crate::api::config_mirror::Effects {
         <bool>::sse_encode(self.shadows, serializer);
         <bool>::sse_encode(self.blur, serializer);
         <u32>::sse_encode(self.blur_radius, serializer);
+        <String>::sse_encode(self.look, serializer);
         <f64>::sse_encode(self.dim_inactive, serializer);
     }
 }
