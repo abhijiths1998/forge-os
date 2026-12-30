@@ -32,6 +32,12 @@ keys never leave this computer. Updating a computer is `docs/UPDATES.md`.
    **Publish**, enter the computer's password. The password dialog names the
    version and the commit. It signs and uploads; nothing else is asked.
 
+Files go up four at a time, the largest first. What is already there and
+identical is not sent again, so a stopped upload goes on where it was; every
+file's size and SHA-256 are compared (fetched back where GitHub gives none)
+before the draft is published. The window shows the megabytes done and the
+speed. `utils/publish.sh window` builds the window again after a change to it.
+
 Without the window: `utils/publish.sh build VERSION`, `utils/publish.sh status`,
 `utils/publish.sh VERSION` (which also asks you to type the version before it
 uploads). `--channel early` publishes to the early channel.

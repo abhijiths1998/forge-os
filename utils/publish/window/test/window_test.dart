@@ -78,7 +78,7 @@ void main() {
   });
 
   testWidgets('the file being uploaded and how much is done are shown', (tester) async {
-    const said = 'uploading hearth-0.1.0-3-x86_64.pkg.tar.zst (58MB), file 3 of 66, 75 of 300 MB done';
+    const said = 'uploading at 4.2 MB/s: 3 of 66 files, 75 of 300 MB done';
     final fake = Fake(state(), prints: ['==> $said'])..running = Completer();
     await show(tester, fake);
     await tester.tap(find.text('Publish'));

@@ -4,6 +4,7 @@
 #
 #   utils/publish.sh setup            once: keep the key passwords (sudo), and
 #                                     add the Publish window to the launcher
+#   utils/publish.sh window           only the window again (no password)
 #   utils/publish.sh build VERSION    have GitHub build this commit
 #   utils/publish.sh status [VERSION] where that stands (--json for the window)
 #   utils/publish.sh VERSION          check what was built, sign it (asks for the
@@ -37,8 +38,26 @@ while (($#)); do
 done
 [[ $channel == stable || $channel == early ]] || die "--channel is stable or early"
 
+# The Publish window, built from this checkout and added to the launcher.
+build_window() {
+    echo "==> building the window"
+    local window="$ROOT/utils/publish/window" data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    (cd "$window" && flutter build linux --release --no-tree-shake-icons)
+    mkdir -p "$data/forge-publish/window" "$data/applications"
+    cp -R "$window"/build/linux/*/release/bundle/. "$data/forge-publish/window/"
+    cat >"$data/applications/org.forgeos.publish.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Publish Forge
+Comment=Publish a release of Forge OS
+Exec=env "FORGE_PUBLISH_CHECKOUT=$ROOT" "$data/forge-publish/window/forge_publish"
+Icon=system-software-update
+Categories=Development;
+DESKTOP
+}
+
 case $command in
-    -h | --help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,17p' "$0"; exit 0 ;;
     [0-9]*)
         [[ -z $version ]] || die "one version"
         exec "$ROOT/utils/release.sh" "$command" --from-github --channel "$channel" "${yes[@]}"
@@ -106,27 +125,14 @@ case $command in
         done
         commit=$(git -C "$ROOT" rev-parse HEAD)
         on_origin "$commit" || die "commit ${commit:0:12} is not on GitHub: push it first"
-        echo "==> building the window"
-        window="$ROOT/utils/publish/window"
-        (cd "$window" && flutter build linux --release --no-tree-shake-icons)
-        data="${XDG_DATA_HOME:-$HOME/.local/share}"
-        mkdir -p "$data/forge-publish/window" "$data/applications"
-        cp -R "$window"/build/linux/*/release/bundle/. "$data/forge-publish/window/"
-        cat >"$data/applications/org.forgeos.publish.desktop" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=Publish Forge
-Comment=Publish a release of Forge OS
-Exec=env "FORGE_PUBLISH_CHECKOUT=$ROOT" "$data/forge-publish/window/forge_publish"
-Icon=system-software-update
-Categories=Development;
-DESKTOP
+        build_window
         echo "==> the signing helper and the passwords (sudo asks for this computer's password)"
         # As the commit has it, not as the file is now: what runs as root is
         # what you can read on GitHub.
         script=$(git -C "$ROOT" show "$commit:utils/publish/install.sh") || die "commit ${commit:0:12} has no setup"
         sudo -- /usr/bin/bash -p -c "$script" forge-publish-setup install "$commit" "$HOME/.config/forge-release" "$REPO_NAME"
         ;;
+    window) build_window ;;
     forget)
         installed=/usr/local/lib/forge-publish/install.sh
         [[ -x $installed ]] || die "nothing is set up here"
