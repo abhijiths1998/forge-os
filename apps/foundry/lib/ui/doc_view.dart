@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/keys.dart';
+import '../doc/deck_session.dart';
 import '../doc/session.dart';
 import 'sheet_list.dart';
 import '../engine/engine.dart';
@@ -280,6 +281,9 @@ class _DocViewState extends State<DocView> {
       setState(() => _handle = _handleTo = null);
     } else {
       _mouse(1, _twips(e.localPosition), _clicks, _buttons);
+      if (e is PointerUpEvent && _clicks == 1 && _buttons == 1 && _modifiers == 0 && (e.localPosition - _lastClickAt).distance < 4) {
+        s.clickedSlide(_twips(e.localPosition));
+      }
     }
     _buttons = 0;
     _dragFrom = null;

@@ -6,6 +6,7 @@ import 'dart:async';
 // followed through moving, undo and saving. Needs FOUNDRY_ENGINE.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Offset;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/deck_session.dart';
@@ -420,6 +421,51 @@ void main() {
       final kept = [for (final n in zip.names) if (n.startsWith('ppt/notesSlides/') && n.endsWith('.xml')) zip.text(n)!].join();
       expect(kept, allOf(contains('Changed'), contains('Say hello'), contains('Then wave'), isNot(contains('Click to add'))));
       expect((await s.show()).map((i) => i.notes), ['Changed', 'Say hello\nThen wave', 'Say hello\nThen wave']);
+    });
+
+    test('from typing in the title, a click on an empty part of the text box moves the typing there', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      Future<void> wait([int ms = 700]) => Future<void>.delayed(Duration(milliseconds: ms));
+      Future<List<Object?>> box(int n, String get) => s.api([
+            {'call': ['controller', 'getCurrentPage'], 'let': 'page'},
+            {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+            {'call': ['shape', get], 'let': 'v'},
+            {'out': {r'$ref': 'v'}},
+          ]);
+      // As the view does a click: LibreOffice's, then ours.
+      Future<void> click(double x, double y) async {
+        final at = Offset(x * 1440 / 2540, y * 1440 / 2540);
+        for (final type in [0, 1]) {
+          s.engine.mouse(type, at.dx.round(), at.dy.round(), 1, 1, 0);
+        }
+        await s.clickedSlide(at);
+      }
+
+      for (final (fx, fy) in [(0.5, 0.5), (0.95, 0.05), (0.05, 0.95)]) {
+        s.run('.uno:InsertPage');
+        await s.settled();
+        final spots = <(double, double)>[];
+        for (var n = 0; n < 2; n++) {
+          final at = (await box(n, 'getPosition')).single as Map, size = (await box(n, 'getSize')).single as Map;
+          final (px, py) = n == 0 ? (0.5, 0.5) : (fx, fy);
+          spots.add(((at['X'] as int) + (size['Width'] as int) * px, (at['Y'] as int) + (size['Height'] as int) * py));
+        }
+        await click(spots[0].$1, spots[0].$2);
+        await wait();
+        s.engine.key(0, 'a'.codeUnitAt(0), 512);
+        s.engine.key(1, 'a'.codeUnitAt(0), 512);
+        await wait();
+        await click(spots[1].$1, spots[1].$2);
+        await wait();
+        s.engine.key(0, 'b'.codeUnitAt(0), 513);
+        s.engine.key(1, 'b'.codeUnitAt(0), 513);
+        await wait();
+        s.endTyping();
+        await wait();
+        expect([(await box(0, 'getString')).single, (await box(1, 'getString')).single], ['a', 'b'], reason: 'click at $fx, $fy');
+      }
     });
 
     test('a new presentation keeps them too, and opened again', () async {

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show Offset, Rect;
 
 import '../engine/engine.dart';
 import 'deck.dart';
@@ -140,6 +141,55 @@ extension DeckSession on DocSession {
     } on StepError {
       // Nothing left.
     }
+  }
+
+  /// A plain click at [at] (twips) on a slide. LibreOffice takes one on the
+  /// empty part of a box for a click on nothing, and what is typed next goes
+  /// back into the box typed in before; PowerPoint puts the caret where it was
+  /// clicked, so that is done here: the box is picked and opened (F2). Its
+  /// edge still only picks it, as before.
+  Future<void> clickedSlide(Offset at) async {
+    if (kind != DocKind.slides || closed) return;
+    await engine.values('.uno:ViewAnnotations');
+    // LibreOffice tells of what the click did a moment after doing it.
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+    final x = at.dx * 2540 / 1440, y = at.dy * 2540 / 1440;
+    try {
+      final count = (await api([page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+      // The top one first.
+      for (var n = count - 1; n >= 0; n--) {
+        final shape = [page, {'call': ['page', 'getByIndex', n], 'let': 'shape'}];
+        final got = await api([
+          ...shape,
+          {'call': ['shape', 'getShapeType'], 'let': 't'},
+          {'call': ['shape', 'getPosition'], 'let': 'p'},
+          {'call': ['shape', 'getSize'], 'let': 's'},
+          {'out': {r'$ref': 't'}},
+          {'out': {r'$ref': 'p'}},
+          {'out': {r'$ref': 's'}},
+        ]);
+        final from = got[1] as Map, size = got[2] as Map;
+        final box = Rect.fromLTWH((from['X'] as int).toDouble(), (from['Y'] as int).toDouble(), (size['Width'] as int).toDouble(), (size['Height'] as int).toDouble());
+        if (!box.contains(Offset(x, y))) continue;
+        final type = '${got[0]}';
+        if (!['TitleTextShape', 'OutlinerShape', 'SubtitleShape', 'TextShape'].any(type.endsWith)) return;
+        if (box.deflate(width * 2540 / 1440 * 0.012).contains(Offset(x, y)) && !_typingIn(box)) {
+          await api([...shape, {'call': ['controller', 'select', {r'$ref': 'shape'}]}]);
+          engine.key(0, 0, 769);
+          engine.key(1, 0, 769);
+        }
+        return;
+      }
+    } on StepError {
+      // Then the click was only LibreOffice's.
+    }
+  }
+
+  /// Whether the caret is in [box], in hundredths of a millimetre.
+  bool _typingIn(Rect box) {
+    final c = cursor;
+    return typing && c != null && box.inflate(200).contains(c.center * (2540 / 1440));
   }
 
   /// What is on the slide: each shape's type.
