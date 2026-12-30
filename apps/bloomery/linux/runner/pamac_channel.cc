@@ -219,9 +219,12 @@ void line_read(GObject* source, GAsyncResult* res, gpointer) {
   g_autofree gchar* line = g_data_input_stream_read_line_finish_utf8(
       G_DATA_INPUT_STREAM(source), res, &length, &error);
   if (line != nullptr) {
-    fl_method_channel_invoke_method(store->channel, "txOutput",
-                                    fl_value_new_string(line), nullptr,
-                                    nullptr, nullptr);
+    // Outside a terminal pamac says it can't ask there; the desktop asks.
+    if (strstr(line, "textual authentication agent") == nullptr) {
+      fl_method_channel_invoke_method(store->channel, "txOutput",
+                                      fl_value_new_string(line), nullptr,
+                                      nullptr, nullptr);
+    }
     read_line();
   }
   // End of output: transaction_done reports the exit status.
