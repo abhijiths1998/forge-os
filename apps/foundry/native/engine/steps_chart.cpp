@@ -5,6 +5,10 @@
 //                        type: Column, Bar, Line, Area, Pie or Scatter; range:
 //                        a sheet's cells ("A1:C4") or ""; table: as chart.get
 //                        gave it, lines joined by "\n", or ""
+//   chart.theme a… o…    every slide's chart: a series (a pie's slice) in one
+//                        of the colours o gets the accent a (six) at the same
+//                        place; -> "slide shape series point was is" each
+//   chart.paint line…    "slide shape series point colour" given back
 #include "uno.h"
 
 #include <com/sun/star/chart/XChartDataArray.hpp>
@@ -18,6 +22,8 @@
 #include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
 #include <com/sun/star/lang/XComponent.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
+#include <com/sun/star/drawing/XDrawPages.hpp>
+#include <com/sun/star/drawing/XDrawPagesSupplier.hpp>
 #include <com/sun/star/drawing/XDrawView.hpp>
 #include <com/sun/star/embed/XEmbeddedObject.hpp>
 #include <com/sun/star/embed/EmbedStates.hpp>
@@ -321,6 +327,88 @@ void chartSet(Call& c) {
       [context = c.context, chart, cells, holder, after] { restore(context, chart, cells, holder, after); });
 }
 
+/// The chart in shape [shape] of slide [slide], or nothing.
+Reference<XChartDocument> chartAt(Call& c, sal_Int32 slide, sal_Int32 shape) {
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> page(doc->getDrawPages()->getByIndex(slide), UNO_QUERY_THROW);
+  if (shape >= page->getCount()) return {};
+  Reference<css::beans::XPropertySet> look = at<css::beans::XPropertySet>(page, shape);
+  Reference<css::lang::XServiceInfo> info(look, UNO_QUERY);
+  if (!info.is() || !info->supportsService(u("com.sun.star.drawing.OLE2Shape"))) return {};
+  return Reference<XChartDocument>(get<Reference<css::frame::XModel>>(look, "Model"), UNO_QUERY);
+}
+
+std::vector<Reference<css::chart2::XDataSeries>> seriesOf(const Reference<XChartDocument>& chart) {
+  std::vector<Reference<css::chart2::XDataSeries>> out;
+  Reference<css::chart2::XChartDocument> two(chart, UNO_QUERY);
+  if (!two.is()) return out;
+  Reference<css::chart2::XCoordinateSystemContainer> systems(two->getFirstDiagram(), UNO_QUERY_THROW);
+  for (const auto& system : systems->getCoordinateSystems()) {
+    Reference<css::chart2::XChartTypeContainer> types(system, UNO_QUERY_THROW);
+    for (const auto& type : types->getChartTypes()) {
+      Reference<css::chart2::XDataSeriesContainer> all(type, UNO_QUERY_THROW);
+      for (const auto& series : all->getDataSeries()) out.push_back(series);
+    }
+  }
+  return out;
+}
+
+void chartTheme(Call& c) {
+  if (c.a.size() < 6) fail("a theme needs six accents");
+  std::vector<sal_Int32> colours;
+  for (const std::string& a : c.a) colours.push_back(sal_Int32(strtoul(a.c_str(), nullptr, 16)));
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
+  for (sal_Int32 slide = 0; slide < pages->getCount(); ++slide) {
+    Reference<css::container::XIndexAccess> page(pages->getByIndex(slide), UNO_QUERY_THROW);
+    for (sal_Int32 shape = 0; shape < page->getCount(); ++shape) {
+      Reference<XChartDocument> chart = chartAt(c, slide, shape);
+      if (!chart.is()) continue;
+      Reference<css::chart::XChartDataArray> data(chart->getData(), UNO_QUERY_THROW);
+      const sal_Int32 rows = data->getData().getLength();
+      bool changed = false;
+      sal_Int32 n = 0;
+      for (const auto& series : seriesOf(chart)) {
+        Reference<css::beans::XPropertySet> whole(series, UNO_QUERY_THROW);
+        const bool slices = get<bool>(whole, "VaryColorsByPoint");
+        for (sal_Int32 point = slices ? 0 : -1; point < (slices ? rows : 0); ++point) {
+          Reference<css::beans::XPropertySet> look = point < 0 ? whole : series->getDataPointByIndex(point);
+          const sal_Int32 was = get<sal_Int32>(look, "Color");
+          for (size_t k = 6; k < colours.size(); ++k) {
+            if (colours[k] != was) continue;
+            const sal_Int32 is = colours[(k - 6) % 6];
+            if (is != was) {
+              set(look, "Color", is);
+              char line[96];
+              snprintf(line, sizeof line, "%d %d %d %d %d %d", slide, shape, n, point, was, is);
+              c.out.push_back(line);
+              changed = true;
+            }
+            break;
+          }
+        }
+        ++n;
+      }
+      if (changed) redraw(c.context, chart, {});
+    }
+  }
+}
+
+void chartPaint(Call& c) {
+  for (const std::string& line : c.a) {
+    int slide, shape, n, point, colour;
+    if (sscanf(line.c_str(), "%d %d %d %d %d", &slide, &shape, &n, &point, &colour) != 5) continue;
+    Reference<XChartDocument> chart = chartAt(c, slide, shape);
+    if (!chart.is()) continue;
+    auto all = seriesOf(chart);
+    if (n >= static_cast<int>(all.size())) continue;
+    Reference<css::beans::XPropertySet> look =
+        point < 0 ? Reference<css::beans::XPropertySet>(all[n], UNO_QUERY_THROW) : all[n]->getDataPointByIndex(point);
+    set(look, "Color", sal_Int32(colour));
+    redraw(c.context, chart, {});
+  }
+}
+
 }  // namespace
 
 bool chartStep(const std::string& name, Call& c) {
@@ -328,6 +416,10 @@ bool chartStep(const std::string& name, Call& c) {
     chartGet(c);
   else if (name == "chart.set")
     chartSet(c);
+  else if (name == "chart.theme")
+    chartTheme(c);
+  else if (name == "chart.paint")
+    chartPaint(c);
   else
     return false;
   return true;

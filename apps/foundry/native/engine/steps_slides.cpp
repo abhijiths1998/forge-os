@@ -3,6 +3,12 @@
 //                        "appear" or "fade"
 //   anim.clear           takes the slide's entrances away
 //   anim.list            -> one line per entrance on the slide, in order
+//   theme.colours name c… gives every master slide these twelve colours, and
+//                        all that follows a theme colour on its slides with it,
+//                        as one entry "name" in Undo's list; -> "1",
+//                        or "0" where there was nothing to change
+//   theme.prompts        -> where slides only show prompts, a line each
+//   theme.prompts line…  makes those prompts again after a change of theme
 //   notes.get slide      -> the speaker's notes of that slide, one answer
 //   notes.set slide text writes them, one entry in Undo's list
 #include "uno.h"
@@ -18,6 +24,8 @@
 #include <com/sun/star/drawing/XDrawPage.hpp>
 #include <com/sun/star/drawing/XDrawPagesSupplier.hpp>
 #include <com/sun/star/drawing/XDrawView.hpp>
+#include <com/sun/star/document/XUndoManager.hpp>
+#include <com/sun/star/document/XUndoManagerSupplier.hpp>
 #include <com/sun/star/drawing/XShape.hpp>
 #include <com/sun/star/drawing/XShapes.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
@@ -27,6 +35,15 @@
 #include <com/sun/star/script/XInvocation.hpp>
 #include <com/sun/star/text/XTextRange.hpp>
 #include <com/sun/star/view/XSelectionSupplier.hpp>
+
+#include <dlfcn.h>
+
+#include <future>
+#include <memory>
+
+namespace model {
+class ColorSet;
+}
 
 namespace foundry {
 namespace {
@@ -152,17 +169,23 @@ void list(Call& c) {
       }
 }
 
+/// Calls [method], with no arguments, of an object whose interface no header
+/// of ours has.
+Any invoke(Call& c, Any on, const char* method) {
+  Reference<css::lang::XSingleServiceFactory> wrap(
+      c.context->getServiceManager()->createInstanceWithContext(u("com.sun.star.script.Invocation"), c.context), UNO_QUERY_THROW);
+  Reference<css::script::XInvocation> call(wrap->createInstanceWithArguments(Sequence<Any>(&on, 1)), UNO_QUERY_THROW);
+  Sequence<sal_Int16> at;
+  Sequence<Any> back;
+  return call->invoke(u(method), Sequence<Any>(), at, back);
+}
+
 /// The box that holds a slide's notes, on its notes page. That page is asked
 /// for by name, as no header of ours has its interface.
 Reference<css::drawing::XShape> notesBox(Call& c, sal_Int32 slide) {
   Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
   Any page = doc->getDrawPages()->getByIndex(slide);
-  Reference<css::lang::XSingleServiceFactory> wrap(
-      c.context->getServiceManager()->createInstanceWithContext(u("com.sun.star.script.Invocation"), c.context), UNO_QUERY_THROW);
-  Reference<css::script::XInvocation> call(wrap->createInstanceWithArguments(Sequence<Any>(&page, 1)), UNO_QUERY_THROW);
-  Sequence<sal_Int16> at;
-  Sequence<Any> back;
-  Reference<css::container::XIndexAccess> shapes(call->invoke(u("getNotesPage"), Sequence<Any>(), at, back), UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> shapes(invoke(c, page, "getNotesPage"), UNO_QUERY_THROW);
   for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
     Reference<css::drawing::XShape> shape(shapes->getByIndex(i), UNO_QUERY);
     if (shape.is() && shape->getShapeType() == u("com.sun.star.presentation.NotesShape")) return shape;
@@ -195,6 +218,129 @@ void notesSet(Call& c) {
   remember(c, "Edit notes", [box, was] { write(box, was); }, [box, now] { write(box, now); });
 }
 
+/// A function of the LibreOffice already loaded, by its C++ name.
+template <class F>
+F found(const char* name) {
+  void* f = dlsym(RTLD_DEFAULT, name);
+  if (!f) fail("this LibreOffice cannot change a theme's colours");
+  return reinterpret_cast<F>(f);
+}
+
+/// The places on slides and notes pages that still only show their prompt
+/// ("Click to add Title"), as "slide side shape"; side 1 is the notes page.
+/// Given such lines, makes those prompts again: painting a slide anew turns a
+/// prompt into words of its own, which would be shown and saved.
+void prompts(Call& c) {
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
+  const OUString name = u("IsEmptyPresentationObject");
+  auto side = [&](sal_Int32 p, int notes) {
+    Any page = pages->getByIndex(p);
+    return Reference<css::container::XIndexAccess>(notes ? invoke(c, page, "getNotesPage") : page, UNO_QUERY_THROW);
+  };
+  for (const std::string& line : c.a) {
+    int p, notes, i;
+    if (sscanf(line.c_str(), "%d %d %d", &p, &notes, &i) != 3 || p >= pages->getCount()) continue;
+    Reference<css::container::XIndexAccess> shapes = side(p, notes);
+    if (i >= shapes->getCount()) continue;
+    Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(shapes, i);
+    bool empty = false;
+    if ((shape->getPropertyValue(name) >>= empty) && empty) continue;
+    // With words first: LibreOffice makes the prompt from the text object the
+    // shape has, and crashes where Undo has left it none.
+    Reference<css::text::XTextRange> words(shape, UNO_QUERY);
+    if (words.is()) words->setString(u(" "));
+    shape->setPropertyValue(name, Any(true));
+  }
+  if (!c.a.empty()) return;
+  for (sal_Int32 p = 0; p < pages->getCount(); ++p)
+    for (int notes = 0; notes < 2; ++notes) {
+      Reference<css::container::XIndexAccess> shapes = side(p, notes);
+      for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
+        Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(shapes, i);
+        bool empty = false;
+        if (shape.is() && shape->getPropertySetInfo()->hasPropertyByName(name) && (shape->getPropertyValue(name) >>= empty) && empty)
+          c.out.push_back(std::to_string(p) + " " + std::to_string(notes) + " " + std::to_string(i));
+      }
+    }
+}
+
+/// Runs [work] on LibreOffice's own thread and waits for it. What is called
+/// there past UNO takes no lock of its own: from this thread it would change a
+/// slide while LibreOffice paints it, and LibreOffice then crashes.
+void onItsThread(Call& c, const std::function<void()>& work) {
+  auto done = std::make_shared<std::promise<void>>();
+  std::future<void> ended = done->get_future();
+  onLibreOffice(c.context, [done, work] {
+    try {
+      work();
+      done->set_value();
+    } catch (...) {
+      done->set_exception(std::current_exception());
+    }
+  });
+  ended.get();
+}
+
+/// A theme's colours are not to be had through UNO. This is what LibreOffice's
+/// own theme picker does: each master slide's theme gets the colours, and every
+/// style, shape, table and text on it and its slides that names a theme colour
+/// is painted anew. The arguments are the twelve colours in the file's order:
+/// dk1 lt1 dk2 lt2 accent1…6 hlink folHlink.
+void themeColours(Call& c) {
+  if (c.a.size() != 13) fail("a theme needs twelve colours");
+  auto make = found<void (*)(void*, const OUString&)>("_ZN5model8ColorSetC1ERKN3rtl8OUStringE");
+  auto add = found<void (*)(void*, int, sal_uInt32)>("_ZN5model8ColorSet3addENS_14ThemeColorTypeE5Color");
+  auto page = found<void* (*)(const Reference<css::drawing::XDrawPage>&)>(
+      "_Z23GetSdrPageFromXDrawPageRKN3com3sun4star3uno9ReferenceINS1_7drawing9XDrawPageEEE");
+  auto shellOf = found<void* (*)(const Reference<css::uno::XInterface>&)>(
+      "_ZN14SfxObjectShell21GetShellFromComponentERKN3com3sun4star3uno9ReferenceINS3_10XInterfaceEEE");
+  auto begin = found<void (*)(void*, void*, void*)>("_ZN2sd17ThemeColorChangerC1EP7SdrPagePNS_12DrawDocShellE");
+  auto apply = found<void (*)(void*, const std::shared_ptr<model::ColorSet>&)>(
+      "_ZN2sd17ThemeColorChanger5applyERKSt10shared_ptrIN5model8ColorSetEE");
+  auto finish = found<void (*)(void*)>("_ZN2sd17ThemeColorChangerD1Ev");
+  // More room than either has members; the theme keeps the colour set, and the
+  // name inside it, for as long as the document.
+  std::shared_ptr<void> held(::operator new(256), [](void* p) { ::operator delete(p); });
+  make(held.get(), u("Foundry"));
+  for (int i = 0; i < 12; ++i) add(held.get(), i, sal_uInt32(strtoul(c.a[i + 1].c_str(), nullptr, 16)));
+  const std::shared_ptr<model::ColorSet> colours(held, static_cast<model::ColorSet*>(held.get()));
+  bool made = false;
+  onItsThread(c, [&] {
+    void* shell = shellOf(c.doc);
+    if (!shell) fail("this presentation's colours cannot be changed");
+    Reference<css::container::XIndexAccess> masters(invoke(c, Any(c.doc), "getMasterPages"), UNO_QUERY_THROW);
+    // All of it one entry in Undo's list under a name of its own, which
+    // LibreOffice then takes back as exactly as it made it. (Not to be had by
+    // locking the list: the change then crashes LibreOffice later.)
+    Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY_THROW);
+    Reference<css::document::XUndoManager> undo = supplier->getUndoManager();
+    undo->enterUndoContext(u(c.arg(0)));
+    struct Leave {
+      Reference<css::document::XUndoManager> undo;
+      ~Leave() {
+        try {
+          if (undo.is()) undo->leaveUndoContext();
+        } catch (const css::uno::Exception&) {
+        }
+      }
+    } leave{undo};
+    for (sal_Int32 i = 0; i < masters->getCount(); ++i) {
+      void* master = page(at<css::drawing::XDrawPage>(masters, i));
+      if (!master) continue;
+      alignas(16) unsigned char changer[256] = {};
+      begin(changer, master, shell);
+      apply(changer, colours);
+      finish(changer);
+    }
+    undo->leaveUndoContext();
+    leave.undo.clear();
+    // A change that changed nothing leaves no entry.
+    made = undo->isUndoPossible() && undo->getCurrentUndoActionTitle() == u(c.arg(0));
+  });
+  c.out.push_back(made ? "1" : "0");
+}
+
 }  // namespace
 
 bool slideStep(const std::string& name, Call& c) {
@@ -208,6 +354,10 @@ bool slideStep(const std::string& name, Call& c) {
     notesGet(c);
   else if (name == "notes.set")
     notesSet(c);
+  else if (name == "theme.prompts")
+    prompts(c);
+  else if (name == "theme.colours")
+    themeColours(c);
   else
     return false;
   return true;
