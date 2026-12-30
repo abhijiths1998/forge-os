@@ -45,6 +45,8 @@ export PATH=$W/bin:$PATH
 
 fresh() {
     rm -rf "$R" "$W/calls" "$W"/refuse-* "$W/rows" "$W/nobody"
+    mkdir -p "$R/usr/lib/systemd/system"
+    : >"$R/usr/lib/systemd/system/sddm.service"; : >"$R/usr/lib/systemd/system/forge-greetd.service"
     mkdir -p "$R/etc/systemd/system" "$R/etc/pam.d" "$R/etc/sddm.conf.d" "$R/usr/share/wayland-sessions"
     : >"$R/etc/pam.d/forge-greetd"; : >"$R/etc/pam.d/forge-greeter"
     : >"$R/usr/share/wayland-sessions/hearth.desktop"
@@ -135,6 +137,45 @@ is "homed and empty-shell accounts have one" "1000 1001 60100" "$(ls "$R/var/lib
 printf '%s\n' 'asha:x:1000:1000:Asha:/home/asha:/bin/bash' >"$W/rows"
 forge-login folders
 is "gone accounts' folders go" "1000" "$(ls "$R/var/lib/forge-login/users" | tr '\n' ' ' | sed 's/ $//')"
+
+# --- cut short after any command ---
+# The script is killed before its Nth command, for every N: the display
+# manager is a unit that exists, and ours never without being able to start.
+cat >"$W/cut" <<'CUT'
+if [[ $0 == */forge-login && -n ${CUT_AT:-} ]]; then
+    n=0
+    set -T
+    trap 'n=$((n + 1)); if ((n >= CUT_AT)); then : >"$CUT_MARK"; kill -9 $$; fi' DEBUG
+fi
+CUT
+starts_something() {
+    local t
+    t=$(readlink "$R/etc/systemd/system/display-manager.service") || return 1
+    [[ -f $R$t ]] || return 1
+    [[ $t != */forge-greetd.service || ( ! -e $R/var/lib/forge-login/fallback && -f $conf ) ]]
+}
+for how in enable disable fallback; do
+    bad="" n=0
+    while ((n < 600)); do
+        n=$((n + 1))
+        fresh
+        [[ $how == enable ]] || forge-login enable >/dev/null
+        rm -f "$W/cut-done"
+        { CUT_AT=$n CUT_MARK=$W/cut-done BASH_ENV=$W/cut forge-login "$how" >/dev/null 2>&1; } 2>/dev/null
+        starts_something || bad+=" $n"
+        # And running it again finishes the job.
+        forge-login "$how" >/dev/null 2>&1
+        starts_something || bad+=" $n-again"
+        [[ -e $W/cut-done ]] || break
+    done
+    is "$how cut short anywhere" "" "$bad"
+    is "$how was really cut, more than ten places" yes "$( ((n > 10 && n < 600)) && echo yes || echo "$n")"
+done
+fresh; forge-login enable >/dev/null
+is "never disables the old one first" "" "$(grep '^disable' "$W/calls")"
+forge-login autologin asha; forge-login enable >/dev/null
+is "enable again keeps autologin" 'command = "/usr/bin/hearth-comp --run-session hearth.desktop" user = "asha" ' "$(initial)"
+is "and what to go back to" sddm.service "$(cat "$R/var/lib/forge-login/previous")"
 
 # --- the watchdog ---
 fresh; forge-login enable >/dev/null

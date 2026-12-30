@@ -10,6 +10,14 @@ changes nothing.
 | `forge-login status` | `forge`, `sddm`, `other` or `fallback` |
 | `forge-login autologin USER [SESSION]` / `off` | autologin under greetd |
 
+Each switch replaces `display-manager.service` in one step, so a power cut
+leaves one login screen or the other. `enable` is safe to repeat.
+
+**Who calls `enable`:** Rekindle, once an update is marked good (again at each
+start if it failed). A fresh installation is not an update, so the installer
+calls it: `profile/airootfs/usr/local/bin/forge-postinstall.sh`, after it
+removes the live session's autologin.
+
 **From a black screen:** Ctrl+Alt+F3, log in, `sudo forge-login disable`,
 restart. SDDM stays installed.
 

@@ -133,6 +133,14 @@ autologin() { # user session | off
     write_config "$1" "$session"
 }
 
+# The display manager from the next start, in one step: `enable --force`
+# renames the new link over the old, so there is never none, whatever cuts it
+# short. (Never `disable` the old one first; it is only its link.)
+choose() {
+    systemctl enable --force "$1" || return 1
+    sync
+}
+
 ready() {
     local what
     for what in greetd hearth-comp systemd-cat; do
@@ -154,7 +162,11 @@ enable)
     folders
     rm -f "$S/fallback" "$S/failures" "$S/greeter/up" "$S/greeter/tried"
     was=$(current)
-    if [[ $was != "$OURS" ]]; then
+    # Safe to repeat: chosen already, only what is missing is made.
+    if [[ $was == "$OURS" ]]; then
+        [[ -f $CONF ]] || write_config
+        sync
+    else
         echo "${was:-sddm.service}" >"$S/previous"
         login=()
         read -r -a login <<<"$(sddm_autologin)"
@@ -163,11 +175,9 @@ enable)
         else
             write_config
         fi
-        [[ -z $was ]] || systemctl disable "$was"
-        if ! systemctl enable --force "$OURS"; then
-            systemctl enable --force "$(previous)" || true
-            die "could not enable $OURS; $(previous) stays"
-        fi
+        # What it needs is on the disk before it is chosen.
+        sync
+        choose "$OURS" || die "could not enable $OURS; ${was:-nothing} stays the login screen"
     fi
     echo "Forge's login screen starts from the next start. To go back: sudo forge-login disable"
     ;;
@@ -185,15 +195,20 @@ disable | fallback)
         fi
         exit 0
     fi
-    [[ $1 == fallback ]] && { install -d -m 755 "$S"; : >"$S/fallback"; }
+    # The mark that keeps ours from starting is made after the other one is
+    # chosen: cut short in between, there is still a login screen that runs.
+    mark() {
+        [[ $1 != fallback ]] || { install -d -m 755 "$S"; : >"$S/fallback"; sync; }
+    }
     back=$(previous)
-    systemctl disable "$OURS" || true
-    if ! systemctl enable --force "$back"; then
+    if ! choose "$back"; then
+        mark "$1"
         # Nothing to go back to: a text login is better than none.
         systemctl enable --force getty@tty1.service || true
         [[ $1 != fallback ]] || systemctl start --no-block getty@tty1.service
         die "could not enable $back; a text login is on tty1"
     fi
+    mark "$1"
     if [[ $1 == fallback ]]; then
         systemctl start --no-block "$back"
     else
