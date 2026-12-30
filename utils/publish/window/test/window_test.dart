@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -13,6 +14,9 @@ class Fake {
   final int code;
   final calls = <String>[];
 
+  /// Set: the command is still running until this completes.
+  Completer<void>? running;
+
   Future<int> run(List<String> args, void Function(String) line) async {
     calls.add(args.join(' '));
     if (args.first == 'status') {
@@ -20,6 +24,7 @@ class Fake {
       return 0;
     }
     prints.forEach(line);
+    await running?.future;
     return code;
   }
 }
@@ -70,6 +75,20 @@ void main() {
     await tester.tap(find.text('Publish'));
     await tester.pumpAndSettle();
     expect(tester.widget<SelectableText>(find.byKey(const ValueKey('error'))).data, 'the password was not given: nothing was signed');
+  });
+
+  testWidgets('the file being uploaded and how much is done are shown', (tester) async {
+    const said = 'uploading hearth-0.1.0-3-x86_64.pkg.tar.zst (58MB), file 3 of 66, 75 of 300 MB done';
+    final fake = Fake(state(), prints: ['==> $said'])..running = Completer();
+    await show(tester, fake);
+    await tester.tap(find.text('Publish'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.widget<Text>(find.byKey(const ValueKey('progress'))).data, said);
+    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, 0.25);
+    expect(find.textContaining('This step: 0:0'), findsOneWidget);
+    fake.running!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
   testWidgets('without a build the button asks GitHub for one', (tester) async {

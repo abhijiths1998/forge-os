@@ -403,18 +403,23 @@ ship() {
     # there is it published, in one step, and only then the list that points at it.
     on_github() { gh release view "$tag" --repo "$REPO_NAME" --json assets --jq '.assets[] | "\(.name) \(.size) \(.digest)"'; }
     publish() {
-        local f name line have want=" " latest=--latest
+        local f name line have want=" " latest=--latest n=0 size=0 all=0 sent=0
         [[ -n $draft ]] || gh release create "$tag" --repo "$REPO_NAME" --draft --title "Forge $version" --notes-file "$notes" \
             --target "$(git -C "$ROOT" rev-parse HEAD)"
         have=$(on_github)
+        for f in "${assets[@]}"; do all=$((all + $(stat -c %s "$f"))); done
         for f in "${assets[@]}"; do
             name=$(basename "$f")
             want+="$name "
-            line="$name $(stat -c %s "$f") sha256:$(sum "$f")"
+            n=$((n + 1)) sent=$((sent + size)) size=$(stat -c %s "$f")
+            line="$name $size sha256:$(sum "$f")"
             ! grep -qxF "$line" <<<"$have" || continue
+            # The window reads how far it is from this line.
+            echo "==> uploading $name ($(numfmt --to=si "$size")B), file $n of ${#assets[@]}, $((sent / 1000000)) of $((all / 1000000)) MB done"
             gh release upload "$tag" --repo "$REPO_NAME" --clobber "$f" ||
                 die "the upload stopped. $tag is still a draft: run the same command again to finish it"
         done
+        echo "==> checking what GitHub has, then making it public"
         # What an earlier try left and this one has no use for.
         while read -r name _; do
             [[ -z $name || $want == *" $name "* ]] || gh release delete-asset "$tag" "$name" --repo "$REPO_NAME" --yes

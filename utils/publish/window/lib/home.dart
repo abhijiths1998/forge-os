@@ -93,9 +93,11 @@ class Home extends StatelessWidget {
             ),
             if (busy) ...[
               const SizedBox(height: 14),
-              LinearProgressIndicator(color: p.accent, backgroundColor: p.hover),
+              LinearProgressIndicator(value: s.part, color: p.accent, backgroundColor: p.hover),
               const SizedBox(height: 6),
-              Text(s.progress.isEmpty ? '${s.working}...' : s.progress, style: _small),
+              Text(s.progress.isEmpty ? '${s.working}...' : s.progress, key: const ValueKey('progress'), style: _small),
+              // It counts on while one big file is under way: slow, not stuck.
+              Text('This step: ${s.since.inMinutes}:${'${s.since.inSeconds % 60}'.padLeft(2, '0')}', style: _small),
             ],
             if (s.error != null) ...[
               const SizedBox(height: 14),

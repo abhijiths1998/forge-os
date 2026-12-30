@@ -39,6 +39,14 @@ class Publisher extends ChangeNotifier {
   /// The command that is running, in words.
   String? working;
   String progress = '';
+
+  /// How much of the upload is done, 0 to 1; null while nobody can say.
+  double? part;
+
+  /// How long the step in [progress] has been going on.
+  Duration get since => _step.elapsed;
+  final _step = Stopwatch();
+  Timer? _second;
   String? error;
   final List<String> log = [];
 
@@ -98,19 +106,32 @@ class Publisher extends ChangeNotifier {
     if (working != null) return;
     working = what;
     progress = '';
+    part = null;
     error = null;
     log.clear();
+    _step
+      ..reset()
+      ..start();
+    _second = Timer.periodic(const Duration(seconds: 1), (_) => notifyListeners());
     notifyListeners();
     var said = '';
     final code = await script(args, (l) {
       log.add(l);
-      if (l.startsWith('==> ')) progress = l.substring(4);
+      if (l.startsWith('==> ')) {
+        progress = l.substring(4);
+        _step.reset();
+        final done = RegExp(r'(\d+) of (\d+) MB done$').firstMatch(l);
+        final all = done == null ? 0 : int.parse(done[2]!);
+        part = all == 0 ? null : (int.parse(done![1]!) / all).clamp(0.0, 1.0);
+      }
       // What release.sh and publish.sh say when they stop.
       final stop = RegExp(r'^(release|publish|publish helper|rekindle-release): (.*)').firstMatch(l);
       if (stop != null) said = stop[2]!;
       notifyListeners();
     });
     working = null;
+    _second?.cancel();
+    _step.stop();
     if (code != 0) {
       error = said.isNotEmpty ? said : (log.isNotEmpty ? log.last : 'It stopped without saying why.');
     }
@@ -120,6 +141,7 @@ class Publisher extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _second?.cancel();
     super.dispose();
   }
 }

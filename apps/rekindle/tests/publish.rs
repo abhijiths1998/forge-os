@@ -393,6 +393,9 @@ fn a_release_built_on_github_is_signed_and_published_like_one_built_here() {
     let out = d.publish("2.0");
     assert!(out.status.success(), "{}", text(&out));
     assert!(!text(&out).contains(KEY_PASSWORD));
+    // Every file is named as it goes up, which the window shows.
+    let assets = names(&d.dir.join("gh/releases/v2.0/assets")).len();
+    assert_eq!(text(&out).lines().filter(|l| l.starts_with("==> uploading ") && l.ends_with(" MB done")).count(), assets);
     let shown = read(d.dir.join("pkexec.log"));
     assert_eq!(shown, format!("/usr/local/lib/forge-publish/helper sign 2.0 {} stable\n", d.head()));
     let v20 = d.dir.join("gh/releases/v2.0/assets");
