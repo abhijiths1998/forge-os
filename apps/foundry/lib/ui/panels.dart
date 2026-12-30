@@ -324,7 +324,8 @@ class _FormulaBarState extends State<FormulaBar> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           SizedBox(
-            width: 90,
+            // Room for a range: "AA1000:XFD1048576".
+            width: 150,
             child: TextField(
               controller: _address,
               focusNode: _addressFocus,
@@ -355,7 +356,7 @@ class _FormulaBarState extends State<FormulaBar> {
           Align(
             alignment: Alignment.centerLeft,
             child: Container(
-              margin: const EdgeInsets.only(left: 120, top: 2),
+              margin: const EdgeInsets.only(left: 180, top: 2),
               constraints: const BoxConstraints(maxWidth: 460, maxHeight: 200),
               decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(10)),
               child: ListView(shrinkWrap: true, children: [

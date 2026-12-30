@@ -151,7 +151,7 @@ class _DocViewState extends State<DocView> {
     if (s.cursor != _lastCursor) {
       _lastCursor = s.cursor;
       _cursorOn = true;
-      _follow(s.cursor);
+      if (s.editPart == null || s.editPart == s.part) _follow(s.cursor);
     }
     if (s.cell != _lastCell) {
       _lastCell = s.cell;

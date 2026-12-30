@@ -9,6 +9,7 @@ import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/session.dart';
 import '../doc/sheet_ops.dart';
+import 'dialogs.dart';
 import 'doc_view.dart';
 
 const headerHeight = 22.0, headerWidth = 46.0;
@@ -125,6 +126,56 @@ class _SheetFrameState extends State<SheetFrame> {
     s.look('.uno:GoToCell', {'ToPoint': ('string', range)});
   }
 
+  /// What a right click on a column's or row's head offers.
+  Future<void> _menu(bool column, Band b, Offset at) async {
+    final p = widget.palette;
+    final what = column ? 'columns' : 'rows';
+    PopupMenuItem<String> item(String value, String label) =>
+        PopupMenuItem(value: value, height: 34, child: Text(label, style: TextStyle(fontSize: 13, color: p.text)));
+    final choice = await showMenu<String>(
+      context: context,
+      color: p.surface,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        item('insert', column ? 'Insert columns left' : 'Insert rows above'),
+        item('delete', 'Delete $what'),
+        const PopupMenuDivider(height: 6),
+        item('hide', 'Hide $what'),
+        item('show', 'Show hidden $what'),
+        const PopupMenuDivider(height: 6),
+        item('size', column ? 'Column width…' : 'Row height…'),
+        item('fit', column ? 'Fit width to contents' : 'Fit height to contents'),
+      ],
+    );
+    if (choice == null || s.closed || !mounted) return;
+    switch (choice) {
+      case 'insert':
+        s.run(column ? '.uno:InsertColumnsBefore' : '.uno:InsertRowsBefore');
+      case 'delete':
+        s.run(column ? '.uno:DeleteColumns' : '.uno:DeleteRows');
+      case 'hide' || 'show':
+        hideBands(s.engine, columns: column, hide: choice == 'hide');
+        s.touched();
+      case 'size':
+        final typed = await prompt(context, p, column ? 'Column width' : 'Row height', ['Millimetres'],
+            initial: [((b.end - b.start) * 25.4 / 1440).toStringAsFixed(1)]);
+        final mm = double.tryParse(typed?.first.trim().replaceAll(',', '.') ?? '');
+        if (mm == null || s.closed) return;
+        _size(column, (mm * 100).round());
+      case 'fit':
+        _fit(column);
+    }
+    _asked = '';
+    _stale();
+  }
+
+  /// [hundredths] of a millimetre, for the columns or rows that are selected.
+  void _size(bool column, int hundredths) => s.run(column ? '.uno:ColumnWidth' : '.uno:RowHeight',
+      {column ? 'ColumnWidth' : 'RowHeight': ('unsigned short', hundredths.clamp(100, 60000))});
+
+  void _fit(bool column) =>
+      s.run(column ? '.uno:SetOptimalColumnWidthDirect' : '.uno:SetOptimalRowHeight', column ? null : {'RowHeight': ('unsigned short', 0)});
+
   /// The band whose far edge is within reach of [at] (twips).
   int? _edge(List<Band> list, double at) {
     for (var i = 0; i < list.length; i++) {
@@ -165,27 +216,13 @@ class _SheetFrameState extends State<SheetFrame> {
         if (c == null || !(column ? b.start < c.right - 1 && b.end > c.left + 1 : b.start < c.bottom - 1 && b.end > c.top + 1)) {
           _select(b, column);
         }
-        final what = column ? 'columns' : 'rows';
-        final hide = await showMenu<bool>(
-          context: context,
-          color: p.surface,
-          position: RelativeRect.fromLTRB(d.globalPosition.dx, d.globalPosition.dy, d.globalPosition.dx, d.globalPosition.dy),
-          items: [
-            PopupMenuItem(value: true, height: 34, child: Text('Hide $what')),
-            PopupMenuItem(value: false, height: 34, child: Text('Show hidden $what')),
-          ],
-        );
-        if (hide == null || s.closed) return;
-        hideBands(s.engine, columns: column, hide: hide);
-        s.touched();
-        _asked = '';
-        _stale();
+        await _menu(column, b, d.globalPosition);
       },
       onDoubleTapDown: (d) {
         final i = _edge(list, twips(d.localPosition));
         if (i == null) return;
         _select(list[i], column);
-        s.run(column ? '.uno:SetOptimalColumnWidthDirect' : '.uno:SetOptimalRowHeight', column ? null : {'RowHeight': ('unsigned short', 0)});
+        _fit(column);
         _asked = '';
       },
       onPanDown: (d) => _resizing = _edge(list, twips(d.localPosition)),
@@ -196,10 +233,8 @@ class _SheetFrameState extends State<SheetFrame> {
         final i = _resizing;
         if (i != null && i < list.length && _to > 0) {
           // Twips to hundredths of a millimetre.
-          final size = ((_to - list[i].start) * 2540 / 1440).round().clamp(100, 60000);
           _select(list[i], column);
-          s.run(column ? '.uno:ColumnWidth' : '.uno:RowHeight',
-              {column ? 'ColumnWidth' : 'RowHeight': ('unsigned short', size)});
+          _size(column, ((_to - list[i].start) * 2540 / 1440).round());
           _asked = '';
           _stale();
         }
