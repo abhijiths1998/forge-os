@@ -11,6 +11,7 @@
 //   theme.prompts line…  makes those prompts again after a change of theme
 //   notes.get slide      -> the speaker's notes of that slide, one answer
 //   notes.set slide text writes them, one entry in Undo's list
+//   notes.auto           -> what on the notes pages has no colour of its own
 #include "uno.h"
 
 #include <com/sun/star/animations/AnimationFill.hpp>
@@ -218,6 +219,47 @@ void notesSet(Call& c) {
   remember(c, "Edit notes", [box, was] { write(box, was); }, [box, now] { write(box, now); });
 }
 
+/// Whether [of] is in LibreOffice's automatic colour: none of its own.
+bool automatic(const Reference<css::uno::XInterface>& of) {
+  Reference<css::beans::XPropertySet> props(of, UNO_QUERY);
+  sal_Int32 colour = 0;
+  return props.is() && (props->getPropertyValue(u("CharColor")) >>= colour) && colour == -1;
+}
+
+/// For each paragraph on the notes pages and the notes master, four answers:
+/// the slide ("m" for the master), its words, for each UTF-16 unit of them 1
+/// where it has no colour of its own, and the same for its end.
+void notesAuto(Call& c) {
+  auto read = [&](const std::string& page, const Any& of) {
+    Reference<css::container::XIndexAccess> shapes(invoke(c, of, "getNotesPage"), UNO_QUERY_THROW);
+    for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
+      Reference<css::container::XEnumerationAccess> text(shapes->getByIndex(i), UNO_QUERY);
+      if (!text.is()) continue;
+      Reference<css::container::XEnumeration> paragraphs = text->createEnumeration();
+      while (paragraphs->hasMoreElements()) {
+        Reference<css::text::XTextRange> paragraph(paragraphs->nextElement(), UNO_QUERY);
+        Reference<css::container::XEnumerationAccess> runs(paragraph, UNO_QUERY);
+        if (!paragraph.is() || !runs.is()) continue;
+        std::string mask;
+        Reference<css::container::XEnumeration> portions = runs->createEnumeration();
+        while (portions->hasMoreElements()) {
+          Reference<css::text::XTextRange> portion(portions->nextElement(), UNO_QUERY);
+          if (portion.is()) mask.append(portion->getString().getLength(), automatic(portion) ? '1' : '0');
+        }
+        c.out.push_back(page);
+        c.out.push_back(s(paragraph->getString()));
+        c.out.push_back(mask);
+        c.out.push_back(automatic(paragraph) ? "1" : "0");
+      }
+    }
+  };
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
+  for (sal_Int32 p = 0; p < pages->getCount(); ++p) read(std::to_string(p), pages->getByIndex(p));
+  Reference<css::container::XIndexAccess> masters(invoke(c, Any(c.doc), "getMasterPages"), UNO_QUERY_THROW);
+  for (sal_Int32 i = 0; i < masters->getCount(); ++i) read("m", masters->getByIndex(i));
+}
+
 /// A function of the LibreOffice already loaded, by its C++ name.
 template <class F>
 F found(const char* name) {
@@ -362,6 +404,8 @@ bool slideStep(const std::string& name, Call& c) {
     notesGet(c);
   else if (name == "notes.set")
     notesSet(c);
+  else if (name == "notes.auto")
+    notesAuto(c);
   else if (name == "theme.prompts")
     prompts(c);
   else if (name == "theme.colours")

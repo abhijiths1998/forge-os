@@ -140,6 +140,15 @@ void main() {
       await pause(2000);
       expect(await s.save(again), isNull);
       expect(compareFiles(first, again), isEmpty);
+      // Read again, themed, taken back and saved.
+      await s.close();
+      s = await DocSession.open(spec, source: again);
+      await pause(2000);
+      await s.applyTheme('Forest');
+      await s.stepBack();
+      final last = '${dir.path}/themed3.pptx';
+      expect(await s.save(last), isNull);
+      expect(compareFiles(again, last), isEmpty);
     } finally {
       await s.close();
     }
