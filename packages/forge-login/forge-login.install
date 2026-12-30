@@ -1,0 +1,12 @@
+post_install() {
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/forge-login.conf
+    echo "The login screen is unchanged. To use Forge's: sudo forge-login enable"
+}
+post_upgrade() {
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/forge-login.conf
+}
+# Removed while in use, the next start would have no login screen at all.
+# (`disable` leaves any other login screen alone.)
+pre_remove() {
+    forge-login disable || true
+}

@@ -1,0 +1,34 @@
+# Forge's login screen: hearth-comp as the greeter under greetd, in place of
+# SDDM. Installing this changes nothing: `sudo forge-login enable` switches,
+# `sudo forge-login disable` switches back (README.md).
+pkgname=forge-login
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Forge OS's login screen (hearth-comp under greetd)"
+arch=('any')
+url="https://github.com/abhijiths1998/forge-os"
+license=('GPL-3.0-or-later')
+install=forge-login.install
+depends=('greetd' 'greetd-agreety' 'hearth' 'pam' 'polkit' 'procps-ng' 'systemd')
+# greetd asks for some greeter.
+provides=('greetd-greeter')
+optdepends=('sddm: the login screen it falls back to'
+            'xorg-xinit: X11 sessions on the login screen')
+
+package() {
+    local f="${startdir}/files"
+    install -Dm755 "$f/forge-login" "$pkgdir/usr/bin/forge-login"
+    install -Dm755 "$f/greeter" "$pkgdir/usr/lib/forge-login/greeter"
+    install -Dm755 "$f/watch" "$pkgdir/usr/lib/forge-login/watch"
+    install -Dm644 "$f/forge-greetd.service" "$pkgdir/usr/lib/systemd/system/forge-greetd.service"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$f/forge-login-fallback.service" \
+        "$f/forge-login-deadline.service"
+    install -Dm644 "$f/tmpfiles.conf" "$pkgdir/usr/lib/tmpfiles.d/forge-login.conf"
+    install -Dm644 "$f/pam-forge-greetd" "$pkgdir/etc/pam.d/forge-greetd"
+    install -Dm644 "$f/pam-forge-greeter" "$pkgdir/etc/pam.d/forge-greeter"
+    # Each desktop session copies its look for the login screen.
+    local u="$pkgdir/usr/lib/systemd/user"
+    install -Dm644 -t "$u" "$f/forge-login-publish.service" "$f/forge-login-publish.path"
+    install -d "$u/hearth-session.target.wants"
+    ln -s ../forge-login-publish.service ../forge-login-publish.path "$u/hearth-session.target.wants/"
+}

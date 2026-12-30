@@ -1,0 +1,20 @@
+#%PAM-1.0
+# Logging in at Forge's login screen (and autologin): as SDDM's own rules.
+auth        include     system-login
+-auth       optional    pam_gnome_keyring.so
+-auth       optional    pam_kwallet5.so
+
+account     include     system-login
+
+password    include     system-login
+-password   optional    pam_gnome_keyring.so    use_authtok
+
+session     optional    pam_keyinit.so          force revoke
+# Before system-login's own: greetd does not say what kind of session this
+# is, and an autologin brings no XDG_SESSION_TYPE. Where the greeter gives
+# one (x11), it wins over this.
+session     optional    pam_loginuid.so
+-session    optional    pam_systemd.so          type=wayland
+session     include     system-login
+-session    optional    pam_gnome_keyring.so    auto_start
+-session    optional    pam_kwallet5.so         auto_start

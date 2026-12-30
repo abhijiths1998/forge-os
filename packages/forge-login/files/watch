@@ -1,0 +1,162 @@
+#!/bin/sh
+# The login screen's watchdog, run as root by forge-greetd.service:
+#   watch begin   before greetd starts; after two failed starts, SDDM
+#   watch end     after it stopped
+#   watch deadline  beside it (forge-login-deadline.service): no login screen
+#                   and nobody logged in for 90 s, whatever the reason, is SDDM
+# greetd ends "successfully" when its greeter crashes, so its result says
+# little. A start failed when the greeter was started and ended with neither a
+# login ("logged") nor having been told to stop ("stopped"), when it never
+# showed a picture, or when greetd itself failed. Only a login, or a screen
+# that stayed up a minute until it was told to stop, forgets earlier failures.
+# Root only ever reads and removes names in the greeter's folder.
+R=${FORGE_LOGIN_ROOT:-}
+S=$R/var/lib/forge-login
+G=$S/greeter
+# Where the count goes if /var takes nothing more (full, or read-only).
+V=$R/run/forge-login
+
+count() { # the higher of the two notes
+    high=0
+    for f in "$S/failures" "$V/failures"; do
+        n=$(cat "$f" 2>/dev/null)
+        case $n in '' | *[!0-9]*) continue ;; esac
+        [ "$n" -le $high ] || high=$n
+    done
+    echo "$high"
+}
+note() { # the count
+    if { echo "$1" >"$S/failures"; } 2>/dev/null && [ "$(cat "$S/failures")" = "$1" ]; then
+        rm -f "$V/failures"
+    else
+        mkdir -p "$V" && echo "$1" >"$V/failures"
+    fi
+}
+
+HEALTHY=60 # seconds
+
+stayed_up() { # the picture has been there a while
+    t=$(stat -c %Y "$G/up" 2>/dev/null) && [ $(($(date +%s) - t)) -ge $HEALTHY ]
+}
+
+# A shutdown right after a logout or an autologin session: the next login screen
+# is only just starting. (A black screen is looked at for longer than this.)
+cut_short() {
+    [ ! -e "$G/up" ] && [ "$(systemctl is-system-running 2>/dev/null)" = stopping ] &&
+        t=$(stat -c %Y "$G/tried" 2>/dev/null) && [ $(($(date +%s) - t)) -lt 15 ]
+}
+
+forget() { note 0; }
+fail() {
+    note $(($(count) + 1))
+    echo "forge-login watchdog: that start of the login screen failed ($(count))" >&2
+}
+
+settle() { # "failed" or "clean" as greetd ended; nothing if nobody saw it end
+    # A login before this greeter started.
+    [ ! -e "$G/earlier" ] || forget
+    if [ -e "$G/logged" ]; then
+        forget
+    elif cut_short; then
+        : # says nothing either way
+    elif [ -e "$G/stopped" ] || [ -n "${told:-}" ]; then
+        # Told to stop: a black screen and the power button is this too.
+        if [ ! -e "$G/up" ]; then fail; elif stayed_up; then forget; fi
+    elif [ -e "$G/tried" ]; then
+        # It ended by itself, or nobody saw it end: then a picture that was
+        # there says nothing either way (the power was cut).
+        if [ -n "${1:-}" ] || [ ! -e "$G/up" ]; then fail; fi
+    elif [ "${1:-}" = failed ]; then
+        fail
+    fi
+    rm -f "$G/up" "$G/tried" "$G/logged" "$G/earlier" "$G/stopped"
+}
+
+# A screen to show anything on. Without one there is nothing to judge.
+screens() {
+    set -- "$R"/sys/class/drm/*/status
+    [ ! -e "$1" ] || grep -qx connected "$@"
+}
+
+# Somebody has a session on this seat: greetd runs no login screen then.
+logged_in() {
+    for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }'); do
+        p=$(loginctl show-session "$s" -p Class -p Seat -p State 2>/dev/null) || continue
+        case $p in *Class=user*) ;; *) continue ;; esac
+        case $p in *Seat=seat0*) ;; *) continue ;; esac
+        case $p in *State=closing*) ;; *) return 0 ;; esac
+    done
+    return 1
+}
+
+usable() {
+    { [ -e "$G/up" ] && pgrep -u greeter -x hearth-comp >/dev/null 2>&1; } || logged_in || ! screens
+}
+
+case ${1:-} in
+deadline)
+    # Its own judge: the greeter's deadline and the counting above only see a
+    # greeter that was started. greetd can wait for its terminal for ever.
+    missing=0
+    while sleep "${FORGE_LOGIN_TICK:-5}"; do
+        case $(systemctl show -p ActiveState --value forge-greetd.service) in
+        inactive | failed)
+            # Still waiting its turn in the start: nothing to judge yet.
+            [ -n "$(systemctl show -p Job --value forge-greetd.service)" ] || exit 0
+            continue
+            ;;
+        esac
+        [ "$(systemctl is-system-running 2>/dev/null)" != stopping ] || exit 0
+        if usable; then
+            missing=0
+            continue
+        fi
+        missing=$((missing + 1))
+        [ $missing -ge "${FORGE_LOGIN_TICKS:-18}" ] || continue
+        echo "no login screen and nobody logged in: going back to SDDM" >&2
+        systemctl stop forge-greetd.service
+        forge-login fallback
+        exit
+    done
+    ;;
+begin)
+    # Stopped (a shutdown, say) while still getting ready: not a failure.
+    # Else the unit fails, and that brings SDDM back for good.
+    trap 'exit 0' TERM INT HUP
+    # Left from a start that never stopped properly: the power was cut.
+    settle
+    if [ "$(count)" -ge 2 ]; then
+        echo "the login screen failed twice: going back to SDDM" >&2
+        forge-login fallback
+        sync
+        exit 1
+    fi
+    # greetd's configuration, with autologin only if it is still wanted. First
+    # here: the folders must not keep it from being made.
+    timeout 10 forge-login config || true
+    # New accounts get their folder. Never in the way of the login screen.
+    timeout 10 forge-login folders || true
+    sync
+    ;;
+end)
+    result=clean
+    [ "${SERVICE_RESULT:-success}" = success ] || result=failed
+    # The greeter runs in a session of its own and can be a moment behind a
+    # stopped greetd: give it time to say it was told to.
+    if [ -e "$G/tried" ] && [ ! -e "$G/logged" ]; then
+        for _ in $(seq 50); do
+            [ ! -e "$G/stopped" ] && pgrep -u greeter -x hearth-comp >/dev/null 2>&1 || break
+            sleep 0.1
+        done
+    fi
+    # Shutting down can take the greeter before it can say it was told to.
+    if [ -e "$G/up" ] && [ "$(systemctl is-system-running 2>/dev/null)" = stopping ]; then
+        # (Root writes nothing in the greeter's folder: a link there would
+        # have it empty any file.)
+        told=1
+    fi
+    settle $result
+    sync
+    ;;
+*) echo "usage: watch begin|end|deadline" >&2; exit 2 ;;
+esac

@@ -7,6 +7,9 @@ use crate::sys::{Sys, write_atomic};
 use serde::{Deserialize, Serialize};
 
 const HELPER: &str = "forge-login";
+/// The package carries this once its login screen has been tried on real
+/// computers. Without it, only the person switches it on.
+const FOR_EVERYONE: &str = "usr/share/forge-login/for-everyone";
 
 /// A file of its own, as the clean-up's: an older Rekindle keeps it as it is.
 #[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
@@ -33,7 +36,10 @@ fn keep(sys: &Sys, record: &Record) -> Result<(), String> {
 
 /// Whether there is still something to switch.
 pub(super) fn pending(sys: &Sys) -> bool {
-    sys.path("usr/bin").join(HELPER).exists() && !record(sys).done && !super::cleanup::choices(sys).keep_sddm
+    sys.path("usr/bin").join(HELPER).exists()
+        && sys.path(FOR_EVERYONE).exists()
+        && !record(sys).done
+        && !super::cleanup::choices(sys).keep_sddm
 }
 
 /// Only for an update that is marked good.

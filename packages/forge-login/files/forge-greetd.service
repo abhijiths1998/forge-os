@@ -1,0 +1,28 @@
+[Unit]
+Description=Forge login screen (greetd)
+After=systemd-user-sessions.service plymouth-quit-wait.service getty@tty1.service
+Conflicts=getty@tty1.service
+# Set when the login screen failed twice; `forge-login enable` clears it.
+ConditionPathExists=!/var/lib/forge-login/fallback
+StartLimitIntervalSec=300
+StartLimitBurst=8
+# Whatever else stops it for good: the login screen from before, at once.
+OnFailure=forge-login-fallback.service
+# No login screen for 90 s, whatever the reason: the one from before.
+Wants=forge-login-deadline.service
+
+[Service]
+Type=simple
+# Counts failed starts, and after two goes back to SDDM.
+ExecStartPre=/usr/lib/forge-login/watch begin
+ExecStart=/usr/bin/greetd --config /run/forge-login/greetd.toml
+ExecStopPost=/usr/lib/forge-login/watch end
+Restart=always
+RestartSec=1
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+TimeoutStopSec=30s
+KeyringMode=shared
+
+[Install]
+Alias=display-manager.service

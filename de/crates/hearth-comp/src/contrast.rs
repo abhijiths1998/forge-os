@@ -317,3 +317,104 @@ mod tests {
         assert_eq!(settle(0.7, 0.55), 0.55);
     }
 }
+
+/// The lock and login screens' shade over the wallpaper (lockview.rs's Veil):
+/// its strength `y` of the way down the screen.
+fn veil_at(y: f32, dark: bool) -> f32 {
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t.clamp(0.0, 1.0);
+    match (dark, y) {
+        (true, y) if y < 0.45 => mix(0.32, 0.0, y / 0.45),
+        (true, y) => mix(0.0, 0.25, (y - 0.45) / 0.55),
+        (false, y) => mix(0.15, 0.0, y / 0.5),
+    }
+}
+
+/// The two inks of words straight on the wallpaper (lockview.rs), and the two
+/// shades that go behind them: relative luminance for the inks, encoded
+/// values for the shades.
+const BARE_LIGHT: f32 = 0.89;
+const BARE_DARK: f32 = 0.027;
+const BARE_SHADE_DARK: f32 = 0.055;
+const BARE_SHADE_LIGHT: f32 = 1.0;
+
+fn encode(l: f32) -> f32 {
+    if l <= 0.0031308 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 }
+}
+
+/// What is behind words in that ink, encoded, where the wallpaper's relative
+/// luminance is `luma`, `y` of the way down, under the ink's own veil.
+/// Blending is done on the encoded values.
+fn veiled(luma: f32, y: f64, ink_light: bool) -> f32 {
+    let veil = veil_at(y as f32, ink_light);
+    encode(luma) * (1.0 - veil) + if ink_light { BARE_SHADE_DARK } else { BARE_SHADE_LIGHT } * veil
+}
+
+/// Words on the wallpaper: what is behind them, where down the screen they
+/// are, and the contrast they need.
+#[derive(Clone, Copy, Debug)]
+pub struct Behind {
+    /// On average: what the ink is chosen by.
+    pub mean: f32,
+    /// The brightest there, for light ink, and the darkest, for dark: what
+    /// the shade is made for.
+    pub for_light: f32,
+    pub for_dark: f32,
+    pub y: f64,
+    /// How much of the screen they take, to weigh them against each other.
+    pub area: f32,
+    pub floor: f32,
+}
+
+/// The ink for words that go together: the one that stands out better from
+/// everything behind them. True is light.
+pub fn light_ink(words: &[Behind]) -> bool {
+    let area: f32 = words.iter().map(|w| w.area).sum();
+    let stands = |light: bool| {
+        let behind = words.iter().map(|w| linear(veiled(w.mean, w.y, light)) * w.area).sum::<f32>() / area.max(f32::MIN_POSITIVE);
+        ratio(if light { BARE_LIGHT } else { BARE_DARK }, behind)
+    };
+    stands(true) >= stands(false)
+}
+
+/// How much shade words in that ink need to stand out by their floor: 0 where
+/// they do already.
+pub fn shade_needed(w: Behind, ink_light: bool) -> f32 {
+    let under = veiled(if ink_light { w.for_light } else { w.for_dark }, w.y, ink_light);
+    let (ink, shade) = if ink_light { (BARE_LIGHT, BARE_SHADE_DARK) } else { (BARE_DARK, BARE_SHADE_LIGHT) };
+    let wanted = if ink_light { (ink + 0.05) / w.floor - 0.05 } else { w.floor * (ink + 0.05) - 0.05 };
+    let wanted = encode(wanted.clamp(0.0, 1.0));
+    let short = if ink_light { under > wanted } else { under < wanted };
+    if !short || (shade - under).abs() < 1e-3 {
+        return 0.0;
+    }
+    ((wanted - under) / (shade - under)).clamp(0.0, 0.75)
+}
+
+#[cfg(test)]
+mod shade_tests {
+    use super::*;
+
+    fn behind(luma: f32, floor: f32) -> Behind {
+        Behind { mean: luma, for_light: luma, for_dark: luma, y: 0.3, area: 1.0, floor }
+    }
+
+    #[test]
+    fn the_ink_that_stands_out_better() {
+        assert!(light_ink(&[behind(0.03, 4.5)]));
+        assert!(!light_ink(&[behind(0.8, 4.5)]));
+        // A small bright line under a large dark sky: one ink for both, by
+        // what most of the words are on.
+        let sky = Behind { area: 9.0, ..behind(0.05, 3.0) };
+        assert!(light_ink(&[sky, behind(0.5, 4.5)]));
+    }
+
+    #[test]
+    fn shade_only_where_the_ink_would_be_lost() {
+        assert_eq!(shade_needed(behind(0.05, 4.5), true), 0.0);
+        assert_eq!(shade_needed(behind(0.8, 4.5), false), 0.0);
+        for luma in [0.3, 0.4, 0.9] {
+            assert!(shade_needed(behind(luma, 4.5), true) > 0.0, "white on {luma}");
+        }
+        assert!(shade_needed(behind(0.1, 4.5), false) > 0.0);
+    }
+}

@@ -1,0 +1,12 @@
+#%PAM-1.0
+# The session the login screen itself runs in, as the `greeter` user. greetd
+# authenticates nobody for it but still sets its credentials, so `auth` has to
+# let through (as sddm-greeter's does). greetd uses this file for its greeter
+# only; people's logins go through forge-greetd.
+auth        required    pam_env.so
+auth        required    pam_permit.so
+account     required    pam_permit.so
+password    required    pam_deny.so
+session     required    pam_env.so
+session     required    pam_unix.so
+-session    optional    pam_systemd.so          class=greeter type=wayland

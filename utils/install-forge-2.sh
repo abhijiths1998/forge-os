@@ -167,7 +167,7 @@ Run: utils/build-forge-2.sh ${stale[*]}"
 [[ -n ${pkgfile[hearth]:-} ]] || die "Hearth is not built. Run: utils/build-forge-2.sh hearth"
 missing_apps=()
 for n in prospector ingot etch daymark bloomery firebrand-daemon firebrand forge-games cinder hallmark patina \
-    quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter anvil mould stockpile forge-start forge-firewall rekindle; do
+    quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter anvil mould stockpile forge-start forge-login forge-firewall rekindle; do
     [[ -n ${pkgfile[$n]:-} ]] || missing_apps+=("$n")
 done
 ((${#missing_apps[@]} == 0)) || die "not built: ${missing_apps[*]}. Run: utils/build-forge-2.sh ${missing_apps[*]}"

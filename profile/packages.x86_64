@@ -456,3 +456,5 @@ forge-keyring
 forge-start
 # The firewall that is on by default (packages/forge-firewall)
 forge-firewall
+# Forge's login screen; installing it switches nothing (packages/forge-login)
+forge-login

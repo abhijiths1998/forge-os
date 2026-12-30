@@ -14,8 +14,10 @@
 # Plymouth, Forge's theme and a driver that takes a while to build: run.sh takes
 # pictures of the restart screen into DIR/shots.
 # SCENARIO=real: a computer as 2.0.2 left it (its Rekindle, GRUB menu and splash,
-# [forge-os], linux and linux-lts) that takes Rekindle and forge-start from the
-# feed, with the power cut twice in forge-start's hook; then going back.
+# [forge-os], SDDM, linux and linux-lts) that takes Rekindle, forge-start and the
+# real forge-login from the feed, with the power cut twice in forge-start's hook
+# and twice while the login screen is switched; then going back. It needs
+# HEARTH_COMP, a built hearth-comp for the new version.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +45,9 @@ if [[ ${3:-} != inside ]]; then
             --manifest-path "$o/Cargo.toml" --target-dir "$APP/build/old-client"
         mkdir -p "$o/build"
         ln -s "$APP/build/old-cargo" "$o/build/cargo"
+        [[ -x ${HEARTH_COMP:-} ]] || { echo "HEARTH_COMP: a built hearth-comp" >&2; exit 1; }
+        cp "$HEARTH_COMP" "$D/hearth-comp"
+        strip "$D/hearth-comp"
         cp -R "$APP/../../packages/forge-start/." "$D/fs/"
         (cd "$D/fs" && PKGDEST="$D/fs" BUILDDIR="$D/fs/b" makepkg --nodeps --force >"$D/makepkg.log" 2>&1) ||
             { tail -20 "$D/makepkg.log"; exit 1; }
@@ -70,8 +75,13 @@ fetch -Sy >/dev/null
 more=()
 [[ ${SCENARIO:-} != dkms ]] || more=(dkms)
 [[ ${SCENARIO:-} != screen ]] || more=(dkms plymouth ttf-dejavu)
-[[ ${SCENARIO:-} != real ]] || more=(plymouth ttf-dejavu)
-fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}" >/dev/null
+# What the login screens and Hearth need: there before, as on a 2.0.2 computer,
+# all but greetd, which the update has to fetch.
+[[ ${SCENARIO:-} != real ]] || more=(plymouth ttf-dejavu sddm xorg-server mesa libglvnd seatd libinput
+    libxkbcommon libdisplay-info libdrm wayland pam polkit)
+greetd=()
+[[ ${SCENARIO:-} != real ]] || greetd=(greetd greetd-agreety)
+fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}" "${greetd[@]}" >/dev/null
 locate() { # package name
     local f
     f=$(fetch -Sp --print-format '%f' "$1" | tail -1)
@@ -107,8 +117,27 @@ app() { # name version into
     printf 'pkgname = %s\npkgbase = %s\npkgver = %s\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = any\n' "$1" "$1" "$2" >"$w/.PKGINFO"
     bsdtar --zstd -cf "$3/$1-$2-any.pkg.tar.zst" -C "$w" .PKGINFO usr
 }
-app hearth 1.0-1 "$D/pkg/old"
-app hearth 1.0-2 "$D/pkg/new"
+if [[ ${SCENARIO:-} != real ]]; then
+    app hearth 1.0-1 "$D/pkg/old"
+    app hearth 1.0-2 "$D/pkg/new"
+else
+    # A Hearth that draws: the test login screen's stand-in session, and for
+    # the new version a hearth-comp that can be the login screen.
+    hearth() { # version into hearth-comp?
+        local w s="$APP/../.."
+        w=$(mktemp -d "$D/pkg/work.XXXXXX")
+        install -Dm755 "$s/packages/forge-login/vm/session.sh" "$w/usr/bin/hearth-session"
+        install -Dm644 "$s/de/session/hearth.desktop" "$w/usr/share/wayland-sessions/hearth.desktop"
+        install -d "$w/usr/share/wallpapers" "$w/usr/share/fonts/plus-jakarta-sans"
+        cp -r "$s/de/session/wallpapers/ForgeStillWater" "$w/usr/share/wallpapers/"
+        cp /usr/share/fonts/plus-jakarta-sans/PlusJakartaSans-Variable.ttf "$w/usr/share/fonts/plus-jakarta-sans/"
+        [[ -z ${3:-} ]] || install -m755 "$D/hearth-comp" "$w/usr/bin/hearth-comp"
+        printf 'pkgname = hearth\npkgbase = hearth\npkgver = %s\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = any\n' "$1" >"$w/.PKGINFO"
+        bsdtar --zstd -cf "$2/hearth-$1-any.pkg.tar.zst" -C "$w" .PKGINFO usr
+    }
+    hearth 1.0-1 "$D/pkg/old"
+    hearth 1.0-2 "$D/pkg/new" yes
+fi
 if [[ ${SCENARIO:-} == soname ]]; then
     lib() { # version soname-number into
         local w
@@ -253,16 +282,38 @@ rekindle_package() { # source-folder client version into depends...
     } >"$w/.PKGINFO"
     bsdtar --zstd -cf "$into/rekindle-$v-x86_64.pkg.tar.zst" -C "$w" .PKGINFO usr
 }
+# The real forge-login, as its PKGBUILD lays it out.
+login_package() { # into
+    local src="$APP/../../packages/forge-login" w
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    (
+        pkgdir="$w" startdir="$src"
+        set +u
+        # shellcheck source=/dev/null
+        source "$src/PKGBUILD"
+        package
+        {
+            printf 'pkgname = %s\npkgbase = %s\npkgver = %s-%s\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = any\n' "$pkgname" "$pkgname" "$pkgver" "$pkgrel"
+            for d in "${depends[@]}"; do echo "depend = $d"; done
+        } >"$w/.PKGINFO"
+        cp "$src/$install" "$w/.INSTALL"
+        # Not in the package yet: this test is of the day it is.
+        install -Dm644 /dev/null "$w/usr/share/forge-login/for-everyone"
+    )
+    bsdtar --zstd -cf "$1/forge-login-0.1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO .INSTALL etc usr
+}
 if [[ ${SCENARIO:-} == real ]]; then
     REKINDLE_KEY_PASSWORD= "$tool" keygen "$D/secret.key" "$D/public.pub" >/dev/null
     rm "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst"
     as_linux "$(locate linux)" 7.0-1 "$D/pkg/old"
     cp "$(locate linux-lts)" "$D/pkg/old/"
     rekindle_package "$D/old-src/apps/rekindle" "$APP/build/old-client/release/rekindle" 2.0.2-1 "$D/pkg/old"
-    rekindle_package "$APP" "$APP/build/vm-client/release/rekindle" 2.1-1 "$D/pkg/new" forge-start
+    rekindle_package "$APP" "$APP/build/vm-client/release/rekindle" 2.1-1 "$D/pkg/new" forge-start forge-login
+    login_package "$D/pkg/new"
     cp "$D"/fs/forge-start-*.pkg.tar.zst "$D/pkg/new/"
 fi
 others=()
+# (greetd is left for the update to bring.)
 for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}"); do
     [[ -f $D/cache/$f ]] && others+=("$D/cache/$f") || others+=("/var/cache/pacman/pkg/$f")
 done
@@ -328,6 +379,7 @@ for kind in broken good; do
         as_linux "$(locate linux)" 7.0-2 "$a" '# as good as ever'
     fi
     [[ ${SCENARIO:-} != soname ]] || lib 2-1 1 "$a"
+    for p in "${greetd[@]}"; do cp "$(locate "$p")" "$a/"; done
     if [[ ${SCENARIO:-} == cleanup ]]; then
         rm "$a"/linux-*.pkg.tar.zst
         cp "$(locate linux)" "$a/"
@@ -413,7 +465,7 @@ else
     install -Dm644 "$APP/vm/cut-point" "$R/usr/local/lib/vm-cut"
     install -Dm755 "$APP/vm/cut-images" "$R/etc/initcpio/post/zz-vmcut"
     install -Dm755 "$APP/vm/cut-menu" "$R/etc/grub.d/99_zz-vmcut"
-    install -m755 "$APP/vm/forge-login" "$R/usr/bin/forge-login"
+    ln -s /usr/lib/systemd/system/sddm.service "$R/etc/systemd/system/display-manager.service"
     # The images must hold that splash.
     mount --rbind /dev "$R/dev"; mount --rbind /proc "$R/proc"; mount --rbind /sys "$R/sys"; mount -t tmpfs tmpfs "$R/tmp"
     chroot "$R" mkinitcpio -P >"$D/mkinitcpio.log" 2>&1 || { tail -30 "$D/mkinitcpio.log"; exit 1; }

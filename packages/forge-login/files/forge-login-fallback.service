@@ -1,0 +1,6 @@
+[Unit]
+Description=Back to the login screen from before (Forge's stopped for good)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/forge-login fallback

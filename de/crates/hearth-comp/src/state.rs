@@ -150,6 +150,8 @@ pub struct Forge {
     pub fitted: Rectangle<i32, Logical>,
     pub switcher: crate::switcher::Switcher,
     pub lock: LockState,
+    /// The login screen's side, when this is the greeter (greeter/).
+    pub greeter: Option<Box<crate::greeter::Greeter>>,
     pub wallpaper: crate::wallpaper::Wallpaper,
     pub idle: crate::idle::Idle,
     pub keybinds: Vec<crate::input::KeyBind>,
@@ -259,9 +261,19 @@ pub const MAX_WORKSPACES: u32 = 10;
 
 impl Forge {
     pub fn new(event_loop: &mut EventLoop<'static, Forge>, display: Display<Forge>, nested: bool) -> Self {
+        Self::build(event_loop, display, nested, false)
+    }
+
+    /// The login screen's: with no Wayland or IPC socket, so that no program
+    /// can connect.
+    pub fn new_greeter(event_loop: &mut EventLoop<'static, Forge>, display: Display<Forge>, nested: bool) -> Self {
+        Self::build(event_loop, display, nested, true)
+    }
+
+    fn build(event_loop: &mut EventLoop<'static, Forge>, display: Display<Forge>, nested: bool, greeter: bool) -> Self {
         let dh = display.handle();
         // Not from a nested compositor: that is somebody trying something out.
-        if !nested {
+        if !nested && !greeter {
             if let Err(e) = forge_ipc::Config::migrate_keybinds() {
                 tracing::warn!("new key bindings not added: {e}");
             }
@@ -290,8 +302,14 @@ impl Forge {
         seat.add_pointer();
         let protocols = Protocols::new(&dh, &event_loop.handle());
 
-        let socket_name = Self::listen(display, event_loop);
-        let ipc = Ipc::new(&event_loop.handle(), &socket_name, nested);
+        let socket_name = Self::listen(display, event_loop, !greeter);
+        // The test rig alone takes pictures of a greeter and types at it.
+        let rig = cfg!(feature = "fake-auth") && nested && std::env::var_os("FORGE_TEST_INPUT").is_some();
+        let ipc = match greeter {
+            false => Ipc::new(&event_loop.handle(), &socket_name, nested),
+            true if rig => Ipc::new(&event_loop.handle(), std::ffi::OsStr::new("greeter"), nested),
+            true => Ipc::closed(),
+        };
         let tiled_workspaces = config.workspaces.tiled.iter().copied().collect();
         let wallpaper = crate::wallpaper::Wallpaper::new(&config.appearance.wallpaper);
 
@@ -354,6 +372,7 @@ impl Forge {
             fitted: Default::default(),
             switcher: Default::default(),
             lock: LockState::default(),
+            greeter: None,
             wallpaper,
             idle: Default::default(),
             keybinds: Vec::new(),
@@ -383,18 +402,21 @@ impl Forge {
     }
 
     /// The Wayland socket clients connect to (wayland-N).
-    fn listen(display: Display<Forge>, event_loop: &mut EventLoop<'static, Forge>) -> OsString {
-        let socket = ListeningSocketSource::new_auto().expect("no Wayland socket");
-        let name = socket.socket_name().to_os_string();
+    fn listen(display: Display<Forge>, event_loop: &mut EventLoop<'static, Forge>, open: bool) -> OsString {
         let handle = event_loop.handle();
-        handle
-            .insert_source(socket, |stream, _, state| {
-                let data = ClientState { exe: peer_program(&stream), ..Default::default() };
-                if let Err(e) = state.display_handle.insert_client(stream, Arc::new(data)) {
-                    tracing::warn!("client refused: {e}");
-                }
-            })
-            .expect("socket source");
+        let mut name = OsString::new();
+        if open {
+            let socket = ListeningSocketSource::new_auto().expect("no Wayland socket");
+            name = socket.socket_name().to_os_string();
+            handle
+                .insert_source(socket, |stream, _, state| {
+                    let data = ClientState { exe: peer_program(&stream), ..Default::default() };
+                    if let Err(e) = state.display_handle.insert_client(stream, Arc::new(data)) {
+                        tracing::warn!("client refused: {e}");
+                    }
+                })
+                .expect("socket source");
+        }
         handle
             .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
                 // Safety: the display isn't dropped while it's being dispatched.
@@ -475,6 +497,10 @@ impl Forge {
 
     /// Starts a program in Forge's environment; false if it couldn't.
     pub fn spawn_child(&self, command: &str) -> bool {
+        // The login screen starts nothing, whoever asks.
+        if self.greeter.is_some() {
+            return false;
+        }
         let mut cmd = std::process::Command::new("/bin/sh");
         cmd.arg("-c")
             .arg(command)

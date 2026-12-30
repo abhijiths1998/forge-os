@@ -64,6 +64,40 @@ if [ "$(cat $D/scenario)" = real ]; then
         stat -c '%a %n' /etc/grub.d/10_linux
         ls -A /boot /boot/grub /etc/grub.d | grep -vx themes
     }
+    keys() { echo "VMKEY $*"; sleep $((2 + $# / 8)); }
+    shot() { sleep 2; echo "VMSHOT $1"; sleep 2; }
+    sddm_is_it() { # when
+        [ "$(readlink -f /etc/systemd/system/display-manager.service)" = /usr/lib/systemd/system/sddm.service ] ||
+            fail "$1: display-manager.service is $(readlink /etc/systemd/system/display-manager.service)"
+        systemctl is-active -q sddm || fail "$1: SDDM is not running: $(journalctl -b -u sddm --no-pager | tail -20)"
+    }
+    in_session() { journalctl -b -t vmsession -o cat | grep -q "SESSION user=asha "; }
+    sddm_login() { # a password typed into SDDM; the session stays a while
+        mkdir -p /var/lib/vmtest && touch /var/lib/vmtest/long
+        sleep 10
+        keys s u n s h i n e
+        keys ret
+        for _ in $(seq 60); do in_session && break; sleep 1; done
+        in_session || { shot no-session; fail "$1: SDDM did not log in: $(journalctl -b -u sddm --no-pager | tail -20)"; }
+        rm /var/lib/vmtest/long
+    }
+    switched() { grep -q '"done": *true' /var/lib/rekindle/login.json 2>/dev/null; }
+    # The next rename of the display-manager link ($1: link, before it;
+    # renamed, after it) waits for the plug to be pulled.
+    cut_switch() {
+        [ -e /usr/bin/mv.real ] || cp -a /usr/bin/mv /usr/bin/mv.real
+        printf '%s\n' '#!/bin/sh' 'case "$*" in *display-manager.service*)' \
+            '  p=$(cat /var/log/vmtest/cut-switch 2>/dev/null)' \
+            '  [ "$p" != renamed ] || /usr/bin/mv.real "$@"' \
+            '  if [ -n "$p" ]; then' \
+            '    /usr/bin/mv.real /var/log/vmtest/cut-switch /var/log/vmtest/cut-switch-seen; sync -f /var/log/vmtest' \
+            '    echo "VMCUT switching the login screen ($p)" >/dev/ttyS0; sleep 600' \
+            '  fi ;;' 'esac' 'exec /usr/bin/mv.real "$@"' >$D/mv
+        install -m755 $D/mv /usr/bin/mv
+        echo "$1" >$D/cut-switch
+        sync
+    }
+    mv_back() { [ ! -e /usr/bin/mv.real ] || /usr/bin/mv.real -f /usr/bin/mv.real /usr/bin/mv; sync; }
     lts() { case $kernel in *lts*) ;; *) return 1 ;; esac; }
     good() { grep -q '"phase": *"good"' /var/lib/rekindle/state.json; }
     look_old() {
@@ -133,6 +167,8 @@ if [ "$(cat $D/scenario)" = real ]; then
         pacman-key --init >/dev/null 2>&1 || fail "no keyring"
         server
         pacman -U --noconfirm $D/forge-keyring.pkg.tar.zst >$D/keyring.log 2>&1 || fail "$(cat $D/keyring.log)"
+        useradd -m -c Asha asha && echo asha:sunshine | chpasswd || fail "no user"
+        systemctl reset-failed sddm 2>/dev/null
         cp /var/vm/default-grub /etc/default/grub
         grub-install --target=x86_64-efi --efi-directory=/boot --removable --no-nvram --force >$D/grub.log 2>&1 || fail "$(cat $D/grub.log)"
         grub-mkconfig -o /boot/grub/grub.cfg >$D/grub.log 2>&1 || fail "$(cat $D/grub.log)"
@@ -143,6 +179,8 @@ if [ "$(cat $D/scenario)" = real ]; then
         lts && fail "started the spare: $kernel"
         old_packages
         look_old
+        sddm_is_it "2.0.2"
+        shot sddm-before
         sums >$D/sums
         say "OK a 2.0.2 computer: $(pacman -Q rekindle linux linux-lts | tr '\n' ' ')"
         cut_update images cut-images
@@ -172,19 +210,27 @@ if [ "$(cat $D/scenario)" = real ]; then
         grep -q '^menuentry .Forge OS (Linux ' /boot/grub/grub.cfg && grep -q '^menuentry .Forge OS, spare kernel (' /boot/grub/grub.cfg ||
             fail "menu: $(grep menuentry /boot/grub/grub.cfg)"
         grep -q 'set theme=.*themes/forge/theme.txt' /boot/grub/grub.cfg || fail "no theme in the menu"
-        grep -qx enable $D/login-calls 2>/dev/null && fail "the login screen was switched before anyone was in"
+        pacman -Q forge-login greetd >/dev/null || fail "no forge-login or greetd: $(tail -30 /var/log/rekindle.log)"
+        sddm_is_it "first start after the update"
+        [ "$(forge-login status)" = sddm ] || fail "status $(forge-login status) before the update is good"
+        systemctl is-active -q forge-greetd && fail "Forge's login screen already runs"
+        say "OK the first start after the update is still SDDM"
+        # Asked to keep SDDM: held to, until the choice is taken away.
+        mkdir -p /var/lib/rekindle && echo '{"keep_sddm": true}' >/var/lib/rekindle/choices.json
         say "OK updated by the 2.0.2 Rekindle: new splash in both images, plain names, theme: $(grep -o "^menuentry '[^']*'" /boot/grub/grub.cfg | cut -d\' -f2 | tr '\n' ';')"
-        someone
+        sddm_login "after the update"
         for _ in $(seq 60); do good && break; sleep 5; done
-        good || fail "not marked good: $(loginctl list-sessions) $(cat /var/lib/rekindle/state.json)"
-        say "OK marked good"
-        for _ in $(seq 40); do [ -e $db ] && grep -qx enable $D/login-calls && break; sleep 3; done
+        good || fail "not marked good: $(loginctl list-sessions) $(grep phase /var/lib/rekindle/state.json)"
+        say "OK the password logs in at SDDM, and the update is marked good"
+        for _ in $(seq 40); do [ -e $db ] && break; sleep 3; done
         [ -s $db ] && [ -s $db.sig ] || fail "no signed database: $(ls /var/lib/pacman/sync) $(journalctl -b -u rekindle-watch --no-pager | tail -20)"
         pacman -Qu >$D/qu.log 2>&1
         grep -qi 'does not exist\|warning.*forge-os' $D/qu.log && fail "pacman still warns: $(cat $D/qu.log)"
         say "OK the signed [forge-os] database came, pacman says nothing about it"
-        [ "$(grep -cx enable $D/login-calls)" = 1 ] || fail "login: $(cat $D/login-calls)"
-        say "OK forge-login was enabled once, after good: $(cat /var/lib/rekindle/login.json)"
+        sleep 5
+        sddm_is_it "keep_sddm"
+        [ "$(forge-login status)" = sddm ] && ! switched || fail "keep_sddm not held to: $(forge-login status)"
+        say "OK keep_sddm: marked good, the login screen is left as it is"
         rm -f $db $db.sig
         nic=$(ls /sys/class/net | grep -m1 '^en')
         ip link set "$nic" down
@@ -199,6 +245,70 @@ if [ "$(cat $D/scenario)" = real ]; then
         watch_again
         [ -s $db ] && [ -s $db.sig ] || fail "not fetched with the network back"
         say "OK fetched when the network was back"
+        rm /var/lib/rekindle/choices.json
+        cut_switch link
+        next cut-link
+        say "installing with the screen, the choice taken back: cut before the link is renamed"
+        systemctl restart --no-block rekindle-watch
+        sleep 120
+        fail "no switch: $(journalctl -b -u rekindle-watch --no-pager | tail -20)"
+        ;;
+    cut-link)
+        mv_back
+        grep -qx link $D/cut-switch-seen || fail "the power was not cut before the rename"
+        sddm_is_it "power cut before the rename"
+        say "OK a power cut before the rename: SDDM, as before; login.json $(cat /var/lib/rekindle/login.json)"
+        # Rekindle does not try twice after a cut (it noted it first): asked again here.
+        rm /var/lib/rekindle/login.json
+        # (The switch waits for somebody to be in.)
+        sddm_login "after the first cut"
+        cut_switch renamed
+        next cut-renamed
+        say "installing with the screen: cut after the link is renamed"
+        systemctl restart --no-block rekindle-watch
+        sleep 120
+        fail "no switch: $(journalctl -b -u rekindle-watch --no-pager | tail -20)"
+        ;;
+    cut-renamed)
+        mv_back
+        grep -qx renamed $D/cut-switch-seen || fail "the power was not cut after the rename"
+        now=$(forge-login status)
+        say "after the second cut the login screen is: $now"
+        case $now in
+        sddm)
+            sddm_is_it "rename not on the disk"
+            rm /var/lib/rekindle/login.json
+            sddm_login "after the second cut"
+            systemctl restart rekindle-watch
+            for _ in $(seq 30); do [ "$(forge-login status)" = forge ] && break; sleep 2; done
+            [ "$(forge-login status)" = forge ] || fail "not switched: $(journalctl -b -u rekindle-watch --no-pager | tail -20)"
+            next greeter
+            sync
+            systemctl reboot
+            exit 0
+            ;;
+        forge) ;;
+        *) fail "login screen: $now" ;;
+        esac
+        next greeter
+        say "OK a power cut just after the rename: a login screen starts"
+        sync
+        systemctl reboot
+        ;;
+    greeter)
+        for _ in $(seq 90); do [ -e /var/lib/forge-login/greeter/up ] && break; sleep 1; done
+        [ "$(forge-login status)" = forge ] && systemctl is-active -q forge-greetd && [ -e /var/lib/forge-login/greeter/up ] ||
+            fail "no login screen: $(forge-login status) $(journalctl -b -u forge-greetd -t forge-greeter --no-pager | tail -20)"
+        systemctl is-active -q sddm && fail "SDDM runs as well"
+        sleep 10
+        shot greeter
+        keys s u n s h i n e
+        keys ret
+        for _ in $(seq 45); do journalctl -b -t vmsession -o cat | grep -q "SESSION user=asha " && break; sleep 1; done
+        journalctl -b -t vmsession -o cat | grep -q "SESSION user=asha " || { shot no-session; fail "no session: $(journalctl -b -u forge-greetd -t forge-greeter --no-pager | tail -20)"; }
+        say "OK Forge's login screen: the password logs in"
+        for _ in $(seq 40); do journalctl -b -t vmsession -o cat | grep -q "SESSION hearth ended" && break; sleep 1; done
+        [ "$(cat /var/lib/forge-login/failures 2>/dev/null || echo 0)" = 0 ] || fail "failures counted: $(cat /var/lib/forge-login/failures)"
         id=$(sed -n "s/.*spare kernel.*menuentry_id_option '\([^']*\)'.*/\1/p" /boot/grub/grub.cfg | head -1)
         [ -n "$id" ] || fail "no id for the spare"
         grub-reboot "$id" || fail "grub-reboot"
@@ -208,15 +318,18 @@ if [ "$(cat $D/scenario)" = real ]; then
     spare)
         lts || fail "the spare did not start: $kernel"
         say "OK the spare kernel starts: $kernel"
+        [ "$(forge-login status)" = forge ] || fail "login screen on the spare: $(forge-login status)"
         next default-again
         systemctl reboot
         ;;
     default-again)
         lts && fail "still the spare: $kernel"
         say "OK the next start is the newest kernel again: $kernel"
-        json back >$D/back.log || fail "back: $(cat $D/back.log)"
+        # Written first: going back restarts the computer by itself, sometimes
+        # before this script gets further.
         next after-back
         say "going back"
+        json back >$D/back.log || fail "back: $(cat $D/back.log)"
         sleep 5
         systemctl reboot
         ;;
@@ -225,8 +338,13 @@ if [ "$(cat $D/scenario)" = real ]; then
         old_packages
         look_old
         sums | diff $D/sums - >$D/diff.log || fail "not as before: $(cat $D/diff.log)"
-        grep -qx disable $D/login-calls || fail "login not switched off: $(cat $D/login-calls)"
-        say "OK rekindle back: old menu (byte for byte), old splash and images, no theme on /boot; login calls: $(grep -v status $D/login-calls | tr '\n' ' ')"
+        pacman -Q forge-login >/dev/null 2>&1 && fail "forge-login is still installed"
+        for _ in $(seq 30); do systemctl is-active -q sddm && break; sleep 1; done
+        sleep 5
+        sddm_is_it "after going back"
+        shot sddm-after
+        sddm_login "after going back"
+        say "OK rekindle back: old menu (byte for byte), old splash and images, no theme on /boot, SDDM running"
         say "done"
         systemctl poweroff
         ;;

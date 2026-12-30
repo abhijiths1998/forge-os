@@ -30,7 +30,8 @@ update here would fix: `docs/UPDATES.md`, "Security fixes".
 
 ## The login screen
 
-Where `forge-login` is installed, the watch service runs `forge-login enable` once
+Where `forge-login` is installed and carries `/usr/share/forge-login/for-everyone`
+(not yet: it has to be tried on real computers first), the watch service runs `forge-login enable` once
 after an update is marked good, so it acts from the start after. `fallback` and
 `other` are left alone for good, and `rekindle back` runs `disable` first. To
 keep SDDM: `"keep_sddm": true` in the clean-up choices.
@@ -46,5 +47,7 @@ keep SDDM: `"keep_sddm": true` in the clean-up choices.
 
 VM cases are chosen with `SCENARIO` (none: going back; `soname`, `dkms`,
 `cleanup`, `repo`, `click`, `screen`, `real`). `real` is a 2.0.2 computer that
-takes Rekindle and forge-start from the feed, with the power cut twice in
-forge-start's hook, then `rekindle back`; it needs the tag `v2.0.2`.
+takes Rekindle, forge-start and forge-login from the feed, with the power cut
+twice in forge-start's hook and twice while the login screen is switched, then
+a password at that screen and `rekindle back`; it needs the tag `v2.0.2` and
+`HEARTH_COMP=<a built hearth-comp>`.

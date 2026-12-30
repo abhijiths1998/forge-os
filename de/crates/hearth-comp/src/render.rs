@@ -33,7 +33,6 @@ use smithay::{
 };
 
 use crate::{
-    lock::{CLOCK_SIZE, LINE_SIZE, PILL_SIZE, Piece},
     anim::{self, Anim, Body, Ghost, Look, RectF, Subject},
     contrast,
     deco::{BAR_HEIGHT, BarLook},
@@ -1073,7 +1072,7 @@ fn lock_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output
     // The wallpaper and backdrop are whole from the first frame: only the
     // clock and field come in over them.
     let entered = state.lock.entered(speed, now);
-    if entered < 1.0 || state.lock.entry.shake(now, speed).is_some() {
+    if state.lock_moving(now) {
         state.animating_now = true;
     }
     lock_layers(state, renderer, output, glass, anim::settle(entered), 1.0)
@@ -1087,63 +1086,8 @@ fn lock_layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, 
     let Some(size) = output.current_mode().map(|m| m.size) else { return out };
     let scale = output.current_scale().fractional_scale();
     let theme = state.theme.theme.clone();
-    let now = Instant::now();
-    let (width, height) = (size.w as f64 / scale, size.h as f64 / scale);
-    let alpha = ui as f32 * whole;
-    let rise = (1.0 - ui) * 10.0;
-    let shift = state.lock.entry.shake(now, theme.animations as f64).unwrap_or(0.0);
-
-    let pill = Rectangle::<f64, Logical>::new(
-        (((width - PILL_SIZE.0 as f64) / 2.0).round() + shift, (height * 0.64 - PILL_SIZE.1 as f64 / 2.0).round() + rise).into(),
-        (PILL_SIZE.0 as f64, PILL_SIZE.1 as f64).into(),
-    );
-    let put = |state: &mut Forge, renderer: &mut GlesRenderer, out: &mut Vec<ForgeElement>, piece: Piece, at: (f64, f64), logical: (i32, i32)| {
-        // What the words are over: the middle of the piece, where they are.
-        let light = match piece {
-            Piece::Field { .. } => None,
-            _ => state.wallpaper.grid((size.w, size.h), now).and_then(|g| {
-                let w = logical.0 as f64;
-                g.wants_light_ink((at.0 + w * 0.2) / width, at.1 / height, w * 0.6 / width, logical.1 as f64 / height)
-            }),
-        };
-        let Some(buf) = state.lock.piece(piece, scale, &theme, light) else { return };
-        let at = Point::<f64, Logical>::from(at).to_physical(scale);
-        if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_i32_round::<i32>().to_f64(), &buf, Some(alpha), None, Some(logical.into()), Kind::Unspecified) {
-            out.push(ForgeElement::Bar(e));
-        }
-    };
-
-    let caps = state.seat.get_keyboard().is_some_and(|k| k.modifier_state().caps_lock);
-    if let Some(line) = state.lock.entry.line(caps, now) {
-        let at = (((width - LINE_SIZE.0 as f64) / 2.0).round(), pill.loc.y + pill.size.h + 12.0);
-        put(state, renderer, &mut out, Piece::Line(line), at, LINE_SIZE);
-    }
-    let shapes = state.lock.entry.shapes.clone();
-    let field = Piece::Field { shapes, solid: glass.is_none(), dark: theme.dark };
-    put(state, renderer, &mut out, field, (pill.loc.x, pill.loc.y), PILL_SIZE);
-    if let Some(g) = glass {
-        let radius = PILL_SIZE.1 as f32 / 2.0;
-        let pane = Pane {
-            rect: pill.to_physical(scale).to_i32_round(),
-            radii: [radius * scale as f32; 4],
-            thickness: Thickness::Thick,
-            alpha,
-            focused: true,
-            rim: 1.0,
-            part: Part::Whole,
-            live: false,
-            floor: 0.0,
-        };
-        out.extend(g.pane(renderer, &ObjectId::null(), 0, pane, &theme));
-        if let Some(shader) = shadow_program(state, renderer) {
-            let thickness = state.glass_look().shadow(Thickness::Thick);
-            let e = crate::shadow::element(&mut state.lock.shadow, &shader, pill.to_i32_round(), radius, thickness, true, alpha);
-            out.push(ForgeElement::Shadow(e));
-        }
-    }
-    let top = (height * 0.14).min(149.0).round() + rise;
-    let minute = chrono::Local::now().timestamp() / 60;
-    put(state, renderer, &mut out, Piece::Clock { minute }, (((width - CLOCK_SIZE.0 as f64) / 2.0).round(), top), CLOCK_SIZE);
+    // The clock, the field and their glass (lock.rs).
+    out.extend(crate::lock::layers(state, renderer, output, glass, ui, whole));
 
     out.extend(state.wallpaper_elements(renderer, size, scale, whole).into_iter().map(|e| ForgeElement::Inner(InnerElement::Snapshot(e))));
     // Under the wallpaper, so nothing else can show even before it is there.

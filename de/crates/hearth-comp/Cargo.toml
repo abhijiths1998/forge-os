@@ -27,6 +27,10 @@ tiny-skia = "0.12.0"
 xcursor = "0.3.11"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 inotify = "0.11"
-pam-client = "0.5"
+pam-sys = "=1.0.0-alpha5"
+# Passwords are wiped from memory (lock.rs, greeter/).
+zeroize = "1"
+# The lock and login screens' text, at the desktop's weights (lockview.rs).
+ttf-parser = "0.25"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tracy-client = { version = "0.18", optional = true }

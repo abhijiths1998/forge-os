@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch the desktop's look for the login screen
+
+[Path]
+PathChanged=%h/.config/forge/theme.json
+PathChanged=%h/.config/forge/forge.toml
+PathChanged=%h/.local/state/forge/wallpaper

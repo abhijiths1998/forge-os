@@ -681,6 +681,9 @@ impl Forge {
             self.buttons_down.push(button);
         }
         if self.lock.is_locked() {
+            if pressed && button == BTN_LEFT {
+                self.lock_click();
+            }
             return;
         }
         if pressed && self.switcher.open {

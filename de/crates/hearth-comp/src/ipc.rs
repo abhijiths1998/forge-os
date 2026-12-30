@@ -97,6 +97,11 @@ impl Ipc {
         Ipc { path, subscribers: Vec::new(), dirty: false, queued: Vec::new(), asks: Vec::new(), last_sent: None }
     }
 
+    /// No socket at all (the greeter).
+    pub fn closed() -> Self {
+        Ipc { path: PathBuf::new(), subscribers: Vec::new(), dirty: false, queued: Vec::new(), asks: Vec::new(), last_sent: None }
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }

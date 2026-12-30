@@ -1,0 +1,315 @@
+#!/bin/bash
+# forge-login: which login screen the computer starts.
+#
+#   forge-login enable                 Forge's, from the next start
+#   forge-login disable                back to the one before (SDDM)
+#   forge-login status                 forge | sddm | other | fallback
+#   forge-login autologin USER [SESSION] | off
+#   forge-login folders                each person's folder for their look
+#   forge-login config                 greetd's configuration, for this start
+#
+# Nothing running is stopped or started: the change is for the next start.
+# (`fallback` is the watchdog's: back to SDDM, at once.)
+set -eu
+
+R=${FORGE_LOGIN_ROOT:-}
+S=$R/var/lib/forge-login
+# greetd's configuration is made afresh before each of its starts.
+CONF=$R/run/forge-login/greetd.toml
+# Who is logged in with no password, if anyone: "own USER SESSION" (set here)
+# or "sddm USER SESSION" (copied from SDDM, and only as good as SDDM's word).
+AUTO=$S/autologin
+OURS=forge-greetd.service
+
+die() { echo "forge-login: $*" >&2; exit 1; }
+root() { [[ -n $R || $(id -u) == 0 ]] || die "run it as root (sudo forge-login $*)"; }
+
+current() { # the unit display-manager.service stands for, if any
+    local link=$R/etc/systemd/system/display-manager.service
+    [[ -L $link ]] && basename "$(readlink "$link")" || true
+}
+previous() {
+    local p
+    p=$(cat "$S/previous" 2>/dev/null || true)
+    [[ $p =~ ^[A-Za-z0-9@._-]+\.service$ && $p != "$OURS" ]] && echo "$p" || echo sddm.service
+}
+
+# Of passwd lines: uid and name of accounts a person logs in with (60001-60513
+# are systemd-homed's; an empty shell is /bin/sh).
+persons() {
+    awk -F: '(($3 >= 1000 && $3 < 60000) || ($3 >= 60001 && $3 <= 60513)) && $7 !~ /(nologin|false)$/ { print $3, $1 }'
+}
+people() { getent passwd | persons; }
+# By name or uid: also the accounts that are not listed (network, homed).
+person() { getent passwd "$1" 2>/dev/null | persons; }
+
+# A folder is for one account: gone or renamed, its folder goes, so that the
+# next account with that number does not get it.
+prune() {
+    local d uid who
+    for d in "$S"/users/*; do
+        [[ -e $d || -L $d ]] || continue
+        uid=${d##*/}
+        who=$([[ $uid =~ ^[0-9]+$ ]] && person "$uid" | awk '{ print $2 }') || who=
+        if [[ -z $who || $who != "$(cat "$S/owners/$uid" 2>/dev/null)" ]]; then
+            rm -rf -- "$d" "$S/owners/$uid"
+        fi
+    done
+}
+
+folders() {
+    install -d -m 755 "$S" "$S/users" "$S/owners"
+    prune
+    local uid user
+    people | while read -r uid user; do
+        echo "$user" >"$S/owners/$uid"
+        # Only theirs to write, the greeter's to read.
+        install -d -m 2750 "$S/users/$uid"
+        [[ -n $R ]] || chown "$uid:greeter" "$S/users/$uid"
+    done
+}
+
+session_file() { # name -> the .desktop file's name, if installed
+    local name=${1%.desktop} d
+    [[ $name =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
+    # The old name of Forge's session.
+    [[ $name != forgede ]] || name=hearth
+    for d in usr/local/share/wayland-sessions usr/share/wayland-sessions usr/local/share/xsessions usr/share/xsessions; do
+        [[ -f $R/$d/$name.desktop ]] && { echo "$name.desktop"; return 0; }
+    done
+    return 1
+}
+
+check_person() {
+    [[ $1 =~ ^[a-z_][a-z0-9_.-]*$ ]] && [[ $(person "$1" | awk '{ print $2 }') == "$1" ]]
+}
+
+# [Autologin] as SDDM reads it: the later file wins, /etc/sddm.conf last.
+sddm_autologin() {
+    local f files=()
+    shopt -s nullglob
+    # SDDM reads every file in these folders, whatever it is called.
+    files=("$R"/usr/lib/sddm/sddm.conf.d/* "$R"/etc/sddm.conf.d/*)
+    [[ -e $R/etc/sddm.conf ]] && files+=("$R/etc/sddm.conf")
+    ((${#files[@]})) || return 0
+    local all
+    # One that cannot be read could be the one that turns it off.
+    all=$(for f in "${files[@]}"; do cat -- "$f" || exit 1; echo; done) || return 1
+    awk '
+        /^[ \t]*\[/ { on = ($0 ~ /^[ \t]*\[Autologin\]/) ; next }
+        on && /^[ \t]*User[ \t]*=/    { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t\r]+$/, ""); user = $0 }
+        on && /^[ \t]*Session[ \t]*=/ { sub(/^[^=]*=[ \t]*/, ""); sub(/[ \t\r]+$/, ""); session = $0 }
+        END { if (user != "") print user, (session != "" ? session : "hearth") }' <<<"$all"
+}
+
+write_config() { # [user session.desktop]
+    install -d -m 755 "${CONF%/*}" || return 1
+    {
+        cat <<TOML
+# Written by forge-login before every start; changes here are lost.
+# \`forge-login autologin\` adds or takes away the last part.
+[terminal]
+vt = 1
+
+[general]
+service = "forge-greetd"
+
+[default_session]
+command = "/usr/lib/forge-login/greeter"
+user = "greeter"
+service = "forge-greeter"
+TOML
+        if [[ -n ${1:-} ]]; then
+            cat <<TOML
+
+[initial_session]
+command = "/usr/bin/hearth-comp --run-session $2"
+user = "$1"
+TOML
+        fi
+    } >"$CONF.new"
+    chmod 644 "$CONF.new"
+    mv "$CONF.new" "$CONF"
+}
+
+remember() { # own|sddm user session.desktop
+    install -d -m 755 "$S"
+    echo "$*" >"$AUTO.new"
+    chmod 644 "$AUTO.new"
+    mv "$AUTO.new" "$AUTO"
+}
+
+autologin() { # user session | off
+    if [[ $1 == off ]]; then
+        rm -f "$AUTO"
+        sync
+        return
+    fi
+    local session
+    check_person "$1" || die "$1 is not a person's account"
+    session=$(session_file "${2:-hearth}") || die "no session called ${2:-hearth}"
+    remember own "$1" "$session"
+    sync
+}
+
+# What SDDM says today, as "user session.desktop": empty for no autologin.
+# Fails if that cannot be told.
+sddm_says() {
+    local said login=() session
+    said=$(sddm_autologin) || return 1
+    read -r -a login <<<"$said"
+    ((${#login[@]})) || return 0
+    check_person "${login[0]}" && session=$(session_file "${login[1]}") || return 1
+    echo "${login[0]} $session"
+}
+
+# For this start of greetd. Without a password only what the person has set and
+# still has set: any doubt means being asked.
+config() {
+    # First the one that asks, so that nothing below can leave greetd without.
+    write_config
+    local from user session rest now
+    [[ -f $AUTO ]] || return 0
+    read -r from user session rest <"$AUTO" || return 0
+    [[ -z ${rest:-} ]] || return 0
+    case $from in
+    own) ;;
+    sddm)
+        now=""
+        [[ $(cat "$S/previous" 2>/dev/null) != sddm.service ]] || now=$(sddm_says) || {
+            echo "forge-login: cannot tell what SDDM has set: asking for the password" >&2
+            return 0
+        }
+        if [[ ${now%% *} != "$user" ]]; then
+            echo "forge-login: SDDM no longer logs $user in by itself: nor does this login screen" >&2
+            rm -f "$AUTO" || true
+            return 0
+        fi
+        session=${now#* }
+        ;;
+    *) return 0 ;;
+    esac
+    check_person "$user" && session=$(session_file "$session") || return 0
+    write_config "$user" "$session"
+}
+
+# The display manager from the next start: the new link is made beside the
+# old one and renamed over it, so that there is never none, whatever cuts this
+# short. (Never `disable` the old one first; it is only its link.)
+choose() {
+    local unit=$1 d file="" link=$R/etc/systemd/system/display-manager.service
+    for d in etc/systemd/system usr/local/lib/systemd/system usr/lib/systemd/system; do
+        # A masked unit is a link to /dev/null, not a file.
+        [[ -f $R/$d/$unit ]] && { file=/$d/$unit; break; }
+    done
+    [[ -n $file ]] || return 1
+    ln -sfn "$file" "$link.new" || return 1
+    mv -Tf "$link.new" "$link" || return 1
+    sync
+    # Whatever else its [Install] asks for, and systemd told.
+    systemctl enable "$unit" >/dev/null 2>&1 || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
+}
+
+ready() {
+    local what
+    for what in greetd hearth-comp systemd-cat; do
+        command -v "$what" >/dev/null || die "$what is not installed"
+    done
+    local why
+    why=$(hearth-comp --greeter-check 2>&1) || die "Hearth cannot be the login screen: ${why:-update it first}"
+    getent passwd greeter >/dev/null || die "there is no 'greeter' account (systemd-sysusers)"
+    session_file hearth >/dev/null || die "Forge's session is not installed"
+    [[ -f $R/etc/pam.d/forge-greetd && -f $R/etc/pam.d/forge-greeter ]] || die "the PAM files are missing: reinstall forge-login"
+}
+
+case ${1:-} in
+enable)
+    root enable
+    ready
+    install -d -m 755 "$S" "$S/users"
+    [[ -n $R ]] || systemd-tmpfiles --create forge-login.conf
+    folders
+    install -d -m 755 "$R/etc/systemd/system"
+    rm -f "$S/fallback" "$S/failures" "$S/greeter/up" "$S/greeter/tried" "$S/greeter/stopped"
+    was=$(current)
+    # Safe to repeat: chosen already, only what is missing is made.
+    if [[ $was == "$OURS" ]]; then
+        sync
+    else
+        echo "${was:-sddm.service}" >"$S/previous"
+        # Autologin comes along only from SDDM, when SDDM is what is left.
+        rm -f "$AUTO"
+        now=""
+        [[ $was != sddm.service ]] || now=$(sddm_says) || now=""
+        # shellcheck disable=SC2086
+        [[ -z $now ]] || remember sddm $now
+        # What it needs is on the disk before it is chosen.
+        sync
+        choose "$OURS" || die "could not enable $OURS; ${was:-nothing} stays the login screen"
+    fi
+    echo "Forge's login screen starts from the next start. To go back: sudo forge-login disable"
+    ;;
+disable | fallback)
+    root "$1"
+    now=$(current)
+    # Another login screen than ours is chosen: it stays. (Nothing chosen,
+    # after a fallback or one that could not finish, is ours to mend.)
+    if [[ $now != "$OURS" && ! ( -z $now && ( $1 == fallback || -e $S/fallback ) ) ]]; then
+        if [[ $1 == disable ]]; then
+            rm -f "$S/fallback"
+            echo "Forge's login screen is not in use: nothing changed."
+        elif [[ -n $now ]]; then
+            systemctl start --no-block "$now"
+        fi
+        exit 0
+    fi
+    # The mark that keeps ours from starting is made after the other one is
+    # chosen: cut short in between, there is still a login screen that runs.
+    mark() {
+        # A disk that takes nothing more must not keep the other one from
+        # starting.
+        [[ $1 != fallback ]] || { install -d -m 755 "$S" && : >"$S/fallback" && sync; } ||
+            echo "forge-login: could not note the fallback" >&2
+    }
+    back=$(previous)
+    if ! choose "$back"; then
+        mark "$1"
+        # Nothing to go back to: a text login is better than none.
+        systemctl enable --force getty@tty1.service || true
+        [[ $1 != fallback ]] || systemctl start --no-block getty@tty1.service
+        die "could not enable $back; a text login is on tty1"
+    fi
+    mark "$1"
+    if [[ $1 == fallback ]]; then
+        systemctl start --no-block "$back"
+    else
+        rm -f "$S/fallback"
+        echo "$back starts from the next start."
+    fi
+    ;;
+status)
+    now=$(current)
+    if [[ -e $S/fallback ]]; then echo fallback
+    elif [[ $now == "$OURS" ]]; then echo forge
+    elif [[ $now == sddm.service ]]; then echo sddm
+    else echo other; fi
+    ;;
+autologin)
+    root autologin
+    [[ -n ${2:-} ]] || die "forge-login autologin USER [SESSION] | off"
+    autologin "$2" "${3:-}"
+    ;;
+folders)
+    root folders
+    folders
+    ;;
+config)
+    root config
+    config
+    ;;
+*)
+    sed -n '2,/^set -eu/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    [[ ${1:-} == -h || ${1:-} == --help ]]
+    ;;
+esac
