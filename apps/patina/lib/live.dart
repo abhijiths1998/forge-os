@@ -219,14 +219,14 @@ class _LivePageState extends State<LivePage> {
     final chosen = _state.now == shader;
     final picture = _previews[shader];
     return SizedBox(
-      width: 196,
+      width: 146,
       child: Semantics(
         button: true,
         selected: chosen,
         child: GlassCard(
           palette: p,
           selected: chosen,
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.all(6),
           onTap: () => _set(shader),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             AspectRatio(
@@ -332,11 +332,21 @@ class _LivePageState extends State<LivePage> {
           ]),
         ),
       SectionLabel('Pause it when', palette: p),
-      _toggle('A full-screen window covers it', 'fullscreen'),
-      _toggle('A game is running', 'games'),
-      _toggle('The battery is below ${s['battery_below'] ?? '20'}%', 'low_battery'),
-      _toggle('On battery at all', 'battery'),
-      _toggle('The power profile is power saver', 'low_power'),
+      // Two columns where there is room, so that it all fits on one screen.
+      LayoutBuilder(builder: (context, box) {
+        final wide = box.maxWidth >= 620;
+        final width = wide ? (box.maxWidth - 36) / 2 : box.maxWidth;
+        return Wrap(spacing: 36, children: [
+          for (final (label, k) in [
+            ('A full-screen window covers it', 'fullscreen'),
+            ('A game is running', 'games'),
+            ('The battery is below ${s['battery_below'] ?? '20'}%', 'low_battery'),
+            ('On battery at all', 'battery'),
+            ('Power saver is on', 'low_power'),
+          ])
+            SizedBox(width: width, child: _toggle(label, k)),
+        ]);
+      }),
       SectionLabel('Smoothness', palette: p),
       _row(
         'Frames a second',
