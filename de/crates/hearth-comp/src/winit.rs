@@ -280,7 +280,7 @@ pub fn screenshot(
     region: Option<forge_ipc::Rect>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let result = save_screenshot(state, renderer, output, glass, path, region);
-    state.screenshot_done(path, result.as_ref().map(|()| ()).map_err(|e| e.to_string()));
+    state.screenshot_done(path, result.as_ref().copied().map_err(|e| e.to_string()));
     result
 }
 
