@@ -1028,6 +1028,44 @@ class _FoundryAppState extends State<FoundryApp> {
         ),
       );
 
+  /// The same, for the columns of a .csv that are words so as to lose nothing.
+  Widget _csvNote(DocSession s) => Semantics(
+        liveRegion: true,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+          padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+          decoration: BoxDecoration(color: _p.surface, borderRadius: BorderRadius.circular(10)),
+          child: Row(children: [
+            Icon(Icons.text_fields_rounded, size: 16, color: _p.accent),
+            const SizedBox(width: 8),
+            Expanded(child: Text(s.csvNote!.text, style: TextStyle(fontSize: 12.5, color: _p.text))),
+            const SizedBox(width: 8),
+            PillButton(
+                palette: _p,
+                label: 'Use as numbers',
+                onTap: () async {
+                  var columns = s.csvNote!.columns;
+                  if (columns.length > 1) {
+                    final each = {for (final c in columns) 'Column ${columnName(c)}': [c], 'All of them': columns};
+                    final pick = await pickOne(_ctx, _p, 'Use as numbers', each.keys.toList());
+                    if (pick == null) return;
+                    columns = each[pick]!;
+                  }
+                  await s.useAsNumbers(columns);
+                  _pageFocus.requestFocus();
+                }),
+            const SizedBox(width: 6),
+            PillButton(
+                palette: _p,
+                label: 'OK',
+                onTap: () {
+                  s.dismissCsvNote();
+                  _pageFocus.requestFocus();
+                }),
+          ]),
+        ),
+      );
+
   /// Quietly, above the status line: no box to answer, nothing blocked.
   Widget _fontNote(DocSession s) => Semantics(
         liveRegion: true,
@@ -1236,6 +1274,7 @@ class _FoundryAppState extends State<FoundryApp> {
             ),
             if (s.kind == DocKind.sheet) SheetTabs(doer: d),
             if (s.fontNote != null) _fontNote(s),
+            if (s.csvNote != null) _csvNote(s),
             _framed('status', StatusBar(
                 palette: _p,
                 session: s,

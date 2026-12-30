@@ -15,6 +15,7 @@ import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
 import 'csv.dart';
+import 'sheet_ops.dart';
 import 'sheet_uno.dart';
 import 'files.dart';
 import 'author.dart';
@@ -60,6 +61,26 @@ class DocSession extends ChangeNotifier {
 
   void dismissFontNote() {
     fontNote = null;
+    _changed();
+  }
+
+  /// The columns of a .csv kept as words because a number would lose
+  /// something of them, and what to say of it. Shown until put away.
+  ({List<int> columns, String text})? csvNote;
+
+  void dismissCsvNote() {
+    csvNote = null;
+    _changed();
+  }
+
+  Future<void> useAsNumbers(List<int> columns) async {
+    csvNote = null;
+    try {
+      await wordsToNumbers(engine, columns, csv!.asNumber);
+      touched();
+    } on StepError catch (e) {
+      tell(e.message);
+    }
     _changed();
   }
 
@@ -200,6 +221,7 @@ class DocSession extends ChangeNotifier {
     var engineFile = load;
     var filter = '';
     var decimals = const <(int, int, int, int)>[];
+    var kept = const <int, String>{};
     final table = path != null && path.toLowerCase().endsWith('.csv') && File(path).existsSync();
     if (table) csv = Csv.read(File(path).readAsBytesSync());
     if (table && recover == null) {
@@ -216,6 +238,7 @@ class DocSession extends ChangeNotifier {
       final look = csv.look(bytes);
       filter = csv.importOptions(look.text);
       decimals = look.decimals;
+      kept = look.kept;
     }
     // Before the engine has the file: the slides are named in its copy.
     Deck? deck;
@@ -258,6 +281,10 @@ class DocSession extends ChangeNotifier {
       if (await engine.save('base.csv', 'csv', csv!.exportOptions) == null) {
         File('${recovery.directory.path}/base.csv').renameSync('${recovery.directory.path}/$csvBase');
       }
+    }
+    if (kept.isNotEmpty) {
+      final note = keptNote(kept);
+      if (firstTelling('$path#csv', note)) session.csvNote = (columns: kept.keys.toList()..sort(), text: note);
     }
     session.format = (source ?? recover?.original ?? '').split('.').last.toLowerCase();
     if (recover != null) {
@@ -1027,4 +1054,14 @@ class DocSession extends ChangeNotifier {
 
 class PasswordNeeded implements Exception {
   const PasswordNeeded();
+}
+
+/// "Column B is kept as text so that 007 stays as it is. Sums skip it."
+String keptNote(Map<int, String> kept) {
+  String all(List<String> of) => of.length < 2 ? of.join() : '${of.sublist(0, of.length - 1).join(', ')} and ${of.last}';
+  final columns = kept.keys.toList()..sort();
+  final values = {for (final c in columns) kept[c]!}.take(3).toList();
+  return columns.length == 1
+      ? 'Column ${columnName(columns.first)} is kept as text so that ${values.first} stays as it is. Sums skip it.'
+      : 'Columns ${all([for (final c in columns) columnName(c)])} are kept as text so that ${all(values)} ${values.length == 1 ? 'stays as it is' : 'stay as they are'}. Sums skip them.';
 }
