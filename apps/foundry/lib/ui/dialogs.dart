@@ -10,7 +10,8 @@ Future<T?> showForge<T>(BuildContext context, ForgePalette p,
     context: context,
     barrierColor: Colors.black38,
     builder: (context) => Dialog(
-      backgroundColor: p.surface,
+      // Solid: words showing through from the page make it hard to read.
+      backgroundColor: p.surface.withValues(alpha: 1),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: width),

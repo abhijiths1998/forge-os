@@ -15,6 +15,7 @@ import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
 import 'files.dart';
+import 'author.dart';
 import 'fonts.dart';
 import 'tiles.dart';
 
@@ -220,6 +221,9 @@ class DocSession extends ChangeNotifier {
       };
     }
     await recovery.describe(original: path, title: session.title);
+    live.add(session);
+    session.sign();
+    await session.refreshLanguage();
     // From the file as it came, before anything writes it again.
     if (source != null || recover != null) {
       session.fontUse = await FontUse.read(File('${recovery.directory.path}/$load'));
@@ -735,7 +739,36 @@ class DocSession extends ChangeNotifier {
   Future<String> bring(String source) async => 'file:///work/${await recovery.bringIn(source)}';
 
   /// Ends it; [keep] leaves the recovery copy for next time.
+  /// The documents now open.
+  static final live = <DocSession>{};
+
+  /// Signs what is written from now on with the person's name.
+  void sign() {
+    if (!closed) engine.send(['author', authorName]);
+  }
+
+  /// The language the document's words are checked in, "en-GB".
+  String language = '';
+
+  Future<void> refreshLanguage() async {
+    try {
+      final out = await engine.step('language', const []);
+      final [code, ...rest] = out.first.split('\t');
+      language = rest.isEmpty || rest.first.isEmpty ? code : '$code-${rest.first}';
+      notifyListeners();
+    } on Object {
+      // A drawing without words has none to speak of.
+    }
+  }
+
+  Future<void> setLanguage(String tag) async {
+    final [code, ...rest] = tag.split('-');
+    await step('language', [code, rest.firstOrNull ?? '']);
+    await refreshLanguage();
+  }
+
   Future<void> close({bool keep = false}) async {
+    live.remove(this);
     _noted?.cancel();
     if (closed) return;
     closed = true;

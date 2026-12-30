@@ -473,6 +473,8 @@ void letGo() {
   invalidate("EMPTY");
 }
 
+void signAs(const std::string& name);
+
 void command(const std::vector<std::string>& a) {
   if (a.empty()) return;
   const std::string& c = a[0];
@@ -494,6 +496,12 @@ void command(const std::vector<std::string>& a) {
     if (num(a, 1) == LOK_KEYEVENT_KEYINPUT && commits(num(a, 3))) rememberRule();
     g_input_at = now();
     k->postKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3));
+  } else if (c == "author") {
+    signAs(str(a, 1));
+    try {
+      runStep(g_program, {"author", str(a, 1)});
+    } catch (const std::exception&) {  // the view has it all the same
+    }
   } else if (c == "text") {
     k->postWindowExtTextInputEvent(g_doc, 0, num(a, 1), str(a, 2));
   } else if (c == "mouse") {
@@ -703,6 +711,27 @@ bool readInput(int timeoutMs) {
 
 /// The settings every document opens under: no macros, no active content,
 /// and links to anything outside are never followed.
+/// Names of Microsoft's (and the old printer fonts') that LibreOffice would
+/// otherwise draw in the default font. Each is only preferred after the named
+/// font itself; the document keeps the name.
+void useAliases(const std::string& dir) {
+  const std::string path = dir + "/fonts.conf";
+  FILE* f = fopen(path.c_str(), "w");
+  if (!f) return;
+  const char* system = getenv("FONTCONFIG_FILE");
+  fprintf(f, "<?xml version=\"1.0\"?>\n<fontconfig>\n<include>%s</include>\n",
+          system ? system : "/etc/fonts/fonts.conf");
+  for (const auto& [name, open] : {std::pair<const char*, const char*>{"Calibri Light", "Carlito"},
+                                   {"Cambria Math", "DejaVu Math TeX Gyre</family><family>Noto Sans Math"},
+                                   {"Helvetica", "Liberation Sans"},
+                                   {"Times", "Liberation Serif"},
+                                   {"Courier", "Liberation Mono"}})
+    fprintf(f, "<alias binding=\"same\"><family>%s</family><accept><family>%s</family></accept></alias>\n", name, open);
+  fputs("</fontconfig>\n", f);
+  fclose(f);
+  setenv("FONTCONFIG_FILE", path.c_str(), 1);
+}
+
 void writeProfile(const std::string& dir) {
   mkdir(dir.c_str(), 0700);
   mkdir((dir + "/user").c_str(), 0700);
@@ -728,8 +757,22 @@ void writeProfile(const std::string& dir) {
   item("/org.openoffice.Office.Calc/Content/Update", "Link", "1");
   item("/org.openoffice.Office.Common/Misc", "FirstRun", "false");
   item("/org.openoffice.Setup/Office", "ooSetupInstCompleted", "true");
+  // New documents are written in the person's own language.
+  if (const char* language = getenv("FOUNDRY_LANGUAGE"))
+    if (strspn(language, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-") == strlen(language)) {
+      item("/org.openoffice.Office.Linguistic/General", "DefaultLocale", language);
+      item("/org.openoffice.Setup/L10N", "ooSetupSystemLocale", language);
+    }
   fputs("</oor:items>\n", f);
   fclose(f);
+}
+
+/// The name new comments and tracked changes carry.
+void signAs(const std::string& name) {
+  g_doc->pClass->initializeForRendering(
+      g_doc, ("{\".uno:Author\":{\"type\":\"string\",\"value\":" + quote(name.c_str()) +
+              "},\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}")
+                 .c_str());
 }
 
 void load() {
@@ -750,10 +793,7 @@ void load() {
     _exit(2);
   }
   g_type = g_doc->pClass->getDocumentType(g_doc);
-  g_doc->pClass->initializeForRendering(
-      g_doc,
-      "{\".uno:Author\":{\"type\":\"string\",\"value\":\"You\"},"
-      "\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}");
+  signAs("Author");
   g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
   // "Batch" also turns every dialog down unseen, for the whole process.
   if (g_type == LOK_DOCTYPE_SPREADSHEET)
@@ -839,6 +879,7 @@ int main(int argc, char** argv) {
 
   if (pipe2(g_wake, O_NONBLOCK | O_CLOEXEC) != 0) return 3;
   writeProfile(g_work + "/profile");
+  useAliases(g_work);
   setenv("SAL_USE_VCLPLUGIN", "svp", 1);
   const char* program = getenv("FOUNDRY_LO_PROGRAM");
   if (!program) program = "/usr/lib/libreoffice/program";

@@ -116,6 +116,23 @@ Future<void> main() async {
     await d.close();
   }
 
+  // Names fontconfig has no alias of its own for, or LibreOffice passes over.
+  for (final (name, open) in const [
+    ('Calibri Light', 'Carlito'),
+    ('Helvetica', 'LiberationSans'),
+    ('Times', 'LiberationSerif'),
+    ('Courier', 'LiberationMono'),
+    ('Cambria Math', 'DejaVuMathTeXGyre'),
+  ]) {
+    final d = await written(name, 1);
+    final file = await d.save('docx');
+    final (_, drawn, _) = await printed(d);
+    final use = await FontUse.read(file);
+    check('$name is drawn with $open and keeps its name', drawn.contains('+$open') && parts(file, r'word/document\.xml').contains('w:ascii="$name"'), drawn);
+    check('$name is not told of', use.note == null && use.matched.containsKey(name), '${use.matched} ${use.missing}');
+    await d.close();
+  }
+
   // What is not here: the note names it and the stand-in LibreOffice takes.
   final aptos = await written('Aptos', 1);
   final file = await aptos.save('docx');

@@ -33,12 +33,21 @@ foundry [--text|--sheet|--slides] [--new] [file…]
 Word's common fonts are drawn with open ones of the same widths, so lines and
 pages break as they did: Calibri with Carlito, Cambria with Caladea, Arial,
 Times New Roman and Courier New with Liberation Sans, Serif and Mono. The file
-keeps the names it had. A document that asks for a font with no such match gets
+keeps the names it had. Calibri Light, Helvetica, Times, Courier and Cambria
+Math have stand-ins too (`fonts.conf`, written by the engine for itself), shown
+in the font list. A document that asks for a font with no such match gets
 one quiet line naming it and what stands in.
 
 If you have a licence for a font, put its files in `~/.local/share/fonts` (your
 own font folder) and open Foundry again. `tool/fonts.dart` checks the widths
 and page breaks.
+
+## Names and languages
+
+Comments and tracked changes are signed with a name asked for the first time and
+changed under File > Your name ("Author" if left empty). The status bar shows the
+spelling language and changes it; new documents get the system's, or the nearest
+with a dictionary installed.
 
 ## Safety
 

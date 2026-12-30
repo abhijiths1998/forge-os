@@ -21,7 +21,14 @@ const sameWidths = {
   'times': 'Liberation Serif',
   'courier new': 'Liberation Mono',
   'courier': 'Liberation Mono',
+  'calibri light': 'Carlito',
 };
+
+/// Of those, the ones whose widths are close rather than equal.
+const nearWidths = {'calibri light', 'helvetica', 'times', 'courier'};
+
+/// Cambria Math's stand-in is the first of these that is installed.
+const mathsFonts = ['DejaVu Math TeX Gyre', 'Noto Sans Math'];
 
 /// Symbol fonts LibreOffice maps by itself, glyph for glyph.
 final _symbols = RegExp(r'^(symbol|wingdings.*|webdings|opensymbol|starsymbol)$', caseSensitive: false);
@@ -140,7 +147,9 @@ class FontUse {
   String? standIn(String name) => matched[name] ?? missing[name];
 
   /// The font list's line for [name].
-  String label(String name) => standIn(name) == null ? name : '$name, shown with ${standIn(name)}';
+  String label(String name) => standIn(name) == null
+      ? name
+      : '$name, shown with ${standIn(name)}${matched.containsKey(name) && nearWidths.contains(name.toLowerCase()) ? ', widths nearly the same' : ''}';
 
   String? get note => missing.isEmpty
       ? null
@@ -151,7 +160,9 @@ class FontUse {
     final matched = <String, String>{}, missing = <String, String>{};
     for (final MapEntry(key: name, value: kind) in wanted.entries) {
       if (here.contains(name.toLowerCase())) continue;
-      final same = sameWidths[name.toLowerCase()];
+      final same = name.toLowerCase() == 'cambria math'
+          ? mathsFonts.where((f) => here.contains(f.toLowerCase())).firstOrNull
+          : sameWidths[name.toLowerCase()];
       if (same != null && here.contains(same.toLowerCase())) {
         matched[name] = same;
       } else {

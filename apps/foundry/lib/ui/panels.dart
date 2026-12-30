@@ -15,7 +15,9 @@ import '../doc/sheet_ops.dart';
 import '../doc/sheet_uno.dart';
 import '../engine/engine.dart';
 import 'actions.dart';
+import 'author.dart';
 import 'dialogs.dart';
+import '../doc/language.dart';
 import 'doc_view.dart';
 
 class FindBar extends StatefulWidget {
@@ -92,7 +94,8 @@ class _FindBarState extends State<FindBar> {
             PillButton(palette: p, label: 'Replace', onTap: () => _search(2)),
             PillButton(palette: p, label: 'Replace all', onTap: () => _search(3)),
           ],
-          FilterChip(label: const Text('Match case'), selected: _case, onSelected: (v) => setState(() => _case = v)),
+          // Filled with a tick when on, plain when off.
+          PillButton(palette: p, label: 'Match case', filled: _case, icon: _case ? Icons.check_rounded : null, onTap: () => setState(() => _case = !_case)),
           ListenableBuilder(
             listenable: widget.session,
             builder: (context, _) => Text(widget.session.searchFailed ? 'Not found' : '', style: TextStyle(fontSize: 12.5, color: p.dimText)),
@@ -157,6 +160,7 @@ class ReviewPanel extends StatelessWidget {
               card('${c['author'] ?? ''}${c['resolved'] == 'true' ? '  · resolved' : ''}', _plain('${c['text'] ?? c['html'] ?? ''}'), [
                 // LibreOfficeKit has no reply to a sheet's or a slide's comment.
                 if (s.kind == DocKind.text) small('Reply', () async {
+                  if (!await named(context, p) || !context.mounted) return;
                   final v = await prompt(context, p, 'Reply', ['Reply'], ok: 'Reply', lines: 3);
                   if (v != null && v[0].isNotEmpty) {
                     final before = {for (final x in s.comments) '${x['id']}'};
@@ -505,7 +509,9 @@ class SlideList extends StatelessWidget {
 }
 
 class StatusBar extends StatelessWidget {
-  const StatusBar({super.key, required this.palette, required this.session, required this.view});
+  const StatusBar({super.key, required this.palette, required this.session, required this.view, required this.onLanguage});
+
+  final VoidCallback onLanguage;
 
   final ForgePalette palette;
   final DocSession session;
@@ -529,6 +535,16 @@ class StatusBar extends StatelessWidget {
               child: s.note.isNotEmpty
                   ? Text(s.note, overflow: TextOverflow.ellipsis, style: style.copyWith(color: p.text))
                   : Text(where.where((w) => w.isNotEmpty && w != 'Average: ; Sum: 0').join('    '), overflow: TextOverflow.ellipsis, style: style)),
+          if (s.language.isNotEmpty) ...[
+            Tooltip(
+              message: _languageTip(s.language),
+              child: InkWell(
+                onTap: onLanguage,
+                child: Text(dictionaries().contains(s.language) ? languageName(s.language) : '${languageName(s.language)} · no dictionary installed', style: style),
+              ),
+            ),
+            const SizedBox(width: 14),
+          ],
           Text(s.modified ? 'Not saved' : (s.path == null ? '' : 'Saved'), style: style),
           const SizedBox(width: 14),
           ListenableBuilder(
@@ -543,6 +559,16 @@ class StatusBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the language in the status bar says when pointed at.
+String _languageTip(String language) {
+  final system = systemLanguage(), have = dictionaries();
+  return [
+    'Spelling language (click to change)',
+    if (!have.contains(language)) 'No dictionary for ${languageName(language)} is installed, so its words are not checked',
+    if (system != language && !have.contains(system)) 'No dictionary for ${languageName(system)} is installed',
+  ].join('\n');
 }
 
 /// LibreOffice's own dialogs, drawn inside the window in a frame of ours, for

@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../doc/language.dart';
+
 /// One rendered square of the document: RGBA, premultiplied.
 class Tile {
   Tile(this.slot, this.width, this.height, this.col, this.row, this.twips, this.part, this.pixels);
@@ -103,6 +105,7 @@ class EngineSpec {
       '--setenv', 'HOME', '/work/home',
       '--setenv', 'PATH', '/usr/bin',
       '--setenv', 'LANG', Platform.environment['LANG'] ?? 'C.UTF-8',
+      '--setenv', 'FOUNDRY_LANGUAGE', preferredLanguage(),
       '--chdir', '/work',
       '/foundry-engine', '/work', ...args,
     ];

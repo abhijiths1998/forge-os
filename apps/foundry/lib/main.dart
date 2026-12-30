@@ -23,6 +23,10 @@ import 'engine/engine.dart';
 import 'ui/entry_box.dart';
 import 'ui/headings.dart';
 import 'ui/actions.dart';
+import 'doc/author.dart';
+import 'doc/language.dart';
+import 'ui/author.dart';
+import 'ui/object_tools.dart';
 import 'ui/spelling.dart';
 import 'ui/dialogs.dart';
 import 'ui/doc_view.dart';
@@ -136,6 +140,13 @@ class _FoundryAppState extends State<FoundryApp> {
   void _add(DocSession s) {
     final tab = Tab(s);
     s.addListener(_changed);
+    // A document that already tracks changes signs what is typed next.
+    var asked = false;
+    s.addListener(() {
+      if (asked || savedAuthor() != null || s.state('.uno:TrackChanges') != 'true') return;
+      asked = true;
+      if (!(_navigator.currentState?.canPop() ?? false)) named(_ctx, _p).then((_) => _pageFocus.requestFocus());
+    });
     s.onContextMenu = (menu) => _contextMenu(s, menu);
     s.onBox = (box) => entryBox(_ctx, _p, s, box).then((_) => _pageFocus.requestFocus());
     setState(() {
@@ -484,7 +495,7 @@ class _FoundryAppState extends State<FoundryApp> {
           context: _ctx, color: _p.surface, position: RelativeRect.fromLTRB(_menuAt.dx, _menuAt.dy, _menuAt.dx, _menuAt.dy), items: entries);
     }
 
-    var choice = await show(menu);
+    var choice = await show(s.graphic != null ? objectMenu(menu) : menu);
     while (choice != null && choice['type'] == 'menu') {
       choice = await show(choice['menu'] as List<Object?>? ?? []);
     }
@@ -498,7 +509,11 @@ class _FoundryAppState extends State<FoundryApp> {
         case '.uno:Paste':
           await _paste(s);
         default:
-          s.run(command);
+          if (command == '.uno:InsertAnnotation') {
+            await Doer(_ctx, _p, s).comment();
+          } else {
+            Doer(_ctx, _p, s).run(command);
+          }
       }
     }
     _pageFocus.requestFocus();
@@ -519,6 +534,7 @@ class _FoundryAppState extends State<FoundryApp> {
           ('pdf', 'Export as PDF…', '', true),
           ('print', 'Print…', 'Ctrl+P', true),
           ('close', 'Close', 'Ctrl+W', true),
+          ('name', 'Your name…', '', false),
           ('about', 'About Foundry', '', false),
         ])
           if (!needs || s != null)
@@ -550,6 +566,8 @@ class _FoundryAppState extends State<FoundryApp> {
         await printDocument(_ctx, _p, s!);
       case 'close':
         await _closeTab(_tab!);
+      case 'name':
+        await askName(_ctx, _p);
       case 'about':
         await _about();
     }
@@ -649,7 +667,7 @@ class _FoundryAppState extends State<FoundryApp> {
         } else if (command == 'link') {
           Doer(_ctx, _p, s).link();
         } else if (command.startsWith('.uno:')) {
-          s.run(command);
+          Doer(_ctx, _p, s).run(command);
         } else {
           s.run('.uno:StyleApply', {'Style': ('string', command), 'FamilyName': ('string', 'ParagraphStyles')});
         }
@@ -968,12 +986,22 @@ class _FoundryAppState extends State<FoundryApp> {
                         : const SizedBox.shrink(),
                   ),
                 Expanded(
-                  child: Focus(
-                    focusNode: _pageFocus,
-                    autofocus: true,
-                    onKeyEvent: _pageKey,
-                    child: _page(tab),
-                  ),
+                  child: Stack(children: [
+                    Positioned.fill(
+                      child: Focus(
+                        focusNode: _pageFocus,
+                        autofocus: true,
+                        onKeyEvent: _pageKey,
+                        child: _page(tab),
+                      ),
+                    ),
+                    if (s.graphic != null)
+                      Positioned(
+                          top: 6,
+                          left: 8,
+                          right: 8,
+                          child: Center(child: ObjectTools(palette: _p, session: s, page: _pageFocus))),
+                  ]),
                 ),
                 if (group == 'Transitions' && s.deck != null)
                   TransitionPanel(
@@ -998,7 +1026,17 @@ class _FoundryAppState extends State<FoundryApp> {
             StatusBar(
                 palette: _p,
                 session: s,
-                view: tab.view),
+                view: tab.view,
+                onLanguage: () async {
+                  final names = {for (final d in dictionaries()) languageName(d): d};
+                  if (names.isEmpty) {
+                    await ask(_ctx, _p, 'Spelling language', 'No spelling dictionary is installed.', ['Close']);
+                  } else {
+                    final pick = await pickOne(_ctx, _p, 'Spelling language', names.keys.toList(), current: languageName(s.language));
+                    if (pick != null) await s.setLanguage(names[pick]!);
+                  }
+                  _pageFocus.requestFocus();
+                }),
           ]),
           Positioned.fill(child: LoWindows(palette: _p, session: s)),
         ]),

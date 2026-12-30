@@ -11,8 +11,8 @@ license=('GPL-3.0-or-later' 'MPL-2.0')
 # libreoffice is the engine; bubblewrap boxes it; lp (cups) prints. The three
 # font packages have the widths of Calibri, Cambria, Arial, Times New Roman and
 # Courier New, so that Word's files break their lines and pages the same.
-depends=('gtk3' 'libreoffice-fresh' 'bubblewrap' 'ttf-carlito' 'ttf-caladea' 'ttf-liberation')
-optdepends=('ffmpeg: video and sound in a slide show' 'libpulse: their sound' 'cups: printing' 'hunspell-en_us: spelling (English)')
+depends=('gtk3' 'libreoffice-fresh' 'bubblewrap' 'ttf-carlito' 'ttf-caladea' 'ttf-liberation' 'hunspell-en_us' 'hunspell-en_gb')
+optdepends=('ffmpeg: video and sound in a slide show' 'libpulse: their sound' 'cups: printing')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 

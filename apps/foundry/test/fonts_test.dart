@@ -46,6 +46,10 @@ void main() {
     expect(use.label('Calibri'), 'Calibri, shown with Carlito');
     expect(use.label('Arial'), 'Arial');
     expect(FontUse.of({'Calibri': null}, {'Carlito'}, generic).note, isNull);
+    final near = FontUse.of({'Calibri Light': null, 'Cambria Math': null}, {'Carlito', 'DejaVu Math TeX Gyre'}, generic);
+    expect(near.note, isNull);
+    expect(near.label('Calibri Light'), 'Calibri Light, shown with Carlito, widths nearly the same');
+    expect(near.label('Cambria Math'), 'Cambria Math, shown with DejaVu Math TeX Gyre');
     // Without the open font, Calibri is as missing as any other.
     expect(FontUse.of({'Calibri': null}, {}, generic).missing, {'Calibri': 'N'});
   });
