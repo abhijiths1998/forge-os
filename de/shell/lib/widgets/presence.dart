@@ -32,6 +32,9 @@ class PresenceItem {
   /// Panels of one zone sit in the same place: a new one hides what is left
   /// of the others (their glass still fades).
   final String? zone;
+
+  /// The zone of a panel over the whole screen, which shares it with all.
+  static const full = 'full';
 }
 
 class _Kept {
@@ -86,7 +89,9 @@ class _PresenceState extends State<Presence> {
           if (mounted) setState(() => _kept.remove(k));
         });
       }
-      if (!k.open && (widget.hidden || entering.any((e) => e.zone != null && e.zone == k.item.zone))) k.content = false;
+      if (!k.open && (widget.hidden || entering.any((e) => e.zone != null && (e.zone == k.item.zone || e.zone == PresenceItem.full || k.item.zone == PresenceItem.full)))) {
+        k.content = false;
+      }
     }
     // In the list's order where it says, what's leaving where it was.
     for (final (i, item) in widget.items.indexed) {

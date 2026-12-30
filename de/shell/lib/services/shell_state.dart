@@ -15,13 +15,15 @@ import 'package:forge_ui/legacy.dart';
 import '../widgets/common.dart';
 import '../widgets/presence.dart';
 import 'access.dart';
+import 'catalog.dart';
 import 'dock_model.dart';
 import 'focus.dart';
 import 'net_speed.dart';
+import 'start_pins.dart';
 import 'stats_history.dart';
 
 /// What's open on the overlay surface.
-enum Popup { none, launcher, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar, inUse, focusAsk }
+enum Popup { none, launcher, start, apps, shortcuts, quickSettings, notifications, power, widgets, dockMenu, calendar, inUse, focusAsk }
 
 /// Which dock icon's menu is open, and where (logical px: the icon's centre,
 /// and how far the dock reaches up from the bottom).
@@ -157,6 +159,7 @@ class ShellState extends ChangeNotifier {
       if (call.method == 'widgetsBlur') widgetsBlur.value++;
     });
     config = await loadConfig();
+    _startPins = loadStartPins(startPinsFile);
     _applyPace();
     _comp = compEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('comp stream: $e'));
     _daemon = daemonEvents().listen(_onEvent, onError: (Object e) => stderr.writeln('daemon stream: $e'));
@@ -321,8 +324,11 @@ class ShellState extends ChangeNotifier {
 
   void _shellAction(ShellAction a) {
     switch (a) {
-      case ShellAction.toggleLauncher || ShellAction.superTap:
+      // Super+Space is the search, Super alone the app launcher.
+      case ShellAction.toggleLauncher:
         toggle(Popup.launcher);
+      case ShellAction.superTap:
+        toggle(Popup.apps);
       case ShellAction.toggleShortcutPanel:
         toggle(Popup.shortcuts);
       case ShellAction.toggleQuickSettings:
@@ -633,6 +639,30 @@ class ShellState extends ChangeNotifier {
     if (key == _lastWidgets) return;
     _lastWidgets = key;
     _surfaces.invokeMethod('widgets', {..._widgets, 'keyboard': keyboard}).catchError((_) {});
+  }
+
+  // ---- the start menu's pins ----
+
+  /// start-menu.json; tests put it elsewhere.
+  File startPinsFile = defaultStartPinsFile();
+  List<String>? _startPins;
+
+  /// Reads the file again (tests, and a hand edit).
+  void loadPins() => _startPins = loadStartPins(startPinsFile);
+
+  /// The pinned apps that are installed, in order.
+  List<DesktopApp> startApps() {
+    final byId = {for (final a in apps) a.id: a};
+    return [for (final id in _startPins ?? defaultStartPins) if (byId[id] != null) byId[id]!];
+  }
+
+  bool startPinned(String id) => (_startPins ?? defaultStartPins).contains(id);
+
+  void startPin(String id, bool pin) {
+    final now = _startPins ?? [for (final a in startApps()) a.id];
+    _startPins = [...now.where((x) => x != id), if (pin) id];
+    saveStartPins(startPinsFile, _startPins!);
+    notifyListeners();
   }
 
   // ---- the dock ----

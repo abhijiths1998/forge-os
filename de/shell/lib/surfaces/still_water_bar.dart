@@ -15,6 +15,7 @@ import '../services/focus.dart';
 import '../services/net_speed.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import '../widgets/spark.dart';
 import 'focus.dart';
 import 'in_use.dart';
 import 'minimap.dart';
@@ -49,23 +50,27 @@ class StillWaterBar extends StatelessWidget {
   }
 
   Widget _left(ShellState s, StillWater style, double room) {
-    // 13 + the mark + its margin + the gap + 9.
-    const around = 13 + 17 + 4 + 7 + 9;
+    // 6 + the mark + the gap + 9.
+    const around = 6 + 32 + 8 + 9;
     return Padding(
       key: leftKey,
-      padding: const EdgeInsets.only(left: 13, right: 9),
+      padding: const EdgeInsets.only(left: 6, right: 9),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         GestureDetector(
           key: const ValueKey('forge-mark'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => s.toggle(Popup.launcher),
+          onTap: () => s.toggle(Popup.start),
           onSecondaryTap: () => s.toggle(Popup.shortcuts),
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
-            child: SizedBox(height: pillHeight, child: Center(widthFactor: 1, child: LineIcon('flame', color: style.accent, stroke: 2))),
+            child: Semantics(
+              button: true,
+              label: 'Start menu',
+              child: SizedBox(height: pillHeight, child: Center(widthFactor: 1, child: SparkMark(open: s.popup == Popup.start))),
+            ),
           ),
         ),
-        const SizedBox(width: 11),
+        const SizedBox(width: 8),
         Minimap(
           style: style,
           room: room - around,

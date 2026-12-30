@@ -15,6 +15,7 @@ import '../services/panes.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 import '../widgets/presence.dart';
+import 'app_launcher.dart';
 import 'calendar.dart';
 import 'dock.dart' show DockMenu;
 import 'focus.dart';
@@ -24,6 +25,7 @@ import 'panel.dart' show panelHeight, panelStyle;
 import 'playing.dart';
 import 'quick_settings.dart';
 import 'shortcuts.dart';
+import 'start_menu.dart';
 
 /// Where the right-hand panels start and how far from the side (s.css .cc).
 double overlayTop() => panelHeight() + (panelStyle() == 'still-water' ? 12 : 8);
@@ -41,6 +43,8 @@ class OverlaySurface extends StatelessWidget {
 
     PresenceItem item(Object key, String zone, Widget child) => PresenceItem(key, Stack(children: [child]), zone: zone);
     final popups = <PresenceItem>[
+      if (s.popup == Popup.start) item(Popup.start, 'board', Positioned(top: top, left: side, child: StartMenu())),
+      if (s.popup == Popup.apps) item(Popup.apps, PresenceItem.full, const Positioned.fill(child: AppLauncher())),
       if (s.popup == Popup.launcher) item(Popup.launcher, 'centre', Positioned(top: launcherTop(screen), left: 0, right: 0, child: Center(child: Launcher()))),
       if (s.popup == Popup.shortcuts) item(Popup.shortcuts, 'centre', Center(child: ShortcutPanel())),
       if (s.popup == Popup.calendar) item(Popup.calendar, 'centre', Positioned(top: top, left: 0, right: 0, child: Center(child: CalendarPopup()))),
