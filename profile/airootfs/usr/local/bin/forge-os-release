@@ -1,18 +1,39 @@
 #!/usr/bin/env bash
 # forge-os-release: the Forge OS version, and /usr/lib/os-release saying so.
 #
-#   forge-os-release           print the version (2.0)
+#   forge-os-release           print the version (2.1)
 #   forge-os-release --write   write /usr/lib/os-release (root)
 #
-# This is the one place the version is set; docs/RELEASES.md says what each
-# version brings. /usr/lib/os-release belongs to Arch's filesystem package,
+# This is the one place an image's version is set; docs/RELEASES.md says what each
+# version brings. Once installed, the version is the updater's (Rekindle's).
+#
+# An image given out before its release has /etc/forge/pre-release: the name it
+# shows and the version it counts as for the updater, which must be lower than
+# the release ("2.1-rc1 2.0.9"; Rekindle takes 2.1-rc1 for newer than 2.1). The
+# name goes with the first update.
+# /usr/lib/os-release belongs to Arch's filesystem package,
 # which puts Arch's back on every update, so a pacman hook
 # (forge-os-release.hook) runs --write after it. mkarchiso's IMAGE_ID and
 # IMAGE_VERSION lines (the ISO build date) are kept.
 set -euo pipefail
 
-VERSION=2.0
+VERSION=2.1
 OS_RELEASE=/usr/lib/os-release
+
+# From an image's files, or on the computer itself.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+name="" counts_as=""
+[[ ! -r "${root}/etc/forge/pre-release" ]] || read -r name counts_as <"${root}/etc/forge/pre-release" || true
+if [[ "${1:-}" == --counts-as ]]; then
+    echo "${counts_as:-${VERSION}}"
+    exit 0
+fi
+installed="$(cat "${root}/usr/share/rekindle/version" 2>/dev/null || true)"
+if [[ -n "${name}" && ( -z "${installed}" || "${installed}" == "${counts_as}" ) ]]; then
+    VERSION="${name}"
+elif [[ "${installed}" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+    VERSION="${installed}"
+fi
 
 if [[ "${1:-}" != --write ]]; then
     echo "${VERSION}"

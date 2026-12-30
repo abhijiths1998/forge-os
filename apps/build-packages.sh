@@ -81,6 +81,8 @@ if [ ${#missing[@]} -gt 0 ]; then
     exit 1
 fi
 
+# What the updater of this image says it is (apps/rekindle/PKGBUILD).
+version="$("${REPO_ROOT}/profile/airootfs/usr/local/bin/forge-os-release" --counts-as)"
 for pkgbuild in "${pkgbuilds[@]}"; do
     app="$(basename "$(dirname "${pkgbuild}")")"
     echo "==> building ${app}"
@@ -96,6 +98,7 @@ for pkgbuild in "${pkgbuilds[@]}"; do
         set -e
         export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
         export FLUTTER_SUPPRESS_ANALYTICS=true
+        export FORGE_VERSION='${version}'
         export FORGE_PALETTE_VECTORS='${work}/palette-vectors.json'
         cd '${dir}'
         makepkg --noconfirm --nodeps --force
