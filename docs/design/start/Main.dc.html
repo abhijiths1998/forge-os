@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>From power on to desktop</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+.k{font:500 14px/1.4 'Plus Jakarta Sans',sans-serif;color:var(--i);font-variant-numeric:tabular-nums;--i:#f3f1f6;--d:#f3f1f6d1;--a:#7f8ef5;--oa:#0e1230;--g:24,28,52;--ga:.42;--t:#ffffff1c;--on:#ffffff33;--lit:#fff;--sh:0 1px 10px #0a0e2299}
+.k.day{--i:#14302f;--d:#14302f;--a:#1f6d6b;--oa:#fff;--g:244,249,246;--ga:.6;--t:#ffffff66;--on:#ffffffa6;--sh:0 0 12px #ffffffd9,0 0 4px #ffffff99}
+.k *{box-sizing:border-box}.k button,.k input{font:inherit;color:inherit}
+.k .g{isolation:isolate;background:linear-gradient(165deg,#ffffff2e,#ffffff08 40%),rgba(var(--g),var(--ga));backdrop-filter:blur(14px) saturate(1.5) brightness(1.08);box-shadow:0 18px 50px -12px #0a0e226b,0 2px 8px #0a0e221f,inset 0 -12px 22px -14px #ffffff66,inset 0 10px 18px -14px #ffffff80}
+.k .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.4px;background:linear-gradient(150deg,#ffffffe6,#ffffff33 28%,#ffffff14 62%,#ffffff8c);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.k .b{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:none;font-weight:600;cursor:pointer;white-space:nowrap}.k .b:hover,.k .b[aria-pressed=true]{background:var(--on)}
+.k .c{position:absolute;inset:0;margin:0;text-align:center;font-weight:600;letter-spacing:-.05em;color:transparent;background-size:1280px 720px;-webkit-background-clip:text;background-clip:text;-webkit-text-stroke:1.5px #ffffffb8;filter:drop-shadow(0 8px 20px #0a0e2266);pointer-events:none}
+.k .n::placeholder{color:var(--d);opacity:1}.k .d{color:var(--d)}
+.k :focus-visible{outline:2px solid var(--a);outline-offset:3px}.k .n:focus-visible{outline:none}
+.k .sk{animation:sk .42s}@keyframes sk{12%{transform:translateX(11px)}32%{transform:translateX(-9px)}52%{transform:translateX(6px)}76%{transform:translateX(-3px)}}
+.k .br{animation:br 3.2s ease-in-out infinite}@keyframes br{50%{opacity:.55}}
+@media(prefers-reduced-motion:reduce){.k .sk,.k .br{animation:none}}
+</style>
+</helmet>
+<div class="{{root}}" style="position:relative;width:1280px;height:720px;overflow:hidden;background:#0a0e22">
+<img src="{{wall}}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+
+<sc-if value="{{boot}}" hint-placeholder-val="{{true}}">
+<div style="position:absolute;inset:0;background:radial-gradient(120% 80% at 50% 60%,#0a0e2200,#0a0e22b3)"></div>
+<div aria-hidden="true" style="position:absolute;left:0;right:0;top:434px;height:2px;background:#ffffff1f"></div>
+<div aria-hidden="true" style="position:absolute;left:50%;top:434px;height:2px;width:{{span}};transform:translateX(-50%);background:linear-gradient(90deg,#fff0,#dfe5ff 18%,#fff 50%,#dfe5ff 82%,#fff0);box-shadow:0 0 14px 1px #aab6ffb3"></div>
+<div aria-hidden="true" style="position:absolute;left:50%;top:344px;height:182px;width:{{glow}};transform:translateX(-50%);background:radial-gradient(50% 50% at 50% 50%,#aab6ff52,#aab6ff00)"></div>
+<div class="g" style="position:absolute;left:584px;top:196px;width:112px;height:112px;border-radius:32px;display:flex;align-items:center;justify-content:center">
+<svg width="92" height="92" viewBox="0 0 100 100" role="img" aria-label="Forge OS"><g fill="#f2efea"><rect x="26" y="22" width="13" height="58" rx="3"/><rect x="26" y="22" width="46" height="13" rx="3"/><rect x="26" y="45" width="30" height="12" rx="3"/></g><circle class="br" cx="68" cy="51" r="6.5" fill="#ff6a1a"/></svg></div>
+
+<sc-if value="{{update}}" hint-placeholder-val="{{false}}">
+<div role="status" style="position:absolute;left:0;right:0;top:484px;text-align:center;text-shadow:var(--sh)"><h1 style="margin:0;font-size:30px;line-height:38px;font-weight:300;letter-spacing:-.02em">Updating to Forge 2.1</h1><p style="margin:8px 0 0;font-size:16px">62 %, building the graphics driver</p><p class="d" style="margin:22px auto 0;width:350px;font-size:15px">Leave the computer on and plugged in. If anything goes wrong, 2.0.2 comes back by itself.</p></div>
+</sc-if>
+<sc-if value="{{disk}}" hint-placeholder-val="{{false}}">
+<p style="position:absolute;left:0;right:0;top:474px;margin:0;text-align:center;font-size:16px;text-shadow:var(--sh)">Enter the disk password to start</p>
+</sc-if>
+<sc-if value="{{plain}}" hint-placeholder-val="{{true}}"><button aria-label="Finish starting" onClick="{{finish}}" style="position:absolute;inset:0;width:100%;border:0;background:none;cursor:pointer"></button></sc-if>
+</sc-if>
+
+<sc-if value="{{clock}}" hint-placeholder-val="{{false}}">
+<div style="position:absolute;inset:0;background:{{veil}}"></div>
+<p class="c" style="background-image:{{glassInk}};font-size:{{cs}};line-height:{{cs}};padding-top:{{ct}}">{{time}}</p>
+<p style="position:absolute;left:0;right:0;top:{{dt}};margin:0;text-align:center;font-size:20px;font-weight:600;text-shadow:var(--sh)">Wednesday, 30 December</p>
+</sc-if>
+
+<sc-if value="{{field}}" hint-placeholder-val="{{false}}">
+<sc-if value="{{who}}" hint-placeholder-val="{{true}}">
+<div style="position:absolute;left:0;right:0;top:392px;display:flex;flex-direction:column;align-items:center;gap:9px"><div class="g" aria-hidden="true" style="position:relative;width:68px;height:68px;border-radius:34px;display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:600">A</div><b style="font-size:17px;font-weight:600;text-shadow:var(--sh)">Asha</b></div>
+</sc-if>
+<form class="{{pill}}" onSubmit="{{send}}" style="position:absolute;left:480px;top:510px;width:320px;height:56px;border-radius:28px">
+<input class="n" type="password" aria-label="{{ph}}" placeholder="{{hint}}" value="{{pw}}" onChange="{{type}}" autocomplete="off" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:28px;background:none;text-align:center;font-size:15px;color:transparent;caret-color:transparent;-webkit-text-fill-color:{{fill}}">
+<svg aria-hidden="true" width="320" height="56" viewBox="0 0 320 56" style="position:absolute;inset:0;pointer-events:none"><g fill="var(--i)"><sc-for list="{{marks}}" as="m" hint-placeholder-count="0"><path d="{{m.d}}" transform="{{m.t}}"></path></sc-for></g></svg>
+<button aria-label="Unlock" style="position:absolute;right:6px;top:6px;width:44px;height:44px;border:0;border-radius:22px;background:{{goBg}};color:{{goInk}};cursor:pointer;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+</form>
+<p role="status" style="position:absolute;left:0;right:0;top:578px;margin:0;text-align:center;font-size:15px;font-weight:600;text-shadow:var(--sh)">{{line}}</p>
+</sc-if>
+
+<sc-if value="{{lock}}" hint-placeholder-val="{{false}}">
+<div class="g" style="position:absolute;left:28px;bottom:28px;width:316px;height:84px;border-radius:26px;padding:12px 14px;display:flex;align-items:center;gap:13px"><div aria-hidden="true" style="width:60px;height:60px;border-radius:16px;background:linear-gradient(160deg,#f3a78b,#6b5a95 60%,#1c2550);flex:none"></div><div style="flex:1"><b style="font-weight:600;font-size:15px">Slow water</b><span class="d" style="display:block">Harbour Lights</span></div><button class="b" aria-label="Play or pause" aria-pressed="{{playing}}" onClick="{{play}}" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="{{playIcon}}"/></svg></button></div>
+<div class="g" style="position:absolute;right:28px;bottom:28px;height:48px;border-radius:24px;padding:0 20px;display:flex;align-items:center;gap:16px"><span>3 notifications</span><span>82 %</span></div>
+</sc-if>
+
+<sc-if value="{{login}}" hint-placeholder-val="{{false}}">
+<div class="g" style="position:absolute;left:28px;bottom:28px;height:52px;border-radius:26px;padding:4px;display:flex"><button class="b" aria-pressed="{{s0}}" onClick="{{p0}}">Desktop</button><button class="b" aria-pressed="{{s1}}" onClick="{{p1}}">Steam</button></div>
+<div class="g" style="position:absolute;right:28px;bottom:28px;height:52px;border-radius:26px;padding:4px;display:flex"><button class="b">Sleep</button><button class="b">Restart</button><button class="b">Shut down</button></div>
+</sc-if>
+
+<sc-if value="{{desk}}" hint-placeholder-val="{{false}}">
+<div class="g" style="position:absolute;top:12px;left:14px;height:36px;border-radius:18px;padding:0 16px;display:flex;align-items:center;font-weight:600">Forge</div>
+<div class="g" style="position:absolute;top:12px;left:50%;transform:translateX(-50%);height:36px;border-radius:18px;padding:0 18px;display:flex;align-items:center">Wed 30 Dec&ensp;{{time}}</div>
+<div class="g" style="position:absolute;left:50%;bottom:22px;transform:translateX(-50%);height:60px;border-radius:30px;padding:8px;display:flex"><button class="b" onClick="{{toLock}}">Lock the screen</button><button class="b" onClick="{{toBoot}}">Start the computer again</button></div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"look":{"editor":"enum","options":["dusk","night","day"],"default":"dusk"},"screen":{"editor":"enum","options":["boot","disk","update","login","lock"],"default":"boot"},"typed":{"editor":null},"wrong":{"editor":null},"quiet":{"editor":null},"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const n = Number(this.props.typed ?? 0);
+    this.state = { s: this.props.screen ?? 'boot', pct: 58, pw: 'x'.repeat(n), kinds: [4, 0, 3, 1, 2, 4, 1, 0].slice(0, n), msg: this.props.wrong ? 'Wrong password' : '', shake: false, ses: 0, playing: true };
+  }
+  componentWillUnmount() { clearInterval(this.t); clearTimeout(this.m); }
+  renderVals() {
+    const { s, pct, pw, kinds, msg, shake, ses, playing } = this.state;
+    const look = this.props.look ?? 'dusk', day = look === 'day';
+    const boot = ['boot', 'disk', 'update'].includes(s), quiet = !!this.props.quiet && s === 'lock' && !pw;
+    const wall = '/_blob/' + (boot || look === 'night' ? '6a50fa55e22ce749ac1b7ac81138ca46' : day ? '4383607150852f4edd33a9c4f7dcd765' : 'e178915b570b355a4147dfc203170edf');
+    const shapes = ['M0-5.8A5.8 5.8 0 1 1 0 5.8A5.8 5.8 0 1 1 0-5.8Z', 'M-3-5.200H3A2.200 2.200 0 0 1 5.200-3V3A2.200 2.200 0 0 1 3 5.200H-3A2.200 2.200 0 0 1-5.200 3V-3A2.200 2.200 0 0 1-3-5.200Z', 'M0-6L6.300 5H-6.300Z', 'M0-6.700L6.700 0L0 6.700L-6.700 0Z', 'M0-8Q0 0 8 0Q0 0 0 8Q0 0-8 0Q0 0 0-8Z'];
+    const shown = kinds.slice(-11), go = (s) => () => { clearInterval(this.t); this.setState({ s, pw: '', kinds: [], msg: '', pct: s === 'boot' ? 58 : 100 }); };
+    return {
+      root: 'k ' + (boot ? 'night' : look), wall, boot, plain: s === 'boot', disk: s === 'disk', update: s === 'update', login: s === 'login', lock: s === 'lock', desk: s === 'desk',
+      span: Math.round((s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px',
+      glow: Math.round(Math.max(30, s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px', time: day ? '10:42' : '20:14',
+      finish: () => {
+        clearInterval(this.t);
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return go('login')();
+        this.t = setInterval(() => { const p = this.state.pct + 1.4; if (p >= 100) go('login')(); else this.setState({ pct: p }); }, 40);
+      },
+      clock: s === 'login' || s === 'lock', cs: s === 'login' ? '148px' : '208px', ct: s === 'login' ? '92px' : '88px', dt: s === 'login' ? '254px' : '310px',
+      veil: day ? 'linear-gradient(#ffffff26,#ffffff00 50%)' : 'linear-gradient(#0a0e2252,#0a0e2200 45%,#0a0e2240)',
+      glassInk: `linear-gradient(170deg,#fffffff2,#ffffff${day ? 'b3' : '73'} 52%,#ffffff${day ? 'b3' : '73'} 66%,#ffffffd1),url(${wall})`,
+      field: s === 'login' || s === 'disk' || (s === 'lock' && !quiet), who: s !== 'disk',
+      ph: s === 'disk' ? 'Disk password' : 'Password', hint: pw ? '' : s === 'disk' ? 'Disk password' : 'Password', fill: pw ? 'transparent' : 'inherit',
+      pw, pill: 'g' + (shake ? ' sk' : ''), goBg: pw ? 'var(--a)' : 'var(--t)', goInk: pw ? 'var(--oa)' : 'var(--i)', line: msg,
+      marks: shown.map((k, i) => ({ d: shapes[k], t: `translate(${160 + (i - (shown.length - 1) / 2) * 20} 28)` })),
+      type: (e) => { const v = e.target.value; const k = kinds.slice(0, v.length); while (k.length < v.length) k.push(Math.floor(Math.random() * 5)); this.setState({ pw: v, kinds: k, msg: '', shake: false }); },
+      send: (e) => {
+        e.preventDefault();
+        if (!pw) return;
+        if (pw === 'wrong') { this.setState({ pw: '', kinds: [], msg: 'Wrong password', shake: true }); return; }
+        go(s === 'disk' ? 'boot' : 'desk')();
+      },
+      s0: ses === 0, s1: ses === 1, p0: () => this.setState({ ses: 0 }), p1: () => this.setState({ ses: 1 }),
+      playing, play: () => this.setState({ playing: !playing }), playIcon: playing ? 'M7 5h3.500v14H7zM13.500 5H17v14h-3.500z' : 'M8 5l11 7-11 7z',
+      toLock: go('lock'), toBoot: go('boot'),
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Forge OS 2.1: everyday
+
+Decided with the user on 2026-12-30. Foundry is the flagship. Rules for every
+agent: `docs/AGENT-RULES.md`. Published like 2.0.2 (`docs/PUBLISHING.md`).
+
+| # | What | Where | Done when |
+|---|---|---|---|
+| 1 | **Foundry**, the office suite: Typecast, Lattice, Showpiece | `apps/foundry` | 90 % of the list in `apps/foundry/docs/COVERAGE.md` works (70 % on 2026-12-30; slides 55 %), and it is packaged and in Updates |
+| 2 | **Start, login and lock** in one look; SDDM goes | design in `docs/design/start`; `profile/.../plymouth`, a new greeter, `de/crates/hearth-comp/src/lock.rs` | see below |
+| 3 | Still Valley live wallpaper, with a picker in Settings and a pause in games | branch `live-sky` | merged, packaged; the laptop's hand-made copy removed |
+| 4 | Weekly security check: one notice a week, urgent ones at once; a firewall that is on by default | `apps/rekindle`, GitHub job, `de/settings` | Weld (ports 1714-1764) still finds a phone when the user allows it |
+| 5 | Faster publishing | `utils/release.sh`, `utils/publish` | several files at once; the live status is in the installed window |
+| 6 | Fixes | `apps/meniscus`, `de/shell`, `de/crates` | terminal fault (symptom not known yet: ask), drawing while idle, a screenshot that says OK but writes nothing, `hearthctl screenshot --help` takes a picture |
+
+Order: 6 and 2 first, then 3 and 4, with 1 alongside. If Foundry is not at
+90 % when the rest is ready, the user decides: ship it marked early, or wait.
+
+Later: Prospector on Brave (2.2), Crucible (with the next ISO, after its
+security review), online wallpapers, accent from the wallpaper, Dynamic Island.
+
+## Start, login and lock
+
+Why: starting up shows pastel petals and the old flame logo, SDDM the same
+petals, and the desktop Still Water glass. They look like three systems. An X
+server that did not fit the NVIDIA driver also stopped SDDM on 2026-12-29 and
+took the first 2.0.1 install with it.
+
+- **Boot splash** (Plymouth theme): the lake at night, the Spark-F on a glass
+  tile, and the light on the horizon as the progress. Also the disk password
+  (missing today) and an update being installed. Plymouth cannot blur: its
+  glass is drawn beforehand.
+- **Login**: hearth-comp itself as the greeter, on Wayland, started by greetd.
+  Same drawing as the lock screen, plus the session and power buttons.
+- **Lock**: stays inside hearth-comp, so a crashed shell can't unlock.
+- The Spark-F takes the flame logo's place everywhere else too.
+
+A computer that cannot log in is the worst fault an update can cause:
+
+1. SDDM stays installed and is one command away until 2.2.
+2. If the new login fails to come up twice, the next start uses SDDM.
+3. Rekindle's "marked good after login" must work with the new login.
+4. Tested in a VM: login, wrong password, faillock, autologin, Steam session,
+   two people, two screens, 125 % and 200 %, no GPU, disk password, an update,
+   going back. Then on the laptop's NVIDIA card before it is published.
+5. A security review of the greeter before release.

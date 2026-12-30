@@ -1,0 +1,121 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-30T02:25:00Z"
+ },
+ "title": "Forge OS start, login and lock",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "title": "Starting up (press Play, then click)",
+   "is_interactive": true
+  },
+  "Disk.dc.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "title": "Start-up with a locked disk",
+   "is_interactive": true
+  },
+  "Update.dc.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "title": "Start-up while an update installs",
+   "is_interactive": true
+  },
+  "Login.dc.html": {
+   "x": 0,
+   "y": 1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Login, dusk",
+   "is_interactive": true
+  },
+  "LoginNight.dc.html": {
+   "x": 1360,
+   "y": 1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Login, night",
+   "is_interactive": true
+  },
+  "LoginDay.dc.html": {
+   "x": 2720,
+   "y": 1160,
+   "w": 1280,
+   "h": 720,
+   "title": "Login, day",
+   "is_interactive": true
+  },
+  "Lock.dc.html": {
+   "x": 0,
+   "y": 2320,
+   "w": 1280,
+   "h": 720,
+   "title": "Lock screen at rest",
+   "is_interactive": true
+  },
+  "LockTyping.dc.html": {
+   "x": 1360,
+   "y": 2320,
+   "w": 1280,
+   "h": 720,
+   "title": "Lock screen while typing",
+   "is_interactive": true
+  },
+  "LockWrong.dc.html": {
+   "x": 2720,
+   "y": 2320,
+   "w": 1280,
+   "h": 720,
+   "title": "Lock screen, wrong password, day",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Disk.dc.html",
+  "Update.dc.html",
+  "Login.dc.html",
+  "LoginNight.dc.html",
+  "LoginDay.dc.html",
+  "Lock.dc.html",
+  "LockTyping.dc.html",
+  "LockWrong.dc.html"
+ ],
+ "notes": {
+  "n1": {
+   "x": 0,
+   "y": -300,
+   "text": "Boot splash: light spreads along the horizon",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "n2": {
+   "x": 0,
+   "y": 860,
+   "text": "Login: the same lake, in place of SDDM",
+   "kind": "title1",
+   "maxW": 4000
+  },
+  "n3": {
+   "x": 0,
+   "y": 2020,
+   "text": "Lock screen: glass clock, quiet until you type",
+   "kind": "title1",
+   "maxW": 4000
+  }
+ },
+ "designSystems": []
+}

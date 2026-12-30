@@ -13,8 +13,9 @@ not only in the live session or on the dev machine.
 
 | Version | Theme | Status |
 |---|---|---|
-| **2.0** | Hearth (the desktop), the renamed apps, Tongs, Bellows, Striker, Diecast, Weld and Smelter | In progress: ISO build and test |
-| 2.1+ | What the plan below had under 3.1 and later and 2.0 does not have | Planned |
+| **2.0** | Hearth (the desktop), the renamed apps, Tongs, Bellows, Striker, Diecast, Weld and Smelter | Released; 2.0.2 on 2026-12-30 |
+| **2.1** | Everyday: Foundry, our own start, login and lock screens (`docs/FORGE-2.1.md`) | Planned |
+| 2.2+ | Prospector on Brave, then what the plan below had and 2.x does not have yet | Planned |
 
 The sections below are the plan as it was written before 2.0 was numbered,
 kept as history: their "3.x" and "2.x" numbers were never released.
