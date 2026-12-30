@@ -145,6 +145,7 @@ autologin)
     forge-login autologin off
     # Autologin as SDDM had it.
     forge-login disable >/dev/null
+    mkdir -p /etc/sddm.conf.d
     printf '[Autologin]\nUser=asha\nSession=hearth\n' >/etc/sddm.conf.d/autologin.conf
     forge-login enable >/dev/null
     next copied

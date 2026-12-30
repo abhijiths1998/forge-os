@@ -39,6 +39,13 @@ stayed_up() { # the picture has been there a while
     t=$(stat -c %Y "$G/up" 2>/dev/null) && [ $(($(date +%s) - t)) -ge $HEALTHY ]
 }
 
+# A shutdown right after a logout or an autologin session: the next login screen
+# is only just starting. (A black screen is looked at for longer than this.)
+cut_short() {
+    [ ! -e "$G/up" ] && [ "$(systemctl is-system-running 2>/dev/null)" = stopping ] &&
+        t=$(stat -c %Y "$G/tried" 2>/dev/null) && [ $(($(date +%s) - t)) -lt 15 ]
+}
+
 forget() { note 0; }
 fail() {
     note $(($(count) + 1))
@@ -50,6 +57,8 @@ settle() { # "failed" or "clean" as greetd ended; nothing if nobody saw it end
     [ ! -e "$G/earlier" ] || forget
     if [ -e "$G/logged" ]; then
         forget
+    elif cut_short; then
+        : # says nothing either way
     elif [ -e "$G/stopped" ] || [ -n "${told:-}" ]; then
         # Told to stop: a black screen and the power button is this too.
         if [ ! -e "$G/up" ]; then fail; elif stayed_up; then forget; fi

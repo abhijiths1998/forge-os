@@ -358,6 +358,16 @@ watch begin
 chmod 755 "$S"; chmod 644 "$S/failures"
 is "and SDDM after two" "start --no-block sddm.service" "$(grep '^start' "$W/calls" | tail -1)"
 
+# --- a shutdown while the next login screen is only just starting ---
+fresh; forge-login enable >/dev/null
+printf '#!/bin/sh\n[ "$1" != is-system-running ] || echo stopping\n' >"$W/bin/sys2"; chmod +x "$W/bin/sys2"
+mv "$W/bin/systemctl" "$W/bin/systemctl.all"; cp "$W/bin/sys2" "$W/bin/systemctl"
+for i in 1 2 3; do watch begin; greeter_runs; told; SERVICE_RESULT=success watch end; done
+is "restarting right after a logout is not a failure" 0 "$(failures | sed 's/none/0/')"
+watch begin; greeter_runs; touch -d '20 seconds ago' "$G/tried"; told; SERVICE_RESULT=success watch end
+is "a black screen and the power button still is" 1 "$(failures)"
+mv "$W/bin/systemctl.all" "$W/bin/systemctl"
+
 # --- root writes nothing where the greeter could put a link ---
 fresh; forge-login enable >/dev/null
 printf '#!/bin/sh\n[ "$1" != is-system-running ] || echo stopping\n' >"$W/bin/sys2"
