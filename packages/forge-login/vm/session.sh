@@ -7,5 +7,14 @@ say "user=$(id -un) type=$XDG_SESSION_TYPE desktop=${XDG_CURRENT_DESKTOP:-} id=$
 say "logind $(loginctl show-session "$XDG_SESSION_ID" -p Type -p Class -p Active -p State -p Seat 2>&1 | tr '\n' ' ')"
 hearth-comp --publish-login 2>&1 | systemd-cat -t vmsession
 say "published $(ls -l "/var/lib/forge-login/users/$(id -u)" 2>&1 | tr '\n' ' ')"
-timeout 12 hearth-comp >/tmp/session-$(id -un).log 2>&1
-say "hearth ended $? $(grep -c 'screen\|output' /tmp/session-$(id -un).log)"
+secs=12
+if [ -e /var/lib/vmtest/lockshot ]; then
+    # A desktop that locks itself, to be unlocked.
+    mkdir -p "$HOME/.config/forge"
+    printf '[idle]\nlock_after_secs = 4\n' >"$HOME/.config/forge/forge.toml"
+    secs=80
+fi
+timeout $secs hearth-comp >/tmp/session-$(id -un).log 2>&1
+code=$?
+rm -f "$HOME/.config/forge/forge.toml"
+say "hearth ended $code $(grep -c 'screen\|output' /tmp/session-$(id -un).log)"

@@ -32,6 +32,24 @@ state() {
     ls -l $G /var/lib/forge-login
     debug
 }
+tries() { faillock --user "$1" | grep -c ' V$'; }
+# Forge's login screen again, after a fallback or for a fresh start.
+ours() {
+    systemctl stop forge-greetd sddm
+    faillock --user asha --reset
+    forge-login enable >/dev/null
+    systemctl reset-failed forge-greetd 2>/dev/null
+    rm -f $G/last
+    sync
+}
+starts() { log -u forge-greetd | grep -c '^Started '; }
+fell_back() {
+    check "$1: SDDM is back" 'wait_for "[[ \$(forge-login status) == fallback ]] && systemctl is-active sddm" '"${2:-90}"
+    sleep 3
+    check "$1: greetd stopped" '! systemctl is-active forge-greetd'
+    say "INFO $1: greeter service started $(starts) times, failures $(cat /var/lib/forge-login/failures)"
+}
+crash() { pkill -SEGV -u greeter -x hearth-comp; wait_for '! pgrep -u greeter -x hearth-comp' 15; sleep 1; }
 next() { echo "$1" >$S/phase; sync; say "phase $1"; systemctl reboot; exit 0; }
 
 say "boot: phase $phase, login screen: $(forge-login status)"
@@ -57,10 +75,14 @@ login)
     check "greeter starts no program" '[[ -z $(pgrep -P $(pgrep -u greeter -x hearth-comp)) ]]'
     check "greeter has no socket" '[[ -z $(ss -xlpH | grep hearth-comp) ]]'
     check "greeter is not dumpable" '[[ $(stat -c %U /proc/$(pgrep -u greeter -x hearth-comp)/environ) == root ]]'
+    before=$(tries asha)
     word wrong
     keys ret
-    sleep 4
+    sleep 6
     shot wrong
+    sleep 12
+    shot wrong-later
+    check "the wrong password was tried (faillock counted it)" '[[ $(tries asha) -gt $before ]]'
     check "wrong password logs nobody in" '! log -t vmsession | grep -q SESSION && ! loginctl list-sessions --no-legend | grep -qw asha'
     mark
     word sunshine
@@ -130,6 +152,79 @@ after)
 again)
     check "greeter works again after a fallback" up
     shot final
+
+    # A password that has run out.
+    ours; systemctl start forge-greetd; up
+    chage -d 0 asha
+    mark
+    word sunshine; keys ret; sleep 6; shot expired-1
+    word sunshine; keys ret; sleep 5; shot expired-2
+    word Quartz-Meadow-41; keys ret; sleep 5; shot expired-3
+    word Quartz-Meadow-41; keys ret; sleep 8; shot expired-4
+    check "an expired password is changed at the login screen" 'in_session asha'
+    log -t greetd -u forge-greetd | tail -20
+    echo asha:sunshine | chpasswd
+    chage -d "$(date +%F)" asha
+    wait_for "log -t vmsession | grep -q 'SESSION hearth ended'" 90
+
+    # The lock screen, with the real PAM.
+    ours; touch $S/lockshot; systemctl start forge-greetd; up
+    mark
+    word sunshine; keys ret
+    check "log in for the lock" 'in_session asha'
+    sleep 14
+    shot lock-rest
+    keys backspace
+    shot lock-field
+    before=$(tries asha)
+    word wrong; keys ret; sleep 10
+    shot lock-wrong
+    check "lock: the wrong password was tried" '[[ $(tries asha) -gt $before ]]'
+    check "lock: it stays locked" '! grep -q unlocked /tmp/session-asha.log'
+    word sunshine; keys ret
+    check "lock: the right password unlocks" 'wait_for "grep -q unlocked /tmp/session-asha.log" 20'
+    shot unlocked
+    grep -iE "lock|pam" /tmp/session-asha.log | head
+    rm $S/lockshot
+    wait_for "log -t vmsession | grep -q 'SESSION hearth ended'" 100
+
+    # A greeter that crashes after its first picture.
+    ours; mark; systemctl start --no-block forge-greetd
+    for i in 1 2; do up 60 && crash; done
+    fell_back "crash after the first frame"
+
+    # At the first key.
+    ours; mark; systemctl start --no-block forge-greetd
+    kbd=$(echo /dev/input/by-path/*i8042*-event-kbd)
+    for i in 1 2; do
+        up 60 || break
+        (head -c 24 "$kbd" >/dev/null; crash) &
+        sleep 1
+        keys a
+        wait $!
+    done
+    fell_back "crash at the first key"
+
+    # One that ends at once, again and again.
+    mv /usr/bin/hearth-comp /usr/bin/hearth-comp.real
+    printf '#!/bin/sh\n[ "$1" = --greeter ] && exit "$(cat /var/lib/vmtest/code)"\nexec /usr/bin/hearth-comp.real "$@"\n' >/usr/bin/hearth-comp
+    chmod 755 /usr/bin/hearth-comp
+    for code in 134 0; do
+        echo $code >$S/code; chmod 644 $S/code
+        ours; mark; systemctl start --no-block forge-greetd
+        fell_back "fast loop, exit $code"
+    done
+    mv /usr/bin/hearth-comp.real /usr/bin/hearth-comp
+
+    # One that hangs before it shows anything.
+    [[ -e /etc/vconsole.conf ]] && mv /etc/vconsole.conf /etc/vconsole.kept
+    mkfifo -m 644 /etc/vconsole.conf
+    ours; mark; systemctl start --no-block forge-greetd
+    fell_back "hang at start" 180
+    check "hang at start: the deadline said why" 'log -t forge-greeter | grep "showed nothing"'
+    rm /etc/vconsole.conf
+    [[ -e /etc/vconsole.kept ]] && mv /etc/vconsole.kept /etc/vconsole.conf
+
     debug
     say done
     systemctl poweroff

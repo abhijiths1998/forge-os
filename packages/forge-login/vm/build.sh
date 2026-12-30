@@ -21,7 +21,7 @@ mkdir -p "$R"/{var/lib/pacman,var/log,etc,dev,proc,sys,run,tmp}
 cp -r "$D/db/sync" "$R/var/lib/pacman/"
 printf '[options]\nArchitecture = auto\nSigLevel = Never\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n' >"$D/pacman.conf"
 mkdir -p "$R/etc/mkinitcpio.conf.d"
-printf 'MODULES=(virtio_blk virtio_pci ext4 bochs)\nHOOKS=(base udev modconf block filesystems)\n' >"$R/etc/mkinitcpio.conf.d/test.conf"
+printf 'MODULES=(virtio_blk virtio_pci ext4 bochs virtio_gpu)\nHOOKS=(base udev modconf block filesystems)\n' >"$R/etc/mkinitcpio.conf.d/test.conf"
 mount --rbind /dev "$R/dev"
 mount --rbind /proc "$R/proc"
 mount --rbind /sys "$R/sys"

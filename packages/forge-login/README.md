@@ -6,21 +6,31 @@ changes nothing.
 | Command (as root) | Does |
 |---|---|
 | `forge-login enable` | Forge's login screen from the next start; autologin set in SDDM is kept |
-| `forge-login disable` | back to SDDM from the next start |
+| `forge-login disable` | back to the one before (SDDM) from the next start; another login screen chosen since is left alone |
 | `forge-login status` | `forge`, `sddm`, `other` or `fallback` |
 | `forge-login autologin USER [SESSION]` / `off` | autologin under greetd |
 
 **From a black screen:** Ctrl+Alt+F3, log in, `sudo forge-login disable`,
 restart. SDDM stays installed.
 
-**Watchdog:** a start in which the greeter never put a frame on a screen counts
-as failed; after two, `forge-greetd.service` switches back to SDDM and starts
-it (`status` says `fallback` until `enable` is run again).
+**Watchdog:** a start fails when greetd stops with a failure and nobody had
+logged in (with or without a picture first), or when the greeter never put a
+picture on a screen; a greeter that has shown nothing after 45 s ends itself.
+After two failed starts `forge-greetd.service` switches back to SDDM and starts
+it (`status` says `fallback` until `enable` is run again). If the service stops
+for good any other way, `forge-login-fallback.service` does the same. Only a
+login, or a login screen that stayed a minute until it was stopped on purpose,
+forgets earlier failures.
+
+**Who is listed:** accounts from 1000 (and systemd-homed's) with a login shell
+that the system enumerates. "Other user" takes any other name. `enable` refuses
+when nobody would be listed.
 
 **Each person's look** (wallpaper, theme, keyboard, scale) is copied by their
 own session into `/var/lib/forge-login/users/<uid>/`; only they can write it
 and the greeter reads it as untrusted input. A new account gets its folder at
-the next start of the login service.
+the next start of the login service; a removed or renamed account's folder is
+dropped then.
 
 Tests: `tests/run.sh` (scripts, on a stand-in system); the greeter's own are
 `cargo test -p hearth-comp greeter`.

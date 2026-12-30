@@ -2,6 +2,7 @@
 # Runs the machine vm/build.sh made until its script is done. Pictures go to
 # DIR/shots, the serial line to DIR/serial.log.
 #   vm/run.sh DIR
+# VM_HEADS=2 gives it a second screen (pictures of it are NAME-2.png).
 set -euo pipefail
 D=$(realpath "${1:?the folder vm/build.sh made}")
 mkdir -p "$D/shots"
@@ -11,9 +12,15 @@ mkfifo "$D/mon.in" "$D/mon.out"
 exec 7<>"$D/mon.in" 8<>"$D/mon.out"
 cat <&8 >/dev/null &
 drain=$!
-qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 2 -m 1536 -display none -vga std -nic none \
+screen=(-vga std) video="" head=""
+if [[ ${VM_HEADS:-1} == 2 ]]; then
+    screen=(-vga none -device virtio-vga,id=vga,max_outputs=2)
+    video="video=Virtual-1:1280x800e video=Virtual-2:1280x800e"
+    head=vga
+fi
+qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 2 -m 1536 -display none "${screen[@]}" -nic none \
     -kernel "$D/vmlinuz-linux" -initrd "$D/initramfs-linux.img" \
-    -append "root=/dev/vda rw console=ttyS0 loglevel=3 systemd.mask=serial-getty@ttyS0.service" \
+    -append "root=/dev/vda rw console=ttyS0 loglevel=3 systemd.mask=serial-getty@ttyS0.service $video" \
     -drive file="$D/disk.img",format=raw,if=virtio -serial "file:$D/serial.log" -monitor "pipe:$D/mon" &
 qemu=$!
 trap 'kill $qemu $drain 2>/dev/null || true' EXIT
@@ -29,7 +36,11 @@ while ((SECONDS < deadline)) && kill -0 $qemu 2>/dev/null; do
         "VMKEY "*)
             for k in ${line#VMKEY }; do echo "sendkey $k" >&7; sleep 0.12; done
             ;;
-        "VMSHOT "*) echo "screendump $D/shots/${line#VMSHOT }.png -f png" >&7 ;;
+        "VMSHOT "*)
+            name=${line#VMSHOT }
+            echo "screendump $D/shots/$name.png ${head:+$head 0} -f png" >&7
+            [[ -z $head ]] || echo "screendump $D/shots/$name-2.png $head 1 -f png" >&7
+            ;;
         "VMTEST "*) echo "$line" ;;
         esac
     done
