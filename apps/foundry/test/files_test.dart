@@ -10,6 +10,7 @@ import 'package:foundry/doc/fidelity.dart';
 import 'package:foundry/doc/files.dart';
 import 'package:foundry/doc/session.dart';
 import 'package:foundry/engine/engine.dart';
+import 'package:foundry/ui/actions.dart';
 import 'package:foundry/ui/file_picker.dart';
 
 import '../tool/corpus.dart';
@@ -159,6 +160,7 @@ void main() {
     final binary = File('build/linux/x64/release/bundle/foundry-engine');
     final skip = binary.existsSync() ? false : 'no engine built';
     Future<DocSession> open(String path) => DocSession.open(EngineSpec(binary: binary.absolute.path), source: path);
+    Future<void> wait([int ms = 800]) => Future<void>.delayed(Duration(milliseconds: ms));
     setUp(TestWidgetsFlutterBinding.ensureInitialized);
 
     test('a read-only file says so and is left alone', () async {
@@ -230,5 +232,21 @@ void main() {
       await s.close();
     }, skip: skip);
 
+    test('a page number goes to the foot of the page, not over the words', () async {
+      final a = '${dir.path}/a.docx';
+      docx(a, 'Dear Sir');
+      final s = await open(a);
+      await wait();
+      s.look('.uno:SelectWord');
+      await wait();
+      await insertPageNumber(s);
+      await wait();
+      expect(await s.save(), isNull);
+      expect(body(a), contains('Dear'));
+      expect(body(a), isNot(contains('PAGE')));
+      final footers = unzip(File(a).readAsBytesSync())!.entries.where((e) => e.key.contains('footer')).map((e) => utf8.decode(e.value)).join();
+      expect(footers, contains('PAGE'));
+      await s.close();
+    }, skip: skip);
   });
 }

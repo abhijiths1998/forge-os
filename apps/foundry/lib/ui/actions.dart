@@ -421,7 +421,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Page break', Icons.insert_page_break_outlined, '.uno:InsertPagebreak', key: 'Ctrl+Enter', text: true),
             Act('Header', Icons.vertical_align_top_rounded, (d) => d.run('.uno:InsertPageHeader', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
             Act('Footer', Icons.vertical_align_bottom_rounded, (d) => d.run('.uno:InsertPageFooter', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
-            _u('Page number', Icons.pin_outlined, '.uno:InsertPageNumberField', text: true),
+            Act('Page number', Icons.pin_outlined, (d) => insertPageNumber(d.session), text: true),
             Act('Symbol', Icons.emoji_symbols_rounded, (d) => d.symbol()),
           ],
           'Layout': [
@@ -597,6 +597,37 @@ List<Act> _review({bool tracked = false}) => [
 List<Act> _view() => [
       _look('Formatting marks', Icons.format_textdirection_l_to_r_rounded, '.uno:ControlCodes', toggle: '.uno:ControlCodes', key: 'Ctrl+Shift+8', text: true),
     ];
+
+/// A page number: where the cursor is in a header or footer, and otherwise at
+/// the end of the page's footer (made if there is none), not into the words.
+Future<void> insertPageNumber(DocSession s) async {
+  Map<String, Object?> ref(String name) => {r'$ref': name};
+  final at = await s.engine.api([
+    {'call': ['controller', 'getViewCursor'], 'let': 'cursor'},
+    {'call': ['cursor', 'getText'], 'let': 'text'},
+    {'call': ['text', 'getImplementationName'], 'let': 'kind'},
+    {'get': ['cursor', 'PageStyleName'], 'let': 'style'},
+    {'out': ref('kind')},
+    {'out': ref('style')},
+  ]);
+  if (at.first == 'SwXHeadFootText') {
+    s.run('.uno:InsertPageNumberField');
+    return;
+  }
+  await s.api([
+    {'call': ['doc', 'getStyleFamilies'], 'let': 'families'},
+    {'call': ['families', 'getByName', 'PageStyles'], 'let': 'pages'},
+    {'call': ['pages', 'getByName', at[1]], 'let': 'page'},
+    {'set': ['page', 'FooterIsOn', true]},
+    {'get': ['page', 'FooterText'], 'let': 'footer'},
+    {'new': 'com.sun.star.text.textfield.PageNumber', 'let': 'number'},
+    {'set': ['number', 'NumberingType', 4]}, // 1, 2, 3
+    {'set': ['number', 'SubType', 1]}, // of this page
+    {'call': ['footer', 'getEnd'], 'let': 'end'},
+    {'call': ['footer', 'insertTextContent', ref('end'), ref('number'), false]},
+  ], undo: 'Page number');
+  s.tell('Page number added at the foot of the page');
+}
 
 /// The file name offered for a copy.
 String suggestedName(DocSession s, String ext) {
