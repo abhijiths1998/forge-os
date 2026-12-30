@@ -14,10 +14,10 @@ body{margin:0}
 .k{font:500 14px/1.4 'Plus Jakarta Sans',sans-serif;color:var(--i);font-variant-numeric:tabular-nums;--i:#f3f1f6;--d:#f3f1f6d1;--a:#7f8ef5;--oa:#0e1230;--g:24,28,52;--ga:.42;--t:#ffffff1c;--on:#ffffff33;--lit:#fff;--sh:0 1px 10px #0a0e2299}
 .k.day{--i:#14302f;--d:#14302f;--a:#1f6d6b;--oa:#fff;--g:244,249,246;--ga:.6;--t:#ffffff66;--on:#ffffffa6;--sh:0 0 12px #ffffffd9,0 0 4px #ffffff99}
 .k *{box-sizing:border-box}.k button,.k input{font:inherit;color:inherit}
-.k .g{isolation:isolate;background:linear-gradient(165deg,#ffffff2e,#ffffff08 40%),rgba(var(--g),var(--ga));backdrop-filter:blur(14px) saturate(1.5) brightness(1.08);box-shadow:0 18px 50px -12px #0a0e226b,0 2px 8px #0a0e221f,inset 0 -12px 22px -14px #ffffff66,inset 0 10px 18px -14px #ffffff80}
-.k .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.4px;background:linear-gradient(150deg,#ffffffe6,#ffffff33 28%,#ffffff14 62%,#ffffff8c);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.k .g{isolation:isolate;background:linear-gradient(165deg,#ffffff1a,#ffffff05 40%),rgba(var(--g),var(--ga));backdrop-filter:blur(6px) saturate(1.45);box-shadow:0 14px 40px -14px #0a0e2266}
+.k .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1px;background:linear-gradient(150deg,#ffffffd9,#ffffff29 28%,#ffffff12 62%,#ffffff6b);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
 .k .b{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:none;font-weight:600;cursor:pointer;white-space:nowrap}.k .b:hover,.k .b[aria-pressed=true]{background:var(--on)}
-.k .c{position:absolute;inset:0;margin:0;text-align:center;font-weight:600;letter-spacing:-.05em;color:transparent;background-size:1280px 720px;-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 1px 0 #ffffff80) drop-shadow(0 8px 20px #0a0e2266);pointer-events:none}
+.k .c{position:absolute;left:0;right:0;top:87px;margin:0;text-align:center;font-weight:300;font-size:99px;line-height:124px;letter-spacing:-.045em;text-shadow:var(--sh);pointer-events:none}
 .k .n::placeholder{color:var(--d);opacity:1}.k .d{color:var(--d)}
 .k :focus-visible{outline:2px solid var(--a);outline-offset:3px}.k .n:focus-visible{outline:none}
 .k .sk{animation:sk .42s}@keyframes sk{12%{transform:translateX(11px)}32%{transform:translateX(-9px)}52%{transform:translateX(6px)}76%{transform:translateX(-3px)}}
@@ -54,8 +54,8 @@ body{margin:0}
 
 <sc-if value="{{clock}}" hint-placeholder-val="{{false}}">
 <div style="position:absolute;inset:0;background:{{veil}}"></div>
-<p class="c" style="background-image:{{glassInk}};font-size:{{cs}};line-height:{{cs}};padding-top:{{ct}}">{{time}}</p>
-<p style="position:absolute;left:0;right:0;top:{{dt}};margin:0;text-align:center;font-size:20px;font-weight:600;text-shadow:var(--sh)">Wednesday, 30 December</p>
+<p class="c" >{{time}}</p>
+<p style="position:absolute;left:0;right:0;top:200px;margin:0;text-align:center;font-size:15px;font-weight:500;text-shadow:var(--sh)">Wednesday, 30 December</p>
 </sc-if>
 
 <sc-if value="{{field}}" hint-placeholder-val="{{false}}">
@@ -107,10 +107,10 @@ class Component extends DCLogic {
     return {
       root: 'k ' + (boot ? 'night' : look), wall, boot, menu: s === 'menu', plain: s === 'boot', disk: s === 'disk', update: s === 'update', login: s === 'login', lock: s === 'lock', desk: s === 'desk',
       span: Math.round((s === 'menu' ? 0 : s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px',
-      glow: s === 'menu' ? '0px' : Math.round(Math.max(30, s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px', time: day ? '10:42' : '20:14',
+      glow: s === 'menu' ? '0px' : Math.round(Math.max(30, s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px', time: day ? '10:42' : '8:14',
       left: sel ? '0px' : '768px', soon: sel ? '' : 'Starts by itself in 3 seconds',
       entries: ['Forge OS (Linux 7.3.11)', 'Forge OS, spare kernel (Linux 6.18.71 LTS)', 'Firmware settings (BIOS)'].map((n, i) => ({
-        n, bg: i === sel ? 'var(--a)' : 'transparent', ink: i === sel ? 'var(--oa)' : 'var(--i)',
+        n, bg: i === sel ? 'var(--on)' : 'transparent', ink: 'var(--i)',
         point: () => { if (sel !== i) this.setState({ sel: i }); },
         start: () => { if (i < 2) { this.setState({ s: 'boot', pct: 4 }); if (!still) run(); } },
       })),
@@ -119,9 +119,8 @@ class Component extends DCLogic {
         if (still) return go('login')();
         run();
       },
-      clock: s === 'login' || s === 'lock', cs: s === 'login' ? '148px' : '208px', ct: s === 'login' ? '92px' : '88px', dt: s === 'login' ? '254px' : '310px',
+      clock: s === 'login' || s === 'lock',
       veil: day ? 'linear-gradient(#ffffff26,#ffffff00 50%)' : 'linear-gradient(#0a0e2252,#0a0e2200 45%,#0a0e2240)',
-      glassInk: `linear-gradient(170deg,#fffffff2,#ffffff${day ? 'b3' : '73'} 52%,#ffffff${day ? 'b3' : '73'} 66%,#ffffffd1),url(${wall})`,
       field: s === 'login' || s === 'disk' || (s === 'lock' && !quiet), who: s !== 'disk',
       ph: s === 'disk' ? 'Disk password' : 'Password', hint: pw ? '' : s === 'disk' ? 'Disk password' : 'Password', fill: pw ? 'transparent' : 'inherit',
       pw, pill: 'g' + (shake ? ' sk' : ''), goBg: pw ? 'var(--a)' : 'var(--t)', goInk: pw ? 'var(--oa)' : 'var(--i)', line: msg,

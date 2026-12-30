@@ -41,7 +41,16 @@ took the first 2.0.1 install with it.
 - **Login**: hearth-comp itself as the greeter, on Wayland, started by greetd.
   Same drawing as the lock screen, plus the session and power buttons.
 - **Lock**: stays inside hearth-comp, so a crashed shell can't unlock.
-- The Spark-F takes the flame logo's place everywhere else too.
+- **Checked against the desktop** (2026-12-30, `de/tools/shot.sh`, the user's
+  theme): login and lock use the desktop's clock, same size, weight and place,
+  so unlocking does not move it; the glass is the theme's; a chosen row is
+  white glass, as in the panel. The clock turns dark on a bright wallpaper.
+  Login and lock show the user's wallpaper, the menu and the splash the lake.
+- The Spark-F takes the flame logo's place everywhere else too, the panel's
+  top left corner included.
+- **By update**: a package `forge-start` owns the theme files and
+  `/etc/default/grub.d/forge-start.cfg` (GRUB reads that folder), so nobody's
+  `/etc/default/grub` is edited.
 
 A computer that cannot log in is the worst fault an update can cause:
 
