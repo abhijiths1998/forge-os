@@ -27,7 +27,7 @@ extension WriterTools on Doer {
   Future<void> tableOfContents() => step('toc');
 
   Future<void> equation() async {
-    const note = 'As LibreOffice writes formulas:  a^2 + b^2 = c^2,  x = {-b +- sqrt{b^2 - 4 a c}} over {2 a},  sum from{i=1} to{n} i,  int from 0 to 1 x dx,  alpha, beta, pi';
+    const note = 'As LibreOffice writes formulas:  a^2 + b^2 = c^2,  x = {-b +- sqrt{b^2 - 4 a c}} over {2 a},  sum from{i=1} to{n} i,  int from 0 to 1 x dx,  %alpha, %beta, %pi';
     final v = await prompt(context, palette, 'Equation', ['Formula'], ok: 'Insert', note: note);
     if (v != null && v[0].trim().isNotEmpty) await step('equation', [v[0].trim()]);
   }
