@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# forge-start: puts Forge OS's start menu and boot splash on this computer, and
+# takes them off again. A fault here must never leave a computer that does not
+# start: every step checks itself and leaves what was there if unsure.
+#
+#   forge-start apply     what the package's pacman hook runs
+#   forge-start menu      makes the start menu again, after a kernel changed
+#   forge-start boot      the menu's part alone, for the setup app
+#   sudo forge-start undo      the menu, splash and files as they were before
+#   sudo forge-start redo      after undo: put them on again
+#   forge-start remove    the package is being removed
+#   forge-start status
+#
+# What was there before is kept in /var/lib/forge-start. /etc/default/grub is
+# never changed. FORGE_START_ROOT moves every path, for the tests.
+set -uo pipefail
+shopt -s nullglob
+
+R=${FORGE_START_ROOT:-}
+BOOT=$R/boot
+CFG=$BOOT/grub/grub.cfg
+THEMES=$BOOT/grub/themes
+SRC=$R/usr/share/forge-start/grub
+STATE=$R/var/lib/forge-start
+GRUBD=$R/etc/grub.d
+CONF=$R/etc/plymouth/plymouthd.conf
+PLY=$R/usr/share/plymouth/themes
+# SHA-256 of every forge-os.script that Forge shipped. Another one is somebody's
+# own, and their splash stays.
+SHIPPED="afd5b200d41cd0a0b8eac3aa206d93fe628ca9b835941576bf9a238299ffc4e9
+dedeee8ea3c5f300a10d016d0d46ae8d208f880992c737caed1202a43f669406
+f93ca2d3bfef7c2e97db25f8f0d6ca04752ba83b2db7548f81418ca8cc75a890
+848687ef9ad0143292894b123124aea4146704d62c3d708a6768b18a695989e9"
+
+say() { echo "forge-start: $*"; }
+free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+kb() { du -sk "$1" 2>/dev/null | awk '{ print $1 }'; }
+
+# ------------------------------- The menu -------------------------------
+
+# The theme onto /boot, where GRUB can read it: whole or not at all.
+install_theme() {
+    local need free new=$THEMES/forge.new f
+    [[ -d $SRC && -d $BOOT/grub ]] || return 1
+    rm -rf "$new" "$THEMES/forge.old"
+    # Room for it, and for what comes later: a kernel update must not fail.
+    need=$(($(kb "$SRC") + 8192))
+    free=$(free_kb "$BOOT/grub")
+    if ((${free:-0} < need)); then
+        say "/boot has no room for the start menu's theme ($((need / 1024)) MB needed); the menu keeps its old look."
+        return 1
+    fi
+    if [[ -d $THEMES/forge && ! -e $STATE/theme ]]; then
+        # Not one of ours: kept, to be put back by undo.
+        mkdir -p "$STATE/was" && cp -R "$THEMES/forge" "$STATE/was/theme" || return 1
+    fi
+    mkdir -p "$new" || return 1
+    for f in "$SRC"/*; do
+        # Written whole: GRUB's btrfs reader stops at a hole.
+        cp --sparse=never --reflink=never "$f" "$new/" && cmp -s "$f" "$new/${f##*/}" || {
+            rm -rf "$new"
+            say "the theme could not be copied to /boot; the menu keeps its old look."
+            return 1
+        }
+    done
+    sync
+    [[ ! -d $THEMES/forge ]] || mv "$THEMES/forge" "$THEMES/forge.old" || return 1
+    mv "$new" "$THEMES/forge" || { mv "$THEMES/forge.old" "$THEMES/forge"; return 1; }
+    rm -rf "$THEMES/forge.old"
+    mkdir -p "$STATE" && : >"$STATE/theme"
+    sync
+}
+
+# The kernels on /boot that have a start-up image.
+kernels() {
+    local k
+    for k in "$BOOT"/vmlinuz-*; do
+        k=${k##*/vmlinuz-}
+        [[ -s $BOOT/initramfs-$k.img ]] && echo "$k"
+    done
+}
+
+# What the menu is made from: with the same, the old menu can be put back as it
+# was, byte for byte.
+inputs() {
+    { printf '%s\n' "$BOOT"/vmlinuz-* | sed 's,.*/,,'; cat "$R/etc/default/grub" 2>/dev/null; } | sha256sum
+}
+
+# A new menu beside the one in use, put in its place only if it starts every
+# kernel and still reads custom.cfg, where Rekindle's way back is.
+menu() {
+    local new=$CFG.forge log=$STATE/mkconfig.log k
+    [[ -f $CFG ]] || return 0
+    mkdir -p "$STATE"
+    rm -f "$new"
+    if grub-mkconfig -o "$new" >"$log" 2>&1 && [[ -s $new ]] && check_menu "$new"; then
+        sync
+        mv -f "$new" "$CFG" && sync && return 0
+    fi
+    rm -f "$new"
+    say "the start menu was not made again, the old one stays (see ${log#"$R"})."
+    return 1
+}
+
+check_menu() { # file
+    local k
+    command -v grub-script-check >/dev/null && { grub-script-check "$1" >/dev/null 2>&1 || return 1; }
+    grep -q "^[[:space:]]*menuentry " "$1" || return 1
+    for k in $(kernels); do
+        grep -Eq "^[[:space:]]*linux[a-z0-9]*[[:space:]]+[^ ]*/vmlinuz-${k//./\\.}([[:space:]]|\$)" "$1" || return 1
+    done
+    grep -q custom.cfg "$CFG" 2>/dev/null && ! grep -q custom.cfg "$1" && return 1
+    return 0
+}
+
+# 10_forge writes the names while 10_linux is not executable.
+names_on() {
+    [[ -f $GRUBD/10_linux && -x $GRUBD/10_forge ]] || return 1
+    chmod a-x "$GRUBD/10_linux"
+}
+names_off() {
+    [[ ! -f $GRUBD/10_linux ]] || chmod a+x "$GRUBD/10_linux"
+}
+
+apply_menu() {
+    if [[ -f $CFG && ! -e $STATE/was/grub.cfg ]]; then
+        mkdir -p "$STATE/was" && cp "$CFG" "$STATE/was/grub.cfg.new" && inputs >"$STATE/was/inputs" &&
+            mv "$STATE/was/grub.cfg.new" "$STATE/was/grub.cfg" || { say "cannot record the old menu; nothing changed."; return 1; }
+    fi
+    install_theme
+    names_on || say "the names in the start menu stay as they are."
+    menu || { names_off; return 1; }
+}
+
+# ------------------------------- The splash ------------------------------
+
+theme_now() { sed -n 's/^[[:space:]]*Theme[[:space:]]*=[[:space:]]*//p' "$CONF" 2>/dev/null | tail -1; }
+
+shipped_old_theme() {
+    local have
+    have=$(sha256sum "$PLY/forge-os/forge-os.script" 2>/dev/null | cut -d' ' -f1)
+    [[ -n $have ]] && grep -qx "$have" <<<"$SHIPPED"
+}
+
+theme_hash() { cat "$PLY/forge"/* 2>/dev/null | sha256sum; }
+
+set_theme() { # name
+    local new=$CONF.forge
+    mkdir -p "${CONF%/*}"
+    if grep -q '^[[:space:]]*Theme[[:space:]]*=' "$CONF" 2>/dev/null; then
+        sed "s/^[[:space:]]*Theme[[:space:]]*=.*/Theme=$1/" "$CONF" >"$new"
+    else
+        { cat "$CONF" 2>/dev/null; printf '[Daemon]\nTheme=%s\n' "$1"; } >"$new"
+    fi
+    mv "$new" "$CONF"
+}
+
+# Puts a start-up image back without ever leaving a broken one, if there is room.
+put_back() { # saved target
+    cp --sparse=never "$1" "$2.forge" 2>/dev/null && mv -f "$2.forge" "$2" && return 0
+    rm -f "$2.forge" "$2"
+    cp --sparse=never "$1" "$2"
+}
+
+# Makes the start-up images again with the splash `$1`. Either all of them are
+# good afterwards, or the settings and images are what they were.
+rebuild() { # theme
+    local images=("$BOOT"/initramfs-*.img) img biggest=0 sum=0 size save=$STATE/initramfs conf=$STATE/conf.before
+    local log=$STATE/mkinitcpio.log free ok=1
+    ((${#images[@]})) || { say "there are no start-up images in /boot; the splash stays."; return 1; }
+    for img in "${images[@]}"; do
+        size=$(kb "$img")
+        sum=$((sum + size))
+        ((size > biggest)) && biggest=$size
+    done
+    # With this much free, mkinitcpio writes beside and renames, so that a power
+    # cut leaves the old image.
+    free=$(free_kb "$BOOT")
+    if ((${free:-0} < biggest * 3 / 2 + 8192)); then
+        say "/boot has too little room to make the start-up images again; the splash stays as it is."
+        return 1
+    fi
+    mkdir -p "$STATE"
+    free=$(free_kb "$STATE")
+    ((${free:-0} > sum + 65536)) || { say "the disk is too full to keep a copy of the start-up images; the splash stays."; return 1; }
+    rm -rf "$save"
+    mkdir -p "$save"
+    for img in "${images[@]}"; do
+        cp --sparse=never "$img" "$save/" || { rm -rf "$save"; say "the start-up images could not be copied; the splash stays."; return 1; }
+    done
+    rm -f "$conf"
+    [[ ! -e $CONF ]] || cp "$CONF" "$conf"
+    sync
+    set_theme "$1"
+    mkinitcpio -P >"$log" 2>&1 || ok=0
+    for img in "${images[@]}"; do
+        ((ok)) || break
+        [[ -s $img ]] || { ok=0; break; }
+        # An image with Plymouth in it has to hold the theme.
+        lsinitcpio "$img" >"$STATE/list" 2>>"$log" || ok=0
+        if grep -q 'bin/plymouthd$' "$STATE/list"; then
+            grep -q "plymouth/themes/$1/" "$STATE/list" || ok=0
+        fi
+    done
+    rm -f "$STATE/list"
+    if ((!ok)); then
+        if [[ -e $conf ]]; then cp "$conf" "$CONF"; else rm -f "$CONF"; fi
+        for img in "${images[@]}"; do put_back "$save/${img##*/}" "$img"; done
+        sync
+        rm -rf "$save" "$conf"
+        say "the start-up images could not be made; they are as they were (see ${log#"$R"})."
+        return 1
+    fi
+    sync
+    rm -rf "$save" "$conf"
+}
+
+apply_splash() {
+    local now
+    [[ -f $PLY/forge/forge.script ]] && command -v mkinitcpio >/dev/null || return 0
+    now=$(theme_now)
+    if [[ $now == forge ]]; then
+        # An upgrade of the theme has to get into the images too.
+        [[ -e $STATE/splash && $(<"$STATE/splash") == "$(theme_hash)" ]] && return 0
+    elif [[ $now != forge-os ]] || ! shipped_old_theme; then
+        [[ -z $now ]] || say "the splash \"$now\" was chosen here; it stays."
+        return 0
+    elif [[ ! -e $STATE/was/plymouthd.conf ]]; then
+        mkdir -p "$STATE/was" && cp "$CONF" "$STATE/was/plymouthd.conf" || { say "cannot record the old splash; it stays."; return 1; }
+    fi
+    rebuild forge && theme_hash >"$STATE/splash"
+}
+
+# -------------------------------- Undo ----------------------------------
+
+undo_splash() {
+    local old
+    [[ -e $STATE/was/plymouthd.conf && $(theme_now) == forge ]] || return 0
+    old=$(sed -n 's/^[[:space:]]*Theme[[:space:]]*=[[:space:]]*//p' "$STATE/was/plymouthd.conf" | tail -1)
+    rebuild "${old:-forge-os}" || return 1
+    cp "$STATE/was/plymouthd.conf" "$CONF"
+    rm -f "$STATE/splash" "$STATE/was/plymouthd.conf"
+}
+
+undo_menu() {
+    # First: from here on GRUB's own script writes the entries again.
+    names_off
+    if [[ -e $STATE/theme ]]; then
+        rm -rf "$THEMES/forge" "$THEMES/forge.new" "$THEMES/forge.old"
+        [[ ! -d $STATE/was/theme ]] || cp -R "$STATE/was/theme" "$THEMES/forge"
+        rm -f "$STATE/theme"
+        rmdir "$THEMES" 2>/dev/null
+    fi
+    if [[ -f $CFG && -e $STATE/was/grub.cfg && $(inputs) == "$(cat "$STATE/was/inputs" 2>/dev/null)" ]] &&
+        check_menu "$STATE/was/grub.cfg"; then
+        cp "$STATE/was/grub.cfg" "$CFG.forge" && sync && mv -f "$CFG.forge" "$CFG" || return 1
+    else
+        menu || return 1
+    fi
+    rm -rf "$STATE/was/grub.cfg" "$STATE/was/inputs" "$STATE/was/theme"
+    sync
+}
+
+undo() {
+    local ok=0
+    mkdir -p "$STATE" && : >"$STATE/off"
+    undo_splash || ok=1
+    undo_menu || ok=1
+    return $ok
+}
+
+# The package goes, and its splash with it. Where there was no other before (a
+# computer set up with this one), one that is there is chosen.
+leave_splash() {
+    local name
+    [[ $(theme_now) == forge ]] || return 0
+    for name in forge-os spinner text; do
+        [[ -d $PLY/$name ]] || continue
+        rebuild "$name"
+        return
+    done
+}
+
+# ------------------------------------------------------------------------
+
+if [[ ${1:-} == status ]]; then
+    echo "undone by hand: $([[ -e $STATE/off ]] && echo yes || echo no)"
+    echo "menu names: $([[ -f $GRUBD/10_linux && ! -x $GRUBD/10_linux ]] && echo Forge || echo "GRUB's own")"
+    echo "menu theme on /boot: $([[ -f $THEMES/forge/theme.txt ]] && echo yes || echo no)"
+    echo "splash: $(theme_now)"
+    exit 0
+fi
+[[ -n $R ]] || ((EUID == 0)) || { echo "forge-start: run with sudo" >&2; exit 1; }
+mkdir -p "$STATE" || exit 1
+exec 9>"$STATE/lock"
+flock -w 600 9 || { say "another forge-start is running."; exit 1; }
+
+case ${1:-} in
+    apply)
+        [[ ! -e $STATE/off ]] || exit 0
+        apply_menu
+        apply_splash
+        # The pacman hook goes on: what could not be done was said above, and
+        # the computer starts as it did.
+        exit 0
+        ;;
+    boot)
+        [[ -e $STATE/off ]] || apply_menu
+        exit 0
+        ;;
+    menu)
+        [[ ! -e $STATE/off && -f $GRUBD/10_linux && ! -x $GRUBD/10_linux ]] || exit 0
+        menu
+        exit 0
+        ;;
+    undo) undo ;;
+    redo)
+        rm -f "$STATE/off"
+        apply_menu
+        apply_splash
+        ;;
+    remove)
+        undo
+        ok=$?
+        leave_splash || ok=1
+        rm -f "$STATE/off" "$STATE/splash"
+        # Never leave GRUB's script switched off behind.
+        names_off
+        exit $ok
+        ;;
+    *)
+        echo "usage: forge-start apply | boot | menu | undo | redo | remove | status" >&2
+        exit 2
+        ;;
+esac

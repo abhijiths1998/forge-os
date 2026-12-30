@@ -107,11 +107,20 @@ fun points(size) {
 percent_now = 0;
 step = "";
 
+fun has_percent(words) {
+    for (i = 0; words.CharAt(i); i++) if (words.CharAt(i) == "%") return 1;
+    return 0;
+}
+
 fun draw_update() {
     updating = 1;
     text.title = line(text.title, "Updating Forge OS", points(30), shore + 60 * k, 1);
     words = percent_now + " %";
-    if (step != "") words = words + ", " + step;
+    # Rekindle's sentence says how far itself.
+    if (step != "") {
+        if (has_percent(step)) words = step;
+        else words = words + ", " + step;
+    }
     text.said = line(text.said, words, points(17), shore + 124 * k, 1);
     text.note = line(text.note, "Leave the computer on and plugged in.", points(15), shore + 186 * k, 0.82);
 }

@@ -437,6 +437,51 @@ fn menu(sys: &Sys, first: Option<&str>) -> Result<(), String> {
     made
 }
 
+/// An update takes the database of [forge-os] away, because the one that it
+/// was worked out with has no signature. Until the signed one is fetched,
+/// pacman warns at every run that it "does not exist".
+fn database_missing(sys: &Sys) -> bool {
+    let conf = std::fs::read_to_string(sys.path("etc/pacman.conf")).unwrap_or_default();
+    conf.lines().any(|l| l.trim() == format!("[{}]", crate::feed::REPO))
+        && sys.path("var/lib/pacman/sync").is_dir()
+        && !sys.path("var/lib/pacman/sync").join(format!("{}.db", crate::feed::REPO)).exists()
+}
+
+/// pacman.conf with nothing but its options and [forge-os].
+fn only_forge(system: &str) -> String {
+    let mut keep = false;
+    let mut only = String::new();
+    for line in system.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            keep = matches!(t.trim_matches(['[', ']']), "options" | crate::feed::REPO);
+        }
+        if keep {
+            only.push_str(line);
+            only.push('\n');
+        }
+    }
+    only
+}
+
+/// Fetches that one database and its signature. No other: a newer list of
+/// Arch's packages without an upgrade is what leads to a partial one.
+fn fetch_database(sys: &Sys) {
+    if !database_missing(sys) || sys.path("var/lib/pacman/db.lck").exists() {
+        return;
+    }
+    let system = std::fs::read_to_string(sys.path("etc/pacman.conf")).unwrap_or_default();
+    let only = only_forge(&system);
+    let path = file(sys, "pacman-forge.conf");
+    if write_atomic(&path, only.as_bytes()).is_err() {
+        return;
+    }
+    // Without a network it is tried again at the next start.
+    if output(pacman_command(sys, &path, &sys.path("var/lib/pacman")).arg("-Sy")).is_err() {
+        println!("The list of Forge's packages could not be fetched yet.");
+    }
+}
+
 /// Whether the service that runs at every start has something left to do.
 pub(super) fn pending(sys: &Sys) -> bool {
     let chosen = choices(sys);
@@ -444,6 +489,7 @@ pub(super) fn pending(sys: &Sys) -> bool {
     (chosen.newest_kernel && !record.kernel_done)
         || chosen.remove.iter().any(|n| installed(sys, n))
         || stale_menu(sys, &chosen)
+        || database_missing(sys)
 }
 
 fn installed(sys: &Sys, package: &str) -> bool {
@@ -461,6 +507,7 @@ fn stale_menu(sys: &Sys, chosen: &Choices) -> bool {
 /// Whatever goes wrong is noted and tried again at the next start.
 pub(super) fn after_update(sys: &Sys) {
     settle(sys);
+    fetch_database(sys);
     {
         // mkinitcpio and grub-mkconfig are not to be cut off half way.
         let _whole = Uncut::new();
@@ -612,4 +659,13 @@ fn remove(sys: &Sys, targets: &[&str]) -> Result<(), String> {
         println!("Ollama did not restart; it will at the next start.");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_forge_is_asked_for_its_database() {
+        let conf = "[options]\nArchitecture = auto\n[forge-os]\nInclude = /m\n[core]\nInclude = /c\n[forge-os-local]\nServer = x\n";
+        assert_eq!(super::only_forge(conf), "[options]\nArchitecture = auto\n[forge-os]\nInclude = /m\n");
+    }
 }
