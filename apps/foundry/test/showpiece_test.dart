@@ -219,6 +219,51 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
+    test('undo takes back a transition, a shape, its words and its entrance', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      Future<void> rest() async {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        await s.settled();
+      }
+
+      Future<(String?, int, int)> now() async {
+        final left = (await s.api([
+          {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+          {'call': ['u', 'getAllUndoActionTitles'], 'let': 't'},
+          {'out': {r'$ref': 't'}},
+        ])).single as List;
+        return (s.transitionAt(0)?.effect, left.length, (await s.step('anim.list', const [], false)).length);
+      }
+
+      await s.setTransition([0], const Transition('wipe'));
+      await rest();
+      s.run('.uno:BasicShapes.rectangle');
+      await rest();
+      for (final c in 'hi'.codeUnits) {
+        s.engine.key(0, c, 0);
+        s.engine.key(1, c, 0);
+      }
+      await rest();
+      s.engine.key(0, 0, 1281);
+      s.engine.key(1, 0, 1281);
+      await rest();
+      await s.step('anim.add', ['appear']);
+      await rest();
+      expect(await now(), ('wipe', 4, 1));
+      for (final want in [('wipe', 3, 0), ('wipe', 2, 0), ('wipe', 1, 0), (null, 0, 0)]) {
+        await s.stepBack();
+        await rest();
+        expect(await now(), want);
+      }
+      for (final want in [('wipe', 1, 0), ('wipe', 2, 0), ('wipe', 3, 0), ('wipe', 4, 1)]) {
+        await s.stepBack(redo: true);
+        await rest();
+        expect(await now(), want);
+      }
+    });
+
     test('a new presentation keeps them too, and opened again', () async {
       await s.close();
       s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
