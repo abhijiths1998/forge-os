@@ -45,6 +45,17 @@ for module in fstab bootloader; do
     sed -i 's/partition\["fs"\] == "btrfs"/partition["fs"].lower() == "btrfs"/' "$py"
 done
 
+# --- Installer: opening it again ---
+# Its own entry runs "pkexec calamares", which finds no display on Wayland and
+# dies without a word: whoever closed the installer to try the live session
+# could not open it again. The entry starts it as the autostart does.
+entry=/usr/share/applications/calamares.desktop
+sed -i 's|^Exec=.*|Exec=/usr/local/bin/forge-live-installer|' "$entry"
+if [[ "$(grep -cx 'Exec=/usr/local/bin/forge-live-installer' "$entry")" != 1 ]]; then
+    echo "customize_airootfs: $entry has no Exec line to change" >&2
+    exit 1
+fi
+
 # --- Version ---
 # Forge OS's os-release, and the installer's version, from forge-os-release.
 /usr/local/bin/forge-os-release --write
