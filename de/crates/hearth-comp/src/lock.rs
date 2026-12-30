@@ -621,13 +621,10 @@ pub fn layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, g
         let digits = lockview::Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
         let ink = light(digits);
         let under = |r: lockview::Rect| (grid.worst(r.x / width, r.y / height, r.w / width, r.h / height, ink), (r.y + r.h / 2.0) / height);
-        view.scrim = [(digits, 3.0), (lockview::date_rect(view.size), 4.5)]
-            .into_iter()
-            .filter_map(|(r, floor)| {
-                let (luma, at) = under(r);
-                Some(contrast::shade_needed(luma?, at, view.dark, ink, floor))
-            })
-            .fold(0.0, f32::max);
+        view.scrim = [(digits, 3.0), (lockview::date_rect(view.size), 4.5)].map(|(r, floor)| {
+            let (luma, at) = under(r);
+            luma.map_or(0.0, |l| contrast::shade_needed(l, at, view.dark, ink, floor))
+        });
     }
     let scene = lockview::scene(&view, &light);
     let mut panes = 0;

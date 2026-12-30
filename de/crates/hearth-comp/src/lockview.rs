@@ -107,8 +107,9 @@ pub struct View {
     pub chip: String,
     /// The person's 24-hour clock setting, as the desktop's.
     pub h24: bool,
-    /// How much soft shade the clock needs to stay readable (lock.rs), 0 to 1.
-    pub scrim: f32,
+    /// How much soft shade the clock's digits and its date need to stay
+    /// readable (lock.rs), each 0 to 1.
+    pub scrim: [f32; 2],
     pub hover: Option<Hit>,
     pub login: Option<Login>,
 }
@@ -127,7 +128,7 @@ impl Default for View {
             shake: 0.0,
             chip: String::new(),
             h24: false,
-            scrim: 0.0,
+            scrim: [0.0; 2],
             hover: None,
             login: None,
         }
@@ -201,10 +202,11 @@ pub fn clock_rect(size: (f64, f64)) -> Rect {
     Rect::new(((size.0 - CLOCK_SIZE.0) / 2.0).round(), top, CLOCK_SIZE.0, CLOCK_SIZE.1)
 }
 
-/// Where the shade behind the clock and date lies.
-pub fn scrim_rect(size: (f64, f64)) -> Rect {
+/// Where the shades behind the digits and behind the date lie.
+pub fn scrim_rects(size: (f64, f64)) -> [Rect; 2] {
     let c = clock_rect(size);
-    Rect::new(c.x + c.w / 2.0 - 340.0, c.y - 60.0, 680.0, 310.0)
+    let mid = c.x + c.w / 2.0;
+    [Rect::new(mid - 300.0, c.y - 30.0, 600.0, 230.0), Rect::new(mid - 210.0, c.y + 130.0, 420.0, 80.0)]
 }
 
 /// Where the date is, for how readable it is.
@@ -330,10 +332,13 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
     let digits = Rect::new(clock.x + clock.w * 0.2, clock.y, clock.w * 0.6, clock.h);
     let light = (b.light)(digits);
     b.art(Art::Clock { minute: view.minute, light, h24: view.h24 }, clock);
-    let scrim = (view.scrim > 0.0).then(|| Item::Art {
-        art: Art::Scrim { light, alpha: (view.scrim.min(1.0) * 1000.0).round() as u32 },
-        at: scrim_rect(view.size),
-    });
+    let scrims: Vec<Item> = view
+        .scrim
+        .iter()
+        .zip(scrim_rects(view.size))
+        .filter(|(a, _)| **a > 0.0)
+        .map(|(a, at)| Item::Art { art: Art::Scrim { light, alpha: (a.min(1.0) * 1000.0).round() as u32 }, at })
+        .collect();
 
     // The bars along the bottom.
     let (margin, bar) = (28.0 * k, 52.0 * k);
@@ -473,7 +478,7 @@ pub fn scene(view: &View, light: &dyn Fn(Rect) -> bool) -> Scene {
     // The veil stays behind the glass.
     let veil = front.pop();
     front.append(&mut glass);
-    front.extend(scrim);
+    front.extend(scrims);
     front.extend(veil);
     Scene { items: front, hits }
 }
@@ -661,7 +666,7 @@ pub fn paint_art(art: &Art, size: (f64, f64), s: f32) -> Option<Pixmap> {
                 0.0,
                 Point::from_xy(0.0, 0.0),
                 r,
-                vec![GradientStop::new(0.0, shade(a)), GradientStop::new(0.55, shade(a)), GradientStop::new(1.0, shade(0))],
+                vec![GradientStop::new(0.0, shade(a)), GradientStop::new(0.5, shade(a)), GradientStop::new(1.0, shade(0))],
                 SpreadMode::Pad,
                 Tf::from_row(1.0, 0.0, 0.0, h / w, w / 2.0, h / 2.0),
             )?;
