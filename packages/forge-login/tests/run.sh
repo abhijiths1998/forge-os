@@ -21,6 +21,9 @@ cat >"$W/bin/systemctl" <<STUB
 echo "\$*" >>"$W/calls"
 link=$R/etc/systemd/system/display-manager.service
 case \$1 in
+show) # up for a number of looks, then stopped
+    n=\$(cat "$W/looks" 2>/dev/null || echo 0); echo \$((n - 1)) >"$W/looks"
+    ((n > 0)) && echo active || echo inactive ;;
 enable) [[ \${!#} == getty@* ]] || ln -sfn "/usr/lib/systemd/system/\${!#}" "\$link" ;;
 disable) [[ \$(basename "\$(readlink "\$link" 2>/dev/null)") != "\$2" ]] || rm -f "\$link" ;;
 esac
@@ -37,6 +40,13 @@ if [[ -z ${2:-} ]]; then echo "$rows"
 elif [[ $2 =~ ^[0-9]+$ ]]; then awk -F: -v u="$2" '$3 == u { print; found = 1 } END { exit !found }' <<<"$rows"
 else grep "^$2:" <<<"$rows"; fi
 STUB
+printf '#!/bin/sh\n[ -e %s/greeter-lives ]\n' "$W" >"$W/bin/pgrep"
+cat >"$W/bin/loginctl" <<STUB
+#!/bin/sh
+[ -e "$W/session" ] || exit 0
+[ \$1 = list-sessions ] && echo "c1 1000 asha seat0" || cat "$W/session"
+STUB
+chmod +x "$W"/bin/{pgrep,loginctl}
 for s in greetd hearth-comp systemd-cat; do printf '#!/bin/sh\nexit 0\n' >"$W/bin/$s"; done
 printf '#!/bin/sh\n[ ! -e %s/nobody ] || { echo "no account would be listed" >&2; exit 1; }\n' "$W" >"$W/bin/hearth-comp"
 chmod +x "$W"/bin/{systemctl,getent,greetd,hearth-comp,systemd-cat}
@@ -244,6 +254,57 @@ watch begin; logs_in; greeter_runs; SERVICE_RESULT=exit-code watch end
 watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end
 watch begin
 is "crashes after a logout count too" fallback "$(forge-login status)"
+
+# --- stopped while still getting ready ---
+fresh; forge-login enable >/dev/null
+printf '#!/bin/sh\nkill -TERM $PPID\n' >"$W/bin/timeout"; chmod +x "$W/bin/timeout"
+watch begin
+is "a stop during begin is not a failed start" 0 "$?"
+rm "$W/bin/timeout"
+
+# --- the deadline, whatever kept the login screen away ---
+look() { # how many looks: what the login screen is afterwards
+    echo "$1" >"$W/looks"
+    : >"$W/calls"
+    FORGE_LOGIN_TICK=0 FORGE_LOGIN_TICKS=3 watch deadline
+    forge-login status
+}
+arm() { fresh; rm -f "$W/session" "$W/greeter-lives"; forge-login enable >/dev/null; }
+arm
+is "not yet" forge "$(look 2)"
+arm
+is "no greeter was ever started" fallback "$(look 9)"
+is "greetd is stopped, then SDDM started" "stop forge-greetd.service|start --no-block sddm.service|" \
+    "$(grep -E '^(start|stop)' "$W/calls" | tr '\n' '|')"
+arm; comes_up; : >"$W/greeter-lives"
+is "a picture and its greeter" forge "$(look 9)"
+arm; comes_up
+is "a picture whose greeter is gone" fallback "$(look 9)"
+arm; printf 'Class=user\nSeat=seat0\nState=active\n' >"$W/session"
+is "somebody logged in" forge "$(look 9)"
+arm; printf 'Class=user\nSeat=seat0\nState=closing\n' >"$W/session"
+is "a session on its way out" fallback "$(look 9)"
+arm; printf 'Class=greeter\nSeat=seat0\nState=active\n' >"$W/session"
+is "another greeter's session" fallback "$(look 9)"
+arm; mkdir -p "$R/sys/class/drm/card0-DP-1"; echo disconnected >"$R/sys/class/drm/card0-DP-1/status"
+is "no screen plugged in" forge "$(look 9)"
+
+# --- a state folder that takes nothing ---
+fresh; forge-login enable >/dev/null
+chmod 555 "$R/var/lib/forge-login"; : >"$W/calls"
+forge-login fallback >/dev/null 2>&1
+chmod 755 "$R/var/lib/forge-login"
+is "SDDM starts though the fallback cannot be noted" "start --no-block sddm.service" "$(grep '^start' "$W/calls")"
+
+# --- root writes nothing where the greeter could put a link ---
+fresh; forge-login enable >/dev/null
+printf '#!/bin/sh\n[ "$1" != is-system-running ] || echo stopping\n' >"$W/bin/sys2"
+mv "$W/bin/systemctl" "$W/bin/systemctl.all"; mv "$W/bin/sys2" "$W/bin/systemctl"; chmod +x "$W/bin/systemctl"
+echo keep >"$W/victim"
+watch begin; comes_up; ln -s "$W/victim" "$G/stopped"; : >"$G/logged"
+SERVICE_RESULT=success watch end
+is "no file is emptied through a link" keep "$(cat "$W/victim")"
+mv "$W/bin/systemctl.all" "$W/bin/systemctl"
 
 echo "$((total - fails))/$total passed"
 ((fails == 0))

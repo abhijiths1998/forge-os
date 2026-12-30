@@ -28,7 +28,9 @@ having been told to stop (with or without a picture first: greetd itself ends
 fails; a greeter that has shown nothing after 45 s ends itself.
 After two failed starts `forge-greetd.service` switches back to SDDM and starts
 it (`status` says `fallback` until `enable` is run again). If the service stops
-for good any other way, `forge-login-fallback.service` does the same. Only a
+for good any other way, `forge-login-fallback.service` does the same, and so
+does `forge-login-deadline.service` when for 90 s there has been no login
+screen with a picture and nobody logged in, whatever the reason. Only a
 login, or a login screen that stayed a minute until it was stopped on purpose,
 forgets earlier failures.
 

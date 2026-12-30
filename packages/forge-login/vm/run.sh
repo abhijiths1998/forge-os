@@ -3,7 +3,9 @@
 # DIR/shots, the serial line to DIR/serial.log.
 #   vm/run.sh DIR
 # VM_FROM=again skips to the later cases (expired password, lock, crashes),
-# VM_FROM=crash to the crashes alone.
+# VM_FROM=crash to the crashes alone, VM_FROM=deadline to the outer deadline,
+# VM_FROM=loop to "crash at the first key"
+# alone, VM_RUNS times (20) in one boot (raise VM_LIMIT, seconds).
 # VM_HEADS=2 gives it a second screen (pictures of it are NAME-2.png).
 set -euo pipefail
 D=$(realpath "${1:?the folder vm/build.sh made}")
@@ -22,7 +24,7 @@ if [[ ${VM_HEADS:-1} == 2 ]]; then
 fi
 qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 2 -m 1536 -display none "${screen[@]}" -nic none \
     -kernel "$D/vmlinuz-linux" -initrd "$D/initramfs-linux.img" \
-    -append "root=/dev/vda rw console=ttyS0 loglevel=3 systemd.mask=serial-getty@ttyS0.service $video vmtest.from=${VM_FROM:-}" \
+    -append "root=/dev/vda rw console=ttyS0 loglevel=3 systemd.mask=serial-getty@ttyS0.service $video vmtest.from=${VM_FROM:-} vmtest.runs=${VM_RUNS:-20}" \
     -drive file="$D/disk.img",format=raw,if=virtio -serial "file:$D/serial.log" -monitor "pipe:$D/mon" &
 qemu=$!
 trap 'kill $qemu $drain 2>/dev/null || true' EXIT

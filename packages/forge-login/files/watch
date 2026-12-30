@@ -2,6 +2,8 @@
 # The login screen's watchdog, run as root by forge-greetd.service:
 #   watch begin   before greetd starts; after two failed starts, SDDM
 #   watch end     after it stopped
+#   watch deadline  beside it (forge-login-deadline.service): no login screen
+#                   and nobody logged in for 90 s, whatever the reason, is SDDM
 # greetd ends "successfully" when its greeter crashes, so its result says
 # little. A start failed when the greeter was started and ended with neither a
 # login ("logged") nor having been told to stop ("stopped"), when it never
@@ -35,7 +37,7 @@ settle() { # "failed" or "clean" as greetd ended; nothing if nobody saw it end
     [ ! -e "$G/earlier" ] || forget
     if [ -e "$G/logged" ]; then
         forget
-    elif [ -e "$G/stopped" ]; then
+    elif [ -e "$G/stopped" ] || [ -n "${told:-}" ]; then
         # Told to stop: a black screen and the power button is this too.
         if [ ! -e "$G/up" ]; then fail; elif stayed_up; then forget; fi
     elif [ -e "$G/tried" ]; then
@@ -48,8 +50,53 @@ settle() { # "failed" or "clean" as greetd ended; nothing if nobody saw it end
     rm -f "$G/up" "$G/tried" "$G/logged" "$G/earlier" "$G/stopped"
 }
 
+# A screen to show anything on. Without one there is nothing to judge.
+screens() {
+    set -- "$R"/sys/class/drm/*/status
+    [ ! -e "$1" ] || grep -qx connected "$@"
+}
+
+# Somebody has a session on this seat: greetd runs no login screen then.
+logged_in() {
+    for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{ print $1 }'); do
+        p=$(loginctl show-session "$s" -p Class -p Seat -p State 2>/dev/null) || continue
+        case $p in *Class=user*) ;; *) continue ;; esac
+        case $p in *Seat=seat0*) ;; *) continue ;; esac
+        case $p in *State=closing*) ;; *) return 0 ;; esac
+    done
+    return 1
+}
+
+usable() {
+    { [ -e "$G/up" ] && pgrep -u greeter -x hearth-comp >/dev/null 2>&1; } || logged_in || ! screens
+}
+
 case ${1:-} in
+deadline)
+    # Its own judge: the greeter's deadline and the counting above only see a
+    # greeter that was started. greetd can wait for its terminal for ever.
+    missing=0
+    while sleep "${FORGE_LOGIN_TICK:-5}"; do
+        case $(systemctl show -p ActiveState --value forge-greetd.service) in
+        inactive | failed) exit 0 ;;
+        esac
+        [ "$(systemctl is-system-running 2>/dev/null)" != stopping ] || exit 0
+        if usable; then
+            missing=0
+            continue
+        fi
+        missing=$((missing + 1))
+        [ $missing -ge "${FORGE_LOGIN_TICKS:-18}" ] || continue
+        echo "no login screen and nobody logged in: going back to SDDM" >&2
+        systemctl stop forge-greetd.service
+        forge-login fallback
+        exit
+    done
+    ;;
 begin)
+    # Stopped (a shutdown, say) while still getting ready: not a failure.
+    # Else the unit fails, and that brings SDDM back for good.
+    trap 'exit 0' TERM INT HUP
     # Left from a start that never stopped properly: the power was cut.
     settle
     if [ "$(count)" -ge 2 ]; then
@@ -75,10 +122,12 @@ end)
     fi
     # Shutting down can take the greeter before it can say it was told to.
     if [ -e "$G/up" ] && [ "$(systemctl is-system-running 2>/dev/null)" = stopping ]; then
-        : >"$G/stopped"
+        # (Root writes nothing in the greeter's folder: a link there would
+        # have it empty any file.)
+        told=1
     fi
     settle $result
     sync
     ;;
-*) echo "usage: watch begin|end" >&2; exit 2 ;;
+*) echo "usage: watch begin|end|deadline" >&2; exit 2 ;;
 esac

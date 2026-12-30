@@ -74,6 +74,8 @@ setup)
     check "status after enable" '[[ $(forge-login status) == forge ]]'
     grep -q 'vmtest.from=again' /proc/cmdline && next again
     grep -q 'vmtest.from=crash' /proc/cmdline && next crash
+    grep -q 'vmtest.from=loop' /proc/cmdline && next loop
+    grep -q 'vmtest.from=deadline' /proc/cmdline && next deadline
     next login
     ;;
 login)
@@ -273,6 +275,68 @@ crash)
     [[ -e /etc/vconsole.kept ]] && mv /etc/vconsole.kept /etc/vconsole.conf
 
     debug
+    say done
+    systemctl poweroff
+    exit 0
+    ;;
+deadline)
+    # A stop while the service is still getting ready.
+    ours
+    cp /usr/bin/forge-login /usr/bin/forge-login.real
+    sed -i 's/^folders)$/folders)\n    sleep 8/' /usr/bin/forge-login
+    mark; systemctl start --no-block forge-greetd; sleep 3; systemctl stop forge-greetd; sleep 5
+    check "stopped while getting ready: no fallback" '[[ $(forge-login status) == forge ]] && ! systemctl is-active -q sddm'
+    mv /usr/bin/forge-login.real /usr/bin/forge-login
+
+    # greetd runs, the greeter is never started: nothing else counts that.
+    cp /usr/lib/forge-login/greeter $S/greeter.real
+    printf '#!/bin/sh\nexec sleep infinity\n' >/usr/lib/forge-login/greeter
+    ours; mark; systemctl start --no-block forge-greetd; started=$SECONDS
+    fell_back "no greeter ever" 150
+    say "INFO no greeter ever: SDDM after $((SECONDS - started)) s"
+    cp $S/greeter.real /usr/lib/forge-login/greeter
+
+    # A good login screen, a long session and the screen after it are left alone.
+    ours; mark; systemctl start --no-block forge-greetd; up 60
+    sleep 130
+    check "a login screen left waiting stays" '[[ $(forge-login status) == forge ]] && systemctl is-active -q forge-greetd'
+    touch $S/long
+    mark; word sunshine; keys ret
+    check "log in" 'in_session asha'
+    sleep 130
+    check "a long session is left alone" '[[ $(forge-login status) == forge ]] && systemctl is-active -q forge-greetd'
+    wait_for "log -t vmsession | grep -q 'SESSION hearth ended'" 90
+    rm $S/long
+    up 60; sleep 110
+    check "and the login screen after it" '[[ $(forge-login status) == forge ]] && systemctl is-active -q forge-greetd'
+    check "the deadline is running" 'systemctl is-active -q forge-login-deadline'
+    say done
+    systemctl poweroff
+    exit 0
+    ;;
+loop)
+    # "Crash at the first key" alone, again and again in one boot.
+    kbd=$(echo /dev/input/by-path/*i8042*-event-kbd)
+    for n in $(seq "$(sed -n 's/.*vmtest\.runs=\([0-9]*\).*/\1/p' /proc/cmdline)"); do
+        ours; mark; systemctl start --no-block forge-greetd
+        stuck=
+        for i in 1 2; do
+            wait_for "shown $i" 90 || { stuck=$i; break; }
+            sleep 3
+            (head -c 24 "$kbd" >/dev/null; crash) &
+            sleep 1
+            keys a
+            wait $!
+        done
+        if [[ -z $stuck ]] && wait_for '[[ $(forge-login status) == fallback ]] && systemctl is-active sddm' 90; then
+            say "PASS run $n: SDDM is back"
+        else
+            say "FAIL run $n: stuck at screen ${stuck:-none}; $(forge-login status), tty $(cat /sys/class/tty/tty0/active), failures $(cat /var/lib/forge-login/failures)"
+            state
+            journalctl --since "$(cat $S/mark)" --no-pager -o short-precise | grep -vE "config: Config|kernel:" | cut -c17-220 | tail -80
+            ps -eo pid,ppid,user,tty,stat,wchan:24,args | grep -E "greet|hearth|sddm|Xorg|agetty|watch" 
+        fi
+    done
     say done
     systemctl poweroff
     exit 0

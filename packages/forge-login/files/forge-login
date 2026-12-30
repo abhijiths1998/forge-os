@@ -209,7 +209,10 @@ disable | fallback)
     # The mark that keeps ours from starting is made after the other one is
     # chosen: cut short in between, there is still a login screen that runs.
     mark() {
-        [[ $1 != fallback ]] || { install -d -m 755 "$S"; : >"$S/fallback"; sync; }
+        # A disk that takes nothing more must not keep the other one from
+        # starting.
+        [[ $1 != fallback ]] || { install -d -m 755 "$S" && : >"$S/fallback" && sync; } ||
+            echo "forge-login: could not note the fallback" >&2
     }
     back=$(previous)
     if ! choose "$back"; then

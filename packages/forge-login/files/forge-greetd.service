@@ -8,6 +8,8 @@ StartLimitIntervalSec=300
 StartLimitBurst=8
 # Whatever else stops it for good: the login screen from before, at once.
 OnFailure=forge-login-fallback.service
+# No login screen for 90 s, whatever the reason: the one from before.
+Wants=forge-login-deadline.service
 
 [Service]
 Type=simple

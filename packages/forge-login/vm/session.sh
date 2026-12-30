@@ -14,6 +14,7 @@ if [ -e /var/lib/vmtest/lockshot ]; then
     printf '[idle]\nlock_after_secs = 4\n' >"$HOME/.config/forge/forge.toml"
     secs=80
 fi
+[ ! -e /var/lib/vmtest/long ] || secs=160
 timeout $secs hearth-comp >/tmp/session-$(id -un).log 2>&1
 code=$?
 rm -f "$HOME/.config/forge/forge.toml"

@@ -1,0 +1,6 @@
+[Unit]
+Description=Back to SDDM if Forge's login screen never appears
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/forge-login/watch deadline
