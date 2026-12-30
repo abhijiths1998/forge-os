@@ -77,8 +77,7 @@ Today the panel's logo, Super and Super+Space all open the search
 - The same key or click closes it again, Esc too; only one is open at a time.
 - The highlight glides between entries (0.32 s; not with reduced motion).
 - Every app shows what it is under its name ("Etch", "Notes").
-- Restart and Shut down ask first when an app has unsaved work, as the power
-  menu does today.
+- Restart and Shut down ask once before they act.
 - A right click on an app pins it to the start menu or the dock.
 - All of it works by keyboard alone; more apps than fit scroll.
 - The top left corner pixel opens the shortcut panel today, which gets in the
