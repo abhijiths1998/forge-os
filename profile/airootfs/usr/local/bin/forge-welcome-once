@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Opens Welcome (Firstheat) the first time somebody signs in to a new system:
+# the driver and the program groups that are not on the image are chosen there.
+# Never on the live medium, and once for each person.
+[[ ! -d /run/archiso ]] || exit 0
+mark="${XDG_STATE_HOME:-$HOME/.local/state}/forge/welcome-shown"
+[[ ! -e "${mark}" ]] || exit 0
+mkdir -p "${mark%/*}" && : >"${mark}" || exit 0
+exec firstheat
