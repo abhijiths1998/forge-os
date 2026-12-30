@@ -143,6 +143,18 @@ fn a_wrong_password_is_cancelled_and_may_be_tried_again() {
 }
 
 #[test]
+fn a_password_that_has_run_out_is_said_and_not_called_wrong() {
+    let path = socket("expired");
+    let expired = json!({"type": "error", "error_type": "auth_error", "description": "pam_acct_mgmt: NEW_AUTHTOK_REQD"});
+    let server = fake(&path, vec![prompt("secret", "Password: "), expired, ok()]);
+    let mut login = Login::new(&path);
+    login.submit("right");
+    assert_eq!(login.shown, [EXPIRED]);
+    assert!(login.flow.ready());
+    assert_eq!(server.join().unwrap()[2], json!({"type": "cancel_session"}));
+}
+
+#[test]
 fn faillock_is_read_from_pam_s_words() {
     let path = socket("lock");
     let server = fake(

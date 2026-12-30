@@ -231,6 +231,9 @@ pub struct Flow {
 
 pub const GONE: &str = "The login service is not answering";
 pub const FAILED: &str = "Couldn't log in";
+/// greetd cannot ask for a new password; a text login does (the VT keys work
+/// on the login screen).
+pub const EXPIRED: &str = "Password expired. Change it at Ctrl+Alt+F3";
 
 impl Flow {
     /// The user can type, choose and press Enter.
@@ -319,7 +322,10 @@ impl Flow {
             Reply::Error { auth, description } if matches!(self.phase, Phase::Waiting | Phase::Starting) => {
                 self.phase = Phase::Cancelling;
                 self.held = None;
-                let step = if auth {
+                // PAM got as far as the account: the password was right.
+                let step = if description.contains("NEW_AUTHTOK_REQD") {
+                    Step::Failed(EXPIRED)
+                } else if auth {
                     Step::Refused(faillock_wait(&self.said).map_or(Outcome::Wrong, Outcome::Wait))
                 } else {
                     tracing::warn!("greetd: {description}");
