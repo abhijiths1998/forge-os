@@ -38,6 +38,22 @@ start() {
         -nic user,model=virtio-net-pci -serial "file:$D/boot.log" &
     qemu=$!
 }
+# "VMKEY a b ret" types, "VMSHOT name" takes a picture.
+typed=0
+keys_and_shots() {
+    local line n=0 k
+    [[ -d $D/shots ]] || return 0
+    while IFS= read -r line; do
+        line=${line%$'\r'}
+        n=$((n + 1))
+        ((n > typed)) || continue
+        case $line in
+        "VMKEY "*) for k in ${line#VMKEY }; do echo "sendkey $k" 1<>"$D/monitor.in"; sleep 0.12; done ;;
+        "VMSHOT "*) echo "screendump $D/shots/${line#VMSHOT }.png -f png" 1<>"$D/monitor.in" ;;
+        esac
+    done < <(grep -a -E "^VM(KEY|SHOT) " "$D/boot.log")
+    typed=$n
+}
 pulled=0 quiet=0 size=0 boots=1
 start
 deadline=$((SECONDS + ${VM_LIMIT:-1500}))
@@ -46,6 +62,7 @@ while ((SECONDS < deadline)); do
     if [[ -d $D/shots ]] && kill -0 "$qemu" 2>/dev/null && grep -aq "installing with the screen" "$log" "$D/boot.log"; then
         printf 'screendump %s/shots/%03d.png -f png\n' "$D" $((++shot)) 1<>"$D/monitor.in"   # read and write: never blocks, also once qemu is gone
     fi
+    keys_and_shots
     now=$(stat -c %s "$D/boot.log" 2>/dev/null || echo 0)
     if ((now == size)); then quiet=$((quiet + 1)); else quiet=0 size=$now; fi
     again=""
@@ -56,7 +73,7 @@ while ((SECONDS < deadline)); do
         cat "$log" "$D/boot.log" | sed -n '/installing, and the power will go/,$p' | grep -aqE "(upgrading|installing) (hearth|linux)"; then
         pulled=1 again="POWER CUT while pacman was writing"
     elif grep -aq "^VMCUT" "$D/boot.log"; then
-        again="POWER CUT in forge-start's hook"
+        again="POWER CUT $(grep -a -m1 '^VMCUT' "$D/boot.log" | tr -d '\r' | cut -d' ' -f2-)"
     elif ((quiet > patience)); then
         again="nothing for 100 seconds: somebody pulls the plug"
     fi
@@ -66,6 +83,7 @@ while ((SECONDS < deadline)); do
         cat "$D/boot.log" >>"$log"
         echo "HARNESS $again" | tee -a "$log"
         : >"$D/boot.log"
+        typed=0
         ((++boots < 40)) || break
         sleep 1
         quiet=0 size=0

@@ -46,5 +46,7 @@ keep SDDM: `"keep_sddm": true` in the clean-up choices.
 
 VM cases are chosen with `SCENARIO` (none: going back; `soname`, `dkms`,
 `cleanup`, `repo`, `click`, `screen`, `real`). `real` is a 2.0.2 computer that
-takes Rekindle and forge-start from the feed, with the power cut twice in
-forge-start's hook, then `rekindle back`; it needs the tag `v2.0.2`.
+takes Rekindle, forge-start and forge-login from the feed, with the power cut
+twice in forge-start's hook and twice while the login screen is switched, then
+a password at that screen and `rekindle back`; it needs the tag `v2.0.2` and
+`HEARTH_COMP=<a built hearth-comp>`.
