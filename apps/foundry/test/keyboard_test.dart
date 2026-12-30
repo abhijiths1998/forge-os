@@ -10,6 +10,9 @@ import 'package:foundry/engine/engine.dart';
 import 'package:foundry/main.dart';
 import 'package:foundry/ui/doc_view.dart';
 
+/// Without an engine there is no page for the keyboard to be on.
+final noEngine = !File(EngineSpec.find().binary).existsSync();
+
 void main() {
   for (final kind in ['--slides', '--text', '--sheet']) {
     testWidgets('F10, Alt, F6 and Esc move the keyboard about ($kind)', (tester) async {
@@ -75,7 +78,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await wait(1000);
-    }, timeout: const Timeout(Duration(minutes: 2)));
+    }, skip: noEngine, timeout: const Timeout(Duration(minutes: 2)));
   }
 
   testWidgets('typing with a picture picked changes nothing, and Delete can be undone', (tester) async {
@@ -141,7 +144,7 @@ void main() {
     expect(await pictures(), ['']);
     await tester.pumpWidget(const SizedBox());
     await wait(1000);
-  }, timeout: const Timeout(Duration(minutes: 2)));
+  }, skip: noEngine, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('Ctrl+M makes a new slide with the keyboard in the notes, and the keyboard goes to it', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
@@ -170,5 +173,5 @@ void main() {
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'page');
     await tester.pumpWidget(const SizedBox());
     await wait(1000);
-  }, timeout: const Timeout(Duration(minutes: 2)));
+  }, skip: noEngine, timeout: const Timeout(Duration(minutes: 2)));
 }
