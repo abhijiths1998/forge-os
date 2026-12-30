@@ -121,8 +121,10 @@ pub=$src/apps/rekindle/data/keys
 
 echo "==> building the signing tool (a few minutes)"
 rm -rf "$build" "${build%/*}/private/${build##*/}"
+# ExecPaths: systemd mounts such an account's folder noexec, and cargo runs the
+# build scripts it makes there.
 "$run" --wait --pipe --quiet --collect \
-    -p DynamicUser=yes -p StateDirectory=forge-publish-build -p ProtectHome=yes -p PrivateTmp=yes -p NoNewPrivileges=yes \
+    -p DynamicUser=yes -p StateDirectory=forge-publish-build -p ExecPaths=/var/lib/forge-publish-build -p ProtectHome=yes -p PrivateTmp=yes -p NoNewPrivileges=yes \
     --working-directory="$src/apps/rekindle" \
     --setenv=HOME=/var/lib/forge-publish-build --setenv=CARGO_HOME=/var/lib/forge-publish-build/cargo \
     /usr/bin/cargo build --locked --release --features release --bin rekindle-release \

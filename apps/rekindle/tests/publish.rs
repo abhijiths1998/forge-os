@@ -113,7 +113,7 @@ esac
 const RUN: &str = r#"#!/bin/bash
 set -eu
 echo "$*" >>@DIR@/run.log
-[[ " $* " == *" -p DynamicUser=yes "* && " $* " == *" /usr/bin/cargo build --locked "* ]]
+[[ " $* " == *" -p DynamicUser=yes "* && " $* " == *" -p ExecPaths=/var/lib/forge-publish-build "* && " $* " == *" /usr/bin/cargo build --locked "* ]]
 mkdir -p @ROOT@/var/lib/forge-publish-build/target/release
 cp @TOOL@ @ROOT@/var/lib/forge-publish-build/target/release/rekindle-release
 "#;
