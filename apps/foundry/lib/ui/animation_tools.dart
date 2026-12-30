@@ -36,7 +36,7 @@ extension AnimationTools on Doer {
 
           final dim = TextStyle(fontSize: 12.5, color: palette.dimText);
           return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('Click a shape or a box on the slide, then give it an entrance. Each comes on its own click, in this order.', style: dim),
+            Text('The shape or box picked on the slide is the one that gets the entrance: pick it before opening this. Each comes on its own click, in this order.', style: dim),
             const SizedBox(height: 10),
             Wrap(spacing: 6, runSpacing: 6, children: [
               PillButton(palette: palette, label: 'Appear', onTap: () => apply('anim.add', ['appear'])),
