@@ -34,6 +34,10 @@
 #include <com/sun/star/presentation/EffectPresetClass.hpp>
 #include <com/sun/star/lang/XSingleServiceFactory.hpp>
 #include <com/sun/star/script/XInvocation.hpp>
+#include <com/sun/star/beans/PropertyState.hpp>
+#include <com/sun/star/text/XText.hpp>
+#include <com/sun/star/text/XTextContent.hpp>
+#include <com/sun/star/text/XTextCursor.hpp>
 #include <com/sun/star/text/XTextRange.hpp>
 #include <com/sun/star/view/XSelectionSupplier.hpp>
 
@@ -172,13 +176,13 @@ void list(Call& c) {
 
 /// Calls [method], with no arguments, of an object whose interface no header
 /// of ours has.
-Any invoke(Call& c, Any on, const char* method) {
+Any invoke(Call& c, Any on, const char* method, const Sequence<Any>& args = {}) {
   Reference<css::lang::XSingleServiceFactory> wrap(
       c.context->getServiceManager()->createInstanceWithContext(u("com.sun.star.script.Invocation"), c.context), UNO_QUERY_THROW);
   Reference<css::script::XInvocation> call(wrap->createInstanceWithArguments(Sequence<Any>(&on, 1)), UNO_QUERY_THROW);
   Sequence<sal_Int16> at;
   Sequence<Any> back;
-  return call->invoke(u(method), Sequence<Any>(), at, back);
+  return call->invoke(u(method), args, at, back);
 }
 
 /// The box that holds a slide's notes, on its notes page. That page is asked
@@ -210,13 +214,131 @@ std::string notesOf(const Reference<css::drawing::XShape>& box) {
 
 void notesGet(Call& c) { c.out.push_back(notesOf(notesBox(c, std::stoi(c.arg(0))))); }
 
+/// What a person can give words of their own, kept so that taking back a
+/// change puts them as they were.
+const char* const kLooks[] = {"CharWeight",    "CharPosture",   "CharUnderline",  "CharStrikeout",
+                              "CharColor",     "CharHeight",    "CharFontName",   "CharEscapement",
+                              "CharEscapementHeight", "CharShadowed"};
+
+/// One step of a text cursor: a UTF-16 unit, a paragraph's end, or a whole
+/// field, with its looks. An empty Any is a look not of its own.
+struct Unit {
+  OUString text;
+  Any field;
+  std::vector<Any> looks;
+};
+
+std::vector<Unit> units(Call& c, const Reference<css::drawing::XShape>& box) {
+  std::vector<Unit> out;
+  Reference<css::container::XEnumerationAccess> text(box, UNO_QUERY_THROW);
+  Reference<css::container::XEnumeration> paragraphs = text->createEnumeration();
+  for (bool first = true; paragraphs->hasMoreElements(); first = false) {
+    Reference<css::container::XEnumerationAccess> runs(paragraphs->nextElement(), UNO_QUERY_THROW);
+    if (!first) out.push_back({u("\n"), {}, {}});
+    Reference<css::container::XEnumeration> portions = runs->createEnumeration();
+    while (portions->hasMoreElements()) {
+      Reference<css::text::XTextRange> portion(portions->nextElement(), UNO_QUERY_THROW);
+      Reference<css::beans::XPropertySet> props(portion, UNO_QUERY_THROW);
+      std::vector<Any> looks;
+      for (const char* name : kLooks) {
+        // Asked through Invocation, as no header of ours has XPropertyState.
+        css::beans::PropertyState state = css::beans::PropertyState_DEFAULT_VALUE;
+        const Any asked(u(name));
+        invoke(c, Any(portion), "getPropertyState", Sequence<Any>(&asked, 1)) >>= state;
+        looks.push_back(state == css::beans::PropertyState_DIRECT_VALUE ? props->getPropertyValue(u(name)) : Any());
+      }
+      OUString type;
+      props->getPropertyValue(u("TextPortionType")) >>= type;
+      const OUString words = portion->getString();
+      if (type == u("TextField"))
+        out.push_back({words, props->getPropertyValue(u("TextField")), looks});
+      else
+        for (sal_Int32 i = 0; i < words.getLength(); ++i) out.push_back({words.copy(i, 1), {}, looks});
+    }
+  }
+  return out;
+}
+
+/// A cursor over [count] units of [box] from [at].
+Reference<css::text::XTextCursor> over(const Reference<css::drawing::XShape>& box, sal_Int32 at, sal_Int32 count) {
+  Reference<css::text::XText> text(box, UNO_QUERY_THROW);
+  Reference<css::text::XTextCursor> cursor = text->createTextCursor();
+  cursor->gotoStart(false);
+  auto go = [&](sal_Int32 n, bool select) {
+    for (; n > 0; n -= 30000) cursor->goRight(sal_Int16(std::min<sal_Int32>(n, 30000)), select);
+  };
+  go(at, false);
+  go(count, true);
+  return cursor;
+}
+
+/// [count] units from [at] become [words], which take the looks of where they
+/// go; what is around them stays as it is.
+void replace(const Reference<css::drawing::XShape>& box, sal_Int32 at, sal_Int32 count, const OUString& words) {
+  Reference<css::text::XText> text(box, UNO_QUERY_THROW);
+  text->insertString(Reference<css::text::XTextRange>(over(box, at, count), UNO_QUERY_THROW), words, true);
+}
+
+/// [count] units from [at] become [were] again, fields and looks and all.
+void putBack(Call& c, const Reference<css::drawing::XShape>& box, sal_Int32 at, sal_Int32 count, const std::vector<Unit>& were) {
+  Reference<css::text::XText> text(box, UNO_QUERY_THROW);
+  OUString words;
+  // A field stands in as one character until it is put in its place.
+  for (const Unit& unit : were) words += unit.field.hasValue() ? u("x") : unit.text;
+  replace(box, at, count, words);
+  for (size_t i = 0; i < were.size(); ++i) {
+    if (were[i].looks.empty()) continue;  // a paragraph's end
+    Reference<css::text::XTextCursor> one = over(box, at + sal_Int32(i), 1);
+    if (were[i].field.hasValue())
+      text->insertTextContent(Reference<css::text::XTextRange>(one, UNO_QUERY_THROW),
+                              Reference<css::text::XTextContent>(were[i].field, UNO_QUERY_THROW), true);
+    one = over(box, at + sal_Int32(i), 1);
+    Reference<css::beans::XPropertySet> props(one, UNO_QUERY_THROW);
+    for (size_t k = 0; k < were[i].looks.size(); ++k) {
+      if (were[i].looks[k].hasValue())
+        props->setPropertyValue(u(kLooks[k]), were[i].looks[k]);
+      else
+        {
+        const Any look(u(kLooks[k]));
+        invoke(c, Any(one), "setPropertyToDefault", Sequence<Any>(&look, 1));
+      }
+    }
+  }
+}
+
 void notesSet(Call& c) {
   Reference<css::drawing::XShape> box = notesBox(c, std::stoi(c.arg(0)));
   const OUString was = u(notesOf(box)), now = u(c.arg(1));
   if (was == now) return;
-  write(box, now);
   // The box itself is held, so it goes with its slide wherever that moves.
-  remember(c, "Edit notes", [box, was] { write(box, was); }, [box, now] { write(box, now); });
+  if (was.isEmpty()) {
+    write(box, now);
+    remember(c, "Edit notes", [box, was] { write(box, was); }, [box, now] { write(box, now); });
+    return;
+  }
+  // Only what differs: the words around it keep their looks.
+  const std::vector<Unit> old = units(c, box);
+  const sal_Int32 n = sal_Int32(old.size());
+  sal_Int32 head = 0, tail = 0, from = 0, to = now.getLength();
+  while (head < n && now.match(old[head].text, from)) from += old[head++].text.getLength();
+  if (head > 0 && from > 0 && (now[from - 1] & 0xFC00) == 0xD800) from -= old[--head].text.getLength();
+  while (tail < n - head) {
+    const OUString& last = old[n - 1 - tail].text;
+    if (to - last.getLength() < from || !now.match(last, to - last.getLength())) break;
+    to -= last.getLength();
+    ++tail;
+  }
+  if (tail > 0 && to < now.getLength() && (now[to] & 0xFC00) == 0xDC00) to += old[n - tail--].text.getLength();
+  const std::vector<Unit> gone(old.begin() + head, old.end() - tail);
+  const OUString came = now.copy(from, to - from);
+  const sal_Int32 count = n - head - tail;
+  replace(box, head, count, came);
+  remember(
+      c, "Edit notes", [context = c.context, doc = c.doc, box, head, gone, came] {
+        Call then{context, doc, {}, {}};
+        putBack(then, box, head, came.getLength(), gone);
+      },
+      [box, head, count, came] { replace(box, head, count, came); });
 }
 
 /// Whether [of] is in LibreOffice's automatic colour: none of its own.
