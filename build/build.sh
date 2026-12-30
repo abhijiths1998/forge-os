@@ -20,9 +20,13 @@ IMAGE_NAME="forge-os-builder"
 PKGCACHE_VOLUME="forge-os-pkgcache"
 WORK_DIR="${FORGE_WORK_DIR:-$REPO_ROOT/work}"
 OUT_DIR="${FORGE_OUT_DIR:-$REPO_ROOT/out}"
+# More for `docker run`, such as "--cpuset-cpus=0-3 --memory=9g" to leave the
+# computer usable meanwhile.
+read -r -a LIMITS <<<"${FORGE_DOCKER_ARGS:-}"
 
 build_image() {
-    docker build -t "$IMAGE_NAME" -f "$REPO_ROOT/build/Containerfile" "$REPO_ROOT/build"
+    # Both take the same limits.
+    docker build "${LIMITS[@]}" -t "$IMAGE_NAME" -f "$REPO_ROOT/build/Containerfile" "$REPO_ROOT/build"
 }
 
 fix_ownership() {
@@ -61,7 +65,7 @@ case "$cmd" in
         # Named volume for pacman's package cache: each `docker run --rm` is
         # a fresh container, so without this every retry re-downloads the
         # entire (large: desktop + gaming stack) package set from scratch.
-        docker run --rm --privileged \
+        docker run --rm --privileged "${LIMITS[@]}" \
             -v "$REPO_ROOT:/build" \
             -v "$WORK_DIR:/work" \
             -v "$OUT_DIR:/out" \

@@ -1,4 +1,46 @@
-# forge-os roadmap
+# Forge OS roadmap
+
+The user's rules, 2026-12-30:
+
+- **A release every week.** Work starts on Thursday, the release is published by
+  Saturday. The publishing itself is the user's click.
+- **Every fourth release has a flagship feature.** It does not fit in three days, so
+  it is worked on beside the weekly releases, on its own branch, from the week after the
+  last one.
+- **Disk:** all of Forge's work (sources, builds, test machines, caches) stays
+  within 30 % of the 512 GB drive: 150 GB. Measured every Thursday; at 120 GB
+  old builds go before anything new starts.
+- What is not ready on Saturday morning moves to the next week. The release
+  still goes out with what is ready.
+
+How each week goes:
+
+| Day | What |
+|---|---|
+| Thursday | Faults reported since the last release first, then the week's feature |
+| Friday | Finish it; a tester who did not build it uses it by hand |
+| Saturday | Full update test from the version before, notes, then the user publishes |
+
+"Done" means: tests pass, the independent tester found nothing that loses work or
+breaks an everyday action, and the update was installed in a test machine.
+
+| Week | Version | What |
+|---|---|---|
+| Thu 31 Dec to Sat 2 Jan | 2.1.1 | Faults found in 2.1; Foundry's leftovers (table borders and new shapes in the theme's colours, faster "Apply to all"); the new login for everyone, if it works on the user's laptop |
+| 7 to 9 Jan | 2.1.2 | Accent colours from the wallpaper |
+| 14 to 16 Jan | 2.1.3 | Online wallpapers |
+| 21 to 23 Jan | **2.2, flagship** | An assistant that does the work in the real apps: it shows each change first, one undo takes everything back, and it runs on this computer (chosen by the user, 2026-12-30) |
+
+Later flagships proposed: Rewind (go back in time on the whole computer), Try it
+(run anything in a throwaway copy of this computer, then keep or drop it). A
+flagship has to be something new, not a feature others have. Dynamic Island is
+a normal weekly feature.
+
+The weekly features are a proposal until the user has confirmed them.
+
+---
+
+## Before: forge-os roadmap
 
 The release plan (2.0 to 3.0, which features ship when) is in
 `docs/RELEASES.md`; this file is the detail and history.
