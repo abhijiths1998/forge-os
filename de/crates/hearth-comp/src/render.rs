@@ -699,7 +699,10 @@ fn pane_at(
     scale: f64,
     shadow: &Option<GlesPixelProgram>,
 ) {
-    let p = Pane { rect, radii: [(radius * scale) as f32; 4], thickness, alpha, focused: true, rim: 1.0, part: Part::Whole, live: true, floor };
+    // A square pane is one that covers the screen (the app launcher's veil):
+    // there is no edge of it to light.
+    let rim = if radius > 0.0 { 1.0 } else { 0.0 };
+    let p = Pane { rect, radii: [(radius * scale) as f32; 4], thickness, alpha, focused: true, rim, part: Part::Whole, live: true, floor };
     out.extend(g.pane(renderer, key, index, p, theme));
     if let Some(shader) = shadow {
         let mut slots = g.shadows.borrow_mut();

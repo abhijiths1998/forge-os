@@ -24,8 +24,9 @@ They talk over two Unix sockets (`$XDG_RUNTIME_DIR/forge.sock`,
 ## Using it
 - Log in: Hearth is Forge OS's only session (Hyprland left the ISO on
   30 Nov 2026); SDDM logs into it.
-- Nothing to memorise: **Super** opens the launcher; the grid button on the
-  panel, **Super+K**, the top-left hot corner, or a right-click on any title
+- Nothing to memorise: the logo on the panel opens the Start menu, **Super**
+  the app launcher (every app on the whole screen), **Super+Space** the
+  search; the grid button on the panel, **Super+K**, the top-left hot corner, or a right-click on any title
   bar opens the shortcut panel, whose big buttons do everything a key would
   (and show the key).
 - Drag a title bar to the left/right edge (half), top (maximise) or a

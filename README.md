@@ -40,11 +40,11 @@ per-workspace tiling, Alt+Tab, the lock screen and the wallpaper;
 battery, power and Quench; the Flutter shell draws the panel, the
 launcher, quick settings and the shortcut panel. A calm pastel "liquid
 glass" look, Plus Jakarta Sans type, light and dark. Nothing to memorise:
-Super opens the launcher and Super+K the shortcut panel, whose buttons do
-everything a key would. Shortcuts follow Windows and macOS habits: Super+Q
+Super opens the app launcher, the logo on the panel the Start menu and
+Super+K the shortcut panel, whose buttons do everything a key would. Shortcuts follow Windows and macOS habits: Super+Q
 closes, Super+E opens files, Super+L locks, Super+arrows snap, Super+1 to 4
 switch workspaces, Alt+Tab switches windows, Super+Space opens the
-launcher, Super+Shift+S takes a screenshot. Tiling is a per-workspace
+search, Super+Shift+S takes a screenshot. Tiling is a per-workspace
 switch (Super+W), off to begin with. Settings: Temper
 (`temper`, Super+I), which writes `~/.config/forge/forge.toml`.
 In a terminal:

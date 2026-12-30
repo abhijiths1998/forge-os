@@ -358,7 +358,7 @@ class WindowsPage extends StatelessWidget {
         toggle(m, 'Snap windows to screen edges', 'Drag a title bar to an edge, top or corner', g.snapToEdges, (v) => g.snapToEdges = v),
         toggle(m, 'Focus follows the mouse', null, g.focusFollowsMouse, (v) => g.focusFollowsMouse = v),
         toggle(m, 'Hot corner opens the shortcut panel', 'Push the pointer into the top-left corner', g.hotCorner, (v) => g.hotCorner = v),
-        toggle(m, 'Tap Super to open the launcher', null, g.superOpensLauncher, (v) => g.superOpensLauncher = v),
+        toggle(m, 'Tap Super to open the app launcher', null, g.superOpensLauncher, (v) => g.superOpensLauncher = v),
       ]),
       Section(m: m, title: 'Workspaces', children: [
         slider(m, 'How many', w.count.toDouble(), 1, 9, (v) => w.count = v.round(), divisions: 8),
@@ -394,7 +394,7 @@ class WindowsPage extends StatelessWidget {
 bool installed(String name) => (Platform.environment['PATH'] ?? '').split(':').any((d) => File('$d/$name').existsSync());
 
 const _actions = <String, String>{
-  'launcher': 'Open the launcher',
+  'launcher': 'Open search',
   'shortcut-panel': 'Open the shortcut panel',
   'quick-settings': 'Open quick settings',
   'notifications': 'Open notifications',
