@@ -113,8 +113,8 @@ Presentation
 
     GlassSlide {
         eyebrow: "03 — GAMING"
-        headline: qsTr("Steam is already here.")
-        body: qsTr("NVIDIA drivers, Steam, Lutris, Heroic, GameMode, MangoHud and Gamescope, all installed and set up.")
+        headline: qsTr("Games, when you want them.")
+        body: qsTr("Welcome offers Steam, Lutris and more when you first sign in. An NVIDIA card gets its driver during setup.")
     }
 
     GlassSlide {
