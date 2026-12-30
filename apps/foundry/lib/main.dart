@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
@@ -22,6 +23,7 @@ import 'doc/sheet_ops.dart';
 import 'engine/engine.dart';
 import 'ui/entry_box.dart';
 import 'ui/headings.dart';
+import 'ui/keyboard.dart';
 import 'ui/notes_pane.dart';
 import 'ui/actions.dart';
 import 'ui/spelling.dart';
@@ -65,6 +67,14 @@ class _FoundryAppState extends State<FoundryApp> {
   final _pageFocus = FocusNode(debugLabel: 'page');
   final _panelFocus = FocusNode(debugLabel: 'transitions');
   final _notesFocus = FocusNode(debugLabel: 'notes');
+
+  /// The window's parts, in the order F6 goes round them.
+  late final _parts = {for (final p in ['page', 'ribbon', 'slides', 'headings', 'panel', 'notes', 'status']) p: p == 'notes' ? _notesFocus : FocusNode(debugLabel: p)};
+  final _tabFocus = <String, FocusNode>{};
+  final _toolsFocus = FocusNode(debugLabel: 'tools');
+  bool _altAlone = false;
+  // Alt+Tab: the window goes, and Alt's being let go is not ours.
+  late final _away = AppLifecycleListener(onInactive: () => _altAlone = false);
   final _tabs = <Tab>[];
   int _active = -1; // the start screen
   DocKind? _only;
@@ -85,6 +95,9 @@ class _FoundryAppState extends State<FoundryApp> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_watchAlt);
+    _away; // made now, so that it listens
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_pointed);
     _window.setMethodCallHandler((call) async {
       if (call.method == 'close') await _quit();
     });
@@ -118,8 +131,60 @@ class _FoundryAppState extends State<FoundryApp> {
     });
   }
 
+  /// Alt pressed and let go with nothing else between: to the ribbon, as F10.
+  /// Alt with another key, the pointer, or another window is not that.
+  bool _watchAlt(KeyEvent e) {
+    final alt = e.logicalKey == LogicalKeyboardKey.altLeft;
+    if (e is KeyDownEvent) {
+      _altAlone = alt && !e.synthesized && HardwareKeyboard.instance.logicalKeysPressed.length == 1;
+    } else if (e is KeyUpEvent && alt && _altAlone) {
+      _altAlone = false;
+      if (!e.synthesized && !(_navigator.currentState?.canPop() ?? false)) _toRibbon();
+    }
+    return false;
+  }
+
+  void _pointed(PointerEvent e) {
+    if (e is! PointerDownEvent) return;
+    _altAlone = false;
+    keyboardRings.value = false;
+  }
+
+  /// The part of the window the keyboard is in.
+  String get _part => _parts.entries.where((p) => p.value.hasFocus).firstOrNull?.key ?? 'page';
+
+  /// To the tab that is open; from the ribbon, back to the document.
+  void _toRibbon() {
+    if (_tab == null) return;
+    if (_part == 'ribbon') return _pageFocus.requestFocus();
+    keyboardRings.value = true;
+    final groups = toolbarFor(_tab!.session.kind);
+    _tabFocus[groups.containsKey(_group) ? _group : 'Home']?.requestFocus();
+  }
+
+  /// F6: on to the next part that is there.
+  void _round(int step) {
+    final names = _parts.keys.toList(), from = names.indexOf(_part);
+    keyboardRings.value = true;
+    for (var i = 1; i <= names.length; i++) {
+      final name = names[(from + i * step) % names.length];
+      if (name == 'page') return _pageFocus.requestFocus();
+      if (name == 'ribbon') return _toRibbon();
+      if (name == 'notes') {
+        if (notesShown.value && _notesFocus.context != null) return _notesFocus.requestFocus();
+      } else if (enter(_parts[name]!)) {
+        return;
+      }
+    }
+  }
+
+  Widget _framed(String part, Widget child) => FocusRing(palette: _p, node: _parts[part], radius: 8, child: child);
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_watchAlt);
+    _away.dispose();
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_pointed);
     _themePoll?.cancel();
     for (final t in _tabs) {
       t.session.close();
@@ -579,6 +644,20 @@ class _FoundryAppState extends State<FoundryApp> {
     final k = e.logicalKey;
     final tab = _tab, s = tab?.session;
     if (_navigator.currentState?.canPop() ?? false) return KeyEventResult.ignored;
+    if (s != null && !ctrl && !hw.isAltPressed) {
+      if (k == LogicalKeyboardKey.f6) {
+        _round(shift ? -1 : 1);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.f10 && !shift) {
+        _toRibbon();
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.escape && !_pageFocus.hasFocus && !_notesFocus.hasFocus && _part != 'page') {
+        _pageFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
     void Function()? run;
     if (ctrl && !hw.isAltPressed) {
       if (k == LogicalKeyboardKey.keyO) run = _browse;
@@ -826,7 +905,9 @@ class _FoundryAppState extends State<FoundryApp> {
   Widget _toolButton(Act a, Doer d) {
     if (isGap(a)) return Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 6), color: _p.dimText.withValues(alpha: 0.3));
     final on = a.toggle != null && d.session.isOn(a.toggle!);
-    return Tooltip(
+    return FocusRing(
+      palette: _p,
+      child: Tooltip(
       message: a.key == null ? a.label : '${a.label} (${a.key})',
       waitDuration: const Duration(milliseconds: 400),
       child: Semantics(
@@ -861,6 +942,7 @@ class _FoundryAppState extends State<FoundryApp> {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -886,6 +968,7 @@ class _FoundryAppState extends State<FoundryApp> {
         skipTraversal: true,
         child: Stack(children: [
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _framed('ribbon', Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(children: [
@@ -900,11 +983,17 @@ class _FoundryAppState extends State<FoundryApp> {
                       }),
                 ),
                 const SizedBox(width: 8),
-                Segmented<String>(
+                RibbonTabs(
                   palette: _p,
-                  options: {for (final g in groups.keys) g: g},
+                  tabs: groups.keys.toList(),
                   value: group,
+                  nodes: (g) => _tabFocus[g] ??= FocusNode(debugLabel: 'tab $g'),
                   onChanged: (g) => setState(() => _group = g),
+                  onEntered: (g) {
+                    setState(() => _group = g);
+                    // On to its buttons, once they are there.
+                    WidgetsBinding.instance.addPostFrameCallback((_) => enter(_toolsFocus));
+                  },
                 ),
                 const Spacer(),
                 if (s.kind == DocKind.slides) PillButton(palette: _p, label: 'Present', icon: Icons.play_arrow_rounded, onTap: () => present(_ctx, s)),
@@ -925,10 +1014,16 @@ class _FoundryAppState extends State<FoundryApp> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-              child: group == 'Transitions' && s.deck != null
-                  ? TransitionBar(palette: _p, session: s, page: _pageFocus)
-                  : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+              child: Focus(
+                focusNode: _toolsFocus,
+                canRequestFocus: false,
+                skipTraversal: true,
+                child: group == 'Transitions' && s.deck != null
+                    ? TransitionBar(palette: _p, session: s, page: _pageFocus)
+                    : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+              ),
             ),
+            ])),
             if (_find) FindBar(palette: _p, session: s, replace: _replace, onClose: () {
               setState(() => _find = false);
               _pageFocus.requestFocus();
@@ -936,12 +1031,12 @@ class _FoundryAppState extends State<FoundryApp> {
             if (s.kind == DocKind.sheet) FormulaBar(key: ValueKey(s), palette: _p, session: s, page: _pageFocus),
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (s.kind == DocKind.slides) SlideList(palette: _p, session: s),
+                if (s.kind == DocKind.slides) _framed('slides', SlideList(palette: _p, session: s)),
                 if (s.kind == DocKind.text)
                   ValueListenableBuilder(
                     valueListenable: headingsShown,
                     builder: (context, shown, _) => shown
-                        ? HeadingsPanel(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, onClose: () => headingsShown.value = false)
+                        ? _framed('headings', HeadingsPanel(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, onClose: () => headingsShown.value = false))
                         : const SizedBox.shrink(),
                   ),
                 Expanded(
@@ -958,7 +1053,7 @@ class _FoundryAppState extends State<FoundryApp> {
                   ]),
                 ),
                 if (group == 'Transitions' && s.deck != null)
-                  TransitionPanel(
+                  _framed('panel', TransitionPanel(
                       key: ValueKey('transitions ${s.engine.pid}'),
                       palette: _p,
                       session: s,
@@ -967,19 +1062,19 @@ class _FoundryAppState extends State<FoundryApp> {
                       onClose: () {
                         setState(() => _group = 'Home');
                         _pageFocus.requestFocus();
-                      }),
+                      })),
                 if (_review)
-                  ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
+                  _framed('panel', ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
                     setState(() => _review = false);
                     _pageFocus.requestFocus();
-                  }),
+                  })),
               ]),
             ),
             if (s.kind == DocKind.sheet) SheetTabs(doer: d),
-            StatusBar(
+            _framed('status', StatusBar(
                 palette: _p,
                 session: s,
-                view: tab.view),
+                view: tab.view)),
           ]),
           Positioned.fill(child: LoWindows(palette: _p, session: s)),
         ]),
