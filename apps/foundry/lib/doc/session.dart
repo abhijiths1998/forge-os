@@ -105,6 +105,9 @@ class DocSession extends ChangeNotifier {
 
   double width = 0, height = 0; // twips
   List<String> parts = [];
+
+  /// Each slide's own id, which stays with it through renaming and moving.
+  List<String> partIds = [];
   int part = 0;
   bool notesMode = false;
 
@@ -512,6 +515,7 @@ class DocSession extends ChangeNotifier {
         height = (e['h'] as num).toDouble();
         part = kind == DocKind.text ? 0 : e['part'] as int;
         parts = (e['names'] as List).cast<String>();
+        partIds = (e['ids'] as List? ?? const []).cast<String>();
         deck?.bind(parts);
         thumbnail();
       case 'drop':
