@@ -467,6 +467,17 @@ List<Widget> you(BuildContext context, Model m) {
     ),
     _gap(12),
     Entry('Computer name', value: m.hostname, onChanged: (v) => m.edit(() => m.hostname = v)),
+    if (m.tier.isNotEmpty) ...[
+      _gap(),
+      Select<String>(
+        'This computer',
+        value: m.tier,
+        items: [for (final t in m.tiers['items'] as List) (t['id'] as String, t['name'] as String)],
+        onChanged: (v) => m.edit(() => m.tier = v),
+      ),
+      _gap(8),
+      Text([for (final t in m.tiers['items'] as List) if (t['id'] == m.tier) t['description'] as String].join(), style: l.small),
+    ],
     _gap(16),
     _Panel(
       padding: const EdgeInsets.all(14),

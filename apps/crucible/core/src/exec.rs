@@ -933,6 +933,14 @@ impl Run<'_> {
                 self.cmd(self.chroot(&["pacman", "-Rs", "--noconfirm", package]))?;
             }
         }
+        // Calamares "contextualprocess@tier": write the tier and remove what
+        // it leaves out. A computer with more on it still works.
+        if !self.plan.choice.tier.is_empty() {
+            let tier = self.plan.choice.tier.clone();
+            if !self.try_cmd(self.chroot(&["forge-tier", "apply", &tier, "--trim"]))?.ok() {
+                self.log.line("The choice for this computer could not be applied; all the software stays.");
+            }
+        }
         Ok(())
     }
 
