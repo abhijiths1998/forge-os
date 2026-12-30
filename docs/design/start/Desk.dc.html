@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Start menu and app launcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;500;600;700&display=swap">
+<style>
+body{margin:0}
+.q{font:500 16px/1.4 'Plus Jakarta Sans',sans-serif;color:var(--i);--i:#f3f1f6;--d:#f3f1f6d1;--a:#7f8ef5;--on:#ffffff2e}
+.q *{box-sizing:border-box}.q button,.q input{font:inherit;color:inherit}
+.q .g{isolation:isolate;background:linear-gradient(165deg,#ffffff1a,#ffffff05 40%),rgba(24,28,52,.6);backdrop-filter:blur(18px) saturate(1.45);box-shadow:0 24px 60px -18px #0a0e2299}
+.q .g:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1.4px;background:linear-gradient(150deg,#ffffffd9,#ffffff29 28%,#ffffff12 62%,#ffffff6b);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.q .b{border:0;background:none;cursor:pointer;border-radius:18px;padding:0 16px;min-height:44px;font-weight:600;transition:background-color .2s ease-out;white-space:nowrap}.q .b:hover,.q .b[aria-pressed=true]{background:var(--on)}
+.q .r{border:0;background:none;cursor:pointer;position:relative;text-align:left}
+.q .hl{position:absolute;left:0;top:0;background:var(--on);border-radius:18px;transition:transform .32s cubic-bezier(.22,1,.36,1),opacity .2s;pointer-events:none}
+.q .ic{background-image:url(/_blob/da0db3121af9153f4c57c7148207b42c);background-size:2600% 100%;flex:none}
+.q h2{font-size:15px;font-weight:600;margin:0;color:var(--d)}.q .d{color:var(--d)}
+.q .f::placeholder{color:var(--d);opacity:1}
+.q :focus-visible{outline:2px solid var(--a);outline-offset:3px}.q .f:focus-visible{outline:none}
+.q .drop{transform-origin:20px 0;animation:drop .28s cubic-bezier(.22,1,.36,1)}@keyframes drop{from{opacity:0;transform:translateY(-10px) scale(.97)}}
+.q .rise{animation:rise .3s cubic-bezier(.22,1,.36,1)}@keyframes rise{from{opacity:0;transform:scale(1.03)}}
+.q svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:reduce){.q .drop,.q .rise{animation:none}.q .hl,.q .b{transition:none}}
+</style>
+</helmet>
+<div class="q" style="position:relative;width:1920px;height:1080px;overflow:hidden;background:#0a0e22">
+<img src="{{back}}" alt="The Hearth desktop with its panel and dock" style="position:absolute;inset:0;width:100%;height:100%">
+<sc-if value="{{away}}" hint-placeholder-val="{{true}}"><button aria-label="Close" onClick="{{close}}" style="position:absolute;inset:0;width:100%;border:0;background:none"></button></sc-if>
+
+<button aria-label="Start menu" aria-expanded="{{start}}" onClick="{{toStart}}" style="position:absolute;left:20px;top:16px;width:32px;height:30px;border:0;border-radius:15px;background:#263560;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center"><svg width="26" height="26" viewBox="0 0 100 100" aria-hidden="true" style="stroke:none"><g fill="#f2efea"><rect x="26" y="22" width="13" height="58" rx="3"/><rect x="26" y="22" width="46" height="13" rx="3"/><rect x="26" y="45" width="30" height="12" rx="3"/></g><circle cx="68" cy="51" r="7" fill="#ff6a1a"/></svg></button>
+
+<sc-if value="{{none}}" hint-placeholder-val="{{false}}">
+<div class="g" style="position:absolute;left:50%;top:560px;transform:translateX(-50%);border-radius:26px;padding:8px;display:flex;align-items:center"><span style="padding:0 16px">Click the logo, top left, or</span><button class="b" onClick="{{toApps}}">Press Super</button><button class="b" onClick="{{toSearch}}">Press Super + Space</button></div>
+</sc-if>
+
+<sc-if value="{{start}}" hint-placeholder-val="{{true}}">
+<section class="g drop" aria-label="Start menu" style="position:absolute;left:14px;top:62px;width:800px;border-radius:28px;padding:22px">
+<div style="display:grid;grid-template-columns:1fr 196px;gap:22px">
+<div>
+<div style="display:flex;align-items:center;justify-content:space-between;height:44px;padding-left:10px"><h2>Pinned</h2><button class="b" onClick="{{toApps}}">All apps</button></div>
+<div onMouseLeave="{{rest}}" style="position:relative;display:grid;grid-template-columns:repeat(5,1fr);margin-top:4px"><div class="hl" aria-hidden="true" style="width:20%;height:50%;opacity:{{pinOn}};transform:{{pinAt}}"></div>
+<sc-for list="{{pins}}" as="p" hint-placeholder-count="10"><button class="r" onMouseEnter="{{p.point}}" onFocus="{{p.point}}" onClick="{{close}}" style="height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:0"><span class="ic" aria-hidden="true" style="width:54px;height:54px;background-position:{{p.pos}} 0"></span><span style="font-size:14px">{{p.kind}}</span></button></sc-for></div>
+<h2 style="padding:20px 10px 8px">Recent files</h2>
+<div onMouseLeave="{{rest}}" style="position:relative"><div class="hl" aria-hidden="true" style="width:100%;height:50px;opacity:{{recOn}};transform:{{recAt}}"></div>
+<sc-for list="{{recent}}" as="p" hint-placeholder-count="3"><button class="r" onMouseEnter="{{p.point}}" onFocus="{{p.point}}" onClick="{{close}}" style="width:100%;height:50px;display:flex;align-items:center;gap:14px;padding:0 14px 0 10px"><span class="ic" aria-hidden="true" style="width:32px;height:32px;background-position:{{p.pos}} 0"></span><span style="flex:1">{{p.name}}</span><span class="d" style="font-size:14px">{{p.when}}</span></button></sc-for></div>
+</div>
+<nav aria-label="Places" onMouseLeave="{{rest}}" style="position:relative;margin-top:48px;align-self:start"><div class="hl" aria-hidden="true" style="width:100%;height:50px;opacity:{{plcOn}};transform:{{plcAt}}"></div>
+<sc-for list="{{places}}" as="p" hint-placeholder-count="7"><button class="r" onMouseEnter="{{p.point}}" onFocus="{{p.point}}" onClick="{{close}}" style="width:100%;height:50px;display:flex;align-items:center;gap:13px;padding:0 14px"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="{{p.d}}"/></svg>{{p.name}}</button></sc-for></nav>
+</div>
+<div style="margin-top:18px;padding-top:16px;border-top:1px solid #ffffff24;display:flex;align-items:center;gap:4px"><span aria-hidden="true" style="width:42px;height:42px;border-radius:21px;background:#ffffff2e;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:18px;margin-left:8px">A</span><b style="font-weight:600;flex:1;padding-left:10px">Asha</b><button class="b">Lock</button><button class="b">Sleep</button><button class="b">Restart</button><button class="b">Shut down</button></div>
+</section>
+</sc-if>
+
+<sc-if value="{{apps}}" hint-placeholder-val="{{false}}">
+<section class="rise" aria-label="App launcher" style="position:absolute;inset:0;background:rgba(16,19,42,.5);backdrop-filter:blur(26px) saturate(1.3)">
+<button aria-label="Close" onClick="{{close}}" style="position:absolute;inset:0;width:100%;border:0;background:none"></button>
+<div class="g" style="position:absolute;left:680px;top:84px;width:560px;height:60px;border-radius:30px"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="position:absolute;left:24px;top:19px"><path d="m21 21-4.340-4.340M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0z"/></svg><input class="f" type="text" aria-label="Find an app" placeholder="Type to find an app" value="{{text}}" onChange="{{type}}" style="width:100%;height:100%;border:0;border-radius:30px;background:none;padding:0 24px 0 62px;font-size:19px"></div>
+<div role="group" aria-label="Kinds of apps" style="position:absolute;left:0;right:0;top:168px;display:flex;justify-content:center;gap:6px;pointer-events:none"><sc-for list="{{kinds}}" as="k" hint-placeholder-count="6"><button class="b" aria-pressed="{{k.on}}" onClick="{{k.pick}}" style="pointer-events:auto;border-radius:22px;padding:0 20px">{{k.n}}</button></sc-for></div>
+<div onMouseLeave="{{rest}}" style="position:absolute;left:309px;top:252px;width:1302px;display:grid;grid-template-columns:repeat(7,186px)"><div class="hl" aria-hidden="true" style="width:186px;height:178px;border-radius:26px;opacity:{{appOn}};transform:{{appAt}}"></div>
+<sc-for list="{{list}}" as="p" hint-placeholder-count="26"><button class="r" onMouseEnter="{{p.point}}" onFocus="{{p.point}}" onClick="{{close}}" style="height:178px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0"><span class="ic" aria-hidden="true" style="width:84px;height:84px;margin-bottom:12px;background-position:{{p.pos}} 0"></span><b style="font-weight:600">{{p.name}}</b><span class="d" style="font-size:14px">{{p.kind}}</span></button></sc-for></div>
+<sc-if value="{{empty}}" hint-placeholder-val="{{false}}"><p style="position:absolute;left:0;right:0;top:300px;margin:0;text-align:center;font-size:18px">No app with that name. Bloomery can look for it in the store.</p></sc-if>
+</section>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"open":{"editor":"enum","options":["none","start","apps","search"],"default":"start"},"find":{"editor":null},"$preview":{"width":1920,"height":1080}}'>
+const APPS = [['Ingot', 'Files', 'System'], ['Prospector', 'Web', 'Internet'], ['Meniscus', 'Terminal', 'Make'], ['Smithy', 'Code', 'Make'], ['Foundry', 'Office', 'Work'], ['Typecast', 'Documents', 'Work'], ['Lattice', 'Sheets', 'Work'], ['Showpiece', 'Slides', 'Work'], ['Etch', 'Notes', 'Work'], ['Daymark', 'Calendar', 'Work'], ['Firebrand', 'Game library', 'Games'], ['Cinder', 'Small games', 'Games'], ['Bloomery', 'Software', 'System'], ['Hallmark', 'Screenshots', 'Make'], ['Patina', 'Themes', 'System'], ['Striker', 'Assistant', 'Work'], ['Tongs', 'Clipboard', 'System'], ['Bellows', 'Voice typing', 'Work'], ['Weld', 'Phone', 'Internet'], ['Diecast', 'Web apps', 'Internet'], ['Stockpile', 'Backup', 'System'], ['Quench', 'Cooling', 'System'], ['Anvil', 'Developer tools', 'Make'], ['Mould', 'Setups', 'System'], ['Smelter', 'Package installer', 'System'], ['Mettle', 'AI models', 'System']].map(([name, kind, group], i) => ({ name, kind, group, pos: i * 4 + '%' }));
+const PLACES = [['Home', 'M3 10.500 12 3l9 7.500V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z'], ['Documents', 'M6 2h8l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM14 2v5h5M9 13h6M9 17h6'], ['Downloads', 'M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5'], ['Pictures', 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM21 15l-3.500-3.500L8 21M10.500 8.500a2 2 0 1 1-4 0 2 2 0 0 1 4 0z'], ['Settings', 'M21 5h-7M10 5H3M21 12h-9M8 12H3M21 19h-5M12 19H3M14 3v4M8 10v4M16 17v4'], ['Updates', 'M3 12a9 9 0 0 1 15.500-6.200L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.500 6.200L3 16M3 21v-5h5']];
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { o: this.props.open ?? 'start', text: this.props.find ?? '', group: 'All', at: null, last: 0 }; }
+  renderVals() {
+    const { o, text, group, at, last } = this.state;
+    const open = (o) => () => this.setState({ o, text: '', group: 'All', at: null, last: 0 });
+    const point = (where, i) => () => this.setState({ at: where, last: i });
+    const show = (where) => at === where ? '1' : '0';
+    const row = (where, h) => `translateY(${at === where ? last * h : 0}px)`;
+    const cell = (where, cols, i) => at === where || where === 'app' ? `translate(${i % cols * 100}%, ${Math.floor(i / cols) * 100}%)` : 'none';
+    const t = text.trim().toLowerCase();
+    const list = APPS.filter((a) => (group === 'All' || a.group === group) && (!t || (a.name + ' ' + a.kind).toLowerCase().includes(t)));
+    const near = Math.min(at === 'app' ? last : 0, Math.max(0, list.length - 1));
+    return {
+      back: '/_blob/' + (o === 'search' ? 'eead43df7d81718f6636eaf64bb21895' : '0142695061d9547d75febba5a655966f'),
+      none: o === 'none', start: o === 'start', apps: o === 'apps', away: o === 'start' || o === 'search',
+      close: open('none'), toStart: open(o === 'start' ? 'none' : 'start'), toApps: open('apps'), toSearch: open('search'),
+      rest: () => this.setState({ at: null }),
+      pins: [0, 1, 2, 3, 4, 8, 9, 10, 12, 14].map((n, i) => ({ ...APPS[n], point: point('pin', i) })), pinOn: show('pin'), pinAt: cell('pin', 5, last),
+      recent: [['Budget 2027', 'Today', 6], ['Lecture 12 notes', 'Yesterday', 8], ['Trip plan', 'Monday', 5]].map(([name, when, n], i) => ({ name, when, pos: APPS[n].pos, point: point('rec', i) })), recOn: show('rec'), recAt: row('rec', 50),
+      places: PLACES.map(([name, d], i) => ({ name, d, point: point('plc', i) })), plcOn: show('plc'), plcAt: row('plc', 50),
+      text, type: (e) => this.setState({ text: e.target.value, at: null }),
+      kinds: ['All', 'Work', 'Internet', 'Make', 'Games', 'System'].map((n) => ({ n, on: n === group, pick: () => this.setState({ group: n, at: null }) })),
+      list: list.map((a, i) => ({ ...a, point: point('app', i) })), appOn: list.length && (at === 'app' || t) ? '1' : '0', appAt: cell('app', 7, near), empty: !list.length,
+    };
+  }
+}
+</script>
+</body>
+</html>

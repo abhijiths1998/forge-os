@@ -11,8 +11,9 @@ agent: `docs/AGENT-RULES.md`. Published like 2.0.2 (`docs/PUBLISHING.md`).
 | 4 | Weekly security check: one notice a week, urgent ones at once; a firewall that is on by default | `apps/rekindle`, GitHub job, `de/settings` | Weld (ports 1714-1764) still finds a phone when the user allows it |
 | 5 | Faster publishing | `utils/release.sh`, `utils/publish` | several files at once; the live status is in the installed window |
 | 6 | Fixes | `apps/meniscus`, `de/shell`, `de/crates` | terminal fault (symptom not known yet: ask), drawing while idle, a screenshot that says OK but writes nothing, `hearthctl screenshot --help` takes a picture |
+| 7 | **Start menu, app launcher and search**, three things in place of one | `de/shell/lib/surfaces`, `de/crates/forge-ipc`, design `docs/design/start/Desk.dc.html` | see below |
 
-Order: 6 and 2 first, then 3 and 4, with 1 alongside. If Foundry is not at
+Order: 6 and 2 first, then 7, then 3 and 4, with 1 alongside. If Foundry is not at
 90 % when the rest is ready, the user decides: ship it marked early, or wait.
 
 Later: Prospector on Brave (2.2), Crucible (with the next ISO, after its
@@ -61,3 +62,28 @@ A computer that cannot log in is the worst fault an update can cause:
    the start menu with each kernel, two people, two screens, 125 % and 200 %, no GPU, disk password, an update,
    going back. Then on the laptop's NVIDIA card before it is published.
 5. A security review of the greeter before release.
+
+## Start menu, app launcher, search
+
+Today the panel's logo, Super and Super+Space all open the search
+(`Popup.launcher`). From 2.1:
+
+| Press | Opens |
+|---|---|
+| the logo, top left | **Start menu**: pinned apps, recent files, places, Settings, Updates, and lock, sleep, restart, shut down |
+| Super | **App launcher**: every app on the whole screen, by kind; typing filters |
+| Super+Space | **Search**, unchanged |
+
+- The same key or click closes it again, Esc too; only one is open at a time.
+- The highlight glides between entries (0.32 s; not with reduced motion).
+- Every app shows what it is under its name ("Etch", "Notes").
+- Restart and Shut down ask first when an app has unsaved work, as the power
+  menu does today.
+- A right click on an app pins it to the start menu or the dock.
+- All of it works by keyboard alone; more apps than fit scroll.
+- The top left corner pixel opens the shortcut panel today, which gets in the
+  way of the logo: that corner goes off by default, Super+K stays.
+- `super_opens_launcher` keeps its meaning: off, Super alone does nothing.
+- The panel's logo becomes the Spark-F; Foundry's four icons are redrawn at the
+  size of the others.
+- An idle desktop still draws 0 frames; the launcher opens within 100 ms.

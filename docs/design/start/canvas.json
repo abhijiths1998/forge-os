@@ -129,9 +129,36 @@
    "h": 720,
    "title": "Built: installing an update",
    "is_interactive": false
+  },
+  "Desk.dc.html": {
+   "x": 0,
+   "y": -3000,
+   "w": 1920,
+   "h": 1080,
+   "title": "Start menu (click the logo; press Play to try all three)",
+   "is_interactive": true
+  },
+  "Apps.dc.html": {
+   "x": 2000,
+   "y": -3000,
+   "w": 1920,
+   "h": 1080,
+   "title": "App launcher (Super)",
+   "is_interactive": true
+  },
+  "Search.dc.html": {
+   "x": 4000,
+   "y": -3000,
+   "w": 1920,
+   "h": 1080,
+   "title": "Search (Super + Space), as it is today",
+   "is_interactive": true
   }
  },
  "order": [
+  "Desk.dc.html",
+  "Apps.dc.html",
+  "Search.dc.html",
   "RealMenu.dc.html",
   "RealSplash.dc.html",
   "RealDisk.dc.html",
@@ -181,6 +208,13 @@
    "x": 0,
    "y": -1460,
    "text": "Built: pictures from the real programs in a virtual machine",
+   "kind": "title1",
+   "maxW": 5000
+  },
+  "nd": {
+   "x": 0,
+   "y": -3300,
+   "text": "New: start menu, app launcher and search",
    "kind": "title1",
    "maxW": 5000
   }
