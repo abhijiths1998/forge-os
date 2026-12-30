@@ -10,6 +10,7 @@
 //   equation formula       LibreOffice's formula language: "a^2 + b^2 = c^2"
 //   shape kind words       rectangle, ellipse or textbox, at the cursor
 //   pagecolour rrggbb      as a number; -1 for none
+//   watermark words        across every page; empty takes it away
 //   mergefield name        a mail-merge field at the cursor
 //   spelling               -> "word<tab>offer…" for every misspelt word once
 //   respell word other     every such whole word; -> how many
@@ -21,6 +22,11 @@
 #include <com/sun/star/document/XEmbeddedObjectSupplier2.hpp>
 #include <com/sun/star/document/XUndoManager.hpp>
 #include <com/sun/star/document/XUndoManagerSupplier.hpp>
+#include <com/sun/star/container/XNamed.hpp>
+#include <com/sun/star/frame/XDispatch.hpp>
+#include <com/sun/star/frame/XDispatchProvider.hpp>
+#include <com/sun/star/lang/XSingleServiceFactory.hpp>
+#include <com/sun/star/script/XInvocation.hpp>
 #include <com/sun/star/lang/XComponent.hpp>
 #include <com/sun/star/drawing/FillStyle.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
@@ -443,6 +449,66 @@ void respell(Call& c) {
   c.out.push_back(std::to_string(n));
 }
 
+/// LibreOffice's own command, run now.
+void command(const Reference<css::frame::XModel>& doc, const char* name, std::vector<std::pair<const char*, Any>> args) {
+  Reference<css::frame::XDispatchProvider> frame(doc->getCurrentController()->getFrame(), UNO_QUERY_THROW);
+  css::util::URL url;
+  url.Complete = u(std::string(".uno:") + name);
+  url.Protocol = u(".uno:");
+  url.Path = u(name);
+  auto to = frame->queryDispatch(url, u("_self"), 0);
+  if (!to.is()) fail("LibreOffice could not do that here");
+  args.push_back({"SynchronMode", Any(true)});
+  css::uno::Sequence<css::beans::PropertyValue> all(args.size());
+  for (size_t i = 0; i < args.size(); ++i) {
+    all.getArray()[i].Name = u(args[i].first);
+    all.getArray()[i].Value = args[i].second;
+  }
+  to->dispatch(url, all);
+}
+
+/// The words of the watermark there is, or none. Word's and LibreOffice's are
+/// both a shape of this name in a header.
+std::string watermarkWords(Call& c) {
+  Reference<css::lang::XSingleServiceFactory> maker(
+      c.context->getServiceManager()->createInstanceWithContext(u("com.sun.star.script.Invocation"), c.context), UNO_QUERY_THROW);
+  css::uno::Sequence<Any> of(1);
+  of.getArray()[0] <<= c.doc;
+  Reference<css::script::XInvocation> doc(maker->createInstanceWithArguments(of), UNO_QUERY_THROW);
+  css::uno::Sequence<sal_Int16> at;
+  css::uno::Sequence<Any> back;
+  Reference<css::container::XIndexAccess> shapes(doc->invoke(u("getDrawPage"), {}, at, back), UNO_QUERY_THROW);
+  for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
+    Reference<css::container::XNamed> shape(shapes->getByIndex(i), UNO_QUERY);
+    if (!shape.is() || !shape->getName().startsWith("PowerPlusWaterMarkObject")) continue;
+    Reference<text::XTextRange> words(shape, UNO_QUERY);
+    if (words.is()) return s(words->getString());
+  }
+  return "";
+}
+
+void mark(const Reference<css::frame::XModel>& doc, const std::string& words) {
+  command(doc, "Watermark", {{"Text", Any(u(words))}, {"Font", Any(u("Liberation Sans"))}, {"Angle", Any(sal_Int16(45))},
+                             {"Transparency", Any(sal_Int16(50))}, {"Color", Any(sal_Int32(0xC0C0C0))}});
+}
+
+/// LibreOffice empties the Undo list for a watermark. That is left to happen:
+/// keeping the list (locked) leaves older steps pointing at the wrong places
+/// once a header is involved, and undoing them crashes. The watermark itself is
+/// put on the emptied list, and the dialog says so beforehand.
+void watermark(Call& c) {
+  const std::string words = c.arg(0), before = watermarkWords(c);
+  if (words == before) return;
+  mark(c.doc, words);
+  auto doc = c.doc;
+  auto again = [doc](const std::string& to) {
+    Unrecorded quiet(doc);
+    mark(doc, to);
+  };
+  remember(
+      c, "Watermark", [again, before] { again(before); }, [again, words] { again(words); });
+}
+
 }  // namespace
 
 bool textStep(const std::string& name, Call& c) {
@@ -465,6 +531,8 @@ bool textStep(const std::string& name, Call& c) {
     equation(c);
   else if (name == "shape")
     shape(c);
+  else if (name == "watermark")
+    watermark(c);
   else if (name == "pagecolour")
     pageColour(c);
   else if (name == "mergefield")

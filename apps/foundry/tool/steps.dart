@@ -211,6 +211,7 @@ Future<void> undoing() async {
   await one('equation', 'docx', words, (d) => d.engine.step('equation', ['a^2']), (d) => of(d, 'getEmbeddedObjects', 'getElementNames'));
   await one('page colour', 'docx', words, (d) => d.engine.step('pagecolour', [255]), (d) async => (await saved(d, body)).contains('w:background'));
   await pageColourKeepsHistory();
+  await watermarkUndoes();
   await afterACaption();
   await one('caption', 'docx', words, (d) => d.engine.step('caption.add', ['Figure', 'A']), (d) => d.engine.step('captions'));
   await one('cross-reference', 'docx', (d) async {
@@ -260,6 +261,33 @@ Future<void> pageColourKeepsHistory() async {
     await d.wait(500);
   }
   check('typing done before a page colour can still be undone', !parts(await d.save(), body).contains('typed'));
+  await d.close();
+}
+
+/// LibreOffice empties Undo for a watermark; the watermark itself must still
+/// undo and redo, and what is typed afterwards too, without crashing.
+Future<void> watermarkUndoes() async {
+  final d = await Doc.blank('docx');
+  d.type('typed');
+  await d.wait(600);
+  await d.engine.step('watermark', ['DRAFT']);
+  d.type(' later');
+  await d.wait(600);
+  Future<String> after(String how, int times) async {
+    for (var i = 0; i < times; i++) {
+      d.uno('.uno:$how', {'Repair': ('boolean', true)});
+      await d.wait(500);
+    }
+    return parts(await d.save(), r'word/(document|header\d*)\.xml');
+  }
+
+  var x = await after('Undo', 4);
+  check('a watermark and what was typed after it undo', !x.contains('PowerPlusWaterMark') && !x.contains('later') && x.contains('typed'));
+  x = await after('Redo', 4);
+  check('and come back', x.contains('PowerPlusWaterMark') && x.contains('later'));
+  await d.engine.step('watermark', ['']);
+  x = await after('Undo', 1);
+  check('taking a watermark away undoes', x.contains('string="DRAFT"'));
   await d.close();
 }
 

@@ -65,15 +65,11 @@ extension WriterTools on Doer {
   }
 
   Future<void> watermark() async {
-    final v = await prompt(context, palette, 'Watermark', ['Words (empty takes it away)'], initial: ['DRAFT'], ok: 'Apply');
+    // LibreOffice starts Undo over for a watermark; say so before it happens.
+    final v = await prompt(context, palette, 'Watermark', ['Words (empty takes it away)'],
+        initial: ['DRAFT'], ok: 'Apply', note: 'Undo can take this back, but no longer the changes made before it.');
     if (v == null) return;
-    run('.uno:Watermark', {
-      'Text': ('string', v[0].trim()),
-      'Font': ('string', 'Liberation Sans'),
-      'Angle': ('short', 45),
-      'Transparency': ('short', 50),
-      'Color': ('long', 0xC0C0C0),
-    });
+    await step('watermark', [v[0].trim()]);
   }
 
   Future<void> pageColour() async {

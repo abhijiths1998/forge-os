@@ -321,7 +321,7 @@ final features = <Feature>[
   text('Paste a picture from the clipboard', (d) async => d.uno('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/pic.png')}), '<w:drawing>'),
   text('Watermark and page colour', (d) async {
     d.type('a');
-    d.uno('.uno:Watermark', {'Text': ('string', 'DRAFT'), 'Font': ('string', 'Liberation Sans'), 'Angle': ('short', 45), 'Transparency': ('short', 50), 'Color': ('long', 0xC0C0C0)});
+    await d.engine.step('watermark', ['DRAFT']);
     await d.engine.step('pagecolour', [0xFFFF00]);
   }, r'(?=.*PowerPlusWaterMark)(?=.*w:background w:color="FFFF00").*DRAFT', r'word/(document|header\d)\.xml'),
   text('Navigation by headings', (d) async {

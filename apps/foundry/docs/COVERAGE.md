@@ -193,8 +193,10 @@ cross-reference, mail merge (list, field, letters checked in the file), print
 
 Known faults seen there:
 
-- Adding a watermark empties the undo history (LibreOffice's own command).
-- The paragraph after a caption keeps the Caption style, as in LibreOffice.
+- A watermark starts the undo history over (LibreOffice empties it). The
+  watermark itself can be undone, and its box says so beforehand. Keeping the
+  older history was tried: once a header is involved, undoing it crashes the
+  engine.
 
 - A sheet's or a slide's comment cannot be replied to or resolved (no buttons
   are shown).
