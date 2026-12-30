@@ -14,6 +14,7 @@ import 'doc/files.dart';
 import 'doc/keys.dart';
 import 'doc/session.dart';
 import 'engine/engine.dart';
+import 'ui/entry_box.dart';
 import 'ui/headings.dart';
 import 'ui/actions.dart';
 import 'ui/dialogs.dart';
@@ -125,6 +126,7 @@ class _FoundryAppState extends State<FoundryApp> {
     final tab = Tab(s);
     s.addListener(_changed);
     s.onContextMenu = (menu) => _contextMenu(s, menu);
+    s.onBox = (box) => entryBox(_ctx, _p, s, box).then((_) => _pageFocus.requestFocus());
     setState(() {
       _tabs.add(tab);
       _switch(_tabs.length - 1);

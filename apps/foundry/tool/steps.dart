@@ -71,5 +71,84 @@ Future<void> main() async {
   check('which Redo does not bring back (D1 "${again.first}")', again.first == '');
 
   await d.close();
+  await entryRules();
   exit(failed ? 1 : 0);
+}
+
+/// A value an entry rule turns down: the box is told in the rule's words, the
+/// value refused or kept as its style says, and the formula bar goes on.
+Future<void> entryRules() async {
+  for (final (style, answer, kept) in [('STOP', 0, ''), ('INFO', 0, 'abc'), ('WARNING', 0, ''), ('WARNING', 1, 'abc')]) {
+    final d = await Doc.blank('xlsx');
+    final e = d.engine;
+    const sheet = {'call': ['controller', 'getActiveSheet'], 'let': 'sheet'};
+    Map<String, Object?> cell(String at) => {'call': ['\$sheet', 'getCellRangeByName', at], 'let': 'c'};
+    Future<Object?> read(String at) async => (await e.api([sheet, cell(at), {'call': ['\$c', 'getString'], 'let': 's'}, {'out': {'\$ref': 's'}}])).firstOrNull;
+    await e.api([
+      sheet,
+      cell('A1'),
+      {'get': ['\$c', 'Validation'], 'let': 'v'},
+      {'set': ['\$v', 'Type', 'LIST']},
+      {'call': ['\$v', 'setFormula1', '"Yes";"No"']},
+      {'set': ['\$v', 'ShowErrorMessage', true]},
+      {'set': ['\$v', 'ErrorAlertStyle', style]},
+      {'set': ['\$v', 'ErrorTitle', 'My title']},
+      {'set': ['\$v', 'ErrorMessage', 'Pick yes or no']},
+      {'set': ['\$c', 'Validation', {'\$ref': 'v'}]},
+    ]);
+    Map<String, Object?>? box;
+    final cursor = <String>[];
+    e.events.listen((ev) {
+      if (ev['ev'] == 'box') {
+        box = ev;
+        // Answered as a person would, once the box is up.
+        if (ev['style'] == 'warning') Future<void>.delayed(const Duration(milliseconds: 300), () => e.send(['box', ev['window']!, answer]));
+      }
+      if (ev['ev'] == 'cb' && ev['type'] == 34) cursor.add('${ev['data']}');
+    });
+    Future<void> enter() async {
+      for (final c in 'abc'.codeUnits) {
+        d.key(512 + c - 97, c);
+      }
+      d.key(1280, 13);
+      await d.wait(1200);
+    }
+
+    d.go('A1');
+    await d.wait(400);
+    await enter();
+    final what = '$style${style == 'WARNING' ? (answer == 1 ? ', kept' : ', not kept') : ''}';
+    check('$what: the box says the rule\'s words', box?['title'] == 'My title' && box?['text'] == 'Pick yes or no');
+    final a1 = await read('A1');
+    check('$what: A1 is "$a1"', a1 == kept);
+    cursor.clear();
+    d.go('C3');
+    await d.wait(600);
+    check('$what: the cursor is still told (${cursor.lastOrNull})', cursor.lastOrNull == 'C3');
+    // Saving must not bring the dead silent mode back.
+    await d.save();
+    box = null;
+    d.go('A1');
+    await d.wait(400);
+    await enter();
+    d.go('D4');
+    await d.wait(600);
+    check('$what: the same after saving', box != null && cursor.lastOrNull == 'D4');
+    await d.close();
+  }
+
+  // Any other box a sheet would open is turned down, and nothing sticks.
+  final d = await Doc.blank('xlsx');
+  final cursor = <String>[];
+  d.engine.events.listen((ev) {
+    if (ev['ev'] == 'cb' && ev['type'] == 34) cursor.add('${ev['data']}');
+  });
+  d.uno('.uno:Protect');
+  await d.wait(800);
+  d.key(512, 97);
+  await d.wait(800);
+  d.go('B2');
+  await d.wait(600);
+  check('a protected cell\'s box leaves the sheet working (${cursor.lastOrNull})', cursor.lastOrNull == 'B2');
+  await d.close();
 }

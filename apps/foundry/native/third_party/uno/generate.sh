@@ -26,7 +26,7 @@ chart.XChartDocument chart.XChartDataArray chart.XDiagram
 table.XTableChartsSupplier table.XTableCharts table.XTableChart table.CellRangeAddress table.CellAddress table.XCellRange table.XCell table.CellContentType
 sheet.XSpreadsheetDocument sheet.XSpreadsheets sheet.XSpreadsheet sheet.XSpreadsheetView sheet.XDataPilotTablesSupplier
 sheet.XDataPilotTables sheet.XDataPilotDescriptor sheet.XCellRangeAddressable sheet.XSheetCellRange sheet.XSheetCellCursor
-sheet.XUsedAreaCursor sheet.DataPilotFieldOrientation sheet.GeneralFunction
+sheet.XUsedAreaCursor sheet.DataPilotFieldOrientation sheet.GeneralFunction sheet.ValidationAlertStyle
 drawing.XDrawPagesSupplier drawing.XDrawPages drawing.XDrawPage drawing.XShape drawing.XShapes drawing.XDrawView
 drawing.FillStyle drawing.LineStyle
 awt.Size awt.Point
