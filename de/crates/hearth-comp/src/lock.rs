@@ -13,22 +13,36 @@ use std::{
 
 use smithay::wayland::shell::wlr_layer::KeyboardInteractivity;
 use smithay::{
-    backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            element::{
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+            },
+            gles::GlesRenderer,
+        },
+    },
+    output::Output,
     reexports::{
         calloop::{
             channel::{Event as ChannelEvent, channel},
             timer::{TimeoutAction, Timer},
         },
+        wayland_server::backend::ObjectId,
     },
-    utils::{SERIAL_COUNTER, Transform},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER, Size, Transform},
 };
-use tiny_skia::{FillRule, PathBuilder, Pixmap, Transform as Tf};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
-    deco::{draw_text_sized, font, paint, rounded_rect},
-    state::Forge,
     focus::KbFocus,
-    theme::{Rgba, Theme},
+    glass::{Glass, Pane, Part},
+    greeter,
+    lockview::{self, Art, Field, Hit, Item, Login, SHAPES, View},
+    material::Thickness,
+    render::ForgeElement,
+    state::Forge,
 };
 
 /// How long the lock screen takes to come in and to go, and a wrong
@@ -37,16 +51,11 @@ const IN_MS: f64 = 240.0;
 const OUT_MS: f64 = 260.0;
 const SHAKE_MS: f64 = 400.0;
 /// "Wrong password" stays this long.
-const FAILED_FOR: Duration = Duration::from_secs(3);
+pub const FAILED_FOR: Duration = Duration::from_secs(3);
 
-// The design's sizes, in logical pixels.
-pub const CLOCK_SIZE: (i32, i32) = (760, 230);
-pub const PILL_SIZE: (i32, i32) = (300, 52);
-pub const LINE_SIZE: (i32, i32) = (420, 30);
-/// Shapes the pill has room for; a longer password shows its last ones.
-const SHOWN: usize = 13;
-/// How many shapes there are to choose from.
-const SHAPES: u8 = 5;
+/// A key or a click shows the field; left alone it goes again, and the
+/// screen is the clock alone.
+const AWAKE_FOR: Duration = Duration::from_secs(30);
 
 // --- Checking the password -------------------------------------------------------------
 
@@ -118,7 +127,7 @@ pub fn faillock_wait(said: &[String]) -> Option<Option<u64>> {
 /// came of the last try.
 #[derive(Default)]
 pub struct Entry {
-    password: String,
+    password: Zeroizing<String>,
     /// One per character, picked at random: they say nothing about it.
     pub shapes: Vec<u8>,
     pub checking: bool,
@@ -127,9 +136,18 @@ pub struct Entry {
     wait: Option<Option<Instant>>,
 }
 
+/// Characters a password can be.
+const LONGEST: usize = 256;
+
 impl Entry {
     pub fn push(&mut self, c: char, random: u8) {
-        if !self.checking && self.password.len() < 256 {
+        if !self.checking && self.shapes.len() < LONGEST {
+            // Room for all of it at once: growing would leave copies behind.
+            if self.password.capacity() < 4 * LONGEST {
+                let mut room = Zeroizing::new(String::with_capacity(4 * LONGEST));
+                room.push_str(&self.password);
+                self.password = room;
+            }
             self.password.push(c);
             self.shapes.push(random % SHAPES);
             self.failed_at = None;
@@ -144,13 +162,33 @@ impl Entry {
 
     pub fn clear(&mut self) {
         if !self.checking {
-            self.password.clear();
+            self.password.zeroize();
             self.shapes.clear();
         }
     }
 
+    /// What was typed, for an answer PAM lets be seen.
+    pub fn visible(&self) -> &str {
+        &self.password
+    }
+
+    /// Everything as new: another person, another question.
+    pub fn reset(&mut self) {
+        *self = Entry::default();
+    }
+
+    /// What was typed, even nothing, and the field is being checked (the
+    /// login screen; the lock screen goes by `submit`).
+    pub fn take(&mut self) -> Zeroizing<String> {
+        self.checking = true;
+        self.failed_at = None;
+        self.wait = None;
+        self.shapes.clear();
+        std::mem::take(&mut self.password)
+    }
+
     /// The password to check, if there is one and nothing is being checked.
-    pub fn submit(&mut self) -> Option<String> {
+    pub fn submit(&mut self) -> Option<Zeroizing<String>> {
         if self.checking || self.password.is_empty() {
             return None;
         }
@@ -162,7 +200,7 @@ impl Entry {
 
     pub fn refused(&mut self, outcome: Outcome, now: Instant) {
         self.checking = false;
-        self.password.clear();
+        self.password.zeroize();
         self.shapes.clear();
         match outcome {
             Outcome::Ok => {}
@@ -207,27 +245,32 @@ fn progress(since: Option<Instant>, ms: f64, speed: f64, now: Instant) -> f64 {
 
 // --- The session's lock ----------------------------------------------------------------
 
-/// A drawn piece of the lock screen, and what it was drawn for.
-#[derive(Clone, PartialEq, Eq, Hash)]
-pub enum Piece {
-    Clock { minute: i64 },
-    /// The field's content; `solid` draws its pill too, where there's no glass.
-    Field { shapes: Vec<u8>, solid: bool, dark: bool },
-    Line(String),
-}
-
 #[derive(Default)]
 pub struct LockState {
     locked: bool,
     pub entry: Entry,
-    /// By piece, output scale (bits) and whether its ink is light.
-    drawn: HashMap<(Piece, u64, bool), MemoryRenderBuffer>,
+    /// By picture, which of its kind on the screen, and output scale (bits).
+    drawn: HashMap<(Art, u16, u64), MemoryRenderBuffer>,
     pub locked_at: Option<Instant>,
     /// Since when the lock screen has been fading away.
     pub leaving: Option<Instant>,
-    pub shadow: Option<crate::shadow::Slot>,
+    /// One for each pane of glass.
+    shadows: Vec<Option<crate::shadow::Slot>>,
     /// Counts locks, so an old lock's clock timer stops.
     generation: u64,
+    /// The last key or click (the field shows for a while after it).
+    woken: Option<Instant>,
+    /// Percent, read when locking and as each minute turns.
+    battery: Option<u8>,
+    /// The locked account's name.
+    name: String,
+}
+
+/// The first battery's charge.
+fn battery() -> Option<u8> {
+    std::fs::read_dir("/sys/class/power_supply").ok()?.flatten().find_map(|d| {
+        d.file_name().to_string_lossy().starts_with("BAT").then(|| std::fs::read_to_string(d.path().join("capacity")).ok()?.trim().parse().ok())?
+    })
 }
 
 impl LockState {
@@ -252,21 +295,33 @@ impl LockState {
         Some(1.0 - crate::anim::ease_out_cubic(t))
     }
 
-    /// A piece's picture at `scale`, drawn once. `light` is the ink the
-    /// wallpaper behind it wants; None (not known) goes by the theme.
-    pub fn piece(&mut self, piece: Piece, scale: f64, theme: &Theme, light: Option<bool>) -> Option<MemoryRenderBuffer> {
-        let light = light.unwrap_or(theme.dark);
-        let key = (piece, scale.to_bits(), light);
+    /// Something is typed, being checked or said, or a key was just pressed.
+    fn awake(&self, now: Instant) -> bool {
+        self.entry.checking
+            || !self.entry.shapes.is_empty()
+            || self.entry.line(false, now).is_some()
+            || self.woken.is_some_and(|t| now.duration_since(t) < AWAKE_FOR)
+    }
+
+    /// A piece's picture at `scale`, drawn once.
+    fn picture(&mut self, art: &Art, size: (f64, f64), nth: u16, scale: f64) -> Option<MemoryRenderBuffer> {
+        let key = (art.clone(), nth, scale.to_bits());
         if let Some(buf) = self.drawn.get(&key) {
             return Some(buf.clone());
         }
         // Only what is on screen now is worth keeping.
-        if self.drawn.len() >= 12 {
+        if self.drawn.len() >= 64 {
             self.drawn.clear();
         }
-        let buf = draw_piece(&key.0, scale as f32, theme, light)?;
-        self.drawn.insert(key, buf.clone());
-        Some(buf)
+        let pixmap = lockview::paint_art(art, size, scale as f32)?;
+        let (w, h) = (pixmap.width() as i32, pixmap.height() as i32);
+        let mut buffer = MemoryRenderBuffer::new(Fourcc::Abgr8888, (w, h), 1, Transform::Normal, None);
+        let _ = buffer.render().draw(|mem| {
+            mem.copy_from_slice(pixmap.data());
+            Ok::<_, std::convert::Infallible>(vec![smithay::utils::Rectangle::from_size((w, h).into())])
+        });
+        self.drawn.insert(key, buffer.clone());
+        Some(buffer)
     }
 }
 
@@ -282,6 +337,10 @@ impl Forge {
         self.lock.locked_at = Some(Instant::now());
         self.lock.leaving = None;
         self.lock.entry = Entry::default();
+        self.lock.woken = None;
+        self.lock.battery = battery();
+        // SAFETY: getuid has no preconditions.
+        self.lock.name = crate::greeter::people::by_uid(unsafe { libc::getuid() }).map(|p| p.name).unwrap_or_else(whoami);
         self.lock.generation += 1;
         // Keys, buttons and drags in progress are let go: a grab would keep
         // the pointer on its window behind the lock.
@@ -309,6 +368,7 @@ impl Forge {
             if !state.lock.locked || state.lock.generation != generation {
                 return TimeoutAction::Drop;
             }
+            state.lock.battery = battery();
             state.request_redraw_all();
             TimeoutAction::ToDuration(to_next())
         });
@@ -348,6 +408,11 @@ impl Forge {
     /// A key while the lock screen is up.
     pub fn lock_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>) {
         use smithay::input::keyboard::Keysym as K;
+        if self.greeter.is_some() {
+            self.greeter_key(sym, ch);
+            return;
+        }
+        self.lock_wake();
         match sym {
             K::Return | K::KP_Enter => self.check_password(),
             K::BackSpace => self.lock.entry.pop(),
@@ -359,6 +424,113 @@ impl Forge {
             }
         }
         self.request_redraw_all();
+    }
+
+    /// Shows the field, and hides it again after a while without a key.
+    fn lock_wake(&mut self) {
+        self.lock.woken = Some(Instant::now());
+        let _ = self.loop_handle.insert_source(Timer::from_duration(AWAKE_FOR + Duration::from_millis(100)), |_, _, state| {
+            if state.lock.locked {
+                state.request_redraw_all();
+            }
+            TimeoutAction::Drop
+        });
+    }
+
+    /// A left click while the screen is locked.
+    pub fn lock_click(&mut self) {
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        let at = pointer.current_location();
+        let Some(output) = self.space.outputs().find(|o| self.space.output_geometry(o).is_some_and(|g| g.to_f64().contains(at))).cloned() else {
+            return;
+        };
+        let Some(geo) = self.space.output_geometry(&output) else { return };
+        let view = self.lock_view(&output);
+        let local = at - geo.loc.to_f64();
+        let hit = lockview::scene(&view, &|_| true).hit(local.x, local.y);
+        if self.greeter.is_some() {
+            if let Some(hit) = hit {
+                self.greeter_click(hit);
+            }
+            return;
+        }
+        self.lock_wake();
+        if hit == Some(Hit::Go) {
+            self.check_password();
+        }
+        self.request_redraw_all();
+    }
+
+    /// What `output`'s lock or login screen shows now.
+    fn lock_view(&mut self, output: &Output) -> View {
+        let now = Instant::now();
+        let theme = self.theme.theme.clone();
+        let speed = theme.animations as f64;
+        let mode = output.current_mode().map(|m| m.size).unwrap_or_default();
+        let scale = output.current_scale().fractional_scale();
+        let size = (mode.w as f64 / scale, mode.h as f64 / scale);
+        let keyboard = self.seat.get_keyboard();
+        let caps = keyboard.as_ref().is_some_and(|k| k.modifier_state().caps_lock);
+        let index = keyboard
+            .map(|k| k.with_xkb_state(self, |ctx| ctx.xkb().lock().map(|x| x.active_layout().0).unwrap_or(0)))
+            .unwrap_or(0) as usize;
+        let layouts: Vec<&str> = self.config.input.keyboard_layout.split(',').filter(|l| !l.is_empty()).collect();
+        let layout = layouts.get(index).or(layouts.first()).copied().unwrap_or("us").to_uppercase();
+        let chip = self.lock.battery.map_or(layout.clone(), |b| format!("{layout} · {b} %"));
+        let shake = self.lock.entry.shake(now, speed).unwrap_or(0.0);
+        let pointer = self.seat.get_pointer().map(|p| p.current_location());
+        let local = pointer
+            .zip(self.space.output_geometry(output))
+            .filter(|(at, g)| g.to_f64().contains(*at))
+            .map(|(at, g)| at - g.loc.to_f64());
+
+        let mut view = View {
+            size,
+            dark: theme.dark,
+            accent: theme.accent,
+            text: theme.text(),
+            minute: chrono::Local::now().timestamp() / 60,
+            name: self.lock.name.clone(),
+            shake,
+            chip,
+            ..View::default()
+        };
+        let entry = &self.lock.entry;
+        let shapes = entry.shapes.clone();
+        match self.greeter.as_deref() {
+            None => {
+                if self.lock.awake(now) {
+                    view.field = Some(Field { shapes, visible: None, placeholder: "Password".into() });
+                    view.line = entry.line(caps, now);
+                }
+            }
+            Some(g) => {
+                let secret = g.prompt.as_ref().is_none_or(|p| p.1);
+                let placeholder = g.prompt.as_ref().filter(|p| !p.0.is_empty()).map_or_else(|| "Password".into(), |p| p.0.clone());
+                view.field = Some(Field { shapes, visible: (!secret).then(|| entry.visible().to_string()), placeholder });
+                view.line = greeter::line(g, entry, caps, now);
+                view.login = Some(Login {
+                    people: g.people.iter().map(|p| p.name.clone()).collect(),
+                    person_at: g.person_glide.at(now, speed),
+                    person: g.person,
+                    sessions: g.sessions.iter().map(|s| s.name.clone()).collect(),
+                    session_at: g.session_glide.at(now, speed),
+                    power: g.power_labels(),
+                    focus: g.focus,
+                });
+            }
+        }
+        // Hover, by where the buttons are with none hovered.
+        view.hover = local.and_then(|at| lockview::scene(&view, &|_| true).hit(at.x, at.y));
+        view
+    }
+
+    /// Something on the lock screen is mid-way: draw again.
+    pub fn lock_moving(&self, now: Instant) -> bool {
+        let speed = self.theme.theme.animations as f64;
+        self.lock.entered(speed, now) < 1.0
+            || self.lock.entry.shake(now, speed).is_some()
+            || self.greeter.as_ref().is_some_and(|g| g.person_glide.moving(now, speed) || g.session_glide.moving(now, speed))
     }
 
     fn check_password(&mut self) {
@@ -394,12 +566,11 @@ impl Forge {
     }
 }
 
-#[cfg_attr(any(test, feature = "fake-auth"), allow(dead_code))]
 fn whoami() -> String {
     std::env::var("USER").unwrap_or_else(|_| "you".into())
 }
 
-fn random_byte() -> u8 {
+pub fn random_byte() -> u8 {
     let mut b = [0u8; 1];
     // SAFETY: one writable byte of the length given.
     unsafe { libc::getrandom(b.as_mut_ptr().cast(), 1, 0) };
@@ -408,120 +579,87 @@ fn random_byte() -> u8 {
 
 // --- Drawing ---------------------------------------------------------------------------
 
-fn draw_piece(piece: &Piece, s: f32, theme: &Theme, light: bool) -> Option<MemoryRenderBuffer> {
-    let font = font()?;
-    let (lw, lh) = match piece {
-        Piece::Clock { .. } => CLOCK_SIZE,
-        Piece::Field { .. } => PILL_SIZE,
-        Piece::Line(_) => LINE_SIZE,
+/// The lock or login screen on `output`, front to back: `ui` is how far the
+/// clock and field are in, `whole` how opaque all of it is (less than 1 only
+/// as it leaves). The wallpaper and what is under it are render.rs's.
+pub fn layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: Option<&Glass>, ui: f64, whole: f32) -> Vec<ForgeElement> {
+    let mut out = Vec::new();
+    let Some(mode) = output.current_mode().map(|m| m.size) else { return out };
+    let scale = output.current_scale().fractional_scale();
+    let theme = state.theme.theme.clone();
+    let now = Instant::now();
+    let software = state.greeter.as_ref().is_some_and(|g| g.software);
+    // The processor can't blur and bend for every frame: plain panes.
+    let glass = glass.filter(|_| !software);
+    let alpha = ui as f32 * whole;
+    let rise = (1.0 - ui) * 10.0;
+    let view = state.lock_view(output);
+    let grid = state.wallpaper.grid((mode.w, mode.h), now);
+    let (width, height) = view.size;
+    let fallback = theme.dark;
+    let light = |r: lockview::Rect| {
+        grid.as_ref().and_then(|g| g.wants_light_ink(r.x / width, r.y / height, r.w / width, r.h / height)).unwrap_or(fallback)
     };
-    let (w, h) = ((lw as f32 * s).round() as i32, (lh as f32 * s).round() as i32);
-    let mut pixmap = Pixmap::new(w as u32, h as u32)?;
-    let cx = lw as f32 / 2.0;
-    // Over the wallpaper, as the desktop clock: white on a dark picture, the
-    // dark ink on a light one (a pale morning sky swallows white).
-    let (ink, shadow) = if light {
-        (Rgba(1.0, 1.0, 1.0, 0.95), Rgba(0.1, 0.12, 0.27, 0.11))
-    } else {
-        (Rgba(0.078, 0.188, 0.184, 1.0), Rgba(1.0, 1.0, 1.0, 0.11))
-    };
-    // Text over the wallpaper itself carries its own soft shadow.
-    let text = |pixmap: &mut Pixmap, t: &str, cy: f32, pt: f32, c: Rgba| {
-        // Three faint offsets for a soft edge (no blur to be had here).
-        for dy in [1.0, 2.0, 3.5] {
-            draw_text_sized(pixmap, font, t, cx, cy + dy, lw as f32, s, shadow, pt);
-        }
-        draw_text_sized(pixmap, font, t, cx, cy, lw as f32, s, c, pt);
-    };
-    match piece {
-        Piece::Clock { minute } => {
-            let at = chrono::DateTime::from_timestamp(minute * 60, 0)?.with_timezone(&chrono::Local);
-            // The desktop clock's tracking (-0.045 em): a character at a time.
-            let time = at.format("%H:%M").to_string();
-            let track = -148.0 * 0.045;
-            let advance = |c: char| font.metrics(c, 148.0 * s).advance_width / s;
-            let mut x = cx - (time.chars().map(advance).sum::<f32>() + track * 4.0) / 2.0;
-            for c in time.chars() {
-                let mut one = [0; 4];
-                let one: &str = c.encode_utf8(&mut one);
-                for dy in [1.0, 2.0, 3.5] {
-                    draw_text_sized(&mut pixmap, font, one, x + advance(c) / 2.0, 75.0 + dy, lw as f32, s, shadow, 148.0);
+    let scene = lockview::scene(&view, &light);
+    let mut panes = 0;
+    let mut kinds: HashMap<Art, u16> = HashMap::new();
+    for item in scene.items {
+        let at = item.at();
+        // The veil stays put; everything else comes in from a little below.
+        let still = matches!(&item, Item::Art { art: Art::Veil { .. }, .. });
+        let y = if still { at.y } else { at.y + rise };
+        let alpha = if still { whole } else { alpha };
+        match item {
+            Item::Art { art, .. } => {
+                let nth = kinds.entry(art.clone()).or_default();
+                let n = *nth;
+                *nth += 1;
+                if let Some(buf) = state.lock.picture(&art, (at.w, at.h), n, scale) {
+                    push_art(renderer, &mut out, &buf, (at.x, y), (at.w, at.h), scale, alpha);
                 }
-                draw_text_sized(&mut pixmap, font, one, x + advance(c) / 2.0, 75.0, lw as f32, s, ink, 148.0);
-                x += advance(c) + track;
             }
-            text(&mut pixmap, &at.format("%A, %-d %B").to_string(), 170.0, 21.0, ink);
-        }
-        Piece::Line(line) => {
-            // Small dark text over deep water needs a little glass under it.
-            if !light {
-                let width = line.chars().map(|c| font.metrics(c, 14.0 * s).advance_width / s).sum::<f32>() + 28.0;
-                let height = (lh as f32).min(26.0);
-                let under = rounded_rect(cx - width / 2.0, (lh as f32 - height) / 2.0, width, height, height / 2.0)?;
-                pixmap.fill_path(&under, &paint(Rgba(0.96, 0.98, 0.98, 0.6)), FillRule::Winding, Tf::from_scale(s, s), None);
-            }
-            text(&mut pixmap, line, lh as f32 / 2.0, 14.0, ink)
-        }
-        Piece::Field { shapes, solid, dark } => {
-            let tf = Tf::from_scale(s, s);
-            if *solid {
-                let fill = if *dark { Rgba(0.12, 0.13, 0.24, 0.86) } else { Rgba(0.96, 0.98, 0.98, 0.88) };
-                pixmap.fill_path(&rounded_rect(0.0, 0.0, lw as f32, lh as f32, lh as f32 / 2.0)?, &paint(fill), FillRule::Winding, tf, None);
-            }
-            let ink = if *dark { Rgba(1.0, 1.0, 1.0, 0.95) } else { theme.text() };
-            if shapes.is_empty() {
-                let faint = ink.with_alpha(0.6);
-                draw_text_sized(&mut pixmap, font, "Password", cx, lh as f32 / 2.0, lw as f32, s, faint, 15.0);
-            }
-            let shown = &shapes[shapes.len().saturating_sub(SHOWN)..];
-            let step = 20.0;
-            let x0 = cx - step * (shown.len() as f32 - 1.0) / 2.0;
-            for (i, shape) in shown.iter().enumerate() {
-                if let Some(path) = shape_path(*shape, x0 + step * i as f32, lh as f32 / 2.0, 6.0) {
-                    pixmap.fill_path(&path, &paint(ink), FillRule::Winding, tf, None);
+            Item::Glass { radius, .. } => {
+                let rect = Rectangle::<f64, Logical>::new((at.x, y).into(), (at.w, at.h).into());
+                if let Some(g) = glass {
+                    let pane = Pane {
+                        rect: rect.to_physical(scale).to_i32_round(),
+                        radii: [(radius * scale) as f32; 4],
+                        thickness: Thickness::Thick,
+                        alpha,
+                        focused: true,
+                        rim: 1.0,
+                        part: Part::Whole,
+                        live: false,
+                        floor: 0.0,
+                    };
+                    out.extend(g.pane(renderer, &ObjectId::null(), panes, pane, &theme));
+                    if let Some(shader) = crate::render::shadow_program(state, renderer) {
+                        if state.lock.shadows.len() <= panes {
+                            state.lock.shadows.resize_with(panes + 1, || None);
+                        }
+                        let e = crate::shadow::element(&mut state.lock.shadows[panes], &shader, rect.to_i32_round(), radius as f32, Thickness::Thick, true, alpha);
+                        out.push(ForgeElement::Shadow(e));
+                    }
+                } else {
+                    let fill = if theme.dark { [31, 33, 61, 219] } else { [245, 250, 250, 225] };
+                    let art = Art::Fill { radius: (radius * 100.0) as u32, ink: fill };
+                    if let Some(buf) = state.lock.picture(&art, (at.w, at.h), panes as u16, scale) {
+                        push_art(renderer, &mut out, &buf, (at.x, y), (at.w, at.h), scale, alpha);
+                    }
                 }
+                panes += 1;
             }
         }
     }
-    let mut buffer = MemoryRenderBuffer::new(Fourcc::Abgr8888, (w, h), 1, Transform::Normal, None);
-    let _ = buffer.render().draw(|mem| {
-        mem.copy_from_slice(pixmap.data());
-        Ok::<_, std::convert::Infallible>(vec![smithay::utils::Rectangle::from_size((w, h).into())])
-    });
-    Some(buffer)
+    out
 }
 
-/// Forge's small shapes, about 2`r` across, centred on (x, y): circle,
-/// rounded square, triangle, diamond, four-pointed spark.
-fn shape_path(shape: u8, x: f32, y: f32, r: f32) -> Option<tiny_skia::Path> {
-    let mut pb = PathBuilder::new();
-    match shape % SHAPES {
-        0 => pb.push_circle(x, y, r * 0.92),
-        1 => return rounded_rect(x - r * 0.83, y - r * 0.83, r * 1.66, r * 1.66, r * 0.4),
-        2 => {
-            pb.move_to(x, y - r);
-            pb.line_to(x + r * 1.05, y + r * 0.82);
-            pb.line_to(x - r * 1.05, y + r * 0.82);
-            pb.close();
-        }
-        3 => {
-            pb.move_to(x, y - r * 1.12);
-            pb.line_to(x + r * 1.12, y);
-            pb.line_to(x, y + r * 1.12);
-            pb.line_to(x - r * 1.12, y);
-            pb.close();
-        }
-        _ => {
-            let r = r * 1.3;
-            pb.move_to(x, y - r);
-            pb.quad_to(x, y, x + r, y);
-            pb.quad_to(x, y, x, y + r);
-            pb.quad_to(x, y, x - r, y);
-            pb.quad_to(x, y, x, y - r);
-            pb.close();
-        }
+fn push_art(renderer: &mut GlesRenderer, out: &mut Vec<ForgeElement>, buf: &MemoryRenderBuffer, at: (f64, f64), size: (f64, f64), scale: f64, alpha: f32) {
+    let at = Point::<f64, Logical>::from(at).to_physical(scale);
+    let size: Size<i32, Logical> = (size.0.round() as i32, size.1.round() as i32).into();
+    if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, at.to_i32_round::<i32>().to_f64(), buf, Some(alpha), None, Some(size), Kind::Unspecified) {
+        out.push(ForgeElement::Bar(e));
     }
-    pb.finish()
 }
 
 #[cfg(test)]
@@ -555,7 +693,7 @@ mod tests {
     #[test]
     fn one_try_at_a_time() {
         let mut e = typed("forge");
-        assert_eq!(e.submit().as_deref(), Some("forge"));
+        assert_eq!(e.submit().as_deref().map(String::as_str), Some("forge"));
         e.push('x', 0);
         assert!(e.submit().is_none());
         assert_eq!(e.line(true, Instant::now()).as_deref(), Some("Checking…"));
@@ -593,14 +731,85 @@ mod tests {
     }
 
     #[test]
-    fn every_piece_draws_at_any_scale() {
-        let theme = Theme::default();
-        for s in [1.0, 1.25, 2.0] {
-            for piece in [Piece::Clock { minute: 29_000_000 }, Piece::Field { shapes: (0..40).collect(), solid: true, dark: false }, Piece::Line("Wrong password".into())] {
-                for light in [true, false] {
-                    assert!(draw_piece(&piece, s, &theme, light).is_some());
-                }
-            }
+    fn what_is_typed_never_moves() {
+        let mut e = typed("a");
+        let at = e.visible().as_ptr();
+        for _ in 0..300 {
+            e.push('🦀', 0);
         }
+        assert_eq!((e.visible().as_ptr(), e.shapes.len()), (at, LONGEST), "grown once, then never again");
+    }
+
+    // --- What the lock holds to, whatever it looks like ----------------------------
+    //
+    // Only the right password opens it; an answer to an earlier lock's question
+    // counts for nothing; a key or a click shows the field and no more. That no
+    // client can lift it or get the keyboard or pointer behind it, and the idle
+    // and lid paths, are in sandbox_tests.rs.
+
+    use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
+
+    fn locked() -> (EventLoop<'static, Forge>, Forge) {
+        let mut event_loop = EventLoop::try_new().unwrap();
+        let display = Display::new().unwrap();
+        let mut state = Forge::new(&mut event_loop, display, true);
+        state.lock_screen();
+        (event_loop, state)
+    }
+
+    fn enter(state: &mut Forge, text: &str) {
+        use smithay::input::keyboard::Keysym as K;
+        for c in text.chars() {
+            state.lock_key(K::a, Some(c));
+        }
+        state.lock_key(K::Return, None);
+    }
+
+    fn answered(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) {
+        let from = Instant::now();
+        while state.lock.entry.checking && state.lock.is_locked() {
+            event_loop.dispatch(Some(Duration::from_millis(5)), state).unwrap();
+            assert!(from.elapsed() < Duration::from_secs(5), "no answer");
+        }
+    }
+
+    #[test]
+    fn only_the_right_password_unlocks() {
+        let (mut event_loop, mut state) = locked();
+        for wrong in ["nope", "wait", "forge ", ""] {
+            enter(&mut state, wrong);
+            answered(&mut event_loop, &mut state);
+            assert!(state.lock.is_locked(), "{wrong:?}");
+        }
+        state.lock.entry.reset();
+        enter(&mut state, "forge");
+        assert!(state.lock.is_locked(), "not before PAM has answered");
+        answered(&mut event_loop, &mut state);
+        assert!(!state.lock.is_locked());
+    }
+
+    #[test]
+    fn an_earlier_lock_s_answer_counts_for_nothing() {
+        let (mut event_loop, mut state) = locked();
+        enter(&mut state, "forge");
+        // The session was locked afresh while PAM was thinking.
+        state.lock.generation += 1;
+        for _ in 0..40 {
+            event_loop.dispatch(Some(Duration::from_millis(5)), &mut state).unwrap();
+        }
+        assert!(state.lock.is_locked());
+    }
+
+    #[test]
+    fn at_rest_until_a_key() {
+        let (_event_loop, mut state) = locked();
+        let now = Instant::now();
+        assert!(!state.lock.awake(now));
+        state.lock_key(smithay::input::keyboard::Keysym::Shift_L, None);
+        assert!(state.lock.awake(now));
+        assert!(!state.lock.awake(now + AWAKE_FOR * 2));
+        // The first character is not lost to the waking.
+        state.lock_key(smithay::input::keyboard::Keysym::a, Some('a'));
+        assert!(state.lock.awake(now + AWAKE_FOR * 2) && state.lock.entry.shapes.len() == 1);
     }
 }

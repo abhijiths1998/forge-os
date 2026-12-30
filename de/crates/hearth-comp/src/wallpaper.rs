@@ -89,7 +89,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 
 /// The pictures that would do, best first, given forge.toml's setting and
 /// the theme's mode.
-fn candidates(configured: &str, dark: bool) -> Vec<Source> {
+pub(crate) fn candidates(configured: &str, dark: bool) -> Vec<Source> {
     use forge_ipc::wallpapers as wp;
     let expand = |p: &str| -> PathBuf {
         match p.strip_prefix("~/") {

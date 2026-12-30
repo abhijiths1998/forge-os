@@ -92,6 +92,8 @@ pub struct Udev {
     /// Scans in a row that left a screen dark.
     setup_failures: u32,
     clock_gap: Duration,
+    /// The processor draws (no graphics driver for this card).
+    software: bool,
 }
 
 struct Screen {
@@ -171,6 +173,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
     let gbm = GbmDevice::new(fd.clone())?;
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
     let render_node = EGLDevice::device_for_display(&display).ok().and_then(|d| d.try_get_render_node().ok().flatten());
+    let software = EGLDevice::device_for_display(&display).is_ok_and(|d| d.is_software());
     let context = EGLContext::new(&display)?;
     let mut renderer = unsafe { GlesRenderer::new(context)? };
 
@@ -286,6 +289,7 @@ pub fn run(event_loop: &mut EventLoop<'static, Forge>, state: &mut Forge) -> Res
         internal_blank: false,
         setup_failures: 0,
         clock_gap: recovery::clock_gap(),
+        software,
     });
     state.scan_screens();
     if state.output.is_none() {
@@ -494,6 +498,7 @@ impl Forge {
         screen.queued = false;
         let output = screen.output.clone();
         let dirty = screen.dirty;
+        self.greeter_frame_shown();
         self.presentation_feedback(&output);
         self.after_frame(&output);
         if dirty {
@@ -728,6 +733,14 @@ fn configure_device(device: &mut smithay::reexports::input::Device, input: &forg
 }
 
 impl Udev {
+    pub fn software(&self) -> bool {
+        self.software
+    }
+
+    pub fn has_connected_screen(&self) -> bool {
+        self.scanner.connectors().values().any(|c| c.state() == connector::State::Connected)
+    }
+
     pub fn configure_devices(&mut self, input: &forge_ipc::config::Input) {
         for d in &mut self.devices {
             configure_device(d, input);

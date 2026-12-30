@@ -4,6 +4,10 @@
 //!
 //!   hearth-comp [--startup "cmd" ...]   on the screens (TTY / login manager)
 //!   hearth-comp --nested [...]          in a window (auto when WAYLAND_DISPLAY/DISPLAY is set)
+//!   hearth-comp --greeter               the login screen, under greetd (greeter/)
+//!   hearth-comp --run-session ID        start an installed session (greetd runs this)
+//!   hearth-comp --publish-login         copy the user's look for the login screen
+//!   hearth-comp --greeter-check         succeed if this build can be the greeter
 
 mod anim;
 mod apps;
@@ -19,6 +23,7 @@ mod focus_gate;
 mod glass;
 mod material;
 mod grabs;
+mod greeter;
 mod guard;
 mod outputs;
 mod recovery;
@@ -28,6 +33,7 @@ mod input;
 mod ipc;
 mod layout;
 mod lock;
+mod lockview;
 mod mem;
 mod motion;
 mod motion_draw;
@@ -75,10 +81,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut startup = Vec::new();
     let mut nested = std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
+    let mut greeter = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--nested" => nested = true,
+            "--greeter" => greeter = true,
+            "--greeter-check" => return Ok(()),
+            "--publish-login" => return Ok(greeter::prefs::publish(std::path::Path::new("/"))?),
+            "--run-session" => {
+                let id = args.next().ok_or("--run-session needs a session's name")?;
+                return Err(greeter::people::run_session(std::path::Path::new("/"), &id).into());
+            }
             "--startup" => startup.extend(args.next()),
             "--version" => {
                 println!("hearth-comp {}", env!("CARGO_PKG_VERSION"));
@@ -86,6 +100,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             other => return Err(format!("unknown argument {other}").into()),
         }
+    }
+
+    if greeter {
+        return greeter::main(nested);
     }
 
     let mut event_loop: EventLoop<'static, Forge> = EventLoop::try_new()?;
