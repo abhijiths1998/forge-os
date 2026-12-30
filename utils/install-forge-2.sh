@@ -156,7 +156,8 @@ for f in "$OUT"/pkgs/*.pkg.tar.zst; do
     # The editors only when asked for: what they depend on is large.
     [[ $editors == 1 || ($name != smithy && $name != drophammer) ]] || continue
     pkgfile[$name]=$f
-    built="$(cat "$OUT/pkgs/$name.head" 2>/dev/null || true)"
+    # The commit; the version of Forge it was built for may follow.
+    built=""; read -r built _ 2>/dev/null <"$OUT/pkgs/$name.head" || true
     read -ra paths <<<"$(source_paths "$name")"
     if [[ -z $built ]] || ! git -C "$REPO" diff --quiet "$built" HEAD -- "${paths[@]}" 2>/dev/null; then
         stale+=("$name")

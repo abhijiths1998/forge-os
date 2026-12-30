@@ -39,7 +39,7 @@ file() { printf 'install -Dm%s /dev/stdin "$pkgdir%s" <<<"old %s"\n' "${2:-644}"
 # Everything the new packages depend on, as one stand-in, except two so that
 # the installer has something to ask pacman for.
 deps=$(for f in "$OUT"/pkgs/*.pkg.tar.zst; do bsdtar -xOqf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u |
-    grep -vxE 'noto-fonts-emoji|whisper-cpp|hearth|forge-games|firebrand-daemon|neovim|emacs-wayland' | sed 's/[<>=].*//' | tr '\n' ' ')
+    grep -vxE 'noto-fonts-emoji|whisper-cpp|hearth|forge-games|firebrand-daemon|neovim|emacs-wayland' | sed 's/[<>].*//' | tr '\n' ' ')
 mkpkg deps-stand-in "provides=($deps)" ""
 mkpkg forge-arcade "" "$(file /usr/bin/forge-arcade 755); $(file /usr/lib/forge-arcade/data/a); $(file /usr/share/applications/org.forgeos.arcade.desktop)"
 mkpkg forge-browser "" "$(file /usr/bin/forge-browser 755); $(file /usr/share/applications/org.forgeos.browser.desktop)"
