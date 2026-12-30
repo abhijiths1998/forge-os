@@ -22,7 +22,8 @@ body{margin:0}
 .k :focus-visible{outline:2px solid var(--a);outline-offset:3px}.k .n:focus-visible{outline:none}
 .k .sk{animation:sk .42s}@keyframes sk{12%{transform:translateX(11px)}32%{transform:translateX(-9px)}52%{transform:translateX(6px)}76%{transform:translateX(-3px)}}
 .k .br{animation:br 3.2s ease-in-out infinite}@keyframes br{50%{opacity:.55}}
-@media(prefers-reduced-motion:reduce){.k .sk,.k .br{animation:none}}
+.k .hl{transition:transform .32s cubic-bezier(.22,1,.36,1);will-change:transform}.k .cd{transition:width .5s cubic-bezier(.22,1,.36,1)}.k .b{transition:background-color .2s ease-out}
+@media(prefers-reduced-motion:reduce){.k .sk,.k .br{animation:none}.k .hl,.k .cd,.k .b{transition:none}}
 </style>
 </helmet>
 <div class="{{root}}" style="position:relative;width:1280px;height:720px;overflow:hidden;background:#0a0e22">
@@ -37,9 +38,9 @@ body{margin:0}
 <svg width="92" height="92" viewBox="0 0 100 100" role="img" aria-label="Forge OS"><g fill="#f2efea"><rect x="26" y="22" width="13" height="58" rx="3"/><rect x="26" y="22" width="46" height="13" rx="3"/><rect x="26" y="45" width="30" height="12" rx="3"/></g><circle class="br" cx="68" cy="51" r="6.5" fill="#ff6a1a"/></svg></div>
 
 <sc-if value="{{menu}}" hint-placeholder-val="{{true}}">
-<div aria-hidden="true" style="position:absolute;left:0;top:433px;height:4px;width:{{left}};background:linear-gradient(90deg,#dfe5ff33,#fff);box-shadow:0 0 14px 1px #aab6ffb3"></div>
+<div aria-hidden="true" class="cd" style="position:absolute;left:0;top:433px;height:4px;width:{{left}};background:linear-gradient(90deg,#dfe5ff33,#fff);box-shadow:0 0 14px 1px #aab6ffb3"></div>
 <p role="status" style="position:absolute;left:0;right:0;top:392px;margin:0;text-align:center;font-size:15px;text-shadow:var(--sh)">{{soon}}</p>
-<div class="g" style="position:absolute;left:380px;top:458px;width:520px;border-radius:26px;padding:8px;display:grid;gap:4px"><sc-for list="{{entries}}" as="e" hint-placeholder-count="3"><button onClick="{{e.start}}" onMouseEnter="{{e.point}}" onFocus="{{e.point}}" style="height:56px;border:0;border-radius:18px;background:{{e.bg}};color:{{e.ink}};padding:0 22px;display:flex;align-items:center;cursor:pointer;text-align:left;font-size:17px;font-weight:600">{{e.n}}</button></sc-for></div>
+<div class="g" style="position:absolute;left:380px;top:458px;width:520px;border-radius:26px;padding:8px;display:grid;gap:4px"><div class="hl" aria-hidden="true" style="position:absolute;left:8px;right:8px;top:8px;height:56px;border-radius:18px;background:var(--on);transform:{{slide}}"></div><sc-for list="{{entries}}" as="e" hint-placeholder-count="3"><button onClick="{{e.start}}" onMouseEnter="{{e.point}}" onFocus="{{e.point}}" style="height:56px;border:0;border-radius:18px;background:none;position:relative;padding:0 22px;display:flex;align-items:center;cursor:pointer;text-align:left;font-size:17px;font-weight:600">{{e.n}}</button></sc-for></div>
 <p class="d" style="position:absolute;left:0;right:0;top:674px;margin:0;text-align:center;font-size:14px;text-shadow:var(--sh)">Up and down to choose, Enter to start</p>
 </sc-if>
 
@@ -92,11 +93,11 @@ class Component extends DCLogic {
   constructor(p) {
     super(p);
     const n = Number(this.props.typed ?? 0);
-    this.state = { s: this.props.screen ?? 'menu', sel: this.props.pick ?? 0, pct: 58, pw: 'x'.repeat(n), kinds: [4, 0, 3, 1, 2, 4, 1, 0].slice(0, n), msg: this.props.wrong ? 'Wrong password' : '', shake: false, ses: 0, playing: true };
+    this.state = { s: this.props.screen ?? 'menu', sel: this.props.pick ?? 0, moved: !!this.props.pick, pct: 58, pw: 'x'.repeat(n), kinds: [4, 0, 3, 1, 2, 4, 1, 0].slice(0, n), msg: this.props.wrong ? 'Wrong password' : '', shake: false, ses: 0, playing: true };
   }
   componentWillUnmount() { clearInterval(this.t); clearTimeout(this.m); }
   renderVals() {
-    const { s, sel, pct, pw, kinds, msg, shake, ses, playing } = this.state;
+    const { s, sel, moved, pct, pw, kinds, msg, shake, ses, playing } = this.state;
     const look = this.props.look ?? 'dusk', day = look === 'day';
     const boot = ['menu', 'boot', 'disk', 'update'].includes(s), quiet = !!this.props.quiet && s === 'lock' && !pw;
     const wall = '/_blob/' + (boot || look === 'night' ? '6a50fa55e22ce749ac1b7ac81138ca46' : day ? '4383607150852f4edd33a9c4f7dcd765' : 'e178915b570b355a4147dfc203170edf');
@@ -108,10 +109,10 @@ class Component extends DCLogic {
       root: 'k ' + (boot ? 'night' : look), wall, boot, menu: s === 'menu', plain: s === 'boot', disk: s === 'disk', update: s === 'update', login: s === 'login', lock: s === 'lock', desk: s === 'desk',
       span: Math.round((s === 'menu' ? 0 : s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px',
       glow: s === 'menu' ? '0px' : Math.round(Math.max(30, s === 'disk' ? 10 : s === 'update' ? 62 : pct) * 12.8) + 'px', time: day ? '10:42' : '8:14',
-      left: sel ? '0px' : '768px', soon: sel ? '' : 'Starts by itself in 3 seconds',
+      slide: `translateY(${sel * 60}px)`, left: moved ? '0px' : '768px', soon: moved ? '' : 'Starts by itself in 3 seconds',
       entries: ['Forge OS (Linux 7.3.11)', 'Forge OS, spare kernel (Linux 6.18.71 LTS)', 'Firmware settings (BIOS)'].map((n, i) => ({
-        n, bg: i === sel ? 'var(--on)' : 'transparent', ink: 'var(--i)',
-        point: () => { if (sel !== i) this.setState({ sel: i }); },
+        n,
+        point: () => { if (sel !== i) this.setState({ sel: i, moved: true }); },
         start: () => { if (i < 2) { this.setState({ s: 'boot', pct: 4 }); if (!still) run(); } },
       })),
       finish: () => {
@@ -134,7 +135,7 @@ class Component extends DCLogic {
       },
       s0: ses === 0, s1: ses === 1, p0: () => this.setState({ ses: 0 }), p1: () => this.setState({ ses: 1 }),
       playing, play: () => this.setState({ playing: !playing }), playIcon: playing ? 'M7 5h3.500v14H7zM13.500 5H17v14h-3.500z' : 'M8 5l11 7-11 7z',
-      toLock: go('lock'), toBoot: go('menu'),
+      toLock: go('lock'), toBoot: () => { this.setState({ sel: 0, moved: false }); go('menu')(); },
     };
   }
 }
