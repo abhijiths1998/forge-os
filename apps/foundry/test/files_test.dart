@@ -117,6 +117,16 @@ void main() {
       expect(lock('a.docx').existsSync(), isFalse);
     });
 
+    test('a full disk leaves no empty lock to shut everyone out', () {
+      final a = file('a.docx', 'x');
+      final write = FileLock.writeLock;
+      addTearDown(() => FileLock.writeLock = write);
+      FileLock.writeLock = (f, _) => throw const FileSystemException('writeFrom failed', '', OSError('No space left on device', 28));
+      expect(FileLock.take(a.path), isNull);
+      expect(lock('a.docx').existsSync(), isFalse);
+      expect(FileLock.holder(a.path), isNull);
+    });
+
     test('a window is asked to show what it holds', () async {
       final asked = <String>[];
       final server = await Windows.listen((p) {

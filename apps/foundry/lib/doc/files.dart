@@ -268,6 +268,7 @@ class FileLock {
   final String path;
 
   static bool Function(int process) foundryRunning = (p) => _isProcess(p, 'foundry');
+  static void Function(File file, String words) writeLock = (file, words) => file.writeAsStringSync(words);
   static bool Function() officeRunning = () {
     try {
       return Directory('/proc').listSync().any((d) {
@@ -324,12 +325,24 @@ class FileLock {
     String safe(String s) => s.replaceAllMapped(RegExp(r'[\\,;]'), (m) => '\\${m[0]}');
     final now = DateTime.now();
     String two(int n) => '$n'.padLeft(2, '0');
+    var made = false;
     try {
-      if (!file.existsSync()) file.createSync(exclusive: true);
-      file.writeAsStringSync('Foundry,${safe(_user)},${safe(Platform.localHostname)},'
+      if (!file.existsSync()) {
+        file.createSync(exclusive: true);
+        made = true;
+      }
+      writeLock(file, 'Foundry,${safe(_user)},${safe(Platform.localHostname)},'
           '${two(now.day)}.${two(now.month)}.${now.year} ${two(now.hour)}:${two(now.minute)},foundry:$pid;');
       return FileLock._(realPath(path));
     } on FileSystemException {
+      // A full disk: the empty file left behind would read as another's lock.
+      if (made) {
+        try {
+          file.deleteSync();
+        } on FileSystemException {
+          // Then it stays.
+        }
+      }
       return null;
     }
   }
