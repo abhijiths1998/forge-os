@@ -89,3 +89,29 @@ fun message_callback(text) {
 }
 
 Plymouth.SetDisplayMessageFunction(message_callback);
+
+# ------------------------------ Passphrase ------------------------------
+
+# An encrypted disk asks here. Without this the splash covers the question,
+# and the computer looks as if it had stopped.
+prompt_sprite = Sprite();
+dots_sprite = Sprite();
+
+fun password_callback(prompt, bullets) {
+    progress_box.sprite.SetOpacity(0);
+    progress_bar.sprite.SetOpacity(0);
+    prompt_sprite = text_line("Type the disk passphrase, then press Enter.", -12, 0.26);
+    dots = " ";
+    for (i = 0; i < bullets; i++) dots += "*";
+    dots_sprite = text_line(dots, 20, 0.26);
+}
+
+fun normal_callback() {
+    prompt_sprite = Sprite();
+    dots_sprite = Sprite();
+    progress_box.sprite.SetOpacity(1);
+    progress_bar.sprite.SetOpacity(1);
+}
+
+Plymouth.SetDisplayPasswordFunction(password_callback);
+Plymouth.SetDisplayNormalFunction(normal_callback);
