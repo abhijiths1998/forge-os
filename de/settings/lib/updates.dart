@@ -60,6 +60,7 @@ class _Card {
 class _UpdatesPageState extends State<UpdatesPage> {
   Map<String, dynamic> _s = const {};
   String? _busy;
+  bool _largest = false;
   String? _error;
   /// The apps just updated without a restart, to name them.
   List<String> _updated = const [];
@@ -157,6 +158,11 @@ class _UpdatesPageState extends State<UpdatesPage> {
     'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'
   ];
 
+  static String _time(int seconds) {
+    final t = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
   String _day(Object? seconds) {
     final t = DateTime.fromMillisecondsSinceEpoch(((seconds as num?)?.toInt() ?? 0) * 1000);
     final now = _now;
@@ -174,6 +180,87 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final n = [for (final x in names) _title(x)];
     if (n.length > 4) return '${n.take(3).join(', ')} and ${n.length - 3} more';
     return n.length < 2 ? n.join() : '${n.take(n.length - 1).join(', ')} and ${n.last}';
+  }
+
+  /// Names a person knows, for the large packages of Arch's.
+  static const _plain = {
+    'linux': 'Linux kernel',
+    'linux-headers': 'Linux kernel headers',
+    'linux-lts': 'Linux long-term kernel',
+    'linux-zen': 'Linux Zen kernel',
+    'linux-zen-headers': 'Linux Zen kernel headers',
+    'nvidia-utils': 'NVIDIA graphics driver',
+    'nvidia-open-dkms': 'NVIDIA kernel driver',
+    'opencl-nvidia': 'NVIDIA compute driver',
+    'cuda': 'NVIDIA CUDA toolkit',
+    'cccl': 'NVIDIA CUDA libraries',
+    'ollama-cuda': 'Ollama for NVIDIA CUDA',
+    'ollama-vulkan': 'Ollama for Vulkan',
+    'mesa': 'Graphics libraries (Mesa)',
+    'llvm-libs': 'Compiler libraries (LLVM)',
+    'glibc': 'C library (glibc)',
+    'brave-bin': 'Brave browser',
+  };
+
+  static String _name(String package) {
+    final plain = _plain[package];
+    if (plain != null) return plain;
+    if (package == 'linux-firmware') return 'Hardware firmware';
+    const firmware = 'linux-firmware-';
+    if (package.startsWith(firmware)) return 'Hardware firmware for ${_title(package.substring(firmware.length))}';
+    return _title(package);
+  }
+
+  /// What is coming: Forge's part, Arch's, both together, and Arch's largest.
+  List<Widget> _offer(StillWater s, Map<String, dynamic> a) {
+    final forgeBytes = a['forge_bytes'] as num?, systemBytes = a['system_bytes'] as num?;
+    // An older rekindle doesn't say the parts.
+    if (forgeBytes == null || systemBytes == null) return const [];
+    final ready = _s['state'] == 'ready';
+    String left(num bytes) => ready || bytes == 0 ? 'downloaded' : _size(bytes);
+    String count(int n) => n == 1 ? '1 package' : '$n packages';
+    final forge = _apps.length;
+    final system = (a['system_packages'] as num?)?.toInt() ?? 0;
+    final largest = [for (final n in a['largest'] as List? ?? const []) n as Map<String, dynamic>];
+    Widget line(String what, String size, TextStyle style) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: MergeSemantics(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(what, style: style)),
+              const SizedBox(width: 16),
+              Text(size, style: style),
+            ]),
+          ),
+        );
+    return [
+      const SizedBox(height: 14),
+      if (forge > 0) line('Forge, ${count(forge)}', left(forgeBytes), s.body),
+      if (system > 0) line('System (Arch), ${count(system)}', left(systemBytes), s.body),
+      if (system > 0 && largest.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Semantics(
+              expanded: _largest,
+              child: PillButton(
+                  palette: p,
+                  label: _largest ? 'Hide largest' : 'Largest',
+                  onTap: () => setState(() => _largest = !_largest)),
+            ),
+          ),
+        ),
+        if (_largest)
+          for (final n in largest)
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: line(_name('${n['name']}'),
+                  '${_size((n['bytes'] as num?) ?? 0)}${n['here'] == true || ready ? ', downloaded' : ''}', s.small),
+            ),
+      ],
+      if (forge > 0 && system > 0 && !ready && forgeBytes + systemBytes > 0)
+        line('Total to download', left(forgeBytes + systemBytes), s.strong),
+    ];
   }
 
   String _parts(Map<String, dynamic> a) {
@@ -203,9 +290,10 @@ class _UpdatesPageState extends State<UpdatesPage> {
         return _Card(count == 1 ? '1 app has an update' : '$count apps have updates', '${_list(_apps)}. No restart needed.',
             button: 'Update', act: _update);
       case 'available':
-        final size = _size((a?['download_bytes'] as num?) ?? 0);
+        // The sizes are listed below; an older rekindle has only the total.
+        final size = a?['forge_bytes'] == null ? ': ${_size((a?['download_bytes'] as num?) ?? 0)} to download' : '';
         return _Card(forge ? 'Forge $version is here' : 'System updates are here',
-            '${_parts(a!)}: $size to download. One password now, and a restart at the end.',
+            '${_parts(a!)}$size. One password now, and a restart at the end.',
             button: 'Update', act: _update);
       case 'ready':
         return _Card(forge ? 'Forge $version is ready' : 'Updates are ready',
@@ -285,6 +373,34 @@ class _UpdatesPageState extends State<UpdatesPage> {
     }
   }
 
+  /// Under the bar: how far, which step, how long, and whether to worry. An
+  /// older rekindle says only how far.
+  List<Widget> _progress(StillWater s) {
+    final step = _s['step'], steps = _s['steps'];
+    final elapsed = (_s['elapsed'] as num?)?.toInt();
+    final quiet = (_s['quiet_since'] as num?)?.toInt();
+    final where = [
+      if (step is num && steps is num) 'Step $step of $steps',
+      if (elapsed != null) elapsed < 60 ? 'under a minute so far' : '${elapsed ~/ 60} min so far',
+    ].join(', ');
+    return [
+      const SizedBox(height: 8),
+      if (where.isNotEmpty) Text(where, style: s.small),
+      if (quiet != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Semantics(
+              liveRegion: true,
+              child: Text('Still working. Nothing has moved since ${_time(quiet)}. Keep the computer plugged in.', style: s.small)),
+        )
+      else if (_s['long'] == true)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('This can take several minutes. Keep the computer plugged in.', style: s.small),
+        ),
+    ];
+  }
+
   Widget _top() {
     final s = StillWater.of(p);
     var card = _card();
@@ -296,6 +412,9 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final note = '${_s['note'] ?? ''}';
     final error = _s['state'] == 'refused' || _s['state'] == 'failed' ? null : _error ?? (note.isEmpty ? null : note);
     final percent = (_s['percent'] as num?)?.toDouble();
+    final double? fraction = _s['state'] == 'downloading'
+        ? (total > 0 ? (done / total).clamp(0, 1).toDouble() : null)
+        : (percent == null ? null : percent / 100);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 24),
       decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(18)),
@@ -306,7 +425,9 @@ class _UpdatesPageState extends State<UpdatesPage> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(card.big, style: s.body.copyWith(fontSize: 28, fontWeight: FontWeight.w300, letterSpacing: -0.5, height: 1.2)),
               const SizedBox(height: 6),
-              Text(card.small, style: s.body.copyWith(color: p.dimText)),
+              Semantics(
+                  liveRegion: _s['state'] == 'updating',
+                  child: Text(card.small, style: s.body.copyWith(color: p.dimText))),
               if (error != null) ...[const SizedBox(height: 6), Text(error, style: s.body.copyWith(color: p.negative))],
             ]),
           ),
@@ -316,18 +437,26 @@ class _UpdatesPageState extends State<UpdatesPage> {
             if (card.button != null) PillButton(palette: p, label: card.button!, filled: card.filled, onTap: card.act),
           ]),
         ]),
-        if (const {'downloading', 'updating', 'paused'}.contains(_s['state'])) ...[
+        if (_available != null && const {'available', 'ready', 'downloading'}.contains(_s['state']))
+          ..._offer(s, _available!),
+        if (const {'downloading', 'preparing', 'updating', 'paused'}.contains(_s['state'])) ...[
           const SizedBox(height: 18),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(
+          // A node of its own, so that a screen reader can come back to it.
+          Semantics(
+            container: true,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
                 minHeight: 6,
-                value: _s['state'] == 'downloading'
-                    ? (total > 0 ? (done / total).clamp(0, 1) : null)
-                    : (percent == null ? null : percent / 100),
+                semanticsLabel: 'Progress',
+                semanticsValue: fraction == null ? null : '${(fraction * 100).floor()} %',
+                // With motion turned off, nothing slides where nothing is known.
+                value: fraction ?? (MediaQuery.of(context).disableAnimations ? 0 : null),
                 color: p.accent,
-                backgroundColor: p.selected),
+                  backgroundColor: p.selected),
+            ),
           ),
+          if (_s['state'] != 'downloading') ..._progress(s),
         ],
       ]),
     );
@@ -351,6 +480,46 @@ class _UpdatesPageState extends State<UpdatesPage> {
     );
   }
 
+  /// Off until chosen; chosen, it says when, and can be taken back until then.
+  Widget _choice(String what, String title, String text, bool chosen) => _tile(
+        title,
+        chosen ? '$text\nChosen: it happens with the next update.' : text,
+        Semantics(
+          label: title,
+          child: Switch(value: chosen, onChanged: (v) => _do(['choose', what, v ? 'on' : 'off'])),
+        ),
+      );
+
+  /// Installed programs that the next update makes safer (the security check).
+  List<Widget> _security(StillWater s) {
+    final found = _s['security'] as Map<String, dynamic>? ?? const {};
+    final items = [for (final n in found['items'] as List? ?? const []) n as Map<String, dynamic>];
+    if (items.isEmpty) return const [];
+    const shown = 6;
+    const levels = {'critical': 'Critical', 'high': 'High', 'medium': 'Medium', 'low': 'Low'};
+    return [
+      SectionLabel('Security fixes waiting', palette: p),
+      for (final n in items.take(shown))
+        MergeSemantics(
+          child: _tile(
+            _name('${n['package']}'),
+            '${n['what']}',
+            levels[n['severity']] == null
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    // A dot carries the colour: coloured words are hard to read on glass.
+                    if (n['severity'] == 'critical') ...[
+                      Container(width: 8, height: 8, decoration: BoxDecoration(color: p.negative, shape: BoxShape.circle)),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(levels[n['severity']]!, style: s.strong),
+                  ]),
+          ),
+        ),
+      if (items.length > shown) _tile('And ${items.length - shown} more', 'The update fixes them all.', null),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = StillWater.of(p);
@@ -358,7 +527,14 @@ class _UpdatesPageState extends State<UpdatesPage> {
     final notes = [for (final n in _available?['notes'] as List? ?? const []) n as Map<String, dynamic>];
     final settings = _s['settings'] as Map<String, dynamic>? ?? const {};
     final held = [for (final n in _s['held'] as List? ?? const []) '$n'];
+    final heldWhy = '${_s['held_why'] ?? ''}';
+    // What Rekindle keeps back by itself is said in `heldWhy`, not by your settings.
+    final kept = _s['kept_back'] as List? ?? const [];
+    final heldByYou = [for (final n in held) if (!kept.contains(n)) n];
     final merged = [for (final n in _s['new_config_files'] as List? ?? const []) '$n'];
+    final cleanup = _s['cleanup'] as Map<String, dynamic>? ?? const {};
+    final cleaned = '${cleanup['done'] ?? ''}';
+    final cleaning = '${cleanup['waiting'] ?? ''}';
     final waits = '${_s['system_waits'] ?? ''}';
     Widget toggle(String key, String title, String text) => _tile(
           title,
@@ -367,6 +543,7 @@ class _UpdatesPageState extends State<UpdatesPage> {
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _top(),
+      ..._security(s),
       if (notes.isNotEmpty && _needsRestart && const {'available', 'downloading', 'ready', 'updating'}.contains(state)) ...[
         SectionLabel('New in ${_available?['version']}', palette: p),
         LayoutBuilder(builder: (context, box) {
@@ -401,11 +578,33 @@ class _UpdatesPageState extends State<UpdatesPage> {
         ),
         toggle('download', 'Download by itself', 'Never on a phone hotspot or another metered connection'),
         toggle('early', 'Early versions', 'New things sooner, with more rough edges'),
+        // An older rekindle has no such check.
+        if (settings.containsKey('security'))
+          toggle('security', 'Security check',
+              'Tells you when an update fixes a security problem. Nothing about this computer is sent.'),
       ],
-      if (held.isNotEmpty || merged.isNotEmpty || waits.isNotEmpty) ...[
+      if (_s['choices'] case final Map<String, dynamic> choices) ...[
+        SectionLabel('Clean-up', palette: p),
+        if (choices['kernel'] case final Map<String, dynamic> kernel)
+          _choice('kernel', 'Start with the newest kernel', 'Arch’s newest kernel, instead of the one that starts now.',
+              kernel['chosen'] == true),
+        if (choices['remove'] case final Map<String, dynamic> remove)
+          _choice(
+              'remove',
+              'Remove what isn’t needed',
+              [
+                for (final n in remove['packages'] as List? ?? const [])
+                  '${_name('${(n as Map)['name']}')} (${_size((n['bytes'] as num?) ?? 0)})'
+              ].join(', '),
+              remove['chosen'] == true),
+      ],
+      if (held.isNotEmpty || merged.isNotEmpty || waits.isNotEmpty || cleaned.isNotEmpty || cleaning.isNotEmpty) ...[
         SectionLabel('Worth knowing', palette: p),
         if (waits.isNotEmpty) _tile('System updates are waiting', waits, null),
-        if (held.isNotEmpty) _tile('Held back by your settings', '${held.join(', ')} (IgnorePkg in pacman.conf)', null),
+        if (cleaned.isNotEmpty) _tile('Cleaned up', cleaned, null),
+        if (cleaning.isNotEmpty) _tile('Clean-up not finished', cleaning, null),
+        if (heldByYou.isNotEmpty) _tile('Held back by your settings', '${heldByYou.join(', ')} (IgnorePkg in pacman.conf)', null),
+        if (heldWhy.isNotEmpty) _tile('Held back for your graphics card', heldWhy, null),
         if (merged.isNotEmpty) _tile('New settings files were put beside yours', merged.join('\n'), null),
       ],
       if (_s['kept'] case final Map<String, dynamic> kept) ...[

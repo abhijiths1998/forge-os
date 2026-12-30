@@ -1,0 +1,207 @@
+#!/usr/bin/bash -p
+# Forge's firewall: one nftables table of its own that refuses what nobody asked
+# for. It has no say over what goes out or passes through, and never touches
+# another table, so Docker's, libvirt's and NetworkManager's rules stay.
+#
+#   forge-firewall status [--json]      anyone
+#   forge-firewall rules                the table it would load
+#   forge-firewall on | off             the administrator (pkexec)
+#   forge-firewall allow | deny  phones | steam | ssh
+#   forge-firewall start | stop         its service
+set -euo pipefail
+shopt -s nullglob
+umask 022
+
+die() { echo "forge-firewall: $*" >&2; exit 1; }
+
+# Whether this is the computer's own administrator, and not merely uid 0 in a
+# user namespace (the tests'), which can do nothing its owner could not.
+real_root() {
+    local inside outside _
+    ((EUID == 0)) || return 1
+    read -r inside outside _ </proc/self/uid_map || return 0
+    ((inside != 0 || outside == 0))
+}
+
+export PATH=/usr/bin LC_ALL=C.UTF-8
+# The tests keep their files in a folder of their own, with a stand-in systemctl.
+R=""
+if ! real_root && [[ -n ${FORGE_FIREWALL_ROOT:-} ]]; then
+    R=$FORGE_FIREWALL_ROOT
+    [[ -x $R/bin/systemctl ]] || die "test mode without stand-ins"
+    PATH=$R/bin:$PATH
+fi
+conf=$R/etc/forge-firewall.conf
+THINGS="phones steam ssh"
+
+declare -A opt=([enabled]=no [phones]=no [steam]=no [ssh]=no [first]="")
+
+# Read, never run: only these words are believed.
+load_conf() {
+    local key value
+    [[ -r $conf ]] || return 1
+    while IFS='=' read -r key value; do
+        case $key in
+            enabled | phones | steam | ssh) [[ $value != yes && $value != no ]] || opt[$key]=$value ;;
+            first) [[ ! $value =~ ^(on|other:[a-z]+)$ ]] || opt[first]=$value ;;
+        esac
+    done <"$conf"
+}
+
+save_conf() {
+    local k
+    mkdir -p "${conf%/*}"
+    {
+        echo "# Forge's firewall. Change it in Temper, or with the forge-firewall command."
+        for k in enabled $THINGS first; do echo "$k=${opt[$k]}"; done
+    } >"$conf.new"
+    chmod 644 "$conf.new"
+    mv "$conf.new" "$conf"
+}
+
+# The table, as one change: loaded whole or not at all.
+rules() {
+    cat <<'NFT'
+table inet forge_firewall
+delete table inet forge_firewall
+table inet forge_firewall {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iif "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+        # Ping, "too big", and finding neighbours and routers over IPv6.
+        meta l4proto { icmp, ipv6-icmp, igmp } accept
+        # An address from the router (DHCP, DHCPv6).
+        udp sport 67 udp dport 68 accept
+        ip6 saddr fe80::/10 udp dport 546 accept
+        # Names on the local network: printers and casting.
+        udp dport 5353 accept
+        # Virtual machines and containers on this computer asking it for things.
+        iifname { "virbr*", "docker0", "br-*", "podman*", "lxcbr0", "lxdbr0", "incusbr0", "waydroid0" } accept
+        # This computer's hotspot: devices get an address and names from it.
+        udp sport 68 udp dport 67 accept
+        ip saddr 10.42.0.0/16 udp dport 53 accept
+        ip saddr 10.42.0.0/16 tcp dport 53 accept
+NFT
+    if [[ ${opt[phones]} == yes ]]; then
+        echo '        # Phones (KDE Connect, Weld).'
+        echo '        tcp dport 1714-1764 accept'
+        echo '        udp dport 1714-1764 accept'
+    fi
+    if [[ ${opt[steam]} == yes ]]; then
+        echo '        # Steam: playing and copying games from this computer on the local network.'
+        echo '        udp dport { 10400-10401, 27031-27036 } accept'
+        echo '        tcp dport { 27036-27037, 27040 } accept'
+    fi
+    if [[ ${opt[ssh]} == yes ]]; then
+        echo '        # Remote login.'
+        echo '        tcp dport 22 accept'
+    fi
+    printf '    }\n}\n'
+}
+
+apply() {
+    if [[ ${opt[enabled]} == yes ]]; then
+        rules | nft -f - || die "the rules could not be loaded; nothing was changed"
+    else
+        unload
+    fi
+}
+
+unload() {
+    ! nft list table inet forge_firewall >/dev/null 2>&1 || nft delete table inet forge_firewall
+}
+
+# The name of another firewall that is switched on, or nothing.
+other() {
+    local u
+    if grep -qs '^ENABLED=yes' "$R/etc/ufw/ufw.conf"; then
+        echo ufw
+        return
+    fi
+    for u in firewalld nftables iptables ip6tables shorewall; do
+        ! systemctl is-enabled --quiet "$u.service" 2>/dev/null || { echo "$u"; return; }
+    done
+}
+
+# Rules somebody loads another way: anything that refuses by default on the way in.
+other_rules() {
+    nft list chains 2>/dev/null | awk '
+        $1 == "table" { ours = $3 == "forge_firewall" }
+        !ours && /hook input/ && /policy drop/ { found = 1 }
+        END { exit !found }'
+}
+
+# What must keep working on a computer that had no firewall until now.
+first_time() {
+    local who f
+    who=$(other)
+    [[ -n $who ]] || ! other_rules || who=rules
+    if [[ -n $who ]]; then
+        opt[enabled]=no opt[first]=other:$who
+        return
+    fi
+    opt[enabled]=yes opt[first]=on
+    # Whoever could log in from elsewhere still can.
+    ! systemctl is-enabled --quiet sshd.service 2>/dev/null && ! systemctl is-enabled --quiet sshd.socket 2>/dev/null ||
+        opt[ssh]=yes
+    # A phone that is paired already stays reachable.
+    for f in "$R"/home/*/.config/kdeconnect/trusted_devices; do
+        [[ -L $f || ! -f $f ]] || ! grep -q '^\[' "$f" || opt[phones]=yes
+    done
+}
+
+root_only() {
+    ((EUID == 0)) || die "this needs the administrator: pkexec /usr/bin/forge-firewall $*"
+}
+
+json() {
+    local running=false who
+    ! systemctl is-active --quiet forge-firewall.service 2>/dev/null || [[ ${opt[enabled]} != yes ]] || running=true
+    who=$(other)
+    printf '{"enabled":%s,"running":%s,"phones":%s,"steam":%s,"ssh":%s,"other":"%s","first":"%s"}\n' \
+        "$([[ ${opt[enabled]} == yes ]] && echo true || echo false)" "$running" \
+        "$([[ ${opt[phones]} == yes ]] && echo true || echo false)" \
+        "$([[ ${opt[steam]} == yes ]] && echo true || echo false)" \
+        "$([[ ${opt[ssh]} == yes ]] && echo true || echo false)" "$who" "${opt[first]}"
+}
+
+case ${1:-status} in
+    status)
+        load_conf || true
+        if [[ ${2:-} == --json ]]; then
+            json
+        else
+            echo "firewall: $([[ ${opt[enabled]} == yes ]] && echo on || echo off)"
+            for k in $THINGS; do echo "$k: $([[ ${opt[$k]} == yes ]] && echo allowed || echo refused)"; done
+        fi
+        ;;
+    rules) load_conf || true; rules ;;
+    on | off)
+        (($# == 1)) || die "usage: forge-firewall on | off"
+        root_only "$@"
+        load_conf || true
+        opt[enabled]=$([[ $1 == on ]] && echo yes || echo no)
+        apply
+        save_conf
+        # So that "running" says what is so without a restart.
+        systemctl --no-block start forge-firewall.service 2>/dev/null || true
+        ;;
+    allow | deny)
+        (($# == 2)) && [[ " $THINGS " == *" $2 "* ]] || die "usage: forge-firewall allow | deny phones | steam | ssh"
+        root_only "$@"
+        load_conf || die "not set up yet: forge-firewall on"
+        opt[$2]=$([[ $1 == allow ]] && echo yes || echo no)
+        apply
+        save_conf
+        ;;
+    start)
+        root_only "$@"
+        load_conf || { first_time; save_conf; }
+        apply
+        ;;
+    stop) root_only "$@"; unload ;;
+    -h | --help) sed -n '2,11p' "$0" ;;
+    *) die "unknown command $1 (--help)" ;;
+esac

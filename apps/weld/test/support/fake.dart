@@ -83,6 +83,13 @@ class FakeClient extends WeldClient {
 class FakeDesktop extends Desktop {
   final picked = <String>['/home/me/holiday.jpg'];
   final opened = <String>[];
+  int allowed = 0;
+
+  @override
+  Future<bool> allowPhones() async {
+    allowed++;
+    return true;
+  }
 
   @override
   Future<List<String>> pickFiles() async => picked;

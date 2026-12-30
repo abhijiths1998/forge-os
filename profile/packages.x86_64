@@ -449,3 +449,5 @@ rekindle
 forge-keyring
 # The start menu and boot splash (packages/forge-start)
 forge-start
+# The firewall that is on by default (packages/forge-firewall)
+forge-firewall

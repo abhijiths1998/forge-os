@@ -44,6 +44,22 @@ void main() {
     expect(c.did, ['addresses 10.0.0.9']);
   });
 
+  testWidgets('Forge’s firewall: one press lets phones in', (tester) async {
+    final desktop = FakeDesktop();
+    await show(tester, FakeClient(),
+        health: const Health(addresses: ['10.0.0.2'], firewall: 'Forge’s', ours: true), desktop: desktop);
+    await tester.tap(find.text('Allow phones'));
+    await tester.pumpAndSettle();
+    expect(desktop.allowed, 1);
+  });
+
+  test('the firewall’s settings say whether phones are kept out', () {
+    expect(Health.oursBlocks('enabled=yes\nphones=no\n'), isTrue);
+    expect(Health.oursBlocks('enabled=yes\nphones=yes\n'), isFalse);
+    expect(Health.oursBlocks('enabled=no\nphones=no\n'), isFalse);
+    expect(Health.oursBlocks(''), isFalse);
+  });
+
   testWidgets('off any network', (tester) async {
     await show(tester, FakeClient(), health: const Health());
     expect(find.text('This computer isn’t on a network'), findsOneWidget);

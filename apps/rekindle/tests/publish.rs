@@ -67,7 +67,9 @@ case "$group $what" in
         elif [[ $json == assets ]]; then
             for f in $r/assets/*; do
                 [[ -e $f ]] || continue
-                echo "${f##*/} $(stat -c %s $f) sha256:$(sha256sum $f | cut -d' ' -f1)"
+                digest=sha256:$(sha256sum $f | cut -d' ' -f1)
+                [[ ! -e $GH/nodigest ]] || digest=null
+                echo "${f##*/} $(stat -c %s $f) $digest"
             done
         fi ;;
     "release create")
@@ -75,7 +77,28 @@ case "$group $what" in
         [[ ! -d $r ]] || exit 1
         mkdir -p $r/assets
         ((!draft)) || touch $r/draft ;;
-    "release upload") [[ ! -e $GH/fail ]] || exit 1; r=$GH/releases/${args[0]}; for f in "${args[@]:1}"; do cp "$f" $r/assets/; done ;;
+    "release upload")
+        [[ ! -e $GH/fail ]] || exit 1
+        r=$GH/releases/${args[0]}
+        for f in "${args[@]:1}"; do
+            n=${f##*/}
+            # How many are on their way, and in which order they began.
+            exec 9>>$GH/lock
+            flock 9; echo "+ $n $(stat -c %s "$f")" >>$GH/sent; flock -u 9
+            [[ ! -e $GH/delay ]] || sleep "$(cat $GH/delay)"
+            code=0
+            if [[ -e $GH/break && $n == $(cat $GH/break) ]]; then
+                head -c 3 "$f" >$r/assets/$n
+                code=1
+            else
+                cp "$f" $r/assets/
+                # The same size, other bytes.
+                [[ ! -e $GH/corrupt || $n != $(cat $GH/corrupt) ]] || printf X | dd of=$r/assets/$n conv=notrunc status=none
+            fi
+            flock 9; echo "- $n" >>$GH/sent; flock -u 9
+            ((!code)) || exit 1
+        done ;;
+    "release delete-asset") rm -f $GH/releases/${args[0]}/assets/${args[1]} ;;
     "release edit") rm -f $GH/releases/${args[0]}/draft ;;
     "release download") for p in "${patterns[@]}"; do cp $GH/releases/${args[0]}/assets/$p $dir/; done ;;
     *) exit 1 ;;
@@ -395,7 +418,9 @@ fn a_release_built_on_github_is_signed_and_published_like_one_built_here() {
     assert!(!text(&out).contains(KEY_PASSWORD));
     // Every file is named as it goes up, which the window shows.
     let assets = names(&d.dir.join("gh/releases/v2.0/assets")).len();
-    assert_eq!(text(&out).lines().filter(|l| l.starts_with("==> uploading ") && l.ends_with(" MB done")).count(), assets);
+    let said = text(&out);
+    // One line at the start, then one for every file that is up.
+    assert_eq!(said.lines().filter(|l| l.starts_with("==> uploading ") && l.ends_with(" MB done")).count(), assets + 1);
     let shown = read(d.dir.join("pkexec.log"));
     assert_eq!(shown, format!("/usr/local/lib/forge-publish/helper sign 2.0 {} stable\n", d.head()));
     let v20 = d.dir.join("gh/releases/v2.0/assets");
@@ -851,4 +876,104 @@ fn a_path_in_a_comment_is_not_a_source() {
     let wanted = ["apps/common/a", "apps/etch/PKGBUILD", "apps/etch/core/Cargo.toml", "de/Cargo.toml", "de/crates/ipc/Cargo.toml"];
     assert_eq!(sources.lines().collect::<Vec<_>>(), wanted);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What the fake saw of the uploads: the names in the order they began, their
+/// sizes, and the most that were on their way at once.
+fn sent(d: &Desk) -> (Vec<(String, u64)>, usize) {
+    let (mut began, mut now, mut most) = (vec![], 0usize, 0);
+    for line in std::fs::read_to_string(d.dir.join("gh/sent")).unwrap_or_default().lines() {
+        let mut words = line.split(' ');
+        if words.next() == Some("+") {
+            now += 1;
+            most = most.max(now);
+            let name = words.next().unwrap().to_string();
+            began.push((name, words.next().unwrap().parse().unwrap()));
+        } else {
+            now -= 1;
+        }
+    }
+    let _ = std::fs::remove_file(d.dir.join("gh/sent"));
+    (began, most)
+}
+
+fn built_and_ready(name: &str) -> Desk {
+    let d = Desk::new(name);
+    ok_install(&d);
+    let built = d.commit("2.0", "1", &["cinder", "etch"]);
+    d.ci("2.0", &built, 1);
+    d
+}
+
+fn still_a_draft(d: &Desk, out: &Output, why: &str) {
+    assert!(!out.status.success() && text(out).contains(why), "wanted {why:?}: {}", text(out));
+    assert!(d.dir.join("gh/releases/v2.0/draft").exists(), "published: {}", text(out));
+    assert_eq!(d.published(), None, "the list points at it");
+}
+
+/// The package files a second try sends: what is up and identical stays.
+fn packages_of(began: &[(String, u64)]) -> Vec<&str> {
+    began.iter().map(|(n, _)| n.as_str()).filter(|n| n.contains(".pkg.tar.zst")).collect()
+}
+
+#[test]
+fn several_files_go_up_at_once_the_largest_first() {
+    let d = built_and_ready("atonce");
+    write(d.dir.join("gh/delay"), "0.4");
+    let out = d.publish("2.0");
+    assert!(out.status.success(), "{}", text(&out));
+    let (began, most) = sent(&d);
+    let assets = &began[..began.len() - 2]; // the two files of the list come after
+    assert_eq!(most, 4);
+    // The four that begin together may be noted in any order.
+    let mut largest: Vec<u64> = assets.iter().map(|(_, s)| *s).collect();
+    largest.sort_by(|a, b| b.cmp(a));
+    let mut first: Vec<u64> = assets[..4].iter().map(|(_, s)| *s).collect();
+    first.sort_by(|a, b| b.cmp(a));
+    assert_eq!(first, largest[..4], "{assets:?}");
+    let said = text(&out);
+    let last = said.lines().rfind(|l| l.starts_with("==> uploading ")).unwrap();
+    assert!(last.contains(" MB/s: ") && last.ends_with(" MB done"), "{last}");
+    assert!(last.contains(&format!("{n} of {n} files", n = assets.len())), "{last}");
+}
+
+#[test]
+fn an_upload_that_fails_halfway_is_finished_by_the_next_try() {
+    let d = built_and_ready("halfway");
+    let broken = "etch-1.0-1-any.pkg.tar.zst";
+    write(d.dir.join("gh/break"), broken);
+    write(d.dir.join("gh/delay"), "0.2");
+    still_a_draft(&d, &d.publish("2.0"), "the upload of etch-1.0-1-any.pkg.tar.zst stopped");
+    let (first, _) = sent(&d);
+    let up = d.dir.join("gh/releases/v2.0/assets");
+    assert!(first.len() > 1 && names(&up).len() > 1);
+    std::fs::remove_file(d.dir.join("gh/break")).unwrap();
+    let whole: Vec<String> = packages_of(&first)
+        .into_iter()
+        .filter(|n| *n != broken && !n.ends_with(".sig") && up.join(n).exists())
+        .map(str::to_string)
+        .collect();
+    let out = d.publish("2.0");
+    assert!(out.status.success(), "{}", text(&out));
+    let (second, _) = sent(&d);
+    assert!(packages_of(&second).contains(&broken));
+    for n in whole {
+        assert!(!packages_of(&second).contains(&n.as_str()), "{n} was sent again");
+    }
+    assert!(!d.dir.join("gh/releases/v2.0/draft").exists());
+}
+
+#[test]
+fn a_file_that_arrives_wrong_stops_it_with_or_without_github_checksums() {
+    let d = built_and_ready("corrupt");
+    let bad = "cinder-1.0-1-any.pkg.tar.zst";
+    write(d.dir.join("gh/corrupt"), bad);
+    still_a_draft(&d, &d.publish("2.0"), "cinder-1.0-1-any.pkg.tar.zst is not right on GitHub");
+    // No checksum from GitHub: the file is fetched back and compared.
+    write(d.dir.join("gh/nodigest"), "");
+    still_a_draft(&d, &d.publish("2.0"), "cinder-1.0-1-any.pkg.tar.zst is not right on GitHub");
+    std::fs::remove_file(d.dir.join("gh/corrupt")).unwrap();
+    let out = d.publish("2.0");
+    assert!(out.status.success(), "{}", text(&out));
+    assert_eq!(bytes(d.dir.join("gh/releases/v2.0/assets").join(bad)), bytes(d.dir.join("built-2.0").join(bad)));
 }

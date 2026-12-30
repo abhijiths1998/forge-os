@@ -11,6 +11,10 @@ What it must do is in `docs/UPDATES.md`. This is how it is made and tried.
 | `page/` | Temper's Updates page and the patch that adds it |
 | `vm/` | a test machine with real GRUB, btrfs, systemd and pacman |
 
+The scheduled check also reads Arch's published security advisories
+(`data/advisories` names the address) and speaks only of problems that an
+update here would fix: `docs/UPDATES.md`, "Security fixes".
+
 ## The first release
 
 1. Make the key once, outside the repository, and keep a copy somewhere safe:
