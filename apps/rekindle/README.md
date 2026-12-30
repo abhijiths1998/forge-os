@@ -30,7 +30,8 @@ update here would fix: `docs/UPDATES.md`, "Security fixes".
 
 ## The login screen
 
-Where `forge-login` is installed, the watch service runs `forge-login enable` once
+Where `forge-login` is installed and carries `/usr/share/forge-login/for-everyone`
+(not yet: it has to be tried on real computers first), the watch service runs `forge-login enable` once
 after an update is marked good, so it acts from the start after. `fallback` and
 `other` are left alone for good, and `rekindle back` runs `disable` first. To
 keep SDDM: `"keep_sddm": true` in the clean-up choices.

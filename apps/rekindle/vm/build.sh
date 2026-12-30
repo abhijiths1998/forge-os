@@ -297,6 +297,8 @@ login_package() { # into
             for d in "${depends[@]}"; do echo "depend = $d"; done
         } >"$w/.PKGINFO"
         cp "$src/$install" "$w/.INSTALL"
+        # Not in the package yet: this test is of the day it is.
+        install -Dm644 /dev/null "$w/usr/share/forge-login/for-everyone"
     )
     bsdtar --zstd -cf "$1/forge-login-0.1.0-1-any.pkg.tar.zst" -C "$w" .PKGINFO .INSTALL etc usr
 }

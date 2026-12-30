@@ -2718,6 +2718,7 @@ impl Computer {
              disable) [ ! -f $D/login-fail ] || exit 1; echo sddm >$D/login-status ;;\nesac\n"
         ));
         ok(Command::new("chmod").arg("+x").arg(&path));
+        write(self.root().join("usr/share/forge-login/for-everyone"), "");
         self.login_says(status);
     }
 
@@ -2790,6 +2791,21 @@ fn a_login_screen_that_comes_later_or_says_no_is_asked_again() {
     s.pc.next_start();
     s.pc.next_start();
     assert_eq!(s.pc.login_changes(), ["enable", "enable"]);
+}
+
+#[test]
+fn a_login_screen_not_yet_for_everyone_waits_for_the_package_that_is() {
+    let s = login_update("login-trial", "sddm");
+    let mark = s.pc.root().join("usr/share/forge-login/for-everyone");
+    std::fs::remove_file(&mark).unwrap();
+    s.pc.next_start();
+    s.pc.next_start();
+    assert_eq!(s.pc.root_state()["phase"], "good");
+    assert_eq!(s.pc.login_changes(), Vec::<String>::new());
+    write(&mark, "");
+    s.pc.next_start();
+    s.pc.next_start();
+    assert_eq!(s.pc.login_changes(), ["enable"]);
 }
 
 #[test]
