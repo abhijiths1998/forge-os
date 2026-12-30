@@ -9,7 +9,9 @@ arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
 depends=('pacman' 'curl' 'polkit' 'fakeroot' 'libarchive' 'systemd' 'util-linux' 'coreutils' 'btrfs-progs' 'libnotify'
-    'libgcc_s.so')
+    'libgcc_s.so'
+    # The start menu and splash; so that an update brings them to every computer.
+    'forge-start')
 optdepends=('grub: the old system in the start menu if a new one does not start'
             'snapper: the snapshot before an update, in its list'
             'plymouth: the progress screen'
