@@ -10,7 +10,6 @@ import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/files.dart';
 import '../doc/session.dart';
-import '../engine/engine.dart';
 
 File get _kept => File('$configDir/notes.json');
 
