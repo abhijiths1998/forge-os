@@ -20,7 +20,7 @@ head="$(git -C "$ROOT" rev-parse HEAD)"
 
 all=(hearth prospector ingot etch daymark bloomery firebrand-daemon firebrand forge-games cinder
      hallmark patina quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter
-     anvil mould stockpile forge-groups rekindle mettle forge-keyring)
+     anvil mould stockpile forge-groups forge-start rekindle mettle forge-keyring)
 # The editors need Neovim and Emacs to build, so only when asked for.
 editors=(smithy drophammer)
 case "${1:-}" in

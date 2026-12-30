@@ -1,0 +1,14 @@
+# A computer updated from 2.0 learns its tier once: its look and its
+# software stay as they are. Setup writes the file itself.
+[Unit]
+Description=Note this computer's tier
+ConditionPathExists=!/etc/forge/tier.json
+ConditionKernelCommandLine=!archisobasedir
+After=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/forge-tier learn
+
+[Install]
+WantedBy=multi-user.target

@@ -288,6 +288,7 @@ class Effects {
   bool shadows;
   bool blur;
   int blurRadius;
+  String look;
   double dimInactive;
 
   Effects({
@@ -297,6 +298,7 @@ class Effects {
     required this.shadows,
     required this.blur,
     required this.blurRadius,
+    required this.look,
     required this.dimInactive,
   });
 
@@ -308,6 +310,7 @@ class Effects {
       shadows.hashCode ^
       blur.hashCode ^
       blurRadius.hashCode ^
+      look.hashCode ^
       dimInactive.hashCode;
 
   @override
@@ -321,6 +324,7 @@ class Effects {
           shadows == other.shadows &&
           blur == other.blur &&
           blurRadius == other.blurRadius &&
+          look == other.look &&
           dimInactive == other.dimInactive;
 }
 

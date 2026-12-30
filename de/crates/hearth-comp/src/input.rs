@@ -425,7 +425,7 @@ impl Forge {
         }
         if super_tap && self.config.general.super_opens_launcher && !inhibited {
             self.hold_for_launcher();
-            self.ipc_event(forge_ipc::Event::Shell { action: ShellAction::ToggleLauncher });
+            self.ipc_event(forge_ipc::Event::Shell { action: ShellAction::SuperTap });
         }
         let Some(action) = action else { return };
         match action {

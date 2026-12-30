@@ -1,0 +1,14 @@
+# Monster mode (off unless chosen at setup): the performance profile while
+# plugged in.
+[Unit]
+Description=Monster mode's performance profile
+ConditionPathExists=/etc/forge/tier.json
+ConditionKernelCommandLine=!archisobasedir
+After=power-profiles-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/forge-tier monster
+
+[Install]
+WantedBy=multi-user.target

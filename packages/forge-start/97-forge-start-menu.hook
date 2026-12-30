@@ -1,0 +1,13 @@
+# The menu says which version each entry starts, and Arch makes no new menu
+# when a kernel changes.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Path
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Naming the kernels in the start menu
+When = PostTransaction
+Exec = /usr/lib/forge-start/forge-start menu

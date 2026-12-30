@@ -14,7 +14,7 @@ import 'package:forge_bridge/forge_bridge.dart' as bridge;
 
 /// One number per panel that can be on screen.
 abstract final class PaneId {
-  static const launcher = 1, shortcuts = 2, quickSettings = 3, notifications = 4, power = 5, dockMenu = 6, board = 7, gallery = 8, options = 9, osd = 10, calendar = 11, inUse = 12, focusAsk = 13;
+  static const launcher = 1, shortcuts = 2, quickSettings = 3, notifications = 4, power = 5, dockMenu = 6, board = 7, gallery = 8, options = 9, osd = 10, calendar = 11, inUse = 12, focusAsk = 13, start = 14, apps = 15, appsSearch = 16;
   static int toast(int notification) => 1000 + notification % 1000000;
 }
 
@@ -39,7 +39,12 @@ class Panes {
 
   static bool answered(Object owner) => _answered.contains(owner);
 
-  static List<bridge.GlassPane> get current => [..._panes.values];
+  /// The app launcher's veil goes first: hearth-comp draws the later panes
+  /// over the earlier, and the search box lies on the veil.
+  static List<bridge.GlassPane> get current => [
+        ..._panes.values.where((p) => p.id == PaneId.apps),
+        ..._panes.values.where((p) => p.id != PaneId.apps),
+      ];
 
   static void put(Object owner, bridge.GlassPane pane) {
     if (_panes[owner] == pane) return;
@@ -71,7 +76,7 @@ class Panes {
         _dirty = false;
         final owners = [..._panes.keys];
         try {
-          await sender(++_seq, [..._panes.values]);
+          await sender(++_seq, current);
         } catch (e) {
           // Paint anyway: content without glass beats nothing.
           debugPrint('panes: $e');

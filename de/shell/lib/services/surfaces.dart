@@ -54,6 +54,7 @@ Object _signature(String role) {
         s.keepAwake,
         Access.instance.useKey,
         _glance(sys),
+        s.popup == Popup.start,
         // The still-water pill shows live figures; ShellState decides which
         // ticks move them enough to draw.
         if (still) s.statsSerial,

@@ -74,6 +74,16 @@ void main() {
     return m;
   }
 
+  test('the glass shown is the one drawn', () {
+    final file = File('${dir.path}/tier.json')..writeAsStringSync('{"tier":2,"chosen_by":"setup","look":"frosted"}');
+    expect(glassLook('', true, tierFile: file.path), 'frosted');
+    expect(glassLook('liquid', true, tierFile: file.path), 'liquid');
+    expect(glassLook('', false, tierFile: file.path), 'plain');
+    file.writeAsStringSync('{"tier":1,"chosen_by":"update"}');
+    expect(glassLook('', true, tierFile: file.path), 'liquid');
+    expect(glassLook('', true, tierFile: '${dir.path}/none'), 'liquid');
+  });
+
   group('forge.toml', () {
     test('a change is saved and the rest of the file\'s values are kept', () async {
       final m = await open('autostart = ["mine --flag"]\n[keybinds]\n"Super+Z" = "spawn zed"\n[panel]\nstyle = "pills"\n');

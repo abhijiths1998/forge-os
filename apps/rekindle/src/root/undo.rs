@@ -18,6 +18,8 @@ const NEW: &str = "@rekindle-new";
 const BROKEN: &str = "@rekindle-broken-";
 const OLD_DIR: &str = "boot/rekindle-old";
 const MARK: (&str, &str) = ("# >>> rekindle", "# <<< rekindle");
+/// Where forge-start puts the start menu's theme, under /boot.
+const THEME_DIR: &str = "grub/themes/forge";
 
 /// The device and subvolume the running root is mounted from.
 fn root_mount(sys: &Sys) -> Result<(String, String), String> {
@@ -454,6 +456,14 @@ fn restore_boot(sys: &Sys) -> std::io::Result<()> {
             fs::remove_file(e.path())?;
         }
     }
+    // The start menu's theme that the update brought: the old menu names none,
+    // and /boot is left as it was.
+    if !saved.join(THEME_DIR).exists() {
+        match fs::remove_dir_all(boot.join(THEME_DIR)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     put_back(&saved, &boot)
 }
 
@@ -498,6 +508,30 @@ mod tests {
     fn old_entry_points_at_the_snapshot() {
         let got = old_cmdline("BOOT_IMAGE=/vmlinuz-linux root=UUID=ab rw rootflags=subvol=@,compress=zstd quiet x=\"$y\"");
         assert_eq!(got, "root=UUID=ab rw quiet rootflags=compress=zstd,subvol=@rekindle-before");
+    }
+
+    #[test]
+    fn going_back_takes_the_new_theme_off_boot_and_keeps_an_old_one() {
+        let root = std::env::temp_dir().join(format!("rk-theme-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let sys = Sys { root: root.clone() };
+        let (boot, saved) = (sys.path("boot"), home(&sys).join("boot-before"));
+        for dir in [&boot, &saved] {
+            fs::create_dir_all(dir.join("grub")).unwrap();
+            fs::write(dir.join("grub/grub.cfg"), "old").unwrap();
+        }
+        fs::create_dir_all(boot.join(THEME_DIR)).unwrap();
+        fs::write(boot.join(THEME_DIR).join("theme.txt"), "new").unwrap();
+        fs::write(boot.join("grub/grub.cfg"), "new menu").unwrap();
+        restore_boot(&sys).unwrap();
+        assert!(!boot.join(THEME_DIR).exists());
+        assert_eq!(fs::read_to_string(boot.join("grub/grub.cfg")).unwrap(), "old");
+
+        fs::create_dir_all(saved.join(THEME_DIR)).unwrap();
+        fs::write(saved.join(THEME_DIR).join("theme.txt"), "was").unwrap();
+        restore_boot(&sys).unwrap();
+        assert_eq!(fs::read_to_string(boot.join(THEME_DIR).join("theme.txt")).unwrap(), "was");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

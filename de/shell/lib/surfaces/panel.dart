@@ -28,6 +28,7 @@ import '../services/dock_model.dart';
 import '../services/access.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
+import '../widgets/spark.dart';
 import 'focus.dart';
 import 'in_use.dart';
 import 'still_water_bar.dart';
@@ -194,11 +195,12 @@ class PanelSurface extends StatelessWidget {
 Widget _forgeButton({bool label = true}) {
   final s = ShellState.instance;
   return HoverButton(
-    tooltip: 'Apps (Super)',
-    selected: s.popup == Popup.launcher,
-    onTap: () => s.toggle(Popup.launcher),
+    tooltip: 'Start menu',
+    selected: s.popup == Popup.start,
+    onTap: () => s.toggle(Popup.start),
+    onSecondaryTap: () => s.toggle(Popup.shortcuts),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.local_fire_department_rounded, color: s.palette.accent, size: 20),
+      SparkMark(width: 24, height: 22, open: s.popup == Popup.start),
       if (label) ...[
         const SizedBox(width: 6),
         const Text('Forge', style: TextStyle(fontWeight: FontWeight.w600)),

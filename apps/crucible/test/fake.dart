@@ -102,6 +102,17 @@ class FakeBackend implements Backend {
     return events.stream;
   }
 
+  Json computer = const {
+    'proposed': '2',
+    'items': [
+      {'id': '1', 'name': 'Light', 'description': 'For older computers.'},
+      {'id': '2', 'name': 'Standard (proposed)', 'description': 'Frosted glass and all apps.'},
+    ],
+  };
+
+  @override
+  Future<Json> tiers() async => computer;
+
   @override
   Future<Machine> machine() async => const Machine(network: 'Wi-Fi: Home 5G', power: 'Plugged in, 82%', graphics: 'NVIDIA driver included');
   @override

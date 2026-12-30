@@ -90,6 +90,7 @@ pub fn choice(machine: &Machine, path: &str, mode: Mode, encrypt: bool) -> Choic
         locale: "en_IN.UTF-8".into(),
         timezone: "Asia/Kolkata".into(),
         keyboard: Keyboard { layout: "us".into(), variant: String::new() },
+        tier: String::new(),
     }
 }
 

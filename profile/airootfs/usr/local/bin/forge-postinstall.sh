@@ -81,7 +81,7 @@ fi
 cat > /etc/mkinitcpio.conf.d/base.conf <<EOF
 HOOKS=(base udev plymouth autodetect microcode modconf keyboard keymap consolefont block ${storage_hooks[*]} filesystems fsck)
 EOF
-plymouth-set-default-theme forge-os 2>/dev/null || true
+plymouth-set-default-theme forge 2>/dev/null || true
 mkinitcpio -P
 
 # GRUB reads its background before any kernel is loaded, and it's the btrfs
@@ -89,6 +89,10 @@ mkinitcpio -P
 # grub.cfg, where /etc/default/grub's GRUB_BACKGROUND expects it. Runs
 # before Calamares' bootloader module calls grub-mkconfig.
 install -Dm644 /usr/share/backgrounds/forge-os/wallpaper.png /boot/grub/forge-os-background.png
+
+# The start menu's theme, which GRUB reads from /boot too, and its plain names.
+# Without them the menu is GRUB's own and starts the same.
+/usr/lib/forge-start/forge-start boot || true
 
 # --- Strip archiso's live-session plumbing ---
 # unpackfs copies the live system verbatim, so everything archiso's releng

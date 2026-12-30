@@ -71,7 +71,7 @@ flatpak install -y --noninteractive --system flathub org.gtk.Gtk3theme.adw-gtk3 
 # plymouth package owns that path — same class of conflict grml-zsh-config
 # hit with .zshrc). Set it here instead and regenerate the initramfs, the
 # same pattern forge-postinstall.sh uses for the installed system.
-plymouth-set-default-theme forge-os || true
+plymouth-set-default-theme forge || true
 mkinitcpio -P || true
 
 # --- Replace WhiteSur's Apple start-here icons with the forge emblem ---

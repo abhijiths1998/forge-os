@@ -7,7 +7,15 @@ use std::os::fd::AsFd;
 use inotify::{Inotify, WatchMask};
 use smithay::reexports::calloop::{Interest, Mode, PostAction, generic::Generic};
 
-use crate::state::Forge;
+use crate::{
+    glass::{self, Look, Tier},
+    state::Forge,
+};
+
+thread_local! {
+    /// tier.json as last read (with the theme), not for every frame.
+    static TIER: std::cell::Cell<Tier> = Default::default();
+}
 
 /// Wraps Inotify so calloop can poll its fd.
 struct Watch(Inotify);
@@ -148,6 +156,11 @@ impl Forge {
             t.corner_radius = 0.0;
         }
         t.animations = animation_speed(t.animations, fx.animations && !self.safe_effects, fx.animation_speed);
+        // Tier 1: the same movements in half the time, so half the frames.
+        TIER.set(Tier::read());
+        if TIER.get().short_motion {
+            t.animations *= 2.0;
+        }
         // Before the colours are blended: they wait for the picture.
         let dark = t.dark;
         self.wallpaper.set_mode(dark);
@@ -156,6 +169,10 @@ impl Forge {
 
     pub fn blur_enabled(&self) -> bool {
         self.config.effects.blur && !self.safe_effects
+    }
+
+    pub fn glass_look(&self) -> Look {
+        glass::chosen_look(&self.config.effects.look, TIER.get(), self.safe_effects)
     }
 }
 

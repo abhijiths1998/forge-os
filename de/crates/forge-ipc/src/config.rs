@@ -120,9 +120,10 @@ pub struct General {
     pub snap_to_edges: bool,
     /// Pixels from the edge that count as "at the edge".
     pub snap_threshold: u32,
-    /// Hot corner (top-left) opens the shortcut panel.
+    /// Hot corner (top-left) opens the shortcut panel. Off unless turned on:
+    /// the panel's logo is right beside it.
     pub hot_corner: bool,
-    /// Tapping Super alone opens the launcher.
+    /// Tapping Super alone opens the app launcher.
     pub super_opens_launcher: bool,
     /// Draw title bars for apps that accept them.
     pub server_side_decorations: bool,
@@ -161,6 +162,9 @@ pub struct Effects {
     pub shadows: bool,
     pub blur: bool,
     pub blur_radius: u32,
+    /// The glass: "liquid", "frosted" or "plain"; empty: what the computer's
+    /// tier says (/etc/forge/tier.json), liquid where none says.
+    pub look: String,
     /// Unfocused windows slightly dimmed.
     pub dim_inactive: f64,
 }
@@ -390,7 +394,7 @@ impl Default for General {
             focus_follows_mouse: false,
             snap_to_edges: true,
             snap_threshold: 12,
-            hot_corner: true,
+            hot_corner: false,
             super_opens_launcher: true,
             server_side_decorations: true,
         }
@@ -427,6 +431,7 @@ impl Default for Effects {
             shadows: true,
             blur: true,
             blur_radius: 12,
+            look: String::new(),
             dim_inactive: 0.0,
         }
     }

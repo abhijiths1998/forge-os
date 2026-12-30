@@ -1,6 +1,7 @@
 // The settings pages. Each edits SettingsModel.config in place and calls
 // changed() (saved a moment later), or asks hearth-daemon to act now.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -263,6 +264,23 @@ class DisplaysPage extends StatelessWidget {
 
 // ---- Appearance --------------------------------------------------------------------------
 
+/// The glass hearth-comp draws: forge.toml's choice; else plain where blur
+/// was switched off; else what setup chose for this computer (its tier.json),
+/// and liquid glass after an update or with none.
+String glassLook(String setting, bool blur, {String? tierFile}) {
+  if (const ['liquid', 'frosted', 'plain'].contains(setting)) return setting;
+  if (!blur) return 'plain';
+  try {
+    final file = tierFile ?? Platform.environment['FORGE_TIER_FILE'] ?? '/etc/forge/tier.json';
+    final tier = jsonDecode(File(file).readAsStringSync()) as Map<String, dynamic>;
+    final look = tier['look'];
+    if (tier['chosen_by'] != 'update' && const ['liquid', 'frosted', 'plain'].contains(look)) return look as String;
+  } catch (_) {
+    // No file, or not one of ours.
+  }
+  return 'liquid';
+}
+
 class AppearancePage extends StatelessWidget {
   const AppearancePage({super.key, required this.m});
   final SettingsModel m;
@@ -305,9 +323,14 @@ class AppearancePage extends StatelessWidget {
         if (fx.animations)
           slider(m, 'Animation length', fx.animationSpeed, 0.25, 2.0, (v) => fx.animationSpeed = v, divisions: 7, label: (v) => '${v.toStringAsFixed(2)}×'),
         toggle(m, 'Rounded corners', null, fx.roundedCorners, (v) => fx.roundedCorners = v),
+        choice<String>(m, 'Glass', glassLook(fx.look, fx.blur), const {'liquid': 'Liquid glass', 'frosted': 'Frosted', 'plain': 'Plain'}, (v) {
+          fx.look = v;
+          fx.blur = true;
+        }),
+        ListTile(dense: true, visualDensity: const VisualDensity(vertical: -4), subtitle: Text('Frosted and Plain are easier on older computers', style: TextStyle(color: p.dimText, fontSize: 12))),
         toggle(m, 'Shadows', null, fx.shadows, (v) => fx.shadows = v),
-        toggle(m, 'Blur (frosted glass)', 'Costs some GPU time; off is fastest', fx.blur, (v) => fx.blur = v),
-        if (fx.blur) slider(m, 'Blur strength', fx.blurRadius.toDouble(), 2, 32, (v) => fx.blurRadius = v.round(), divisions: 15),
+        if (glassLook(fx.look, fx.blur) != 'plain')
+          slider(m, 'Blur strength', fx.blurRadius.toDouble(), 2, 32, (v) => fx.blurRadius = v.round(), divisions: 15),
         slider(m, 'Dim inactive windows', fx.dimInactive * 100, 0, 40, (v) => fx.dimInactive = v / 100, divisions: 8, label: (v) => '${v.round()}%'),
       ]),
       Section(m: m, title: 'Cursor & icons', children: [

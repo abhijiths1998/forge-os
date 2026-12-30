@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Forge OS's names in the start menu: GRUB's own 10_linux, run and renamed, with
+# "Advanced options" flattened. The ids and what each entry does are unchanged.
+#
+# While 10_linux is executable it writes the menu itself and this says nothing;
+# `forge-start` takes that bit away, and gives it back to undo. If anything here
+# is unsure, what 10_linux wrote goes out as it is.
+set -e
+
+linux="$(dirname "$0")/10_linux"
+[[ -x $linux ]] && exit 0
+# A failure here stops grub-mkconfig, which then keeps the menu that there is.
+raw=$(sh "$linux")
+plain() { printf '%s\n' "$raw"; exit 0; }
+
+# A default chosen by hand as a number or a title would point at another entry
+# once the list is flat.
+case "${GRUB_ACTUAL_DEFAULT:-}" in
+    "" | 0 | gnulinux-* | osprober-* | uefi-firmware | rekindle-before) ;;
+    *) plain ;;
+esac
+
+# "pkgbase=release" of every kernel, for the version in brackets.
+map=""
+for d in "${FORGE_START_ROOT:-}"/usr/lib/modules/*/; do
+    [[ -r ${d}pkgbase ]] || continue
+    d=${d%/}
+    map+="$(<"$d/pkgbase")=${d##*/} "
+done
+
+named=$(printf '%s\n' "$raw" | awk -v map="$map" -v q="'" '
+    BEGIN {
+        n = split(map, pairs, " ")
+        for (i = 1; i <= n; i++) { split(pairs[i], kv, "="); release[kv[1]] = kv[2] }
+    }
+    function title(k, main, kind,    v, lts, name, t) {
+        v = release[k]; sub(/-.*/, "", v)
+        if (v == "") v = k
+        lts = (k ~ /-lts$/) ? " LTS" : ""
+        if (main) t = "Forge OS (Linux " v lts ")"
+        else if (lts != "") t = "Forge OS, spare kernel (" v lts ")"
+        else if (k == "linux") t = "Forge OS, newest kernel (" v ")"
+        else {
+            name = k; sub(/^linux-/, "", name)
+            t = "Forge OS, " toupper(substr(name, 1, 1)) substr(name, 2) " kernel (" v ")"
+        }
+        if (kind == "recovery" || kind == "fallback") t = t ", " kind
+        return t
+    }
+    function entry(    i, head, id, rest, k, kind, simple) {
+        head = block[1]
+        id = ""
+        if (match(head, "menuentry_id_option " q "[^" q "]*" q)) {
+            id = substr(head, RSTART, RLENGTH)
+            sub("^menuentry_id_option " q, "", id); sub(q "$", "", id)
+        }
+        k = ""
+        for (i = 1; i <= size; i++)
+            if (block[i] ~ /^[ \t]*linux[ \t]/) {
+                split(block[i], words, " "); k = words[2]; sub(/.*\/vmlinuz-/, "", k)
+                break
+            }
+        # Not an entry of a kernel: as it is.
+        if (id !~ /^gnulinux-/ || k == "" || !match(head, q " (--class|[$]menuentry_id_option)")) {
+            for (i = 1; i <= size; i++) print block[i]
+            return
+        }
+        rest = substr(head, RSTART)
+        kind = (id ~ /-recovery-/) ? "recovery" : (id ~ /-fallback-/) ? "fallback" : ""
+        if (first == "") { first = k; firstid = id }
+        # The first kernel is at the top already, under its own id.
+        else if (k == first && kind == "" && id ~ /-advanced-/) {
+            if (adv != "") alias[adv ">" id] = firstid
+            alias[id] = firstid
+            return
+        }
+        if (inside && adv != "") alias[adv ">" id] = id
+        print "menuentry " q title(k, id == firstid, kind) rest
+        for (i = 2; i <= size; i++) {
+            if (inside) sub(/^\t/, "", block[i])
+            print block[i]
+        }
+    }
+    size {
+        block[++size] = $0
+        if ($0 == indent "}") { entry(); size = 0 }
+        next
+    }
+    /^[ \t]*menuentry / {
+        indent = $0; sub(/menuentry .*/, "", indent)
+        size = 1; block[1] = substr($0, length(indent) + 1)
+        next
+    }
+    /^submenu .*gnulinux-advanced-/ {
+        inside = 1
+        if (match($0, "gnulinux-advanced-[^" q "]*")) adv = substr($0, RSTART, RLENGTH)
+        next
+    }
+    inside && $0 == "}" { inside = 0; next }
+    { print }
+    END {
+        # A block that never closed: nothing here can be trusted.
+        if (size) exit 1
+        for (old in alias)
+            print "if [ \"x$default\" = \"x" old "\" ]; then set default=" q alias[old] q "; fi"
+    }
+') || plain
+
+# Every kernel line and start-up image of the plain menu is still there, and
+# GRUB can read the result.
+want=$(printf '%s\n' "$raw" | awk '$1 == "linux" || $1 == "initrd" { $1 = $1; print }' | sort -u)
+got=$(printf '%s\n' "$named" | awk '$1 == "linux" || $1 == "initrd" { $1 = $1; print }' | sort -u)
+[[ -n $want && $want == "$got" ]] || plain
+if command -v grub-script-check >/dev/null; then
+    check=$(mktemp) || plain
+    printf '%s\n' "$named" >"$check"
+    ok=1; grub-script-check "$check" >/dev/null 2>&1 || ok=0
+    rm -f "$check"
+    ((ok)) || plain
+fi
+printf '%s\n' "$named"

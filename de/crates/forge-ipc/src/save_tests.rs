@@ -274,3 +274,56 @@ fn save_uses_what_was_loaded() {
     save(path.clone(), &config).unwrap();
     assert!(read(&path).contains("shadows = false"));
 }
+
+// ---- the hot corner goes off once ----
+
+use crate::config_io::{turn_hot_corner_off, without_hot_corner};
+
+#[test]
+fn a_saved_hot_corner_goes_off_and_the_rest_stays() {
+    let dir = Dir::new("corner");
+    let path = dir.file(COMMENTED);
+    turn_hot_corner_off(&path).unwrap();
+    assert_eq!(read(&path), COMMENTED.replace("hot_corner = true #", "hot_corner = false #"));
+    assert!(dir.0.join("hot-corner-off").exists());
+    assert!(!Config::parse(&read(&path)).unwrap().general.hot_corner);
+}
+
+#[test]
+fn a_hot_corner_turned_on_again_stays_on() {
+    let dir = Dir::new("corner-again");
+    let path = dir.file("[general]\nhot_corner = true\n");
+    turn_hot_corner_off(&path).unwrap();
+    dir.file("[general]\nhot_corner = true\n");
+    turn_hot_corner_off(&path).unwrap();
+    assert!(Config::parse(&read(&path)).unwrap().general.hot_corner);
+}
+
+#[test]
+fn a_new_install_is_stamped_without_a_file() {
+    let dir = Dir::new("corner-new");
+    let path = dir.0.join("not-yet").join("forge.toml");
+    turn_hot_corner_off(&path).unwrap();
+    assert!(!path.exists() && path.with_file_name("hot-corner-off").exists());
+    assert!(!Config::default().general.hot_corner);
+}
+
+#[test]
+fn a_broken_file_waits_to_be_put_right() {
+    let dir = Dir::new("corner-broken");
+    let path = dir.file("[general\nhot_corner = true\n");
+    turn_hot_corner_off(&path).unwrap();
+    assert!(!dir.0.join("hot-corner-off").exists());
+    dir.file("[general]\nhot_corner = true\n");
+    turn_hot_corner_off(&path).unwrap();
+    assert_eq!(read(&path), "[general]\nhot_corner = false\n");
+}
+
+#[test]
+fn only_a_written_true_is_changed() {
+    assert_eq!(without_hot_corner("[general]\nhot_corner = false\n"), None);
+    assert_eq!(without_hot_corner("[effects]\nblur = true\n"), None);
+    let crlf = "[general]\r\nhot_corner = true # mine\r\n";
+    assert_eq!(without_hot_corner(crlf).unwrap(), crlf.replace("true", "false"));
+    assert_eq!(without_hot_corner("general.hot_corner = true\n").unwrap(), "general.hot_corner = false\n");
+}
