@@ -53,6 +53,8 @@ int g_out = 1;
 std::mutex g_state, g_write;
 // When LibreOffice last had something to say.
 std::atomic<long long> g_heard{0};
+// Whether LibreOffice has an object (picture, shape, equation) picked.
+std::atomic<bool> g_object{false};
 int g_wake[2] = {-1, -1};
 LibreOfficeKit* g_office = nullptr;
 LibreOfficeKitDocument* g_doc = nullptr;
@@ -420,6 +422,7 @@ bool sheetBox(const char* payload) {
 
 void documentCallback(int type, const char* payload, void*) {
   g_heard = now();
+  if (type == LOK_CALLBACK_GRAPHIC_SELECTION && payload) g_object = *payload && strncmp(payload, "EMPTY", 5) != 0;
   if (type == LOK_CALLBACK_INVALIDATE_TILES) {
     invalidate(payload ? payload : "EMPTY");
     return;
@@ -453,6 +456,21 @@ long long g_input_at = 0;
 void afterInput() {
   long long since = now() - g_input_at;
   if (since < 30) usleep((30 - since) * 1000);
+}
+
+/// Undo and Redo leave a restored object picked, where the next letter typed
+/// goes into it (into a formula, unseen) and the page is not repainted. Let
+/// go of it and paint afresh. Slides have their own way back.
+void letGo() {
+  settle();
+  if (!g_object || g_type == LOK_DOCTYPE_PRESENTATION || g_type == LOK_DOCTYPE_DRAWING) return;
+  for (int i = 0; i < 2 && g_object; ++i) {  // out of editing it, then off it
+    g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYINPUT, 0, 1281);  // Escape
+    g_doc->pClass->postKeyEvent(g_doc, LOK_KEYEVENT_KEYUP, 0, 1281);
+    g_input_at = now();
+    settle();
+  }
+  invalidate("EMPTY");
 }
 
 void command(const std::vector<std::string>& a) {
@@ -492,6 +510,7 @@ void command(const std::vector<std::string>& a) {
     afterInput();
     rememberRule();
     k->postUnoCommand(g_doc, str(a, 1), a.size() > 2 && !a[2].empty() ? a[2].c_str() : nullptr, num(a, 3) != 0);
+    if (strcmp(str(a, 1), ".uno:Undo") == 0 || strcmp(str(a, 1), ".uno:Redo") == 0) letGo();
     // The page's width changes with the comments beside it, unannounced.
     if (strcmp(str(a, 1), ".uno:ShowAnnotations") == 0) {
       settle();

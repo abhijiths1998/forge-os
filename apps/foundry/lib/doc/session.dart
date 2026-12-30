@@ -15,6 +15,7 @@ import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
 import 'files.dart';
+import 'fonts.dart';
 import 'tiles.dart';
 
 /// A LibreOffice window we have no dialog of our own for.
@@ -45,6 +46,17 @@ class DocSession extends ChangeNotifier {
 
   /// Where it is saved; null for one never saved.
   String? path;
+
+  /// The document's fonts that are not installed, and what draws them.
+  FontUse fontUse = const FontUse();
+
+  /// Shown once, until put away.
+  String? fontNote;
+
+  void dismissFontNote() {
+    fontNote = null;
+    _changed();
+  }
 
   /// The format it came in, for warnings.
   String format = '';
@@ -208,6 +220,12 @@ class DocSession extends ChangeNotifier {
       };
     }
     await recovery.describe(original: path, title: session.title);
+    // From the file as it came, before anything writes it again.
+    if (source != null || recover != null) {
+      session.fontUse = await FontUse.read(File('${recovery.directory.path}/$load'));
+      final note = session.fontUse.note;
+      if (note != null && firstTelling(path, note)) session.fontNote = note;
+    }
     // Before anything is changed, so that only what opening and saving loses
     // by itself is found.
     session.original = path;

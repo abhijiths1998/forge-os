@@ -28,6 +28,18 @@ foundry [--text|--sheet|--slides] [--new] [file…]
 - `lib/engine`, `lib/doc`: the process, its events, saving and recovery.
 - `lib/ui`: the windows.
 
+## Fonts
+
+Word's common fonts are drawn with open ones of the same widths, so lines and
+pages break as they did: Calibri with Carlito, Cambria with Caladea, Arial,
+Times New Roman and Courier New with Liberation Sans, Serif and Mono. The file
+keeps the names it had. A document that asks for a font with no such match gets
+one quiet line naming it and what stands in.
+
+If you have a licence for a font, put its files in `~/.local/share/fonts` (your
+own font folder) and open Foundry again. `tool/fonts.dart` checks the widths
+and page breaks.
+
 ## Safety
 
 - Each engine runs in bubblewrap: no network, `/usr` read-only, and of the
