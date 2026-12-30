@@ -823,12 +823,17 @@ class _FoundryAppState extends State<FoundryApp> {
   }
 
   /// Keys for the page: a few are ours, the rest are LibreOffice's.
-  KeyEventResult _pageKey(FocusNode node, KeyEvent e) {
+  KeyEventResult _pageKey(FocusNode node, KeyEvent e, [({bool ctrl, bool shift, bool alt})? held]) {
     final s = _tab?.session;
     if (s == null) return KeyEventResult.ignored;
-    if (_appKey(node, e) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (held == null && _appKey(node, e) == KeyEventResult.handled) return KeyEventResult.handled;
     final hw = HardwareKeyboard.instance;
-    final ctrl = hw.isControlPressed, shift = hw.isShiftPressed, alt = hw.isAltPressed;
+    final ctrl = held?.ctrl ?? hw.isControlPressed, shift = held?.shift ?? hw.isShiftPressed, alt = held?.alt ?? hw.isAltPressed;
+    // It waits its turn, with what was held down with it as it was.
+    if (held == null && s.holding) {
+      s.input(() => _pageKey(node, e, (ctrl: ctrl, shift: shift, alt: alt)));
+      return KeyEventResult.handled;
+    }
     final k = e.logicalKey;
     if (ctrl && e is! KeyUpEvent) {
       if (!alt) {

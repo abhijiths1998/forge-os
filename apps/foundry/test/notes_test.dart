@@ -16,6 +16,30 @@ final binary = File('build/linux/x64/release/bundle/foundry-engine');
 final noEngine = !binary.existsSync();
 
 void main() {
+  test('keys and clicks that come while a step runs wait for it, in order', () async {
+    final s = await DocSession.open(EngineSpec(binary: binary.absolute.path), kind: DocKind.slides);
+    final done = <String>[];
+    final step = s.hold(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      done.add('step');
+    });
+    s.input(() => done.add('click'));
+    // One that starts a step of its own: the rest wait for that too.
+    s.input(() {
+      done.add('second click');
+      s.hold(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        done.add('second step');
+      });
+      s.first(() => done.add('its press'));
+    });
+    s.input(() => done.add('key'));
+    await step;
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(done, ['step', 'click', 'second click', 'second step', 'its press', 'key']);
+    await s.close();
+  }, skip: noEngine);
+
   testWidgets('every slide keeps its own notes and words through every step', (tester) async {
     final dir = Directory.systemTemp.createTempSync('foundry-notes');
     addTearDown(() => dir.deleteSync(recursive: true));

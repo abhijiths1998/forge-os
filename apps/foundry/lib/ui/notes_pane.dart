@@ -131,7 +131,9 @@ class _NotesPaneState extends State<NotesPane> {
         // Typed before the slide's notes had come: added to them.
         final before = reading == null ? '' : await reading;
         if (before == null) return;
-        await s.step('notes.set', ['#$id', '$before$typed']);
+        // Not ending what is being typed on the slide meanwhile.
+        await s.step('notes.set', ['#$id', '$before$typed'], false);
+        s.touched();
       } catch (_) {
         // The slide is gone, or the engine is.
       }

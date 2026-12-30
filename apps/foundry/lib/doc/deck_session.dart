@@ -112,7 +112,9 @@ extension DeckSession on DocSession {
   }
 
   /// Gives the slides at [which] the transition [t] (none if null).
-  Future<void> setTransition(List<int> which, Transition? t) async {
+  Future<void> setTransition(List<int> which, Transition? t) => hold(() => _transition(which, t));
+
+  Future<void> _transition(List<int> which, Transition? t) async {
     final d = deck;
     if (d == null || closed) return;
     final back = part;
@@ -152,7 +154,43 @@ extension DeckSession on DocSession {
   /// clicked, so that is done here: the box is picked and opened (F2). Its
   /// edge still only picks it, as before.
   Future<void> clickedSlide(Offset at) async {
-    if (kind != DocKind.slides || closed) return;
+    if (kind == DocKind.slides) await hold(() => _clicked(at));
+  }
+
+  /// Before a click at [at] (twips) reaches LibreOffice, while words are being
+  /// typed: a click anywhere but in the box typed in ends that first. Or
+  /// LibreOffice, in its text tool, makes a little new box where the click was
+  /// and what is typed next goes there.
+  Future<void> leaveFor(Offset at) => hold(() async {
+        final c = cursor;
+        if (kind != DocKind.slides || closed || !typing || c == null) return;
+        final point = at * (2540 / 1440), caret = c.center * (2540 / 1440);
+        const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+        try {
+          final count = (await api([page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+          for (var n = count - 1; n >= 0; n--) {
+            final got = await api([
+              page,
+              {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+              {'call': ['shape', 'getPosition'], 'let': 'p'},
+              {'call': ['shape', 'getSize'], 'let': 's'},
+              {'out': {r'$ref': 'p'}},
+              {'out': {r'$ref': 's'}},
+            ]);
+            final from = got[0] as Map, size = got[1] as Map;
+            final box = Rect.fromLTWH((from['X'] as int).toDouble(), (from['Y'] as int).toDouble(), (size['Width'] as int).toDouble(), (size['Height'] as int).toDouble()).inflate(200);
+            if (box.contains(point) && box.contains(caret)) return;
+          }
+        } on StepError {
+          return;
+        }
+        endTyping();
+        look('.uno:SelectObject');
+        await settled();
+      });
+
+  Future<void> _clicked(Offset at) async {
+    if (closed) return;
     await engine.values('.uno:ViewAnnotations');
     // LibreOffice tells of what the click did a moment after doing it.
     await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -210,7 +248,9 @@ extension DeckSession on DocSession {
   /// height ('box'), 60 % of its width ('wide'), or as large as fits in 60 %
   /// by 70 % with its shape kept ('keep'). Gives the shape's number on the
   /// slide. Elsewhere it is only inserted.
-  Future<int?> insertPlaced(FutureOr<void> Function() insert, [String fit = 'keep']) async {
+  Future<int?> insertPlaced(FutureOr<void> Function() insert, [String fit = 'keep']) => hold(() => _insertPlaced(insert, fit));
+
+  Future<int?> _insertPlaced(FutureOr<void> Function() insert, String fit) async {
     if (kind != DocKind.slides) {
       await insert();
       return null;
@@ -531,7 +571,7 @@ extension DeckSession on DocSession {
     if (deck == null || theme == null || closed) return;
     endTyping();
     final before = await masterLooks();
-    await _change(before, [for (final _ in before) MasterLook.of(theme)], name, theme);
+    await hold(() => _change(before, [for (final _ in before) MasterLook.of(theme)], name, theme));
   }
 
   /// The slide master edited: [look] for every master slide. A place left
@@ -540,7 +580,7 @@ extension DeckSession on DocSession {
     if (deck == null || closed) return;
     endTyping();
     final before = await masterLooks();
-    await _change(before, [for (final _ in before) look], deck!.theme);
+    await hold(() => _change(before, [for (final _ in before) look], deck!.theme));
   }
 
   /// Puts the picture at [path] on the master slide, [at] giving its left,
@@ -626,7 +666,9 @@ extension DeckSession on DocSession {
   }
 
   /// Undo or redo: a change of several all at once, and past what saving left.
-  Future<void> stepBack({bool redo = false}) async {
+  Future<void> stepBack({bool redo = false}) => hold(() => _stepBack(redo));
+
+  Future<void> _stepBack(bool redo) async {
     final d = deck;
     final command = redo ? '.uno:Redo' : '.uno:Undo';
     // Text being typed has its own undo.
