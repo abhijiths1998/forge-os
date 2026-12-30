@@ -3,11 +3,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forge_ui/forge_ui.dart';
 import 'package:foundry/doc/fidelity.dart';
 import 'package:foundry/doc/files.dart';
 import 'package:foundry/doc/session.dart';
 import 'package:foundry/engine/engine.dart';
+import 'package:foundry/ui/file_picker.dart';
 
 import '../tool/corpus.dart';
 
@@ -127,6 +130,19 @@ void main() {
       await server!.close();
       Windows.gone(as: 4000001);
     });
+  });
+
+  testWidgets('Save as picks the name without its ending', (tester) async {
+    final palette = ForgePalette.current();
+    late BuildContext context;
+    await tester.pumpWidget(MaterialApp(theme: palette.materialTheme(), home: Builder(builder: (c) {
+      context = c;
+      return const SizedBox();
+    })));
+    pickFile(context, palette, title: 'Save as', formats: const {'docx': 'Word'}, name: 'Fence letter.docx', folder: dir.path);
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.controller.selection, const TextSelection(baseOffset: 0, extentOffset: 'Fence letter'.length));
   });
 
   group('through the engine', () {
