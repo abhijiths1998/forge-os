@@ -14,6 +14,8 @@ import 'doc/files.dart';
 import 'doc/keys.dart';
 import 'doc/session.dart';
 import 'engine/engine.dart';
+import 'ui/entry_box.dart';
+import 'ui/headings.dart';
 import 'ui/actions.dart';
 import 'ui/dialogs.dart';
 import 'ui/doc_view.dart';
@@ -126,6 +128,7 @@ class _FoundryAppState extends State<FoundryApp> {
     final tab = Tab(s);
     s.addListener(_changed);
     s.onContextMenu = (menu) => _contextMenu(s, menu);
+    s.onBox = (box) => entryBox(_ctx, _p, s, box).then((_) => _pageFocus.requestFocus());
     setState(() {
       _tabs.add(tab);
       _switch(_tabs.length - 1);
@@ -831,6 +834,13 @@ class _FoundryAppState extends State<FoundryApp> {
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (s.kind == DocKind.slides) SlideList(palette: _p, session: s),
+                if (s.kind == DocKind.text)
+                  ValueListenableBuilder(
+                    valueListenable: headingsShown,
+                    builder: (context, shown, _) => shown
+                        ? HeadingsPanel(key: ValueKey(s), palette: _p, session: s, page: _pageFocus, onClose: () => headingsShown.value = false)
+                        : const SizedBox.shrink(),
+                  ),
                 Expanded(
                   child: Focus(
                     focusNode: _pageFocus,

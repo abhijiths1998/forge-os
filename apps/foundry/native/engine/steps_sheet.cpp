@@ -7,6 +7,7 @@
 
 #include <com/sun/star/sheet/DataPilotFieldOrientation.hpp>
 #include <com/sun/star/sheet/GeneralFunction.hpp>
+#include <com/sun/star/sheet/ValidationAlertStyle.hpp>
 #include <com/sun/star/sheet/XCellRangeAddressable.hpp>
 #include <com/sun/star/sheet/XDataPilotDescriptor.hpp>
 #include <com/sun/star/sheet/XDataPilotTables.hpp>
@@ -106,10 +107,30 @@ void pivot(Call& c) {
   c.out.push_back(name);
 }
 
+/// The entry rule of the cell the cursor is on, as its box would say it:
+/// style, title, words. Nothing if the cell has no rule that refuses.
+void box(Call& c) {
+  if (!c.isSheet()) return;
+  Reference<css::view::XSelectionSupplier> sel(c.doc->getCurrentController(), UNO_QUERY_THROW);
+  Reference<css::table::XCellRange> picked(sel->getSelection(), UNO_QUERY);
+  if (!picked.is()) return;
+  auto rule = get<Reference<css::beans::XPropertySet>>(picked->getCellByPosition(0, 0), "Validation");
+  if (!rule.is() || !get<bool>(rule, "ShowErrorMessage")) return;
+  auto style = get<css::sheet::ValidationAlertStyle>(rule, "ErrorAlertStyle");
+  if (style == css::sheet::ValidationAlertStyle_MACRO) return;
+  c.out.push_back(style == css::sheet::ValidationAlertStyle_STOP      ? "stop"
+                  : style == css::sheet::ValidationAlertStyle_WARNING ? "warning"
+                                                                      : "information");
+  c.out.push_back(s(get<OUString>(rule, "ErrorTitle")));
+  c.out.push_back(s(get<OUString>(rule, "ErrorMessage")));
+}
+
 }  // namespace
 
 bool sheetStep(const std::string& name, Call& c) {
-  if (name == "pivot.fields")
+  if (name == "box")
+    box(c);
+  else if (name == "pivot.fields")
     fields(c);
   else if (name == "pivot.make")
     pivot(c);
