@@ -157,6 +157,22 @@ extension DeckSession on DocSession {
     if (kind == DocKind.slides) await hold(() => _clicked(at));
   }
 
+  /// Whether what is picked on the slide is a picture, a video, a chart or
+  /// the like: nothing to type into.
+  Future<bool> pictureSelected() async {
+    try {
+      final type = (await api([
+        {'call': ['controller', 'getSelection'], 'let': 'picked'},
+        {'call': ['picked', 'getByIndex', 0], 'let': 'shape'},
+        {'call': ['shape', 'getShapeType'], 'let': 't'},
+        {'out': {r'$ref': 't'}},
+      ])).single;
+      return const ['GraphicObjectShape', 'OLE2Shape', 'MediaShape'].any('$type'.endsWith);
+    } on StepError {
+      return false;
+    }
+  }
+
   /// Before a click at [at] (twips) reaches LibreOffice, while words are being
   /// typed: a click anywhere but in the box typed in ends that first. Or
   /// LibreOffice, in its text tool, makes a little new box where the click was
