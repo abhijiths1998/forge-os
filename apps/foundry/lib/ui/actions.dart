@@ -191,7 +191,22 @@ class Doer {
   Future<void> comment() async {
     final v = await prompt(context, palette, 'New comment', ['Comment'], ok: 'Add', lines: 4);
     if (v != null && v[0].trim().isNotEmpty) {
+      final before = {...session.windows.keys};
       run('.uno:InsertAnnotation', {'Text': ('string', v[0])});
+      // Impress puts its own box of the comment over the slide, drawn blank:
+      // the words are in ours already, and the panel has them.
+      if (session.kind == DocKind.slides) {
+        for (var i = 0; i < 30 && !session.closed; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          final mine = session.windows.keys.where((id) => !before.contains(id)).toList();
+          if (mine.isEmpty) continue;
+          for (final id in mine) {
+            session.engine.send(['wclose', id]);
+            session.windows.remove(id);
+          }
+          break;
+        }
+      }
       // Writer leaves the keyboard inside the new comment: back to the text.
       if (session.kind == DocKind.text) session.leaveComment();
       await session.refreshComments();
