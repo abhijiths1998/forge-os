@@ -26,6 +26,7 @@ import 'ui/print.dart';
 import 'ui/sheet_headers.dart';
 import 'ui/start.dart';
 import 'ui/templates.dart';
+import 'ui/transition_panel.dart';
 
 void main(List<String> args) => runApp(FoundryApp(args: args));
 
@@ -52,6 +53,7 @@ class _FoundryAppState extends State<FoundryApp> {
   ForgePalette _p = ForgePalette.current();
   final _navigator = GlobalKey<NavigatorState>();
   final _pageFocus = FocusNode(debugLabel: 'page');
+  final _panelFocus = FocusNode(debugLabel: 'transitions');
   final _tabs = <Tab>[];
   int _active = -1; // the start screen
   DocKind? _only;
@@ -523,8 +525,15 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.tab) run = () => _switch((_active + (shift ? _tabs.length - 1 : 1)) % _tabs.length);
       }
     } else if (s != null) {
+      // PowerPoint's Alt+K: the transitions, with the keyboard in them.
+      if (hw.isAltPressed && k == LogicalKeyboardKey.keyK && s.deck != null) {
+        run = () {
+          setState(() => _group = 'Transitions');
+          WidgetsBinding.instance.addPostFrameCallback((_) => _panelFocus.requestFocus());
+        };
+      }
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
-      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
+      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift || hw.isAltPressed ? s.part : 0, presenter: hw.isAltPressed, palette: _p);
     }
     if (run == null) return KeyEventResult.ignored;
     run();
@@ -825,7 +834,9 @@ class _FoundryAppState extends State<FoundryApp> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-              child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+              child: group == 'Transitions' && s.deck != null
+                  ? TransitionBar(palette: _p, session: s, page: _pageFocus)
+                  : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
             ),
             if (_find) FindBar(palette: _p, session: s, replace: _replace, onClose: () {
               setState(() => _find = false);
@@ -843,6 +854,17 @@ class _FoundryAppState extends State<FoundryApp> {
                     child: _page(tab),
                   ),
                 ),
+                if (group == 'Transitions' && s.deck != null)
+                  TransitionPanel(
+                      key: ValueKey('transitions ${s.engine.pid}'),
+                      palette: _p,
+                      session: s,
+                      page: _pageFocus,
+                      focus: _panelFocus,
+                      onClose: () {
+                        setState(() => _group = 'Home');
+                        _pageFocus.requestFocus();
+                      }),
                 if (_review)
                   ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
                     setState(() => _review = false);

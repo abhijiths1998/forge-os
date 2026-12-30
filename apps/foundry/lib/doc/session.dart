@@ -544,8 +544,8 @@ class DocSession extends ChangeNotifier {
     }
   }
 
-  /// Transitions and hidden slides as they stand now, read from a .pptx of
-  /// the presentation; LibreOfficeKit has no way to ask for them.
+  /// Hidden slides and notes as they stand now, read from a .pptx of the
+  /// presentation; LibreOfficeKit has no way to ask for them.
   Future<List<SlideInfo>> show() async {
     while (_saving) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -554,8 +554,7 @@ class DocSession extends ChangeNotifier {
     try {
       if (await outsideUndo(() => engine.save('show.pptx', 'pptx')) != null) return const [];
       final made = File('${recovery.directory.path}/show.pptx');
-      final bytes = await made.readAsBytes();
-      final slides = slideShow(deck?.patch(bytes, parts) ?? bytes);
+      final slides = slideShow(await made.readAsBytes());
       made.deleteSync();
       return slides.length == parts.length ? slides : const [];
     } catch (_) {

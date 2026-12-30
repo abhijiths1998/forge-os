@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/deck_session.dart';
 import '../doc/functions.dart';
 import '../doc/keys.dart';
 import '../doc/session.dart';
@@ -448,7 +449,15 @@ class SlideList extends StatelessWidget {
             child: InkWell(
               onTap: () => s.setPart(i),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 20, child: Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText))),
+                SizedBox(
+                  width: 20,
+                  child: Column(children: [
+                    Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText)),
+                    // As PowerPoint's star: this one has a transition.
+                    if (s.transitionAt(i) != null)
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Icon(Icons.auto_awesome_motion_rounded, size: 13, color: p.accent, semanticLabel: 'Has a transition')),
+                  ]),
+                ),
                 Expanded(
                   child: AspectRatio(
                     aspectRatio: aspect,

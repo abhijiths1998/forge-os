@@ -12,6 +12,7 @@ import '../engine/engine.dart';
 import 'borders.dart';
 import 'dialogs.dart';
 import 'file_picker.dart';
+import 'present.dart';
 
 /// A toolbar entry. [toggle] is the command whose state lights it.
 class Act {
@@ -450,8 +451,14 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Bring forward', Icons.flip_to_front_rounded, '.uno:Forward'),
             _u('Send back', Icons.flip_to_back_rounded, '.uno:Backward'),
           ],
-          // No master slide view (the engine paints the ordinary slides there),
-          // and no transitions (.uno:SlideTransition saves none).
+          'Slide show': [
+            Act('From the start', Icons.play_arrow_rounded, (d) => present(d.context, d.session), key: 'F5', text: true),
+            Act('From this slide', Icons.play_circle_outline_rounded, (d) => present(d.context, d.session, from: d.session.part), key: 'Shift+F5', text: true),
+            Act('Presenter view', Icons.co_present_rounded, (d) => present(d.context, d.session, from: d.session.part, presenter: true), key: 'Alt+F5', text: true),
+          ],
+          // Its toolbar and gallery are in transition_panel.dart.
+          'Transitions': [],
+          // No master slide view (the engine paints the ordinary slides there).
           'Design': [
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),

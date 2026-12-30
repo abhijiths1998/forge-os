@@ -265,10 +265,23 @@ List<String>? compareFiles(String original, String made) {
 /// How one slide comes on in the show: [transition] is PowerPoint's name for
 /// it ("fade", "cut", "wipe"…), null when it has none.
 class SlideInfo {
-  const SlideInfo({this.transition, this.time = Duration.zero, this.hidden = false});
-  final String? transition;
-  final Duration time;
+  const SlideInfo({this.hidden = false, this.notes = ''});
   final bool hidden;
+
+  /// The speaker's notes, a line to each paragraph.
+  final String notes;
+}
+
+/// The words of a notes page: its body's paragraphs.
+String notesText(String xml) {
+  for (final shape in RegExp(r'<p:sp>.*?</p:sp>', dotAll: true).allMatches(xml)) {
+    if (!RegExp(r'<p:ph\b[^>]*type="body"').hasMatch(shape[0]!)) continue;
+    return [
+      for (final p in RegExp(r'<a:p>.*?</a:p>|<a:p/>', dotAll: true).allMatches(shape[0]!))
+        unescape(RegExp(r'<a:t>([^<]*)</a:t>|<a:br\b').allMatches(p[0]!).map((m) => m[1] ?? '\n').join()),
+    ].join('\n').trim();
+  }
+  return '';
 }
 
 /// The slides of a .pptx in the order they are shown.
@@ -284,11 +297,11 @@ List<SlideInfo> slideShow(Uint8List pptx) {
   return [
     for (final m in RegExp(r'<p:sldId [^>]*>').allMatches(text('ppt/presentation.xml')))
       () {
-        final xml = text('ppt/${targets[attribute(m[0]!, 'r:id')]}');
-        final t = RegExp(r'<p:transition([^>]*)(?<!/)>\s*<(?:p\d*:)?(?!sndAc|extLst)([A-Za-z]+)').firstMatch(xml);
-        final speed = t == null ? null : attribute(t[1]!, 'spd');
-        final ms = t == null ? 0 : int.tryParse(attribute(t[1]!, 'p14:dur') ?? '') ?? (speed == 'slow' ? 1000 : speed == 'med' ? 750 : 500);
-        return SlideInfo(transition: t?[2], time: Duration(milliseconds: ms.clamp(0, 5000)), hidden: RegExp(r'<p:sld [^>]*show="(0|false)"').hasMatch(xml));
+        final slide = targets[attribute(m[0]!, 'r:id')] ?? '';
+        final xml = text('ppt/$slide');
+        final rels = text('ppt/${slide.replaceFirst('slides/', 'slides/_rels/')}.rels');
+        final notes = RegExp(r'Target="(?:\.\./|/ppt/)(notesSlides/[^"]+)"').firstMatch(rels)?[1];
+        return SlideInfo(hidden: RegExp(r'<p:sld [^>]*show="(0|false)"').hasMatch(xml), notes: notes == null ? '' : notesText(text('ppt/$notes')));
       }(),
   ];
 }

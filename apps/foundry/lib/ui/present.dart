@@ -1,184 +1,228 @@
-// Presenting: each slide drawn by the engine at the screen's size, over the
-// whole screen. With a second screen the slides go there is chosen by the
-// window moving. A slide's transition is played: a cut at once, any other as a
-// fade. Hidden slides are passed over. Notes are not shown.
+// Presenting. With one screen the slides take all of it, and V (or Alt+F5)
+// changes to the presenter view and back. With two, the slides go on the
+// second in a window of their own and the presenter view stays on the first;
+// S changes them over. Hidden slides are passed over.
 import 'dart:async';
-import 'dart:math';
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:forge_ui/forge_ui.dart';
 
-import '../doc/fidelity.dart';
+import '../doc/deck_session.dart';
 import '../doc/session.dart';
+import 'presenter_view.dart';
+import 'show.dart';
 
 const _window = MethodChannel('forge/window');
 
-Future<void> present(BuildContext context, DocSession s, {int from = 0}) async {
-  var monitor = -1;
+/// The runner's second window (linux/runner/screens.cc).
+const _screens = MethodChannel('foundry/screens');
+
+Future<void> present(BuildContext context, DocSession s, {int from = 0, bool presenter = false, ForgePalette? palette}) async {
+  var monitors = 1;
   try {
-    final n = await _window.invokeMethod<int>('monitors') ?? 1;
-    if (n > 1) monitor = 1;
-    await _window.invokeMethod<void>('fullscreen', {'monitor': monitor});
+    monitors = await _screens.invokeMethod<int>('count') ?? 1;
+    await _window.invokeMethod<void>('fullscreen');
   } on MissingPluginException {
     // Tests.
   }
+  // A show changes nothing: LibreOffice would count the copy made for it, and
+  // the marks put away, as changes.
+  final modified = s.modified;
   // No spelling marks on the screen people are watching.
   final spelling = s.isOn('.uno:SpellOnline');
   if (spelling) s.look('.uno:SpellOnline');
+  // Nor the little tags where comments are.
+  void comments(bool on) => s.look('.uno:ShowAnnotations', {'ShowAnnotations': ('boolean', on)});
+  comments(false);
   final slides = await s.show();
   if (context.mounted) {
-    await Navigator.of(context).push(PageRouteBuilder<void>(pageBuilder: (context, _, _) => _Show(session: s, from: from, slides: slides), transitionDuration: Duration.zero));
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+        pageBuilder: (context, _, _) => _Presentation(
+            palette: palette ?? ForgePalette.current(),
+            make: (still, end) => Show(s, slides, from: from, still: still, onEnd: end),
+            presenter: presenter,
+            two: monitors > 1),
+        transitionDuration: Duration.zero));
   }
   try {
+    await _screens.invokeMethod<void>('close');
     await _window.invokeMethod<void>('unfullscreen');
   } on MissingPluginException {
     // Tests.
   }
   if (spelling) s.look('.uno:SpellOnline');
+  comments(true);
+  await s.settled();
+  s.modified = modified;
   s.thumbnail();
 }
 
-class _Show extends StatefulWidget {
-  const _Show({required this.session, required this.from, required this.slides});
+class _Presentation extends StatefulWidget {
+  const _Presentation({required this.palette, required this.make, required this.presenter, required this.two});
 
-  final DocSession session;
-  final int from;
-  final List<SlideInfo> slides;
+  final ForgePalette palette;
+  final Show Function(bool still, VoidCallback end) make;
+  final bool presenter, two;
 
   @override
-  State<_Show> createState() => _ShowState();
+  State<_Presentation> createState() => _PresentationState();
 }
 
-class _ShowState extends State<_Show> {
-  late int _slide = _visible(widget.from, 1).clamp(0, max(0, s.parts.length - 1));
-  bool _black = false;
+class _PresentationState extends State<_Presentation> with WidgetsBindingObserver {
+  Show? _show;
+  late bool _presenter;
+
+  /// The second window's view, and its number while it is being made.
+  FlutterView? _audience;
+  int? _audienceId;
+  final _time = Stopwatch()..start();
   final _focus = FocusNode();
   String _typed = '';
-  int? _asked;
-  Size _size = Size.zero;
-  Duration _fade = Duration.zero;
-  int _before = 0;
-
-  DocSession get s => widget.session;
+  bool _ended = false;
 
   @override
   void initState() {
     super.initState();
-    s.addListener(_changed);
+    _presenter = widget.presenter;
+    WidgetsBinding.instance.addObserver(this);
+    // Not through the focus: with two screens the keyboard may be on either
+    // window.
+    HardwareKeyboard.instance.addHandler(_key);
+    _screens.setMethodCallHandler((call) async {
+      // A screen unplugged, or the second window closed: the show comes back
+      // to the one that is left.
+      if (call.method != 'lost') return;
+      await _closeAudience();
+      // Taking a screen away can take the window out of full screen.
+      await _window.invokeMethod<void>('fullscreen');
+    });
+    if (widget.two) _openAudience();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _show ??= widget.make(MediaQuery.disableAnimationsOf(context) || !widget.palette.motion, _end);
   }
 
   @override
   void dispose() {
-    s.removeListener(_changed);
+    WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_key);
+    _screens.setMethodCallHandler(null);
+    _show?.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _changed() => setState(() {});
-
-  SlideInfo _info(int i) => i < widget.slides.length ? widget.slides[i] : const SlideInfo();
-
-  /// The next slide that is not hidden, going [step] from [i].
-  int _visible(int i, int step) {
-    while (i >= 0 && i < s.parts.length && _info(i).hidden) {
-      i += step;
-    }
-    return i;
-  }
-
-  void _go(int to) {
-    to = _visible(max(0, to), to < _slide ? -1 : 1);
-    if (to < 0) return;
-    if (to >= s.parts.length) {
-      Navigator.pop(context);
-      return;
-    }
-    final info = _info(to);
+  void _end() {
+    if (_ended || !mounted) return;
+    _ended = true;
+    // The second window's view goes before the window does (present()).
     setState(() {
-      // Played going forward, as PowerPoint does; not for reduced motion.
-      _fade = to > _slide && info.transition != null && info.transition != 'cut' && !MediaQuery.disableAnimationsOf(context) ? info.time : Duration.zero;
-      _before = _slide;
-      _slide = to;
-      _black = false;
+      _audience = null;
+      _audienceId = null;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
-  void _ask(int slide) {
-    if (_size.isEmpty || s.width <= 0) return;
-    final aspect = s.width / s.height;
-    final w = min(_size.width, _size.height * aspect).round();
-    s.engine.send(['thumb', slide, w, (w / aspect).round()]);
+  Future<void> _openAudience() async {
+    try {
+      _audienceId = await _screens.invokeMethod<int>('open');
+      _findView();
+    } on MissingPluginException {
+      // Tests.
+    } on PlatformException {
+      // No second window: the show is on one screen.
+    }
   }
 
-  KeyEventResult _key(FocusNode node, KeyEvent e) {
-    if (e is! KeyDownEvent) return KeyEventResult.handled;
-    final k = e.logicalKey;
+  void _findView() {
+    final id = _audienceId;
+    if (id == null || !mounted) return;
+    final view = WidgetsBinding.instance.platformDispatcher.views.where((v) => v.viewId == id).firstOrNull;
+    if (view != _audience) setState(() => _audience = view);
+  }
+
+  @override
+  void didChangeMetrics() => _findView();
+
+  Future<void> _closeAudience() async {
+    if (_audienceId == null) return;
+    setState(() {
+      _audience = null;
+      _audienceId = null;
+      _presenter = false;
+    });
+    await WidgetsBinding.instance.endOfFrame;
+    await _screens.invokeMethod<void>('close');
+  }
+
+  void _swap() => _screens.invokeMethod<void>('swap');
+
+  bool _key(KeyEvent e) {
+    if (e is! KeyDownEvent || _ended) return true;
+    final show = _show!, k = e.logicalKey;
+    final alt = HardwareKeyboard.instance.isAltPressed;
     final digit = e.character != null && RegExp(r'^\d$').hasMatch(e.character!);
     if (digit) {
       _typed += e.character!;
     } else if (k == LogicalKeyboardKey.enter && _typed.isNotEmpty) {
-      _go((int.parse(_typed) - 1).clamp(0, s.parts.length - 1));
+      show.go((int.parse(_typed) - 1).clamp(0, show.session.parts.length - 1));
       _typed = '';
     } else if (k == LogicalKeyboardKey.escape) {
-      Navigator.pop(context);
+      _end();
     } else if (k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.pageDown || k == LogicalKeyboardKey.space || k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.keyN) {
-      _go(_slide + 1);
+      show.forward();
     } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowUp || k == LogicalKeyboardKey.pageUp || k == LogicalKeyboardKey.backspace || k == LogicalKeyboardKey.keyP) {
-      _go(_slide - 1);
+      show.back();
     } else if (k == LogicalKeyboardKey.home) {
-      _go(0);
+      show.go(0);
     } else if (k == LogicalKeyboardKey.end) {
-      _go(s.parts.length - 1);
+      show.go(show.session.parts.length - 1);
     } else if (k == LogicalKeyboardKey.keyB || k == LogicalKeyboardKey.period) {
-      setState(() => _black = !_black);
+      show.blank();
+    } else if (k == LogicalKeyboardKey.keyV || (alt && k == LogicalKeyboardKey.f5)) {
+      if (_audienceId == null) setState(() => _presenter = !_presenter);
+    } else if (k == LogicalKeyboardKey.keyS) {
+      if (_audienceId != null) _swap();
     }
-    return KeyEventResult.handled;
+    return true;
   }
+
+  Widget _slides() => GestureDetector(
+        onTap: _show!.click,
+        onSecondaryTap: _show!.back,
+        child: Stage(show: _show!),
+      );
 
   @override
   Widget build(BuildContext context) {
+    final two = _audienceId != null;
+    final audience = _audience;
     return Focus(
       focusNode: _focus,
       autofocus: true,
-      onKeyEvent: _key,
-      child: GestureDetector(
-        onTap: () => _go(_slide + 1),
-        onSecondaryTap: () => _go(_slide - 1),
-        child: ColoredBox(
-          color: Colors.black,
-          child: LayoutBuilder(builder: (context, box) {
-            final size = box.biggest * MediaQuery.devicePixelRatioOf(context);
-            if (size != _size || _asked != _slide) {
-              _size = size;
-              _asked = _slide;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                _ask(_slide);
-                // The next one is ready before it is wanted.
-                final next = _visible(_slide + 1, 1);
-                if (next < s.parts.length) Timer(const Duration(milliseconds: 100), () => _ask(next));
-              });
-            }
-            Widget? picture(int slide) {
-              final image = s.thumbnails[slide];
-              return image == null ? null : Center(child: RawImage(image: image, fit: BoxFit.contain, width: box.maxWidth, height: box.maxHeight));
-            }
-
-            if (_black) return const SizedBox.expand();
-            final now = picture(_slide);
-            if (now == null) return const SizedBox.expand();
-            return Stack(fit: StackFit.expand, children: [
-              // The slide before stays whole underneath while this one comes.
-              if (_fade > Duration.zero) ?picture(_before),
-              TweenAnimationBuilder<double>(
-                key: ValueKey(_slide),
-                tween: Tween(begin: _fade > Duration.zero ? 0 : 1, end: 1),
-                duration: _fade,
-                builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
-                child: now,
-              ),
-            ]);
-          }),
-        ),
+      // Its buttons never take the keyboard from the show.
+      descendantsAreFocusable: false,
+      // Nothing under the show answers to a key.
+      onKeyEvent: (_, _) => KeyEventResult.handled,
+      child: ViewAnchor(
+        view: audience == null ? null : View(view: audience, child: _slides()),
+        child: two || _presenter
+            ? PresenterView(
+                palette: widget.palette,
+                show: _show!,
+                started: _time,
+                onRestart: _time.reset,
+                onSwap: two ? _swap : null,
+                onSlidesOnly: two ? null : () => setState(() => _presenter = false))
+            : _slides(),
       ),
     );
   }
