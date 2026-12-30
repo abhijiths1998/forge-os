@@ -8,9 +8,15 @@ import 'package:forge_ui/forge_ui.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
 import '../engine/engine.dart';
+import 'animation_tools.dart';
 import 'borders.dart';
+import 'chart_tools.dart';
 import 'dialogs.dart';
 import 'file_picker.dart';
+import 'headings.dart';
+import 'pivot_tools.dart';
+import 'spelling.dart';
+import 'writer_tools.dart';
 
 /// A toolbar entry. [toggle] is the command whose state lights it.
 class Act {
@@ -132,16 +138,6 @@ class Doer {
     run('.uno:FreezePanes');
     if (back.isNotEmpty) go(back);
   }
-
-  /// Said plainly rather than left to be searched for.
-  Future<void> chartHelp() => ask(
-      context,
-      palette,
-      'Charts cannot be changed here',
-      session.kind == DocKind.sheet
-          ? 'Foundry inserts column charts. To show other cells, delete the chart, select them and insert it again. Its type can only be changed in another program.'
-          : 'Foundry inserts a column chart with sample numbers. Its type and numbers can only be changed in another program.',
-      ['Close']);
 
   /// A column chart: of the selected cells in a sheet, of sample numbers
   /// elsewhere. LibreOffice starts its wizard, which a LibreOfficeKit window
@@ -326,6 +322,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Superscript', Icons.superscript_rounded, '.uno:SuperScript', toggle: '.uno:SuperScript'),
             _u('Subscript', Icons.subscript_rounded, '.uno:SubScript', toggle: '.uno:SubScript'),
             _u('Clear formatting', Icons.format_clear_rounded, '.uno:ResetAttributes'),
+            _look('Format painter', Icons.format_paint_outlined, '.uno:FormatPaintbrush', toggle: '.uno:FormatPaintbrush'),
             _gap,
             ..._align(),
             ..._lists(),
@@ -333,9 +330,11 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           ],
           'Insert': [
             Act('Table', Icons.table_chart_outlined, (d) => d.table(), text: true),
+            Act('Text box or shape', Icons.category_outlined, (d) => d.shapeOrBox(), text: true),
+            Act('Equation', Icons.calculate_outlined, (d) => d.equation(), text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
-            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
+            Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), key: 'Ctrl+Alt+M', text: true),
             _gap,
@@ -343,11 +342,12 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Header', Icons.vertical_align_top_rounded, (d) => d.run('.uno:InsertPageHeader', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
             Act('Footer', Icons.vertical_align_bottom_rounded, (d) => d.run('.uno:InsertPageFooter', {'PageStyle': ('string', d.session.state('.uno:PageStyleName').isEmpty ? 'Default Page Style' : d.session.state('.uno:PageStyleName')), 'On': ('boolean', true)}), text: true),
             _u('Page number', Icons.pin_outlined, '.uno:InsertPageNumberField', text: true),
-            _u('Footnote', Icons.notes_rounded, '.uno:InsertFootnote', text: true),
             Act('Symbol', Icons.emoji_symbols_rounded, (d) => d.symbol()),
           ],
           'Layout': [
             Act('Page setup', Icons.description_outlined, (d) => d.pageSetup(), text: true),
+            Act('Page colour', Icons.format_color_fill_rounded, (d) => d.pageColour(), text: true),
+            Act('Watermark', Icons.water_drop_outlined, (d) => d.watermark(), text: true),
             Act('Columns', Icons.view_column_outlined, (d) => d.columns(), text: true),
             ..._spacing(),
             _gap,
@@ -358,9 +358,18 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Delete row', Icons.delete_sweep_outlined, '.uno:DeleteRows'),
             _u('Delete column', Icons.delete_outline_rounded, '.uno:DeleteColumns'),
             _u('Merge cells', Icons.merge_type_rounded, '.uno:MergeCells'),
+            Act('Table borders', Icons.border_all_rounded, (d) => d.borders()),
+            Act('Cell shading', Icons.format_color_fill_rounded, (d) => d.cellShading()),
+          ],
+          'References': [
+            Act('Table of contents', Icons.toc_rounded, (d) => d.tableOfContents(), text: true),
+            _u('Footnote', Icons.notes_rounded, '.uno:InsertFootnote', text: true),
+            Act('Caption', Icons.label_outline_rounded, (d) => d.caption(), text: true),
+            Act('Cross-reference', Icons.south_east_rounded, (d) => d.crossReference(), text: true),
+            Act('Mail merge', Icons.mail_outline_rounded, (d) => d.mailMergePanel(), text: true),
           ],
           'Review': _review(tracked: true),
-          'View': _view(),
+          'View': [Act('Headings', Icons.segment_rounded, (d) => headingsShown.value = !headingsShown.value, text: true), ..._view()],
         },
       DocKind.sheet => {
           'Home': [
@@ -385,9 +394,10 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Cell style', Icons.style_outlined, (d) => d.style()),
           ],
           'Insert': [
+            Act('Pivot table', Icons.pivot_table_chart_rounded, (d) => d.pivotTable(), text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
-            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
+            Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             Act('Link', Icons.link_rounded, (d) => d.link(), key: 'Ctrl+K', text: true),
             Act('Comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
             _gap,
@@ -435,7 +445,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
-            Act('Change chart type or data', Icons.edit_note_rounded, (d) => d.chartHelp()),
+            Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
             _shape('Ellipse', Icons.circle_outlined, '.uno:BasicShapes.ellipse'),
             _shape('Line', Icons.horizontal_rule_rounded, '.uno:Line'),
@@ -455,6 +465,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
           ],
+          'Animations': [Act('Animations', Icons.animation_rounded, (d) => d.animations(), text: true)],
           'Review': _review(),
         },
     };
@@ -462,7 +473,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
 /// Tracked changes are Writer's alone here: Calc's are not kept in .xlsx and
 /// Impress has none.
 List<Act> _review({bool tracked = false}) => [
-      _look('Spelling', Icons.spellcheck_rounded, '.uno:SpellingAndGrammarDialog', key: 'F7', text: true),
+      Act('Spelling', Icons.spellcheck_rounded, (d) => d.spellingPanel(), key: 'F7', text: true),
       _look('Mark misspellings', Icons.abc_rounded, '.uno:SpellOnline', toggle: '.uno:SpellOnline', text: true),
       Act('New comment', Icons.add_comment_outlined, (d) => d.comment(), text: true),
       if (tracked) ...[
