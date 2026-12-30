@@ -5,14 +5,20 @@
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/arrange.dart';
+import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
+import '../doc/smartart.dart';
+import '../doc/themes.dart';
 import '../engine/engine.dart';
 import 'animation_tools.dart';
 import 'borders.dart';
 import 'chart_tools.dart';
 import 'dialogs.dart';
+import 'master_panel.dart';
 import 'file_picker.dart';
+import 'present.dart';
 import 'headings.dart';
 import 'pivot_tools.dart';
 import 'print.dart';
@@ -76,20 +82,87 @@ class Doer {
     if (c != null) run(command, {arg: ('long', c)});
   }
 
+  /// PowerPoint's Arrange: for the shapes that are selected (Shift+click
+  /// takes several), and the slide's own place.
+  Future<void> arrange() async {
+    final what = await pickOne(context, palette, 'Arrange', [...arrangements.keys, 'Move slide up', 'Move slide down']);
+    if (what == null) return;
+    final command = arrangements[what];
+    if (command != null) {
+      run(command);
+    } else {
+      await session.moveSlide(session.part, session.part + (what == 'Move slide up' ? -1 : 1));
+    }
+  }
+
   Future<void> table() async {
     final v = await prompt(context, palette, 'Insert table', ['Columns', 'Rows'], initial: ['3', '3'], ok: 'Insert');
     if (v == null) return;
     final c = int.tryParse(v[0]) ?? 0, r = int.tryParse(v[1]) ?? 0;
-    if (c > 0 && r > 0 && c <= 64 && r <= 1000) run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)});
+    if (c > 0 && r > 0 && c <= 64 && r <= 1000) {
+      await session.insertPlaced(() => run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)}), 'wide');
+    }
   }
 
   Future<void> picture() async {
     final path = await pickFile(context, palette, title: 'Insert picture', extensions: ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'tif', 'tiff']);
     if (path == null) return;
     try {
-      run('.uno:InsertGraphic', {'FileName': ('string', await session.bring(path))});
+      final url = await session.bring(path);
+      await session.insertPlaced(() => run('.uno:InsertGraphic', {'FileName': ('string', url)}));
     } catch (e) {
       await say('The picture could not be added', '$e');
+    }
+  }
+
+  Future<void> media() async {
+    final path = await pickFile(context, palette, title: 'Insert video or sound', extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'ogg', 'm4a', 'flac']);
+    if (path == null) return;
+    try {
+      final url = await session.bring(path);
+      await session.insertPlaced(() => session.run('.uno:InsertAVMedia', {'URL': ('string', url), 'IsLink': ('boolean', false)}));
+    } catch (e) {
+      await say('It could not be added', '$e');
+    }
+  }
+
+  Future<void> smartArt() async {
+    final kind = await pickOne(context, palette, 'SmartArt', smartKinds.keys.toList());
+    if (kind == null || !context.mounted) return;
+    final typed = await prompt(context, palette, '$kind: the words', [kind == 'Hierarchy' ? 'One a line; indent what goes under' : 'One a line'],
+        initial: [kind == 'Hierarchy' ? 'Lead\n  First\n  Second' : 'First\nSecond\nThird'], ok: 'Insert', lines: 8);
+    final items = smartItems(typed?[0] ?? '');
+    if (items.isEmpty || session.closed) return;
+    // Out of any text first, or it is pasted into the words.
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+    session.engine.key(0, 0, 1281);
+    session.engine.key(1, 0, 1281);
+    // Twips to centimetres.
+    const cm = 2.54 / 1440;
+    final name = '$smartName${smartKinds[kind]}-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+    await session.insertPlaced(() {
+      session.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste(kind, items, session.width * cm * 0.6, session.height * cm * 0.6, name)});
+      session.touched();
+    }, 'box');
+  }
+
+  Future<void> themes() async {
+    if (session.deck == null) return say('Themes', 'Themes are only kept in PowerPoint files (.pptx).');
+    final name = await pickOne(context, palette, 'Themes', slideThemes.keys.toList(), current: session.deck!.theme);
+    if (name == null || session.closed) return;
+    try {
+      await session.applyTheme(name);
+    } on StepError catch (e) {
+      await say('The theme could not be applied', e.message);
+    }
+  }
+
+  Future<void> slideMaster() async {
+    try {
+      await editSlideMaster(context, palette, session);
+    } on StepError catch (e) {
+      await say('The slide master could not be changed', e.message);
     }
   }
 
@@ -147,11 +220,14 @@ class Doer {
   /// elsewhere. LibreOffice starts its wizard, which a LibreOfficeKit window
   /// cannot show, and leaves the chart open for editing: Escape puts it down.
   Future<void> chart() async {
-    run('.uno:InsertObjectChart');
-    await Future<void>.delayed(const Duration(milliseconds: 1500));
-    if (session.closed) return;
-    session.engine.key(0, 0, 1281);
-    session.engine.key(1, 0, 1281);
+    // It opens for editing: once out of that it is picked, and is placed.
+    await session.insertPlaced(() async {
+      run('.uno:InsertObjectChart');
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (session.closed) return;
+      session.engine.key(0, 0, 1281);
+      session.engine.key(1, 0, 1281);
+    }, 'box');
   }
 
   Future<void> insertSheet() async {
@@ -285,8 +361,8 @@ void _nothing(Doer d) {}
 bool isGap(Act a) => identical(a, _gap);
 
 List<Act> _clipboard() => [
-      _u('Undo', Icons.undo_rounded, '.uno:Undo', key: 'Ctrl+Z'),
-      _u('Redo', Icons.redo_rounded, '.uno:Redo', key: 'Ctrl+Y'),
+      Act('Undo', Icons.undo_rounded, (d) => d.run('.uno:Undo'), key: 'Ctrl+Z'),
+      Act('Redo', Icons.redo_rounded, (d) => d.run('.uno:Redo'), key: 'Ctrl+Y'),
       _gap,
     ];
 
@@ -458,6 +534,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Duplicate', Icons.copy_rounded, '.uno:DuplicatePage', text: true),
             _u('Delete slide', Icons.delete_outline_rounded, '.uno:DeletePage'),
             Act('Layout', Icons.dashboard_outlined, (d) => d.layout(), text: true),
+            Act('Arrange', Icons.align_horizontal_left_rounded, (d) => d.arrange(), text: true),
             _gap,
             ..._character(),
             ..._align(),
@@ -466,6 +543,8 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Insert': [
             _u('Text box', Icons.text_fields_rounded, '.uno:Text?CreateDirectly:bool=true', text: true),
             Act('Picture', Icons.image_outlined, (d) => d.picture(), text: true),
+            Act('Video or sound', Icons.movie_outlined, (d) => d.media(), text: true),
+            Act('SmartArt', Icons.account_tree_outlined, (d) => d.smartArt(), text: true),
             Act('Chart', Icons.bar_chart_rounded, (d) => d.chart(), text: true),
             Act('Change chart', Icons.edit_note_rounded, (d) => d.changeChart(), text: true),
             _shape('Rectangle', Icons.rectangle_outlined, '.uno:BasicShapes.rectangle'),
@@ -481,9 +560,17 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
             _u('Bring forward', Icons.flip_to_front_rounded, '.uno:Forward'),
             _u('Send back', Icons.flip_to_back_rounded, '.uno:Backward'),
           ],
-          // No master slide view (the engine paints the ordinary slides there),
-          // and no transitions (.uno:SlideTransition saves none).
+          'Slide show': [
+            Act('From the start', Icons.play_arrow_rounded, (d) => present(d.context, d.session), key: 'F5', text: true),
+            Act('From this slide', Icons.play_circle_outline_rounded, (d) => present(d.context, d.session, from: d.session.part), key: 'Shift+F5', text: true),
+            Act('Presenter view', Icons.co_present_rounded, (d) => present(d.context, d.session, from: d.session.part, presenter: true), key: 'Alt+F5', text: true),
+          ],
+          // Its toolbar and gallery are in transition_panel.dart.
+          'Transitions': [],
+          // No master slide view (the engine paints the ordinary slides there).
           'Design': [
+            Act('Themes', Icons.palette_outlined, (d) => d.themes(), text: true),
+            Act('Slide master', Icons.auto_awesome_mosaic_outlined, (d) => d.slideMaster(), text: true),
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
           ],

@@ -497,6 +497,9 @@ void command(const std::vector<std::string>& a) {
       settle();
       sendSize();
     }
+  } else if (c == "repaint") {
+    // A shape moved or changed through UNO may leave its old picture behind.
+    invalidate("EMPTY");
   } else if (c == "values") {
     settle();
     std::string v = take(k->getCommandValues(g_doc, str(a, 2)));
@@ -607,7 +610,10 @@ void command(const std::vector<std::string>& a) {
     docSize(dw, dh);
     if (part < 0 || part >= k->getParts(g_doc) || dw <= 0) return;
     std::vector<unsigned char> px(static_cast<size_t>(w) * h * 4, 0);
+    const bool other = g_type == LOK_DOCTYPE_PRESENTATION && part != g_part;
+    if (other) keepPicked(g_program, true);
     k->paintPartTile(g_doc, px.data(), part, 0, w, h, 0, 0, dw, dh);
+    if (other) keepPicked(g_program, false);
     if (k->getTileMode(g_doc) == LOK_TILEMODE_BGRA)
       for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
     int32_t head[7] = {0, w, h, 0, 0, 0, part};

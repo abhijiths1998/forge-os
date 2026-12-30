@@ -8,10 +8,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:foundry/doc/deck.dart';
+import 'package:foundry/doc/smartart.dart';
+import 'package:foundry/doc/transitions.dart';
 import 'package:foundry/doc/merge.dart';
 import 'package:foundry/doc/sheet_ops.dart';
 import 'package:foundry/doc/sheet_uno.dart';
 import 'package:foundry/engine/engine.dart';
+import 'package:foundry/doc/arrange.dart';
 import 'package:foundry/ui/borders.dart';
 
 late final EngineSpec spec;
@@ -25,6 +29,10 @@ class Doc {
   final String ext;
   final callbacks = <(int, String)>[];
 
+  /// A presentation's slide names, and what the app keeps beside them.
+  var names = <String>[];
+  Deck? deck;
+
   static Future<Doc> open(String load, String ext, {Directory? dir}) async {
     final d = dir ?? Directory.systemTemp.createTempSync('foundry-cov-');
     File('${d.path}/pic.png').writeAsBytesSync(png);
@@ -32,6 +40,7 @@ class Doc {
     final doc = Doc._(e, d, ext);
     final loaded = Completer<void>();
     e.events.listen((v) {
+      if (v['ev'] == 'size') doc.names = [...?(v['names'] as List?)?.cast<String>()];
       if (v['ev'] == 'cb') doc.callbacks.add((v['type'] as int, v['data'] as String));
       if (v['ev'] == 'exit' && v['code'] != 0) stderr.writeln('ENGINE $ext ${DateTime.now()} $v ${e.errors.join()}');
       if (v['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete();
@@ -83,7 +92,11 @@ class Doc {
     await wait();
     final error = await engine.save(name, as ?? ext, (as ?? ext) == 'csv' ? '44,34,76' : '');
     if (error != null) throw StateError(error);
-    return File('${dir.path}/$name');
+    final made = File('${dir.path}/$name');
+    // As the app's own save does.
+    final whole = as == null && ext == 'pptx' ? deck?.patch(made.readAsBytesSync(), names) : null;
+    if (whole != null) made.writeAsBytesSync(whole);
+    return made;
   }
 
   bool get dialog => callbacks.any((c) => c.$1 == 36 && c.$2.contains('created'));
@@ -584,10 +597,44 @@ final features = <Feature>[
   }, 'SAY', r'ppt/notesSlides/.*\.xml'),
   show('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'ppt/comments/.*\.xml'),
   show('Slide size', (d) async => d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 25400), 'AttributePageSize.Height': ('long', 19050)}), 'sldSz cx="9144000" cy="6858000"', r'ppt/presentation\.xml'),
-  show('Transitions', (d) async => d.uno('.uno:SlideTransition', {'TransitionType': ('short', 37)}),
-      // Every slide is written with an empty <p:transition>: only one with an
-      // effect inside counts.
-      r'<p:transition[^>]*><p:(fade|wipe|push|dissolve)'),
+  show('Transitions', (d) async => d.deck = (Deck(owns: true)..byName[d.names.first] = Transition('push', options: {'dir': 'u'})), '<p:push dir="u"/>'),
+  show('Align, distribute and group objects', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    // Two shapes, apart: then left edges together, and the two grouped.
+    for (final (command, arrow) in [('.uno:BasicShapes.rectangle', 1026), ('.uno:BasicShapes.ellipse', 1027)]) {
+      d.uno(command);
+      await d.wait(500);
+      for (var i = 0; i < 40; i++) {
+        d.key(arrow);
+      }
+      d.key(1281);
+      await d.wait(300);
+    }
+    d.uno('.uno:SelectAll');
+    d.uno(arrangements['Align left']!);
+    await d.wait();
+    d.uno(arrangements['Group']!);
+  }, r'<p:grpSp>.*<a:off x="(\d+)" y="\d+"/>(?:(?!<a:off).)*<a:ext.*<p:sp>.*<a:off x="\1" y="\d+"/>.*<p:sp>.*<a:off x="\1" '),
+  show('Reorder slides by dragging', (d) async {
+    d.uno('.uno:AssignLayout', {'WhatLayout': ('long', 20)});
+    d.uno('.uno:InsertPage');
+    await d.wait();
+    d.uno('.uno:BasicShapes.ellipse');
+    await d.wait(500);
+    d.key(1281);
+    // What dragging the second slide to the front does.
+    d.uno('.uno:MovePageUp');
+  }, 'prst="ellipse"', r'ppt/slides/slide1\.xml'),
+  show('Video and sound', (d) async {
+    Process.runSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-t', '1', '-pix_fmt', 'yuv420p', '${d.dir.path}/clip.mp4']);
+    d.uno('.uno:InsertAVMedia', {'URL': ('string', 'file:///work/clip.mp4'), 'IsLink': ('boolean', false)});
+    await d.wait(2500);
+  }, '<a:videoFile r:link'),
+  show('SmartArt', (d) async {
+    d.deck = Deck(owns: true);
+    d.engine.paste({'application/x-openoffice-drawing;windows_formatname="Drawing Format"': smartPaste('Basic process', smartItems('Plan\nBuild'), 20, 11, '${smartName}process1-cov')});
+    await d.wait(1500);
+  }, 'drawingml/2006/diagram'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
     await d.wait(800);
@@ -663,7 +710,9 @@ Future<String> test(Feature f) async {
     if (!found.hasMatch(parts(saved, check.$1))) return 'missing|not in the saved .$ext';
     final dir = Directory.systemTemp.createTempSync('foundry-cov-');
     saved.copySync('${dir.path}/in.$ext');
+    final kept = doc.deck == null ? null : Deck.prepare(File('${dir.path}/in.$ext'));
     again = await Doc.open('in.$ext', ext, dir: dir);
+    again.deck = kept?..bind(again.names);
     final second = await again.save();
     if (!found.hasMatch(parts(second, check.$1))) return 'partly|saved, but lost on opening and saving again';
     return 'works|in .$ext, and still there after reopening';

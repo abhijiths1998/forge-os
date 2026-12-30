@@ -14,8 +14,8 @@ what people use; it is not a survey.
 |---|---|---|---|---|---|
 | Typecast | 54 | 0 | 0 | 54 | 100 % |
 | Lattice | 43 | 0 | 0 | 43 | 100 % |
-| Showpiece | 18 | 3 | 8 | 29 | 62 % |
-| **All** | 115 | 3 | 8 | 126 | **91 %** |
+| Showpiece | 29 | 0 | 0 | 29 | 100 % |
+| **All** | 126 | 0 | 0 | 126 | **100 %** |
 
 Only "works" is counted.
 
@@ -124,8 +124,12 @@ Only "works" is counted.
 | Showpiece | Speaker notes | works | in .pptx, and still there after reopening |
 | Showpiece | Comment | works | in .pptx, and still there after reopening |
 | Showpiece | Slide size | works | in .pptx, and still there after reopening |
-| Showpiece | Transitions | missing | not in the saved .pptx |
-| Showpiece | Animations | works | in .pptx, and still there after reopening |
+| Showpiece | Transitions | works | in .pptx, and still there after reopening |
+| Showpiece | Align, distribute and group objects | works | in .pptx, and still there after reopening |
+| Showpiece | Reorder slides by dragging | works | in .pptx, and still there after reopening |
+| Showpiece | Video and sound | works | in .pptx, and still there after reopening; plays in the show on a click or Alt+P (ffmpeg, boxed); the sound was not heard in the test desktop |
+| Showpiece | SmartArt | works | in .pptx, and still there after reopening: list, process, cycle and hierarchy inserted as real diagrams, their words editable; a file's own SmartArt is kept. Not tried in PowerPoint |
+| Showpiece | Animations | works | in .pptx, and still there after reopening (entrances: appear and fade) |
 | Showpiece | Change a chart's type or numbers | works | in .pptx, and still there after reopening |
 
 ## The rest
@@ -144,16 +148,12 @@ Only "works" is counted.
 | Lattice | Column letters and row numbers, resizing | works | by hand: click, drag a column and a row edge, double click to fit |
 | Lattice | Print | works | the PDF for the printer holds the print area and nothing outside it |
 | Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
-| Showpiece | Presenter view on a second screen | missing | not built |
-| Showpiece | Play transitions | partly | by hand: a fade from the file fades in the show; a cut is instant; wipe, push and every other kind also play as a fade |
-| Showpiece | Keep transitions from a file | partly | fade and wipe are kept; a plain cut is dropped, and saving says so first |
-| Showpiece | SmartArt | missing | not built |
-| Showpiece | Video and sound | missing | not built |
-| Showpiece | Align, distribute and group objects | missing | not built |
-| Showpiece | Reorder slides by dragging | missing | not built |
-| Showpiece | Themes | missing | not built |
-| Showpiece | Master slides | missing | the window painted ordinary slides in master view, so the buttons were removed |
-| Showpiece | Print | partly | nothing was printed |
+| Showpiece | Presenter view on a second screen | works | by hand on the test desktop with two screens: Alt+F5 or Present, current and next slide, notes, clock, time spent, swap, Esc, a screen taken away; with one screen, V |
+| Showpiece | Play transitions | works | test/show_test.dart: every kind draws as itself; by hand: seen playing in the show |
+| Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
+| Showpiece | Themes | works | test/showpiece_test.dart and by hand: five themes (colours, fonts, background) put on the master slides and into the file's theme part, kept after reopening, undone and redone. Slides and text given their own colours keep them. Not tried in PowerPoint |
+| Showpiece | Master slides | works | test/showpiece_test.dart and by hand: Design > Slide master (a panel with a live preview, not a master view, which the engine cannot paint) sets title and text fonts and colours, background, a logo picture and where the title and text go; written to slideMaster and slideLayout, followed by the slides, undone and redone. Not tried in PowerPoint |
+| Showpiece | Print | works | by hand: Ctrl+P and File > Print to a stand-in `lp`; the PDF it was given holds every slide, one a page, with its words. No handouts or notes pages (the panel offers none); no real printer |
 
 ## Clicked by hand
 

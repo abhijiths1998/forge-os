@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'doc/deck.dart';
+import 'doc/deck_session.dart';
 import 'doc/fidelity.dart';
 import 'doc/files.dart';
 import 'doc/keys.dart';
@@ -33,6 +35,7 @@ import 'ui/sheet_panels.dart';
 import 'ui/sheet_tools.dart';
 import 'ui/start.dart';
 import 'ui/templates.dart';
+import 'ui/transition_panel.dart';
 
 void main(List<String> args) => runApp(FoundryApp(args: args));
 
@@ -59,6 +62,7 @@ class _FoundryAppState extends State<FoundryApp> {
   ForgePalette _p = ForgePalette.current();
   final _navigator = GlobalKey<NavigatorState>();
   final _pageFocus = FocusNode(debugLabel: 'page');
+  final _panelFocus = FocusNode(debugLabel: 'transitions');
   final _tabs = <Tab>[];
   int _active = -1; // the start screen
   DocKind? _only;
@@ -277,6 +281,14 @@ class _FoundryAppState extends State<FoundryApp> {
       final go = await ask(_ctx, _p, 'Save as .$to?', warning, ['Cancel', 'Save']);
       if (go != 'Save') return false;
     }
+    if (s.deck?.hasAny(s.parts) ?? false) {
+      final why = !deckFormats.contains(to)
+          ? 'Transitions are only kept in PowerPoint files (.pptx).'
+          : s.password.isNotEmpty
+              ? 'A locked presentation cannot be given its transitions: save it without the password to keep them.'
+              : null;
+      if (why != null && await ask(_ctx, _p, 'Save without the transitions?', why, ['Cancel', 'Save']) != 'Save') return false;
+    }
     if (s.password.isNotEmpty && !lockable.contains(to)) {
       final go = await ask(_ctx, _p, 'Save without the password?', 'A .$to file cannot be locked: anyone could read it.', ['Cancel', 'Save']);
       if (go != 'Save') return false;
@@ -440,7 +452,7 @@ class _FoundryAppState extends State<FoundryApp> {
     // it when it gets to the command.
     final name = 'pasted-${DateTime.now().microsecondsSinceEpoch}.png';
     File('${s.recovery.directory.path}/$name').writeAsBytesSync(png);
-    s.run('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/$name')});
+    await s.insertPlaced(() => s.run('.uno:InsertGraphic', {'FileName': ('string', 'file:///work/$name')}));
     return true;
   }
 
@@ -586,10 +598,17 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.tab) run = () => _switch((_active + (shift ? _tabs.length - 1 : 1)) % _tabs.length);
       }
     } else if (s != null) {
+      // PowerPoint's Alt+K: the transitions, with the keyboard in them.
+      if (hw.isAltPressed && k == LogicalKeyboardKey.keyK && s.deck != null) {
+        run = () {
+          setState(() => _group = 'Transitions');
+          WidgetsBinding.instance.addPostFrameCallback((_) => _panelFocus.requestFocus());
+        };
+      }
       // Alt+Down opens the list of a cell that has one, as in Excel.
       if (hw.isAltPressed && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
-      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
+      if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift || hw.isAltPressed ? s.part : 0, presenter: hw.isAltPressed, palette: _p);
       if (k == LogicalKeyboardKey.f7 && s.kind == DocKind.text) run = () => Doer(_ctx, _p, s).spellingPanel();
     }
     if (run == null) return KeyEventResult.ignored;
@@ -672,6 +691,7 @@ class _FoundryAppState extends State<FoundryApp> {
       return null;
     }
     if (kind == DocKind.slides && k == LogicalKeyboardKey.keyM) return '.uno:InsertPage';
+    if (kind == DocKind.slides && k == LogicalKeyboardKey.keyG) return shift ? '.uno:FormatUngroup' : '.uno:FormatGroup';
     if (k == LogicalKeyboardKey.keyL) return '.uno:LeftPara';
     if (k == LogicalKeyboardKey.keyE) return '.uno:CenterPara';
     if (k == LogicalKeyboardKey.keyR) return '.uno:RightPara';
@@ -903,7 +923,9 @@ class _FoundryAppState extends State<FoundryApp> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-              child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
+              child: group == 'Transitions' && s.deck != null
+                  ? TransitionBar(palette: _p, session: s, page: _pageFocus)
+                  : Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 1, runSpacing: 2, children: [for (final a in groups[group]!) _toolButton(a, d)]),
             ),
             if (_find) FindBar(palette: _p, session: s, replace: _replace, onClose: () {
               setState(() => _find = false);
@@ -928,6 +950,17 @@ class _FoundryAppState extends State<FoundryApp> {
                     child: _page(tab),
                   ),
                 ),
+                if (group == 'Transitions' && s.deck != null)
+                  TransitionPanel(
+                      key: ValueKey('transitions ${s.engine.pid}'),
+                      palette: _p,
+                      session: s,
+                      page: _pageFocus,
+                      focus: _panelFocus,
+                      onClose: () {
+                        setState(() => _group = 'Home');
+                        _pageFocus.requestFocus();
+                      }),
                 if (_review)
                   ReviewPanel(palette: _p, session: s, page: _pageFocus, onClose: () {
                     setState(() => _review = false);

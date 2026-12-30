@@ -25,6 +25,10 @@ class ViewState extends ChangeNotifier {
   Size frozenTwips = Size.zero;
   bool fitted = false;
 
+  /// The zoom a slide was last fitted at: while it is still that, it is fitted
+  /// again when the room changes, as when a panel opens beside it.
+  double? fit;
+
   /// Twips across one 512 px tile.
   int get tileTwips => max(32, (512 * 1440 / (96 * zoom * dpr)).round());
 
@@ -332,12 +336,15 @@ class _DocViewState extends State<DocView> {
       v.size = box.biggest;
       v.dpr = dpr;
       if (s.width <= 0) return Center(child: CircularProgressIndicator(color: p.accent));
-      if (!v.fitted) {
+      final slide = s.kind == DocKind.slides;
+      if (!v.fitted || slide && v.zoom == v.fit) {
         // A page wider than the window, or a slide, is fitted to it.
         v.fitted = true;
         final wide = (v.size.width - 48) / (s.width * 96 / 1440);
         if (s.kind == DocKind.slides) {
-          v.zoom = min(wide, (v.size.height - 48) / (s.height * 96 / 1440)).clamp(0.25, 3.0);
+          final z = min(wide, (v.size.height - 48) / (s.height * 96 / 1440)).clamp(0.25, 3.0);
+          if (z != v.zoom) v.scroll = Offset.zero;
+          v.zoom = v.fit = z;
         } else if (s.kind == DocKind.text) {
           v.zoom = wide.clamp(0.25, 1.2);
         }

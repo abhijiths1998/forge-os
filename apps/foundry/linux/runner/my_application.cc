@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "screens.h"
 #include "tiles.h"
 
 struct _MyApplication {
@@ -128,6 +129,7 @@ static void create_window(MyApplication* self) {
   gtk_widget_realize(GTK_WIDGET(view));
   forge_window_channel(window, view);
   forge_tiles_channel(view);
+  screens_channel(window, view);
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->channel = fl_method_channel_new(

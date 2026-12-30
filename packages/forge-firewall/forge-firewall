@@ -59,6 +59,17 @@ save_conf() {
     mv "$conf.new" "$conf"
 }
 
+# The ports sshd is set to listen on: numbers only, 22 when none is named.
+ssh_ports() {
+    local ports
+    ports=$(cat "$R"/etc/ssh/sshd_config "$R"/etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk '
+        { sub(/#.*/, ""); gsub(/[="]/, " "); word = tolower($1); port = "" }
+        word == "port" { port = $2 }
+        word == "listenaddress" && ($2 ~ /^\[.*\]:[0-9]+$/ || $2 ~ /^[^:]+:[0-9]+$/) { port = $2; sub(/.*:/, "", port) }
+        port ~ /^[0-9]+$/ && port + 0 >= 1 && port + 0 <= 65535 && !seen[port + 0]++ { print port + 0 }' | paste -sd,) || true
+    echo "${ports:-22}"
+}
+
 # The table, as one change: loaded whole or not at all.
 rules() {
     cat <<'NFT'
@@ -96,7 +107,7 @@ NFT
     fi
     if [[ ${opt[ssh]} == yes ]]; then
         echo '        # Remote login.'
-        echo '        tcp dport 22 accept'
+        echo "        tcp dport { $(ssh_ports) } accept"
     fi
     printf '    }\n}\n'
 }

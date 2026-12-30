@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import '../doc/deck_session.dart';
 import '../doc/functions.dart';
 import '../doc/keys.dart';
 import '../doc/session.dart';
@@ -459,17 +460,31 @@ class SlideList extends StatelessWidget {
     final aspect = s.height > 0 ? s.width / s.height : 16 / 9;
     return SizedBox(
       width: 170,
-      child: ListView.builder(
+      // Dragged, as in PowerPoint; "Arrange" moves them from the keyboard.
+      child: ReorderableListView.builder(
         padding: const EdgeInsets.all(8),
+        buildDefaultDragHandles: false,
         itemCount: s.parts.length,
+        onReorderItem: s.moveSlide,
         itemBuilder: (context, i) {
           final picture = s.thumbnails[i];
-          return Padding(
+          return ReorderableDragStartListener(
+            key: ValueKey(i),
+            index: i,
+            child: Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: InkWell(
               onTap: () => s.setPart(i),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SizedBox(width: 20, child: Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText))),
+                SizedBox(
+                  width: 20,
+                  child: Column(children: [
+                    Text('${i + 1}', style: TextStyle(fontSize: 11.5, color: p.dimText)),
+                    // As PowerPoint's star: this one has a transition.
+                    if (s.transitionAt(i) != null)
+                      Padding(padding: const EdgeInsets.only(top: 4), child: Icon(Icons.auto_awesome_motion_rounded, size: 13, color: p.accent, semanticLabel: 'Has a transition')),
+                  ]),
+                ),
                 Expanded(
                   child: AspectRatio(
                     aspectRatio: aspect,
@@ -482,7 +497,7 @@ class SlideList extends StatelessWidget {
                 ),
               ]),
             ),
-          );
+          ));
         },
       ),
     );

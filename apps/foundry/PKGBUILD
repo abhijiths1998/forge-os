@@ -10,7 +10,7 @@ url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later' 'MPL-2.0')
 # libreoffice is the engine; bubblewrap boxes it; lp (cups) prints.
 depends=('gtk3' 'libreoffice-fresh' 'bubblewrap' 'ttf-liberation')
-optdepends=('cups: printing' 'hunspell-en_us: spelling (English)')
+optdepends=('ffmpeg: video and sound in a slide show' 'libpulse: their sound' 'cups: printing' 'hunspell-en_us: spelling (English)')
 makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 
