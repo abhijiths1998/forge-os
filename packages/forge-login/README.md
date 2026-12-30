@@ -10,7 +10,8 @@ changes nothing.
 | `forge-login status` | `forge`, `sddm`, `other` or `fallback` |
 | `forge-login autologin USER [SESSION]` / `off` | autologin under greetd |
 
-Each switch replaces `display-manager.service` in one step, so a power cut
+Each switch makes the new `display-manager.service` link beside the old one
+and renames it over, so a power cut
 leaves one login screen or the other. `enable` is safe to repeat.
 
 **Who calls `enable`:** Rekindle, once an update is marked good (again at each

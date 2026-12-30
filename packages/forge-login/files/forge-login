@@ -133,12 +133,22 @@ autologin() { # user session | off
     write_config "$1" "$session"
 }
 
-# The display manager from the next start, in one step: `enable --force`
-# renames the new link over the old, so there is never none, whatever cuts it
+# The display manager from the next start: the new link is made beside the
+# old one and renamed over it, so that there is never none, whatever cuts this
 # short. (Never `disable` the old one first; it is only its link.)
 choose() {
-    systemctl enable --force "$1" || return 1
+    local unit=$1 d file="" link=$R/etc/systemd/system/display-manager.service
+    for d in etc/systemd/system usr/local/lib/systemd/system usr/lib/systemd/system; do
+        # A masked unit is a link to /dev/null, not a file.
+        [[ -f $R/$d/$unit ]] && { file=/$d/$unit; break; }
+    done
+    [[ -n $file ]] || return 1
+    ln -sfn "$file" "$link.new" || return 1
+    mv -Tf "$link.new" "$link" || return 1
     sync
+    # Whatever else its [Install] asks for, and systemd told.
+    systemctl enable "$unit" >/dev/null 2>&1 || true
+    systemctl daemon-reload >/dev/null 2>&1 || true
 }
 
 ready() {
@@ -160,6 +170,7 @@ enable)
     install -d -m 755 "$S" "$S/users"
     [[ -n $R ]] || systemd-tmpfiles --create forge-login.conf
     folders
+    install -d -m 755 "$R/etc/systemd/system"
     rm -f "$S/fallback" "$S/failures" "$S/greeter/up" "$S/greeter/tried"
     was=$(current)
     # Safe to repeat: chosen already, only what is missing is made.

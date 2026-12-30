@@ -21,8 +21,7 @@ cat >"$W/bin/systemctl" <<STUB
 echo "\$*" >>"$W/calls"
 link=$R/etc/systemd/system/display-manager.service
 case \$1 in
-enable) [[ -e $W/refuse-\${!#} ]] && exit 1
-    [[ \${!#} == getty@* ]] || ln -sfn "/usr/lib/systemd/system/\${!#}" "\$link" ;;
+enable) [[ \${!#} == getty@* ]] || ln -sfn "/usr/lib/systemd/system/\${!#}" "\$link" ;;
 disable) [[ \$(basename "\$(readlink "\$link" 2>/dev/null)") != "\$2" ]] || rm -f "\$link" ;;
 esac
 exit 0
@@ -44,7 +43,7 @@ chmod +x "$W"/bin/{systemctl,getent,greetd,hearth-comp,systemd-cat}
 export PATH=$W/bin:$PATH
 
 fresh() {
-    rm -rf "$R" "$W/calls" "$W"/refuse-* "$W/rows" "$W/nobody"
+    rm -rf "$R" "$W/calls" "$W/rows" "$W/nobody"
     mkdir -p "$R/usr/lib/systemd/system"
     : >"$R/usr/lib/systemd/system/sddm.service"; : >"$R/usr/lib/systemd/system/forge-greetd.service"
     mkdir -p "$R/etc/systemd/system" "$R/etc/pam.d" "$R/etc/sddm.conf.d" "$R/usr/share/wayland-sessions"
@@ -103,8 +102,8 @@ fresh
 rm "$R/etc/pam.d/forge-greetd"
 is "without PAM files" "1 sddm" "$(forge-login enable >/dev/null 2>&1; echo $?) $(forge-login status)"
 fresh
-: >"$W/refuse-forge-greetd.service"
-is "systemd refuses" "1 sddm" "$(forge-login enable >/dev/null 2>&1; echo $?) $(forge-login status)"
+ln -sfn /dev/null "$R/usr/lib/systemd/system/forge-greetd.service"
+is "a masked unit is not chosen" "1 sddm" "$(forge-login enable >/dev/null 2>&1; echo $?) $(forge-login status)"
 
 # --- nobody to list ---
 fresh
