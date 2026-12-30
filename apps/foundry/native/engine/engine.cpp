@@ -15,6 +15,8 @@
 #include <LibreOfficeKit/LibreOfficeKitEnums.h>
 #include <LibreOfficeKit/LibreOfficeKitInit.h>
 
+#include "steps.h"
+
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -54,7 +56,7 @@ std::atomic<long long> g_heard{0};
 int g_wake[2] = {-1, -1};
 LibreOfficeKit* g_office = nullptr;
 LibreOfficeKitDocument* g_doc = nullptr;
-std::string g_work, g_file, g_url, g_password;
+std::string g_work, g_file, g_url, g_password, g_program;
 std::string g_input;
 bool g_eof = false;
 int g_type = 0;
@@ -340,6 +342,81 @@ void confirmCsvBox(const char* payload) {
     g_doc->pClass->postWindowKeyEvent(g_doc, window, type, 13, 1280);
 }
 
+/// The unsigned number after `"id"` in a window callback.
+unsigned windowId(const char* payload) {
+  const char* id = strstr(payload, "\"id\"");
+  if (!id) return 0;
+  id += 4;
+  while (*id && !isdigit(static_cast<unsigned char>(*id))) ++id;
+  return strtoul(id, nullptr, 10);
+}
+
+void windowKey(unsigned window, int character, int code) {
+  for (int type : {LOK_KEYEVENT_KEYINPUT, LOK_KEYEVENT_KEYUP})
+    g_doc->pClass->postWindowKeyEvent(g_doc, window, type, character, code);
+}
+
+std::set<unsigned> g_boxes;  // open ones that are the engine's to answer
+// The entry rule of the cell the cursor was on when an entry could last have
+// been committed. By the time a rule's box is heard of, the cursor has moved.
+std::vector<std::string> g_rule;
+
+void rememberRule() {
+  if (g_type != LOK_DOCTYPE_SPREADSHEET || !g_boxes.empty()) return;
+  std::vector<std::string> rule;
+  try {
+    rule = runStep(g_program, {"box"});
+  } catch (const std::exception&) {
+  }
+  std::lock_guard<std::mutex> hold(g_state);
+  g_rule = rule;
+}
+
+/// Enter, Tab and the keys that move the cursor, modifiers aside.
+bool commits(long code) {
+  code &= 0xfff;
+  return code == 1280 || code == 1282 || (code >= 1024 && code <= 1031);
+}
+
+/// A spreadsheet's dialogs are let open (see load): in LibreOffice's silent
+/// mode a refused cell entry never finishes, and the formula bar stays dead.
+/// Its message boxes are taken here and never reach the app as windows. A validation
+/// rule's box is told to the app in the rule's own words and answered as its
+/// style says; a warning's answer is the person's. Any other message box is turned
+/// down, as silent mode did. True if the callback was such a box's.
+bool sheetBox(const char* payload) {
+  unsigned window = windowId(payload);
+  if (g_boxes.count(window)) {
+    if (strstr(payload, "\"close\"")) g_boxes.erase(window);
+    return true;
+  }
+  if (!strstr(payload, "\"created\"") || !strstr(payload, "\"dialog\"")) return false;
+  // The wizard a new chart opens: silent mode kept the chart, so it is
+  // finished (Enter); turning it down would take the chart away again.
+  const bool wizard = strstr(payload, "\"Chart Wizard\"") != nullptr;
+  // A window built from a layout names itself; the message boxes this is for
+  // do not. Any other such window is the app's to show, as it was before.
+  if (!wizard && strstr(payload, "\"unique_id\"")) return false;
+  g_boxes.insert(window);
+  std::vector<std::string> rule;
+  {
+    std::lock_guard<std::mutex> hold(g_state);
+    rule = g_rule;
+  }
+  if (wizard || rule.size() != 3) {
+    if (wizard)
+      windowKey(window, 13, 1280);
+    else
+      windowKey(window, 27, 1281);
+    return true;
+  }
+  const bool ask = rule[0] == "warning";
+  json("{\"ev\":\"box\",\"window\":" + std::to_string(window) + ",\"style\":" + quote(rule[0].c_str()) +
+       ",\"title\":" + quote(rule[1].c_str()) + ",\"text\":" + quote(rule[2].c_str()) + "}");
+  if (!ask) windowKey(window, 13, 1280);
+  return true;
+}
+
 void documentCallback(int type, const char* payload, void*) {
   g_heard = now();
   if (type == LOK_CALLBACK_INVALIDATE_TILES) {
@@ -350,6 +427,7 @@ void documentCallback(int type, const char* payload, void*) {
     confirmCsvBox(payload);
     return;
   }
+  if (type == LOK_CALLBACK_WINDOW && payload && g_type == LOK_DOCTYPE_SPREADSHEET && sheetBox(payload)) return;
   json("{\"ev\":\"cb\",\"type\":" + std::to_string(type) + ",\"data\":" + quote(payload) + "}");
   if (type == LOK_CALLBACK_DOCUMENT_SIZE_CHANGED && g_doc) sendSize();
 }
@@ -394,11 +472,13 @@ void command(const std::vector<std::string>& a) {
     k->setClientVisibleArea(g_doc, g_view.x * t, g_view.y * t, g_view.w * t, g_view.h * t);
     wantTiles();
   } else if (c == "key") {
+    if (num(a, 1) == LOK_KEYEVENT_KEYINPUT && commits(num(a, 3))) rememberRule();
     g_input_at = now();
     k->postKeyEvent(g_doc, num(a, 1), num(a, 2), num(a, 3));
   } else if (c == "text") {
     k->postWindowExtTextInputEvent(g_doc, 0, num(a, 1), str(a, 2));
   } else if (c == "mouse") {
+    if (num(a, 1) == LOK_MOUSEEVENT_MOUSEBUTTONDOWN) rememberRule();
     g_input_at = now();
     k->postMouseEvent(g_doc, num(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5), num(a, 6));
   } else if (c == "sel") {
@@ -409,6 +489,7 @@ void command(const std::vector<std::string>& a) {
     k->resetSelection(g_doc);
   } else if (c == "uno") {
     afterInput();
+    rememberRule();
     k->postUnoCommand(g_doc, str(a, 1), a.size() > 2 && !a[2].empty() ? a[2].c_str() : nullptr, num(a, 3) != 0);
     // The page's width changes with the comments beside it, unannounced.
     if (strcmp(str(a, 1), ".uno:ShowAnnotations") == 0) {
@@ -419,6 +500,12 @@ void command(const std::vector<std::string>& a) {
     settle();
     std::string v = take(k->getCommandValues(g_doc, str(a, 2)));
     json("{\"ev\":\"values\",\"id\":" + std::to_string(num(a, 1)) + ",\"data\":" + quote(v.c_str()) + "}");
+  } else if (c == "box") {
+    // The person's answer to a warning: keep what was typed, or not.
+    unsigned window = num(a, 1);
+    if (!g_boxes.count(window)) return;
+    if (num(a, 2) != 0) windowKey(window, 9, 1282);  // Tab: to the button that keeps it
+    windowKey(window, 13, 1280);
   } else if (c == "part") {
     if (g_type == LOK_DOCTYPE_TEXT) return;  // its parts are pages
     g_part = num(a, 1);
@@ -482,6 +569,21 @@ void command(const std::vector<std::string>& a) {
     }
     json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
          ",\"error\":" + quote(error.c_str()) + "}");
+  } else if (c == "step") {
+    // step <id> <name> <arguments…>: one of Foundry's own (steps.h).
+    afterInput();
+    settle();
+    std::string data, error;
+    try {
+      for (const std::string& line : runStep(g_program, {a.begin() + std::min<size_t>(2, a.size()), a.end()}))
+        data += (data.empty() ? "" : ",") + quote(line.c_str());
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    settle();
+    json("{\"ev\":\"step\",\"id\":" + std::to_string(num(a, 1)) + ",\"error\":" + quote(error.c_str()) +
+         ",\"data\":[" + data + "]}");
+    sendSize();
   } else if (c == "state") {
     sendSize();
   } else if (c == "thumb") {
@@ -614,6 +716,10 @@ void load() {
       "{\".uno:Author\":{\"type\":\"string\",\"value\":\"You\"},"
       "\".uno:SpellOnline\":{\"type\":\"boolean\",\"value\":true}}");
   g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
+  // "Batch" also turns every dialog down unseen, for the whole process.
+  if (g_type == LOK_DOCTYPE_SPREADSHEET)
+    if (void* set = dlsym(RTLD_DEFAULT, "_ZN11Application19SetDialogCancelModeE16DialogCancelMode"))
+      reinterpret_cast<void (*)(int)>(set)(0);
   // LibreOffice draws a text's comments beside the page, badly: the app has a
   // panel for them. The page is narrower once they are gone, so that is
   // waited for before the size is told.
@@ -697,6 +803,7 @@ int main(int argc, char** argv) {
   setenv("SAL_USE_VCLPLUGIN", "svp", 1);
   const char* program = getenv("FOUNDRY_LO_PROGRAM");
   if (!program) program = "/usr/lib/libreoffice/program";
+  g_program = program;
   g_office = lok_init_2(program, ("file://" + g_work + "/profile").c_str());
   if (!g_office) {
     json("{\"ev\":\"failed\",\"error\":\"LibreOffice could not be started\"}");

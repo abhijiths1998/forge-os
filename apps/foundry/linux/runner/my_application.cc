@@ -27,7 +27,8 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 }
 
 // "forge/window": quit (the app has nothing left to lose), fullscreen (a
-// presentation; {monitor: n}), unfullscreen.
+// presentation; {monitor: n}), unfullscreen, monitors, and clipboardImage
+// (the picture on the clipboard as PNG, or nothing).
 static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
                              gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -48,6 +49,20 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
     } else {
       gtk_window_fullscreen(self->window);
     }
+  } else if (strcmp(name, "clipboardImage") == 0) {
+    g_autoptr(GdkPixbuf) image = gtk_clipboard_wait_for_image(
+        gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+    gchar* data = nullptr;
+    gsize size = 0;
+    g_autoptr(FlValue) png = nullptr;
+    if (image != nullptr &&
+        gdk_pixbuf_save_to_buffer(image, &data, &size, "png", nullptr,
+                                  nullptr)) {
+      png = fl_value_new_uint8_list(reinterpret_cast<const uint8_t*>(data),
+                                    size);
+      g_free(data);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(png));
   } else if (strcmp(name, "unfullscreen") == 0) {
     gtk_window_unfullscreen(self->window);
   } else if (strcmp(name, "monitors") == 0) {

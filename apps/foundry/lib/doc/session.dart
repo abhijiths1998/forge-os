@@ -258,8 +258,17 @@ class DocSession extends ChangeNotifier {
     });
   }
 
+  /// Told of a cell's entry rule turning a value down (see ui/entry_box.dart).
+  void Function(Map<String, Object?> box)? onBox;
+
   void _event(Map<String, Object?> e) {
     switch (e['ev']) {
+      case 'box':
+        if (onBox != null) {
+          onBox!(e);
+        } else if (e['style'] == 'warning') {
+          engine.send(['box', e['window']!, 0]);
+        }
       case 'size':
         width = (e['w'] as num).toDouble();
         height = (e['h'] as num).toDouble();
@@ -415,6 +424,20 @@ class DocSession extends ChangeNotifier {
 
   bool isOn(String command) => states[command] == 'true';
   String state(String command) => states[command] ?? '';
+
+  /// [Engine.step], and the document marked changed unless it only looks.
+  Future<List<String>> step(String name, [List<Object> args = const [], bool changes = true]) async {
+    final out = await engine.step(name, args);
+    if (changes) touched();
+    return out;
+  }
+
+  /// [Engine.api]: with [undo], a change.
+  Future<List<Object?>> api(List<Map<String, Object?>> ops, {String? undo}) async {
+    final out = await engine.api(ops, undo: undo);
+    if (undo != null) touched();
+    return out;
+  }
 
   /// A command that changes the document.
   /// [json] instead of [args] for the few commands that take structures.

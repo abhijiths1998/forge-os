@@ -20,6 +20,10 @@ foundry [--text|--sheet|--slides] [--new] [file…]
 - `native/engine/engine.cpp`: `foundry-engine`, one process per open
   document. It renders 512 px tiles, takes keys, mouse and commands, and
   saves, over its stdin and stdout.
+- `native/engine/steps*.cpp`: what LibreOfficeKit has no command for, done
+  through LibreOffice's UNO API inside the engine (no scripts, no macros).
+  `steps_api.cpp` runs a list of calls written by the app's Dart code
+  (`Engine.api`), so most features need no new C++.
 - `linux/runner/tiles.cc`: the tiles as Flutter textures.
 - `lib/engine`, `lib/doc`: the process, its events, saving and recovery.
 - `lib/ui`: the windows.
@@ -47,7 +51,9 @@ foundry [--text|--sheet|--slides] [--new] [file…]
 Arch's `libreoffice-fresh` ships `/usr/include/libreoffice/LibreOfficeKit/`
 empty, so the headers of the matching release are in
 `native/third_party/LibreOfficeKit` (MPL-2.0). Update them when the engine's
-major version changes.
+major version changes. The UNO headers in `native/third_party/uno/include`
+come from the same release's SDK (`uno/generate.sh` says how), and the engine
+is linked to the UNO runtime in `/usr/lib/libreoffice/program`.
 
 ```
 flutter build linux --release

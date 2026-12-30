@@ -1,0 +1,13 @@
+#pragma once
+
+#include "sal/config.h"
+
+#include "com/sun/star/beans/PropertyValue.hdl"
+#include "com/sun/star/uno/Sequence.h"
+#include "cppu/macros.hxx"
+
+namespace com { namespace sun { namespace star { namespace beans {
+
+typedef ::css::uno::Sequence< ::css::beans::PropertyValue > PropertyValues;
+
+} } } }

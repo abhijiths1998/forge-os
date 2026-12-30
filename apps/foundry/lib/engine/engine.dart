@@ -243,6 +243,54 @@ class Engine {
     return e.isEmpty ? 'LibreOffice could not write the file' : e;
   }
 
+  /// Runs one of Foundry's own steps inside the engine, for what LibreOffice
+  /// has no command for (native/engine/steps.h), and gives its answer, a line
+  /// each. Throws [StepError] with a sentence for the user. A step that
+  /// changes the document is the caller's to mark ([DocSession.step] does).
+  ///
+  /// Charts, in all three apps (the picked one, or the last in view):
+  ///   chart.get -> [type, sheet's cells or "", headings, rows…], tabs between
+  ///   chart.set type cells table   type: Column, Bar, Line, Area, Pie,
+  ///     Scatter; cells: "A1:C4" or ""; table: chart.get's lines joined, or ""
+  /// Sheets (the selection, or the block round one cell):
+  ///   pivot.fields -> [address, heading…]
+  ///   pivot.make row column value function -> [new sheet's name]; columns by
+  ///     number from 0, column -1 for none; Sum, Count, Average, Max, Min
+  /// Slides:
+  ///   anim.add appear|fade (the picked shape), anim.clear, anim.list
+  /// Text:
+  ///   toc -> ["made"] or ["updated"]
+  Future<List<String>> step(String name, [List<Object> args = const []]) async {
+    final r = await _ask('step', [name, ...args], timeout: const Duration(minutes: 2));
+    final error = r['error'] as String? ?? '';
+    if (error.isNotEmpty) throw StepError(error);
+    return (r['data'] as List? ?? const []).cast<String>();
+  }
+
+  /// One general step (native/engine/steps_api.cpp has the request's shape):
+  /// runs [ops] on the open document through LibreOffice's UNO API, in the
+  /// engine's own process, and gives the values the "out" ops asked for. With
+  /// [undo] it is one step of Undo, taken back if it fails half way. Only the
+  /// app's own code may write [ops]: nothing from a document names a method,
+  /// service or URL. A user's words go in as values only.
+  ///
+  /// The sheet being looked at:
+  ///   {'call': ['controller', 'getActiveSheet'], 'let': 'sheet'}
+  /// The selected cells:
+  ///   {'call': ['controller', 'getSelection'], 'let': 'cells'}
+  /// A target is a name; a value is only something kept when written
+  /// {'\$ref': 'name'} (a string is always text, '\$5' and all).
+  /// A number format:
+  ///   {'call': ['doc', 'getNumberFormats'], 'let': 'f'},
+  ///   {'new': ..} is for what the document makes; a struct is
+  ///   {'\$struct': 'com.sun.star.lang.Locale', 'Language': 'en'},
+  ///   {'call': ['f', 'addNew', '0.000 "kg"', locale], 'let': 'key'},
+  ///   {'set': ['cells', 'NumberFormat', {'\$ref': 'key'}]}
+  /// Some objects are changed as a copy and put back: get "Validation" (or
+  /// "ConditionalFormat"), change the copy, set it again.
+  Future<List<Object?>> api(List<Map<String, Object?>> ops, {String? undo}) async =>
+      [for (final line in await step('api', [jsonEncode({'undo': ?undo, 'do': ops})])) jsonDecode(line)];
+
   Future<void> close() async {
     send(['quit']);
     try {
@@ -260,4 +308,11 @@ class Engine {
     unawaited(_process.stdin.close().catchError((_) {}));
     _process.kill(ProcessSignal.sigkill);
   }
+}
+
+class StepError implements Exception {
+  const StepError(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
