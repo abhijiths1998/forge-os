@@ -31,6 +31,20 @@ screen_off_after_secs = 0
 suspend_after_secs = 0
 EOF
 
+# --- Installer: btrfs under kpmcore 26 ---
+# kpmcore calls the file system "Btrfs"; two of Calamares 3.4.2's modules
+# compare it as it is, so fstab got no line for @home and the rest, and the
+# installed system could not log in. Stops the build if a newer Calamares no
+# longer has the line: look again then, don't just drop this.
+for module in fstab bootloader; do
+    py=/usr/lib/calamares/modules/$module/main.py
+    if [[ "$(grep -c 'partition\["fs"\] == "btrfs"' "$py")" != 1 ]]; then
+        echo "customize_airootfs: the btrfs comparison in $py is not as expected" >&2
+        exit 1
+    fi
+    sed -i 's/partition\["fs"\] == "btrfs"/partition["fs"].lower() == "btrfs"/' "$py"
+done
+
 # --- Version ---
 # Forge OS's os-release, and the installer's version, from forge-os-release.
 /usr/local/bin/forge-os-release --write

@@ -36,6 +36,18 @@ if (( ${#kernels[@]} == 0 )); then
     exit 1
 fi
 
+# Every btrfs subvolume setup mounted here must be in fstab, or it is missing
+# after the restart: without /home nobody can log in. Setup has to fail, not
+# report success.
+if [[ "$(findmnt -no FSTYPE /)" == btrfs && "$(findmnt -no FSROOT /)" == /@ ]]; then
+    while read -r target; do
+        awk -v t="$target" '$1 !~ /^#/ && $2 == t && $3 == "btrfs" && $4 ~ /(^|,)subvol=/ { found = 1 } END { exit !found }' /etc/fstab || {
+            echo "forge-postinstall: /etc/fstab has no subvolume line for ${target}; the installed system would not work" >&2
+            exit 1
+        }
+    done < <(findmnt -rn -t btrfs -o TARGET)
+fi
+
 # The live ISO's mkinitcpio config carries archiso-only hooks (loopback
 # mount, PXE, etc.) that must not ship on the installed system, and its
 # linux.preset only knows the 'archiso' preset, which points at the
