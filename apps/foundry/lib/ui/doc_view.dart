@@ -306,6 +306,7 @@ class _DocViewState extends State<DocView> {
       _filled(_twips(e.localPosition), _clicks, _buttons);
     } else {
       _mouse(1, _twips(e.localPosition), _clicks, _buttons);
+      s.askIfChanged();
       if (e is PointerUpEvent && _clicks == 1 && _buttons == 1 && _modifiers == 0 && (e.localPosition - _lastClickAt).distance < 4) {
         s.clickedSlide(_twips(e.localPosition));
       }

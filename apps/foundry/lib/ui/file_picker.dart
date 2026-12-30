@@ -18,7 +18,11 @@ Future<String?> pickFile(BuildContext context, ForgePalette p,
       if (wanted && Directory(candidate).existsSync()) dir = candidate;
     }
   }
-  final nameText = TextEditingController(text: name ?? '');
+  // The name is offered picked without its ending, so that typing replaces it.
+  final offered = name ?? '';
+  final dot = offered.lastIndexOf('.');
+  final nameText = TextEditingController.fromValue(TextEditingValue(
+      text: offered, selection: TextSelection(baseOffset: 0, extentOffset: dot > 0 ? dot : offered.length)));
   var format = formats?.keys.first;
   var hidden = false;
   return showForge<String>(context, p,

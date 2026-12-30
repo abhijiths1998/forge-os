@@ -106,6 +106,10 @@ class EngineSpec {
       '--setenv', 'PATH', '/usr/bin',
       '--setenv', 'LANG', Platform.environment['LANG'] ?? 'C.UTF-8',
       '--setenv', 'FOUNDRY_LANGUAGE', preferredLanguage(),
+      // The box has no screen. Painting a video makes a player, and GStreamer's
+      // sink for the bare display card then looks for one for many seconds,
+      // over and over, with the engine stopped meanwhile.
+      '--setenv', 'GST_PLUGIN_FEATURE_RANK', 'kmssink:NONE',
       '--chdir', '/work',
       '/foundry-engine', '/work', ...args,
     ];
