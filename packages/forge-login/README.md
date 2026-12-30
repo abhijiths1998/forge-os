@@ -21,7 +21,9 @@ Each switch makes the new `display-manager.service` link beside the old one
 and renames it over, so a power cut
 leaves one login screen or the other. `enable` is safe to repeat.
 
-**Who calls `enable`:** Rekindle, once an update is marked good (again at each
+**Who calls `enable`:** for now only the person. Once this package carries
+`/usr/share/forge-login/for-everyone` (to be added to the PKGBUILD when the screen
+has been tried on real computers): Rekindle, once an update is marked good (again at each
 start if it failed). A fresh installation is not an update, so the installer
 calls it: `profile/airootfs/usr/local/bin/forge-postinstall.sh`, after it
 removes the live session's autologin.
