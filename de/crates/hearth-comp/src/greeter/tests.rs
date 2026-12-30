@@ -141,7 +141,7 @@ impl Drop for Rig {
 
 #[test]
 fn nothing_can_connect_and_nothing_is_started() {
-    let mut rig = Rig::new("alone", true);
+    let rig = Rig::new("alone", true);
     assert!(rig.state.socket_name.is_empty(), "no Wayland socket");
     assert!(rig.state.lock.is_locked(), "so no key binding runs and no window gets the keyboard");
     assert!(!rig.state.spawn_child("true"));
