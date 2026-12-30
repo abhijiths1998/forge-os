@@ -154,6 +154,22 @@ std::string paragraphOf(const Reference<text::XTextRange>& range) {
   return s(p->getString());
 }
 
+/// Keeps LibreOffice from recording while it lasts. Setting a page style
+/// otherwise empties the whole Undo list.
+struct Unrecorded {
+  Reference<css::document::XUndoManager> list;
+  explicit Unrecorded(const Reference<css::frame::XModel>& doc) {
+    list = Reference<css::document::XUndoManagerSupplier>(doc, UNO_QUERY_THROW)->getUndoManager();
+    list->lock();
+  }
+  ~Unrecorded() {
+    try {
+      list->unlock();
+    } catch (const css::uno::Exception&) {
+    }
+  }
+};
+
 void addCaption(Call& c) {
   const std::string kind = c.arg(0), words = c.arg(1);
   if (kind != "Figure" && kind != "Table" && kind != "Equation") fail("a caption is for a figure, a table or an equation");
@@ -164,6 +180,15 @@ void addCaption(Call& c) {
   Reference<text::XTextRange> at(p, UNO_QUERY_THROW);
   body->insertControlCharacter(at, text::ControlCharacter::PARAGRAPH_BREAK, false);
   set(p, "ParaStyleName", u("Caption"));
+  // Enter at the end of a caption goes back to body text, as in Word. Setting
+  // a style from here would empty the undo list, hence unrecorded.
+  {
+    Unrecorded quiet(c.doc);
+    Reference<css::style::XStyleFamiliesSupplier> styles(c.doc, UNO_QUERY_THROW);
+    Reference<css::container::XNameAccess> all(styles->getStyleFamilies()->getByName(u("ParagraphStyles")), UNO_QUERY_THROW);
+    Reference<css::beans::XPropertySet> caption(all->getByName(u("Caption")), UNO_QUERY_THROW);
+    set(caption, "FollowStyle", u("Text body"));
+  }
   body->insertString(at, u(kind + " "), false);
 
   Reference<text::XTextFieldsSupplier> supplier(c.doc, UNO_QUERY_THROW);
@@ -244,22 +269,6 @@ std::vector<Paint> paints(const std::vector<Reference<css::beans::XPropertySet>>
                    style->getPropertyValue(u("BackTransparent"))});
   return out;
 }
-
-/// Keeps LibreOffice from recording while it lasts. Setting a page style
-/// otherwise empties the whole Undo list.
-struct Unrecorded {
-  Reference<css::document::XUndoManager> list;
-  explicit Unrecorded(const Reference<css::frame::XModel>& doc) {
-    list = Reference<css::document::XUndoManagerSupplier>(doc, UNO_QUERY_THROW)->getUndoManager();
-    list->lock();
-  }
-  ~Unrecorded() {
-    try {
-      list->unlock();
-    } catch (const css::uno::Exception&) {
-    }
-  }
-};
 
 void repaint(const Reference<css::frame::XModel>& doc, const std::vector<Paint>& all) {
   Unrecorded quiet(doc);

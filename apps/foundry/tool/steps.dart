@@ -211,6 +211,7 @@ Future<void> undoing() async {
   await one('equation', 'docx', words, (d) => d.engine.step('equation', ['a^2']), (d) => of(d, 'getEmbeddedObjects', 'getElementNames'));
   await one('page colour', 'docx', words, (d) => d.engine.step('pagecolour', [255]), (d) async => (await saved(d, body)).contains('w:background'));
   await pageColourKeepsHistory();
+  await afterACaption();
   await one('caption', 'docx', words, (d) => d.engine.step('caption.add', ['Figure', 'A']), (d) => d.engine.step('captions'));
   await one('cross-reference', 'docx', (d) async {
     await words(d);
@@ -259,5 +260,24 @@ Future<void> pageColourKeepsHistory() async {
     await d.wait(500);
   }
   check('typing done before a page colour can still be undone', !parts(await d.save(), body).contains('typed'));
+  await d.close();
+}
+
+Future<void> afterACaption() async {
+  final d = await Doc.blank('docx');
+  d.type('a');
+  await d.wait(400);
+  await d.engine.step('caption.add', ['Figure', 'A']);
+  d.uno('.uno:InsertPara');
+  d.type('after');
+  await d.wait(600);
+  final x = parts(await d.save(), body);
+  final last = x.substring(x.lastIndexOf('<w:p>'));
+  check('the line after a caption is body text', last.contains('after') && !last.contains('Caption'));
+  for (var i = 0; i < 4; i++) {
+    d.uno('.uno:Undo', {'Repair': ('boolean', true)});
+    await d.wait(500);
+  }
+  check('and typing before the caption still undoes', !parts(await d.save(), body).contains('<w:t>a</w:t>'));
   await d.close();
 }
