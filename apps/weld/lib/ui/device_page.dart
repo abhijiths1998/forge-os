@@ -20,6 +20,7 @@ class DevicePage extends StatefulWidget {
     required this.client,
     required this.device,
     required this.health,
+    required this.allowPhones,
     required this.run,
     required this.sendFiles,
     required this.open,
@@ -29,6 +30,7 @@ class DevicePage extends StatefulWidget {
   final WeldClient client;
   final Device device;
   final Health health;
+  final Future<void> Function() allowPhones;
   final Future<void> Function(Future<void> Function()) run;
   final VoidCallback sendFiles;
   final void Function(String path) open;
@@ -174,7 +176,12 @@ class _DevicePageState extends State<DevicePage> {
           : 'It may be asleep, or on another network. Both need to be on the same one (this computer is at '
               '${h.addresses.join(', ')}), with KDE Connect open on the device.',
       children: [
-        if (h.firewall != null) ...[
+        if (h.ours) ...[
+          Text('The firewall on this computer is keeping phones out.', textAlign: TextAlign.center, style: s.body),
+          const SizedBox(height: 10),
+          PillButton(palette: p, label: 'Allow phones', filled: true, onTap: widget.allowPhones),
+          const SizedBox(height: 10),
+        ] else if (h.firewall != null) ...[
           Text(
               'The firewall here (${h.firewall}) may be blocking ports 1714–1764 (TCP and UDP). '
               'Weld doesn’t change it.',
