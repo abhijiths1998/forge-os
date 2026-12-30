@@ -11,6 +11,10 @@
 //   theme.prompts line…  makes those prompts again after a change of theme
 //   notes.get slide      -> the speaker's notes of that slide, one answer
 //   notes.set slide text writes them, one entry in Undo's list
+//   save.begin, save.end   around a save, which is then one entry, told apart
+//   undo.saves           -> how many of those are on top of Undo's list
+//   undo.back            the last change that is not saving's, taken back
+//   undo.clear           empties Undo's list
 //   notes.auto           -> what on the notes pages has no colour of its own
 #include "uno.h"
 
@@ -23,6 +27,7 @@
 #include <com/sun/star/animations/XTimeContainer.hpp>
 #include <com/sun/star/animations/XTransitionFilter.hpp>
 #include <com/sun/star/drawing/XDrawPage.hpp>
+#include <com/sun/star/drawing/XDrawPages.hpp>
 #include <com/sun/star/drawing/XDrawPagesSupplier.hpp>
 #include <com/sun/star/drawing/XDrawView.hpp>
 #include <com/sun/star/document/XUndoManager.hpp>
@@ -515,6 +520,55 @@ void themeColours(Call& c) {
 
 }  // namespace
 
+// Writing a .pptx, LibreOffice adds pages of its own for layouts no slide uses
+// and takes them away again. The taking away lands in Undo's list, and undoing
+// it brings them back as blank slides. The list cannot be locked against it,
+// so each save is one entry of a name of its own, passed over by undoBack().
+const OUString kSave = OUString("foundry.save");
+
+Reference<css::document::XUndoManager> undoList(Call& c) {
+  Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY_THROW);
+  return supplier->getUndoManager();
+}
+
+/// How many entries on top of Undo's list are saving's own.
+int savesOnTop(const Reference<css::document::XUndoManager>& undo) {
+  int n = 0;
+  for (const OUString& title : undo->getAllUndoActionTitles()) {
+    if (title != kSave) break;
+    ++n;
+  }
+  return n;
+}
+
+std::vector<Reference<css::drawing::XDrawPage>> allPages(const Reference<css::drawing::XDrawPages>& pages) {
+  std::vector<Reference<css::drawing::XDrawPage>> all;
+  for (int i = 0; i < pages->getCount(); ++i) all.emplace_back(pages->getByIndex(i), UNO_QUERY_THROW);
+  return all;
+}
+
+/// Takes back the person's last change. What saving left above it is taken
+/// back with it, and the pages that brings back are removed again.
+void undoBack(Call& c) {
+  Reference<css::document::XUndoManager> undo = undoList(c);
+  const int saves = savesOnTop(undo);
+  if (saves == undo->getAllUndoActionTitles().getLength()) return; // nothing of theirs
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::drawing::XDrawPages> pages = doc->getDrawPages();
+  const auto before = allPages(pages);
+  for (int i = 0; i < saves; ++i) undo->undo();
+  auto theirs = allPages(pages);
+  theirs.erase(std::remove_if(theirs.begin(), theirs.end(),
+                              [&](const auto& page) { return std::find(before.begin(), before.end(), page) != before.end(); }),
+               theirs.end());
+  undo->undo();
+  if (theirs.empty()) return;
+  undo->enterUndoContext(kSave);
+  for (const auto& page : allPages(pages))
+    if (std::find(theirs.begin(), theirs.end(), page) != theirs.end()) pages->remove(page);
+  undo->leaveUndoContext();
+}
+
 bool slideStep(const std::string& name, Call& c) {
   if (name == "anim.add")
     add(c);
@@ -526,6 +580,16 @@ bool slideStep(const std::string& name, Call& c) {
     notesGet(c);
   else if (name == "notes.set")
     notesSet(c);
+  else if (name == "save.begin")
+    undoList(c)->enterUndoContext(kSave);
+  else if (name == "save.end")
+    undoList(c)->leaveUndoContext(); // left out of the list if nothing was done
+  else if (name == "undo.clear")
+    undoList(c)->clear();
+  else if (name == "undo.saves")
+    c.out.push_back(std::to_string(savesOnTop(undoList(c))));
+  else if (name == "undo.back")
+    undoBack(c);
   else if (name == "notes.auto")
     notesAuto(c);
   else if (name == "theme.prompts")

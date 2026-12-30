@@ -595,6 +595,16 @@ void letGo() {
   invalidate("EMPTY");
 }
 
+/// A step on a presentation's Undo list (steps_slides.cpp).
+void undoStep(const char* step) {
+  if (g_type != LOK_DOCTYPE_PRESENTATION && g_type != LOK_DOCTYPE_DRAWING) return;
+  try {
+    runStep(g_program, {step});
+  } catch (const std::exception& e) {
+    fprintf(stderr, "%s: %s\n", step, e.what());
+  }
+}
+
 void signAs(const std::string& name);
 void hideComments();
 
@@ -758,7 +768,9 @@ void command(const std::vector<std::string>& a) {
       const char* options = a.size() > 4 && !a[4].empty() ? a[4].c_str() : nullptr;
       const Entry entry = suspendEntry(a.size() > 5 ? a[5].c_str() : nullptr);
       g_saving_csv = strcmp(str(a, 3), "csv") == 0;
+      undoStep("save.begin");
       ok = k->saveAs(g_doc, url.c_str(), str(a, 3), options);
+      undoStep("save.end");
       g_saving_csv = false;
       if (!ok) error = take(g_office->pClass->getError(g_office));
       if (g_type == LOK_DOCTYPE_SPREADSHEET) keepSeparators();
@@ -964,6 +976,8 @@ void load() {
   }
   g_type = g_doc->pClass->getDocumentType(g_doc);
   signAs("Author");
+  // Undo stops at the file as it was opened, not in what reading it did.
+  undoStep("undo.clear");
   g_doc->pClass->registerCallback(g_doc, documentCallback, nullptr);
   // "Batch" also turns every dialog down unseen, for the whole process.
   if (g_type == LOK_DOCTYPE_SPREADSHEET)

@@ -33,9 +33,8 @@ class Deck {
   int _made = 0;
 
   /// LibreOffice's undo entries (by when they were made) that belong
-  /// together, and those that are its own doing while saving.
+  /// together.
   final compounds = <Set<String>>[];
-  final artefacts = <String>{};
 
   /// The opened file's SmartArt, by the name of the group that stands in for
   /// each.

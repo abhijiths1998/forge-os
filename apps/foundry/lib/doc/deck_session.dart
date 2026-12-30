@@ -96,18 +96,6 @@ extension DeckSession on DocSession {
     }
   }
 
-  /// Saving a .pptx, LibreOffice adds a slide for a moment and leaves taking
-  /// it away again in the undo list: [save] is run and such entries are noted,
-  /// for [stepBack] to get past.
-  Future<T> outsideUndo<T>(Future<T> Function() save) async {
-    final d = deck;
-    if (d == null) return save();
-    final before = (await history()).toSet();
-    final result = await save();
-    d.artefacts.addAll((await history()).where((t) => !before.contains(t)));
-    return result;
-  }
-
   /// Runs [change], several of LibreOffice's own, as one for undo.
   Future<void> compound(Future<void> Function() change) async {
     final before = (await history()).toSet();
@@ -176,10 +164,14 @@ extension DeckSession on DocSession {
   /// passes over what Foundry's steps (api) made, as another view's doing.
   Future<void> _one(bool redo) async {
     try {
-      await api([
-        {'call': ['doc', 'getUndoManager'], 'let': 'u'},
-        {'call': ['u', redo ? 'redo' : 'undo']},
-      ]);
+      if (redo) {
+        await api([
+          {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+          {'call': ['u', 'redo']},
+        ]);
+      } else {
+        await step('undo.back', const [], false);
+      }
       engine.send(['repaint']);
       notesEpoch++;
       touched();
@@ -600,7 +592,7 @@ extension DeckSession on DocSession {
       }
     }
     final prompts = await step('theme.prompts', const [], false);
-    final atBefore = (await history()).firstOrNull;
+    final atBefore = await _top();
     var entry = false;
     List<int>? scheme;
     if (theme != null) {
@@ -613,7 +605,7 @@ extension DeckSession on DocSession {
     await _again(prompts);
     final charts = theme == null ? <String>[] : await _themeCharts(theme.scheme, scheme);
     if (charts.isNotEmpty) thumbnail();
-    d.themeUndo.add(ThemeStep((await history()).firstOrNull, before, after, d.theme, name, slidesBefore, slidesAfter)
+    d.themeUndo.add(ThemeStep(await _top(), before, after, d.theme, name, slidesBefore, slidesAfter)
       ..atBefore = atBefore
       ..colours = entry
       ..charts = charts);
@@ -690,10 +682,17 @@ extension DeckSession on DocSession {
 
   /// Undoes (or redoes) a change of the masters, if that was the last thing
   /// done.
+  /// How many entries on top of Undo's list are saving's own, not the
+  /// person's (the engine's "undo.back" passes them over).
+  Future<int> _saves() async => int.parse((await step('undo.saves', const [], false)).single);
+
+  /// The person's last change in Undo's list.
+  Future<String?> _top() async => (await history()).skip(await _saves()).firstOrNull;
+
   Future<bool> _themeBack(bool redo) async {
     final d = deck!;
     final from = redo ? d.themeRedo : d.themeUndo;
-    if (from.isEmpty || (redo ? from.last.atBefore : from.last.at) != (await history()).firstOrNull) return false;
+    if (from.isEmpty || (redo ? from.last.atBefore : from.last.at) != await _top()) return false;
     final step = from.removeLast();
     final prompts = await this.step('theme.prompts', const [], false);
     // LibreOffice's own list takes the colours back. A save has emptied what it
@@ -709,7 +708,7 @@ extension DeckSession on DocSession {
     }
     await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
     await _again(prompts);
-    if (again) step.at = (await history()).firstOrNull;
+    if (again) step.at = await _top();
     if (step.charts.isNotEmpty) {
       await this.step('chart.paint', [
         for (final [slide, shape, series, point, was, now] in step.charts.map((l) => l.split(' '))) '$slide $shape $series $point ${redo ? now : was}',
@@ -740,17 +739,13 @@ extension DeckSession on DocSession {
     if (kind != DocKind.slides) return run(command);
     if (d == null) return _one(redo);
     if (await _themeBack(redo)) return;
-    var list = await history(redo: redo);
-    final artefacts = redo ? 0 : list.takeWhile(d.artefacts.contains).length;
-    // Nothing but what saving left: nothing of the user's to take back.
-    if (list.length <= artefacts) return;
-    final before = [...parts], back = part;
-    for (var i = 0; i < artefacts; i++) {
-      await _one(redo);
-    }
+    // Asked together, one wait. Redo holds nothing of saving's.
+    final (list, saves) = await (history(redo: redo), redo ? Future.value(0) : _saves()).wait;
+    if (list.length <= saves) return;
+    final back = part;
     var times = 1;
     for (final c in d.compounds.reversed) {
-      if (c.contains(list[artefacts])) {
+      if (c.contains(list[saves])) {
         times = c.length;
         break;
       }
@@ -759,18 +754,7 @@ extension DeckSession on DocSession {
       await _one(redo);
     }
     await settled();
-    if (artefacts == 0) return;
-    // The slides LibreOffice had added for saving have come back: away again.
-    final seen = (await history()).toSet();
-    var left = artefacts;
-    for (var i = parts.length - 1; i >= 0 && left > 0; i--) {
-      if (before.contains(parts[i]) || d.byName.containsKey(parts[i])) continue;
-      setPart(i);
-      run('.uno:DeletePage');
-      await settled();
-      left--;
-    }
-    d.artefacts.addAll((await history()).where((t) => !seen.contains(t)));
-    setPart(back.clamp(0, parts.length - 1));
+    // Pages came and went: the slide in view again.
+    if (saves > 0) setPart(back.clamp(0, parts.length - 1));
   }
 }

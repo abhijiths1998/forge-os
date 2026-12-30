@@ -962,7 +962,7 @@ class DocSession extends ChangeNotifier {
     }
     _saving = true;
     try {
-      if (await outsideUndo(() => engine.save('show.pptx', 'pptx')) != null) return const [];
+      if (await engine.save('show.pptx', 'pptx') != null) return const [];
       final made = File('${recovery.directory.path}/show.pptx');
       final slides = slideShow(await made.readAsBytes());
       made.deleteSync();
@@ -1018,11 +1018,9 @@ class DocSession extends ChangeNotifier {
       if (kind == DocKind.slides && ext != 'odp') await alignMasters();
       final name = 'saved.$ext';
       final as = csv ?? const Csv();
-      final error = await outsideUndo(() {
-        final saved = engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password), _draft, () => resumed = true);
-        engine.release(); // what was typed meanwhile now follows it
-        return saved;
-      });
+      final saving = engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password), _draft, () => resumed = true);
+      engine.release(); // what was typed meanwhile now follows it
+      final error = await saving;
       if (error != null) {
         modified = wasModified;
         return error;
