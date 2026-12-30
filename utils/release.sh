@@ -553,6 +553,20 @@ if [[ -z ${FORGE_RELEASE_PACKAGES:-} ]]; then
             echo "note: $e is NOT in this release: building it needs $needs"
         fi
     done
+    # Something of Forge's that a package here needs and that is not here would
+    # stop the update on every computer.
+    missing=""
+    for n in "${names[@]}"; do
+        for f in "$ROOT"/{apps,packages}/"$n"/PKGBUILD; do
+            [[ -f $f ]] || continue
+            # shellcheck source=/dev/null
+            for dep in $(set +u; depends=(); source "$f" >/dev/null; printf '%s\n' "${depends[@]%%[<>=:]*}"); do
+                [[ -f $ROOT/apps/$dep/PKGBUILD || -f $ROOT/packages/$dep/PKGBUILD ]] || continue
+                [[ " ${names[*]} " == *" $dep "* ]] || missing+=" $n needs $dep;"
+            done
+        done
+    done
+    [[ -z $missing ]] || die "not in utils/build-forge-2.sh:$missing"
 fi
 
 new="$OUT/$version"
