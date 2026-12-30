@@ -226,10 +226,11 @@ F found(const char* name) {
   return reinterpret_cast<F>(f);
 }
 
-/// The places on slides and notes pages that still only show their prompt
-/// ("Click to add Title"), as "slide side shape"; side 1 is the notes page.
-/// Given such lines, makes those prompts again: painting a slide anew turns a
-/// prompt into words of its own, which would be shown and saved.
+/// The places on slides and notes pages that have no words of their own, as
+/// "slide side shape prompt"; side 1 is the notes page, prompt 1 one that shows
+/// its prompt ("Click to add Title") and 0 one that is just empty, as a file
+/// read again leaves them. Given such lines, makes them so again: painting a
+/// slide anew writes the prompt into both as words, shown and saved.
 void prompts(Call& c) {
   Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
   Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
@@ -239,16 +240,20 @@ void prompts(Call& c) {
     return Reference<css::container::XIndexAccess>(notes ? invoke(c, page, "getNotesPage") : page, UNO_QUERY_THROW);
   };
   for (const std::string& line : c.a) {
-    int p, notes, i;
-    if (sscanf(line.c_str(), "%d %d %d", &p, &notes, &i) != 3 || p >= pages->getCount()) continue;
+    int p, notes, i, prompt;
+    if (sscanf(line.c_str(), "%d %d %d %d", &p, &notes, &i, &prompt) != 4 || p >= pages->getCount()) continue;
     Reference<css::container::XIndexAccess> shapes = side(p, notes);
     if (i >= shapes->getCount()) continue;
     Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(shapes, i);
+    Reference<css::text::XTextRange> words(shape, UNO_QUERY);
+    if (!prompt) {
+      if (words.is() && !words->getString().isEmpty()) words->setString(u(""));
+      continue;
+    }
     bool empty = false;
     if ((shape->getPropertyValue(name) >>= empty) && empty) continue;
     // With words first: LibreOffice makes the prompt from the text object the
     // shape has, and crashes where Undo has left it none.
-    Reference<css::text::XTextRange> words(shape, UNO_QUERY);
     if (words.is()) words->setString(u(" "));
     shape->setPropertyValue(name, Any(true));
   }
@@ -259,8 +264,11 @@ void prompts(Call& c) {
       for (sal_Int32 i = 0; i < shapes->getCount(); ++i) {
         Reference<css::beans::XPropertySet> shape = at<css::beans::XPropertySet>(shapes, i);
         bool empty = false;
-        if (shape.is() && shape->getPropertySetInfo()->hasPropertyByName(name) && (shape->getPropertyValue(name) >>= empty) && empty)
-          c.out.push_back(std::to_string(p) + " " + std::to_string(notes) + " " + std::to_string(i));
+        if (!shape.is()) continue;
+        if (shape->getPropertySetInfo()->hasPropertyByName(name)) shape->getPropertyValue(name) >>= empty;
+        Reference<css::text::XTextRange> words(shape, UNO_QUERY);
+        if (empty || (words.is() && words->getString().isEmpty()))
+          c.out.push_back(std::to_string(p) + " " + std::to_string(notes) + " " + std::to_string(i) + " " + std::to_string(int(empty)));
       }
     }
 }

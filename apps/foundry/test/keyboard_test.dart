@@ -142,4 +142,33 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await wait(1000);
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('Ctrl+M makes a new slide with the keyboard in the notes, and the keyboard goes to it', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Future<void> wait(int ms) async {
+      await tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    await tester.pumpWidget(FoundryApp(args: const ['--slides', '--new'], engine: EngineSpec.find()));
+    for (var i = 0; i < 300 && find.byType(TextField).evaluate().isEmpty; i++) {
+      await wait(100);
+    }
+    await wait(1500);
+    final s = tester.widget<DocView>(find.byType(DocView)).session;
+    await tester.tap(find.byType(TextField));
+    await wait(500);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'notes');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await wait(2000);
+    expect(s.parts.length, 2);
+    expect(s.part, 1);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'page');
+    await tester.pumpWidget(const SizedBox());
+    await wait(1000);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

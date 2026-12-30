@@ -111,6 +111,18 @@ extension DeckSession on DocSession {
     thumbnail();
   }
 
+  /// The slide in view once more, after itself, with its transition too, as
+  /// one change.
+  Future<void> duplicateSlide() => hold(() async {
+        if (closed) return;
+        final from = part, t = transitionAt(from);
+        await compound(() async {
+          run('.uno:DuplicatePage');
+          await settled();
+          if (t != null && part != from) await _transition([part], t);
+        });
+      });
+
   /// Gives the slides at [which] the transition [t] (none if null).
   Future<void> setTransition(List<int> which, Transition? t) => hold(() => _transition(which, t));
 
@@ -691,7 +703,14 @@ extension DeckSession on DocSession {
   }
 
   /// Undo or redo: a change of several all at once, and past what saving left.
-  Future<void> stepBack({bool redo = false}) => hold(() => _stepBack(redo));
+  Future<void> stepBack({bool redo = false}) => hold(() async {
+        final words = typing;
+        await _stepBack(redo);
+        if (kind != DocKind.slides || words || closed) return;
+        // One slide picked again, the one in view.
+        await settled();
+        setPart(part.clamp(0, parts.length - 1));
+      });
 
   Future<void> _stepBack(bool redo) async {
     final d = deck;
