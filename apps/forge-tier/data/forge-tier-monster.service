@@ -11,4 +11,6 @@ Type=oneshot
 ExecStart=/usr/bin/forge-tier monster
 
 [Install]
-WantedBy=multi-user.target
+# Not multi-user.target: power-profiles-daemon itself starts after that one,
+# and systemd then drops this job to break the circle.
+WantedBy=graphical.target

@@ -207,3 +207,13 @@ fn the_installer_is_built_with_the_module_the_tier_page_needs() {
     let build = include_str!("../../../build/Containerfile");
     assert!(build.contains("/^ *packagechooser$/d"));
 }
+
+#[test]
+fn monster_mode_is_not_in_a_circle_at_start_up() {
+    // power-profiles-daemon starts after multi-user.target: a unit that
+    // target wants and that waits for the daemon is dropped by systemd.
+    let unit = include_str!("../data/forge-tier-monster.service");
+    assert!(unit.contains("After=power-profiles-daemon.service"));
+    assert!(unit.contains("\nWantedBy=graphical.target"));
+    assert!(!unit.contains("WantedBy=multi-user.target"));
+}

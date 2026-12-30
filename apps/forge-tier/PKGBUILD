@@ -22,10 +22,12 @@ package() {
     cd "${startdir}"
     install -Dm755 build/cargo/release/forge-tier "${pkgdir}/usr/bin/forge-tier"
     install -Dm644 -t "${pkgdir}/usr/lib/systemd/system" data/*.service
-    install -d "${pkgdir}/usr/lib/systemd/system/multi-user.target.wants"
-    local unit
+    # Enabled by the package, each under the target its [Install] names.
+    local unit target
     for unit in data/*.service; do
-        ln -s "../${unit##*/}" "${pkgdir}/usr/lib/systemd/system/multi-user.target.wants/"
+        target="$(sed -n 's/^WantedBy=//p' "${unit}")"
+        install -d "${pkgdir}/usr/lib/systemd/system/${target}.wants"
+        ln -s "../${unit##*/}" "${pkgdir}/usr/lib/systemd/system/${target}.wants/"
     done
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
 }
