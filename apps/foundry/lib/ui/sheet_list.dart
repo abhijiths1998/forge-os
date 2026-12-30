@@ -56,7 +56,7 @@ class _ListArrowState extends State<ListArrow> {
     _asked = now;
     _choices = const [];
     _wait?.cancel();
-    _wait = Timer(const Duration(milliseconds: 120), () async {
+    _wait = Timer(const Duration(milliseconds: 250), () async {
       final at = CellRange.parse(s.cellAddress);
       if (at == null || s.closed) return;
       try {
