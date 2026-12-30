@@ -66,6 +66,36 @@ class DocSession extends ChangeNotifier {
   int cellColumn = 0, cellRow = 0;
   String cellAddress = '', cellFormula = '';
 
+  /// The words of the cells LibreOffice's own clipboard holds, so that pasting
+  /// their values takes them from there, whole.
+  String? held;
+
+  /// A short word from the app in the status bar, gone after a few seconds.
+  String note = '';
+  Timer? _noted;
+  void tell(String text) {
+    note = text;
+    _noted?.cancel();
+    _noted = Timer(const Duration(seconds: 6), () {
+      note = '';
+      if (!closed) notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Which sheets are protected, as far as it has been asked; and whether the
+  /// person has been told that typing into one does nothing.
+  final protectedSheets = <int, bool>{};
+  bool toldProtected = false;
+
+  /// Counted up when entry rules are changed, so that a list is asked anew.
+  int ruleStamp = 0;
+
+  /// Opens the selected cell's list (false if it has none), and where its
+  /// arrow stands in the view (see ui/sheet_list.dart).
+  bool Function()? openList;
+  Rect? listArrow;
+
   /// `.uno:Command` to its latest state.
   final states = <String, String>{};
   List<Map<String, Object?>> comments = [];
@@ -437,6 +467,10 @@ class DocSession extends ChangeNotifier {
   /// A command that changes the document.
   /// [json] instead of [args] for the few commands that take structures.
   void run(String command, [Map<String, (String, Object)>? args, String? json]) {
+    // What [api] changes belongs to no view, and a plain undo passes over it.
+    // There is only ever the one view, so "repair" (any view's) is safe. Not in
+    // a presentation: there it takes the engine down.
+    if ((command == '.uno:Undo' || command == '.uno:Redo') && (kind == DocKind.text || kind == DocKind.sheet)) args = {'Repair': ('boolean', true)};
     if (json != null) {
       engine.send(['uno', command, json, 1]);
     } else {
@@ -634,6 +668,7 @@ class DocSession extends ChangeNotifier {
 
   /// Ends it; [keep] leaves the recovery copy for next time.
   Future<void> close({bool keep = false}) async {
+    _noted?.cancel();
     if (closed) return;
     closed = true;
     _checker?.kill();

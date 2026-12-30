@@ -11,6 +11,7 @@ import 'package:forge_ui/forge_ui.dart';
 
 import '../doc/keys.dart';
 import '../doc/session.dart';
+import 'sheet_list.dart';
 import '../engine/engine.dart';
 
 /// Zoom and scroll of one tab, and the view's size, kept when it is not shown.
@@ -211,6 +212,8 @@ class _DocViewState extends State<DocView> {
 
   void _down(PointerDownEvent e) {
     widget.focus.requestFocus();
+    // The list's arrow is pressed, not the cell under it.
+    if (s.listArrow?.contains(e.localPosition) ?? false) return;
     // A scrollbar is being taken hold of, not what is under it.
     final at = e.localPosition, c = _content;
     if ((c.height > v.size.height + 1 && at.dx > v.size.width - 14) || (c.width > v.size.width + 1 && at.dy > v.size.height - 14)) return;
@@ -401,6 +404,15 @@ class _DocViewState extends State<DocView> {
                 if (f.width > 0 && f.height > 0) held(Offset.zero & f, Offset.zero),
                 if (f.height > 0) Positioned(left: 0, right: 0, top: f.height - 0.5, height: 1.5, child: ColoredBox(color: rule)),
                 if (f.width > 0) Positioned(top: 0, bottom: 0, left: f.width - 0.5, width: 1.5, child: ColoredBox(color: rule)),
+                if (s.kind == DocKind.sheet && s.cell != null)
+                  ListArrow(
+                    key: ValueKey(s),
+                    session: s,
+                    palette: p,
+                    focus: widget.focus,
+                    cell: Rect.fromLTWH(s.cell!.left * k, s.cell!.top * k, s.cell!.width * k, s.cell!.height * k)
+                        .shift(Offset(s.cell!.left * k < f.width ? 0 : origin.dx, s.cell!.top * k < f.height ? 0 : origin.dy)),
+                  ),
                 _scrollbar(Axis.vertical),
                 _scrollbar(Axis.horizontal),
               ]),

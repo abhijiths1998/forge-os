@@ -2,6 +2,7 @@
 // and Showpiece (slides) are one shell around LibreOffice's engine, one boxed
 // engine process per open document.
 //   foundry [--text|--sheet|--slides] [--new] [file…]
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 
@@ -13,6 +14,9 @@ import 'doc/fidelity.dart';
 import 'doc/files.dart';
 import 'doc/keys.dart';
 import 'doc/session.dart';
+import 'doc/sheet_uno.dart';
+import 'doc/sheet_paste.dart';
+import 'doc/sheet_ops.dart';
 import 'engine/engine.dart';
 import 'ui/entry_box.dart';
 import 'ui/headings.dart';
@@ -24,6 +28,8 @@ import 'ui/panels.dart';
 import 'ui/present.dart';
 import 'ui/print.dart';
 import 'ui/sheet_headers.dart';
+import 'ui/sheet_panels.dart';
+import 'ui/sheet_tools.dart';
 import 'ui/start.dart';
 import 'ui/templates.dart';
 
@@ -357,14 +363,43 @@ class _FoundryAppState extends State<FoundryApp> {
     final data = await s.engine.copy();
     if (data.isEmpty) return;
     _clip = data;
+    s.held = data['text/plain;charset=utf-8'];
     await Clipboard.setData(ClipboardData(text: data['text/plain;charset=utf-8'] ?? ''));
     if (cut) s.run('.uno:Cut');
   }
 
+  /// Typing, pasting or deleting on a locked cell does nothing: say why, once.
+  Future<void> _warnLocked(DocSession s) async {
+    if (s.kind != DocKind.sheet || s.toldProtected || s.protectedSheets[s.part] == false) return;
+    final at = CellRange.parse(s.cellAddress), part = s.part;
+    if (at == null) return;
+    try {
+      final on = s.protectedSheets[part] ??= await isProtected(s.engine);
+      if (on && !s.toldProtected && await isLocked(s.engine, at)) {
+        s.toldProtected = true;
+        s.tell(lockedNote);
+      }
+    } on StepError {
+      // Nothing to say.
+    }
+  }
+
   Future<void> _paste(DocSession s, {bool plain = false}) async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    _warnLocked(s);
+    final ours = !plain && _clip.isNotEmpty && (text ?? '') == (_clip['text/plain;charset=utf-8'] ?? '');
+    // In a sheet, a table from elsewhere goes into cells of its own, unless a
+    // cell's words are being written.
+    if (!ours && s.kind == DocKind.sheet && !s.cursorVisible) {
+      final html = plain ? null : await _clipboardHtml();
+      final rows = (html == null ? null : tableOfHtml(html)) ?? (text != null && isTable(text) ? tableOfText(text) : null);
+      if (rows != null) {
+        await pasteTable(s, rows);
+        return;
+      }
+    }
     // Ours, with formatting, if the clipboard still holds what we put there.
-    if (!plain && _clip.isNotEmpty && (text ?? '') == (_clip['text/plain;charset=utf-8'] ?? '')) {
+    if (ours) {
       s.engine.paste(_clip);
     } else if (text != null && text.isNotEmpty) {
       s.engine.paste({'text/plain;charset=utf-8': text});
@@ -373,6 +408,22 @@ class _FoundryAppState extends State<FoundryApp> {
       return;
     }
     s.touched();
+  }
+
+  /// The clipboard's HTML, which Flutter does not hand over.
+  Future<String?> _clipboardHtml() async {
+    try {
+      final b = await _window.invokeMethod<Uint8List>('clipboardHtml');
+      if (b == null || b.length < 2) return null;
+      // Some programs write it as UTF-16, marked so.
+      if (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF) {
+        final little = b[0] == 0xFF;
+        return String.fromCharCodes([for (var i = 2; i + 1 < b.length; i += 2) little ? b[i] | b[i + 1] << 8 : b[i] << 8 | b[i + 1]]);
+      }
+      return utf8.decode(b, allowMalformed: true);
+    } on MissingPluginException {
+      return null;
+    }
   }
 
   /// A picture another program put on the clipboard (a screenshot, say).
@@ -534,6 +585,8 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.tab) run = () => _switch((_active + (shift ? _tabs.length - 1 : 1)) % _tabs.length);
       }
     } else if (s != null) {
+      // Alt+Down opens the list of a cell that has one, as in Excel.
+      if (hw.isAltPressed && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
       if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
     }
@@ -561,7 +614,8 @@ class _FoundryAppState extends State<FoundryApp> {
           return KeyEventResult.handled;
         }
         if (k == LogicalKeyboardKey.keyV) {
-          _paste(s, plain: shift);
+          // In a sheet, Ctrl+Shift+V is Excel's paste of values.
+          shift && s.kind == DocKind.sheet ? pasteValues(Doer(_ctx, _p, s)) : _paste(s, plain: shift);
           return KeyEventResult.handled;
         }
       }
@@ -569,6 +623,8 @@ class _FoundryAppState extends State<FoundryApp> {
       if (command != null) {
         if (command == 'comment') {
           Doer(_ctx, _p, s).comment();
+        } else if (command == 'format') {
+          numberFormatPanel(Doer(_ctx, _p, s));
         } else if (command == 'link') {
           Doer(_ctx, _p, s).link();
         } else {
@@ -581,6 +637,8 @@ class _FoundryAppState extends State<FoundryApp> {
     if (key == null) return KeyEventResult.ignored;
     s.engine.key(e is KeyUpEvent ? 1 : 0, key.$1, key.$2);
     final code = key.$2 & 0x0FFF;
+    // Printable keys, Delete, Backspace and F2 are what would change a cell.
+    if (e is! KeyUpEvent && !ctrl && (key.$1 != 0 || code == 1286 || code == 1283 || code == 769)) _warnLocked(s);
     if (e is! KeyUpEvent && (key.$1 != 0 || code == 1280 || code == 1283 || code == 1286 || code == 1282)) s.touched();
     return KeyEventResult.handled;
   }
@@ -599,7 +657,9 @@ class _FoundryAppState extends State<FoundryApp> {
     if (k == LogicalKeyboardKey.keyU) return '.uno:Underline';
     if (shift && k == LogicalKeyboardKey.keyE) return '.uno:TrackChanges';
     if (kind == DocKind.sheet) {
+      if (k == LogicalKeyboardKey.digit1) return 'format';
       if (shift && k == LogicalKeyboardKey.keyL) return '.uno:DataFilterAutoFilter';
+      if (k == LogicalKeyboardKey.digit9 || k == LogicalKeyboardKey.parenthesisLeft) return shift ? '.uno:ShowRow' : '.uno:HideRow';
       return null;
     }
     if (kind == DocKind.slides && k == LogicalKeyboardKey.keyM) return '.uno:InsertPage';
