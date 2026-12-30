@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use smithay::input::keyboard::{Keysym, xkb, xkb::compose};
 use smithay::wayland::shell::wlr_layer::KeyboardInteractivity;
 use smithay::{
     backend::{
@@ -245,6 +246,50 @@ fn progress(since: Option<Instant>, ms: f64, speed: f64, now: Instant) -> f64 {
     }
 }
 
+// --- Dead keys and Compose -------------------------------------------------------------
+
+/// A key's symbol alone says nothing for a dead key: "^" on a German keyboard,
+/// "´", the quotes of us-intl. A password with one would be impossible to type.
+pub struct Composer(Option<compose::State>);
+
+impl Default for Composer {
+    fn default() -> Composer {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        // The login screen has no locale of its own; this table is every
+        // Latin locale's.
+        let table = compose::Table::new_from_locale(&context, "en_US.UTF-8".as_ref(), compose::COMPILE_NO_FLAGS);
+        if table.is_err() {
+            tracing::warn!("no Compose table: dead keys type nothing");
+        }
+        Composer(table.ok().map(|t| compose::State::new(&t, compose::STATE_NO_FLAGS)))
+    }
+}
+
+impl Composer {
+    /// What a key press types: None while a sequence is under way (and for one
+    /// that leads nowhere), else the key with its character.
+    pub fn feed(&mut self, sym: Keysym, ch: Option<char>) -> Option<(Keysym, Option<char>)> {
+        let Some(state) = self.0.as_mut() else { return Some((sym, ch)) };
+        // Shift and the like leave a sequence as it is.
+        if state.feed(sym) == compose::FeedResult::Ignored {
+            return Some((sym, ch));
+        }
+        match state.status() {
+            compose::Status::Composing => None,
+            compose::Status::Composed => {
+                let ch = state.utf8().and_then(|s| s.chars().next());
+                state.reset();
+                Some((sym, ch))
+            }
+            compose::Status::Cancelled => {
+                state.reset();
+                None
+            }
+            compose::Status::Nothing => Some((sym, ch)),
+        }
+    }
+}
+
 // --- The session's lock ----------------------------------------------------------------
 
 #[derive(Default)]
@@ -266,6 +311,8 @@ pub struct LockState {
     battery: Option<u8>,
     /// The locked account's name.
     name: String,
+    /// Made at the first key.
+    composer: Option<Composer>,
 }
 
 /// The first battery's charge.
@@ -349,6 +396,7 @@ impl Forge {
         self.lock.locked_at = Some(Instant::now());
         self.lock.leaving = None;
         self.lock.entry = Entry::default();
+        self.lock.composer = None;
         self.lock.woken = None;
         self.lock.battery = battery();
         // SAFETY: getuid has no preconditions.
@@ -421,6 +469,7 @@ impl Forge {
     /// A key while the lock screen is up.
     pub fn lock_key(&mut self, sym: smithay::input::keyboard::Keysym, ch: Option<char>) {
         use smithay::input::keyboard::Keysym as K;
+        let Some((sym, ch)) = self.lock.composer.get_or_insert_default().feed(sym, ch) else { return };
         if self.greeter.is_some() {
             self.greeter_key(sym, ch);
             return;
@@ -829,6 +878,23 @@ mod tests {
             event_loop.dispatch(Some(Duration::from_millis(5)), &mut state).unwrap();
         }
         assert!(state.lock.is_locked());
+    }
+
+    #[test]
+    fn dead_keys_type_their_character() {
+        use smithay::input::keyboard::Keysym as K;
+        let (_event_loop, mut state) = locked();
+        let mut press = |sym: K| state.lock_key(sym, sym.key_char());
+        // German "^" alone, "é", and a sequence given up.
+        press(K::dead_circumflex);
+        press(K::space);
+        press(K::dead_acute);
+        press(K::Shift_L);
+        press(K::e);
+        press(K::dead_acute);
+        press(K::Escape);
+        press(K::x);
+        assert_eq!(state.lock.entry.visible(), "^\u{e9}x");
     }
 
     #[test]
