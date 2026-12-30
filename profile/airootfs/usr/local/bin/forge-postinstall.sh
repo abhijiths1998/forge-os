@@ -168,6 +168,13 @@ chmod 0440 /etc/sudoers.d/g_wheel
 # Live-session-only autologin.
 rm -f /etc/sddm.conf.d/autologin.conf
 
+# Forge's own login screen, where its package is installed; after the line
+# above, so the live session's autologin is not carried over. It changes
+# nothing if it says no, and SDDM stays.
+if command -v forge-login >/dev/null 2>&1; then
+    forge-login enable || true
+fi
+
 # With no remembered session SDDM preselects the first one alphabetically,
 # gamescope-session-steam.desktop, so a new install's first login went to
 # Steam Big Picture: a black screen or login loop with Steam not yet set
