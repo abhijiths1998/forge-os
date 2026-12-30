@@ -107,6 +107,9 @@ class DocSession extends ChangeNotifier {
 
   double width = 0, height = 0; // twips
   List<String> parts = [];
+
+  /// Each slide's own id, which stays with it through renaming and moving.
+  List<String> partIds = [];
   int part = 0;
   bool notesMode = false;
 
@@ -521,6 +524,7 @@ class DocSession extends ChangeNotifier {
         height = (e['h'] as num).toDouble();
         part = kind == DocKind.text ? 0 : e['part'] as int;
         parts = (e['names'] as List).cast<String>();
+        partIds = (e['ids'] as List? ?? const []).cast<String>();
         deck?.bind(parts);
         thumbnail();
       case 'drop':
@@ -681,8 +685,8 @@ class DocSession extends ChangeNotifier {
 
   /// On a slide, words still being typed are not yet in Undo's list and not
   /// safe under a step: the box is left first, as clicking away leaves it.
-  void endTyping() {
-    if (kind != DocKind.slides || !typing) return;
+  void endTyping({bool always = false}) {
+    if (kind != DocKind.slides || !typing && !always) return;
     engine.key(0, 0, 1281);
     engine.key(1, 0, 1281);
     cursorVisible = false;
@@ -713,6 +717,36 @@ class DocSession extends ChangeNotifier {
     return out;
   }
 
+  /// How many steps of several parts are running, and the person's keys and
+  /// clicks that came meanwhile: they wait for their turn, or they would act
+  /// on what is half done.
+  int _held = 0;
+  final _waiting = <void Function()>[];
+  bool get holding => _held > 0 || _waiting.isNotEmpty;
+
+  /// The person's [send] (a key, a click), now or after what is running.
+  void input(void Function() send) => holding ? _waiting.add(send) : send();
+
+  /// While Foundry goes from slide to slide to change them: what is in view
+  /// then is nobody's choice, and the notes stay those of the slide they were.
+  bool walking = false;
+
+  /// Before all that waits, once what is running is done.
+  void first(void Function() send) => _waiting.insert(0, send);
+
+  Future<T> hold<T>(Future<T> Function() work) async {
+    _held++;
+    try {
+      return await work();
+    } finally {
+      _held--;
+      // One of them may hold again, and the rest then go on waiting.
+      while (_held == 0 && _waiting.isNotEmpty && !closed) {
+        _waiting.removeAt(0)();
+      }
+    }
+  }
+
   /// A command that changes the document.
   /// [json] instead of [args] for the few commands that take structures.
   void run(String command, [Map<String, (String, Object)>? args, String? json]) {
@@ -732,6 +766,9 @@ class DocSession extends ChangeNotifier {
       engine.uno(command, args);
     }
     touched();
+    // It reaches LibreOffice by another queue than keys and clicks, which
+    // would overtake it.
+    if (kind == DocKind.slides) unawaited(hold(settled));
   }
 
   /// One that only looks: moving, selecting, zooming.

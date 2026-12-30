@@ -874,12 +874,17 @@ class _FoundryAppState extends State<FoundryApp> {
   }
 
   /// Keys for the page: a few are ours, the rest are LibreOffice's.
-  KeyEventResult _pageKey(FocusNode node, KeyEvent e) {
+  KeyEventResult _pageKey(FocusNode node, KeyEvent e, [({bool ctrl, bool shift, bool alt})? held]) {
     final s = _tab?.session;
     if (s == null) return KeyEventResult.ignored;
-    if (_appKey(node, e) == KeyEventResult.handled) return KeyEventResult.handled;
+    if (held == null && _appKey(node, e) == KeyEventResult.handled) return KeyEventResult.handled;
     final hw = HardwareKeyboard.instance;
-    final ctrl = hw.isControlPressed, shift = hw.isShiftPressed, alt = hw.isAltPressed;
+    final ctrl = held?.ctrl ?? hw.isControlPressed, shift = held?.shift ?? hw.isShiftPressed, alt = held?.alt ?? hw.isAltPressed;
+    // It waits its turn, with what was held down with it as it was.
+    if (held == null && s.holding) {
+      s.input(() => _pageKey(node, e, (ctrl: ctrl, shift: shift, alt: alt)));
+      return KeyEventResult.handled;
+    }
     final k = e.logicalKey;
     if (ctrl && e is! KeyUpEvent) {
       if (!alt) {
@@ -915,13 +920,26 @@ class _FoundryAppState extends State<FoundryApp> {
     }
     final key = loKey(e, shift: shift, ctrl: ctrl, alt: alt);
     if (key == null) return KeyEventResult.ignored;
+    final code = key.$2 & 0x0FFF;
+    // Typing with a picture picked does nothing, as in PowerPoint: LibreOffice
+    // would write on the picture, and keep the keyboard until Esc. Into a
+    // shape it goes on writing.
+    if (s.kind == DocKind.slides && s.graphic != null && !s.typing && !ctrl && !alt && e is! KeyUpEvent && (key.$1 != 0 || code == 769 || code == 1280)) {
+      s.hold(() async {
+        if (await s.pictureSelected()) return;
+        s.first(() {
+          s.engine.key(0, key.$1, key.$2);
+          s.touched();
+        });
+      });
+      return KeyEventResult.handled;
+    }
     if (key.$2 == 1281 && s.kind == DocKind.sheet) {
       if (e is! KeyUpEvent) s.cancelEntry();
     } else {
       s.engine.key(e is KeyUpEvent ? 1 : 0, key.$1, key.$2);
     }
     if (e is KeyUpEvent) s.askIfChanged();
-    final code = key.$2 & 0x0FFF;
     // Printable keys, Delete, Backspace and F2 are what would change a cell.
     if (e is! KeyUpEvent && !ctrl && (key.$1 != 0 || code == 1286 || code == 1283 || code == 769)) _warnLocked(s);
     if (e is! KeyUpEvent && (key.$1 != 0 || code == 1280 || code == 1283 || code == 1286 || code == 1282)) s.touched();

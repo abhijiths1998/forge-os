@@ -323,11 +323,17 @@ void sendSize() {
   std::string s = "{\"ev\":\"size\",\"w\":" + std::to_string(w) + ",\"h\":" + std::to_string(h) +
                   ",\"part\":" + std::to_string(g_doc->pClass->getPart(g_doc)) + ",\"names\":[";
   int parts = g_doc->pClass->getParts(g_doc);
+  std::string ids;
   for (int i = 0; i < parts; ++i) {
-    if (i) names += ",";
+    if (i) names += ",", ids += ",";
     names += quote(take(g_doc->pClass->getPartName(g_doc, i)).c_str());
+    // A slide's own, whatever it is called and wherever it is moved.
+    if (g_type == LOK_DOCTYPE_PRESENTATION || g_type == LOK_DOCTYPE_DRAWING)
+      ids += quote(take(g_doc->pClass->getPartHash(g_doc, i)).c_str());
+    else
+      ids += "\"\"";
   }
-  json(s + names + "]}");
+  json(s + names + "],\"ids\":[" + ids + "]}");
   followParts(names);
 }
 
@@ -670,7 +676,17 @@ void command(const std::vector<std::string>& a) {
     settle();
     std::string data, error;
     try {
-      for (const std::string& line : runStep(g_program, {a.begin() + std::min<size_t>(2, a.size()), a.end()}))
+      std::vector<std::string> step(a.begin() + std::min<size_t>(2, a.size()), a.end());
+      // A slide named by its own id ("#…", as in "ids") rather than its place,
+      // which may be another's by the time this is read.
+      if (step.size() > 1 && step[0].rfind("notes.", 0) == 0 && step[1].rfind('#', 0) == 0) {
+        int at = -1;
+        for (int i = 0, n = g_doc->pClass->getParts(g_doc); i < n && at < 0; ++i)
+          if (take(g_doc->pClass->getPartHash(g_doc, i)) == step[1].substr(1)) at = i;
+        if (at < 0) throw std::runtime_error("that slide is not there any more");
+        step[1] = std::to_string(at);
+      }
+      for (const std::string& line : runStep(g_program, step))
         data += (data.empty() ? "" : ",") + quote(line.c_str());
     } catch (const std::exception& e) {
       error = e.what();

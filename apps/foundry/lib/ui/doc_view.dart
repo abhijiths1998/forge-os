@@ -203,7 +203,23 @@ class _DocViewState extends State<DocView> {
     return Offset(local.dx - (local.dx < f.width ? 0 : o.dx), local.dy - (local.dy < f.height ? 0 : o.dy)) / v.scale;
   }
 
+  /// What was held down, and when it was, for a click that waited its turn.
+  ({int modifiers, DateTime at})? _asWas;
+
+  /// A click goes to the page in its turn (see [DocSession.input]).
+  void _inTurn(void Function() click) {
+    if (!s.holding) return click();
+    final was = (modifiers: _modifiers, at: DateTime.now());
+    s.input(() {
+      if (!mounted) return;
+      _asWas = was;
+      click();
+      _asWas = null;
+    });
+  }
+
   int get _modifiers {
+    if (_asWas != null) return _asWas!.modifiers;
     final k = HardwareKeyboard.instance;
     return (k.isShiftPressed ? shiftMask : 0) | (k.isControlPressed ? ctrlMask : 0) | (k.isAltPressed ? altMask : 0);
   }
@@ -245,7 +261,7 @@ class _DocViewState extends State<DocView> {
         return;
       }
     }
-    final now = DateTime.now();
+    final now = _asWas?.at ?? DateTime.now();
     _clicks = now.difference(_lastClick) < kDoubleTapTimeout && (e.localPosition - _lastClickAt).distance < 6 ? _clicks % 3 + 1 : 1;
     _lastClick = now;
     _lastClickAt = e.localPosition;
@@ -255,7 +271,15 @@ class _DocViewState extends State<DocView> {
     if (s.kind == DocKind.sheet && _buttons == 1 && corner != null && (corner.bottomRight - pressed).distance * v.scale < 7) {
       _fill = (box: corner, source: fillSource(s.engine).then<({int columns, int rows, bool plain})?>((f) => f, onError: (_) => null));
     }
-    _mouse(0, pressed, _clicks, _buttons);
+    final clicks = _clicks, buttons = _buttons;
+    if (s.kind == DocKind.slides && s.typing && clicks == 1 && buttons == 1 && _modifiers == 0) {
+      // First out of where the words are going, then the press; and what
+      // follows it waits for both.
+      unawaited(s.leaveFor(pressed));
+      s.first(() => _mouse(0, pressed, clicks, buttons, 0));
+    } else {
+      _mouse(0, pressed, clicks, buttons);
+    }
   }
 
   /// A drag that began on the fill handle: from what, and what is in it.
@@ -428,10 +452,10 @@ class _DocViewState extends State<DocView> {
           );
       final rule = p.dimText.withValues(alpha: 0.8);
       return Listener(
-        onPointerDown: _down,
-        onPointerMove: _move,
-        onPointerUp: _up,
-        onPointerCancel: _up,
+        onPointerDown: (e) => _inTurn(() => _down(e)),
+        onPointerMove: (e) => _inTurn(() => _move(e)),
+        onPointerUp: (e) => _inTurn(() => _up(e)),
+        onPointerCancel: (e) => _inTurn(() => _up(e)),
         onPointerSignal: _signal,
         onPointerPanZoomUpdate: (e) => v.scrollTo(_clamp(v.scroll - e.panDelta)),
         child: MouseRegion(

@@ -1,9 +1,14 @@
 // The ribbon and the panels without a mouse, on the app itself.
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:foundry/doc/deck_session.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/main.dart';
+import 'package:foundry/ui/doc_view.dart';
 
 void main() {
   for (final kind in ['--slides', '--text', '--sheet']) {
@@ -72,4 +77,69 @@ void main() {
       await wait(1000);
     }, timeout: const Timeout(Duration(minutes: 2)));
   }
+
+  testWidgets('typing with a picture picked changes nothing, and Delete can be undone', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Future<void> wait(int ms) async {
+      await tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    final dir = Directory.systemTemp.createTempSync('foundry-picked');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final png = File('${dir.path}/p.png')..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAAOGwEDjzs7ZwAAAABJRU5ErkJggg=='));
+    await tester.pumpWidget(FoundryApp(args: const ['--slides', '--new'], engine: EngineSpec.find()));
+    for (var i = 0; i < 300 && find.byType(DocView).evaluate().isEmpty; i++) {
+      await wait(100);
+    }
+    await wait(1500);
+    final s = tester.widget<DocView>(find.byType(DocView)).session;
+    await tester.runAsync(() async {
+      final url = await s.bring(png.path);
+      await s.insertPlaced(() => s.run('.uno:InsertGraphic', {'FileName': ('string', url)}));
+    });
+    await wait(1500);
+
+    // The pictures on the slide, each with the words written on it.
+    Future<List<String>> pictures() async => (await tester.runAsync(() async {
+          const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+          final n = (await s.api([page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+          final found = <String>[];
+          for (var i = 0; i < n; i++) {
+            final got = await s.api([
+              page,
+              {'call': ['page', 'getByIndex', i], 'let': 'shape'},
+              {'call': ['shape', 'getShapeType'], 'let': 't'},
+              {'out': {r'$ref': 't'}},
+            ]);
+            if (!'${got.single}'.endsWith('GraphicObjectShape')) continue;
+            found.add('${(await s.api([page, {'call': ['page', 'getByIndex', i], 'let': 'shape'}, {'call': ['shape', 'getString'], 'let': 'w'}, {'out': {r'$ref': 'w'}}])).single}');
+          }
+          return found;
+        }))!;
+    Future<void> key(LogicalKeyboardKey k, [String? character]) async {
+      await tester.sendKeyDownEvent(k, character: character);
+      await tester.sendKeyUpEvent(k);
+      await wait(500);
+    }
+
+    expect(await pictures(), ['']);
+    await key(LogicalKeyboardKey.keyA, 'a');
+    await key(LogicalKeyboardKey.keyB, 'b');
+    await key(LogicalKeyboardKey.space, ' ');
+    await key(LogicalKeyboardKey.enter);
+    await key(LogicalKeyboardKey.f2);
+    expect(await pictures(), ['']);
+    expect(s.typing, isFalse);
+    await key(LogicalKeyboardKey.delete);
+    await wait(1000);
+    expect(await pictures(), isEmpty);
+    s.run('.uno:Undo');
+    await wait(1500);
+    expect(await pictures(), ['']);
+    await tester.pumpWidget(const SizedBox());
+    await wait(1000);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -196,8 +196,10 @@ class TransitionBar extends StatelessWidget {
     final kind = now == null || now.prefix != 'p' ? null : transitionKinds.where((k) => k.effect == now.effect).firstOrNull;
     final label = TextStyle(fontSize: 12.5, color: p.text);
     Future<void> set(Transition? t, {bool all = false}) async {
+      final had = FocusManager.instance.primaryFocus;
       await applyTransition(s, t, all: all);
-      page.requestFocus();
+      // Not from under somebody who has gone to type somewhere else meanwhile.
+      if (FocusManager.instance.primaryFocus == had) page.requestFocus();
     }
 
     void longer(int by) => set(now!.timed((now.time.inMilliseconds + by).clamp(100, 5000)));

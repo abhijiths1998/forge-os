@@ -8,6 +8,12 @@ class SlideTheme {
   final int background, title, body;
   final String headingFont, bodyFont;
   final List<int> accents;
+
+  /// The twelve colours of a theme, in the file's order: dk1 lt1 dk2 lt2, the
+  /// accents, and the two of links. "1" is the text's and "lt" or "2" go with
+  /// it: what is saved, and what LibreOffice writes, maps text to dk1 and the
+  /// page to lt1, on a dark page too.
+  List<int> get scheme => [body, background, title, background, ...accents, accents[0], accents[4]];
 }
 
 const slideThemes = {
@@ -39,20 +45,11 @@ String _hex(int c) => c.toRadixString(16).padLeft(6, '0').toUpperCase();
 String themedXml(String xml, String name) {
   final t = slideThemes[name];
   if (t == null) return xml;
-  final dark = t.background.computeDark;
-  String colour(String tag, int c) => '<a:$tag><a:srgbClr val="${_hex(c)}"/></a:$tag>';
-  // "1" is the text's colour and "0" the page's, whichever of them is dark.
-  final scheme = '<a:clrScheme name="$name">${colour('dk1', dark ? t.background : t.body)}${colour('lt1', dark ? t.body : t.background)}'
-      '${colour('dk2', dark ? t.background : t.title)}${colour('lt2', dark ? t.title : t.background)}'
-      '${[for (var i = 0; i < 6; i++) colour('accent${i + 1}', t.accents[i])].join()}'
-      '${colour('hlink', t.accents[0])}${colour('folHlink', t.accents[4])}</a:clrScheme>';
+  const tags = ['dk1', 'lt1', 'dk2', 'lt2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
+  final scheme = '<a:clrScheme name="$name">${[for (final (i, c) in t.scheme.indexed) '<a:${tags[i]}><a:srgbClr val="${_hex(c)}"/></a:${tags[i]}>'].join()}</a:clrScheme>';
   String font(String tag, String face) => '<a:$tag><a:latin typeface="$face"/><a:ea typeface=""/><a:cs typeface=""/></a:$tag>';
   return xml
       .replaceFirst(RegExp(r'<a:clrScheme[ >].*?</a:clrScheme>', dotAll: true), scheme)
       .replaceFirst(RegExp(r'<a:fontScheme[ >].*?</a:fontScheme>', dotAll: true),
           '<a:fontScheme name="$name">${font('majorFont', t.headingFont)}${font('minorFont', t.bodyFont)}</a:fontScheme>');
-}
-
-extension on int {
-  bool get computeDark => ((this >> 16 & 255) * 3 + (this >> 8 & 255) * 6 + (this & 255)) < 1280;
 }

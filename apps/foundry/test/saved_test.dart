@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/deck_session.dart';
+import 'package:foundry/doc/fidelity.dart';
 import 'package:foundry/doc/session.dart';
 import 'package:foundry/doc/transitions.dart';
 import 'package:foundry/engine/engine.dart';
@@ -97,6 +98,32 @@ void main() {
         'notes': (s) => s.step('notes.set', [0, 'say this']),
         'a transition': (s) => applyTransition(s, const Transition('fade'), all: true),
       }), skip: noEngine, timeout: slow);
+
+  test('a presentation of our own is saved again without anything missed', () async {
+    final spec = EngineSpec(binary: binary.absolute.path);
+    var s = await DocSession.open(spec, kind: DocKind.slides);
+    try {
+      await pause(2000);
+      s.run('.uno:InsertPage');
+      await s.settled();
+      await s.step('notes.set', [0, 'Notes one']);
+      await applyTransition(s, const Transition('fade'), all: true);
+      var from = '${dir.path}/own.pptx';
+      expect(await s.save(from), isNull);
+      for (var round = 1; round <= 3; round++) {
+        await s.close();
+        s = await DocSession.open(spec, source: from);
+        await pause(2000);
+        if (round == 2) await s.applyTheme('Midnight');
+        final to = '${dir.path}/own$round.pptx';
+        expect(await s.save(to), isNull);
+        expect(compareFiles(from, to), isEmpty, reason: 'saved for the ${round + 1}. time');
+        from = to;
+      }
+    } finally {
+      await s.close();
+    }
+  }, skip: noEngine, timeout: slow);
 
   test('a new slide\'s title is still centred after saving and opening again', () async {
     Future<int> align(DocSession s) async {

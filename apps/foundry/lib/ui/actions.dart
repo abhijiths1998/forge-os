@@ -260,6 +260,7 @@ class Doer {
       session.engine.key(0, 0, 1281);
       session.engine.key(1, 0, 1281);
     }, 'box');
+    await session.themeNewChart();
     if (session.kind != DocKind.sheet || session.closed) return;
     try {
       await placeChart(session.engine);

@@ -148,10 +148,19 @@ typedef PlaceMoved = ({int slide, int shape, List<int> box, int colour, String f
 
 /// One change of the masters' look (a theme chosen, or the slide master
 /// edited): what LibreOffice's undo list began with then, and the masters,
-/// and the places on slides that went with them, before and after.
+/// and the places on slides that went with them, before and after. A theme
+/// chosen also has its entry in LibreOffice's undo list, if it changed any
+/// colour, and the chart colours it changed, as chart.theme tells them.
 class ThemeStep {
   ThemeStep(this.at, this.before, this.after, this.nameBefore, this.nameAfter, [this.slidesBefore = const [], this.slidesAfter = const []]);
-  final String? at, nameBefore, nameAfter;
+
+  /// Anew when a redo had to choose the theme again.
+  String? at;
+  /// The head of the list before, and whether [at] is an entry of the theme's.
+  String? atBefore;
+  bool colours = false;
+  List<String> charts = const [];
+  final String? nameBefore, nameAfter;
   final List<MasterLook> before, after;
   final List<PlaceMoved> slidesBefore, slidesAfter;
 }

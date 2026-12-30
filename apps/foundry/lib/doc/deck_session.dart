@@ -12,6 +12,9 @@ import 'session.dart';
 import 'themes.dart';
 import 'transitions.dart';
 
+/// What LibreOffice gives a new chart's series.
+const _chartColours = [0x004586, 0xff420e, 0xffd320, 0x579d1c, 0x7e0021, 0x83caff, 0x314004, 0xaecf00, 0x4b1f6f, 0xff950e, 0xc5000b, 0x0084d1];
+
 /// Where the deck is kept beside a recovery copy.
 const deckFile = 'showpiece.json';
 
@@ -109,22 +112,33 @@ extension DeckSession on DocSession {
   }
 
   /// Gives the slides at [which] the transition [t] (none if null).
-  Future<void> setTransition(List<int> which, Transition? t) async {
+  Future<void> setTransition(List<int> which, Transition? t) => hold(() => _transition(which, t));
+
+  Future<void> _transition(List<int> which, Transition? t) async {
     final d = deck;
     if (d == null || closed) return;
     final back = part;
-    await compound(() async {
-      for (final i in which) {
-        if (i >= parts.length) continue;
-        if (part != i) setPart(i);
-        final name = d.newName();
-        d.byName[name] = t;
-        run('.uno:RenamePage', {'Name': ('string', name)});
-        await settled();
-        if (i >= parts.length || parts[i] != name) d.byName.remove(name);
+    walking = true;
+    try {
+      await compound(() async {
+        for (final i in which) {
+          if (i >= parts.length) continue;
+          if (part != i) setPart(i);
+          final name = d.newName();
+          d.byName[name] = t;
+          run('.uno:RenamePage', {'Name': ('string', name)});
+          await settled();
+          if (i >= parts.length || parts[i] != name) d.byName.remove(name);
+        }
+      });
+    } finally {
+      walking = false;
+      if (part != back) {
+        setPart(back);
+      } else {
+        touched();
       }
-    });
-    if (part != back) setPart(back);
+    }
   }
 
   /// One entry back, or again, by the document's own undo manager: .uno:Undo
@@ -149,7 +163,59 @@ extension DeckSession on DocSession {
   /// clicked, so that is done here: the box is picked and opened (F2). Its
   /// edge still only picks it, as before.
   Future<void> clickedSlide(Offset at) async {
-    if (kind != DocKind.slides || closed) return;
+    if (kind == DocKind.slides) await hold(() => _clicked(at));
+  }
+
+  /// Whether what is picked on the slide is a picture, a video, a chart or
+  /// the like: nothing to type into.
+  Future<bool> pictureSelected() async {
+    try {
+      final type = (await api([
+        {'call': ['controller', 'getSelection'], 'let': 'picked'},
+        {'call': ['picked', 'getByIndex', 0], 'let': 'shape'},
+        {'call': ['shape', 'getShapeType'], 'let': 't'},
+        {'out': {r'$ref': 't'}},
+      ])).single;
+      return const ['GraphicObjectShape', 'OLE2Shape', 'MediaShape'].any('$type'.endsWith);
+    } on StepError {
+      return false;
+    }
+  }
+
+  /// Before a click at [at] (twips) reaches LibreOffice, while words are being
+  /// typed: a click anywhere but in the box typed in ends that first. Or
+  /// LibreOffice, in its text tool, makes a little new box where the click was
+  /// and what is typed next goes there.
+  Future<void> leaveFor(Offset at) => hold(() async {
+        final c = cursor;
+        if (kind != DocKind.slides || closed || !typing || c == null) return;
+        final point = at * (2540 / 1440), caret = c.center * (2540 / 1440);
+        const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+        try {
+          final count = (await api([page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+          for (var n = count - 1; n >= 0; n--) {
+            final got = await api([
+              page,
+              {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+              {'call': ['shape', 'getPosition'], 'let': 'p'},
+              {'call': ['shape', 'getSize'], 'let': 's'},
+              {'out': {r'$ref': 'p'}},
+              {'out': {r'$ref': 's'}},
+            ]);
+            final from = got[0] as Map, size = got[1] as Map;
+            final box = Rect.fromLTWH((from['X'] as int).toDouble(), (from['Y'] as int).toDouble(), (size['Width'] as int).toDouble(), (size['Height'] as int).toDouble()).inflate(200);
+            if (box.contains(point) && box.contains(caret)) return;
+          }
+        } on StepError {
+          return;
+        }
+        endTyping();
+        look('.uno:SelectObject');
+        await settled();
+      });
+
+  Future<void> _clicked(Offset at) async {
+    if (closed) return;
     await engine.values('.uno:ViewAnnotations');
     // LibreOffice tells of what the click did a moment after doing it.
     await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -207,7 +273,9 @@ extension DeckSession on DocSession {
   /// height ('box'), 60 % of its width ('wide'), or as large as fits in 60 %
   /// by 70 % with its shape kept ('keep'). Gives the shape's number on the
   /// slide. Elsewhere it is only inserted.
-  Future<int?> insertPlaced(FutureOr<void> Function() insert, [String fit = 'keep']) async {
+  Future<int?> insertPlaced(FutureOr<void> Function() insert, [String fit = 'keep']) => hold(() => _insertPlaced(insert, fit));
+
+  Future<int?> _insertPlaced(FutureOr<void> Function() insert, String fit) async {
     if (kind != DocKind.slides) {
       await insert();
       return null;
@@ -386,6 +454,41 @@ extension DeckSession on DocSession {
     return out;
   }
 
+  /// The twelve theme colours of the master that [page] leads to (a master
+  /// itself, or a slide), or null where there are none.
+  Future<List<int>?> _scheme(List<Map<String, Object?>> master) async {
+    try {
+      final v = await api([
+        ...master,
+        {'get': ['page', 'Theme'], 'let': 'theme'},
+        {'call': ['theme', 'getColorSet'], 'let': 'c'},
+        {'out': {r'$ref': 'c'}},
+      ]);
+      return (v.single as List).cast<int>();
+    } on StepError {
+      return null;
+    }
+  }
+
+  /// Charts in [from]'s colours, or LibreOffice's own for a new chart, take
+  /// the accents of [to].
+  Future<List<String>> _themeCharts(List<int> to, [List<int>? from]) => step(
+      'chart.theme',
+      [for (final c in [...to.sublist(4, 10), ...?from?.sublist(4, 10), ..._chartColours]) c.toRadixString(16)],
+      false);
+
+  /// Gives a chart just put on a slide the theme's colours.
+  Future<void> themeNewChart() async {
+    if (kind != DocKind.slides || closed) return;
+    final colours = await _scheme([
+      {'call': ['controller', 'getCurrentPage'], 'let': 'slide'},
+      {'call': ['slide', 'getMasterPage'], 'let': 'page'},
+    ]);
+    // LibreOffice's own theme: a chart keeps the colours it came with.
+    if (colours == null || colours[4] == 0x18a303) return;
+    if ((await _themeCharts(colours)).isNotEmpty) thumbnail();
+  }
+
   Future<void> _paint(List<MasterLook> looks, [List<PlaceMoved> slides = const []]) async {
     for (final (i, look) in looks.indexed) {
       await api([
@@ -423,7 +526,20 @@ extension DeckSession on DocSession {
     thumbnail();
   }
 
-  Future<void> _change(List<MasterLook> before, List<MasterLook> after, String? name) async {
+  /// The theme's colours to every master, as one entry in LibreOffice's undo
+  /// list; false if there was nothing to change.
+  Future<bool> _colour(SlideTheme theme) async {
+    final entry = 'Theme ${DateTime.now().microsecondsSinceEpoch}';
+    return (await step('theme.colours', [entry, for (final c in theme.scheme) c.toRadixString(16)], false)).firstOrNull == '1';
+  }
+
+  Future<void> _again(List<String> prompts) async {
+    // None given asks for them instead.
+    if (prompts.isNotEmpty) await step('theme.prompts', prompts, false);
+    thumbnail();
+  }
+
+  Future<void> _change(List<MasterLook> before, List<MasterLook> after, String? name, [SlideTheme? theme]) async {
     final d = deck!;
     final slidesBefore = <PlaceMoved>[], slidesAfter = <PlaceMoved>[];
     // PowerPoint's slides follow their master; LibreOffice's, read from a
@@ -452,8 +568,24 @@ extension DeckSession on DocSession {
         slidesAfter.add(next);
       }
     }
+    final prompts = await step('theme.prompts', const [], false);
+    final atBefore = (await history()).firstOrNull;
+    var entry = false;
+    List<int>? scheme;
+    if (theme != null) {
+      scheme = await _scheme(_page('getMasterPages', 0));
+      // First, as it repaints all that follows a theme colour, and what is set
+      // after is more exact.
+      entry = await _colour(theme);
+    }
     await _paint(after, slidesAfter);
-    d.themeUndo.add(ThemeStep((await history()).firstOrNull, before, after, d.theme, name, slidesBefore, slidesAfter));
+    await _again(prompts);
+    final charts = theme == null ? <String>[] : await _themeCharts(theme.scheme, scheme);
+    if (charts.isNotEmpty) thumbnail();
+    d.themeUndo.add(ThemeStep((await history()).firstOrNull, before, after, d.theme, name, slidesBefore, slidesAfter)
+      ..atBefore = atBefore
+      ..colours = entry
+      ..charts = charts);
     d.themeRedo.clear();
     d.theme = name;
   }
@@ -464,7 +596,7 @@ extension DeckSession on DocSession {
     if (deck == null || theme == null || closed) return;
     endTyping();
     final before = await masterLooks();
-    await _change(before, [for (final _ in before) MasterLook.of(theme)], name);
+    await hold(() => _change(before, [for (final _ in before) MasterLook.of(theme)], name, theme));
   }
 
   /// The slide master edited: [look] for every master slide. A place left
@@ -473,7 +605,7 @@ extension DeckSession on DocSession {
     if (deck == null || closed) return;
     endTyping();
     final before = await masterLooks();
-    await _change(before, [for (final _ in before) look], deck!.theme);
+    await hold(() => _change(before, [for (final _ in before) look], deck!.theme));
   }
 
   /// Puts the picture at [path] on the master slide, [at] giving its left,
@@ -530,16 +662,38 @@ extension DeckSession on DocSession {
   Future<bool> _themeBack(bool redo) async {
     final d = deck!;
     final from = redo ? d.themeRedo : d.themeUndo;
-    if (from.isEmpty || from.last.at != (await history()).firstOrNull) return false;
+    if (from.isEmpty || (redo ? from.last.atBefore : from.last.at) != (await history()).firstOrNull) return false;
     final step = from.removeLast();
+    final prompts = await this.step('theme.prompts', const [], false);
+    // LibreOffice's own list takes the colours back. A save has emptied what it
+    // had to redo, and then the theme is chosen again.
+    var again = false;
+    if (step.colours) {
+      if (!redo || (await history(redo: true)).firstOrNull == step.at) {
+        await _one(redo);
+        await settled();
+      } else {
+        again = await _colour(slideThemes[step.nameAfter]!);
+      }
+    }
     await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
+    await _again(prompts);
+    if (again) step.at = (await history()).firstOrNull;
+    if (step.charts.isNotEmpty) {
+      await this.step('chart.paint', [
+        for (final [slide, shape, series, point, was, now] in step.charts.map((l) => l.split(' '))) '$slide $shape $series $point ${redo ? now : was}',
+      ], false);
+      thumbnail();
+    }
     d.theme = redo ? step.nameAfter : step.nameBefore;
     (redo ? d.themeUndo : d.themeRedo).add(step);
     return true;
   }
 
   /// Undo or redo: a change of several all at once, and past what saving left.
-  Future<void> stepBack({bool redo = false}) async {
+  Future<void> stepBack({bool redo = false}) => hold(() => _stepBack(redo));
+
+  Future<void> _stepBack(bool redo) async {
     final d = deck;
     final command = redo ? '.uno:Redo' : '.uno:Undo';
     // Text being typed has its own undo.

@@ -126,9 +126,15 @@ Inventory? inventory(Uint8List bytes) {
       inv.add('${m[1]} charts', 1);
     }
 
+    // LibreOffice writes "Footer" into the empty footer place of the layouts
+    // it makes, and leaves it out the next time: a stand-in, nobody's words.
+    final theirs = name.startsWith('ppt/slideLayouts/')
+        ? xml.replaceAllMapped(RegExp(r'<p:sp>(?:(?!</p:sp>).)*?<p:ph type="ftr"(?:(?!</p:sp>).)*?</p:sp>', dotAll: true), (m) => m[0]!.replaceAll('<a:t>Footer</a:t>', ''))
+        : xml;
+
     // What a field shows is worked out again (today's date, a page number):
     // the field itself is counted below.
-    final shown = xml
+    final shown = theirs
         .replaceAll(RegExp(r'<w:fldChar w:fldCharType="separate"\s*/>.*?<w:fldChar w:fldCharType="end"', dotAll: true), '')
         .replaceAll(RegExp(r'<w:fldSimple .*?</w:fldSimple>|<a:fld .*?</a:fld>', dotAll: true), '');
 
