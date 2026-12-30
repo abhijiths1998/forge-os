@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=Forge
+Description=The lake at night; light spreads along the shore while the computer starts.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/forge
+ScriptFile=/usr/share/plymouth/themes/forge/forge.script
+Font=Plus Jakarta Sans 13

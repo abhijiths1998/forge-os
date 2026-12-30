@@ -1,0 +1,65 @@
+# The start menu of Forge OS: the lake at night, the same picture as the splash
+# after it. Pictures and fonts are made by ../draw.sh. Where the light of the
+# countdown runs is the shore line of the picture (60.3 %).
+title-text: ""
+desktop-image: "scene.jpg"
+desktop-image-scale-method: "crop"
+desktop-color: "#0a0e22"
+terminal-font: "Unknown Regular 16"
+terminal-left: "10%"
+terminal-top: "10%"
+terminal-width: "80%"
+terminal-height: "80%"
+
++ label {
+    id = "__timeout__"
+    left = 0
+    width = 100%
+    top = 54%+4
+    align = "center"
+    font = "Plus Jakarta Sans Medium Regular 22"
+    color = "#f3f1f6"
+    text = "Starts by itself in %d seconds. Up and down to choose."
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 0
+    width = 100%
+    # GRUB draws no bar lower than a line of text; the light is in the middle.
+    top = 59%+1
+    height = 28
+    bar_style = "track_*.png"
+    highlight_style = "light_*.png"
+}
+
+# Three rows show; with more, the list moves. A row is 78 high: 30 and the
+# pieces above and below it (24 each); the others need see-through pieces of
+# the same size, or their text moves.
++ boot_menu {
+    left = 50%-378
+    width = 756
+    top = 63%+19
+    height = 252
+    item_font = "Plus Jakarta Sans SemiBold Regular 25"
+    item_color = "#f3f1f6"
+    selected_item_color = "#ffffff"
+    item_height = 30
+    item_padding = 0
+    item_spacing = 57
+    item_icon_space = 0
+    icon_width = 0
+    icon_height = 0
+    item_pixmap_style = "rest_*.png"
+    selected_item_pixmap_style = "row_*.png"
+    scrollbar = false
+}
+
+# After the rows, as GRUB draws the last part of this file first.
++ image {
+    left = 50%-390
+    top = 63%+7
+    width = 780
+    height = 276
+    file = "panel.png"
+}

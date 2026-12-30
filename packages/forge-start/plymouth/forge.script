@@ -1,0 +1,185 @@
+# The splash of Forge OS: starting up, the disk password, an update being
+# installed. The picture is the start menu's, so nothing moves between them.
+# Sizes are for a screen 1080 high; k makes them fit others.
+
+Window.SetBackgroundTopColor(0.04, 0.05, 0.13);
+Window.SetBackgroundBottomColor(0.04, 0.05, 0.13);
+
+W = Window.GetWidth();
+H = Window.GetHeight();
+X0 = Window.GetX();
+Y0 = Window.GetY();
+cx = X0 + W / 2;
+
+# The picture covers the screen, as in the start menu.
+scene.full = Image("scene.png");
+k = H / scene.full.GetHeight();
+if (W / scene.full.GetWidth() > k) k = W / scene.full.GetWidth();
+scene.w = Math.Int(scene.full.GetWidth() * k + 0.5);
+scene.h = Math.Int(scene.full.GetHeight() * k + 0.5);
+scene.sprite = Sprite(scene.full.Scale(scene.w, scene.h));
+scene.sprite.SetPosition(X0 + (W - scene.w) / 2, Y0 + (H - scene.h) / 2, -10);
+top = Y0 + (H - scene.h) / 2;
+shore = top + 652 * k;
+
+fun load(name) {
+    image = Image(name);
+    return image.Scale(Math.Int(image.GetWidth() * k + 0.5), Math.Int(image.GetHeight() * k + 0.5));
+}
+
+# ---------------------------- The light ----------------------------
+
+light.image = load("light.png");
+glow.image = load("glow.png");
+light.sprite = Sprite();
+glow.sprite = Sprite();
+light.now = 0;
+light.goal = 0.04;
+light.width = 0;
+
+fun draw_light() {
+    # Two pixels at a time, so that a still light costs nothing.
+    width = Math.Int(W * light.now / 2) * 2;
+    if (width < 4) width = 4;
+    if (width == light.width) return;
+    light.width = width;
+    light.sprite.SetImage(light.image.Scale(width, light.image.GetHeight()));
+    light.sprite.SetPosition(cx - width / 2, shore - light.image.GetHeight() / 2, 1);
+    wide = width;
+    if (wide < W * 0.3) wide = Math.Int(W * 0.3);
+    if (wide != glow.width) {
+        glow.width = wide;
+        glow.sprite.SetImage(glow.image.Scale(wide, glow.image.GetHeight()));
+        glow.sprite.SetPosition(cx - wide / 2, shore - glow.image.GetHeight() / 2, 0);
+    }
+}
+
+# The spark of the logo breathes.
+ember.sprite = Sprite(load("ember.png"));
+ember.sprite.SetPosition(cx + 24.84 * k - 30 * k, top + 379.4 * k - 30 * k, 2);
+ember.angle = 0;
+
+fun refresh_callback() {
+    if (light.now != light.goal) {
+        light.now += (light.goal - light.now) * 0.08;
+        if (Math.Abs(light.goal - light.now) < 0.001) light.now = light.goal;
+        draw_light();
+    }
+    ember.angle += 0.04;
+    ember.sprite.SetOpacity(0.3 + 0.3 * Math.Cos(ember.angle));
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# While an update installs, only the update says how far it is: the guess of
+# how far starting up has got would move the light back and forth.
+updating = 0;
+
+fun progress_callback(duration, progress) {
+    if (updating || Plymouth.GetMode() == "system-upgrade") return;
+    if (progress > light.goal) light.goal = progress;
+}
+Plymouth.SetBootProgressFunction(progress_callback);
+
+# ------------------------------- Text ------------------------------
+
+# Kept in "text": a sprite that only a function knows is gone when it ends.
+text.shown = 0;
+
+fun line(old, words, size, y, shade) {
+    font = "Plus Jakarta Sans " + size;
+    image = Image.Text(words, 0.95 * shade, 0.945 * shade, 0.965 * shade, 1, font);
+    if (!old) old = Sprite();
+    old.SetImage(image);
+    old.SetPosition(cx - image.GetWidth() / 2, y, 3);
+    old.SetOpacity(1);
+    return old;
+}
+
+# Points for a screen k times as high.
+fun points(size) {
+    p = Math.Int(size * k + 0.5);
+    if (p < 8) p = 8;
+    return p;
+}
+
+# ------------------------------ Updates -----------------------------
+
+percent_now = 0;
+step = "";
+
+fun draw_update() {
+    updating = 1;
+    text.title = line(text.title, "Updating Forge OS", points(30), shore + 60 * k, 1);
+    words = percent_now + " %";
+    if (step != "") words = words + ", " + step;
+    text.said = line(text.said, words, points(17), shore + 124 * k, 1);
+    text.note = line(text.note, "Leave the computer on and plugged in.", points(15), shore + 186 * k, 0.82);
+}
+
+# "plymouth system-update --progress=N", from the updater (rekindle).
+fun update_callback(percent) {
+    percent_now = percent;
+    light.goal = percent / 100;
+    if (light.goal < 0.04) light.goal = 0.04;
+    draw_update();
+}
+Plymouth.SetSystemUpdateFunction(update_callback);
+
+fun message_callback(words) {
+    if (Plymouth.GetMode() == "system-upgrade") {
+        step = words;
+        draw_update();
+    } else text.said = line(text.said, words, points(17), shore + 60 * k, 1);
+}
+Plymouth.SetDisplayMessageFunction(message_callback);
+
+fun hide_message_callback(words) {
+    if (text.said && !updating) text.said.SetOpacity(0);
+}
+Plymouth.SetHideMessageFunction(hide_message_callback);
+
+# --------------------------- The disk password -----------------------
+
+shapes[0] = load("shape0.png");
+shapes[1] = load("shape1.png");
+shapes[2] = load("shape2.png");
+shapes[3] = load("shape3.png");
+shapes[4] = load("shape4.png");
+pill.image = load("pill.png");
+pill.y = shore + 114 * k;
+marks.count = 0;
+
+fun password_callback(prompt, bullets) {
+    text.ask = line(text.ask, "Enter the disk password to start", points(18), shore + 58 * k, 1);
+    # What is asked for in the system's own words: there may be two disks.
+    text.which = line(text.which, prompt, points(12), shore + 218 * k, 0.75);
+    if (!pill.sprite) pill.sprite = Sprite(pill.image);
+    pill.sprite.SetPosition(cx - pill.image.GetWidth() / 2, pill.y, 3);
+    pill.sprite.SetOpacity(1);
+    # At most 13 fit; a shape stays the same while more is typed.
+    shown = bullets;
+    if (shown > 13) shown = 13;
+    for (i = 0; i < 13; i++) {
+        if (i >= shown) {
+            if (marks[i].sprite) marks[i].sprite.SetOpacity(0);
+        } else {
+            if (!marks[i].sprite) marks[i].sprite = Sprite();
+            if (i >= marks.count) marks[i].sprite.SetImage(shapes[Math.Int(Math.Random() * 4.99)]);
+            marks[i].sprite.SetPosition(cx + (i - (shown - 1) / 2) * 30 * k - 12 * k, pill.y + 42 * k - 12 * k, 4);
+            marks[i].sprite.SetOpacity(1);
+        }
+    }
+    marks.count = shown;
+}
+Plymouth.SetDisplayPasswordFunction(password_callback);
+
+fun normal_callback() {
+    if (text.ask) text.ask.SetOpacity(0);
+    if (text.which) text.which.SetOpacity(0);
+    if (pill.sprite) pill.sprite.SetOpacity(0);
+    for (i = 0; i < 13; i++) if (marks[i].sprite) marks[i].sprite.SetOpacity(0);
+    marks.count = 0;
+}
+Plymouth.SetDisplayNormalFunction(normal_callback);
+
+draw_light();

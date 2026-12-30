@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1280 720" width="1920" height="1080">
+<!-- The lake at night with the logo: behind both the start menu and the splash. night.jpg is put beside it by draw.sh. -->
+<defs>
+<radialGradient id="v" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(640 432) scale(1536 576)"><stop offset="0" stop-color="#0a0e22" stop-opacity="0"/><stop offset="1" stop-color="#0a0e22" stop-opacity=".7"/></radialGradient>
+<linearGradient id="f" x1=".37" y1="0" x2=".63" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset=".4" stop-color="#fff" stop-opacity=".02"/></linearGradient>
+<linearGradient id="r" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".28" stop-color="#fff" stop-opacity=".16"/><stop offset=".62" stop-color="#fff" stop-opacity=".07"/><stop offset="1" stop-color="#fff" stop-opacity=".42"/></linearGradient>
+<filter id="s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
+</defs>
+<image xlink:href="night.jpg" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>
+<rect width="1280" height="720" fill="url(#v)"/>
+<rect y="434" width="1280" height="2" fill="#fff" fill-opacity=".12"/>
+<rect x="592" y="214" width="96" height="100" rx="30" fill="#0a0e22" fill-opacity=".4" filter="url(#s)"/>
+<rect x="584" y="196" width="112" height="112" rx="32" fill="#181c34" fill-opacity=".42"/>
+<rect x="584" y="196" width="112" height="112" rx="32" fill="url(#f)"/>
+<rect x="584.5" y="196.500" width="111" height="111" rx="31.500" fill="none" stroke="url(#r)"/>
+<g transform="translate(594 206) scale(.92)"><g fill="#f2efea"><rect x="26" y="22" width="13" height="58" rx="3"/><rect x="26" y="22" width="46" height="13" rx="3"/><rect x="26" y="45" width="30" height="12" rx="3"/></g><circle cx="68" cy="51" r="6.500" fill="#ff6a1a"/></g>
+</svg>
