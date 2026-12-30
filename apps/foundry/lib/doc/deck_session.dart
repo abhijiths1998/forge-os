@@ -7,6 +7,7 @@ import 'dart:io';
 import '../engine/engine.dart';
 import 'deck.dart';
 import 'session.dart';
+import 'themes.dart';
 import 'transitions.dart';
 
 /// Where the deck is kept beside a recovery copy.
@@ -138,12 +139,104 @@ extension DeckSession on DocSession {
     }
   }
 
+  Future<List<MasterLook>> _looks() async {
+    final count = (await api([
+      {'call': ['doc', 'getMasterPages'], 'let': 'm'},
+      {'call': ['m', 'getCount'], 'let': 'n'},
+      {'out': {r'$ref': 'n'}},
+    ])).single as int;
+    return [
+      for (var i = 0; i < count; i++)
+        await api([
+          ..._master(i),
+          {'get': ['title', 'CharColor'], 'let': 'tc'},
+          {'get': ['title', 'CharFontName'], 'let': 'tf'},
+          {'get': ['body', 'CharColor'], 'let': 'bc'},
+          {'get': ['body', 'CharFontName'], 'let': 'bf'},
+          {'out': {r'$ref': 'tc'}},
+          {'out': {r'$ref': 'bc'}},
+          {'out': {r'$ref': 'tf'}},
+          {'out': {r'$ref': 'bf'}},
+        ]).then((v) async {
+          var fill = 0, colour = 0xffffff;
+          try {
+            final b = await api([
+              ..._master(i),
+              {'get': ['page', 'Background'], 'let': 'bg'},
+              {'get': ['bg', 'FillStyle'], 'let': 's'},
+              {'get': ['bg', 'FillColor'], 'let': 'c'},
+              {'out': {r'$ref': 's'}},
+              {'out': {r'$ref': 'c'}},
+            ]);
+            fill = b[0] == 0 || '${b[0]}' == 'NONE' ? 0 : 1;
+            colour = b[1] as int;
+          } on StepError {
+            // A master with no background of its own.
+          }
+          return MasterLook(fill, colour, v[0] as int, v[1] as int, v[2] as String, v[3] as String);
+        }),
+    ];
+  }
+
+  List<Map<String, Object?>> _master(int i) => [
+        {'call': ['doc', 'getMasterPages'], 'let': 'pages'},
+        {'call': ['pages', 'getByIndex', i], 'let': 'page'},
+        {'call': ['page', 'getName'], 'let': 'name'},
+        {'call': ['doc', 'getStyleFamilies'], 'let': 'families'},
+        {'call': ['families', 'getByName', {r'$ref': 'name'}], 'let': 'family'},
+        {'call': ['family', 'getByName', 'title'], 'let': 'title'},
+        {'call': ['family', 'getByName', 'outline1'], 'let': 'body'},
+      ];
+
+  Future<void> _paint(List<MasterLook> looks) async {
+    for (final (i, look) in looks.indexed) {
+      await api([
+        ..._master(i),
+        {'set': ['title', 'CharColor', look.title]},
+        {'set': ['title', 'CharFontName', look.headingFont]},
+        {'set': ['body', 'CharColor', look.body]},
+        {'set': ['body', 'CharFontName', look.bodyFont]},
+        {'new': 'com.sun.star.drawing.Background', 'let': 'bg'},
+        {'set': ['bg', 'FillStyle', look.fill]},
+        {'set': ['bg', 'FillColor', look.background]},
+        {'set': ['page', 'Background', {r'$ref': 'bg'}]},
+      ]);
+    }
+    touched();
+    thumbnail();
+  }
+
+  /// Gives the whole presentation the theme [name].
+  Future<void> applyTheme(String name) async {
+    final d = deck, theme = slideThemes[name];
+    if (d == null || theme == null || closed) return;
+    final before = await _looks();
+    final after = [for (final _ in before) MasterLook.of(theme)];
+    await _paint(after);
+    d.themeUndo.add(ThemeStep((await history()).firstOrNull, before, after, d.theme, name));
+    d.themeRedo.clear();
+    d.theme = name;
+  }
+
+  /// Undoes (or redoes) a theme, if that was the last thing done.
+  Future<bool> _themeBack(bool redo) async {
+    final d = deck!;
+    final from = redo ? d.themeRedo : d.themeUndo;
+    if (from.isEmpty || from.last.at != (await history()).firstOrNull) return false;
+    final step = from.removeLast();
+    await _paint(redo ? step.after : step.before);
+    d.theme = redo ? step.nameAfter : step.nameBefore;
+    (redo ? d.themeUndo : d.themeRedo).add(step);
+    return true;
+  }
+
   /// Undo or redo: a change of several all at once, and past what saving left.
   Future<void> stepBack({bool redo = false}) async {
     final d = deck;
     final command = redo ? '.uno:Redo' : '.uno:Undo';
     // Text being typed has its own undo.
     if (d == null || (cursorVisible && cursor != null)) return run(command);
+    if (await _themeBack(redo)) return;
     var list = await history(redo: redo);
     final artefacts = redo ? 0 : list.takeWhile(d.artefacts.contains).length;
     // Nothing but what saving left: nothing of the user's to take back.

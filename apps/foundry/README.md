@@ -68,8 +68,7 @@ FOUNDRY_ENGINE=build/linux/x64/release/bundle/foundry-engine dart run tool/cover
 
 Typing through an input method (CJK composition), pictures from the system
 clipboard, changing a chart's type or numbers, pivot tables, data validation, a
-table of contents, animations, setting transitions (from a file, fade and cut
-play as themselves, the rest as a fade), a master slide view,
-a presenter view and speaker notes (the
-engine can write them, but their page cannot be shown in the window). The full table, with
+table of contents, animations beyond entrances, a master slide view,
+and the speaker notes page (notes are written and read; their page cannot be shown in
+the window). The full table, with
 what was tested, is `docs/COVERAGE.md`.

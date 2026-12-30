@@ -192,6 +192,33 @@ void main() {
       dir.deleteSync(recursive: true);
     });
 
+    test('a theme colours the masters and the file, and is undone in its turn', () async {
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
+      await s.settled();
+      final dir = Directory.systemTemp.createTempSync('theme');
+      Future<(bool, String)> saved() async {
+        expect(await s.save('${dir.path}/a.pptx'), isNull);
+        final zip = Zip.read(File('${dir.path}/a.pptx').readAsBytesSync())!;
+        return (zip.text('ppt/slideMasters/slideMaster1.xml')!.contains('<a:srgbClr val="14213D"/>'), RegExp('clrScheme name="([^"]*)"').firstMatch(zip.text('ppt/theme/theme1.xml')!)![1]!);
+      }
+
+      await s.applyTheme('Midnight');
+      await s.applyTheme('Paper');
+      expect((await saved()).$2, 'Paper');
+      await s.stepBack();
+      expect(await saved(), (true, 'Midnight'));
+      await s.stepBack();
+      expect((await saved()).$1, isFalse);
+      await s.stepBack(redo: true);
+      expect(await saved(), (true, 'Midnight'));
+      await s.close();
+      s = await DocSession.open(EngineSpec.find(), source: '${dir.path}/a.pptx');
+      await s.settled();
+      expect(await saved(), (true, 'Midnight'));
+      dir.deleteSync(recursive: true);
+    });
+
     test('a new presentation keeps them too, and opened again', () async {
       await s.close();
       s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);

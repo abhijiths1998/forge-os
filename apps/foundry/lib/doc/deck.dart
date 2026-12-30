@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'smartart.dart';
+import 'themes.dart';
 import 'transitions.dart';
 import 'zip.dart';
 
@@ -39,6 +40,13 @@ class Deck {
   /// The opened file's SmartArt, by the name of the group that stands in for
   /// each.
   final diagrams = <String, KeptDiagram>{};
+
+  /// The theme chosen here, for the saved file's theme part.
+  String? theme;
+
+  /// Themes put on and taken back, to be undone in their turn: LibreOffice
+  /// keeps no undo for them.
+  final themeUndo = <ThemeStep>[], themeRedo = <ThemeStep>[];
 
   String newName() => 'fnd-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${_made++}';
 
@@ -107,12 +115,16 @@ class Deck {
       if (xml == null || !(owns || map.containsKey(name(i)))) continue;
       zip.write(slides[i], withTransition(xml, map[name(i)]));
     }
+    for (final part in zip.names.toList()) {
+      if (theme != null && part.startsWith('ppt/theme/theme')) zip.write(part, themedXml(zip.text(part)!, theme!));
+    }
     return zip.changed ? zip.bytes() : null;
   }
 
   String toJson() => jsonEncode({
         'owns': owns,
         'slides': {for (final e in byName.entries) e.key: e.value?.toJson()},
+        'theme': ?theme,
         'diagrams': {for (final e in diagrams.entries) e.key: e.value.toJson()},
       });
 
@@ -122,9 +134,18 @@ class Deck {
     for (final e in (j['slides'] as Map<String, dynamic>).entries) {
       deck.byName[e.key] = Transition.fromJson(e.value);
     }
+    deck.theme = j['theme'] as String?;
     for (final e in (j['diagrams'] as Map<String, dynamic>? ?? const {}).entries) {
       deck.diagrams[e.key] = KeptDiagram.fromJson(e.value as Map<String, dynamic>);
     }
     return deck;
   }
+}
+
+/// One choosing of a theme: what LibreOffice's undo list began with then, and
+/// the masters before and after.
+class ThemeStep {
+  ThemeStep(this.at, this.before, this.after, this.nameBefore, this.nameAfter);
+  final String? at, nameBefore, nameAfter;
+  final List<MasterLook> before, after;
 }

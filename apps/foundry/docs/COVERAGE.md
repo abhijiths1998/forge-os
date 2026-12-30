@@ -14,8 +14,8 @@ what people use; it is not a survey.
 |---|---|---|---|---|---|
 | Typecast | 41 | 2 | 11 | 54 | 76 % |
 | Lattice | 31 | 2 | 10 | 43 | 72 % |
-| Showpiece | 16 | 3 | 10 | 29 | 55 % |
-| **All** | 88 | 7 | 31 | 126 | **70 %** |
+| Showpiece | 25 | 1 | 3 | 29 | 86 % |
+| **All** | 97 | 5 | 24 | 126 | **77 %** |
 
 **The 90 % asked for is not reached.** Only "works" is counted.
 
@@ -151,7 +151,7 @@ what people use; it is not a survey.
 | Showpiece | Presenter view on a second screen | works | by hand on the test desktop with two screens: Alt+F5 or Present, current and next slide, notes, clock, time spent, swap, Esc, a screen taken away; with one screen, V |
 | Showpiece | Play transitions | works | test/show_test.dart: every kind draws as itself; by hand: seen playing in the show |
 | Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
-| Showpiece | Themes | missing | not built |
+| Showpiece | Themes | works | test/showpiece_test.dart and by hand: five themes (colours, fonts, background) put on the master slides and into the file's theme part, kept after reopening, undone and redone. Slides and text given their own colours keep them. Not tried in PowerPoint |
 | Showpiece | Master slides | missing | the window painted ordinary slides in master view, so the buttons were removed |
 | Showpiece | Print | partly | nothing was printed |
 

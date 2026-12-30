@@ -10,6 +10,7 @@ import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
 import '../doc/smartart.dart';
+import '../doc/themes.dart';
 import '../engine/engine.dart';
 import 'animation_tools.dart';
 import 'borders.dart';
@@ -149,6 +150,17 @@ class Doer {
     // LibreOfficeKit takes these in twips, as everything else here is.
     int place(double whole, double part) => ((whole - part) / 2).round();
     run('.uno:TransformDialog', {'TransformPosX': ('long', place(session.width.toDouble(), box.width)), 'TransformPosY': ('long', place(session.height.toDouble(), box.height))});
+  }
+
+  Future<void> themes() async {
+    if (session.deck == null) return say('Themes', 'Themes are only kept in PowerPoint files (.pptx).');
+    final name = await pickOne(context, palette, 'Themes', slideThemes.keys.toList(), current: session.deck!.theme);
+    if (name == null || session.closed) return;
+    try {
+      await session.applyTheme(name);
+    } on StepError catch (e) {
+      await say('The theme could not be applied', e.message);
+    }
   }
 
   Future<void> link() async {
@@ -532,6 +544,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Transitions': [],
           // No master slide view (the engine paints the ordinary slides there).
           'Design': [
+            Act('Themes', Icons.palette_outlined, (d) => d.themes(), text: true),
             Act('Slide size', Icons.aspect_ratio_rounded, (d) => d.slideSize(), text: true),
             Act('Background', Icons.wallpaper_rounded, (d) => d.background(), text: true),
           ],
