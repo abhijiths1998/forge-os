@@ -449,3 +449,5 @@ rekindle
 forge-keyring
 # The start menu and boot splash (packages/forge-start)
 forge-start
+# Forge's login screen; installing it switches nothing (packages/forge-login)
+forge-login
