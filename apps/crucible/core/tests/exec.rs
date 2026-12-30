@@ -929,3 +929,15 @@ fn a_partition_moved_by_another_program_stops_the_next_write() {
     assert!(o.failure().0.contains("another program changed it"), "{}", o.failure().0);
     assert!(!o.lines().iter().any(|l| l.starts_with("mkfs.btrfs")));
 }
+
+#[test]
+fn a_chosen_tier_is_applied_in_the_new_system_and_none_chosen_runs_nothing() {
+    let m = machine();
+    let mut plan = plan_for(&m, EMPTY, Mode::Erase, false);
+    let applied = |o: &Outcome| o.lines().iter().any(|l| l.contains("forge-tier apply 2l --trim"));
+    let o = Setup::new("unchosen").run(&m, &plan);
+    assert!(o.ok && !o.lines().join("\n").contains("forge-tier apply"), "{}", o.log);
+    plan.choice.tier = "2l".into();
+    let o = Setup::new("tier").run(&m, &plan);
+    assert!(o.ok && applied(&o), "{}", o.log);
+}

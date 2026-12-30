@@ -3,4 +3,7 @@
 # live user's forge.toml autostart). Calamares runs as root; the live user has
 # passwordless sudo, and -E keeps the Wayland display it draws on.
 sleep 2
+# The "This computer" page, with what was found here (under 5 s, offline). If
+# it fails, the page as shipped is shown.
+sudo forge-tier installer /etc/calamares || true
 exec sudo -E QT_QPA_PLATFORM=wayland calamares

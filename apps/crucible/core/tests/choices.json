@@ -21,7 +21,8 @@
   "keyboard": {
    "layout": "us",
    "variant": ""
-  }
+  },
+  "tier": "2"
  },
  {
   "disk": {
@@ -46,7 +47,8 @@
   "keyboard": {
    "layout": "us",
    "variant": ""
-  }
+  },
+  "tier": "2"
  },
  {
   "disk": {
@@ -77,6 +79,7 @@
   "keyboard": {
    "layout": "us",
    "variant": ""
-  }
+  },
+  "tier": "2"
  }
 ]

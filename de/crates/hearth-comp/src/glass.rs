@@ -17,6 +17,11 @@
 //!
 //! When the shader or the textures can't be made, a pane is a plain tinted
 //! rounded rectangle drawn on the CPU: never black, never missing.
+//!
+//! Older computers have two cheaper looks ([`Look`], by tier or Temper):
+//! frosted (one blur per wallpaper, a shader that reads it once a pixel, no
+//! bending, no live blur, one small shadow) and plain (opaque colour, drawn
+//! on the CPU, no shadow).
 
 use smithay::{
     backend::{
@@ -92,6 +97,145 @@ void main() {
     gl_FragColor = vec4(sum / norm, 1.0);
 }
 "#;
+
+/// The frosted pane: the blurred wallpaper, its tint, a light from above on
+/// the face and along the edge. One texture read a pixel. It takes the same
+/// uniforms as PANE and leaves the lens and the glow unused.
+const FROSTED: &str = r#"#version 100
+//_DEFINES_
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D tex;
+uniform float alpha;
+uniform vec4 uv_rect;
+uniform vec2 size;
+uniform vec4 radius;
+uniform vec4 tint;
+uniform vec4 lens;    // band, bend, step (a logical pixel), saturation
+uniform vec4 glow;
+uniform vec4 sheen;
+uniform vec4 rim_dir; // direction, width, strength
+uniform vec4 rim_a;
+uniform vec4 stops;   // -, -, -, grain
+uniform vec4 parts;   // body, rim, sample the backdrop, darkness
+uniform vec2 edge;
+varying vec2 v_coords;
+
+float hash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+    vec2 local = (v_coords - uv_rect.xy) / uv_rect.zw * size;
+    vec2 p = local - size * 0.5;
+    float r = p.x < 0.0 ? (p.y < 0.0 ? radius.x : radius.w) : (p.y < 0.0 ? radius.y : radius.z);
+    vec2 q = abs(p) - size * 0.5 + r;
+    float d = min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+    float inside = clamp(0.5 - d, 0.0, 1.0);
+    float down = local.y / max(size.y, 1.0);
+    vec4 c = vec4(0.0);
+    if (parts.x > 0.5) {
+        vec3 colour = tint.rgb;
+        float a = tint.a;
+        if (parts.z > 0.5) {
+            vec3 b = texture2D(tex, clamp(v_coords, edge, vec2(1.0) - edge)).rgb;
+            float grey = dot(b, vec3(0.213, 0.715, 0.072));
+            colour = mix(clamp(mix(vec3(grey), b, lens.w), 0.0, 1.0), tint.rgb, tint.a);
+            a = 1.0;
+        }
+        colour += 0.035 * (1.0 - clamp(down * 2.0, 0.0, 1.0));
+        colour += (hash(local) - 0.5) * stops.w;
+        c = vec4(clamp(colour, 0.0, 1.0) * a, a);
+    }
+    if (parts.y > 0.5) {
+        // One logical pixel of edge, brightest at the top.
+        float ring = inside - clamp(0.5 - (d + lens.z), 0.0, 1.0);
+        float a = ring * clamp(rim_dir.w * mix(0.42, 0.10, clamp(down * 1.6, 0.0, 1.0)), 0.0, 1.0);
+        // Light glass needs a darker edge to be seen on a pale picture.
+        vec3 line = mix(vec3(0.45, 0.52, 0.56), vec3(1.0), parts.w);
+        c = vec4(line * a, a) + c * (1.0 - a);
+    }
+    gl_FragColor = c * (inside * alpha);
+}
+"#;
+
+/// How the glass is drawn: forge.toml's `effects.look`, else the tier's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    #[default]
+    Liquid,
+    Frosted,
+    Plain,
+}
+
+impl Look {
+    pub fn named(name: &str) -> Option<Look> {
+        match name {
+            "liquid" => Some(Look::Liquid),
+            "frosted" => Some(Look::Frosted),
+            "plain" => Some(Look::Plain),
+            _ => None,
+        }
+    }
+
+    /// The smaller shadow (one layer, a third of the reach) off liquid glass.
+    pub fn shadow(self, t: Thickness) -> Thickness {
+        if self == Look::Liquid { t } else { Thickness::Thin }
+    }
+}
+
+/// What /etc/forge/tier.json (apps/forge-tier) says.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tier {
+    /// The glass setup chose; None after an update, which changes no look.
+    pub look: Option<Look>,
+    /// Tier 1 as chosen at setup: shorter animations.
+    pub short_motion: bool,
+}
+
+impl Tier {
+    pub fn parse(text: &str) -> Tier {
+        let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+        let setup = v["chosen_by"].as_str().is_some_and(|by| by != "update");
+        Tier {
+            look: v["look"].as_str().and_then(Look::named).filter(|_| setup),
+            short_motion: setup && v["tier"].as_u64() == Some(1),
+        }
+    }
+
+    pub fn read() -> Tier {
+        let file = std::env::var_os("FORGE_TIER_FILE").unwrap_or_else(|| "/etc/forge/tier.json".into());
+        Tier::parse(&std::fs::read_to_string(file).unwrap_or_default())
+    }
+}
+
+/// The look to draw: the safe start after crashes wins, then what the person
+/// chose, then the tier.
+pub fn chosen_look(setting: &str, tier: Tier, safe: bool) -> Look {
+    if safe {
+        return Look::Plain;
+    }
+    Look::named(setting).or(tier.look).unwrap_or_default()
+}
+
+/// Frosted glass bends nothing and blurs nothing behind a popup, so its tint
+/// is denser: never less than liquid glass has, and nearly solid on what pops
+/// up over windows.
+fn frosted_alpha(tint: f32, popup: bool) -> f32 {
+    (tint + 0.10).max(if popup { 0.86 } else { 0.0 }).min(0.97)
+}
+
+/// Where the glass is nearly or wholly opaque: in light mode a soft grey,
+/// so that the white tiles apps and popups lay on it still show.
+fn solid_base(tint: [f32; 3], darkness: f32) -> [f32; 3] {
+    let shade = [18.0, 18.0, 10.0].map(|v: f32| v / 255.0 * (1.0 - darkness));
+    [0, 1, 2].map(|i| tint[i] - shade[i])
+}
 
 /// The pane. `uv_rect` is the pane's part of the screen (and so of the
 /// blurred picture); everything else is in screen pixels. Layers as in
@@ -398,6 +542,9 @@ pub struct Glass {
     dumped: RefCell<HashMap<(ObjectId, usize), Rectangle<i32, Physical>>>,
     gauss: Option<GlesTexProgram>,
     pane: Option<GlesTexProgram>,
+    frosted: Option<GlesTexProgram>,
+    /// Set with `set_look`.
+    pub look: Look,
     clip: Option<GlesTexProgram>,
     /// A 1x1 texture for panes that sample nothing (effects.blur off).
     blank: Option<GlesTexture>,
@@ -465,6 +612,11 @@ impl Glass {
             .compile_custom_texture_shader(source, &uniforms)
             .inspect_err(|e| tracing::warn!("no liquid glass (pane shader): {e}; plain panes instead"))
             .ok();
+        let source = if forced_failure("shader") { "#version 100\n//_DEFINES_\nthis does not compile\n" } else { FROSTED };
+        let frosted = renderer
+            .compile_custom_texture_shader(source, &uniforms)
+            .inspect_err(|e| tracing::warn!("no frosted glass (shader): {e}; plain panes instead"))
+            .ok();
         let clip = renderer
             .compile_custom_texture_shader(
                 CLIP,
@@ -484,6 +636,8 @@ impl Glass {
             dumped: Default::default(),
             gauss,
             pane,
+            frosted,
+            look: Look::default(),
             clip,
             blank,
             background: None,
@@ -515,7 +669,30 @@ impl Glass {
     /// Whether the glass can be drawn at all (else panes are plain and there
     /// is nothing to blur).
     pub fn wants_backdrop(&self) -> bool {
-        self.blur_on && self.pane.is_some() && self.gauss.is_some()
+        self.look != Look::Plain && self.blur_on && self.shader().is_some() && self.gauss.is_some()
+    }
+
+    /// The pane shader of this look; none for plain colour.
+    fn shader(&self) -> Option<&GlesTexProgram> {
+        match self.look {
+            Look::Liquid => self.pane.as_ref(),
+            Look::Frosted => self.frosted.as_ref(),
+            Look::Plain => None,
+        }
+    }
+
+    /// A change of look starts afresh: the blurs and every kept pane go.
+    pub fn set_look(&mut self, look: Look) {
+        if std::mem::replace(&mut self.look, look) == look {
+            return;
+        }
+        self.background = None;
+        self.blur = None;
+        self.from = None;
+        self.live = RefCell::default();
+        self.cards = RefCell::default();
+        self.ids.borrow_mut().clear();
+        self.plain.borrow_mut().clear();
     }
 
     /// The screen the panes are on. Every pane needs it, the plain ones and
@@ -561,7 +738,9 @@ impl Glass {
             result.damage.is_some_and(|d| !d.is_empty())
         };
         let mut captured = false;
-        match fading {
+        // Frosted takes the new picture at once: two layers a pane for every
+        // frame of a fade is what a weak computer can't draw.
+        match fading.filter(|_| self.look == Look::Liquid) {
             Some((fade, mix)) => {
                 if fade != self.fade {
                     self.fade = fade;
@@ -635,9 +814,16 @@ impl Glass {
             _ => Blur { levels: self.levels(renderer)?, result: [None, None, None], made: sigmas },
         };
         let whole = [Rectangle::from_size(self.size)];
-        for i in 0..3 {
+        if self.look == Look::Frosted {
+            // One blur, the widest, serves every thickness.
+            let i = index_of(Thickness::Thick);
             let result = self.gaussian(renderer, &program, bg, &blur.levels, blur.result[i].take(), sigmas[i], &whole)?;
-            blur.result[i] = Some(result);
+            blur.result = [Some(result.clone()), Some(result.clone()), Some(result)];
+        } else {
+            for i in 0..3 {
+                let result = self.gaussian(renderer, &program, bg, &blur.levels, blur.result[i].take(), sigmas[i], &whole)?;
+                blur.result[i] = Some(result);
+            }
         }
         blur.made = sigmas;
         tracing::debug!("glass blurred: sigmas {sigmas:?} px, {} passes so far", self.passes.get());
@@ -813,7 +999,7 @@ impl Glass {
         let mut all = self.cards.borrow_mut();
         let mut old = all.remove(key).unwrap_or_default();
         let which = index_of(Thickness::Thin);
-        let blurred = self.blur.as_ref().filter(|_| self.blur_on).and_then(|b| b.result[which].clone());
+        let blurred = self.blur.as_ref().filter(|_| self.wants_backdrop()).and_then(|b| b.result[which].clone());
         let material = Thickness::Thin.material(theme);
         let mut floors = Vec::new();
         let mut busy = false;
@@ -913,14 +1099,17 @@ impl Glass {
         let half = pane.rect.size.w.min(pane.rect.size.h) as f32 / 2.0;
         let pane = Pane { radii: pane.radii.map(|r| r.clamp(0.0, half)), ..pane };
         let which = index_of(pane.thickness);
-        if pane.live && self.blur_on {
+        if self.look == Look::Plain {
+            return self.plain(renderer, key, index, pane, &material).into_iter().collect();
+        }
+        if pane.live && self.blur_on && self.look == Look::Liquid {
             let live = self.live.borrow().result[which].clone();
             if let (Some(program), Some(texture)) = (&self.pane, live) {
                 return vec![self.liquid(renderer, key, index, pane, &material, program.clone(), texture, true, self.live_generation.get())];
             }
         }
         let backdrop = if self.blur_on { self.blur.as_ref().and_then(|b| b.result[which].clone()) } else { None };
-        let shaded = match &self.pane {
+        let shaded = match self.shader() {
             Some(program) if !self.blur_on => self.blank.clone().map(|t| (program.clone(), t, false)),
             Some(program) => backdrop.map(|t| (program.clone(), t, true)),
             None => None,
@@ -958,14 +1147,20 @@ impl Glass {
         );
         let glow = pane.thickness.glow();
         // Without the blur the tint has to carry the text by itself.
-        let tint_alpha = if samples { m.tint_alpha } else { solid_alpha(m.tint_alpha) }.max(pane.floor);
+        let tint_alpha = match (samples, self.look) {
+            (false, _) => solid_alpha(m.tint_alpha),
+            (true, Look::Frosted) => frosted_alpha(m.tint_alpha, pane.live),
+            (true, _) => m.tint_alpha,
+        }
+        .max(pane.floor);
+        let tint = if self.look == Look::Frosted && pane.live { solid_base(m.tint, m.darkness) } else { m.tint };
         let sheen = material::gradient_dir(material::SHEEN_ANGLE);
         let rim = material::gradient_dir(material::RIM_ANGLE);
         let strength = m.rim * pane.rim * if pane.focused { 1.0 } else { material::UNFOCUSED_RIM };
         let uniforms: Vec<(&str, [f32; 4])> = vec![
             ("uv_rect", uv),
             ("radius", pane.radii),
-            ("tint", [m.tint[0], m.tint[1], m.tint[2], tint_alpha]),
+            ("tint", [tint[0], tint[1], tint[2], tint_alpha]),
             ("lens", [m.band * scale, m.bend * scale, scale, m.saturation]),
             ("glow", [glow.y * scale, glow.blur / 2.0 * scale, glow.spread * scale, glow.alpha]),
             ("sheen", [sheen.0, sheen.1, material::SHEEN[0].1, material::SHEEN[1].1]),
@@ -1020,20 +1215,25 @@ impl Glass {
             return None;
         }
         let (w, h) = (pane.rect.size.w, pane.rect.size.h);
-        let tint = Rgba(m.tint[0], m.tint[1], m.tint[2], solid_alpha(m.tint_alpha).max(pane.floor));
+        let opaque = self.look == Look::Plain;
+        let alpha = if opaque { 1.0 } else { solid_alpha(m.tint_alpha).max(pane.floor) };
+        let base = if opaque { solid_base(m.tint, m.darkness) } else { m.tint };
+        let tint = Rgba(base[0], base[1], base[2], alpha);
+        // Opaque light colour needs a dark edge to have one.
+        let edge = if opaque && m.darkness < 0.5 { Rgba(0.08, 0.14, 0.20, (0.20 * pane.rim).min(1.0)) } else { Rgba(1.0, 1.0, 1.0, (0.22 * pane.rim).min(1.0)) };
         let mut hasher = DefaultHasher::new();
         (w, h, pane.radii.map(f32::to_bits), pane.rim.to_bits()).hash(&mut hasher);
-        [tint.0, tint.1, tint.2, tint.3].map(f32::to_bits).hash(&mut hasher);
+        [tint.0, tint.1, tint.2, tint.3, edge.0, edge.3].map(f32::to_bits).hash(&mut hasher);
         let hash = hasher.finish();
         let mut plain = self.plain.borrow_mut();
         let entry = plain.entry((key.clone(), index, pane.part));
         let buffer = match entry {
             std::collections::hash_map::Entry::Occupied(e) if e.get().0 == hash => e.into_mut(),
             std::collections::hash_map::Entry::Occupied(mut e) => {
-                e.insert((hash, plain_image(w, h, pane.radii, tint, pane.rim)?));
+                e.insert((hash, plain_image(w, h, pane.radii, tint, edge)?));
                 e.into_mut()
             }
-            std::collections::hash_map::Entry::Vacant(e) => e.insert((hash, plain_image(w, h, pane.radii, tint, pane.rim)?)),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert((hash, plain_image(w, h, pane.radii, tint, edge)?)),
         };
         let logical = pane.rect.size.to_f64().to_logical(self.scale).to_i32_round();
         MemoryRenderBufferRenderElement::from_buffer(renderer, pane.rect.loc.to_f64(), &buffer.1, Some(pane.alpha), None, Some(logical), Kind::Unspecified)
@@ -1114,7 +1314,7 @@ fn look(generation: u64, uniforms: &[(&str, [f32; 4])]) -> u64 {
     h.finish()
 }
 
-fn plain_image(w: i32, h: i32, r: [f32; 4], tint: Rgba, rim: f32) -> Option<MemoryRenderBuffer> {
+fn plain_image(w: i32, h: i32, r: [f32; 4], tint: Rgba, edge: Rgba) -> Option<MemoryRenderBuffer> {
     let mut pixmap = Pixmap::new(w as u32, h as u32)?;
     let path = |inset: f32| {
         let (x0, y0, x1, y1) = (inset, inset, w as f32 - inset, h as f32 - inset);
@@ -1133,9 +1333,8 @@ fn plain_image(w: i32, h: i32, r: [f32; 4], tint: Rgba, rim: f32) -> Option<Memo
         pb.finish()
     };
     pixmap.fill_path(&path(0.0)?, &crate::deco::paint(tint), FillRule::Winding, Tf::identity(), None);
-    if rim > 0.0 && w > 2 && h > 2 {
-        let white = Rgba(1.0, 1.0, 1.0, (0.22 * rim).min(1.0));
-        pixmap.stroke_path(&path(0.65)?, &crate::deco::paint(white), &Stroke { width: 1.3, ..Stroke::default() }, Tf::identity(), None);
+    if edge.3 > 0.0 && w > 2 && h > 2 {
+        pixmap.stroke_path(&path(0.65)?, &crate::deco::paint(edge), &Stroke { width: 1.3, ..Stroke::default() }, Tf::identity(), None);
     }
     Some(MemoryRenderBuffer::from_slice(pixmap.data(), Fourcc::Abgr8888, (w, h), 1, Transform::Normal, None))
 }
@@ -1347,6 +1546,52 @@ mod tests {
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
         Rectangle::new((x, y).into(), (w, h).into())
+    }
+
+    #[test]
+    fn the_person_beats_the_tier_and_the_safe_start_beats_both() {
+        let tier = Tier::parse(r#"{"tier":2,"chosen_by":"setup","look":"frosted"}"#);
+        assert_eq!(chosen_look("", tier, false), Look::Frosted);
+        assert_eq!(chosen_look("liquid", tier, false), Look::Liquid);
+        assert_eq!(chosen_look("plain", tier, false), Look::Plain);
+        assert_eq!(chosen_look("liquid", tier, true), Look::Plain);
+        assert_eq!(chosen_look("nonsense", Tier::default(), false), Look::Liquid);
+    }
+
+    #[test]
+    fn an_updated_computer_keeps_its_look_and_motion() {
+        for text in [r#"{"tier":1,"chosen_by":"update","look":"frosted"}"#, "", "{", r#"{"tier":1}"#] {
+            assert_eq!(Tier::parse(text), Tier::default(), "{text}");
+        }
+        assert!(Tier::parse(r#"{"tier":1,"chosen_by":"person","look":"frosted"}"#).short_motion);
+    }
+
+    /// Frosted and plain glass give text at least liquid glass's contrast,
+    /// over whatever is behind.
+    #[test]
+    fn text_reads_as_well_without_liquid_glass() {
+        for dark in [true, false] {
+            let theme = Theme { dark, ..Theme::default() };
+            // The worst backdrop: white under light text, black under dark.
+            let worst = [if dark { 1.0 } else { 0.0 }; 3];
+            for t in THICKNESSES {
+                let m = t.material(&theme);
+                for behind in [worst, [0.5; 3], [0.0, 0.4, 0.8], [0.9, 0.7, 0.3], [0.05, 0.08, 0.2]] {
+                    let at = |a: f32| contrast::primary(behind, &m, a, dark);
+                    let liquid = at(m.tint_alpha);
+                    // Frosted is denser; that only helps where the backdrop
+                    // is the trouble, so compare on those.
+                    let frosted = at(frosted_alpha(m.tint_alpha, false));
+                    assert!(frosted >= liquid.min(contrast::WANTED), "{t:?} {dark} {behind:?}: {frosted} < {liquid}");
+                    assert!(at(1.0) >= contrast::WANTED, "{t:?} {dark}: plain {}", at(1.0));
+                }
+                // Popups over windows have no measured floor: they must do
+                // on their own.
+                let shaded = Material { tint: solid_base(m.tint, m.darkness), ..m };
+                let popup = contrast::primary(worst, &shaded, frosted_alpha(m.tint_alpha, true), dark);
+                assert!(popup >= contrast::WANTED, "{t:?} {dark}: popup {popup}");
+            }
+        }
     }
 
     #[test]

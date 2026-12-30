@@ -196,6 +196,7 @@ impl Warp {
 /// before the output's own framebuffer is bound: drawing into the glass's
 /// textures in the middle of a frame loses the window surface.
 pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, glass: &mut Glass) {
+    glass.set_look(state.glass_look());
     glass.blur_on = state.blur_enabled();
     glass.retain_panes(|id| {
         id.is_null()
@@ -234,7 +235,7 @@ pub fn update_glass(state: &mut Forge, renderer: &mut GlesRenderer, output: &Out
 /// The shadow program, compiled once; None with shadows off or if it
 /// wouldn't compile (said once).
 pub fn shadow_program(state: &mut Forge, renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
-    if !state.config.effects.shadows {
+    if !state.config.effects.shadows || state.glass_look() == crate::glass::Look::Plain {
         return None;
     }
     state.shadow_shader.get_or_insert_with(|| crate::shadow::compile(renderer)).clone()
@@ -393,7 +394,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
                 if let Some(shader) = &shadow {
                     let mut slots = glass.shadows.borrow_mut();
                     let mut slot = slots.remove(&(key.clone(), i));
-                    let e = crate::shadow::element(&mut slot, shader, logical(rect, scale), warp.radius(radii[2]), thickness, true, look.alpha);
+                    let e = crate::shadow::element(&mut slot, shader, logical(rect, scale), warp.radius(radii[2]), glass.look.shadow(thickness), true, look.alpha);
                     slots.extend(slot.map(|s| ((key.clone(), i), s)));
                     shadows.push(ForgeElement::Shadow(e));
                 }
@@ -542,7 +543,8 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
         if !fullscreen && !maximized && !tiled_here && !crate::win::is_override_redirect(&window) {
             if let Some(shader) = &shadow {
                 let r_local = Rectangle::<f64, Logical>::new(look.rect.loc - out_loc.to_f64(), look.rect.size).to_i32_round();
-                let e = win_data(&window, |d| crate::shadow::element(&mut d.shadow, shader, r_local, r, Thickness::Regular, is_focused, look.alpha));
+                let thickness = state.glass_look().shadow(Thickness::Regular);
+                let e = win_data(&window, |d| crate::shadow::element(&mut d.shadow, shader, r_local, r, thickness, is_focused, look.alpha));
                 out.push(ForgeElement::Shadow(e));
             }
         }
@@ -603,7 +605,11 @@ fn popup_elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Outpu
         let px = to_px(rect.to_f64(), (0, 0).into());
         wants.push(Want { id: SWITCHER, rect: px, reach: px, thickness: Thickness::Thick });
     }
-    if let Some(g) = glass {
+    // Only liquid glass blurs what is really below, moving windows and all.
+    if let Some(g) = glass.filter(|g| g.look != crate::glass::Look::Liquid) {
+        g.live_off();
+    }
+    if let Some(g) = glass.filter(|g| g.look == crate::glass::Look::Liquid) {
         let clear = crate::winit::clear_colour(state);
         let report = g.live_update(renderer, below, &wants, &theme, clear);
         // Not for good: nothing else may draw to collect it.
@@ -698,7 +704,7 @@ fn pane_at(
     if let Some(shader) = shadow {
         let mut slots = g.shadows.borrow_mut();
         let mut slot = slots.remove(&(key.clone(), index));
-        let e = crate::shadow::element(&mut slot, shader, logical(rect, scale), radius as f32, thickness, true, alpha);
+        let e = crate::shadow::element(&mut slot, shader, logical(rect, scale), radius as f32, g.look.shadow(thickness), true, alpha);
         slots.extend(slot.map(|s| ((key.clone(), index), s)));
         out.push(ForgeElement::Shadow(e));
     }
@@ -1126,7 +1132,8 @@ fn lock_layers(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output, 
         };
         out.extend(g.pane(renderer, &ObjectId::null(), 0, pane, &theme));
         if let Some(shader) = shadow_program(state, renderer) {
-            let e = crate::shadow::element(&mut state.lock.shadow, &shader, pill.to_i32_round(), radius, Thickness::Thick, true, alpha);
+            let thickness = state.glass_look().shadow(Thickness::Thick);
+            let e = crate::shadow::element(&mut state.lock.shadow, &shader, pill.to_i32_round(), radius, thickness, true, alpha);
             out.push(ForgeElement::Shadow(e));
         }
     }

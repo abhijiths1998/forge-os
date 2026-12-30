@@ -2529,8 +2529,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Effects dco_decode_effects(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return Effects(
       animations: dco_decode_bool(arr[0]),
       animationSpeed: dco_decode_f_64(arr[1]),
@@ -2538,7 +2538,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       shadows: dco_decode_bool(arr[3]),
       blur: dco_decode_bool(arr[4]),
       blurRadius: dco_decode_u_32(arr[5]),
-      dimInactive: dco_decode_f_64(arr[6]),
+      look: dco_decode_String(arr[6]),
+      dimInactive: dco_decode_f_64(arr[7]),
     );
   }
 
@@ -4555,6 +4556,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_shadows = sse_decode_bool(deserializer);
     var var_blur = sse_decode_bool(deserializer);
     var var_blurRadius = sse_decode_u_32(deserializer);
+    var var_look = sse_decode_String(deserializer);
     var var_dimInactive = sse_decode_f_64(deserializer);
     return Effects(
       animations: var_animations,
@@ -4563,6 +4565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       shadows: var_shadows,
       blur: var_blur,
       blurRadius: var_blurRadius,
+      look: var_look,
       dimInactive: var_dimInactive,
     );
   }
@@ -6871,6 +6874,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.shadows, serializer);
     sse_encode_bool(self.blur, serializer);
     sse_encode_u_32(self.blurRadius, serializer);
+    sse_encode_String(self.look, serializer);
     sse_encode_f_64(self.dimInactive, serializer);
   }
 

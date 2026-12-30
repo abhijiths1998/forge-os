@@ -734,7 +734,7 @@ fn capture(state: &mut Forge, renderer: &mut GlesRenderer, glass: Option<&Glass>
     if shadow {
         if let Some(shader) = render::shadow_program(state, renderer) {
             let at = Rectangle::new((margin, margin).into(), sub.frame.size);
-            let e = crate::shadow::element(&mut show.shadow, &shader, at, sub.radius, Thickness::Regular, sub.focused, 1.0);
+            let e = crate::shadow::element(&mut show.shadow, &shader, at, sub.radius, state.glass_look().shadow(Thickness::Regular), sub.focused, 1.0);
             elements.push(render::ForgeElement::Shadow(e));
         }
     }

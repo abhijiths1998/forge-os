@@ -47,6 +47,10 @@ abstract class Backend {
   Stream<Json> install(Json plan, String password);
 
   Future<Machine> machine();
+
+  /// forge-tier's choices for this computer: {proposed, items}; empty if it
+  /// can't say.
+  Future<Json> tiers();
   Future<List<String>> timezones();
   Future<String> localTime(String zone);
 
@@ -191,6 +195,15 @@ class LiveBackend implements Backend {
       return Directory(path).listSync().map((e) => Directory(e.path)).toList()..sort((a, b) => a.path.compareTo(b.path));
     } catch (_) {
       return const [];
+    }
+  }
+
+  @override
+  Future<Json> tiers() async {
+    try {
+      return jsonDecode(await _output([_env['CRUCIBLE_TIER'] ?? '/usr/bin/forge-tier', 'choices', '--json'])) as Json;
+    } catch (_) {
+      return {};
     }
   }
 

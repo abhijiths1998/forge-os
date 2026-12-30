@@ -135,6 +135,8 @@ pub struct _Effects {
     #[frb(non_final)]
     pub blur_radius: u32,
     #[frb(non_final)]
+    pub look: String,
+    #[frb(non_final)]
     pub dim_inactive: f64,
 }
 #[frb(mirror(Input))]

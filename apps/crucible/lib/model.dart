@@ -108,6 +108,10 @@ class Model extends ChangeNotifier {
   bool encrypt = true;
 
   Json? summary, plan;
+
+  /// "This computer": forge-tier's choices and the one taken.
+  Json tiers = const {};
+  String tier = '';
   bool planning = false, confirmed = false, keptKey = false;
 
   int percent = 0, group = 0;
@@ -140,6 +144,9 @@ class Model extends ChangeNotifier {
     zones = await backend.timezones();
     await _probe();
     await _zoneClock();
+    tiers = await backend.tiers();
+    tier = tiers['proposed'] as String? ?? '';
+    notifyListeners();
     if (poll) _poll = Timer.periodic(const Duration(seconds: 10), (_) => refreshMachine());
   }
 
@@ -485,6 +492,7 @@ class Model extends ChangeNotifier {
         'locale': language,
         'timezone': timezone,
         'keyboard': {'layout': layout, 'variant': variant},
+        if (tier.isNotEmpty) 'tier': tier,
       };
 
   Future<void> makePlan() async {

@@ -3,18 +3,20 @@
 # apps/build-packages.sh during the ISO build.
 pkgname=forge-groups
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Forge OS program groups, the tested NVIDIA driver installer and the AI assistant's models"
 arch=('any')
 url="https://github.com/abhijiths1998/forge-os"
 license=('GPL-3.0-or-later')
-depends=('bash' 'curl' 'pacman' 'patch' 'polkit' 'jq' 'coreutils' 'findutils' 'util-linux' 'libnotify')
+depends=('forge-tier' 'bash' 'curl' 'pacman' 'patch' 'polkit' 'jq' 'coreutils' 'findutils' 'util-linux' 'libnotify')
 optdepends=('arch-install-scripts: forge-nvidia --root'
             'hwdata: card names')
 
 package() {
     cd "${startdir}"
     install -Dm644 groups.json "${pkgdir}/usr/share/forge/groups.json"
+    # What tiers 1 and 2 leave out at setup (forge-tier apply --trim).
+    install -Dm644 tiers.json "${pkgdir}/usr/share/forge/tiers.json"
     install -Dm755 forge-nvidia "${pkgdir}/usr/bin/forge-nvidia"
     install -Dm644 -t "${pkgdir}/usr/share/forge/nvidia" nvidia/*
     install -Dm644 69-forge-nvidia.hook "${pkgdir}/usr/share/libalpm/hooks/69-forge-nvidia.hook"

@@ -162,6 +162,9 @@ pub struct Effects {
     pub shadows: bool,
     pub blur: bool,
     pub blur_radius: u32,
+    /// The glass: "liquid", "frosted" or "plain"; empty: what the computer's
+    /// tier says (/etc/forge/tier.json), liquid where none says.
+    pub look: String,
     /// Unfocused windows slightly dimmed.
     pub dim_inactive: f64,
 }
@@ -428,6 +431,7 @@ impl Default for Effects {
             shadows: true,
             blur: true,
             blur_radius: 12,
+            look: String::new(),
             dim_inactive: 0.0,
         }
     }

@@ -43,6 +43,16 @@ pub struct Choice {
     pub locale: String,
     pub timezone: String,
     pub keyboard: Keyboard,
+    /// The tier as `forge-tier apply` takes it ("2", "3f", "4m"); empty:
+    /// none chosen, and the computer keeps all the software.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tier: String,
+}
+
+/// The shape of a tier choice: a number from 1 to 4 and a letter or two.
+pub fn tier_ok(tier: &str) -> bool {
+    let mut chars = tier.chars();
+    tier.is_empty() || (chars.next().is_some_and(|c| ('1'..='4').contains(&c)) && tier.len() <= 3 && chars.all(|c| "lfpm".contains(c)))
 }
 
 /// (locale, name), as the first screen lists them.
@@ -129,6 +139,7 @@ impl Choice {
             .or_else(|| hostname_problem(&self.hostname))
             .or_else(|| (!LANGUAGES.iter().any(|l| l.0 == self.locale)).then_some("That language isn't offered."))
             .or_else(|| (!timezone_ok).then_some("That time zone isn't known."))
+            .or_else(|| (!tier_ok(&self.tier)).then_some("That choice for this computer isn't offered."))
             .or_else(|| {
                 (!KEYBOARDS.iter().any(|k| k.0 == self.keyboard.layout && k.1 == self.keyboard.variant)).then_some("That keyboard isn't offered.")
             })
