@@ -374,6 +374,12 @@ void main() {
   });
 
   group('kinds', () {
+    test('a name or kind comes before a keyword', () {
+      final camera = bridge.DesktopApp(
+          id: 'c', name: 'Aperture', genericName: '', comment: '', exec: 'true', iconPath: '', keywords: const ['annotate'], categories: const [], terminal: false, wmClass: '');
+      expect(filterApps([camera, app('org.forgeos.etch', 'Etch')], 'All', 'not').map((a) => a.name), ['Etch', 'Aperture']);
+    });
+
     test('Forge apps in the design\'s words', () {
       expect(kindOf(app('org.forgeos.smithy', 'Smithy')), ('Code', 'Make'));
       expect(kindOf(app('org.forgeos.weld', 'Weld')), ('Phone', 'Internet'));

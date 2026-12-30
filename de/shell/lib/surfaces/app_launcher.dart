@@ -32,8 +32,9 @@ class AppGridLayout {
   double get cellHeight => (178 * scale).roundToDouble();
   double get icon => (84 * scale).roundToDouble();
   double get searchTop => (84 * scale).roundToDouble();
-  double get kindsTop => (168 * scale).roundToDouble();
-  double get gridTop => (252 * scale).roundToDouble();
+  // The box and the row of kinds keep their height, so the gaps are scaled.
+  double get kindsTop => searchTop + 60 + (24 * scale).roundToDouble();
+  double get gridTop => kindsTop + 44 + (40 * scale).roundToDouble();
   double get left => ((width - columns * cellWidth) / 2).floorToDouble();
 }
 
@@ -118,6 +119,7 @@ class _AppLauncherState extends State<AppLauncher> {
   bool _holdEscape() => _tookEscape = _open && _back();
 
   void _point(int? index) {
+    if (index == null && _menu != null) return;
     if (index != _index) setState(() => _index = index);
   }
 

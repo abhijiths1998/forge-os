@@ -137,6 +137,8 @@ class _StartMenuState extends State<StartMenu> {
       };
 
   void _select(StartZone? zone, [int index = 0]) {
+    // Under an open menu the pointer's leaving says nothing.
+    if (zone == null && _menu != null) return;
     if (zone == _zone && index == _index) return;
     setState(() {
       _zone = zone;

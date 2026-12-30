@@ -67,7 +67,7 @@ class PinMenuView extends StatelessWidget {
         width: PinMenu.width,
         child: Container(
           padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: style.fill)),
+          decoration: BoxDecoration(color: p.surface.withValues(alpha: 1), borderRadius: BorderRadius.circular(18), border: Border.all(color: style.fill)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final (i, a) in actions.indexed)
               Semantics(
