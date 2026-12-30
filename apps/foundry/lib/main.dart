@@ -21,6 +21,7 @@ import 'engine/engine.dart';
 import 'ui/entry_box.dart';
 import 'ui/headings.dart';
 import 'ui/actions.dart';
+import 'ui/spelling.dart';
 import 'ui/dialogs.dart';
 import 'ui/doc_view.dart';
 import 'ui/file_picker.dart';
@@ -589,6 +590,7 @@ class _FoundryAppState extends State<FoundryApp> {
       if (hw.isAltPressed && k == LogicalKeyboardKey.arrowDown && s.kind == DocKind.sheet && (s.openList?.call() ?? false)) return KeyEventResult.handled;
       if (k == LogicalKeyboardKey.f12) run = () => _save(s, as: true);
       if (k == LogicalKeyboardKey.f5 && s.kind == DocKind.slides) run = () => present(_ctx, s, from: shift ? s.part : 0);
+      if (k == LogicalKeyboardKey.f7 && s.kind == DocKind.text) run = () => Doer(_ctx, _p, s).spellingPanel();
     }
     if (run == null) return KeyEventResult.ignored;
     run();
