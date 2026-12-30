@@ -8,8 +8,10 @@
 //   {"set": [target, property, value]}
 //   {"new": service, "let": name}         made by the document itself
 //   {"out": value}
-// A target is "doc", "controller" or "$name" (from an earlier "let"). A value
-// is JSON (true, 3, 2.5, "text", [..]); "$name" for something kept;
+// A target is "doc", "controller" or a name from an earlier "let" (a leading
+// "$" there is allowed and means the same). A value
+// is JSON (true, 3, 2.5, "text", [..]); a string is always text, whatever it
+// starts with. {"$ref": "name"} is something kept;
 // {"$struct": "com.sun.star.table.CellRangeAddress", "Sheet": 0, …};
 // {"$props": {"Operator": 1, …}} for a list of PropertyValue; {"$any":
 // "com.sun.star.…", "of": [..]} for a list of that type; {"$short": 3} where a
@@ -203,19 +205,19 @@ struct Api {
       case Json::number:
         if (j.whole && std::fabs(j.n) < 2147483647.0) return Any(static_cast<sal_Int32>(j.n));
         return Any(j.n);
-      case Json::text: {
-        if (j.s.size() > 1 && j.s[0] == '$') {
-          auto it = kept.find(j.s.substr(1));
-          if (it != kept.end()) return it->second;
-        }
-        return Any(u(j.s));
-      }
+      // Text is only ever text, whatever it starts with.
+      case Json::text: return Any(u(j.s));
       case Json::list: {
         Sequence<Any> all(j.items.size());
         for (size_t i = 0; i < j.items.size(); ++i) all.getArray()[i] = make(j.items[i]);
         return Any(all);
       }
       case Json::object: break;
+    }
+    if (const Json* name = j.field("$ref")) {
+      auto it = kept.find(name->s);
+      if (it == kept.end()) fail("there is nothing there to work on");
+      return it->second;
     }
     if (const Json* v = j.field("$short")) return Any(static_cast<sal_Int16>(v->n));
     if (const Json* v = j.field("$props")) {
@@ -395,18 +397,28 @@ void run(Call& c) {
   if (!ops) fail("a request that could not be read");
   Api api(c);
   Reference<css::document::XUndoManager> undo;
+  std::string title;
   if (const Json* name = request.field("undo")) {
     Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY);
     if (supplier.is()) undo = supplier->getUndoManager();
-    if (undo.is()) undo->enterUndoContext(u(name->s));
+    // A title no other step has, to know afterwards whether ours is there: a
+    // context that changed nothing leaves no step, and undoing then would take
+    // back the person's own last edit. So would a locked manager, which takes
+    // no context at all.
+    static unsigned long serial = 0;
+    title = name->s + " (" + std::to_string(++serial) + ")";
+    if (undo.is()) undo->enterUndoContext(u(title));
   }
   try {
     for (const Json& j : ops->items) api.op(j);
   } catch (...) {
     if (undo.is()) {
-      undo->leaveUndoContext();
       try {
-        undo->undo();
+        undo->leaveUndoContext();
+        if (undo->isUndoPossible() && undo->getCurrentUndoActionTitle() == u(title)) {
+          undo->undo();
+          undo->clearRedo();  // half a change is not to be had back
+        }
       } catch (const css::uno::Exception&) {
       }
     }

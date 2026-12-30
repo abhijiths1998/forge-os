@@ -278,12 +278,14 @@ class Engine {
   ///   {'call': ['controller', 'getActiveSheet'], 'let': 'sheet'}
   /// The selected cells:
   ///   {'call': ['controller', 'getSelection'], 'let': 'cells'}
+  /// A target is a name; a value is only something kept when written
+  /// {'\$ref': 'name'} (a string is always text, '\$5' and all).
   /// A number format:
   ///   {'call': ['doc', 'getNumberFormats'], 'let': 'f'},
   ///   {'new': ..} is for what the document makes; a struct is
   ///   {'\$struct': 'com.sun.star.lang.Locale', 'Language': 'en'},
-  ///   {'call': ['\$f', 'addNew', '0.000 "kg"', '\$locale'], 'let': 'key'},
-  ///   {'set': ['\$cells', 'NumberFormat', '\$key']}
+  ///   {'call': ['f', 'addNew', '0.000 "kg"', locale], 'let': 'key'},
+  ///   {'set': ['cells', 'NumberFormat', {'\$ref': 'key'}]}
   /// Some objects are changed as a copy and put back: get "Validation" (or
   /// "ConditionalFormat"), change the copy, set it again.
   Future<List<Object?>> api(List<Map<String, Object?>> ops, {String? undo}) async =>
