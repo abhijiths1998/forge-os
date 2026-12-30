@@ -76,6 +76,8 @@ nfs-utils
 nilfs-utils
 nmap
 ntfsprogs
+# Windows and other systems in the start menu (GRUB_DISABLE_OS_PROBER=false)
+os-prober
 nvme-cli
 open-iscsi
 open-vm-tools
