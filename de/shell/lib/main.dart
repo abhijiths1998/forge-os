@@ -15,6 +15,7 @@ import 'package:forge_widget_kit/forge_widget_kit.dart';
 
 import 'forge_widgets/data.dart';
 import 'forge_widgets/desktop.dart';
+import 'services/changed_views.dart';
 import 'services/shell_state.dart';
 import 'services/surfaces.dart';
 import 'surfaces/ask.dart';
@@ -26,7 +27,7 @@ import 'surfaces/playing.dart';
 const _surfaces = MethodChannel('forge/surfaces');
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  ShellBinding.ensureInitialized();
   // A steady caret. Each blink was a frame of the whole engine, so every
   // surface committed twice a second and the live glass under an open popup
   // was blurred again for nothing.
