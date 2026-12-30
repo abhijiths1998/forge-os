@@ -135,14 +135,15 @@ class Engine {
   Future<int> get exitCode => _process.exitCode;
 
   /// [file] is a name inside [work], or a `private:factory/…` address.
-  static Future<Engine> start(EngineSpec spec, Directory work, String file, {String password = ''}) async {
+  static Future<Engine> start(EngineSpec spec, Directory work, String file, {String password = '', String filter = ''}) async {
     Directory('${work.path}/home').createSync(recursive: true);
     // Never on the command line, which every program can read in /proc.
     final line = spec.command(work.path, [file]);
     final process = await Process.start(line.first, line.sublist(1));
     final engine = Engine._(process, work);
     engine._listen();
-    engine.send(['password', password]);
+    // With how a plain text file is to be read, if it is one.
+    engine.send(['password', password, filter]);
     return engine;
   }
 

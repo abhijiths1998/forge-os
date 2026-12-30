@@ -78,7 +78,7 @@ Future<void> pasteValues(Doer d) async {
     pasteCopiedValues(s.engine);
   } else {
     // Copied elsewhere: only its words and numbers can be had anyway.
-    await pasteTable(s, tableOfText(text));
+    await pasteTable(s, tableOfText(text), formulas: false);
     return;
   }
   s.touched();
@@ -87,8 +87,9 @@ Future<void> pasteValues(Doer d) async {
 /// Said, once, where a protected cell was to be changed.
 const lockedNote = 'This sheet is protected. Review, Protect sheet takes the protection off.';
 
-/// Puts [rows] at the selected cell, as Excel does with a table from outside.
-Future<void> pasteTable(DocSession s, List<List<String>> rows) async {
+/// Puts [rows] at the selected cell, as Excel does with a table from outside:
+/// with [formulas], words that are a safe formula become one.
+Future<void> pasteTable(DocSession s, List<List<String>> rows, {bool formulas = true}) async {
   final at = CellRange.parse(s.cellAddress);
   if (at == null || rows.isEmpty) return;
   // What runs off the sheet is left out.
@@ -105,7 +106,28 @@ Future<void> pasteTable(DocSession s, List<List<String>> rows) async {
     return;
   }
   if (s.closed) return;
-  writeCells(s.engine, range, rows);
+  final found = <(int, int), String>{
+    if (formulas)
+      for (var r = 0; r < height; r++)
+        for (var c = 0; c < rows[r].length && c < width; c++)
+          if (safeFormula(rows[r][c])) (at.c1 + c, at.r1 + r): rows[r][c],
+  };
+  if (width == 1 && height == 1 && found.length == 1) {
+    // As if typed: one step to undo.
+    s.engine.uno('.uno:EnterString', {'StringName': ('string', rows.first.first)});
+  } else {
+    writeCells(s.engine, range, rows);
+    if (found.isNotEmpty) {
+      try {
+        // The paste is only queued; a copy is answered once it has been done,
+        // and would otherwise land on the formulas.
+        await s.engine.copy();
+        await setFormulas(s.engine, found);
+      } on StepError {
+        s.tell('The formulas could not be read; they are there as text.');
+      }
+    }
+  }
   s.touched();
 }
 

@@ -78,6 +78,9 @@ class _FoundryAppState extends State<FoundryApp> {
   Timer? _themePoll;
   Offset _menuAt = Offset.zero;
 
+  /// When a right click last asked for LibreOffice's menu.
+  DateTime _menuAsked = DateTime(0);
+
   /// What was last copied here, with its formatting.
   Map<String, String> _clip = {};
 
@@ -416,7 +419,7 @@ class _FoundryAppState extends State<FoundryApp> {
     // cell's words are being written.
     if (!ours && s.kind == DocKind.sheet && !s.cursorVisible) {
       final html = plain ? null : await _clipboardHtml();
-      final rows = (html == null ? null : tableOfHtml(html)) ?? (text != null && isTable(text) ? tableOfText(text) : null);
+      final rows = (html == null ? null : tableOfHtml(html)) ?? (text != null && (isTable(text) || text.startsWith('=')) ? tableOfText(text) : null);
       if (rows != null) {
         await pasteTable(s, rows);
         return;
@@ -470,6 +473,9 @@ class _FoundryAppState extends State<FoundryApp> {
   // ------------------------------------------------------------ menus
 
   Future<void> _contextMenu(DocSession s, List<Object?> menu) async {
+    // Once for each asking.
+    if (s.kind == DocKind.sheet && DateTime.now().difference(_menuAsked) > const Duration(seconds: 5)) return;
+    _menuAsked = DateTime(0);
     Future<Map<String, Object?>?> show(List<Object?> items) {
       final entries = <PopupMenuEntry<Map<String, Object?>>>[];
       for (final raw in items) {
@@ -912,7 +918,10 @@ class _FoundryAppState extends State<FoundryApp> {
 
   Widget _page(Tab tab) {
     final s = tab.session;
-    final view = DocView(key: ValueKey(s), session: s, view: tab.view, palette: _p, focus: _pageFocus, onContextMenu: (at) => _menuAt = at);
+    final view = DocView(key: ValueKey(s), session: s, view: tab.view, palette: _p, focus: _pageFocus, onContextMenu: (at) {
+      _menuAt = at;
+      _menuAsked = DateTime.now();
+    });
     return s.kind == DocKind.sheet ? SheetFrame(key: ValueKey('frame ${s.engine.pid}'), session: s, view: tab.view, palette: _p, child: view) : view;
   }
 
