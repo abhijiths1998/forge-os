@@ -31,6 +31,21 @@ screen_off_after_secs = 0
 suspend_after_secs = 0
 EOF
 
+# Nobody types a password at the live session's login, so nothing opens a
+# keyring: the browser would ask for a new one's password, behind its own
+# window, and keep no cookies. This one is open and goes with the stick.
+install -d -m700 -o liveuser -g liveuser /home/liveuser/.local
+install -d -m700 -o liveuser -g liveuser /home/liveuser/.local/share /home/liveuser/.local/share/keyrings
+install -Dm600 -o liveuser -g liveuser /dev/stdin /home/liveuser/.local/share/keyrings/Live.keyring <<'EOF'
+[keyring]
+display-name=Live
+ctime=0
+mtime=0
+lock-on-idle=false
+lock-after=false
+EOF
+printf Live | install -Dm644 -o liveuser -g liveuser /dev/stdin /home/liveuser/.local/share/keyrings/default
+
 # --- Installer: btrfs under kpmcore 26 ---
 # kpmcore calls the file system "Btrfs"; two of Calamares 3.4.2's modules
 # compare it as it is, so fstab got no line for @home and the rest, and the
