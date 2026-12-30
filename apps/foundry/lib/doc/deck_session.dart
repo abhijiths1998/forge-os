@@ -134,6 +134,7 @@ extension DeckSession on DocSession {
         {'call': ['doc', 'getUndoManager'], 'let': 'u'},
         {'call': ['u', redo ? 'redo' : 'undo']},
       ]);
+      engine.send(['repaint']);
       touched();
     } on StepError {
       // Nothing left.
@@ -199,6 +200,7 @@ extension DeckSession on DocSession {
           {'call': ['shape', 'setPosition', {r'$struct': 'com.sun.star.awt.Point', 'X': ((wide - w) / 2).round(), 'Y': ((high - h) / 2).round()}]},
         ]);
     await put(w, h);
+    engine.send(['repaint']);
     touched();
     thumbnail([part]);
     return at;

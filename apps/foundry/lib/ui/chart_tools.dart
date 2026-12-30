@@ -52,6 +52,7 @@ extension ChartTools on Doer {
     final numbers = [for (final row in grid) row.map((c) => c.text.replaceAll('\t', ' ').trim()).join('\t')].join('\n');
     try {
       await session.step('chart.set', [type, sheet && cells.text.trim() != now[1] ? cells.text.trim() : '', !sheet && numbers != table ? numbers : '']);
+      if (session.kind == DocKind.slides) session.engine.send(['repaint']);
     } on StepError catch (e) {
       await say('The chart could not be changed', e.message);
     }

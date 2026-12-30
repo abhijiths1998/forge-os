@@ -365,6 +365,17 @@ void main() {
       dir.deleteSync(recursive: true);
     }, timeout: const Timeout(Duration(minutes: 5)));
 
+    test('a picked shape stays picked while another slide is drawn small', () async {
+      s.run('.uno:InsertPage');
+      await s.settled();
+      s.run('.uno:BasicShapes.rectangle');
+      await s.settled();
+      s.engine.send(['thumb', 0, 280, 158]);
+      await s.settled();
+      expect(await s.step('anim.add', ['appear'], false), isNotNull);
+      expect(await s.step('anim.list', const [], false), hasLength(1));
+    });
+
     test('a new presentation keeps them too, and opened again', () async {
       await s.close();
       s = await DocSession.open(EngineSpec.find(), kind: DocKind.slides);
