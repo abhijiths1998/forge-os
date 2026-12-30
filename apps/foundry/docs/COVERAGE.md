@@ -114,7 +114,7 @@ what people use; it is not a survey.
 | Showpiece | Speaker notes | works | in .pptx, and still there after reopening |
 | Showpiece | Comment | works | in .pptx, and still there after reopening |
 | Showpiece | Slide size | works | in .pptx, and still there after reopening |
-| Showpiece | Transitions | missing | not in the saved .pptx |
+| Showpiece | Transitions | works | in .pptx, and still there after reopening |
 | Showpiece | Animations | missing | not in the saved .pptx |
 
 ## The rest
@@ -144,9 +144,9 @@ what people use; it is not a survey.
 | Lattice | Print | partly | nothing was printed |
 | Showpiece | Present full screen | works | by hand: F5 and the button, arrows, PageDown, Space, click, Esc |
 | Showpiece | Change a chart's type or numbers | missing | LibreOffice's chart type and data windows do not open through LibreOfficeKit; a new chart holds sample numbers |
-| Showpiece | Presenter view on a second screen | missing | not built |
-| Showpiece | Play transitions | partly | by hand: a fade from the file fades in the show; a cut is instant; wipe, push and every other kind also play as a fade |
-| Showpiece | Keep transitions from a file | partly | fade and wipe are kept; a plain cut is dropped, and saving says so first |
+| Showpiece | Presenter view on a second screen | works | by hand on the test desktop with two screens: Alt+F5 or Present, current and next slide, notes, clock, time spent, swap, Esc, a screen taken away; with one screen, V |
+| Showpiece | Play transitions | works | test/show_test.dart: every kind draws as itself; by hand: seen playing in the show |
+| Showpiece | Keep transitions from a file | works | test/showpiece_test.dart: every kind, plain cut and the PowerPoint 2010 ones kept through saving; .pptx only |
 | Showpiece | SmartArt | missing | not built |
 | Showpiece | Video and sound | missing | not built |
 | Showpiece | Align, distribute and group objects | missing | not built |

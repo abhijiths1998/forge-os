@@ -8,6 +8,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:foundry/doc/deck.dart';
+import 'package:foundry/doc/transitions.dart';
 import 'package:foundry/engine/engine.dart';
 import 'package:foundry/ui/borders.dart';
 
@@ -22,6 +24,10 @@ class Doc {
   final String ext;
   final callbacks = <(int, String)>[];
 
+  /// A presentation's slide names, and what the app keeps beside them.
+  var names = <String>[];
+  Deck? deck;
+
   static Future<Doc> open(String load, String ext, {Directory? dir}) async {
     final d = dir ?? Directory.systemTemp.createTempSync('foundry-cov-');
     File('${d.path}/pic.png').writeAsBytesSync(png);
@@ -29,6 +35,7 @@ class Doc {
     final doc = Doc._(e, d, ext);
     final loaded = Completer<void>();
     e.events.listen((v) {
+      if (v['ev'] == 'size') doc.names = [...?(v['names'] as List?)?.cast<String>()];
       if (v['ev'] == 'cb') doc.callbacks.add((v['type'] as int, v['data'] as String));
       if (v['ev'] == 'exit' && v['code'] != 0) stderr.writeln('ENGINE $ext ${DateTime.now()} $v ${e.errors.join()}');
       if (v['ev'] == 'loaded' && !loaded.isCompleted) loaded.complete();
@@ -80,7 +87,11 @@ class Doc {
     await wait();
     final error = await engine.save(name, as ?? ext, (as ?? ext) == 'csv' ? '44,34,76' : '');
     if (error != null) throw StateError(error);
-    return File('${dir.path}/$name');
+    final made = File('${dir.path}/$name');
+    // As the app's own save does.
+    final whole = as == null && ext == 'pptx' ? deck?.patch(made.readAsBytesSync(), names) : null;
+    if (whole != null) made.writeAsBytesSync(whole);
+    return made;
   }
 
   bool get dialog => callbacks.any((c) => c.$1 == 36 && c.$2.contains('created'));
@@ -436,10 +447,7 @@ final features = <Feature>[
   }, 'SAY', r'ppt/notesSlides/.*\.xml'),
   show('Comment', (d) async => d.uno('.uno:InsertAnnotation', {'Text': ('string', 'REMARK')}), 'REMARK', r'ppt/comments/.*\.xml'),
   show('Slide size', (d) async => d.uno('.uno:AttributePageSize', {'AttributePageSize.Width': ('long', 25400), 'AttributePageSize.Height': ('long', 19050)}), 'sldSz cx="9144000" cy="6858000"', r'ppt/presentation\.xml'),
-  show('Transitions', (d) async => d.uno('.uno:SlideTransition', {'TransitionType': ('short', 37)}),
-      // Every slide is written with an empty <p:transition>: only one with an
-      // effect inside counts.
-      r'<p:transition[^>]*><p:(fade|wipe|push|dissolve)'),
+  show('Transitions', (d) async => d.deck = (Deck(owns: true)..byName[d.names.first] = Transition('push', options: {'dir': 'u'})), '<p:push dir="u"/>'),
   show('Animations', (d) async {
     d.uno('.uno:BasicShapes.rectangle');
     await d.wait(600);
@@ -474,7 +482,9 @@ Future<String> test(Feature f) async {
     if (!found.hasMatch(parts(saved, check.$1))) return 'missing|not in the saved .$ext';
     final dir = Directory.systemTemp.createTempSync('foundry-cov-');
     saved.copySync('${dir.path}/in.$ext');
+    final kept = doc.deck == null ? null : Deck.prepare(File('${dir.path}/in.$ext'));
     again = await Doc.open('in.$ext', ext, dir: dir);
+    again.deck = kept?..bind(again.names);
     final second = await again.save();
     if (!found.hasMatch(parts(second, check.$1))) return 'partly|saved, but lost on opening and saving again';
     return 'works|in .$ext, and still there after reopening';
