@@ -37,7 +37,31 @@ import 'ui/start.dart';
 import 'ui/templates.dart';
 import 'ui/transition_panel.dart';
 
-void main(List<String> args) => runApp(FoundryApp(args: args));
+Future<void> main(List<String> args) async {
+  // Before there is a window: a launch that only asks for what another window
+  // holds ends here.
+  if (await shownElsewhere(args)) exit(0);
+  runApp(FoundryApp(args: args));
+}
+
+/// A file named on the command line.
+String _argumentPath(String a) => a.startsWith('file://') ? Uri.parse(a).toFilePath() : File(a).absolute.path;
+
+/// Whether the Foundry window holding [path] has been brought forward.
+Future<bool> _showHolder(String path) async {
+  final holder = FileLock.holder(path)?.foundry;
+  return holder != null && await Windows.show(holder, realPath(path));
+}
+
+/// True if every file asked for is open in another window, now in front.
+Future<bool> shownElsewhere(List<String> args) async {
+  final files = [for (final a in args) if (!a.startsWith('--')) _argumentPath(a)];
+  if (files.isEmpty) return false;
+  for (final f in files) {
+    if (!await _showHolder(f)) return false;
+  }
+  return true;
+}
 
 class Tab {
   Tab(this.session);
@@ -117,14 +141,8 @@ class _FoundryAppState extends State<FoundryApp> {
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      var elsewhere = 0;
       for (final f in files) {
-        if (await _openPath(f.startsWith('file://') ? Uri.parse(f).toFilePath() : File(f).absolute.path)) elsewhere++;
-      }
-      // Started only to show what another window already holds.
-      if (elsewhere > 0 && elsewhere == files.length && _tabs.isEmpty) {
-        await _quit();
-        return;
+        await _openPath(_argumentPath(f));
       }
       if (blank && files.isEmpty) await _new(templates.firstWhere((t) => t.kind == (_only ?? DocKind.text)));
     });
@@ -230,30 +248,51 @@ class _FoundryAppState extends State<FoundryApp> {
     if (i < 0) return false;
     _switch(i);
     _tabs[i].session.tell('This file is already open here');
-    _window.invokeMethod<void>('present').catchError((Object _) {});
+    _comeForward().catchError((Object _) {});
     return true;
   }
 
-  /// True if another Foundry window has it and was brought forward.
-  Future<bool> _openPath(String path) async {
+  /// Brings this window to the front. Hearth does not raise a window that asks
+  /// with no click or key to show for it, so it is asked through hearthctl,
+  /// which finds the window by a title of its own.
+  Future<void> _comeForward() async {
+    await _window.invokeMethod<void>('present');
+    final mine = 'Foundry $pid';
+    await _window.invokeMethod<void>('title', mine);
+    try {
+      for (var tries = 0; tries < 10; tries++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        final state = await Process.run('hearthctl', ['state']);
+        final id = RegExp('^\\s*\\[(\\d+)\\].* $mine\\b', multiLine: true).firstMatch('${state.stdout}')?.group(1);
+        if (id == null) continue;
+        await Process.run('hearthctl', ['focus', id]);
+        return;
+      }
+    } on ProcessException {
+      // Not in Hearth: present() was all there is.
+    } finally {
+      await _window.invokeMethod<void>('title', 'Foundry');
+    }
+  }
+
+  /// Opens [path], here or by bringing forward the window that has it.
+  Future<void> _openPath(String path) async {
     final there = _tabOf(path);
     if (there >= 0) {
       _switch(there);
-      return false;
+      return;
     }
     if (!File(path).existsSync()) {
       await ask(_ctx, _p, 'No such file', path, ['Close']);
-      return false;
+      return;
     }
-    final holder = FileLock.holder(path)?.foundry;
-    if (holder != null && await Windows.show(holder, realPath(path))) return true;
+    if (await _showHolder(path)) return;
     final s = await _unlocked(path.split('/').last,
         (password) => _start('Opening ${path.split('/').last}…', () => DocSession.open(_engine, source: path, password: password)));
-    if (s == null) return false;
+    if (s == null) return;
     Recent.add(path);
     _add(s);
     if (s.readOnly != null) s.tell('Read only: ${s.readOnly} Use Save as to keep changes.');
-    return false;
   }
 
   Future<void> _browse() async {
