@@ -9,6 +9,7 @@ import 'package:forge_ui/forge_ui.dart';
 
 import '../services/dock_model.dart';
 import '../services/panes.dart';
+import '../services/programs.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
 
@@ -60,7 +61,9 @@ class ShortcutPanel extends StatelessWidget {
       ('folder', 'Files', 'spawn files', () => s.runRole('files')),
       ('file-text', 'Clipboard', 'spawn tongs', () => s.run('tongs')),
       ('square-plus', 'Emoji', 'spawn tongs emoji', () => s.run('tongs emoji')),
+      if (hasProgram('bellows'))
       ('mic', 'Voice typing', 'spawn bellows toggle', () => s.run('bellows toggle')),
+      if (hasProgram('striker'))
       ('zap', 'Striker', 'spawn striker', () => s.run('striker')),
       ('activity', 'System monitor', 'spawn monitor', () => s.runRole('monitor')),
       ('lock', 'Lock', 'lock', () => comp(const Request.lock())),

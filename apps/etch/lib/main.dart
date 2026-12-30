@@ -9,6 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:forge_ui/forge_ui.dart';
 
 import 'editor.dart';
+import 'engine.dart';
+import 'local_ai.dart';
+import 'paths.dart';
 import 'recorder.dart';
 import 'store.dart';
 
@@ -571,8 +574,12 @@ class _NotesAppState extends State<NotesApp> {
           step(Icons.edit_note_rounded, 'Write', 'Plain Markdown notes, saved as you type in Documents/Forge Notes.'),
           step(Icons.mic_rounded, 'Record a class, meeting or video',
               'Audio or the whole screen, with pause. Leave it running and get on with your work.'),
-          step(Icons.auto_awesome_rounded, 'Get the notes',
-              'It transcribes on this computer, then AI notes (summary, deadlines, key terms) land in the note.'),
+          step(
+              Icons.auto_awesome_rounded,
+              'Get the notes',
+              claudeExe() != null || findOllama() != null || (nvidiaApiKey()?.isNotEmpty ?? false)
+                  ? 'It transcribes on this computer, then AI notes (summary, deadlines, key terms) land in the note.'
+                  : 'It transcribes on this computer, and the transcript lands in the note.'),
           const SizedBox(height: 22),
           Wrap(spacing: 10, runSpacing: 10, children: [
             PillButton(palette: p, label: 'New note', icon: Icons.add_rounded, filled: true, onTap: _newNote),
@@ -660,7 +667,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
           const SizedBox(height: 8),
           Segmented<String>(
             palette: p,
-            options: const {'auto': 'Auto', 'claude': 'Claude', 'ollama': 'Local', 'none': 'Off', 'nvidia': 'NVIDIA'},
+            // "Local" is Ollama: not offered until it is installed.
+            options: {'auto': 'Auto', 'claude': 'Claude', if (findOllama() != null || ai == 'ollama') 'ollama': 'Local', 'none': 'Off', 'nvidia': 'NVIDIA'},
             value: ai,
             onChanged: (v) => setState(() => ai = v),
           ),
@@ -672,7 +680,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   '${d == null || d.localReady ? '' : isWin ? 'Not set up yet: run Etch setup again and tick AI notes.' : 'Not set up yet: ollama pull ${fits?.model ?? 'qwen3:4b'}'}',
               'nvidia' => 'Uses NVIDIA\'s cloud API (build.nvidia.com); the transcript is sent to NVIDIA. Needs an API key.',
               'none' => 'Transcript only.',
-              _ => 'Claude if it is installed, else the local model, else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
+              _ => 'Claude if it is installed, ${findOllama() != null ? 'else the local model, ' : ''}else transcript only.${d == null ? '' : ' Now: ${d.ai}.'}',
             },
             style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
           ),
@@ -692,7 +700,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             },
             style: TextStyle(color: p.dimText, fontSize: 12.5, height: 1.4),
           ),
-          if (ai == 'ollama' || ai == 'auto') ...[
+          if (ai == 'ollama' || ai == 'auto' && findOllama() != null) ...[
             const SizedBox(height: 14),
             TextField(
               controller: model,

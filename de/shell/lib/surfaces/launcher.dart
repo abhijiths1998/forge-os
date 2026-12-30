@@ -15,6 +15,7 @@ import '../services/focus.dart';
 import '../services/pictures.dart';
 import '../services/ask.dart';
 import '../services/panes.dart';
+import '../services/programs.dart';
 import '../services/recent.dart';
 import '../services/shell_state.dart';
 import '../widgets/common.dart';
@@ -113,6 +114,10 @@ class _LauncherState extends State<Launcher> {
   final _ask = AskController();
 
   Search? get _settings => ShellState.instance.config?.search;
+
+  /// Looked up once per launcher: Ask needs Ollama.
+  late final bool _ollama = hasProgram('ollama');
+  bool get _canAsk => _ollama && (_settings?.ask ?? true);
 
   static String? _wallpaperWords(String q) {
     final t = q.trimLeft();
@@ -281,7 +286,7 @@ class _LauncherState extends State<Launcher> {
 
   void _askNow() {
     final q = _query.text.trim();
-    if (q.isEmpty || !(_settings?.ask ?? true)) return;
+    if (q.isEmpty || !_canAsk) return;
     _searchTimer?.cancel();
     _stopTextSearch();
     _query.clear();
@@ -363,7 +368,7 @@ class _LauncherState extends State<Launcher> {
     if (_conversing) {
       if (q.isEmpty) return _answerItems(style);
       return [
-        if (_settings?.ask ?? true) _askRow(style, q),
+        if (_canAsk) _askRow(style, q),
         if (!readsLikeQuestion(q)) LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)),
       ];
     }
@@ -419,10 +424,10 @@ class _LauncherState extends State<Launcher> {
         LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Patina', run: () => s.runRole('wallpapers')),
     ];
     // (A question is not a command, when it can be asked.)
-    if (items.isEmpty && q.isNotEmpty && words == null && !((_settings?.ask ?? true) && readsLikeQuestion(q))) {
+    if (items.isEmpty && q.isNotEmpty && words == null && !(_canAsk && readsLikeQuestion(q))) {
       items.add(LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)));
     }
-    if ((_settings?.ask ?? true) && words == null && calc == null && q.length >= 3) {
+    if (_canAsk && words == null && calc == null && q.length >= 3) {
       // First for a question, unless it is also the name of an app.
       final first = readsLikeQuestion(q) && (q.endsWith('?') || _apps().isEmpty);
       items.insert(first ? 0 : items.length, _askRow(style, q));

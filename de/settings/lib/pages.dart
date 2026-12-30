@@ -180,6 +180,11 @@ Widget dropdown<T>(SettingsModel m, T value, Map<T, String> options, void Functi
 
 String _minutes(int secs) => secs == 0 ? 'Never' : secs < 60 ? '${secs}s' : '${secs ~/ 60} min';
 
+/// Whether [name] is a program on PATH: rows for what the computer's tier
+/// left out stay away until it is installed. A variable so tests can say.
+bool Function(String name) hasProgram = (name) =>
+    (Platform.environment['PATH'] ?? '').split(':').any((dir) => dir.isNotEmpty && File('$dir/$name').existsSync());
+
 // ---- Search & Ask ------------------------------------------------------------------------
 
 class SearchPage extends StatelessWidget {
@@ -202,7 +207,7 @@ class SearchPage extends StatelessWidget {
         ),
         ListTile(subtitle: Text('Hidden files, keys, password stores, .env files and browser profiles are never searched or read.', style: dim)),
       ]),
-      Section(m: m, title: 'Ask', children: [
+      if (hasProgram('ollama')) Section(m: m, title: 'Ask', children: [
         toggle(m, 'Ask the local model', 'In the launcher: the "Ask" row, or Ctrl+Enter. Nothing leaves this computer.', s.ask, (v) => s.ask = v),
         TextSetting(m: m, title: 'Model', value: s.model, hint: 'empty: Forge Mind\'s (qwen3:4b)', set: (v) => s.model = v.trim()),
         ListTile(subtitle: Text('A small model is good at finding and summing up, weak at facts and arithmetic.', style: dim)),
@@ -439,13 +444,15 @@ class ShortcutsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final binds = m.config.keybinds;
+    // A key for a program that isn't installed stays in the file, unlisted.
+    final shown = binds.indexed.where((b) => b.$2.action != 'spawn striker' || hasProgram('striker')).toList();
     return Column(children: [
       Text('Every one of these is also a button on the shortcut panel (Super+K or the grid icon), so none has to be remembered.',
           style: TextStyle(color: m.palette.dimText)),
       const SizedBox(height: 14),
       Section(
         m: m,
-        title: '${binds.length} shortcuts',
+        title: '${shown.length} shortcuts',
         trailing: Wrap(spacing: 8, children: [
           TextButton.icon(
             onPressed: () async {
@@ -469,7 +476,7 @@ class ShortcutsPage extends StatelessWidget {
           ),
         ]),
         children: [
-          for (final (i, kb) in binds.indexed)
+          for (final (i, kb) in shown)
             ListTile(
               title: Text(describe(kb.action)),
               subtitle: Text(kb.action, style: TextStyle(color: m.palette.dimText, fontSize: 11)),
@@ -552,7 +559,8 @@ Future<Keybind?> editKeybind(BuildContext context, SettingsModel m, Keybind star
               controller: action,
               enableFilter: false,
               dropdownMenuEntries: [
-                for (final e in _actions.entries) DropdownMenuEntry(value: e.key, label: e.value),
+                for (final e in _actions.entries)
+                  if (e.key != 'spawn striker' || hasProgram('striker')) DropdownMenuEntry(value: e.key, label: e.value),
                 for (final role in ['terminal', 'files', 'browser', 'editor', 'settings', 'monitor', 'thermal', 'theming', 'wallpapers', 'games', 'arcade'])
                   DropdownMenuEntry(value: 'spawn $role', label: 'Open $role'),
               ],
