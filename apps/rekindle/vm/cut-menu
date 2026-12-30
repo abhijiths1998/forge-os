@@ -1,0 +1,4 @@
+#!/bin/sh
+# Last part of grub-mkconfig: the new menu is half written.
+. /usr/local/lib/vm-cut
+cut_here menu
