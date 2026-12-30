@@ -108,7 +108,8 @@ void pivot(Call& c) {
 }
 
 /// The entry rule of the cell the cursor is on, as its box would say it:
-/// style, title, words. Nothing if the cell has no rule that refuses.
+/// style, title, words, then where the cell is (sheet, column, row) and what it
+/// holds. Nothing if the cell has no rule that refuses.
 void box(Call& c) {
   if (!c.isSheet()) return;
   Reference<css::view::XSelectionSupplier> sel(c.doc->getCurrentController(), UNO_QUERY_THROW);
@@ -123,6 +124,21 @@ void box(Call& c) {
                                                                       : "information");
   c.out.push_back(s(get<OUString>(rule, "ErrorTitle")));
   c.out.push_back(s(get<OUString>(rule, "ErrorMessage")));
+  Reference<css::table::XCell> cell = picked->getCellByPosition(0, 0);
+  Reference<css::sheet::XCellRangeAddressable> where(picked, UNO_QUERY_THROW);
+  css::table::CellRangeAddress at = where->getRangeAddress();
+  c.out.push_back(std::to_string(at.Sheet));
+  c.out.push_back(std::to_string(at.StartColumn));
+  c.out.push_back(std::to_string(at.StartRow));
+  c.out.push_back(s(cell->getFormula()));
+}
+
+/// What the cell at sheet, column, row holds.
+void cellHolds(Call& c) {
+  Reference<css::sheet::XSpreadsheetDocument> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> sheets(doc->getSheets(), UNO_QUERY_THROW);
+  Reference<css::table::XCellRange> sheet = at<css::table::XCellRange>(sheets, c.num(0));
+  c.out.push_back(s(sheet->getCellByPosition(c.num(1), c.num(2))->getFormula()));
 }
 
 }  // namespace
@@ -130,6 +146,8 @@ void box(Call& c) {
 bool sheetStep(const std::string& name, Call& c) {
   if (name == "box")
     box(c);
+  else if (name == "box.cell")
+    cellHolds(c);
   else if (name == "pivot.fields")
     fields(c);
   else if (name == "pivot.make")

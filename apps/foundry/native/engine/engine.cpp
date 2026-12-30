@@ -329,19 +329,6 @@ void sendSize() {
 
 bool g_saving_csv = false;
 
-/// Saving a workbook of several sheets as CSV opens a "only this sheet is
-/// saved" box inside saveAs, which would wait for ever: the app has asked that
-/// already, so answer it with Enter.
-void confirmCsvBox(const char* payload) {
-  const char* id = strstr(payload, "\"id\"");
-  if (!id || !strstr(payload, "\"created\"")) return;
-  id += 4;
-  while (*id && !isdigit(static_cast<unsigned char>(*id))) ++id;
-  unsigned window = strtoul(id, nullptr, 10);
-  for (int type : {LOK_KEYEVENT_KEYINPUT, LOK_KEYEVENT_KEYUP})
-    g_doc->pClass->postWindowKeyEvent(g_doc, window, type, 13, 1280);
-}
-
 /// The unsigned number after `"id"` in a window callback.
 unsigned windowId(const char* payload) {
   const char* id = strstr(payload, "\"id\"");
@@ -356,7 +343,9 @@ void windowKey(unsigned window, int character, int code) {
     g_doc->pClass->postWindowKeyEvent(g_doc, window, type, character, code);
 }
 
-std::set<unsigned> g_boxes;  // open ones that are the engine's to answer
+// Open ones that are the engine's to answer, each with what its cell held
+// before (the rule's step).
+std::map<unsigned, std::vector<std::string>> g_boxes;
 // The entry rule of the cell the cursor was on when an entry could last have
 // been committed. By the time a rule's box is heard of, the cursor has moved.
 std::vector<std::string> g_rule;
@@ -378,6 +367,20 @@ bool commits(long code) {
   return code == 1280 || code == 1282 || (code >= 1024 && code <= 1031);
 }
 
+/// Ends the box with OK or Cancel. Where this LibreOffice cannot be told so,
+/// by its default button or Escape.
+void answer(unsigned window, bool ok, std::function<void()> then = nullptr) {
+  if (endBox(g_program, window, ok ? 1 : 0, then)) return;
+  windowKey(window, ok ? 13 : 27, ok ? 1280 : 1281);
+}
+
+/// Saving a workbook of several sheets as CSV opens a "only this sheet is
+/// saved" box inside saveAs, which would wait for ever: the app has asked that
+/// already, so it is answered OK.
+void confirmCsvBox(const char* payload) {
+  if (strstr(payload, "\"created\"")) answer(windowId(payload), true);
+}
+
 /// A spreadsheet's dialogs are let open (see load): in LibreOffice's silent
 /// mode a refused cell entry never finishes, and the formula bar stays dead.
 /// Its message boxes are taken here and never reach the app as windows. A validation
@@ -397,23 +400,21 @@ bool sheetBox(const char* payload) {
   // A window built from a layout names itself; the message boxes this is for
   // do not. Any other such window is the app's to show, as it was before.
   if (!wizard && strstr(payload, "\"unique_id\"")) return false;
-  g_boxes.insert(window);
   std::vector<std::string> rule;
   {
     std::lock_guard<std::mutex> hold(g_state);
     rule = g_rule;
   }
-  if (wizard || rule.size() != 3) {
-    if (wizard)
-      windowKey(window, 13, 1280);
-    else
-      windowKey(window, 27, 1281);
+  g_boxes[window] = wizard ? std::vector<std::string>() : rule;
+  if (wizard || rule.size() != 7) {
+    answer(window, wizard);
     return true;
   }
-  const bool ask = rule[0] == "warning";
   json("{\"ev\":\"box\",\"window\":" + std::to_string(window) + ",\"style\":" + quote(rule[0].c_str()) +
        ",\"title\":" + quote(rule[1].c_str()) + ",\"text\":" + quote(rule[2].c_str()) + "}");
-  if (!ask) windowKey(window, 13, 1280);
+  // A warning waits for the person ("box" command). A stop is ended as
+  // cancelled (its OK would keep the value), an information's as OK.
+  if (rule[0] != "warning") answer(window, rule[0] == "information");
   return true;
 }
 
@@ -501,11 +502,24 @@ void command(const std::vector<std::string>& a) {
     std::string v = take(k->getCommandValues(g_doc, str(a, 2)));
     json("{\"ev\":\"values\",\"id\":" + std::to_string(num(a, 1)) + ",\"data\":" + quote(v.c_str()) + "}");
   } else if (c == "box") {
-    // The person's answer to a warning: keep what was typed, or not.
+    // The person's answer to a warning: keep what was typed, or not. What was
+    // taken is then read from the cell and told back.
     unsigned window = num(a, 1);
-    if (!g_boxes.count(window)) return;
-    if (num(a, 2) != 0) windowKey(window, 9, 1282);  // Tab: to the button that keeps it
-    windowKey(window, 13, 1280);
+    auto box = g_boxes.find(window);
+    if (box == g_boxes.end() || box->second.size() != 7) return;
+    const std::vector<std::string> rule = box->second;
+    const bool keep = num(a, 2) != 0;
+    answer(window, keep, [window, rule] {
+      std::vector<std::string> now;
+      try {
+        now = runStep(g_program, {"box.cell", rule[3], rule[4], rule[5]});
+      } catch (const std::exception&) {
+        return;
+      }
+      if (now.size() == 1)
+        json("{\"ev\":\"answered\",\"window\":" + std::to_string(window) +
+             ",\"kept\":" + (now[0] != rule[6] ? "true" : "false") + "}");
+    });
   } else if (c == "part") {
     if (g_type == LOK_DOCTYPE_TEXT) return;  // its parts are pages
     g_part = num(a, 1);

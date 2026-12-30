@@ -147,7 +147,8 @@ target_include_directories(foundry-engine SYSTEM PRIVATE "${FOUNDRY_NATIVE}/thir
 target_compile_definitions(foundry-engine PRIVATE LINUX UNX GCC CPPU_ENV=gcc3)
 set(FOUNDRY_LO_DIR "/usr/lib/libreoffice/program")
 target_link_libraries(foundry-engine PRIVATE ${CMAKE_DL_LIBS}
-  "${FOUNDRY_LO_DIR}/libuno_cppu.so.3" "${FOUNDRY_LO_DIR}/libuno_sal.so.3")
+  "${FOUNDRY_LO_DIR}/libuno_cppu.so.3" "${FOUNDRY_LO_DIR}/libuno_sal.so.3"
+  "${FOUNDRY_LO_DIR}/libuno_cppuhelpergcc3.so.3")
 set_target_properties(foundry-engine PROPERTIES BUILD_RPATH "${FOUNDRY_LO_DIR}" INSTALL_RPATH "${FOUNDRY_LO_DIR}")
 add_dependencies(${BINARY_NAME} foundry-engine)
 install(TARGETS foundry-engine RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"

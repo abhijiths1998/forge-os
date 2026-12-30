@@ -229,13 +229,39 @@ void shape(Call& c) {
   if (!c.arg(1).empty()) Reference<text::XTextRange>(box, UNO_QUERY_THROW)->setString(u(c.arg(1)));
 }
 
+/// What a page style paints behind its text.
+struct Paint {
+  Reference<css::beans::XPropertySet> style;
+  Any fill, colour, transparent;
+};
+
+std::vector<Paint> paints(const std::vector<Reference<css::beans::XPropertySet>>& styles) {
+  std::vector<Paint> out;
+  for (const auto& style : styles)
+    out.push_back({style, style->getPropertyValue(u("FillStyle")), style->getPropertyValue(u("BackColor")),
+                   style->getPropertyValue(u("BackTransparent"))});
+  return out;
+}
+
+void repaint(const std::vector<Paint>& all) {
+  for (const Paint& p : all) {
+    p.style->setPropertyValue(u("BackColor"), p.colour);
+    p.style->setPropertyValue(u("BackTransparent"), p.transparent);
+    p.style->setPropertyValue(u("FillStyle"), p.fill);
+  }
+}
+
 void pageColour(Call& c) {
   sal_Int32 colour = c.num(0);
   Reference<css::style::XStyleFamiliesSupplier> supplier(c.doc, UNO_QUERY_THROW);
   Reference<css::container::XIndexAccess> pages(supplier->getStyleFamilies()->getByName(u("PageStyles")), UNO_QUERY_THROW);
+  std::vector<Reference<css::beans::XPropertySet>> used;
   for (sal_Int32 i = 0; i < pages->getCount(); ++i) {
     Reference<css::beans::XPropertySet> style = at<css::beans::XPropertySet>(pages, i);
-    if (!get<bool>(style, "IsPhysical")) continue;
+    if (get<bool>(style, "IsPhysical")) used.push_back(style);
+  }
+  const std::vector<Paint> before = paints(used);
+  for (const auto& style : used) {
     if (colour < 0) {
       set(style, "FillStyle", css::drawing::FillStyle_NONE);
       set(style, "BackTransparent", true);
@@ -243,6 +269,10 @@ void pageColour(Call& c) {
       set(style, "BackColor", colour);
     }
   }
+  const std::vector<Paint> after = paints(used);
+  // A page style's own changes are not recorded.
+  remember(
+      c, "Page colour", [before] { repaint(before); }, [after] { repaint(after); });
 }
 
 /// A field Word knows as MERGEFIELD, showing «name» until the merge.
