@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/forge-ipc", "crates/forge-engine", "crates/hearth-comp", "crates/hearth-daemon", "crates/hearthctl", "crates/forge-bridge", "crates/hearth-portal", "crates/forge-fetch", "crates/forge-palette", "crates/forge-wallpaper", "crates/forge-livewall", "crates/forge-app-icons", "crates/touchstone"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -24,3 +25,8 @@ strip = "debuginfo"
 
 [profile.dev]
 opt-level = 1
+
+# smithay 0.7.0 with one change (src/wayland/compositor/tree.rs, "Forge:"):
+# buffers a synchronized subsurface replaces go back to the client at once.
+[patch.crates-io]
+smithay = { path = "vendor/smithay" }
