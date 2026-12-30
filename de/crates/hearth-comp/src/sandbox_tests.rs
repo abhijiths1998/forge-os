@@ -825,6 +825,51 @@ const L: u32 = 38;
 const SUPER: u32 = 125;
 
 #[test]
+fn a_window_fills_the_screen_it_names_and_covers_the_panel_there_alone() {
+    let mut server = Server::new();
+    let properties = PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: "test".into(), model: "projector".into() };
+    let second = Output::new("projector".into(), properties);
+    second.change_current_state(Some(Mode { size: (1024, 768).into(), refresh: 60_000 }), None, None, Some((800, 0).into()));
+    second.create_global::<Forge>(&server.forge.display_handle);
+    server.forge.space.map_output(&second, (800, 0));
+    let first = server._output.clone();
+
+    let mut app = App::new(&mut server, ClientState::default());
+    let slides = app.window(&mut server);
+    let slides_window = server.forge.focused_window().expect("the slides");
+    let before = server.forge.space.element_location(&slides_window);
+    let named: Vec<_> = app.client.globals.iter().filter(|g| g.1 == "wl_output").cloned().collect();
+    assert_eq!(named.len(), 2);
+    let screens: Vec<u32> = named.iter().map(|g| app.client.bind_name(g.0, "wl_output", g.2.min(4))).collect();
+    app.client.roundtrip(&mut server).expect("screens");
+
+    let at = |server: &Server| server.forge.space.element_location(&slides_window).unwrap();
+    app.send(slides.toplevel, 11, &[screens[1]]);
+    app.client.roundtrip(&mut server).expect("fullscreen");
+    assert!(win_data(&slides_window, |d| d.fullscreen));
+    assert_eq!(at(&server), (800, 0).into());
+    assert!(server.forge.fullscreen_on(&second) && !server.forge.fullscreen_on(&first));
+
+    // The presenter goes on working on the first screen.
+    app.window(&mut server);
+    assert_ne!(server.forge.focused_window(), Some(slides_window.clone()));
+    assert!(server.forge.fullscreen_on(&second) && !server.forge.fullscreen_on(&first));
+
+    // The screens swapped, no screen named (it stays), and back to a window.
+    app.send(slides.toplevel, 11, &[screens[0]]);
+    app.client.roundtrip(&mut server).expect("swapped");
+    assert_eq!(at(&server), (0, 0).into());
+    assert!(server.forge.fullscreen_on(&first) && !server.forge.fullscreen_on(&second));
+    app.send(slides.toplevel, 11, &[0]);
+    app.client.roundtrip(&mut server).expect("again");
+    assert_eq!(at(&server), (0, 0).into());
+    app.send(slides.toplevel, 12, &[]);
+    app.client.roundtrip(&mut server).expect("a window again");
+    assert!(!win_data(&slides_window, |d| d.fullscreen));
+    assert_eq!(server.forge.space.element_location(&slides_window), before);
+}
+
+#[test]
 fn a_box_cannot_put_its_window_before_what_the_user_types_into() {
     let mut server = Server::new();
     // Started before the user went on typing elsewhere.
