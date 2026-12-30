@@ -455,7 +455,9 @@ class DocSession extends ChangeNotifier {
           states[name] = value;
           _frozen(name, value);
           // Some files come in already "modified" by LibreOffice's own doing:
-          // only a change from clean counts, or something there to undo.
+          // only a change from clean counts, or, while it has never been clean,
+          // something there to undo. After that the state of undo says nothing:
+          // it is told again after a save, of changes the save already has.
           if (name == '.uno:ModifiedStatus') {
             if (value == 'false') {
               _wasClean = true;
@@ -463,7 +465,7 @@ class DocSession extends ChangeNotifier {
               touched();
             }
           }
-          if (name == '.uno:Undo' && value == 'enabled') touched();
+          if (name == '.uno:Undo' && value == 'enabled' && !_wasClean) touched();
         }
       case 12:
         searchFailed = true;
@@ -816,6 +818,15 @@ class DocSession extends ChangeNotifier {
       await replaceFile(File('${recovery.directory.path}/$name'), to);
       path = to;
       format = ext;
+      // A save is to a copy, so LibreOffice still calls the document modified
+      // and would not say when it next is: told here that it is not.
+      try {
+        await engine.api([
+          {'call': ['doc', 'setModified', false]},
+        ]);
+      } on StepError {
+        // Then only our own record of changes is left, which is as it was.
+      }
       _unsavedCopy = modified;
       recovery.discardCopy();
       await recovery.describe(original: path, title: title);
