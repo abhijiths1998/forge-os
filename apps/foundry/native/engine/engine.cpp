@@ -17,6 +17,8 @@
 
 #include "steps.h"
 
+#include <rtl/ustring.hxx>
+
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -56,7 +58,7 @@ std::atomic<long long> g_heard{0};
 int g_wake[2] = {-1, -1};
 LibreOfficeKit* g_office = nullptr;
 LibreOfficeKitDocument* g_doc = nullptr;
-std::string g_work, g_file, g_url, g_password, g_program;
+std::string g_work, g_file, g_url, g_password, g_program, g_filter;
 std::string g_input;
 bool g_eof = false;
 int g_type = 0;
@@ -329,6 +331,16 @@ void sendSize() {
 
 bool g_saving_csv = false;
 
+/// Saving as OpenDocument (the recovery copy too) leaves Calc reading formulas
+/// with the locale's ";" again, so that a typed "=IF(1,2,3)" turns into an
+/// error. The commas of the profile (writeProfile) are put back.
+void keepSeparators() {
+  void* set = dlsym(RTLD_DEFAULT, "_ZN7formula15FormulaCompiler22UpdateSeparatorsNativeERKN3rtl8OUStringES4_S4_");
+  if (!set) return;
+  const rtl::OUString comma(","), row(";");
+  reinterpret_cast<void (*)(const rtl::OUString&, const rtl::OUString&, const rtl::OUString&)>(set)(comma, comma, row);
+}
+
 /// The unsigned number after `"id"` in a window callback.
 unsigned windowId(const char* payload) {
   const char* id = strstr(payload, "\"id\"");
@@ -583,6 +595,7 @@ void command(const std::vector<std::string>& a) {
       ok = k->saveAs(g_doc, url.c_str(), str(a, 3), options);
       g_saving_csv = false;
       if (!ok) error = take(g_office->pClass->getError(g_office));
+      if (g_type == LOK_DOCTYPE_SPREADSHEET) keepSeparators();
     }
     json("{\"ev\":\"saved\",\"id\":" + std::to_string(num(a, 1)) + ",\"ok\":" + (ok ? "true" : "false") +
          ",\"error\":" + quote(error.c_str()) + "}");
@@ -707,6 +720,14 @@ void writeProfile(const std::string& dir) {
   item(sec, "DisableOLEAutomation", "true");
   item("/org.openoffice.Office.Writer/Content/Update", "Link", "0");
   item("/org.openoffice.Office.Calc/Content/Update", "Link", "1");
+  // Formulas are typed and shown as in Excel: Sheet1!A1, commas between
+  // arguments. Files keep their own notation either way.
+  const char* syntax = "/org.openoffice.Office.Calc/Formula/Syntax";
+  item(syntax, "Grammar", "1");
+  item(syntax, "EnglishFunctionName", "true");
+  item(syntax, "SeparatorArg", ",");
+  item(syntax, "SeparatorArrayColumn", ",");
+  item(syntax, "SeparatorArrayRow", ";");
   item("/org.openoffice.Office.Common/Misc", "FirstRun", "false");
   item("/org.openoffice.Setup/Office", "ooSetupInstCompleted", "true");
   fputs("</oor:items>\n", f);
@@ -720,11 +741,12 @@ void load() {
       // a client that paints by part.
       g_office, LOK_FEATURE_DOCUMENT_PASSWORD | LOK_FEATURE_DOCUMENT_PASSWORD_TO_MODIFY |
                     LOK_FEATURE_PART_IN_INVALIDATION_CALLBACK);
-  g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "Batch=true");
+  const std::string how = g_filter.empty() ? "" : "," + g_filter;
+  g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), ("Batch=true" + how).c_str());
   // "Batch" loads in silence, which also means a locked Office file is turned
   // down without the password being asked for: once more, not silent. Macros
   // stay off either way (LibreOfficeKit never runs them unless told to).
-  if (!g_doc) g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), "");
+  if (!g_doc) g_doc = g_office->pClass->documentLoadWithOptions(g_office, g_url.c_str(), g_filter.c_str());
   if (!g_doc) {
     std::string e = take(g_office->pClass->getError(g_office));
     json("{\"ev\":\"failed\",\"error\":" + quote(e.c_str()) + "}");
@@ -812,6 +834,7 @@ int main(int argc, char** argv) {
   std::vector<std::string> first;
   while (!takeCommand(first) && !g_eof) readInput(-1);
   if (first.size() > 1 && first[0] == "password") g_password = first[1];
+  if (first.size() > 2 && first[0] == "password") g_filter = first[2];
   g_url = g_file.rfind("private:", 0) == 0 ? g_file : "file://" + g_work + "/" + g_file;
 
   // Keep the channel to the app clean of anything LibreOffice prints.
