@@ -339,7 +339,8 @@ class Setup extends ChangeNotifier {
 String explain(List<String> lines) {
   final all = lines.join('\n').toLowerCase();
   bool has(List<String> words) => words.any(all.contains);
-  if (has(['not authorized', 'authentication', 'not permitted'])) {
+  // pamac names its authentication agent every time, also when all is well.
+  if (has(['not authorized', 'authorization failed', 'authentication failed', 'not permitted'])) {
     return 'Nothing was installed: the password was not given.';
   }
   if (has(['could not resolve', "couldn't resolve", 'failed to retrieve', 'failed to download', 'unable to load', 'network is unreachable', 'timed out'])) {

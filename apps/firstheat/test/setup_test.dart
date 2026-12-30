@@ -122,6 +122,8 @@ void main() {
     expect(s.state[SetupStep.codecs], SetupState.failed);
     expect(s.note[SetupStep.codecs], 'The download failed. Check the internet connection and try again.');
     expect(explain(['==> Authorization failed: not authorized']), contains('password'));
+    // As pamac says it without a network, its agent's line first.
+    expect(explain(['Registering authentication agent', 'Preparing...', 'Error: failed to retrieve some files']), contains('internet'));
     expect(explain(['error: unable to lock database']), contains('Another install'));
     expect(explain([]), 'It did not finish. Try again.');
   });
