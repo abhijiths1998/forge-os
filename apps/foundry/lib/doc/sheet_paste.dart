@@ -164,6 +164,15 @@ List<List<String>>? tableOfHtml(String html) {
   return (null, null);
 }
 
+/// Whether pasted words may be made a formula, as Excel makes them: one that
+/// reaches outside the workbook (another file, the network, another program)
+/// stays the words it is.
+bool safeFormula(String word) =>
+    word.length > 1 &&
+    word.length <= 8192 &&
+    word.startsWith('=') &&
+    !RegExp(r'''(DDE|WEBSERVICE|HYPERLINK|FILTERXML|RTD|CALL|REGISTER|EXEC|INDIRECT)\s*\(|://|\||\[|file:|\\\\|\.(xlsx?m?|od[st]|csv)\b''', caseSensitive: false).hasMatch(word);
+
 /// [rows] as a block of [columns] by [height] cells: a cell with nothing for it
 /// is emptied.
 String sylk(List<List<String>> rows, int columns, int height) {

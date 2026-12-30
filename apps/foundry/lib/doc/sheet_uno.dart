@@ -71,6 +71,65 @@ void writeCells(Engine e, CellRange range, List<List<String>> rows) {
   e.uno('.uno:GoToCell', {'ToPoint': ('string', '$range')});
 }
 
+/// Moves the chart just made to the right of what the sheet holds, below any
+/// chart already there.
+Future<void> placeChart(Engine e) async {
+  final page = [_sheet, _call('sheet', 'getDrawPage', let: 'page')];
+  final found = await _api(e, [
+    ...page,
+    _call('sheet', 'createCursor', let: 'cursor'),
+    _call('cursor', 'gotoEndOfUsedArea', args: [false]),
+    _call('cursor', 'getRangeAddress', let: 'at'),
+    _out('at'),
+    _call('page', 'getCount', let: 'n'),
+    _out('n'),
+  ]);
+  final end = found[0] as Map, count = found[1] as int;
+  if (count == 0) return;
+  final boxes = await _api(e, [
+    ...page,
+    _call('sheet', 'getCellByPosition', args: [end['EndColumn'], 0], let: 'last'),
+    _get('last', 'Position', 'corner'),
+    _get('last', 'Size', 'width'),
+    _out('corner'),
+    _out('width'),
+    for (var i = 0; i < count; i++) ...[
+      _call('page', 'getByIndex', args: [i], let: 's$i'),
+      _call('s$i', 'getPosition', let: 'p$i'),
+      _call('s$i', 'getSize', let: 'z$i'),
+      _out('p$i'),
+      _out('z$i'),
+    ],
+  ]);
+  int of(int i, String key) => (boxes[i] as Map)[key] as int;
+  // Half a centimetre clear of the last column used.
+  final x = of(0, 'X') + of(1, 'Width') + 500;
+  var y = 0;
+  for (var i = 0; i < count - 1; i++) {
+    final at = 2 + i * 2;
+    final bottom = of(at, 'Y') + of(at + 1, 'Height');
+    if (of(at, 'X') + of(at + 1, 'Width') > x && bottom + 300 > y) y = bottom + 300;
+  }
+  await _api(e, [
+    ...page,
+    _call('page', 'getByIndex', args: [count - 1], let: 'chart'),
+    _call('chart', 'setPosition', args: [
+      {r'$struct': 'com.sun.star.awt.Point', 'X': x, 'Y': y}
+    ]),
+  ], 'Insert chart');
+}
+
+/// Formulas as they are typed (Excel's way), into their cells.
+Future<void> setFormulas(Engine e, Map<(int, int), String> cells) => _api(e, [
+      _sheet,
+      for (final (i, MapEntry(key: (column, row), value: formula)) in cells.entries.indexed) ...[
+        _call('sheet', 'getCellByPosition', args: [column - 1, row - 1], let: 'c$i'),
+        // Pasted as words it was formatted as words, where a formula stays one.
+        _set('c$i', 'NumberFormat', 0),
+        _set('c$i', 'FormulaLocal', formula),
+      ],
+    ], 'Paste formulas');
+
 /// Whether [range]'s first cell cannot be changed: its sheet is protected and
 /// the cell is locked.
 Future<bool> isLocked(Engine e, CellRange range) async {
