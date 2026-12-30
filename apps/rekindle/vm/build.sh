@@ -13,6 +13,9 @@
 # "Update", once, from click to the new version. SCENARIO=screen makes one with
 # Plymouth, Forge's theme and a driver that takes a while to build: run.sh takes
 # pictures of the restart screen into DIR/shots.
+# SCENARIO=real: a computer as 2.0.2 left it (its Rekindle, GRUB menu and splash,
+# [forge-os], linux and linux-lts) that takes Rekindle and forge-start from the
+# feed, with the power cut twice in forge-start's hook; then going back.
 # DIR must be new or empty.
 set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,6 +32,21 @@ if [[ ${3:-} != inside ]]; then
     # certificate. The root part is the one that ships.
     cargo build --release --locked --features test-hooks --bin rekindle \
         --manifest-path "$APP/Cargo.toml" --target-dir "$APP/build/vm-client"
+    if [[ ${SCENARIO:-} == real ]]; then
+        # What the computer has before: Rekindle as 2.0.2 had it.
+        mkdir -p "$D/old-src" "$D/fs"
+        git -C "$APP/../.." archive --format=tar v2.0.2 -- apps/rekindle profile/airootfs/etc/default/grub \
+            profile/airootfs/usr/share/plymouth/themes/forge-os | tar -x -C "$D/old-src"
+        o="$D/old-src/apps/rekindle"
+        cargo build --release --locked --manifest-path "$o/Cargo.toml" --target-dir "$APP/build/old-cargo"
+        cargo build --release --locked --features test-hooks --bin rekindle \
+            --manifest-path "$o/Cargo.toml" --target-dir "$APP/build/old-client"
+        mkdir -p "$o/build"
+        ln -s "$APP/build/old-cargo" "$o/build/cargo"
+        cp -R "$APP/../../packages/forge-start/." "$D/fs/"
+        (cd "$D/fs" && PKGDEST="$D/fs" BUILDDIR="$D/fs/b" makepkg --nodeps --force >"$D/makepkg.log" 2>&1) ||
+            { tail -20 "$D/makepkg.log"; exit 1; }
+    fi
     exec unshare -r -m bash "$0" "$D" "$PORT" inside
 fi
 export TMPDIR=/tmp
@@ -52,6 +70,7 @@ fetch -Sy >/dev/null
 more=()
 [[ ${SCENARIO:-} != dkms ]] || more=(dkms)
 [[ ${SCENARIO:-} != screen ]] || more=(dkms plymouth ttf-dejavu)
+[[ ${SCENARIO:-} != real ]] || more=(plymouth ttf-dejavu)
 fetch -Sw base linux linux-lts mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}" >/dev/null
 locate() { # package name
     local f
@@ -208,8 +227,41 @@ cat >"$R/etc/mkinitcpio.conf.d/test.conf" <<'CONF'
 MODULES=(virtio_blk virtio_pci btrfs vfat)
 HOOKS=(base udev modconf block btrfs filesystems)
 CONF
-[[ ${SCENARIO:-} != screen ]] ||
+[[ ! ${SCENARIO:-} =~ ^(screen|real)$ ]] ||
     printf 'MODULES+=(bochs)\nHOOKS=(base udev plymouth modconf block btrfs filesystems)\n' >>"$R/etc/mkinitcpio.conf.d/test.conf"
+# Rekindle as a package, built as its PKGBUILD lays it out, with the test's key
+# and feed in it.
+rekindle_package() { # source-folder client version into depends...
+    local src=$1 client=$2 v=$3 into=$4 w
+    shift 4
+    w=$(mktemp -d "$D/pkg/work.XXXXXX")
+    (
+        pkgdir="$w" startdir="$src"
+        FORGE_VERSION=${v%-*}
+        set +u
+        # shellcheck source=/dev/null
+        source "$src/PKGBUILD"
+        package
+    )
+    install -m755 "$client" "$w/usr/bin/rekindle"
+    rm -f "$w"/usr/share/rekindle/keys/*
+    install -m644 "$D/public.pub" "$w/usr/share/rekindle/keys/forge.pub"
+    echo "http://10.0.2.2:$PORT/releases/download" >"$w/usr/share/rekindle/feed"
+    {
+        printf 'pkgname = rekindle\npkgbase = rekindle\npkgver = %s\npkgdesc = test\nbuilddate = 1\nsize = 10\narch = x86_64\n' "$v"
+        for d in "$@"; do echo "depend = $d"; done
+    } >"$w/.PKGINFO"
+    bsdtar --zstd -cf "$into/rekindle-$v-x86_64.pkg.tar.zst" -C "$w" .PKGINFO usr
+}
+if [[ ${SCENARIO:-} == real ]]; then
+    REKINDLE_KEY_PASSWORD= "$tool" keygen "$D/secret.key" "$D/public.pub" >/dev/null
+    rm "$D/pkg/old/linux-6.18-1-x86_64.pkg.tar.zst"
+    as_linux "$(locate linux)" 7.0-1 "$D/pkg/old"
+    cp "$(locate linux-lts)" "$D/pkg/old/"
+    rekindle_package "$D/old-src/apps/rekindle" "$APP/build/old-client/release/rekindle" 2.0.2-1 "$D/pkg/old"
+    rekindle_package "$APP" "$APP/build/vm-client/release/rekindle" 2.1-1 "$D/pkg/new" forge-start
+    cp "$D"/fs/forge-start-*.pkg.tar.zst "$D/pkg/new/"
+fi
 others=()
 for f in $(fetch -Sp --print-format '%f' base mkinitcpio btrfs-progs grub polkit libnotify fakeroot dosfstools "${more[@]}"); do
     [[ -f $D/cache/$f ]] && others+=("$D/cache/$f") || others+=("/var/cache/pacman/pkg/$f")
@@ -228,7 +280,7 @@ test -s "$R/boot/initramfs-linux.img"
 install -m644 "$D/guest-pacman.conf" "$R/etc/pacman.conf"
 
 # The key and a feed with one release.
-REKINDLE_KEY_PASSWORD= "$tool" keygen "$D/secret.key" "$D/public.pub" >/dev/null
+[[ -e $D/secret.key ]] || REKINDLE_KEY_PASSWORD= "$tool" keygen "$D/secret.key" "$D/public.pub" >/dev/null
 if [[ ${SCENARIO:-} == repo ]]; then
     app hearth 1.0-3 "$D/pkg"
 fi
@@ -252,6 +304,8 @@ release() { # version previous packages...
 if [[ ${SCENARIO:-} == soname ]]; then
     release 2.0.1 - "$D"/pkg/old/{etch,hearth}-*.pkg.tar.zst
     release 2.1 "$D/feed/releases/download/v2.0.1/release.json" "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
+elif [[ ${SCENARIO:-} == real ]]; then
+    release 2.1 - "$D"/pkg/new/*.pkg.tar.zst
 else
     release 2.1 - "$D"/pkg/new/hearth-1.0-2-any.pkg.tar.zst
 fi
@@ -294,7 +348,7 @@ if [[ ${SCENARIO:-} == screen ]]; then
     mkdir -p "$D/shots"
 fi
 
-if [[ ${SCENARIO:-} == repo ]]; then
+if [[ ${SCENARIO:-} =~ ^(repo|real)$ ]]; then
     v="$R/var/log/vmtest"
     g=$(mktemp -d /tmp/fk-vm.XXXXXX)
     gpg --homedir "$g" --batch --quiet --passphrase '' --quick-generate-key "Test <test@forge-os.invalid>" ed25519 sign never
@@ -315,14 +369,16 @@ if [[ ${SCENARIO:-} == repo ]]; then
     bsdtar --zstd -cf "$v/forge-keyring.pkg.tar.zst" -C "$k/tree" .PKGINFO .INSTALL etc usr
     # What "latest" holds after each release, signed; and one without the
     # database's signature.
-    for version in 2.1 2.2 unsigned; do
+    versions=(2.1 2.2 unsigned)
+    [[ $SCENARIO != real ]] || versions=(2.1)
+    for version in "${versions[@]}"; do
         to="$D/feed/releases/download/latest-$version"
         from="$D/feed/releases/download/v${version/unsigned/2.2}"
         mkdir -p "$to"
         cp "$from"/*.pkg.tar.zst "$from/forge-os.db" "$to/"
         for f in "$to"/*; do gpg --homedir "$g" --batch --detach-sign "$f"; done
     done
-    rm "$D/feed/releases/download/latest-unsigned/forge-os.db.sig"
+    rm -f "$D/feed/releases/download/latest-unsigned/forge-os.db.sig"
     echo "$PORT" >"$v/port"
     mkdir -p "$v/arch-none"
     bsdtar -czf "$v/arch-none/core.db" -T /dev/null
@@ -330,7 +386,8 @@ if [[ ${SCENARIO:-} == repo ]]; then
     rm -rf "${g:?}"
 fi
 
-# Rekindle, as its PKGBUILD lays it out.
+# Rekindle, as its PKGBUILD lays it out. The 2.0.2 computer has its package.
+if [[ ${SCENARIO:-} != real ]]; then
 (
     pkgdir="$R" startdir="$APP"
     FORGE_VERSION=2.0
@@ -342,6 +399,26 @@ fi
 install -m755 "$APP/build/vm-client/release/rekindle" "$R/usr/bin/rekindle"
 install -m644 "$D/public.pub" "$R/usr/share/rekindle/keys/forge.pub"
 echo "http://10.0.2.2:$PORT/releases/download" >"$R/usr/share/rekindle/feed"
+else
+    # As 2.0.2 left a computer: its splash and its GRUB settings.
+    was="$D/old-src/profile/airootfs"
+    mkdir -p "$R/usr/share/plymouth/themes/forge-os" "$R/var/vm" "$D/shots"
+    cp "$was"/usr/share/plymouth/themes/forge-os/* "$R/usr/share/plymouth/themes/forge-os/"
+    printf '[Daemon]\nTheme=forge-os\nShowDelay=0\n' >"$R/etc/plymouth/plymouthd.conf"
+    sed -e 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=2/' -e 's/nvidia-drm.modeset=1//' \
+        -e 's|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX="console=ttyS0 systemd.mask=serial-getty@ttyS0.service plymouth.ignore-serial-consoles"|' \
+        "$was/etc/default/grub" >"$R/var/vm/default-grub"
+    # The newest kernel first, the LTS as the spare.
+    echo 'GRUB_TOP_LEVEL="/boot/vmlinuz-linux"' >>"$R/var/vm/default-grub"
+    install -Dm644 "$APP/vm/cut-point" "$R/usr/local/lib/vm-cut"
+    install -Dm755 "$APP/vm/cut-images" "$R/etc/initcpio/post/zz-vmcut"
+    install -Dm755 "$APP/vm/cut-menu" "$R/etc/grub.d/99_zz-vmcut"
+    install -m755 "$APP/vm/forge-login" "$R/usr/bin/forge-login"
+    # The images must hold that splash.
+    mount --rbind /dev "$R/dev"; mount --rbind /proc "$R/proc"; mount --rbind /sys "$R/sys"; mount -t tmpfs tmpfs "$R/tmp"
+    chroot "$R" mkinitcpio -P >"$D/mkinitcpio.log" 2>&1 || { tail -30 "$D/mkinitcpio.log"; exit 1; }
+    umount -l "$R/dev" "$R/proc" "$R/sys" "$R/tmp"
+fi
 install -Dm755 "$APP/vm/guest.sh" "$R/usr/local/bin/vmtest"
 mkdir -p "$R"/etc/systemd/system/{graphical,multi-user}.target.wants "$R/etc/systemd/network"
 cat >"$R/etc/systemd/system/vmtest.service" <<'UNIT'

@@ -1,0 +1,17 @@
+# Sourced by the test machine's hooks (SCENARIO=real): inside forge-start's
+# "apply", pacman's hook 96, waits for vm/run.sh to pull the plug, once.
+cut_here() { # which
+    [ "$(cat /var/log/vmtest/cut 2>/dev/null)" = "$1" ] || return 0
+    pid=$$
+    while [ "$pid" -gt 1 ]; do
+        if tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q 'forge-start apply'; then
+            rm /var/log/vmtest/cut
+            echo "$1" >>/var/log/vmtest/cut-seen
+            sync
+            echo "VMCUT forge-start is making the $1" >/dev/ttyS0
+            sleep 600
+            return 0
+        fi
+        pid=$(awk '{ print $4 }' "/proc/$pid/stat")
+    done
+}

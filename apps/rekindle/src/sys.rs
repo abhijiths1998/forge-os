@@ -32,10 +32,10 @@ impl Sys {
     /// were gone once restarted a developer's computer.
     pub fn command(&self, name: &str) -> Command {
         let ours = self.path("usr/bin").join(name);
-        const ACTS: [&str; 20] = [
+        const ACTS: [&str; 21] = [
             "systemctl", "loginctl", "busctl", "pacman", "mount", "umount", "btrfs", "snapper", "grub-editenv", "grub-mkconfig",
             "mkinitcpio", "dkms", "plymouth", "pkexec", "notify-send", "systemd-inhibit", "systemd-run",
-            "hearthctl", "forgectl", "temper",
+            "hearthctl", "forgectl", "temper", "forge-login",
         ];
         let bin = if !self.is_real() && (ours.exists() || ACTS.contains(&name)) { ours } else { Path::new("/usr/bin").join(name) };
         let mut c = Command::new(bin);

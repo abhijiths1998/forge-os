@@ -4,6 +4,7 @@
 
 mod cleanup;
 mod drivers;
+mod login;
 mod prepare;
 mod screen;
 mod undo;
