@@ -216,6 +216,88 @@ void main() {
       await s.close();
     }, skip: skip);
 
+    // Windows-1252, semicolons, decimal commas, CRLF: what Lattice keeps.
+    List<int> table(String last) => [...'name;price\r\ncaf'.codeUnits, 0xE9, ...';1,5\r\n$last;2,25\r\n'.codeUnits];
+    Future<void> put(DocSession s, String cell, String words) async {
+      await s.engine.api([
+        {'call': ['controller', 'getActiveSheet'], 'let': 'sheet'},
+        {'call': ['sheet', 'getCellRangeByName', cell], 'let': 'c'},
+        {'call': ['c', 'setString', words]},
+      ], undo: 'cell');
+      s.touched();
+      await wait();
+    }
+
+    test('a .csv: read-only is left alone', () async {
+      final a = File('${dir.path}/a.csv')..writeAsBytesSync(table('x'));
+      Process.runSync('chmod', ['444', a.path]);
+      final s = await open(a.path);
+      await wait();
+      expect(s.label, contains('Read only'));
+      await put(s, 'A3', 'mine');
+      expect(await s.save(), contains('read-only'));
+      expect(a.readAsBytesSync(), table('x'));
+      await s.close();
+    }, skip: skip);
+
+    test('a .csv: changed outside is not replaced unasked, and saves stay in its form', () async {
+      final a = File('${dir.path}/a.csv')..writeAsBytesSync(table('x'));
+      final s = await open(a.path);
+      await wait();
+      await put(s, 'A3', 'mine');
+      a.writeAsBytesSync(table('theirs'));
+      expect(await s.save(), contains('changed'));
+      expect(a.readAsBytesSync(), table('theirs'));
+      expect(await s.save(null, true), isNull);
+      expect(a.readAsBytesSync(), table('mine'));
+      expect(await s.save(), isNull, reason: 'what we wrote is not someone else\'s');
+      await s.close();
+    }, skip: skip);
+
+    test('a .csv held by another window opens read-only', () async {
+      final a = File('${dir.path}/a.csv')..writeAsBytesSync(table('x'));
+      final running = FileLock.foundryRunning;
+      addTearDown(() => FileLock.foundryRunning = running);
+      FileLock.foundryRunning = (p) => p == 999999998;
+      File('${dir.path}/.~lock.a.csv#').writeAsStringSync('Foundry,sam,${Platform.localHostname},30.12.2026 10:00,foundry:999999998;');
+      expect(FileLock.holder(a.path)!.foundry, 999999998, reason: 'the window a second launch is handed to');
+      final s = await open(a.path);
+      await wait();
+      expect(s.readOnly, isNotNull);
+      await put(s, 'A3', 'mine');
+      expect(await s.save(), isNotNull);
+      expect(a.readAsBytesSync(), table('x'));
+      await s.close();
+    }, skip: skip);
+
+    for (final outside in [false, true]) {
+      test('a .csv comes back after a kill${outside ? ', and a change made meanwhile is seen' : ' and saves in its form'}', () async {
+        final a = File('${dir.path}/a.csv')..writeAsBytesSync(table('x'));
+        final first = await open(a.path);
+        await wait();
+        await put(first, 'A3', 'mine');
+        await first.autosave();
+        // As after a kill: the engine gone, nothing tidied, the run no more.
+        first.engine.kill();
+        final work = first.recovery.directory.path;
+        File('$work/owner').writeAsStringSync('999999999');
+        File('${dir.path}/.~lock.a.csv#').writeAsStringSync('Foundry,sam,${Platform.localHostname},30.12.2026 10:00,foundry:999999999;');
+        if (outside) a.writeAsBytesSync(table('theirs'));
+        final left = Recovery.left().singleWhere((r) => r.directory.path == work);
+        final s = await DocSession.open(EngineSpec(binary: binary.absolute.path), recover: left);
+        await wait();
+        expect(s.readOnly, isNull, reason: 'the dead run\'s lock is stale');
+        if (outside) {
+          expect(await s.save(), contains('changed'));
+          expect(a.readAsBytesSync(), table('theirs'));
+        } else {
+          expect(await s.save(), isNull);
+          expect(a.readAsBytesSync(), table('mine'));
+        }
+        await s.close();
+      }, skip: skip);
+    }
+
     test('the lock is there while it is open', () async {
       final a = '${dir.path}/a.docx';
       docx(a, 'Dear Sir');

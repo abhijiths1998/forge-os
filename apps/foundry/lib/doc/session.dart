@@ -14,7 +14,11 @@ import '../engine/engine.dart';
 import 'deck.dart';
 import 'deck_session.dart';
 import 'fidelity.dart';
+import 'csv.dart';
+import 'sheet_uno.dart';
 import 'files.dart';
+import 'author.dart';
+import 'fonts.dart';
 import 'tiles.dart';
 
 /// A LibreOffice window we have no dialog of our own for.
@@ -36,6 +40,8 @@ List<Rect> parseRects(String s) {
   return out;
 }
 
+const csvOriginal = 'csv/original', csvBase = 'csv/base';
+
 class DocSession extends ChangeNotifier {
   DocSession._(this.engine, this.recovery, this.kind, this.path);
 
@@ -45,6 +51,17 @@ class DocSession extends ChangeNotifier {
 
   /// Where it is saved; null for one never saved.
   String? path;
+
+  /// The document's fonts that are not installed, and what draws them.
+  FontUse fontUse = const FontUse();
+
+  /// Shown once, until put away.
+  String? fontNote;
+
+  void dismissFontNote() {
+    fontNote = null;
+    _changed();
+  }
 
   /// The format it came in, for warnings.
   String format = '';
@@ -140,6 +157,9 @@ class DocSession extends ChangeNotifier {
   String? original;
   Future<List<String>?> losses = Future.value(const []);
 
+  /// How the .csv this came from is written (csv.dart).
+  Csv? csv;
+
   /// The user has been told of [losses] for a copy, and for [original] itself.
   bool toldOfLosses = false, gaveUpOriginal = false;
 
@@ -174,12 +194,35 @@ class DocSession extends ChangeNotifier {
         DocKind.drawing => 'sdraw',
       }}';
     }
+    // A .csv is read as it is written, from a copy named as the file is: the
+    // sheet's tab takes that name.
+    Csv? csv;
+    var engineFile = load;
+    var filter = '';
+    var decimals = const <(int, int, int, int)>[];
+    final table = path != null && path.toLowerCase().endsWith('.csv') && File(path).existsSync();
+    if (table) csv = Csv.read(File(path).readAsBytesSync());
+    if (table && recover == null) {
+      var name = path.split('/').last;
+      name = name.substring(0, name.length - 4).replaceAll(RegExp(r"[\[\]*?:/\\']"), ' ').trim();
+      if (name.length > 31) name = name.substring(0, 31);
+      if (name.isEmpty) name = 'Sheet1';
+      Directory('${recovery.directory.path}/csv').createSync();
+      final bytes = File('${recovery.directory.path}/$load').readAsBytesSync();
+      // Kept as it was: what nobody changes is saved from it.
+      File('${recovery.directory.path}/$csvOriginal').writeAsBytesSync(bytes);
+      File('${recovery.directory.path}/csv/$name.csv').writeAsBytesSync(csv!.forEngine(bytes));
+      engineFile = 'csv/${Uri.encodeComponent(name)}.csv';
+      final look = csv.look(bytes);
+      filter = csv.importOptions(look.text);
+      decimals = look.decimals;
+    }
     // Before the engine has the file: the slides are named in its copy.
     Deck? deck;
     if (source != null && recover == null && deckFormats.contains(source.split('.').last.toLowerCase())) {
       deck = Deck.prepare(File('${recovery.directory.path}/$load'));
     }
-    final engine = await Engine.start(spec, recovery.directory, load, password: password);
+    final engine = await Engine.start(spec, recovery.directory, engineFile, password: password, filter: filter);
     final loaded = Completer<int>();
     var askedPassword = false;
     final session = DocSession._(engine, recovery, kind ?? DocKind.text, path).._setSpec(spec);
@@ -208,6 +251,14 @@ class DocSession extends ChangeNotifier {
       rethrow;
     }
     session.password = password;
+    session.csv = csv;
+    if (table && recover == null) {
+      if (decimals.isNotEmpty) await keepDecimals(engine, decimals, comma: csv!.decimalComma);
+      // What LibreOffice writes of it untouched, to tell later what changed.
+      if (await engine.save('base.csv', 'csv', csv!.exportOptions) == null) {
+        File('${recovery.directory.path}/base.csv').renameSync('${recovery.directory.path}/$csvBase');
+      }
+    }
     session.format = (source ?? recover?.original ?? '').split('.').last.toLowerCase();
     if (recover != null) {
       session.untitled = recover.title;
@@ -227,6 +278,15 @@ class DocSession extends ChangeNotifier {
       session._hold(path);
     }
     await recovery.describe(original: path, title: session.title);
+    live.add(session);
+    session.sign();
+    await session.refreshLanguage();
+    // From the file as it came, before anything writes it again.
+    if (source != null || recover != null) {
+      session.fontUse = await FontUse.read(File('${recovery.directory.path}/$load'));
+      final note = session.fontUse.note;
+      if (note != null && firstTelling(path, note)) session.fontNote = note;
+    }
     // Before anything is changed, so that only what opening and saving loses
     // by itself is found.
     session.original = path;
@@ -413,6 +473,7 @@ class DocSession extends ChangeNotifier {
         if (data == 'EMPTY' || data.isEmpty) {
           cell = null;
         } else {
+          editPart = null;
           final n = [for (final m in RegExp(r'-?\d+').allMatches(data)) int.parse(m[0]!)];
           if (n.length >= 4) cell = Rect.fromLTWH(n[0] * 1.0, n[1] * 1.0, n[2] * 1.0, n[3] * 1.0);
           if (n.length >= 6) {
@@ -467,6 +528,9 @@ class DocSession extends ChangeNotifier {
     final size = [for (final m in RegExp(r'\d+').allMatches('${w['size'] ?? ''}')) int.parse(m[0]!)];
     switch (w['action']) {
       case 'created':
+        // A function's help as it is typed: LibreOffice types on under it, so
+        // a window of ours would only take the keys.
+        if (w['type'] == 'tooltip') return;
         final window = LoWindow(id, '${w['title'] ?? ''}')..type = '${w['type'] ?? 'dialog'}';
         if (size.length >= 2) {
           window.width = size[0];
@@ -561,7 +625,12 @@ class DocSession extends ChangeNotifier {
   /// One that only looks: moving, selecting, zooming.
   void look(String command, [Map<String, (String, Object)>? args]) => engine.uno(command, args);
 
+  /// The sheet a formula is being written on, while another is looked at to
+  /// pick its cells: LibreOffice's text cursor is then nowhere to follow.
+  int? editPart;
+
   void setPart(int p, {bool notes = false}) {
+    if (kind == DocKind.sheet && cursorVisible) editPart ??= part;
     part = p;
     notesMode = notes;
     cursor = null;
@@ -756,7 +825,8 @@ class DocSession extends ChangeNotifier {
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
       final name = 'saved.$ext';
-      final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? '44,34,76' : lockOptions(ext, password)));
+      final as = csv ?? const Csv();
+      final error = await outsideUndo(() => engine.save(name, ext, ext == 'csv' ? as.exportOptions : lockOptions(ext, password)));
       if (error != null) {
         modified = wasModified;
         return error;
@@ -767,6 +837,14 @@ class DocSession extends ChangeNotifier {
         return put;
       }
       final written = '${recovery.directory.path}/$name';
+      if (ext == 'csv') {
+        final made = File(written);
+        final original = File('${recovery.directory.path}/$csvOriginal'), base = File('${recovery.directory.path}/$csvBase');
+        final keep = original.existsSync() && base.existsSync();
+        final merged = as.write(made.readAsBytesSync(), original: keep ? original.readAsBytesSync() : null, base: keep ? base.readAsBytesSync() : null);
+        made.writeAsBytesSync(merged.$1);
+        if (merged.changed) tell('Saved as UTF-8: the old encoding cannot hold every character here.');
+      }
       await replaceFile(File(written), to);
       path = to;
       format = ext;
@@ -807,7 +885,36 @@ class DocSession extends ChangeNotifier {
   Future<String> bring(String source) async => 'file:///work/${await recovery.bringIn(source)}';
 
   /// Ends it; [keep] leaves the recovery copy for next time.
+  /// The documents now open.
+  static final live = <DocSession>{};
+
+  /// Signs what is written from now on with the person's name.
+  void sign() {
+    if (!closed) engine.send(['author', authorName]);
+  }
+
+  /// The language the document's words are checked in, "en-GB".
+  String language = '';
+
+  Future<void> refreshLanguage() async {
+    try {
+      final out = await engine.step('language', const []);
+      final [code, ...rest] = out.first.split('\t');
+      language = rest.isEmpty || rest.first.isEmpty ? code : '$code-${rest.first}';
+      notifyListeners();
+    } on Object {
+      // A drawing without words has none to speak of.
+    }
+  }
+
+  Future<void> setLanguage(String tag) async {
+    final [code, ...rest] = tag.split('-');
+    await step('language', [code, rest.firstOrNull ?? '']);
+    await refreshLanguage();
+  }
+
   Future<void> close({bool keep = false}) async {
+    live.remove(this);
     _noted?.cancel();
     if (closed) return;
     closed = true;

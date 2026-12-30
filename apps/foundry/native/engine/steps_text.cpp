@@ -13,6 +13,10 @@
 //   watermark words        across every page; empty takes it away
 //   mergefield name        a mail-merge field at the cursor
 //   spelling               -> "word<tab>offer…" for every misspelt word once
+//   language               -> the document's language, "en<tab>GB"
+//   language en GB         sets it for all of the document's words
+//   author name            who new comments are by, where LibreOffice asks
+//                          its own settings (Calc) rather than the view
 //   respell word other     every such whole word; -> how many
 #include "uno.h"
 
@@ -35,7 +39,12 @@
 #include <com/sun/star/drawing/XShape.hpp>
 #include <com/sun/star/lang/XMultiComponentFactory.hpp>
 #include <com/sun/star/linguistic2/XLinguServiceManager2.hpp>
-#include <com/sun/star/linguistic2/XSpellChecker1.hpp>
+#include <com/sun/star/lang/Locale.hpp>
+#include <com/sun/star/lang/XMultiServiceFactory.hpp>
+#include <com/sun/star/linguistic2/XSpellChecker.hpp>
+#include <com/sun/star/linguistic2/XSupportedLocales.hpp>
+#include <com/sun/star/beans/PropertyValue.hpp>
+#include <com/sun/star/container/XNameReplace.hpp>
 #include <com/sun/star/linguistic2/XSpellAlternatives.hpp>
 #include <com/sun/star/sheet/XCellRangeAddressable.hpp>
 #include <com/sun/star/sheet/XSheetCellCursor.hpp>
@@ -382,13 +391,119 @@ bool isLetter(sal_Unicode ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= 0xC0 && ch < 0x2000 && ch != 0xD7 && ch != 0xF7);
 }
 
+/// What holds a document's words, each with a CharLocale of its own.
+std::vector<Reference<css::beans::XPropertySet>> worded(Call& c) {
+  std::vector<Reference<css::beans::XPropertySet>> out;
+  auto whole = [&out](const Reference<css::uno::XInterface>& o) {
+    Reference<text::XText> t(o, UNO_QUERY);
+    if (!t.is() || t->getString().isEmpty()) return;
+    Reference<text::XTextCursor> all = t->createTextCursor();
+    all->gotoStart(false);
+    all->gotoEnd(true);
+    out.emplace_back(all, UNO_QUERY);
+  };
+  if (c.isText()) {
+    for (const auto& b : blocks(c)) {
+      if (isParagraph(b)) {
+        out.emplace_back(b, UNO_QUERY);
+        continue;
+      }
+      Reference<css::table::XCellRange> table(b, UNO_QUERY);
+      if (!table.is()) continue;
+      for (int row = 0; row < 500; ++row) {
+        int column = 0;
+        try {
+          for (; column < 64; ++column) whole(table->getCellByPosition(column, row));
+        } catch (const css::uno::Exception&) {
+        }
+        if (column == 0) break;
+      }
+    }
+  } else if (c.isSheet()) {
+    Reference<css::sheet::XSpreadsheetView> view(c.doc->getCurrentController(), UNO_QUERY_THROW);
+    Reference<css::sheet::XSpreadsheet> sheet = view->getActiveSheet();
+    Reference<css::sheet::XSheetCellCursor> used = sheet->createCursor();
+    Reference<css::sheet::XUsedAreaCursor>(used, UNO_QUERY_THROW)->gotoEndOfUsedArea(false);
+    css::table::CellRangeAddress end = Reference<css::sheet::XCellRangeAddressable>(used, UNO_QUERY_THROW)->getRangeAddress();
+    Reference<css::table::XCellRange> cells(sheet, UNO_QUERY_THROW);
+    out.emplace_back(cells->getCellRangeByPosition(0, 0, end.EndColumn, end.EndRow), UNO_QUERY);
+  } else {
+    Reference<css::drawing::XDrawPagesSupplier> supplier(c.doc, UNO_QUERY_THROW);
+    Reference<css::container::XIndexAccess> pages(supplier->getDrawPages(), UNO_QUERY_THROW);
+    for (sal_Int32 i = 0; i < pages->getCount(); ++i) {
+      Reference<css::container::XIndexAccess> page = at<css::container::XIndexAccess>(pages, i);
+      for (sal_Int32 j = 0; j < page->getCount(); ++j) whole(at<css::uno::XInterface>(page, j));
+    }
+  }
+  return out;
+}
+
+/// What new words are written in.
+Reference<css::beans::XPropertySet> defaults(Call& c) {
+  return c.create<css::beans::XPropertySet>(c.isText()    ? "com.sun.star.text.Defaults"
+                                            : c.isSheet() ? "com.sun.star.sheet.Defaults"
+                                                          : "com.sun.star.drawing.Defaults");
+}
+
+/// The language of the document's first words, or what new ones would have.
+css::lang::Locale language(Call& c) {
+  auto all = worded(c);
+  if (!c.isSheet())
+    for (const auto& w : all) {
+      css::lang::Locale l;
+      if (w.is() && (w->getPropertyValue(u("CharLocale")) >>= l) && !l.Language.isEmpty()) return l;
+    }
+  css::lang::Locale l;
+  defaults(c)->getPropertyValue(u("CharLocale")) >>= l;
+  return l;
+}
+
+void languageStep(Call& c) {
+  if (c.arg(0).empty()) {
+    css::lang::Locale l = language(c);
+    c.out.push_back(s(l.Language) + "\t" + s(l.Country));
+    return;
+  }
+  css::uno::Any value;
+  value <<= css::lang::Locale(u(c.arg(0)), u(c.arg(1)), OUString());
+  defaults(c)->setPropertyValue(u("CharLocale"), value);
+  for (const auto& w : worded(c))
+    if (w.is()) w->setPropertyValue(u("CharLocale"), value);
+}
+
+void author(Call& c) {
+  auto sm = c.context->getServiceManager();
+  Reference<css::lang::XMultiServiceFactory> provider(
+      sm->createInstanceWithContext(u("com.sun.star.configuration.ConfigurationProvider"), c.context), UNO_QUERY_THROW);
+  css::beans::PropertyValue path;
+  path.Name = u("nodepath");
+  path.Value <<= u("/org.openoffice.UserProfile/Data");
+  css::uno::Any arg;
+  arg <<= path;
+  Reference<css::uno::XInterface> data = provider->createInstanceWithArguments(
+      u("com.sun.star.configuration.ConfigurationUpdateAccess"), Sequence<css::uno::Any>(&arg, 1));
+  Reference<css::container::XNameReplace> fields(data, UNO_QUERY_THROW);
+  // The whole name as one: LibreOffice joins the two with a space.
+  fields->replaceByName(u("givenname"), css::uno::Any(u(c.arg(0))));
+  fields->replaceByName(u("sn"), css::uno::Any(OUString()));
+  Reference<css::lang::XSingleServiceFactory> invocation(
+      sm->createInstanceWithContext(u("com.sun.star.script.Invocation"), c.context), UNO_QUERY_THROW);
+  css::uno::Any batch;
+  batch <<= data;
+  Reference<css::script::XInvocation> commit(invocation->createInstanceWithArguments(Sequence<css::uno::Any>(&batch, 1)), UNO_QUERY_THROW);
+  Sequence<sal_Int16> index;
+  Sequence<css::uno::Any> outs;
+  commit->invoke(u("commitChanges"), Sequence<css::uno::Any>(), index, outs);
+}
+
 void spelling(Call& c) {
   Reference<css::linguistic2::XLinguServiceManager2> manager(
       c.context->getServiceManager()->createInstanceWithContext(u("com.sun.star.linguistic2.LinguServiceManager"), c.context),
       UNO_QUERY_THROW);
-  Reference<css::linguistic2::XSpellChecker1> speller(manager->getSpellChecker(), UNO_QUERY_THROW);
-  const sal_Int16 english = 0x0409;
-  if (!speller->hasLanguage(english)) fail("no English dictionary is installed (hunspell-en_us)");
+  Reference<css::linguistic2::XSpellChecker> speller(manager->getSpellChecker(), UNO_QUERY_THROW);
+  const css::lang::Locale in = language(c);
+  if (!Reference<css::linguistic2::XSupportedLocales>(speller, UNO_QUERY_THROW)->hasLocale(in))
+    throw std::runtime_error("no dictionary is installed for this document's language (" + s(in.Language) + "-" + s(in.Country) + ")");
   std::set<OUString> seen;
   for (const OUString& line : prose(c)) {
     sal_Int32 start = -1;
@@ -404,9 +519,9 @@ void spelling(Call& c) {
       OUString word = line.copy(start, end - start);
       start = -1;
       if (word.getLength() < 2 || !seen.insert(word).second) continue;
-      if (speller->isValid(word, english, {})) continue;
+      if (speller->isValid(word, in, {})) continue;
       std::string out = s(word);
-      auto offers = speller->spell(word, english, {});
+      auto offers = speller->spell(word, in, {});
       if (offers.is()) {
         int n = 0;
         for (const OUString& o : offers->getAlternatives())
@@ -541,6 +656,10 @@ bool textStep(const std::string& name, Call& c) {
     spelling(c);
   else if (name == "respell")
     respell(c);
+  else if (name == "language")
+    languageStep(c);
+  else if (name == "author")
+    author(c);
   else
     return false;
   return true;

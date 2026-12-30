@@ -213,6 +213,7 @@ Future<void> undoing() async {
   await pageColourKeepsHistory();
   await watermarkUndoes();
   await afterACaption();
+  await typingAfterRedo();
   await one('caption', 'docx', words, (d) => d.engine.step('caption.add', ['Figure', 'A']), (d) => d.engine.step('captions'));
   await one('cross-reference', 'docx', (d) async {
     await words(d);
@@ -288,6 +289,28 @@ Future<void> watermarkUndoes() async {
   await d.engine.step('watermark', ['']);
   x = await after('Undo', 1);
   check('taking a watermark away undoes', x.contains('string="DRAFT"'));
+  await d.close();
+}
+
+/// Redo used to leave the equation picked: the next letters went into the
+/// formula, and the page was not painted again.
+Future<void> typingAfterRedo() async {
+  final d = await Doc.blank('docx');
+  d.type('a');
+  d.uno('.uno:InsertPara');
+  await d.wait(400);
+  await d.engine.step('equation', ['a over b']);
+  await d.wait(1000);
+  for (final how in ['Undo', 'Redo']) {
+    d.uno('.uno:$how', {'Repair': ('boolean', true)});
+    await d.wait(600);
+  }
+  d.key(512 + 25, 122); // z, as the keyboard sends it
+  d.key(512 + 25, 122);
+  await d.wait(800);
+  final x = parts(await d.save(), body);
+  check('what is typed after redoing an equation is text, not formula',
+      RegExp(r'<w:t(?: [^>]*)?>[^<]*zz', caseSensitive: false).hasMatch(x) && !RegExp(r'<m:t[^>]*>[^<]*z', caseSensitive: false).hasMatch(x) && x.contains('<m:oMath'));
   await d.close();
 }
 

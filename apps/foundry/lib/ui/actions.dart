@@ -9,10 +9,12 @@ import '../doc/arrange.dart';
 import '../doc/deck_session.dart';
 import '../doc/files.dart';
 import '../doc/session.dart';
+import '../doc/sheet_uno.dart';
 import '../doc/smartart.dart';
 import '../doc/themes.dart';
 import '../engine/engine.dart';
 import 'animation_tools.dart';
+import 'author.dart';
 import 'borders.dart';
 import 'chart_tools.dart';
 import 'dialogs.dart';
@@ -50,7 +52,16 @@ class Doer {
   final ForgePalette palette;
   final DocSession session;
 
-  void run(String c, [Map<String, (String, Object)>? a]) => session.run(c, a);
+  void run(String c, [Map<String, (String, Object)>? a]) {
+    // Tracking is signed: the name is asked for before the first change.
+    if (c == '.uno:TrackChanges') {
+      named(context, palette).then((ok) {
+        if (ok) session.run(c, a);
+      });
+    } else {
+      session.run(c, a);
+    }
+  }
 
   Future<void> say(String title, String text) async {
     if (context.mounted) await ask(context, palette, title, text, ['Close']);
@@ -66,10 +77,14 @@ class Doer {
   }
 
   Future<void> font() async {
-    final fonts = await session.fonts();
-    if (!context.mounted || fonts.isEmpty) return;
-    final f = await pickOne(context, palette, 'Font', fonts);
-    if (f != null) run('.uno:CharFontName', {'CharFontName.FamilyName': ('string', f)});
+    final use = session.fontUse;
+    // The document's own names too, so Calibri can be picked and stays Calibri.
+    final names = {...await session.fonts(), ...use.matched.keys, ...use.missing.keys}.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    if (!context.mounted || names.isEmpty) return;
+    final labels = {for (final n in names) use.label(n): n};
+    final f = await pickOne(context, palette, 'Font', labels.keys.toList());
+    if (f != null) run('.uno:CharFontName', {'CharFontName.FamilyName': ('string', labels[f]!)});
   }
 
   Future<void> fontSize() async {
@@ -188,6 +203,7 @@ class Doer {
   }
 
   Future<void> comment() async {
+    if (!await named(context, palette) || !context.mounted) return;
     final v = await prompt(context, palette, 'New comment', ['Comment'], ok: 'Add', lines: 4);
     if (v != null && v[0].trim().isNotEmpty) {
       run('.uno:InsertAnnotation', {'Text': ('string', v[0])});
@@ -228,6 +244,13 @@ class Doer {
       session.engine.key(0, 0, 1281);
       session.engine.key(1, 0, 1281);
     }, 'box');
+    if (session.kind != DocKind.sheet || session.closed) return;
+    try {
+      await placeChart(session.engine);
+      session.engine.send(['repaint']);
+    } on StepError {
+      // It stays where LibreOffice put it.
+    }
   }
 
   Future<void> insertSheet() async {
