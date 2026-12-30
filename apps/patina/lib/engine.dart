@@ -4,9 +4,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// FORGECTL / FORGE_FETCH point a development build at its own binaries.
+/// FORGECTL / FORGE_FETCH / FORGE_LIVEWALL point a development build at its own binaries.
 String get _hearthctl => Platform.environment['FORGECTL'] ?? 'hearthctl';
 String get _fetch => Platform.environment['FORGE_FETCH'] ?? 'forge-fetch';
+String get _livewall => Platform.environment['FORGE_LIVEWALL'] ?? 'forge-livewall';
 
 class Wallpaper {
   Wallpaper(this.path, this.name, this.folder, this.cast, this.favourite, this.thumbnail);
@@ -67,6 +68,53 @@ class OnlineItem {
     final by = author.isEmpty ? '' : '$author · ';
     return '$by${const {'wallhaven': 'Wallhaven', 'nasa': 'NASA APOD', 'unsplash': 'Unsplash', 'pexels': 'Pexels'}[source] ?? source}';
   }
+}
+
+/// `hearthctl wallpaper live list`.
+class LiveState {
+  const LiveState({this.now = 'off', this.settings = const {}, this.shaders = const [], this.status});
+
+  factory LiveState.parse(String out) {
+    final lines = out.split('\n');
+    final now = RegExp(r'^now: (.+?)\s+\((\d+) fps, scale ([\d.]+)\)').firstMatch(lines.first);
+    final settings = <String, String>{if (now != null) 'fps': now.group(2)!};
+    final shaders = <String>[];
+    String? status;
+    for (final l in lines.skip(1)) {
+      if (l.startsWith('pause:')) {
+        for (final m in RegExp(r'(\w+)=(\S+)').allMatches(l)) {
+          settings[m.group(1)!] = m.group(2)!;
+        }
+      } else if (l.startsWith('status: ')) {
+        status = l.substring(8).trim();
+      } else if (l.startsWith('  ') && l.trim().isNotEmpty) {
+        shaders.add(l.trim().split(RegExp(r'\s+')).first);
+      }
+    }
+    return LiveState(now: now?.group(1) ?? 'off', settings: settings, shaders: shaders, status: status);
+  }
+
+  /// "off", a shader's name or a video's path.
+  final String now;
+  final Map<String, String> settings;
+  final List<String> shaders;
+
+  /// Why it is on but not drawing.
+  final String? status;
+}
+
+/// The `place` line of `forge-livewall --sky`.
+class LivePlace {
+  const LivePlace(this.lat, this.lon, this.from);
+
+  static LivePlace? parse(String out) {
+    final m = RegExp(r'^place\s+(-?[\d.]+), (-?[\d.]+) \((.*)\)$', multiLine: true).firstMatch(out);
+    return m == null ? null : LivePlace(m.group(1)!, m.group(2)!, m.group(3)!);
+  }
+
+  final String lat, lon, from;
+
+  bool get byHand => from == 'set';
 }
 
 class Engine {
@@ -141,22 +189,10 @@ class Engine {
 
   // --- Live wallpapers (forge-livewall) ---
 
-  /// What's on, its settings, and the shaders.
-  static Future<(String, Map<String, String>, List<String>)> live() async {
+  static Future<LiveState> live() async {
     final r = await _run(_hearthctl, ['wallpaper', 'live', 'list']);
-    if (r == null || r.exitCode != 0) return ('off', <String, String>{}, <String>[]);
-    final lines = (r.stdout as String).split('\n');
-    final now = RegExp(r'^now: (\S+)\s+\((\d+) fps, scale ([\d.]+)\)').firstMatch(lines.first);
-    final settings = <String, String>{
-      if (now != null) 'fps': now.group(2)!,
-      if (now != null) 'scale': now.group(3)!,
-      for (final m in RegExp(r'(\w+)=(\S+)').allMatches(lines.length > 1 ? lines[1] : '')) m.group(1)!: m.group(2)!,
-    };
-    final shaders = [
-      for (final l in lines.skip(2))
-        if (l.trim().isNotEmpty) l.trim().split(RegExp(r'\s+')).first,
-    ];
-    return (now?.group(1) ?? 'off', settings, shaders);
+    if (r == null || r.exitCode != 0) return const LiveState();
+    return LiveState.parse(r.stdout as String);
   }
 
   /// Turns it on with a shader or video (or "off"); the error, if any.
@@ -166,8 +202,35 @@ class Engine {
     return r.exitCode == 0 ? null : (r.stderr as String).trim().replaceFirst('hearthctl: ', '');
   }
 
-  static Future<void> liveSettings(Map<String, String> kv) =>
-      _run(_hearthctl, ['wallpaper', 'live', 'set', for (final e in kv.entries) '${e.key}=${e.value}']);
+  /// The error, if any.
+  static Future<String?> liveSettings(Map<String, String> kv) async {
+    final r = await _run(_hearthctl, ['wallpaper', 'live', 'set', for (final e in kv.entries) '${e.key}=${e.value}']);
+    if (r == null) return 'hearthctl is not installed';
+    return r.exitCode == 0 ? null : (r.stderr as String).trim().replaceFirst('hearthctl: ', '');
+  }
+
+  /// Where forge-livewall puts the sun: "lat, lon" and how it knows.
+  static Future<LivePlace?> livePlace() async {
+    final r = await _run(_livewall, ['--sky']);
+    if (r == null || r.exitCode != 0) return null;
+    return LivePlace.parse(r.stdout as String);
+  }
+
+  /// A still picture of a shader as it would look now, drawn once without a
+  /// screen and kept for ten minutes. Null if it could not be drawn.
+  static Future<File?> livePreview(String shader) async {
+    final env = Platform.environment;
+    final cache = env['XDG_CACHE_HOME'] ?? '${env['HOME']}/.cache';
+    final file = File('$cache/forge/live-previews/$shader.png');
+    try {
+      if (file.existsSync() && DateTime.now().difference(file.lastModifiedSync()).inMinutes < 10) return file;
+      file.parent.createSync(recursive: true);
+    } on FileSystemException {
+      return null;
+    }
+    final r = await _run(_livewall, ['--shot', file.path, shader, '--size', '480x270', '--raw']);
+    return r != null && r.exitCode == 0 && file.existsSync() ? file : null;
+  }
 
   // --- Online sources (fetched by the engine, not by this app) ---
 
