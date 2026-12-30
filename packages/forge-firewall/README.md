@@ -16,7 +16,7 @@ answers, mDNS (printers, casting), virtual machines and containers on this
 computer, and devices on its hotspot asking for an address or a name.
 
 Switches (Temper, or `pkexec forge-firewall allow|deny NAME`): `phones` (KDE
-Connect 1714-1764), `steam` (Steam on the local network), `ssh` (port 22).
+Connect 1714-1764), `steam` (Steam on the local network), `ssh` (the ports sshd is set to, else 22).
 
 Ports that Docker publishes (`docker run -p`) are reachable from the network as
 before: Docker passes them through, past any rule for incoming connections.

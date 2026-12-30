@@ -408,7 +408,7 @@ pub fn elements(state: &mut Forge, renderer: &mut GlesRenderer, output: &Output,
     let wallpaper = layer_elements(renderer, &[Layer::Bottom, Layer::Background], glass, false);
     out.extend(snap_elements(state, output));
 
-    let fullscreen_top = state.space.elements().last().is_some_and(|w| win_data(w, |d| d.fullscreen));
+    let fullscreen_top = state.fullscreen_on(output);
     if fullscreen_top {
         out.extend(layer_elements(renderer, &[Layer::Overlay], glass, false));
     } else {

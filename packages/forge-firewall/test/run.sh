@@ -216,5 +216,16 @@ printf '[abc123]\nname=Pixel\n' >"$R/home/me/.config/kdeconnect/trusted_devices"
 first on yes
 is "ssh and phones kept" "phones=yes ssh=yes" "$(grep -E '^(phones|ssh)=' "$R/etc/forge-firewall.conf" | paste -sd' ')"
 
+# sshd on other ports than 22.
+ssh_rule() { fw rules | grep -A1 "Remote login" | tail -1 | xargs; }
+is "ssh port, none named" "tcp dport { 22 } accept" "$(ssh_rule)"
+mkdir -p "$R/etc/ssh/sshd_config.d"
+printf "#Port 22\nPort 2222 # mine\nport=2222\nListenAddress [::]:2200\nListenAddress ::1\nPort 1; drop\nPort 99999\n" >"$R/etc/ssh/sshd_config"
+echo "Port 2022" >"$R/etc/ssh/sshd_config.d/10-own.conf"
+is "ssh ports as sshd has them" "tcp dport { 2222,2200,2022 } accept" "$(ssh_rule)"
+fw start
+is "they load" 0 "$?"
+rm -r "$R/etc/ssh"
+
 echo "$checks checks, $failed failed"
 ((!failed))
