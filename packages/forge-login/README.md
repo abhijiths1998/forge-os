@@ -5,10 +5,17 @@ changes nothing.
 
 | Command (as root) | Does |
 |---|---|
-| `forge-login enable` | Forge's login screen from the next start; autologin set in SDDM is kept |
+| `forge-login enable` | Forge's login screen from the next start; autologin set in SDDM comes along (see below) |
 | `forge-login disable` | back to the one before (SDDM) from the next start; another login screen chosen since is left alone |
 | `forge-login status` | `forge`, `sddm`, `other` or `fallback` |
 | `forge-login autologin USER [SESSION]` / `off` | autologin under greetd |
+
+**Autologin:** greetd's configuration is made anew before each of its starts
+(`/run/forge-login/greetd.toml`). One copied from SDDM holds only while SDDM's
+own configuration still names that person: turned off there (or unreadable),
+the password is asked for, and the journal says so. One set with
+`forge-login autologin` stands until `autologin off`. Temper has no autologin
+switch.
 
 Each switch makes the new `display-manager.service` link beside the old one
 and renames it over, so a power cut

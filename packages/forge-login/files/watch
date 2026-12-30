@@ -13,11 +13,24 @@
 R=${FORGE_LOGIN_ROOT:-}
 S=$R/var/lib/forge-login
 G=$S/greeter
+# Where the count goes if /var takes nothing more (full, or read-only).
+V=$R/run/forge-login
 
-count() {
-    n=$(cat "$S/failures" 2>/dev/null)
-    case $n in '' | *[!0-9]*) n=0 ;; esac
-    echo "$n"
+count() { # the higher of the two notes
+    high=0
+    for f in "$S/failures" "$V/failures"; do
+        n=$(cat "$f" 2>/dev/null)
+        case $n in '' | *[!0-9]*) continue ;; esac
+        [ "$n" -le $high ] || high=$n
+    done
+    echo "$high"
+}
+note() { # the count
+    if { echo "$1" >"$S/failures"; } 2>/dev/null && [ "$(cat "$S/failures")" = "$1" ]; then
+        rm -f "$V/failures"
+    else
+        mkdir -p "$V" && echo "$1" >"$V/failures"
+    fi
 }
 
 HEALTHY=60 # seconds
@@ -26,9 +39,9 @@ stayed_up() { # the picture has been there a while
     t=$(stat -c %Y "$G/up" 2>/dev/null) && [ $(($(date +%s) - t)) -ge $HEALTHY ]
 }
 
-forget() { echo 0 >"$S/failures"; }
+forget() { note 0; }
 fail() {
-    echo $(($(count) + 1)) >"$S/failures"
+    note $(($(count) + 1))
     echo "forge-login watchdog: that start of the login screen failed ($(count))" >&2
 }
 
@@ -105,6 +118,9 @@ begin)
         sync
         exit 1
     fi
+    # greetd's configuration, with autologin only if it is still wanted. First
+    # here: the folders must not keep it from being made.
+    timeout 10 forge-login config || true
     # New accounts get their folder. Never in the way of the login screen.
     timeout 10 forge-login folders || true
     sync

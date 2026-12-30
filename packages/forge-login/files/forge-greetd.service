@@ -15,7 +15,7 @@ Wants=forge-login-deadline.service
 Type=simple
 # Counts failed starts, and after two goes back to SDDM.
 ExecStartPre=/usr/lib/forge-login/watch begin
-ExecStart=/usr/bin/greetd --config /etc/forge-login/greetd.toml
+ExecStart=/usr/bin/greetd --config /run/forge-login/greetd.toml
 ExecStopPost=/usr/lib/forge-login/watch end
 Restart=always
 RestartSec=1

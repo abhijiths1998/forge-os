@@ -143,6 +143,25 @@ autologin)
     check "then the greeter" up
     check "autologin counted no failure" '[[ $(cat /var/lib/forge-login/failures 2>/dev/null || echo 0) == 0 ]]'
     forge-login autologin off
+    # Autologin as SDDM had it.
+    forge-login disable >/dev/null
+    printf '[Autologin]\nUser=asha\nSession=hearth\n' >/etc/sddm.conf.d/autologin.conf
+    forge-login enable >/dev/null
+    next copied
+    ;;
+copied)
+    check "autologin copied from SDDM" 'in_session asha'
+    check "session ends (copied)" ended
+    # Turned off where it was set.
+    printf '[Autologin]\nUser=\n' >/etc/sddm.conf.d/autologin.conf
+    next copied_off
+    ;;
+copied_off)
+    check "turned off in SDDM: the login screen asks" up
+    sleep 10
+    check "and nobody is logged in" '! log -t vmsession | grep -q "SESSION user="'
+    check "and the journal says why" 'journalctl -b -o cat -u forge-greetd | grep -q "no longer logs asha in"'
+    rm /etc/sddm.conf.d/autologin.conf
     # A greeter that dies before it shows anything.
     mv /usr/bin/hearth-comp /usr/bin/hearth-comp.real
     printf '#!/bin/sh\n[ "$1" = --greeter ] && exit 134\nexec /usr/bin/hearth-comp.real "$@"\n' >/usr/bin/hearth-comp

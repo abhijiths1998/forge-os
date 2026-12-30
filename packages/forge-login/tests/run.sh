@@ -64,8 +64,9 @@ fresh() {
     mkdir -p "$R/var/lib/forge-login/greeter"
     : >"$W/calls"
 }
-conf=$R/etc/forge-login/greetd.toml
-initial() { sed -n '/^\[initial_session\]/,$p' "$conf" | grep -E '^(command|user)' | tr '\n' ' '; }
+conf=$R/run/forge-login/greetd.toml
+# What greetd would be given if it started now.
+initial() { forge-login config 2>>"$W/said"; sed -n '/^\[initial_session\]/,$p' "$conf" | grep -E '^(command|user)' | tr '\n' ' '; }
 failures() { cat "$R/var/lib/forge-login/failures" 2>/dev/null || echo none; }
 watch() { sh "$here/files/watch" "$1" >/dev/null 2>&1; }
 G=$R/var/lib/forge-login/greeter
@@ -107,6 +108,46 @@ fresh
 printf '[Autologin]\nUser=asha"\nevil\nSession=hearth"; rm\n' >"$R/etc/sddm.conf"
 forge-login enable >/dev/null
 is "a strange name sets no autologin" "" "$(initial)"
+
+# --- a copied autologin only as long as SDDM has it ---
+asha='command = "/usr/bin/hearth-comp --run-session hearth.desktop" user = "asha" '
+sddm=$R/etc/sddm.conf
+copied() { fresh; printf '[Autologin]\nUser=asha\n' >"$sddm"; forge-login enable >/dev/null; }
+copied
+is "copied from SDDM" "$asha" "$(initial)"
+printf '[Autologin]\nUser=\n' >"$sddm"
+is "turned off in SDDM" "" "$(initial)"
+printf '[Autologin]\nUser=asha\n' >"$sddm"
+is "and gone for good" "" "$(initial)"
+is "it is said" 1 "$(grep -c 'no longer logs asha in' "$W/said")"
+copied; rm "$sddm"
+is "SDDM's configuration gone" "" "$(initial)"
+copied; printf '[Autologin]\nUser=ben\n' >"$sddm"
+is "someone else named: not them either" "" "$(initial)"
+copied; printf '[Autologin]\nUser=\n' >"$R/etc/sddm.conf.d/zz.conf.bak"; rm "$sddm"
+printf '[Autologin]\nUser=asha\n' >"$R/etc/sddm.conf.d/10.conf"
+is "a file of any name in SDDM's folder counts" "" "$(initial)"
+copied; mkdir "$R/etc/sddm.conf.d/unreadable"
+is "cannot be read: ask" "" "$(initial)"
+rmdir "$R/etc/sddm.conf.d/unreadable"
+is "read again: as before" "$asha" "$(initial)"
+copied; echo gdm.service >"$R/var/lib/forge-login/previous"
+is "SDDM no longer what is behind" "" "$(initial)"
+copied; printf '[Autologin]\nUser=asha\nSession=gamescope-session-steam\n' >"$sddm"
+is "SDDM's session of today" 'command = "/usr/bin/hearth-comp --run-session gamescope-session-steam.desktop" user = "asha" ' "$(initial)"
+copied; forge-login autologin asha; rm "$sddm"
+is "one set here is its own" "$asha" "$(initial)"
+forge-login autologin off
+is "until turned off" "" "$(initial)"
+copied; rm "$conf" 2>/dev/null; watch begin
+is "made before greetd starts" "$asha" "$(sed -n '/^\[initial_session\]/,$p' "$conf" | grep -E '^(command|user)' | tr '\n' ' ')"
+printf '[Autologin]\nUser=\n' >"$sddm"; watch begin
+is "and afresh each time" 0 "$(grep -c initial_session "$conf")"
+fresh
+ln -sfn /usr/lib/systemd/system/gdm.service "$R/etc/systemd/system/display-manager.service"
+printf '[Autologin]\nUser=asha\n' >"$sddm"
+forge-login enable >/dev/null
+is "not copied when SDDM was not in use" "" "$(initial)"
 
 # --- refusing to switch ---
 fresh
@@ -162,7 +203,9 @@ starts_something() {
     local t
     t=$(readlink "$R/etc/systemd/system/display-manager.service") || return 1
     [[ -f $R$t ]] || return 1
-    [[ $t != */forge-greetd.service || ( ! -e $R/var/lib/forge-login/fallback && -f $conf ) ]]
+    # (Its configuration is made at each start.)
+    [[ $t != */forge-greetd.service ]] ||
+        { [[ ! -e $R/var/lib/forge-login/fallback ]] && forge-login config 2>/dev/null && [[ -f $conf ]]; }
 }
 for how in enable disable fallback; do
     bad="" n=0
@@ -295,6 +338,16 @@ chmod 555 "$R/var/lib/forge-login"; : >"$W/calls"
 forge-login fallback >/dev/null 2>&1
 chmod 755 "$R/var/lib/forge-login"
 is "SDDM starts though the fallback cannot be noted" "start --no-block sddm.service" "$(grep '^start' "$W/calls")"
+
+# --- the count, when /var takes nothing ---
+fresh; forge-login enable >/dev/null
+S=$R/var/lib/forge-login
+echo 0 >"$S/failures"; chmod 444 "$S/failures"; chmod 555 "$S"
+for i in 1 2; do watch begin; greeter_runs; SERVICE_RESULT=exit-code watch end; done
+is "counted in /run" 2 "$(cat "$R/run/forge-login/failures")"
+watch begin
+chmod 755 "$S"; chmod 644 "$S/failures"
+is "and SDDM after two" "start --no-block sddm.service" "$(grep '^start' "$W/calls" | tail -1)"
 
 # --- root writes nothing where the greeter could put a link ---
 fresh; forge-login enable >/dev/null
