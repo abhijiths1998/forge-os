@@ -72,6 +72,16 @@ class DocSession extends ChangeNotifier {
   String get title => path == null ? untitled : path!.split('/').last;
   String untitled = 'Untitled';
 
+  /// The title as shown, saying when the file is not to be written over.
+  String get label => readOnly == null ? title : '$title (Read only)';
+
+  /// Why [path] is not written over, as of opening or the last look.
+  String? readOnly;
+
+  FileStamp? _stamp;
+  FileLock? _lock;
+  bool _toldOfChange = false;
+
   double width = 0, height = 0; // twips
   List<String> parts = [];
   int part = 0;
@@ -168,11 +178,14 @@ class DocSession extends ChangeNotifier {
     final recovery = recover ?? await Recovery.create();
     final String load;
     var path = source;
+    FileStamp? stamp;
     if (recover != null) {
       load = recover.copyName!;
       path = recover.original;
     } else if (source != null) {
       load = await recovery.bringIn(source);
+      // Of the bytes as they came: a presentation's copy is written into next.
+      stamp = await FileStamp.of(source, contents: '${recovery.directory.path}/$load');
     } else {
       load = 'private:factory/${switch (kind!) {
         DocKind.text => 'swriter',
@@ -258,6 +271,12 @@ class DocSession extends ChangeNotifier {
         DocKind.drawing => 'Untitled drawing',
       };
     }
+    if (path != null) {
+      // A recovered document was read from the file when it was first opened.
+      session._stamp = recover != null ? recover.stamp : stamp;
+      recovery.stamp = session._stamp;
+      session._hold(path);
+    }
     await recovery.describe(original: path, title: session.title);
     live.add(session);
     session.sign();
@@ -297,7 +316,27 @@ class DocSession extends ChangeNotifier {
     if (!closed) notifyListeners();
   }
 
+  /// The person's edits, counted.
+  int _edits = 0, _savedEdits = -1;
+  DateTime _savedAt = DateTime(0);
+  bool _writing = false;
+
+  /// LibreOffice saying that something changed. Its word comes after the fact,
+  /// so that about what has just been saved must not mark it unsaved again.
+  void _engineSays() {
+    if (_writing) return;
+    if (_edits == _savedEdits && DateTime.now().difference(_savedAt) < const Duration(seconds: 2)) return;
+    final edits = _edits;
+    touched();
+    _edits = edits;
+  }
+
+  /// What the engine reports, given to the session by a test.
+  @visibleForTesting
+  void reported(Map<String, Object?> event) => _event(event);
+
   void touched() {
+    _edits++;
     _unsavedCopy = true;
     // A copy shortly after the typing stops, so that an engine that dies takes
     // seconds of work with it; the timer above covers typing that never stops.
@@ -415,10 +454,10 @@ class DocSession extends ChangeNotifier {
             if (value == 'false') {
               _wasClean = true;
             } else if (_wasClean) {
-              touched();
+              _engineSays();
             }
           }
-          if (name == '.uno:Undo' && value == 'enabled') touched();
+          if (name == '.uno:Undo' && value == 'enabled') _engineSays();
         }
       case 12:
         searchFailed = true;
@@ -650,6 +689,42 @@ class DocSession extends ChangeNotifier {
 
   // ------------------------------------------------------------ saving
 
+  /// Takes the lock of [file], or says why it is not to be written over.
+  void _hold(String file) {
+    readOnly = whyReadOnly(file) ?? FileLock.holder(file)?.words;
+    if (_lock != null && _lock!.path != realPath(file)) {
+      _lock!.release();
+      _lock = null;
+    }
+    if (readOnly == null) _lock ??= FileLock.take(file);
+  }
+
+  /// Why [target] may not be written now, or null.
+  String? blocked(String target) => whyReadOnly(target) ?? FileLock.holder(target)?.words;
+
+  /// Whether another program has written [target], the file being worked on,
+  /// since it was read here.
+  Future<bool> changedOutside(String target, {bool look = true}) async {
+    if (path == null || realPath(target) != realPath(path!)) return false;
+    // Nothing to compare with: taken as changed, so that it is asked about.
+    if (_stamp == null) return File(target).existsSync();
+    return _stamp!.differs(target, look: look);
+  }
+
+  /// A look when the window is come back to: said quietly, and once.
+  Future<void> lookAgain() async {
+    final file = path;
+    if (file == null || closed || _writing) return;
+    final was = readOnly;
+    if (was != null) _hold(file);
+    if (!_toldOfChange && await changedOutside(file, look: false)) {
+      _toldOfChange = true;
+      tell('Another program has changed this file since you opened it');
+    } else if (was != readOnly) {
+      _changed();
+    }
+  }
+
   /// A recovery copy, if there is anything new; cheap to call often.
   Future<void> autosave() async {
     if (!_unsavedCopy || _saving || crashed || closed) return;
@@ -726,8 +801,9 @@ class DocSession extends ChangeNotifier {
   }
 
   /// Writes to [target] (or where it came from). The old file stays as it
-  /// was unless the new one is complete. Null, or what went wrong.
-  Future<String?> save([String? target]) async {
+  /// was unless the new one is complete. Null, or what went wrong. A file
+  /// changed by another program is only written over with [replace].
+  Future<String?> save([String? target, bool replace = false]) async {
     final to = target ?? path!;
     final ext = to.contains('.') ? to.split('.').last.toLowerCase() : '';
     if (!saveFormats(kind).containsKey(ext)) return 'Foundry cannot save this as ".$ext"';
@@ -736,8 +812,16 @@ class DocSession extends ChangeNotifier {
     }
     _saving = true;
     final wasModified = modified;
+    final edits = _edits;
     modified = false;
+    _writing = true;
     try {
+      final why = blocked(to) ??
+          (!replace && await changedOutside(to) ? 'Another program has changed this file since you opened it.' : null);
+      if (why != null) {
+        modified = wasModified;
+        return why;
+      }
       // A cell still being typed in is part of what is saved.
       if (kind == DocKind.sheet) engine.uno('.uno:AcceptFormula');
       final name = 'saved.$ext';
@@ -752,28 +836,34 @@ class DocSession extends ChangeNotifier {
         modified = wasModified;
         return put;
       }
+      final written = '${recovery.directory.path}/$name';
       if (ext == 'csv') {
-        final made = File('${recovery.directory.path}/$name');
+        final made = File(written);
         final original = File('${recovery.directory.path}/$csvOriginal'), base = File('${recovery.directory.path}/$csvBase');
         final keep = original.existsSync() && base.existsSync();
-        final written = as.write(made.readAsBytesSync(), original: keep ? original.readAsBytesSync() : null, base: keep ? base.readAsBytesSync() : null);
-        made.writeAsBytesSync(written.$1);
-        if (written.changed) tell('Saved as UTF-8: the old encoding cannot hold every character here.');
+        final merged = as.write(made.readAsBytesSync(), original: keep ? original.readAsBytesSync() : null, base: keep ? base.readAsBytesSync() : null);
+        made.writeAsBytesSync(merged.$1);
+        if (merged.changed) tell('Saved as UTF-8: the old encoding cannot hold every character here.');
       }
-      await replaceFile(File('${recovery.directory.path}/$name'), to);
+      await replaceFile(File(written), to);
       path = to;
       format = ext;
+      _stamp = await FileStamp.of(to, contents: written);
+      recovery.stamp = _stamp;
+      _toldOfChange = false;
+      _hold(to);
+      modified = _edits != edits;
+      _savedEdits = modified ? -1 : _edits;
+      _savedAt = DateTime.now();
       _unsavedCopy = modified;
       recovery.discardCopy();
       await recovery.describe(original: path, title: title);
       return null;
-    } on FileSystemException catch (e) {
-      modified = wasModified;
-      return '${e.message}: ${e.osError?.message ?? e.path}';
     } catch (e) {
       modified = wasModified;
-      return '$e';
+      return plainError(e);
     } finally {
+      _writing = false;
       _saving = false;
       _changed();
     }
@@ -787,7 +877,7 @@ class DocSession extends ChangeNotifier {
       File('${recovery.directory.path}/export.pdf').deleteSync();
       return null;
     } catch (e) {
-      return '$e';
+      return plainError(e);
     }
   }
 
@@ -828,6 +918,8 @@ class DocSession extends ChangeNotifier {
     _noted?.cancel();
     if (closed) return;
     closed = true;
+    // First, and at once: a window being shut does not wait for the rest.
+    _lock?.release();
     _checker?.kill();
     _autosave?.cancel();
     _soon?.cancel();

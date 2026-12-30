@@ -153,7 +153,7 @@ Inventory? inventory(Uint8List bytes) {
         usedStyles.add(m[1]!);
       }
       inv.add('comments', count(xml, r'<w:comment '));
-      inv.add('tracked changes', count(xml, r'<w:(ins|del|moveFrom|moveTo|rPrChange|pPrChange) [^>]*w:author='));
+      inv.add('tracked changes', trackedChanges(xml));
       inv.add('footnotes', count(xml, r'<w:footnoteReference '));
       inv.add('endnotes', count(xml, r'<w:endnoteReference '));
       for (final m in RegExp(r'<w:instrText[^>]*>\s*([A-Za-z]+)|<w:fldSimple [^>]*w:instr="\s*([A-Za-z]+)').allMatches(xml)) {
@@ -213,6 +213,32 @@ Inventory? inventory(Uint8List bytes) {
     if (named != null) inv.styles.add(named.toLowerCase());
   }
   return inv;
+}
+
+/// The tracked changes of a page of a Word file, as a reader counts them:
+/// insertions or removals by one person with no untouched words between are
+/// one, in however many pieces a program writes them. (LibreOffice joins the
+/// pieces of one writing, which loses nothing.)
+int trackedChanges(String xml) {
+  var n = 0, inside = 0;
+  String? last;
+  for (final m in RegExp(r'<w:(ins|del|moveFrom|moveTo|rPrChange|pPrChange)\b([^>]*?)(/?)>|</w:(ins|del|moveFrom|moveTo)>|<w:(?:t|delText)(?: [^>]*)?>[^<]').allMatches(xml)) {
+    if (m[4] != null) {
+      inside--;
+    } else if (m[1] == null) {
+      if (inside == 0) last = null;
+    } else {
+      final author = RegExp(r'w:author="([^"]*)"').firstMatch(m[2]!)?[1];
+      final format = m[1]!.endsWith('Change');
+      if (!format && m[3]!.isEmpty) inside++;
+      if (author == null) continue;
+      // A change of how something looks is each its own.
+      final who = '${m[1]} $author';
+      if (format || who != last) n++;
+      if (!format) last = who;
+    }
+  }
+  return n;
 }
 
 /// Kinds of part that are either counted by name above, or written anew by

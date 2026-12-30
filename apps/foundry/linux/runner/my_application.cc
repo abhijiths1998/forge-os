@@ -34,7 +34,14 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   MyApplication* self = MY_APPLICATION(user_data);
   const gchar* name = fl_method_call_get_name(call);
   g_autoptr(FlMethodResponse) response = nullptr;
-  if (strcmp(name, "quit") == 0) {
+  if (strcmp(name, "present") == 0) {
+    gtk_window_present(self->window);
+  } else if (strcmp(name, "title") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    if (fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
+      gtk_window_set_title(self->window, fl_value_get_string(args));
+    }
+  } else if (strcmp(name, "quit") == 0) {
     g_application_quit(G_APPLICATION(self));
   } else if (strcmp(name, "fullscreen") == 0) {
     FlValue* args = fl_method_call_get_args(call);
