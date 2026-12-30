@@ -24,6 +24,16 @@ extension WriterTools on Doer {
     }
   }
 
+  /// A few choices, each a button: no list to search.
+  Future<String?> choose(String title, List<String> options) => showForge<String>(context, palette,
+      title: title,
+      body: Builder(
+        builder: (context) => Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final o in options) PillButton(palette: palette, label: o, onTap: () => Navigator.pop(context, o)),
+        ]),
+      ),
+      actions: (c) => [PillButton(palette: palette, label: 'Cancel', onTap: () => Navigator.pop(c))]);
+
   Future<void> tableOfContents() => step('toc');
 
   Future<void> equation() async {
@@ -34,7 +44,7 @@ extension WriterTools on Doer {
 
   Future<void> shapeOrBox() async {
     const kinds = {'Text box': 'textbox', 'Rectangle': 'rectangle', 'Ellipse': 'ellipse'};
-    final kind = await pickOne(context, palette, 'Shape', kinds.keys.toList());
+    final kind = await choose('Shape', kinds.keys.toList());
     if (kind == null || !context.mounted) return;
     final words = await prompt(context, palette, kind, ['Words in it'], ok: 'Insert');
     if (words != null) await step('shape', [kinds[kind]!, words[0]]);
@@ -46,7 +56,7 @@ extension WriterTools on Doer {
   }
 
   Future<void> caption() async {
-    final kind = await pickOne(context, palette, 'Caption for', ['Figure', 'Table', 'Equation']);
+    final kind = await choose('Caption for', ['Figure', 'Table', 'Equation']);
     if (kind == null || !context.mounted) return;
     final words = await prompt(context, palette, '$kind caption', ['Words'], ok: 'Insert');
     if (words != null) await step('caption.add', [kind, words[0]]);
