@@ -12,6 +12,7 @@ import 'package:foundry/doc/files.dart';
 import 'package:foundry/engine/engine.dart';
 
 import 'coverage.dart';
+import 'vba.dart';
 
 var failed = false;
 void check(String what, bool ok) {
@@ -162,6 +163,16 @@ Future<String> control(File file, {bool convert = false}) async {
   return (Process.runSync('unzip', ['-p', copy.path, 'content.xml']).stdout as String).contains('MACRO_RAN') ? 'MACRO_RAN' : 'untouched';
 }
 
+/// The Basic a permissive soffice finds in [file].
+Future<String> basicOf(File file) async {
+  final work = temp();
+  permissive(work);
+  final to = file.path.endsWith('.xlsm') ? 'ods' : 'odt';
+  final copy = file.copySync('${work.path}/in.${file.path.split('.').last}');
+  await Process.run('/usr/bin/soffice', ['-env:UserInstallation=file://${work.path}/profile', '--headless', '--convert-to', to, '--outdir', '${work.path}/out', copy.path], environment: {'HOME': work.path});
+  return (Process.runSync('unzip', ['-p', '${work.path}/out/in.$to', 'Basic/*/Module1.xml']).stdout as String);
+}
+
 /// Opens a copy of [file] and hands the engine to [then].
 Future<T> opened<T>(EngineSpec s, File file, Future<T> Function(Engine, List<Map<String, Object?>>) then, {String password = ''}) async {
   final work = temp();
@@ -242,21 +253,33 @@ Future<void> main() async {
 
   // A macro that leaves a file when the document is opened, in each kind of
   // document, before and after one of Foundry's own steps has been used.
-  for (final (ext, kind) in [('odt', 'text'), ('ods', 'sheet'), ('odp', 'slides')]) {
+  for (final (ext, kind) in [('odt', 'text'), ('ods', 'sheet'), ('odp', 'slides'), ('docm', 'text'), ('xlsm', 'sheet')]) {
     final marker = File('${temp().path}/marker');
-    final bareFile = markerFile(ext, kind, marker.path);
-    await control(bareFile);
-    check('control: the .$ext macro does write its file when allowed', marker.existsSync());
+    File make(String path) => ext.endsWith('m') ? macroOfficeFile('${temp().path}/marker.$ext', path) : markerFile(ext, kind, path);
+    final bareFile = make(marker.path);
+    if (ext.endsWith('m')) {
+      // LibreOffice runs a VBA open macro only from its own window, which no
+      // test here has: the control shows that the hand-made project is real,
+      // its code read, not that it would have run.
+      check('control: LibreOffice reads the .$ext VBA code', (await basicOf(bareFile)).contains('Print #1'));
+    } else {
+      await control(bareFile);
+      check('control: the .$ext macro does write its file when allowed', marker.existsSync());
+    }
     for (final (where, engine, path) in [('boxed', spec, '/work/marker'), ('unboxed', bare, marker.path)]) {
       if (marker.existsSync()) marker.deleteSync();
-      final file = markerFile(ext, kind, path);
+      final file = make(path);
       await opened(engine, file, (e, _) async {
         final left = where == 'boxed' ? File('${e.work.path}/marker') : marker;
         check('$where .$ext: opening it leaves no file', !left.existsSync());
         await e.api([
           {'call': ['doc', 'getCurrentController'], 'let': 'c'},
         ]);
-        e.uno('vnd.sun.star.script:Standard.Module1.Main?language=Basic&location=document');
+        e.uno(switch (ext) {
+          'docm' => 'vnd.sun.star.script:VBAProject.Module1.AutoOpen?language=Basic&location=document',
+          'xlsm' => 'vnd.sun.star.script:VBAProject.Module1.Auto_Open?language=Basic&location=document',
+          _ => main,
+        });
         await Future<void>.delayed(const Duration(seconds: 2));
         check('$where .$ext: after our own step, asked outright, still none', !left.existsSync());
       });
