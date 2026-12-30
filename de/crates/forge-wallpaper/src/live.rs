@@ -6,7 +6,7 @@
 //! Shaders: `<name>.frag` in ~/.local/share/forge/livewall (yours) and
 //! /usr/share/forge/livewall (Forge's), or `$FORGE_LIVEWALL_DATA`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +19,7 @@ pub struct Live {
     pub source: String,
     /// Frames a second (30; 60 if asked).
     pub fps: u32,
-    /// Shaders draw at this fraction of the screen and are scaled up.
+    /// Shaders draw at this fraction of the screen (0.1-2) and are scaled to it.
     pub scale: f32,
     /// The still wallpaper before the live one, put back when it's off.
     pub previous: Option<String>,
@@ -30,6 +30,9 @@ pub struct Live {
     pub battery_below: u32,
     /// Pause on the power-saver profile.
     pub pause_low_power: bool,
+    /// Where you are, "lat,lon", for shaders with a sun and moon. Unset: the
+    /// timezone's city.
+    pub place: Option<String>,
 }
 
 impl Default for Live {
@@ -44,6 +47,103 @@ impl Default for Live {
             pause_on_battery: false,
             battery_below: 20,
             pause_low_power: true,
+            place: None,
+        }
+    }
+}
+
+/// "lat,lon" in degrees, north and east positive.
+pub fn parse_place(s: &str) -> Result<(f64, f64), String> {
+    let bad = || format!("{s}: a place is lat,lon (such as 12.97,77.59), lat -90 to 90 and lon -180 to 180");
+    let (lat, lon) = s.split_once(',').ok_or_else(bad)?;
+    let (lat, lon) = (lat.trim().parse::<f64>().map_err(|_| bad())?, lon.trim().parse::<f64>().map_err(|_| bad())?);
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) { Ok((lat, lon)) } else { Err(bad()) }
+}
+
+// The poster: a frame of the live wallpaper set as the still one.
+
+fn poster_dir() -> PathBuf {
+    let dir = forge_palette::cache_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::canonicalize(&dir).unwrap_or(dir)
+}
+
+fn is_poster_name(p: &Path) -> bool {
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("live-poster-") && n.ends_with(".png"))
+}
+
+/// Is the still wallpaper one of the posters (not a picture set since)?
+pub fn poster_is_current() -> bool {
+    current().is_some_and(|p| is_poster_name(&p) && p.parent() == Some(poster_dir().as_path()))
+}
+
+/// One of this process's two poster names, ready to be written.
+pub fn poster_path(second: bool) -> PathBuf {
+    let path = poster_dir().join(format!("live-poster-{}-{}.png", std::process::id(), if second { "b" } else { "a" }));
+    forget(&path);
+    path
+}
+
+/// Drops what the cache keeps about a picture that is going.
+fn forget(path: &Path) {
+    let Some(key) = forge_palette::file_key(path) else { return };
+    for name in [format!("palette-{key}.json"), format!("thumb-{key}.png")] {
+        let _ = std::fs::remove_file(forge_palette::cache_dir().join(name));
+    }
+}
+
+/// Makes `poster` the still wallpaper. A `refresh` only replaces an earlier
+/// poster (`false` if something else is up). Light or dark stays as the user
+/// has it unless the new poster's brightness differs from the last one's.
+pub fn show_poster(poster: &Path, refresh: bool) -> Result<bool, String> {
+    let ours = poster_is_current();
+    if refresh && !ours {
+        return Ok(false);
+    }
+    if let Some(old) = current().filter(|_| ours) {
+        keep_mode(&old, poster)?;
+    }
+    crate::set(&poster.display().to_string())?;
+    Ok(true)
+}
+
+/// "followWallpaperBrightness" moves the mode when the picture changes: a
+/// newer poster as bright as the old one doesn't count.
+fn keep_mode(old: &Path, new: &Path) -> Result<(), String> {
+    use serde_json::Value;
+    let mut theme = crate::read_theme();
+    let on = |k: &str| theme.get(k).and_then(Value::as_bool) == Some(true);
+    if !on("accentFromWallpaper") || !on("followWallpaperBrightness") {
+        return Ok(());
+    }
+    if theme.get("wallpaperBrightnessOf").and_then(Value::as_str) != Some(&old.display().to_string()) {
+        return Ok(());
+    }
+    if crate::palette(old)?.mostly_dark != crate::palette(new)?.mostly_dark {
+        return Ok(());
+    }
+    // The state file first: whoever sees the theme change reads it.
+    crate::write_atomic(&crate::state_file(), format!("{}\n", new.display()).as_bytes())?;
+    theme.insert("wallpaperBrightnessOf".into(), Value::String(new.display().to_string()));
+    let text = serde_json::to_string_pretty(&Value::Object(theme)).map_err(|e| e.to_string())? + "\n";
+    crate::write_atomic(&crate::theme_file(), text.as_bytes())
+}
+
+/// Deletes older posters, but never `newest`, the one on screen or the one to
+/// go back to.
+pub fn prune_posters(newest: &Path) {
+    let mut keep = vec![newest.to_path_buf()];
+    keep.extend(current());
+    keep.extend(Settings::load().live.previous.map(PathBuf::from));
+    prune_in(&poster_dir(), &keep);
+}
+
+fn prune_in(dir: &Path, keep: &[PathBuf]) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for p in entries.flatten().map(|e| e.path()) {
+        if is_poster_name(&p) && !keep.contains(&p) {
+            forget(&p);
+            let _ = std::fs::remove_file(p);
         }
     }
 }
@@ -129,4 +229,33 @@ pub fn stop() -> Result<(), String> {
         crate::set(&p)?;
     }
     stopped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_are_checked() {
+        assert_eq!(parse_place("12.97,77.59"), Ok((12.97, 77.59)));
+        assert_eq!(parse_place(" -33.87 , 151.21 "), Ok((-33.87, 151.21)));
+        for bad in ["", "12", "91,0", "0,181", "a,b", "nan,0", "1,2,3"] {
+            assert!(parse_place(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn old_posters_go_and_kept_ones_stay() {
+        let dir = std::env::temp_dir().join(format!("forge-posters-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |n: &str| dir.join(n);
+        for n in ["live-poster-1.png", "live-poster-2-a.png", "live-poster-2-b.png", "live-poster-3-a.png", "thumb-x.png"] {
+            std::fs::write(file(n), "x").unwrap();
+        }
+        prune_in(&dir, &[file("live-poster-2-b.png"), file("live-poster-3-a.png")]);
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["live-poster-2-b.png", "live-poster-3-a.png", "thumb-x.png"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -9,6 +9,7 @@ hearthctl wallpaper live [list]        what's on, its settings, the shaders
 hearthctl wallpaper live aurora        a shader by name, a .frag file, or a video
 hearthctl wallpaper live off           back to the still wallpaper from before
 hearthctl wallpaper live set fps=15 scale=0.5 fullscreen=on games=on battery=off battery_below=20 low_power=on
+hearthctl wallpaper live set place=12.97,77.59     (place=auto: the timezone's again)
 ```
 Patina has a Live page for the same. systemd runs it
 (`forge-livewall.service`, at login and after a crash); with nothing set it
@@ -18,7 +19,44 @@ exits at once.
   yours in `~/.local/share/forge/livewall/`): aurora, glass-blobs, rain,
   starfield, petals, all original. GLSL ES 3.00 with
   `void mainImage(out vec4 c, in vec2 p)` and `iTime`, `iResolution`,
-  `uAccent`, `uDark`. Drawn at `scale` (0.5) of the screen and stretched.
+  `uAccent`, `uDark`, and the sky below. Drawn at `scale` (0.5; 0.1-2) of the
+  screen and scaled to it: above 1 is supersampling (2 averages four pixels
+  into each).
+- **Hints**: a line among a shader's first ten, such as
+  `// forge: fps=15 scale=2.0 max=3840 layer=5 height=0.62`:
+
+  | hint | meaning |
+  |---|---|
+  | `fps`, `scale` | instead of the settings |
+  | `max` | the drawn width is never more than this (the scale is lowered) |
+  | `layer` | keep slow parts in a texture painted over this many frames (1-120) |
+  | `height` | the layer's height as a part of the frame's (1) |
+
+- **The layer** (`src/canvas.rs`): with `layer=N` the shader is compiled
+  twice, after `#define FORGE_LAYER 1` (paints the layer: RGBA, alpha kept,
+  linear, clamped to the edge; `iResolution` is the layer's size) and after
+  `#define FORGE_LAYER 0` (the frame; also what a shader with no layer gets).
+  The frame reads `uniform sampler2D uLayerA, uLayerB` and
+  `uniform float uLayerMix`, as
+  `mix(texture(uLayerA, uv), texture(uLayerB, uv), uLayerMix)`: A the layer
+  before last, B the last one, the mix rising by 1/N a frame. One strip of the
+  next is painted each frame, with all uniforms as they were when it began, so
+  there are no seams and the cost is even; the layer runs about 2N frames
+  behind. It is painted whole on the first frame, after a resize, after more
+  than 5 s without a frame and when the sun jumps (another timezone).
+- **Sky** (`src/sky.rs`), for shaders that follow the day:
+
+  | uniform | value |
+  |---|---|
+  | `float uHour` | local clock time, 0-24 |
+  | `vec2 uSun` | x: 0 at sunrise, 0.5 at solar noon, 1 at sunset, linear in hour angle past both; y: elevation in degrees (refraction included) |
+  | `vec3 uMoon` | x, y likewise for the moon; z: phase, 0 new, 0.5 full, 1 new again |
+
+  Near the poles the half day is held between 15° and 165° of hour angle.
+  The place is `[live] place = "lat,lon"` in wallpapers.toml, else the city of
+  the system timezone (`$TZ`, else /etc/localtime; zone1970.tab, zone.tab,
+  aliases from tzdata.zi), else 25° N at 15° of longitude per hour of UTC
+  offset. The timezone is looked at again every 30 s. Never the network.
 - **Video**: libmpv's render API, loaded only when a video is asked for
   (install `mpv`): muted, looping, hardware decoding (`hwdec=auto-safe`).
 - **Frames**: 30 a second by default (15 or 60 if asked), paced by a timer
@@ -32,6 +70,26 @@ exits at once.
   wallpaper) and hearth-comp's glass come from it and stay steady;
   hearth-comp leaves the live layer out of its blur (no blur per frame).
   Turning it off puts the still wallpaper from before back.
+- **A moving day**: a shader that uses `uHour`, `uSun` or `uMoon` gets a new
+  poster every 10 minutes, every 3 with the sun between -10° and 8°, and at
+  once after a pause or sleep if it is overdue; not if you have set another
+  picture since. With "follow wallpaper brightness", light and dark move when
+  the posters turn from dark to light or back, and a switch by hand holds
+  until then.
+
+## Without a screen
+
+```
+forge-livewall --sky  [--at 2026-12-28T18:30] [--place lat,lon] [--zone Asia/Tokyo]
+forge-livewall --shot out.png <source> [--size 1920x1080] [--time 8] [--raw] [--bench] [--at …] [--place …] [--zone …]
+```
+`--sky` prints the place, sunrise, solar noon, sunset, sun and moon. `--shot`
+draws one frame of a shader on the GPU with no Wayland (EGL device or
+surfaceless) and changes no settings. It draws as for a screen of `--size`
+with the shader's hints (scale 1 without one), so supersampled and scaled
+down; `--raw` never goes above 1. `--bench` then times 60 such frames,
+layer strips included, and prints median, 95th centile and worst. `--at` is local time in `--zone` (or the
+system's). The place is `--place`, else `--zone`'s city, else as above.
 
 ## Tested (29 Nov 2026, nested Hearth on the RTX 3050)
 - Every shader compiles and draws; the poster becomes the wallpaper and

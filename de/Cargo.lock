@@ -1066,6 +1066,7 @@ dependencies = [
 name = "forge-livewall"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "forge-palette",
  "forge-wallpaper",
  "forge_ipc",

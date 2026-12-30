@@ -6,20 +6,28 @@
 //!   forge-livewall               what wallpapers.toml [live] says (systemd runs this)
 //!   forge-livewall <source>      a shader's name, a .frag file or a video, now
 //!   forge-livewall --list        the shaders
+//!   forge-livewall --sky         the place, sunrise, sunset, sun and moon
+//!   forge-livewall --shot OUT.png <source>   one frame, with no screen
+//!                  (both take --at, --place, --zone; --shot also --size, --time,
+//!                  --raw, --bench)
 //!
 //! At 30 frames a second by default (`fps`), shaders at half the screen's
-//! size (`scale`), stretched smoothly. Paused (no drawing, the last frame
+//! size (`scale`, up to twice it), scaled smoothly (canvas.rs). Paused (no drawing, the last frame
 //! kept) while pause.rs says so. Its first frame is saved as a "poster" and
 //! made the still wallpaper: the accent (colour from wallpaper) and the
 //! compositor's glass blur come from it, so they stay steady while it moves.
 //! Turning it off (`hearthctl wallpaper live off`) puts the earlier still
-//! picture back.
+//! picture back. A shader that follows the day gets a fresh poster as the
+//! light changes (every 10 minutes, every 3 around sunrise and sunset).
 
+mod canvas;
 mod gfx;
 mod mpv;
 mod pause;
+mod shot;
+mod sky;
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -37,7 +45,9 @@ use smithay_client_toolkit::{
 use wayland_client::{Connection, Proxy, QueueHandle, globals::registry_queue_init, protocol::{wl_output, wl_surface}};
 
 use forge_wallpaper::live::Kind;
-use gfx::Gfx;
+use forge_wallpaper::live;
+use canvas::Canvas;
+use gfx::{Gfx, Inputs};
 
 /// One screen's surface.
 struct Wall {
@@ -45,14 +55,14 @@ struct Wall {
     layer: LayerSurface,
     size: (i32, i32),
     window: Option<(wayland_egl::WlEglSurface, khronos_egl::Surface)>,
-    /// The small framebuffer a shader draws into, and its size.
-    target: Option<(glow::Framebuffer, glow::Texture, i32, i32)>,
+    /// The textures a shader draws into.
+    canvas: Option<Canvas>,
     /// A frame is on its way to the screen: wait for its callback.
     waiting: bool,
 }
 
 enum Picture {
-    Shader(glow::Program),
+    Shader(gfx::Shader),
     Video(mpv::Mpv),
 }
 
@@ -68,7 +78,10 @@ struct App {
     start: Instant,
     accent: [f32; 3],
     dark: bool,
-    poster_saved: bool,
+    clock: sky::Clock,
+    /// When the last poster was taken, and which of its two names it got.
+    poster_at: Option<SystemTime>,
+    poster_second: bool,
     paused: pause::Paused,
 }
 
@@ -81,14 +94,35 @@ impl App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_size(0, 0);
         layer.commit();
-        self.walls.push(Wall { output, layer, size: (0, 0), window: None, target: None, waiting: false });
+        self.walls.push(Wall { output, layer, size: (0, 0), window: None, canvas: None, waiting: false });
+    }
+
+    /// Frees what the screens that are `gone` held.
+    fn remove(&mut self, gone: impl Fn(&Wall) -> bool) {
+        let g = &self.gfx;
+        for mut w in self.walls.extract_if(.., |w| gone(w)) {
+            // Off its surface first, so that it can be destroyed now.
+            let _ = g.egl.make_current(g.display, None, None, Some(g.context));
+            if let Some(c) = w.canvas.take() {
+                c.free(g);
+            }
+            if let Some((egl_window, surface)) = w.window.take() {
+                let _ = g.egl.destroy_surface(g.display, surface);
+                drop(egl_window);
+            }
+        }
     }
 
     /// Draws every screen that's ready for a frame.
     fn draw(&mut self, qh: &QueueHandle<Self>) {
-        let t = self.start.elapsed().as_secs_f32();
+        // Read from the clock at every frame: right again straight after a pause.
+        let sky = match &self.picture {
+            Picture::Shader(s) if s.uses_sky() => Some(self.clock.now()),
+            _ => None,
+        };
+        let now = Inputs { time: self.start.elapsed().as_secs_f32(), accent: self.accent, dark: self.dark, sky: sky.unwrap_or_default() };
         for i in 0..self.walls.len() {
-            let w = &self.walls[i];
+            let w = &mut self.walls[i];
             let Some(surface) = w.window.as_ref().map(|(_, s)| *s) else { continue };
             if w.waiting {
                 continue;
@@ -99,28 +133,43 @@ impl App {
             }
             let (sw, sh) = w.size;
             match &self.picture {
-                Picture::Shader(program) => {
-                    let Some((fb, _, fw, fh)) = w.target else { continue };
-                    g.draw(*program, Some(fb), fw, fh, t, self.accent, self.dark);
-                    g.blit(fb, fw, fh, sw, sh);
+                Picture::Shader(shader) => {
+                    let Some(c) = &mut w.canvas else { continue };
+                    c.render(g, shader, &now);
+                    g.blit(&c.frame, None, sw, sh);
                 }
                 Picture::Video(v) => v.draw(sw, sh),
             }
-            if !self.poster_saved {
-                self.poster_saved = true;
-                let poster = match &self.picture {
-                    // A few seconds in: the first instant of a shader is often plain.
-                    Picture::Shader(program) => {
-                        let (fb, _, fw, fh) = w.target.unwrap();
-                        g.draw(*program, Some(fb), fw, fh, 8.0, self.accent, self.dark);
-                        let px = g.read(Some(fb), fw, fh);
-                        g.draw(*program, Some(fb), fw, fh, t, self.accent, self.dark);
-                        Some((px, fw, fh))
-                    }
-                    Picture::Video(_) => Some((g.read(None, sw, sh), sw, sh)),
-                };
-                if let Some((px, pw, ph)) = poster {
-                    save_poster(px, pw as u32, ph as u32);
+            // The first poster, then for a shader of the day a new one as the
+            // light moves (by the wall clock, so at once after sleep).
+            let due = match self.poster_at {
+                None => true,
+                Some(at) => sky.is_some_and(|s| at.elapsed().map_or(true, |e| e >= poster_every(s.sun[1]))),
+            };
+            if due {
+                let refresh = self.poster_at.is_some();
+                self.poster_at = Some(SystemTime::now());
+                // Not over a picture the user has set since.
+                if !refresh || live::poster_is_current() {
+                    let (px, pw, ph) = match &self.picture {
+                        Picture::Shader(shader) => {
+                            let c = w.canvas.as_ref().unwrap();
+                            // A few seconds in: the first instant of a shader is often plain.
+                            c.redraw(g, shader, &Inputs { time: now.time.max(8.0), ..now });
+                            // No bigger than the screen.
+                            let (pw, ph) = (c.frame.w.min(sw), c.frame.h.min(sh));
+                            match g.read_scaled(&c.frame, pw, ph) {
+                                Ok(px) => (px, pw, ph),
+                                Err(e) => {
+                                    eprintln!("forge-livewall: poster: {e}");
+                                    (Vec::new(), pw, ph)
+                                }
+                            }
+                        }
+                        Picture::Video(_) => (g.read(None, sw, sh), sw, sh),
+                    };
+                    save_poster(px, pw as u32, ph as u32, self.poster_second, refresh);
+                    self.poster_second = !self.poster_second;
                 }
             }
             let wl = w.layer.wl_surface().clone();
@@ -131,17 +180,24 @@ impl App {
     }
 }
 
-/// The first frame becomes the still wallpaper (on a thread: it's a PNG).
-fn save_poster(px: Vec<u8>, w: u32, h: u32) {
+/// How old a poster may get, by the sun's elevation in degrees.
+fn poster_every(elevation: f32) -> Duration {
+    Duration::from_secs(if (-10.0..=8.0).contains(&elevation) { 3 * 60 } else { 10 * 60 })
+}
+
+/// A frame becomes the still wallpaper (on a thread: it's a PNG). The two
+/// names alternate, so the compositor always sees a change.
+fn save_poster(px: Vec<u8>, w: u32, h: u32, second: bool, refresh: bool) {
     std::thread::spawn(move || {
-        let dir = forge_palette::cache_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join(format!("live-poster-{}.png", std::process::id()));
         let Some(img) = image::RgbaImage::from_raw(w, h, px) else { return };
-        if img.save(&file).is_ok() {
-            if let Err(e) = forge_wallpaper::set(&file.display().to_string()) {
-                eprintln!("forge-livewall: poster: {e}");
+        let file = live::poster_path(second);
+        let shown = img.save(&file).map_err(|e| e.to_string()).and_then(|()| live::show_poster(&file, refresh));
+        match shown {
+            Ok(true) => live::prune_posters(&file),
+            Ok(false) => {
+                let _ = std::fs::remove_file(&file);
             }
+            Err(e) => eprintln!("forge-livewall: poster: {e}"),
         }
     });
 }
@@ -177,13 +233,13 @@ impl OutputHandler for App {
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
-        self.walls.retain(|w| w.output != output);
+        self.remove(|w| w.output == output);
     }
 }
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        self.walls.retain(|w| &w.layer != layer);
+        self.remove(|w| &w.layer == layer);
     }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, c: LayerSurfaceConfigure, _: u32) {
@@ -206,9 +262,15 @@ impl LayerShellHandler for App {
                 wall.window = Some((egl_window, surface));
             }
         }
-        let (fw, fh) = (((w as f32) * scale).max(1.0) as i32, ((h as f32) * scale).max(1.0) as i32);
-        if let Ok((fb, tex)) = g.target(fw, fh) {
-            wall.target = Some((fb, tex, fw, fh));
+        if let Some(old) = wall.canvas.take() {
+            old.free(g);
+        }
+        if let Picture::Shader(shader) = &self.picture {
+            let size = canvas::frame_size((w, h), scale, shader.hints.max, g.limit());
+            match Canvas::new(g, shader, size) {
+                Ok(c) => wall.canvas = Some(c),
+                Err(e) => eprintln!("forge-livewall: {e}"),
+            }
         }
         wall.waiting = false;
     }
@@ -235,11 +297,17 @@ fn main() {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("--list") {
-        for (name, path) in forge_wallpaper::live::shaders() {
-            println!("{name:<16} {}", path.display());
+    match args.first().map(String::as_str) {
+        Some("--list") => {
+            for (name, path) in live::shaders() {
+                println!("{name:<16} {}", path.display());
+            }
+            return Ok(());
         }
-        return Ok(());
+        Some("--sky") => return shot::sky(&args[1..]),
+        Some("--shot") => return shot::shot(&args[1..]),
+        Some(a) if a.starts_with("--") => return Err(format!("{a}? --list, --sky, --shot")),
+        _ => {}
     }
     let settings = forge_wallpaper::Settings::load().live;
     let source = args.first().cloned().unwrap_or(settings.source.clone());
@@ -247,18 +315,25 @@ fn run() -> Result<(), String> {
         // Nothing to show: done (the unit runs at every login).
         return Ok(());
     }
-    let kind = forge_wallpaper::live::resolve(&source)?;
+    let kind = live::resolve(&source)?;
 
     let conn = Connection::connect_to_env().map_err(|e| format!("Wayland: {e}"))?;
     let (globals, queue) = registry_queue_init::<App>(&conn).map_err(|e| e.to_string())?;
     let qh = queue.handle();
     let gfx = Gfx::new(conn.backend().display_ptr() as *mut _)?;
+    let (mut fps, mut scale) = (settings.fps, settings.scale);
     let picture = match kind {
-        Kind::Shader(p) => Picture::Shader(gfx.program(&std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?)?),
+        Kind::Shader(p) => {
+            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let shader = gfx.shader(&text)?;
+            fps = shader.hints.fps.unwrap_or(fps);
+            scale = shader.hints.scale.unwrap_or(scale);
+            Picture::Shader(shader)
+        }
         Kind::Video(p) => Picture::Video(mpv::Mpv::new(&p.display().to_string(), &gfx.egl)?),
     };
     let (accent, dark) = theme_colours();
-    let fps = settings.fps.clamp(1, 60);
+    let fps = fps.clamp(1, 60);
     let mut app = App {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
@@ -267,11 +342,13 @@ fn run() -> Result<(), String> {
         walls: Vec::new(),
         gfx,
         picture,
-        scale: settings.scale.clamp(0.1, 1.0),
+        scale: canvas::clamp_scale(scale),
         start: Instant::now(),
         accent,
         dark,
-        poster_saved: false,
+        clock: sky::Clock::new(settings.place.clone()),
+        poster_at: None,
+        poster_second: false,
         paused: pause::watch(),
     };
 
