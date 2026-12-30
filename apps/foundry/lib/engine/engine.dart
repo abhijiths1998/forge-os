@@ -264,8 +264,13 @@ class Engine {
 
   /// Writes the document as [name] in the work folder; null, or what went
   /// wrong.
-  Future<String?> save(String name, String format, [String options = '']) async {
-    final r = await _ask('save', [name, format, options], timeout: const Duration(minutes: 5));
+  ///
+  /// A cell being typed in is saved as it stands and the entry goes on;
+  /// [draft] is the formula bar's, not yet in the sheet, saved the same way.
+  /// [onResumed] is told that the document now differs from what was written.
+  Future<String?> save(String name, String format, [String options = '', String? draft, void Function()? onResumed]) async {
+    final r = await _ask('save', [name, format, options, ?draft], timeout: const Duration(minutes: 5));
+    if (r['resumed'] == true) onResumed?.call();
     if (r['ok'] == true) return null;
     final e = r['error'] as String? ?? '';
     return e.isEmpty ? 'LibreOffice could not write the file' : e;

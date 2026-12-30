@@ -280,6 +280,91 @@ void main() {
       await s.close();
     });
 
+    test('a save in the middle of an entry saves it and leaves it going', () async {
+      final dir = Directory.systemTemp.createTempSync('mid-');
+      final s = await DocSession.open(spec, kind: DocKind.sheet);
+      await pause();
+      s.engine.view(3840, 0, 0, 1200, 800);
+      await go(s, 'A2');
+      final a2 = s.cell!.center;
+      await go(s, 'A1');
+      await type(s, '5\n7\n');
+      Future<void> key(int code) async {
+        s.engine.key(0, 0, code);
+        s.engine.key(1, 0, code);
+        await pause(150);
+      }
+
+      Future<String> saved() async {
+        expect(await s.save('${dir.path}/m.csv', true), isNull);
+        await pause();
+        return File('${dir.path}/m.csv').readAsStringSync();
+      }
+
+      Future<String> held(String at) async => (await cells(s, [at])).single.$1;
+      for (final (at, first, second, end) in [
+        ('B1', 'Payment due ', 'in 30 days', 'Payment due in 30 days'),
+        ('B2', '00', '12', '12'),
+        ('B3', '=SUM(', 'A1:A2)', '=SUM(A1:A2)'),
+      ]) {
+        await go(s, at);
+        await type(s, 'old\n');
+        await go(s, at);
+        await type(s, first);
+        await saved();
+        expect((s.typing, s.cellFormula, s.modified), (true, first, true));
+        // Escape still has what the cell held before the entry.
+        s.cancelEntry();
+        await pause();
+        expect((s.typing, await held(at)), (false, 'old'));
+        await go(s, at);
+        await type(s, first);
+        expect(await saved(), contains(at == 'B1' ? first : ''));
+        await type(s, '$second\n');
+        await pause();
+        expect(await held(at), end);
+      }
+      // The cursor inside the words stays there.
+      await go(s, 'C1');
+      await type(s, 'abcdef');
+      await key(769);
+      for (var i = 0; i < 3; i++) {
+        await key(1026);
+      }
+      expect(await saved(), contains('abcdef'));
+      await type(s, 'XY\n');
+      await pause();
+      expect(await held('C1'), 'abcXYdef');
+      // A reference being picked.
+      await go(s, 'C2');
+      await type(s, '=SUM(');
+      s.engine.mouse(0, a2.dx.round(), a2.dy.round(), 1, 1, 0);
+      s.engine.mouse(1, a2.dx.round(), a2.dy.round(), 1, 1, 0);
+      await pause();
+      await saved();
+      expect((s.typing, s.cellFormula), (true, '=SUM(A2'));
+      await type(s, ')\n');
+      await pause();
+      expect((await cells(s, ['C2'])).single, ('=SUM(A2)', '7'));
+      // The formula bar's words, not yet in the sheet.
+      await go(s, 'D1');
+      await type(s, 'before\n');
+      await go(s, 'D1');
+      s.barEntry = () => 'from the bar';
+      expect(await saved(), contains('from the bar'));
+      expect(await held('D1'), 'before');
+      s.barEntry = null;
+      // Written as PDF too.
+      await go(s, 'E1');
+      await type(s, 'half ');
+      expect(await s.exportPdf('${dir.path}/m.pdf'), isNull);
+      await type(s, 'and half\n');
+      await pause();
+      expect(await held('E1'), 'half and half');
+      await s.close();
+      dir.deleteSync(recursive: true);
+    }, timeout: const Timeout(Duration(minutes: 3)));
+
     test('200 entries of 200 characters typed fast, saved between, are all there in the file', () async {
       final dir = Directory.systemTemp.createTempSync('fast-');
       final s = await DocSession.open(spec, kind: DocKind.sheet);
@@ -296,8 +381,9 @@ void main() {
           s.engine.key(0, c, code);
           s.engine.key(1, c, code);
           await Future<void>.delayed(Duration(milliseconds: 2 + k++ % 4));
-          // Between entries a person's save; inside one, the copy kept
-          // against a crash, and commands as the app sends them.
+          // A person's saves in the middle of entries, the copy kept against
+          // a crash, and commands as the app sends them.
+          if (k % 397 == 0) saves.add(s.save('${dir.path}/mid.${k.isEven ? 'csv' : 'ods'}', true));
           if (k % 997 == 0) {
             s.touched();
             saves.add(s.autosave());

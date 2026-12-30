@@ -93,6 +93,41 @@ class Later : public cppu::WeakImplHelper1<css::awt::XCallback> {
 
 }  // namespace
 
+namespace {
+
+Reference<css::document::XUndoManager> undoList(const std::string& programDir) {
+  Reference<css::document::XUndoManagerSupplier> supplier(openDocument(processContext(programDir)), UNO_QUERY_THROW);
+  return supplier->getUndoManager();
+}
+
+int g_unlocked = 0;
+
+}  // namespace
+
+void markUndo(const std::string& programDir, const std::string& title) {
+  try {
+    Reference<css::document::XUndoManager> list = undoList(programDir);
+    // Laying a workbook out for paper locks the list: not for this.
+    for (g_unlocked = 0; list->isLocked() && g_unlocked < 8; ++g_unlocked) list->unlock();
+    list->enterUndoContext(u(title));
+  } catch (const css::uno::Exception&) {
+  }
+}
+
+void takeBack(const std::string& programDir, const std::string& title) {
+  try {
+    Reference<css::document::XUndoManager> list = undoList(programDir);
+    list->leaveUndoContext();
+    // A context that changed nothing leaves no step.
+    if (list->isUndoPossible() && list->getCurrentUndoActionTitle() == u(title)) {
+      list->undo();
+      list->clearRedo();
+    }
+    for (; g_unlocked > 0; --g_unlocked) list->lock();
+  } catch (const css::uno::Exception&) {
+  }
+}
+
 bool endBox(const std::string& programDir, unsigned window, long response, std::function<void()> then) {
   auto find = reinterpret_cast<Held (*)(unsigned)>(dlsym(RTLD_DEFAULT, "_ZN3vcl6Window13FindLOKWindowEj"));
   auto end = reinterpret_cast<void (*)(void*, long)>(dlsym(RTLD_DEFAULT, "_ZN6Dialog9EndDialogEl"));

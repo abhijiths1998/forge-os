@@ -257,12 +257,18 @@ class _FormulaBarState extends State<FormulaBar> {
     super.initState();
     s.addListener(_sync);
     _focus.addListener(_sync);
+    _focus.addListener(_returned);
+    _text.addListener(() {
+      if (_focus.hasFocus && _had) _at = _text.selection;
+    });
+    s.barEntry = () => _dirty ? _text.text : null;
     _sync();
   }
 
   @override
   void dispose() {
     s.removeListener(_sync);
+    s.barEntry = null;
     _text.dispose();
     _address.dispose();
     _focus.dispose();
@@ -272,7 +278,10 @@ class _FormulaBarState extends State<FormulaBar> {
 
   void _sync() {
     if (!mounted) return;
-    if (!_focus.hasFocus) {
+    // A dialog takes the focus and gives it back: the words stay. Going to
+    // the page gives them up.
+    if (!_focus.hasFocus && (!_dirty || widget.page.hasFocus)) {
+      _dirty = false;
       if (_text.text != s.cellFormula) _text.text = s.cellFormula;
       _suggestions = [];
     }
@@ -280,7 +289,27 @@ class _FormulaBarState extends State<FormulaBar> {
     setState(() {});
   }
 
+  /// The bar has words the sheet has not been given.
+  bool _dirty = false;
+
+  /// Where its cursor was, last it had the keyboard.
+  TextSelection? _at;
+  bool _had = false;
+
+  /// A field given the keyboard back picks all of its words, to be typed
+  /// over: an entry goes on where it was.
+  void _returned() {
+    final back = _focus.hasFocus && !_had;
+    _had = _focus.hasFocus;
+    final at = _at;
+    if (!back || !_dirty || at == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _dirty) _text.selection = at;
+    });
+  }
+
   void _typed(String value) {
+    _dirty = true;
     setState(() {
       _suggestions = suggest(value, _text.selection.baseOffset);
       _chosen = 0;
@@ -290,11 +319,13 @@ class _FormulaBarState extends State<FormulaBar> {
   void _take(String name) {
     final done = complete(_text.text, _text.selection.baseOffset, name);
     _text.value = TextEditingValue(text: done.$1, selection: TextSelection.collapsed(offset: done.$2));
+    _dirty = true;
     setState(() => _suggestions = []);
     _focus.requestFocus();
   }
 
   void _enter({bool down = true}) {
+    _dirty = false;
     s.run('.uno:EnterString', {'StringName': ('string', _text.text)});
     widget.page.requestFocus();
     if (down) {
@@ -328,6 +359,7 @@ class _FormulaBarState extends State<FormulaBar> {
     }
     if (k == LogicalKeyboardKey.escape) {
       s.cancelEntry();
+      _dirty = false;
       _text.text = s.cellFormula;
       widget.page.requestFocus();
       return KeyEventResult.handled;

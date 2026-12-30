@@ -447,7 +447,7 @@ class _FoundryAppState extends State<FoundryApp> {
     try {
       return await _saveNow(s, as: as, name: name);
     } finally {
-      s.engine.release(); // given up half way: what was typed goes on
+      s.releaseInput(); // given up half way: what was typed goes on
     }
   }
 
@@ -474,8 +474,8 @@ class _FoundryAppState extends State<FoundryApp> {
           folder: folder == null || whyReadOnly('$folder/new') != null ? null : folder);
     }
     if (target == null) return false;
-    // What has been typed is saved; what is typed while this is checked waits.
-    s.commitAndHold();
+    // What is typed while this is checked waits.
+    s.holdInput();
     final other = _tabOf(target);
     final why = other >= 0 && _tabs[other].session != s ? 'It is open in another tab.' : s.blocked(target);
     if (why != null) {
