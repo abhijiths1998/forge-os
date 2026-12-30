@@ -111,6 +111,18 @@ extension DeckSession on DocSession {
     thumbnail();
   }
 
+  /// The slide in view once more, after itself, with its transition too, as
+  /// one change.
+  Future<void> duplicateSlide() => hold(() async {
+        if (closed) return;
+        final from = part, t = transitionAt(from);
+        await compound(() async {
+          run('.uno:DuplicatePage');
+          await settled();
+          if (t != null && part != from) await _transition([part], t);
+        });
+      });
+
   /// Gives the slides at [which] the transition [t] (none if null).
   Future<void> setTransition(List<int> which, Transition? t) => hold(() => _transition(which, t));
 

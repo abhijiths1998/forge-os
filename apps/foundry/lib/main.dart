@@ -842,6 +842,15 @@ class _FoundryAppState extends State<FoundryApp> {
         if (k == LogicalKeyboardKey.keyS) run = () => _save(s, as: shift);
         if (k == LogicalKeyboardKey.keyP) run = () => printDocument(_ctx, _p, s);
         if (k == LogicalKeyboardKey.keyW) run = () => _closeTab(tab!);
+        // New slide from the notes or anywhere else; on the page it is among
+        // the page's own keys, which wait their turn.
+        if (k == LogicalKeyboardKey.keyM && !shift && s.kind == DocKind.slides && !_pageFocus.hasFocus) {
+          run = () {
+            s.flushNotes?.call();
+            _pageFocus.requestFocus();
+            Doer(_ctx, _p, s).run('.uno:InsertPage');
+          };
+        }
         if (k == LogicalKeyboardKey.keyF) run = () => setState(() {
           _find = true;
           _replace = false;

@@ -571,7 +571,7 @@ Map<String, List<Act>> toolbarFor(DocKind kind) => switch (kind) {
           'Home': [
             ..._clipboard(),
             _u('New slide', Icons.add_to_photos_outlined, '.uno:InsertPage', key: 'Ctrl+M', text: true),
-            _u('Duplicate', Icons.copy_rounded, '.uno:DuplicatePage', text: true),
+            Act('Duplicate', Icons.copy_rounded, (d) => d.session.duplicateSlide(), text: true),
             _u('Delete slide', Icons.delete_outline_rounded, '.uno:DeletePage'),
             Act('Layout', Icons.dashboard_outlined, (d) => d.layout(), text: true),
             Act('Arrange', Icons.align_horizontal_left_rounded, (d) => d.arrange(), text: true),

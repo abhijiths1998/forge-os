@@ -142,8 +142,11 @@ Inventory? inventory(Uint8List bytes) {
       // "<header>" and the like are a page's stand-ins, not its words.
       inv.words.addAll(unescape(m[1]!).split(RegExp(r'\s+')).where((w) => w.isNotEmpty && !(w.startsWith('<') && w.endsWith('>'))));
     }
-    for (final m in RegExp(r'<(?:w:rFonts [^>]*?w:ascii|a:latin [^>]*?typeface|rFont [^>]*?val)="([^"+][^"]*)"').allMatches(xml)) {
-      if (!name.contains('theme') && !name.endsWith('styles.xml') && !name.contains('slideMaster') && !name.contains('slideLayout')) inv.fonts.add(m[1]!);
+    // Not the font noted at the end of a paragraph for words still to come:
+    // nothing is written in it, and LibreOffice notes another the next time.
+    final written = xml.replaceAll(RegExp(r'<a:endParaRPr\b[^>]*?(?:/>|>.*?</a:endParaRPr>)', dotAll: true), '');
+    for (final m in RegExp(r'<(?:w:rFonts [^>]*?w:ascii|a:latin [^>]*?typeface|rFont [^>]*?val)="([^"+][^"]*)"').allMatches(written)) {
+      if (!name.contains('theme') && !name.endsWith('styles.xml') && !name.contains('Master') && !name.contains('slideLayout')) inv.fonts.add(m[1]!);
     }
     inv.add('pictures', count(xml, r'<a:blip [^>]*r:(embed|link)=|<v:imagedata '));
     inv.add('links', count(xml, r'<w:hyperlink |<a:hlinkClick [^>]*r:id="[^"]|<hyperlink [^>]*ref='));
