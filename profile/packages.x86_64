@@ -444,7 +444,8 @@ forge-tier
 
 # Stockpile (apps/stockpile): backups and clean-up
 stockpile
-#held: foundry the office suite is still being built
+# Foundry (apps/foundry): documents, spreadsheets and presentations
+foundry
 # Mettle (apps/mettle): the models of the AI assistant (Striker)
 mettle
 
