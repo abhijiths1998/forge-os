@@ -47,6 +47,7 @@ fell_back() {
     check "$1: SDDM is back" 'wait_for "[[ \$(forge-login status) == fallback ]] && systemctl is-active sddm" '"${2:-90}"
     sleep 3
     check "$1: greetd stopped" '! systemctl is-active forge-greetd'
+    journalctl --since "$(cat $S/mark)" --no-pager -o short-precise | grep -E "forge-greetd|greetd\[|forge-greeter|systemd\[1\].*(sddm|forge)" | grep -v "config: Config" | cut -c1-220 | head -60
     say "INFO $1: greeter service started $(starts) times, failures $(cat /var/lib/forge-login/failures)"
 }
 crash() { pkill -SEGV -u greeter -x hearth-comp; wait_for '! pgrep -u greeter -x hearth-comp' 15; sleep 1; }
@@ -61,6 +62,7 @@ setup)
     check "installing alone switches nothing" '[[ $(forge-login status) == sddm ]]'
     check "enable" 'forge-login enable'
     check "status after enable" '[[ $(forge-login status) == forge ]]'
+    grep -q 'vmtest.from=again' /proc/cmdline && next again
     next login
     ;;
 login)
@@ -115,6 +117,7 @@ login)
     word moonlight
     keys ret
     check "the second person logs in" 'in_session ben'
+    log -t vmsession; log -t forge-greeter | tail -8
     check "session ends (ben)" ended
     check "greeter back" up
     check "autologin set" 'forge-login autologin asha'
@@ -157,12 +160,22 @@ again)
     ours; systemctl start forge-greetd; up
     chage -d 0 asha
     mark
-    word sunshine; keys ret; sleep 6; shot expired-1
-    word sunshine; keys ret; sleep 5; shot expired-2
-    word Quartz-Meadow-41; keys ret; sleep 5; shot expired-3
-    word Quartz-Meadow-41; keys ret; sleep 8; shot expired-4
-    check "an expired password is changed at the login screen" 'in_session asha'
-    log -t greetd -u forge-greetd | tail -20
+    word sunshine; keys ret; sleep 8; shot expired
+    check "an expired password logs nobody in" '! log -t vmsession | grep -q "SESSION user=" && ! loginctl list-sessions --no-legend | grep -qw asha'
+    # Where the line sends one: a text login, which asks for a new password.
+    keys ctrl-alt-f3; sleep 5
+    word asha; keys ret; sleep 3
+    word sunshine; keys ret; sleep 4; shot expired-tty
+    word sunshine; keys ret; sleep 3
+    word quartz9meadow41; keys ret; sleep 3
+    word quartz9meadow41; keys ret; sleep 6
+    check "the text login changed it" '[[ $(chage -l asha) != *"must be changed"* ]]'
+    pkill -KILL -u asha; sleep 2
+    keys ctrl-alt-f1; sleep 3
+    mark
+    keys esc; word quartz9meadow41; keys ret
+    check "and the new one logs in at the login screen" 'in_session asha'
+    log -t forge-greeter | tail -5
     echo asha:sunshine | chpasswd
     chage -d "$(date +%F)" asha
     wait_for "log -t vmsession | grep -q 'SESSION hearth ended'" 90
@@ -170,8 +183,11 @@ again)
     # The lock screen, with the real PAM.
     ours; touch $S/lockshot; systemctl start forge-greetd; up
     mark
+    sleep 5
+    shot before-lock-login
     word sunshine; keys ret
     check "log in for the lock" 'in_session asha'
+    log -t forge-greeter -u forge-greetd | tail -12
     sleep 14
     shot lock-rest
     keys backspace
