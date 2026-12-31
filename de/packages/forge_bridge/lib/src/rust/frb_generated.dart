@@ -2411,8 +2411,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Config dco_decode_config(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
     return Config(
       general: dco_decode_general(arr[0]),
       appearance: dco_decode_appearance(arr[1]),
@@ -2431,6 +2431,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       windowRules: dco_decode_list_window_rule(arr[14]),
       focus: dco_decode_focus_settings(arr[15]),
       focusProfiles: dco_decode_list_focus_profile(arr[16]),
+      sounds: dco_decode_sound_settings(arr[17]),
     );
   }
 
@@ -3477,43 +3478,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 56:
         return Request_SetDark(enabled: dco_decode_bool(raw[1]));
       case 57:
-        return Request_Media(action: dco_decode_media_action(raw[1]));
+        return Request_PlaySound(
+          id: dco_decode_String(raw[1]),
+          preview: dco_decode_bool(raw[2]),
+        );
       case 58:
-        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+        return Request_Media(action: dco_decode_media_action(raw[1]));
       case 59:
+        return Request_NotificationDismiss(id: dco_decode_u_32(raw[1]));
+      case 60:
         return Request_NotificationAction(
           id: dco_decode_u_32(raw[1]),
           action: dco_decode_String(raw[2]),
         );
-      case 60:
-        return Request_NotificationClearAll();
       case 61:
-        return Request_Power(action: dco_decode_power_action(raw[1]));
+        return Request_NotificationClearAll();
       case 62:
-        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
+        return Request_Power(action: dco_decode_power_action(raw[1]));
       case 63:
-        return Request_WallpaperNext();
+        return Request_WallpaperSet(target: dco_decode_String(raw[1]));
       case 64:
-        return Request_WallpaperPrev();
+        return Request_WallpaperNext();
       case 65:
-        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
+        return Request_WallpaperPrev();
       case 66:
-        return Request_WallpaperCurrent();
+        return Request_WallpaperList(folder: dco_decode_opt_String(raw[1]));
       case 67:
+        return Request_WallpaperCurrent();
+      case 68:
         return Request_WallpaperFavourite(
           path: dco_decode_String(raw[1]),
           favourite: dco_decode_bool(raw[2]),
         );
-      case 68:
-        return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
       case 69:
+        return Request_WallpaperPalette(path: dco_decode_String(raw[1]));
+      case 70:
         return Request_WallpaperSearch(
           source: dco_decode_String(raw[1]),
           query: dco_decode_String(raw[2]),
           anime: dco_decode_bool(raw[3]),
           page: dco_decode_u_32(raw[4]),
         );
-      case 70:
+      case 71:
         return Request_WallpaperDownload(
           item: dco_decode_box_autoadd_online_item(raw[1]),
         );
@@ -3562,6 +3568,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SnapEdge dco_decode_snap_edge(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return SnapEdge.values[raw as int];
+  }
+
+  @protected
+  SoundSettings dco_decode_sound_settings(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SoundSettings(
+      enabled: dco_decode_bool(arr[0]),
+      volume: dco_decode_u_32(arr[1]),
+      off: dco_decode_list_String(arr[2]),
+    );
   }
 
   @protected
@@ -4412,6 +4431,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_windowRules = sse_decode_list_window_rule(deserializer);
     var var_focus = sse_decode_focus_settings(deserializer);
     var var_focusProfiles = sse_decode_list_focus_profile(deserializer);
+    var var_sounds = sse_decode_sound_settings(deserializer);
     return Config(
       general: var_general,
       appearance: var_appearance,
@@ -4430,6 +4450,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       windowRules: var_windowRules,
       focus: var_focus,
       focusProfiles: var_focusProfiles,
+      sounds: var_sounds,
     );
   }
 
@@ -5898,43 +5919,47 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_enabled = sse_decode_bool(deserializer);
         return Request_SetDark(enabled: var_enabled);
       case 57:
+        var var_id = sse_decode_String(deserializer);
+        var var_preview = sse_decode_bool(deserializer);
+        return Request_PlaySound(id: var_id, preview: var_preview);
+      case 58:
         var var_action = sse_decode_media_action(deserializer);
         return Request_Media(action: var_action);
-      case 58:
+      case 59:
         var var_id = sse_decode_u_32(deserializer);
         return Request_NotificationDismiss(id: var_id);
-      case 59:
+      case 60:
         var var_id = sse_decode_u_32(deserializer);
         var var_action = sse_decode_String(deserializer);
         return Request_NotificationAction(id: var_id, action: var_action);
-      case 60:
-        return Request_NotificationClearAll();
       case 61:
+        return Request_NotificationClearAll();
+      case 62:
         var var_action = sse_decode_power_action(deserializer);
         return Request_Power(action: var_action);
-      case 62:
+      case 63:
         var var_target = sse_decode_String(deserializer);
         return Request_WallpaperSet(target: var_target);
-      case 63:
-        return Request_WallpaperNext();
       case 64:
-        return Request_WallpaperPrev();
+        return Request_WallpaperNext();
       case 65:
+        return Request_WallpaperPrev();
+      case 66:
         var var_folder = sse_decode_opt_String(deserializer);
         return Request_WallpaperList(folder: var_folder);
-      case 66:
-        return Request_WallpaperCurrent();
       case 67:
+        return Request_WallpaperCurrent();
+      case 68:
         var var_path = sse_decode_String(deserializer);
         var var_favourite = sse_decode_bool(deserializer);
         return Request_WallpaperFavourite(
           path: var_path,
           favourite: var_favourite,
         );
-      case 68:
+      case 69:
         var var_path = sse_decode_String(deserializer);
         return Request_WallpaperPalette(path: var_path);
-      case 69:
+      case 70:
         var var_source = sse_decode_String(deserializer);
         var var_query = sse_decode_String(deserializer);
         var var_anime = sse_decode_bool(deserializer);
@@ -5945,7 +5970,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           anime: var_anime,
           page: var_page,
         );
-      case 70:
+      case 71:
         var var_item = sse_decode_box_autoadd_online_item(deserializer);
         return Request_WallpaperDownload(item: var_item);
       default:
@@ -5999,6 +6024,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return SnapEdge.values[inner];
+  }
+
+  @protected
+  SoundSettings sse_decode_sound_settings(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_enabled = sse_decode_bool(deserializer);
+    var var_volume = sse_decode_u_32(deserializer);
+    var var_off = sse_decode_list_String(deserializer);
+    return SoundSettings(
+      enabled: var_enabled,
+      volume: var_volume,
+      off: var_off,
+    );
   }
 
   @protected
@@ -6797,6 +6835,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_window_rule(self.windowRules, serializer);
     sse_encode_focus_settings(self.focus, serializer);
     sse_encode_list_focus_profile(self.focusProfiles, serializer);
+    sse_encode_sound_settings(self.sounds, serializer);
   }
 
   @protected
@@ -7995,42 +8034,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case Request_SetDark(enabled: final enabled):
         sse_encode_i_32(56, serializer);
         sse_encode_bool(enabled, serializer);
-      case Request_Media(action: final action):
+      case Request_PlaySound(id: final id, preview: final preview):
         sse_encode_i_32(57, serializer);
+        sse_encode_String(id, serializer);
+        sse_encode_bool(preview, serializer);
+      case Request_Media(action: final action):
+        sse_encode_i_32(58, serializer);
         sse_encode_media_action(action, serializer);
       case Request_NotificationDismiss(id: final id):
-        sse_encode_i_32(58, serializer);
+        sse_encode_i_32(59, serializer);
         sse_encode_u_32(id, serializer);
       case Request_NotificationAction(id: final id, action: final action):
-        sse_encode_i_32(59, serializer);
+        sse_encode_i_32(60, serializer);
         sse_encode_u_32(id, serializer);
         sse_encode_String(action, serializer);
       case Request_NotificationClearAll():
-        sse_encode_i_32(60, serializer);
-      case Request_Power(action: final action):
         sse_encode_i_32(61, serializer);
+      case Request_Power(action: final action):
+        sse_encode_i_32(62, serializer);
         sse_encode_power_action(action, serializer);
       case Request_WallpaperSet(target: final target):
-        sse_encode_i_32(62, serializer);
+        sse_encode_i_32(63, serializer);
         sse_encode_String(target, serializer);
       case Request_WallpaperNext():
-        sse_encode_i_32(63, serializer);
-      case Request_WallpaperPrev():
         sse_encode_i_32(64, serializer);
-      case Request_WallpaperList(folder: final folder):
+      case Request_WallpaperPrev():
         sse_encode_i_32(65, serializer);
+      case Request_WallpaperList(folder: final folder):
+        sse_encode_i_32(66, serializer);
         sse_encode_opt_String(folder, serializer);
       case Request_WallpaperCurrent():
-        sse_encode_i_32(66, serializer);
+        sse_encode_i_32(67, serializer);
       case Request_WallpaperFavourite(
         path: final path,
         favourite: final favourite,
       ):
-        sse_encode_i_32(67, serializer);
+        sse_encode_i_32(68, serializer);
         sse_encode_String(path, serializer);
         sse_encode_bool(favourite, serializer);
       case Request_WallpaperPalette(path: final path):
-        sse_encode_i_32(68, serializer);
+        sse_encode_i_32(69, serializer);
         sse_encode_String(path, serializer);
       case Request_WallpaperSearch(
         source: final source,
@@ -8038,13 +8081,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         anime: final anime,
         page: final page,
       ):
-        sse_encode_i_32(69, serializer);
+        sse_encode_i_32(70, serializer);
         sse_encode_String(source, serializer);
         sse_encode_String(query, serializer);
         sse_encode_bool(anime, serializer);
         sse_encode_u_32(page, serializer);
       case Request_WallpaperDownload(item: final item):
-        sse_encode_i_32(70, serializer);
+        sse_encode_i_32(71, serializer);
         sse_encode_box_autoadd_online_item(item, serializer);
     }
   }
@@ -8082,6 +8125,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_snap_edge(SnapEdge self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_sound_settings(SoundSettings self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.enabled, serializer);
+    sse_encode_u_32(self.volume, serializer);
+    sse_encode_list_String(self.off, serializer);
   }
 
   @protected

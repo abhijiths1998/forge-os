@@ -16,9 +16,12 @@ mod picture;
 mod power;
 mod power_policy;
 mod settings;
+mod sndfile;
+mod sounds;
 mod state;
 mod stats;
 mod thermal;
+mod usb;
 mod util;
 mod wallpaper;
 
@@ -87,6 +90,22 @@ async fn own_name(conn: &zbus::Connection, name: &str, replace: bool) -> bool {
     }
 }
 
+/// The sign-in sound: once the sound server answers, and once per session.
+async fn sign_in(hub: Arc<Hub>, audio: audio::Audio) {
+    let socket = forge_ipc::comp_socket();
+    for _ in 0..150 {
+        // The hub has it too by then: whether the output is muted.
+        if !audio.latest().default_sink.is_empty() && socket.exists() {
+            if sounds::first_of_session(&socket, &util::runtime_forge_dir().join("signed-in")) {
+                hub.set(|s| &mut s.dnd, settings::read_dnd());
+                hub.sound("start");
+            }
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 fn main() {
     // Decoded pictures (the wallpaper's colours, thumbnails, icons) go back
     // to the system when freed, instead of staying in a thread's arena.
@@ -139,6 +158,7 @@ async fn run(args: Args) -> Result<(), String> {
         hub.modify(|s| s.thermal.profiles = profiles);
     }
     notifications::clean_images();
+    hub.sounds.connect(Box::new(audio.clone()), sounds::folder(), sounds::settings, sounds::screen_shared);
     hub.focus.open(util::state_dir());
 
     tokio::spawn(hub.clone().broadcaster());
@@ -165,6 +185,8 @@ async fn run(args: Args) -> Result<(), String> {
     tokio::spawn(app_tiles::run(ctx.clone()));
     tokio::spawn(stats::run(ctx.clone()));
     tokio::spawn(focus::run(hub.clone()));
+    tokio::spawn(usb::run(hub.clone()));
+    tokio::spawn(sign_in(hub.clone(), audio.clone()));
 
     if args.notifications {
         notify_bus.object_server().at(notifications::PATH, notifications::Notifications { ctx: ctx.clone() }).await.map_err(|e| e.to_string())?;

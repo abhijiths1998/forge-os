@@ -463,7 +463,8 @@ class FilesController extends ChangeNotifier {
     await reload();
   }
 
-  Future<void> empty() async {
+  /// True when everything went.
+  Future<bool> empty() async {
     final left = await emptyTrash();
     if (left.isEmpty) {
       say('The trash is empty');
@@ -472,6 +473,7 @@ class FilesController extends ChangeNotifier {
       say('Couldn\'t delete $what. The rest of the trash was emptied.', error: true);
     }
     await reload();
+    return left.isEmpty;
   }
 
   Future<String?> renameEntry(Entry e, String name) async {

@@ -936,6 +936,69 @@ class _BluetoothPageState extends State<BluetoothPage> {
 
 // ---- Sound -------------------------------------------------------------------------------
 
+/// The system sounds (hearth-daemon), by forge.toml's ids, in the order
+/// they are listed.
+const systemSounds = <String, (String, String)>{
+  'start': ('Sign in', 'Session'),
+  'shut-down': ('Shut down, restart and log out', 'Session'),
+  'lock': ('Lock', 'Session'),
+  'unlock': ('Unlock', 'Session'),
+  'notification': ('Notification', 'Messages'),
+  'urgent': ('Important notification', 'Messages'),
+  'alarm': ('Alarm and timer', 'Messages'),
+  'finished': ('Update finished', 'Messages'),
+  'device-in': ('Device connected', 'Devices'),
+  'device-out': ('Device removed', 'Devices'),
+  'charger': ('Charger plugged in', 'Devices'),
+  'battery-low': ('Battery almost empty', 'Devices'),
+  'screenshot': ('Screenshot', 'Small ones'),
+  'volume': ('Volume keys', 'Small ones'),
+  'refused': ('Not possible', 'Small ones'),
+  'empty-bin': ('Trash emptied', 'Small ones'),
+};
+
+class SystemSounds extends StatelessWidget {
+  const SystemSounds({super.key, required this.m});
+  final SettingsModel m;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = m.config.sounds;
+    final dim = TextStyle(color: m.palette.dimText, fontSize: 12);
+    return Column(children: [
+      Section(m: m, title: 'System sounds', children: [
+        toggle(m, 'System sounds', 'Quiet in Do Not Disturb and Focus, except alarms and a nearly empty battery', s.enabled, (v) => s.enabled = v),
+        if (s.enabled) slider(m, 'Loudness', s.volume.toDouble(), 0, 100, (v) => s.volume = v.round(), label: (v) => '${v.round()}%'),
+      ]),
+      if (s.enabled)
+        for (final group in {for (final e in systemSounds.values) e.$2})
+          Section(m: m, title: group, children: [
+            for (final e in systemSounds.entries)
+              if (e.value.$2 == group)
+                ListTile(
+                  key: ValueKey('sound-${e.key}'),
+                  dense: true,
+                  leading: IconButton(
+                    tooltip: 'Play ${e.value.$1}',
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    onPressed: () => m.daemon(Request.playSound(id: e.key, preview: true)),
+                  ),
+                  title: Text(e.value.$1),
+                  subtitle: e.key == 'alarm' || e.key == 'battery-low' ? Text('Heard in Do Not Disturb too', style: dim) : null,
+                  trailing: Switch(
+                    value: !s.off.contains(e.key),
+                    onChanged: (on) {
+                      // Names this page doesn't know stay as they are.
+                      s.off = [for (final id in s.off) if (id != e.key) id, if (!on) e.key];
+                      m.changed();
+                    },
+                  ),
+                ),
+          ]),
+    ]);
+  }
+}
+
 class SoundPage extends StatelessWidget {
   const SoundPage({super.key, required this.m});
   final SettingsModel m;
@@ -943,7 +1006,12 @@ class SoundPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sys = m.system;
-    if (sys == null) return Text('hearth-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText));
+    if (sys == null) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(bottom: 22), child: Text('hearth-daemon isn\'t running.', style: TextStyle(color: m.palette.dimText))),
+        SystemSounds(m: m),
+      ]);
+    }
     final a = sys.audio;
     return Column(children: [
       Section(m: m, title: 'Output', children: [
@@ -971,6 +1039,7 @@ class SoundPage extends StatelessWidget {
             trailing: FilledButton.tonal(onPressed: () => m.comp(Request.launch(command: 'bellows')), child: const Text('Open')),
           ),
       ]),
+      SystemSounds(m: m),
     ]);
   }
 }

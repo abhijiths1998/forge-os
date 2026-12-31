@@ -568,7 +568,18 @@ impl Forge {
                 self.request_redraw_all();
             }
             Binding::ScreenshotRegion => self.spawn("hallmark region || grim -g \"$(slurp)\" - | wl-copy"),
-            Binding::Quit => self.quit(),
+            // Through the daemon, which plays the sound first; if it doesn't
+            // answer, the session ends all the same.
+            Binding::Quit => {
+                if std::os::unix::net::UnixStream::connect(forge_ipc::daemon_socket()).is_err() {
+                    return self.quit();
+                }
+                send_to_daemon(Request::Power { action: forge_ipc::PowerAction::Logout });
+                let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(2500)), |_, _, state| {
+                    state.quit();
+                    TimeoutAction::Drop
+                });
+            }
             Binding::ReloadConfig => self.reload_config(),
             Binding::Shell(action) => {
                 if matches!(action, ShellAction::ToggleLauncher | ShellAction::SuperTap) {
@@ -790,6 +801,11 @@ impl Forge {
             self.give_keyboard(Some(root.into()));
         }
     }
+}
+
+/// One of the system sounds, if hearth-daemon finds it is to be heard.
+pub(crate) fn sound(id: &str) {
+    send_to_daemon(Request::PlaySound { id: id.into(), preview: false });
 }
 
 /// Hands a request to hearth-daemon off the event loop; if the daemon isn't

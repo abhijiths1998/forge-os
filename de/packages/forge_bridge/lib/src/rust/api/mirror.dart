@@ -251,6 +251,8 @@ sealed class Request with _$Request {
       Request_FocusAnswer;
   const factory Request.focusClearRecord() = Request_FocusClearRecord;
   const factory Request.setDark({required bool enabled}) = Request_SetDark;
+  const factory Request.playSound({required String id, required bool preview}) =
+      Request_PlaySound;
   const factory Request.media({required MediaAction action}) = Request_Media;
   const factory Request.notificationDismiss({required int id}) =
       Request_NotificationDismiss;

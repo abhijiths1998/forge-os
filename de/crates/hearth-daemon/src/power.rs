@@ -117,6 +117,7 @@ pub async fn run_logind(ctx: Arc<Ctx>) {
         match member.as_str() {
             "PrepareForSleep" => {
                 let going: bool = msg.body().deserialize().unwrap_or(false);
+                ctx.hub.sounds.sleeping(going);
                 if going {
                     if forge_ipc::Config::load().0.idle.lock_on_suspend
                         && let Err(e) = comp_request(Request::Lock).await
@@ -165,6 +166,13 @@ impl Ctx {
         let session = |m: &'static str| async move {
             c.call_method(Some(LOGIND), SESSION_PATH, Some(SESSION), m, &()).await.map(|_| ()).map_err(|e| e.to_string())
         };
+        // Heard before the session ends; no sound holds it up for long, and
+        // one that can't be played not at all.
+        if matches!(action, PowerAction::Logout | PowerAction::Reboot | PowerAction::Shutdown)
+            && let Some(done) = self.hub.sound("shut-down")
+        {
+            let _ = tokio::time::timeout(Duration::from_millis(1500), done).await;
+        }
         match action {
             PowerAction::Suspend => manager("Suspend").await,
             PowerAction::Hibernate => manager("Hibernate").await,

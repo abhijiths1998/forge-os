@@ -122,6 +122,7 @@ class Config {
   List<WindowRule> windowRules;
   FocusSettings focus;
   List<FocusProfile> focusProfiles;
+  SoundSettings sounds;
 
   Config({
     required this.general,
@@ -141,6 +142,7 @@ class Config {
     required this.windowRules,
     required this.focus,
     required this.focusProfiles,
+    required this.sounds,
   });
 
   @override
@@ -161,7 +163,8 @@ class Config {
       autostart.hashCode ^
       windowRules.hashCode ^
       focus.hashCode ^
-      focusProfiles.hashCode;
+      focusProfiles.hashCode ^
+      sounds.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -184,7 +187,8 @@ class Config {
           autostart == other.autostart &&
           windowRules == other.windowRules &&
           focus == other.focus &&
-          focusProfiles == other.focusProfiles;
+          focusProfiles == other.focusProfiles &&
+          sounds == other.sounds;
 }
 
 class DefaultApps {
@@ -735,6 +739,30 @@ class Search {
           files == other.files &&
           skip == other.skip &&
           model == other.model;
+}
+
+class SoundSettings {
+  bool enabled;
+  int volume;
+  List<String> off;
+
+  SoundSettings({
+    required this.enabled,
+    required this.volume,
+    required this.off,
+  });
+
+  @override
+  int get hashCode => enabled.hashCode ^ volume.hashCode ^ off.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SoundSettings &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          volume == other.volume &&
+          off == other.off;
 }
 
 class WindowRule {

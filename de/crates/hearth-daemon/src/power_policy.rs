@@ -134,6 +134,7 @@ async fn battery_changed(ctx: &Arc<Ctx>, sys: &Connection, mem: &Arc<Mutex<Batte
         if on_battery {
             unplugged(ctx, &cfg, &mut m).await;
         } else {
+            ctx.hub.sound("charger");
             plugged_in(ctx, &cfg, &mut m).await;
         }
     }
@@ -153,7 +154,7 @@ async fn battery_changed(ctx: &Arc<Ctx>, sys: &Connection, mem: &Arc<Mutex<Batte
         critical(ctx, &cfg, percent, mem.clone(), m.critical_gen);
     } else if cfg.low_battery_percent > 0 && percent <= cfg.low_battery_percent && !m.warned {
         m.warned = true;
-        notifications::post(&ctx.hub, "Battery low", &format!("{percent}% left. Plug in soon."), 2);
+        notifications::post_sound(&ctx.hub, "Battery low", &format!("{percent}% left. Plug in soon."), 2, "battery-low");
     }
 }
 
@@ -191,12 +192,12 @@ fn critical(ctx: &Arc<Ctx>, cfg: &forge_ipc::config::Power, percent: u32, mem: A
         PowerChoice::Suspend => PowerAction::Suspend,
         PowerChoice::Shutdown => PowerAction::Shutdown,
         _ => {
-            notifications::post(&ctx.hub, "Battery critical", &format!("{percent}% left. Plug in now."), 2);
+            notifications::post_sound(&ctx.hub, "Battery critical", &format!("{percent}% left. Plug in now."), 2, "battery-low");
             return;
         }
     };
     let what = if action == PowerAction::Suspend { "go to sleep" } else { "shut down" };
-    notifications::post(&ctx.hub, "Battery critical", &format!("{percent}% left. The laptop will {what} in 60 seconds unless you plug in."), 2);
+    notifications::post_sound(&ctx.hub, "Battery critical", &format!("{percent}% left. The laptop will {what} in 60 seconds unless you plug in."), 2, "battery-low");
     let ctx = ctx.clone();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(60)).await;

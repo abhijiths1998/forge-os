@@ -12,6 +12,7 @@ use zbus::{
 use crate::{
     focus::{self, Origin},
     picture,
+    sounds::{self, Pcm},
     state::{Ctx, Hub},
     util::{now_ms, runtime_forge_dir},
 };
@@ -191,8 +192,22 @@ fn data_dirs() -> Vec<PathBuf> {
     home.into_iter().chain(std::env::split_paths(&system)).filter(|p| p.is_absolute()).collect()
 }
 
+/// What a notification says about being heard.
+#[derive(Default)]
+pub struct Ring {
+    /// `suppress-sound`, or new words for one already heard.
+    pub quiet: bool,
+    /// Its own `sound-file`.
+    pub file: Option<Pcm>,
+}
+
 /// A notification from the desktop itself (low battery and the like).
 pub fn post(hub: &Hub, summary: &str, body: &str, urgency: u32) -> u32 {
+    post_sound(hub, summary, body, urgency, "")
+}
+
+/// As [`post`], with the sound name that says what kind it is.
+pub fn post_sound(hub: &Hub, summary: &str, body: &str, urgency: u32, sound: &str) -> u32 {
     let id = hub.next_notification_id.fetch_add(1, Ordering::Relaxed);
     let n = Notification {
         id,
@@ -206,7 +221,7 @@ pub fn post(hub: &Hub, summary: &str, body: &str, urgency: u32) -> u32 {
         timeout_ms: -1,
         image: None,
     };
-    deliver(hub, n, false, &Origin { desktop: true, ..Default::default() });
+    deliver(hub, n, false, &Origin { desktop: true, sound: sound.into(), ..Default::default() }, Ring::default());
     id
 }
 
@@ -225,11 +240,16 @@ pub fn post_focus(hub: &Hub, summary: &str, body: &str) {
         timeout_ms: if summary == "Focus ended" { 0 } else { -1 },
         image: None,
     };
-    deliver(hub, n, false, &Origin { desktop: true, ..Default::default() });
+    deliver(hub, n, false, &Origin { desktop: true, ..Default::default() }, Ring::default());
 }
 
-fn deliver(hub: &Hub, n: Notification, transient: bool, origin: &Origin) {
+pub fn deliver(hub: &Hub, n: Notification, transient: bool, origin: &Origin, ring: Ring) {
     let (n, popup) = store(hub, n, transient, origin);
+    let sound = sounds::for_notification(&n, origin, focus::rings_now(hub, &n, origin));
+    // An alarm is heard where Do Not Disturb keeps it from popping up.
+    if !ring.quiet && (popup || sound == "alarm") {
+        hub.ring(sound, ring.file);
+    }
     if popup {
         hub.emit(Event::Notification { notification: n });
     }
@@ -363,6 +383,9 @@ impl Notifications {
         let boxed = app.is_some();
         let hint = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<&str>().ok()).map(|v| clip(v.to_string(), ACTION_CHARS)).unwrap_or_default();
         let origin = Origin { desktop: false, boxed: app.clone(), category: hint("category"), sound: hint("sound-name"), entry: hint("desktop-entry") };
+        let quiet = exists || hints.get("suppress-sound").and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
+        // Like pictures: a box's paths are never looked at.
+        let sound_file = hints.get("sound-file").and_then(|v| v.downcast_ref::<&str>().ok()).filter(|_| !boxed && !quiet).map(str::to_string);
         let icon = clip(app_icon, 4096);
         let (given, pixels) = {
             let icon = icon.clone();
@@ -410,7 +433,11 @@ impl Notifications {
                 owners.pop_first();
             }
         }
-        deliver(hub, n, transient, &origin);
+        let file = match sound_file {
+            Some(f) => tokio::task::spawn_blocking(move || sounds::hint_file(&f)).await.unwrap_or_default(),
+            None => None,
+        };
+        deliver(hub, n, transient, &origin, Ring { quiet, file });
         id
     }
 
@@ -423,7 +450,7 @@ impl Notifications {
     }
 
     fn get_capabilities(&self) -> Vec<&'static str> {
-        vec!["body", "body-markup", "actions", "icon-static", "persistence"]
+        vec!["body", "body-markup", "actions", "icon-static", "persistence", "sound"]
     }
 
     fn get_server_information(&self) -> (&'static str, &'static str, &'static str, &'static str) {

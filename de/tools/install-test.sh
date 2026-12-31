@@ -31,6 +31,10 @@ for b in hearth-comp hearth-daemon hearthctl hearth-portal forge-fetch forge-liv
 done
 ((ok)) && pass "all 6 binaries, executable" || fail "binaries"
 
+ok=1
+for f in "$D"/session/sounds/*.{oga,wav}; do [[ ! -f $f ]] || same "$f" "$r/share/forge/sounds/$(basename "$f")" || ok=0; done
+((ok)) && pass "the system sounds" || fail "sounds"
+
 same "$D/../profile/airootfs/usr/local/bin/forge-theme-sync" "$r/bin/forge-theme-sync" && [[ -x $r/bin/forge-theme-sync ]] &&
     pass "theme sync" || fail "theme sync"
 

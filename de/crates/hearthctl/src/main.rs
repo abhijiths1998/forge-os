@@ -74,6 +74,7 @@ const COMMANDS: &[Command] = &[
     command("dark", &["dark on|off"]),
     command("media", &["media play-pause|next|previous|stop"]),
     command("power", &["power suspend|hibernate|reboot|shutdown|logout|lock"]),
+    command("sound", &["sound <id>                 one of the system sounds, if sounds are on"]),
     command("config", &["config path|print|defaults"]),
     command("test", &["test pointer x y | button press|release [right] | key <evdev>[+<evdev>…] | hold|let-go <evdev> | size <w> <h>"]),
 ];
@@ -276,6 +277,7 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             (Target::Daemon, R::Media { action })
         }
+        "sound" => (Target::Daemon, R::PlaySound { id: a(1).ok_or("which sound?")?.clone(), preview: false }),
         "power" => {
             let action = match a(1).map(String::as_str) {
                 Some("suspend") => PowerAction::Suspend,

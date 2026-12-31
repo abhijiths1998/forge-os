@@ -118,6 +118,7 @@ pub enum _Request {
     FocusAnswer { window: u32, open: Option<bool> },
     FocusClearRecord,
     SetDark { enabled: bool },
+    PlaySound { id: String, preview: bool },
     Media { action: MediaAction },
     NotificationDismiss { id: u32 },
     NotificationAction { id: u32, action: String },

@@ -7,20 +7,29 @@
 
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use forge_ipc::{AudioDevice, OsdKind};
 use libpulse_binding::{
     callbacks::ListResult,
     context::{Context, FlagSet as CtxFlags, State, subscribe::InterestMaskSet},
+    def::BufferAttr,
     mainloop::threaded::Mainloop as ThreadedMainloop,
+    proplist::{Proplist, properties},
+    sample::{Format, Spec},
+    stream::{FlagSet as StreamFlags, SeekMode, State as StreamState, Stream},
     volume::{ChannelVolumes, Volume},
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
-use crate::state::Hub;
+use crate::{
+    sounds::{Pcm, Player},
+    state::Hub,
+};
 
 const NORMAL: u32 = Volume::NORMAL.0;
 /// Highest volume we set, in percent (forged allowed 150 too).
@@ -40,6 +49,9 @@ pub struct Snapshot {
 }
 
 struct Pa {
+    /// Sounds playing now, each gone as soon as it has been heard.
+    playing: HashMap<u64, Rc<RefCell<Stream>>>,
+    next: u64,
     ml: Rc<RefCell<ThreadedMainloop>>,
     ctx: Rc<RefCell<Context>>,
 }
@@ -123,7 +135,7 @@ impl Audio {
             }
         }
         ml.borrow_mut().unlock();
-        let pa = Pa { ml, ctx };
+        let pa = Pa { playing: HashMap::new(), next: 0, ml, ctx };
         Ok((Audio { pa: Some(Arc::new(Mutex::new(pa))), latest: Arc::default() }, rx))
     }
 
@@ -183,6 +195,93 @@ impl Audio {
 
     pub fn volume_percent(&self) -> u32 {
         percent_of(&self.latest().sink_volume)
+    }
+}
+
+impl Audio {
+    /// A stream for this one sound: it says when the server has played it all.
+    fn open(&self, id: &str, pcm: Pcm) -> Option<(u64, oneshot::Receiver<()>)> {
+        let mut pa = self.pa.as_ref()?.lock().unwrap();
+        let pa = &mut *pa;
+        pa.ml.borrow_mut().lock();
+        let made = stream(&mut pa.ctx.borrow_mut(), id, pcm);
+        let made = made.map(|(s, done)| {
+            pa.next += 1;
+            pa.playing.insert(pa.next, s);
+            (pa.next, done)
+        });
+        pa.ml.borrow_mut().unlock();
+        made
+    }
+
+    fn close(&self, sound: u64) {
+        let Some(pa) = &self.pa else { return };
+        let mut pa = pa.lock().unwrap();
+        pa.ml.borrow_mut().lock();
+        if let Some(s) = pa.playing.remove(&sound) {
+            // The callback holds the stream: without this it is never freed.
+            s.borrow_mut().set_state_callback(None);
+            let _ = s.borrow_mut().disconnect();
+        }
+        pa.ml.borrow_mut().unlock();
+    }
+}
+
+fn stream(ctx: &mut Context, id: &str, pcm: Pcm) -> Option<(Rc<RefCell<Stream>>, oneshot::Receiver<()>)> {
+    if ctx.get_state() != State::Ready {
+        return None;
+    }
+    let spec = Spec { format: Format::S16le, rate: pcm.rate, channels: pcm.channels };
+    let mut props = Proplist::new()?;
+    props.set_str(properties::MEDIA_ROLE, "event").ok()?;
+    props.set_str(properties::EVENT_ID, id).ok()?;
+    let stream = Rc::new(RefCell::new(Stream::new_with_proplist(ctx, "Forge sound", &spec, None, &mut props)?));
+    let (done, heard) = oneshot::channel();
+    let mut done = Some(done);
+    let (own, data) = (stream.clone(), pcm.data);
+    stream.borrow_mut().set_state_callback(Some(Box::new(move || {
+        // connect_playback() calls us while it is borrowed: only CREATING.
+        let Ok(mut s) = own.try_borrow_mut() else { return };
+        match s.get_state() {
+            StreamState::Ready => {
+                let Some(done) = done.take() else { return };
+                if s.write(&data, None, 0, SeekMode::Relative).is_ok() {
+                    let mut done = Some(done);
+                    s.drain(Some(Box::new(move |_| {
+                        if let Some(d) = done.take() {
+                            let _ = d.send(());
+                        }
+                    })));
+                }
+            }
+            StreamState::Failed | StreamState::Terminated => done = None,
+            _ => {}
+        }
+    })));
+    // A short buffer: it starts with the first few milliseconds, not after
+    // two seconds of them.
+    let tlength = spec.usec_to_bytes(libpulse_binding::time::MicroSeconds(40_000)) as u32;
+    let attr = BufferAttr { maxlength: u32::MAX, tlength, prebuf: u32::MAX, minreq: u32::MAX, fragsize: u32::MAX };
+    stream.borrow_mut().connect_playback(None, Some(&attr), StreamFlags::ADJUST_LATENCY, None, None).ok()?;
+    Some((stream, heard))
+}
+
+impl Player for Audio {
+    fn play(&self, id: &'static str, pcm: Pcm) -> oneshot::Receiver<()> {
+        let (closed, when) = oneshot::channel();
+        // A server that never answers is not waited for.
+        let limit = pcm.length() + Duration::from_secs(2);
+        if let Some((sound, heard)) = self.open(id, pcm) {
+            let audio = self.clone();
+            tokio::spawn(async move {
+                let played = tokio::time::timeout(limit, heard).await;
+                audio.close(sound);
+                if matches!(played, Ok(Ok(()))) {
+                    let _ = closed.send(());
+                }
+            });
+        }
+        when
     }
 }
 

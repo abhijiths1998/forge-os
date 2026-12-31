@@ -9,7 +9,7 @@ use std::{
 use forge_ipc::{DaemonState, Event, OsdKind};
 use tokio::sync::{Notify, broadcast, watch};
 
-use crate::{audio::Audio, focus::Focus};
+use crate::{audio::Audio, focus::Focus, sounds::Sounds};
 
 /// State changes are announced at most once per this.
 const COALESCE: Duration = Duration::from_millis(50);
@@ -29,6 +29,7 @@ pub struct Hub {
     pub next_notification_id: AtomicU32,
     /// Focus: its session and what it is holding.
     pub focus: Focus,
+    pub sounds: Sounds,
 }
 
 impl Hub {
@@ -43,6 +44,7 @@ impl Hub {
             wifi_busy: Mutex::default(),
             next_notification_id: AtomicU32::new(1),
             focus: Focus::default(),
+            sounds: Sounds::default(),
         })
     }
 
