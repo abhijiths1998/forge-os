@@ -199,8 +199,8 @@ List<Widget> welcome(BuildContext context, Model m) {
   return [
     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
-        child: Select<String>('Time zone', value: m.timezone, autofocus: true, items: [
-          for (final z in m.zones) (z, '${z.split('/').last.replaceAll('_', ' ')}${z == m.timezone && m.zoneTime.isNotEmpty ? ', ${m.zoneTime}' : ''}'),
+        child: SearchSelect('Time zone', hint: 'City or country', value: m.timezone, autofocus: true, after: m.zoneTime, items: [
+          for (final (zone, country) in m.zones) (zone, '${zoneCity(zone)}${country.isEmpty ? '' : ', $country'}'),
         ], onChanged: m.setZone),
       ),
       _gap(),

@@ -55,7 +55,8 @@ abstract class Backend {
   /// The program groups setup can download, as {id, name, description}; none
   /// when the list isn't there or is broken.
   Future<List<Json>> groups();
-  Future<List<String>> timezones();
+  /// Each zone with its country, by city.
+  Future<List<(String, String)>> timezones();
   Future<String> localTime(String zone);
 
   /// The live session types with this layout from now on.
@@ -75,6 +76,9 @@ Future<void> _detached(String program, List<String> arguments) async {
 
 /// Off the Forge OS live medium nothing real is started: no restart, no
 /// partition editor, no crucible-core or crucible-run. Only stand-ins run.
+/// The city a time zone is named after.
+String zoneCity(String zone) => zone.split('/').last.replaceAll('_', ' ');
+
 class LiveBackend implements Backend {
   static const restartCommand = 'systemctl --no-ask-password reboot || sudo -n systemctl reboot';
 
@@ -269,19 +273,20 @@ class LiveBackend implements Backend {
   }
 
   @override
-  Future<List<String>> timezones() async {
-    final zones = <String>['UTC'];
+  Future<List<(String, String)>> timezones() async {
+    final zones = <String, String>{'UTC': ''};
     try {
-      for (final line in File('/usr/share/zoneinfo/zone1970.tab').readAsLinesSync()) {
-        final f = line.split('\t');
-        if (!line.startsWith('#') && f.length > 2) zones.add(f[2]);
+      List<List<String>> table(String name) => [
+            for (final line in File('/usr/share/zoneinfo/$name').readAsLinesSync())
+              if (!line.startsWith('#')) line.split('\t'),
+          ];
+      final countries = {for (final f in table('iso3166.tab')) if (f.length > 1) f[0]: f[1]};
+      for (final f in table('zone.tab')) {
+        if (f.length > 2) zones[f[2]] = countries[f[0]] ?? '';
       }
     } catch (_) {}
-    // Kolkata is listed under India's own line; keep the familiar names too.
-    for (final z in ['Asia/Kolkata', 'Europe/London']) {
-      if (!zones.contains(z)) zones.add(z);
-    }
-    return zones..sort();
+    zones.putIfAbsent('Asia/Kolkata', () => 'India');
+    return [for (final e in zones.entries) (e.key, e.value)]..sort((a, b) => zoneCity(a.$1).compareTo(zoneCity(b.$1)));
   }
 
   @override

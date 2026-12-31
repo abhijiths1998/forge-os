@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crucible/app.dart';
 import 'package:crucible/backend.dart';
+import 'package:crucible/look.dart';
 import 'package:crucible/model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -147,6 +148,33 @@ void main() {
     await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
     expect(m.screen, Screen.start);
+  });
+
+  testWidgets('a time zone is found by typing its city or its country', (tester) async {
+    final (m, _) = await open(tester);
+    final field = find.descendant(of: find.byType(SearchSelect), matching: find.byType(EditableText));
+    Future<void> typed(String words) async {
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(field).controller.selection.isCollapsed, false, reason: 'the first letter replaces the name');
+      await tester.enterText(field, words);
+      await tester.pumpAndSettle();
+      // How Enter in a text field reaches Flutter on Linux.
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await typed('india');
+    expect(m.timezone, 'Asia/Kolkata');
+    expect(tester.widget<EditableText>(field).controller.text, startsWith('Kolkata, India'));
+    await typed('lond');
+    expect(m.timezone, 'Europe/London');
+    // Something that is nowhere changes nothing, and does not stay there.
+    await typed('atlantis');
+    expect(m.timezone, 'Europe/London');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(field).controller.text, startsWith('London'));
   });
 
   testWidgets('larger text still fits a small screen', (tester) async {

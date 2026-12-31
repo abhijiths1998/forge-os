@@ -84,7 +84,7 @@ class Model extends ChangeNotifier {
   Json? info;
   String? problem;
   Machine machine = const Machine();
-  List<String> zones = const [];
+  List<(String, String)> zones = const [];
   String zoneTime = '';
 
   String language = 'en_US.UTF-8';

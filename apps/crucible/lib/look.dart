@@ -131,7 +131,11 @@ class Option extends StatelessWidget {
       autofocus: autofocus,
       builder: (hover) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(color: selected ? l.selected : (hover ? l.hover : l.fill), borderRadius: BorderRadius.circular(l.radius)),
+        decoration: BoxDecoration(
+          color: selected ? l.selected : (hover ? l.hover : l.fill),
+          borderRadius: BorderRadius.circular(l.radius),
+          border: Border.all(color: selected ? l.accent : Colors.transparent, width: 2),
+        ),
         child: child,
       ),
     );
@@ -265,6 +269,108 @@ class Select<T> extends StatelessWidget {
 
         items: [for (final (v, name) in items) DropdownMenuItem(value: v, child: Text(name, overflow: TextOverflow.ellipsis))],
         onChanged: (v) => v == null ? null : onChanged(v),
+      ),
+    );
+  }
+}
+
+/// A long list to choose from: typing any part of a name narrows it down.
+class SearchSelect extends StatefulWidget {
+  const SearchSelect(this.label, {super.key, required this.value, required this.items, required this.onChanged, this.hint, this.after = '', this.autofocus = false});
+
+  final String label, value, after;
+  final String? hint;
+  final List<(String, String)> items;
+  final ValueChanged<String> onChanged;
+  final bool autofocus;
+
+  @override
+  State<SearchSelect> createState() => _SearchSelectState();
+}
+
+class _SearchSelectState extends State<SearchSelect> {
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+
+  String _name(String value) => widget.items.where((i) => i.$1 == value).firstOrNull?.$2 ?? '';
+
+  String get _chosen {
+    final name = _name(widget.value);
+    return name.isEmpty || widget.after.isEmpty ? name : '$name, ${widget.after}';
+  }
+
+  /// What is chosen, whatever was typed and left.
+  void _rest() => _text.text = _chosen;
+
+  /// The first letter typed replaces the name that stands there. After the
+  /// frame, as a click puts the cursor in it first.
+  void _all() => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      if (mounted && _focus.hasFocus && _text.text == _chosen) _text.selection = TextSelection(baseOffset: 0, extentOffset: _text.text.length);
+    })
+    ..scheduleFrame();
+
+  @override
+  void initState() {
+    super.initState();
+    _rest();
+    _focus.addListener(() {
+      _focus.hasFocus ? _all() : _rest();
+    });
+    if (widget.autofocus) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focus.requestFocus() : null);
+  }
+
+  @override
+  void didUpdateWidget(SearchSelect old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value || old.after != widget.after || old.items.length != widget.items.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _rest();
+        _all();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = Look.of(context);
+    return Labelled(
+      widget.label,
+      Listener(
+        onPointerUp: (_) => _all(),
+        child: DropdownMenu<String>(
+        controller: _text,
+        focusNode: _focus,
+        requestFocusOnTap: true,
+        enableFilter: true,
+        hintText: widget.hint,
+        expandedInsets: EdgeInsets.zero,
+        menuHeight: 360,
+        textStyle: l.body,
+        // As high as the lists beside it, whatever its button would like.
+        inputDecorationTheme: Theme.of(context).inputDecorationTheme.copyWith(constraints: BoxConstraints.tightFor(height: 48 + Theme.of(context).visualDensity.baseSizeAdjustment.dy)),
+        trailingIcon: Icon(Icons.expand_more, size: 20, color: l.dim),
+        selectedTrailingIcon: Icon(Icons.expand_less, size: 20, color: l.dim),
+        filterCallback: (all, typed) {
+          final t = typed.trim().toLowerCase();
+          final starts = [for (final e in all) if (e.label.toLowerCase().startsWith(t)) e];
+          return [...starts, for (final e in all) if (!starts.contains(e) && e.label.toLowerCase().contains(t)) e];
+        },
+        searchCallback: (all, typed) => all.isEmpty ? null : 0,
+        dropdownMenuEntries: [for (final (value, name) in widget.items) DropdownMenuEntry(value: value, label: name)],
+        onSelected: (v) {
+          if (v != null) widget.onChanged(v);
+          _focus.nextFocus();
+        },
+        ),
       ),
     );
   }

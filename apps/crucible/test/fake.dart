@@ -127,7 +127,7 @@ class FakeBackend implements Backend {
   @override
   Future<Machine> machine() async => const Machine(network: 'Wi-Fi: Home 5G', power: 'Plugged in, 82%', graphics: 'NVIDIA driver included');
   @override
-  Future<List<String>> timezones() async => ['America/New_York', 'Asia/Kolkata', 'Europe/London'];
+  Future<List<(String, String)>> timezones() async => [('Asia/Kolkata', 'India'), ('Europe/London', 'Britain (UK)'), ('America/New_York', 'United States')];
   @override
   Future<String> localTime(String zone) async => '07:31';
   @override
