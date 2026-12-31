@@ -1,11 +1,12 @@
-// Undo after saving: LibreOffice leaves pages of its own on its Undo list when
-// it writes a .pptx. However much is undone, however fast, no slide appears or
+// Undo and Redo after saving: writing a .pptx, LibreOffice adds and takes away
+// pages of its own, which must not reach either list. However much is undone, however fast, no slide appears or
 // goes that nobody touched, and it stops at the file as it was opened.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:foundry/doc/deck_session.dart';
 import 'package:foundry/doc/session.dart';
+import 'package:foundry/doc/zip.dart';
 import 'package:foundry/engine/engine.dart';
 
 import '../tool/corpus.dart';
@@ -116,7 +117,109 @@ void main() {
     await s.close();
   }, skip: noEngine, timeout: const Timeout(Duration(minutes: 3)));
 
-  test('a save does not empty Redo where it adds no pages', () async {
+  /// The notes of each slide of the file at [path], in order.
+  List<String> notesIn(String path) {
+    final zip = Zip.read(File(path).readAsBytesSync())!;
+    return [
+      for (final slide in zip.slides())
+        () {
+          final rels = zip.text(slide.replaceFirst('slides/', 'slides/_rels/') + '.rels')!;
+          final notes = RegExp(r'notesSlides/(notesSlide\d+\.xml)').firstMatch(rels)?[1];
+          if (notes == null) return '';
+          // The box of the notes, not the slide's number beside it.
+          final body = zip.text('ppt/notesSlides/$notes')!.split('<p:sp>').firstWhere((p) => p.contains('type="body"'), orElse: () => '');
+          return [for (final m in RegExp(r'<a:t>([^<]*)</a:t>').allMatches(body)) m[1]].join();
+        }(),
+    ];
+  }
+
+  /// The same of the copy kept against a crash, which is an .odp.
+  List<String> keptNotes(String path) {
+    final zip = Zip.read(File(path).readAsBytesSync())!;
+    return [
+      for (final page in zip.text('content.xml')!.split('<draw:page ').skip(1))
+        RegExp(r'<text:(?:p|span)[^>]*>([^<]+)<')
+            .allMatches(RegExp(r'<presentation:notes[ >].*?</presentation:notes>', dotAll: true).firstMatch(page)?[0] ?? '')
+            .map((m) => m[1])
+            .join(),
+    ];
+  }
+
+  // Saving a .pptx with layouts no slide uses adds pages and takes them away,
+  // which emptied Redo.
+  test('Undo and Redo both work across saves, by hand and on their own, and each file is right', () async {
+    final s = await open('redo');
+    final opened = await read(s);
+    final states = [opened];
+    for (final note in ['Asha one', 'Ben two', 'Asha three']) {
+      await s.step('notes.set', ['0', note], true);
+      states.add(await read(s));
+    }
+    var at = states.length - 1;
+    String noteAt() => states[at].first.split(' // ').last;
+    final to = '${dir.path}/redo-out.pptx';
+    final kept = File('${s.recovery.directory.path}/autosave.odp');
+    Future<void> saves(String when) async {
+      final count = s.parts.length;
+      expect(await s.save(to), null);
+      expect(notesIn(to), hasLength(count), reason: when);
+      expect(notesIn(to).first, noteAt(), reason: when);
+      expect(await read(s), states[at], reason: when);
+    }
+
+    Future<void> go(bool redo) async {
+      await s.stepBack(redo: redo);
+      at += redo ? 1 : -1;
+      expect(await read(s), states[at], reason: '${redo ? 'redo' : 'undo'} to $at');
+      // The copy kept against a crash is a save too.
+      // One already on its way may have to end first.
+      for (var i = 0; i < 100 && (!kept.existsSync() || keptNotes(kept.path).first != noteAt()); i++) {
+        await s.autosave();
+        await wait(100);
+      }
+      expect(keptNotes(kept.path), hasLength(opened.length), reason: 'the kept copy at $at');
+      expect(keptNotes(kept.path).first, noteAt(), reason: 'the kept copy at $at');
+      expect(await read(s), states[at], reason: 'after the kept copy at $at');
+    }
+
+    await saves('first');
+    await go(false);
+    await go(false);
+    await saves('two undone');
+    await go(true);
+    await saves('one redone');
+    await go(true);
+    await go(false);
+    await go(false);
+    await go(false);
+    await saves('all undone');
+    for (var i = 0; i < 3; i++) {
+      await go(true);
+    }
+    await saves('all redone');
+    await s.close();
+  }, skip: noEngine, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a theme taken back, saved, and put on again', () async {
+    final s = await open('themed');
+    final opened = await read(s);
+    await s.applyTheme('Midnight');
+    await s.stepBack();
+    final to = '${dir.path}/themed-out.pptx';
+    expect(await s.save(to), null);
+    expect(await s.history(redo: true), isNotEmpty);
+    await s.stepBack(redo: true);
+    expect(s.deck!.theme, 'Midnight');
+    expect(await read(s), opened);
+    expect(await s.save(to), null);
+    expect(Zip.read(File(to).readAsBytesSync())!.text('ppt/theme/theme1.xml'), contains('name="Midnight"'));
+    await s.stepBack();
+    expect(s.deck!.theme, isNot('Midnight'));
+    expect(await read(s), opened);
+    await s.close();
+  }, skip: noEngine, timeout: const Timeout(Duration(minutes: 3)));
+
+  test('a save does not empty Redo of a new presentation', () async {
     var s = await DocSession.open(spec, kind: DocKind.slides);
     await wait();
     await s.step('notes.set', ['0', 'first'], true);

@@ -164,14 +164,10 @@ extension DeckSession on DocSession {
   /// passes over what Foundry's steps (api) made, as another view's doing.
   Future<void> _one(bool redo) async {
     try {
-      if (redo) {
-        await api([
-          {'call': ['doc', 'getUndoManager'], 'let': 'u'},
-          {'call': ['u', 'redo']},
-        ]);
-      } else {
-        await step('undo.back', const [], false);
-      }
+      await api([
+        {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+        {'call': ['u', redo ? 'redo' : 'undo']},
+      ]);
       engine.send(['repaint']);
       notesEpoch++;
       touched();
@@ -373,6 +369,8 @@ extension DeckSession on DocSession {
   /// on opening again, new slides have their titles at the left. So the
   /// master's words are given their style's alignment before a save.
   Future<void> alignMasters() async {
+    // The save's own change, not the person's: not recorded either.
+    await step('save.begin', const [], false);
     try {
       for (var i = 0, masters = await _count('getMasterPages'); i < masters; i++) {
         final page = _page('getMasterPages', i);
@@ -393,6 +391,8 @@ extension DeckSession on DocSession {
       }
     } on StepError {
       // Then the file is as LibreOffice writes it.
+    } finally {
+      await step('save.end', const [], false);
     }
   }
 
@@ -680,35 +680,24 @@ extension DeckSession on DocSession {
     }
   }
 
+  /// The person's last change in Undo's list.
+  Future<String?> _top() async => (await history()).firstOrNull;
+
   /// Undoes (or redoes) a change of the masters, if that was the last thing
   /// done.
-  /// How many entries on top of Undo's list are saving's own, not the
-  /// person's (the engine's "undo.back" passes them over).
-  Future<int> _saves() async => int.parse((await step('undo.saves', const [], false)).single);
-
-  /// The person's last change in Undo's list.
-  Future<String?> _top() async => (await history()).skip(await _saves()).firstOrNull;
-
   Future<bool> _themeBack(bool redo) async {
     final d = deck!;
     final from = redo ? d.themeRedo : d.themeUndo;
     if (from.isEmpty || (redo ? from.last.atBefore : from.last.at) != await _top()) return false;
     final step = from.removeLast();
     final prompts = await this.step('theme.prompts', const [], false);
-    // LibreOffice's own list takes the colours back. A save has emptied what it
-    // had to redo, and then the theme is chosen again.
-    var again = false;
+    // LibreOffice's own list takes the colours back, or puts them on again.
     if (step.colours) {
-      if (!redo || (await history(redo: true)).firstOrNull == step.at) {
-        await _one(redo);
-        await settled();
-      } else {
-        again = await _colour(slideThemes[step.nameAfter]!);
-      }
+      await _one(redo);
+      await settled();
     }
     await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
     await _again(prompts);
-    if (again) step.at = await _top();
     if (step.charts.isNotEmpty) {
       await this.step('chart.paint', [
         for (final [slide, shape, series, point, was, now] in step.charts.map((l) => l.split(' '))) '$slide $shape $series $point ${redo ? now : was}',
@@ -720,7 +709,7 @@ extension DeckSession on DocSession {
     return true;
   }
 
-  /// Undo or redo: a change of several all at once, and past what saving left.
+  /// Undo or redo: a change of several all at once.
   Future<void> stepBack({bool redo = false}) => hold(() async {
         final words = typing;
         await _stepBack(redo);
@@ -739,13 +728,11 @@ extension DeckSession on DocSession {
     if (kind != DocKind.slides) return run(command);
     if (d == null) return _one(redo);
     if (await _themeBack(redo)) return;
-    // Asked together, one wait. Redo holds nothing of saving's.
-    final (list, saves) = await (history(redo: redo), redo ? Future.value(0) : _saves()).wait;
-    if (list.length <= saves) return;
-    final back = part;
+    final list = await history(redo: redo);
+    if (list.isEmpty) return;
     var times = 1;
     for (final c in d.compounds.reversed) {
-      if (c.contains(list[saves])) {
+      if (c.contains(list.first)) {
         times = c.length;
         break;
       }
@@ -754,7 +741,5 @@ extension DeckSession on DocSession {
       await _one(redo);
     }
     await settled();
-    // Pages came and went: the slide in view again.
-    if (saves > 0) setPart(back.clamp(0, parts.length - 1));
   }
 }

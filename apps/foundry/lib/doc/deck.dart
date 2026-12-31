@@ -153,8 +153,7 @@ typedef PlaceMoved = ({int slide, int shape, List<int> box, int colour, String f
 class ThemeStep {
   ThemeStep(this.at, this.before, this.after, this.nameBefore, this.nameAfter, [this.slidesBefore = const [], this.slidesAfter = const []]);
 
-  /// Anew when a redo had to choose the theme again.
-  String? at;
+  final String? at;
   /// The head of the list before, and whether [at] is an entry of the theme's.
   String? atBefore;
   bool colours = false;
