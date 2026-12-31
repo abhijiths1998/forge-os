@@ -171,7 +171,7 @@ impl Ctx {
         if matches!(action, PowerAction::Logout | PowerAction::Reboot | PowerAction::Shutdown)
             && let Some(done) = self.hub.sound("shut-down")
         {
-            let _ = tokio::time::timeout(Duration::from_millis(1500), done).await;
+            let _ = tokio::time::timeout(Duration::from_millis(2000), done).await;
         }
         match action {
             PowerAction::Suspend => manager("Suspend").await,
