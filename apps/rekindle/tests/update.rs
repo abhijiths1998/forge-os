@@ -2601,6 +2601,27 @@ fn a_new_rekindle_alone_restarts_and_needs_room_on_boot() {
 }
 
 #[test]
+fn pacman_gets_its_copy_of_forges_database_after_an_update() {
+    let s = start("syncdb");
+    let dir = s.release_21();
+    let conf = s.pc.root().join("etc/pacman.conf");
+    let with = format!("{}\n[forge-os]\nSigLevel = Optional TrustAll\nServer = file://{}\n", read(&conf), dir.display());
+    write(&conf, with);
+    let synced = s.pc.root().join("var/lib/pacman/sync/forge-os.db");
+    s.prepared();
+    assert!(s.pc.helper(&["boot-apply"], b"").status.success());
+    // The one it was worked out with has no signature: taken away again.
+    assert!(!synced.exists());
+    write(s.pc.dir.join("session"), "");
+    assert!(s.pc.helper(&["watch"], b"").status.success());
+    assert!(synced.exists(), "`pacman -Q` would warn that it does not exist");
+    // Missed, without a network say: the next start brings it.
+    std::fs::remove_file(&synced).unwrap();
+    assert!(s.pc.helper(&["watch"], b"").status.success());
+    assert!(synced.exists());
+}
+
+#[test]
 fn a_rekindle_that_only_got_a_new_number_needs_no_restart() {
     let s = start("own-number");
     let rekindle = |v: &str| package(&s.pk, "rekindle", v, &[("usr/share/rekindle-test", v.as_bytes())], &[]);
