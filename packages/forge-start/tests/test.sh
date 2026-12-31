@@ -121,6 +121,7 @@ done < <(grep -o "set default='[^']*'" <<<"$out" | cut -d\' -f2)
 for d in 1 "1>2" "Windows Boot Manager"; do
     is "a default of $d keeps GRUB's own menu" has "$(GRUB_ACTUAL_DEFAULT=$d names)" "submenu 'Advanced options"
 done
+is "no loading text" hasnt "$(names)" "echo"
 is "a saved id is renamed" hasnt "$(GRUB_ACTUAL_DEFAULT=gnulinux-simple-abcd-1234 names)" "submenu "
 is "top level kernel is first (Rekindle's choice)" test "$(titles "$(TOP=linux-lts names)")" = \
     $'Forge OS (Linux 6.18.71 LTS)\nForge OS, newest kernel (7.3.11)'
@@ -232,6 +233,11 @@ is "own theme kept" test "$(theme_for GRUB_THEME=/x/theme.txt)" = /x/theme.txt
 is "own background kept" test "$(theme_for GRUB_BACKGROUND=/x.png)" = none
 rm "$T/cfg/grub/themes/forge/theme.txt"
 is "no theme, no setting" test "$(theme_for :)" = none
+
+# The firmware's own list stays out of the menu, unless it was asked for.
+bootnext_for() { (eval "$1"; . ./forge-start.cfg; echo "$GRUB_DISABLE_BOOTNEXT"); }
+is "no firmware entries" test "$(bootnext_for :)" = true
+is "firmware entries when asked for" test "$(bootnext_for GRUB_DISABLE_BOOTNEXT=false)" = false
 
 # Every splash that Rekindle knows as shipped, forge-start knows too.
 for h in $(sed -n '/^const OLD/,/];/p' ../../apps/rekindle/src/root/screen.rs | grep -o '[0-9a-f]\{64\}') \

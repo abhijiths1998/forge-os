@@ -67,6 +67,8 @@ named=$(printf '%s\n' "$raw" | awk -v map="$map" -v q="'" '
         }
         rest = substr(head, RSTART)
         kind = (id ~ /-recovery-/) ? "recovery" : (id ~ /-fallback-/) ? "fallback" : ""
+        # "Loading Linux ..." in white on black, between the menu and the splash.
+        for (i = 2; i <= size; i++) if (block[i] ~ /^[ \t]*echo[ \t]/) block[i] = ""
         if (first == "") { first = k; firstid = id }
         # The first kernel is at the top already, under its own id.
         else if (k == first && kind == "" && id ~ /-advanced-/) {
@@ -77,6 +79,7 @@ named=$(printf '%s\n' "$raw" | awk -v map="$map" -v q="'" '
         if (inside && adv != "") alias[adv ">" id] = id
         print "menuentry " q title(k, id == firstid, kind) rest
         for (i = 2; i <= size; i++) {
+            if (block[i] == "") continue
             if (inside) sub(/^\t/, "", block[i])
             print block[i]
         }

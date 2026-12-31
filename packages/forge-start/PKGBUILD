@@ -2,7 +2,7 @@
 # with plain names in the start menu (docs/FORGE-2.1.md, "Start, login and
 # lock"). The pictures are made by draw.sh and committed.
 pkgname=forge-start
-pkgver=2.1.0
+pkgver=2.1.1
 pkgrel=1
 pkgdesc="Forge OS's start menu and boot splash"
 arch=('any')
