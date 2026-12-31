@@ -75,5 +75,5 @@ $('sets').onchange=e=>{const i=e.target.dataset.id;if(e.target.value)state.own[i
 $('vol').oninput=()=>{if(gain)gain.gain.value=volume()};
 $('copy').onclick=async()=>{$('text').textContent=words();try{await navigator.clipboard.writeText(words());$('copy').textContent='Copied: paste it to Claude'}catch{$('copy').textContent='Select the line below'}setTimeout(()=>$('copy').textContent='Copy my choice',3000)};
 let day=0;$('day').onclick=async()=>{const mine=++day;for(const i of ['start','notification','device-in','volume','volume','screenshot','finished','charger','lock','unlock','device-out','empty-bin','shut-down']){if(mine!==day)return;const t=play(i);await new Promise(r=>setTimeout(r,Math.min(t*600+250,1900)))}};
-show();shape=make(state.voice,'start');length=1;started=-1e9;draw();shape&&new ResizeObserver(()=>draw()).observe($('wave'));
+show();shape=make(state.voice,'start')[0];length=1;started=-1e9;draw();shape&&new ResizeObserver(()=>draw()).observe($('wave'));
 }</script></body></html>
