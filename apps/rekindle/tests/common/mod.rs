@@ -434,6 +434,11 @@ impl Computer {
     /// Publishes a release: `new` packages are built for it, `keep` names stay
     /// as the release before had them. `live` are the applications.
     pub fn publish(&self, version: &str, new: &[PathBuf], keep: &[&str], previous: Option<&str>) -> PathBuf {
+        self.publish_sources(version, new, keep, previous, &format!("hash-{version}"))
+    }
+
+    /// The same, with the hash of the sources the new packages are built from.
+    pub fn publish_sources(&self, version: &str, new: &[PathBuf], keep: &[&str], previous: Option<&str>, hash: &str) -> PathBuf {
         let tag = format!("v{version}");
         let dir = self.dir.join("feed").join(&tag);
         std::fs::create_dir_all(&dir).unwrap();
@@ -446,7 +451,7 @@ impl Computer {
             let to = dir.join(p.file_name().unwrap());
             std::fs::copy(p, &to).unwrap();
             let name = to.file_name().unwrap().to_str().unwrap().rsplitn(4, '-').nth(3).unwrap().to_string();
-            built.push_str(&format!("{name} hash-{version}\n"));
+            built.push_str(&format!("{name} {hash}\n"));
             files.push(to);
         }
         ok(Command::new("repo-add").arg("--quiet").arg(dir.join("forge-os.db.tar.gz")).args(&files));

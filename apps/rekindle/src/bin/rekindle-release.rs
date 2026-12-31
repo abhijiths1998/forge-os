@@ -396,6 +396,12 @@ fn manifest(dir: &Path, rest: &[&str]) -> Res {
         let info = pkginfo(&path)?;
         let name = one(&info, "pkgname", &path)?;
         let hash = built.get(&name).ok_or_else(|| format!("{name} was not asked for"))?;
+        let old = previous.as_ref().and_then(|r| r.packages.iter().find(|p| p.name == name).map(|p| (r, p)));
+        let since = match old {
+            Some((r, p)) if p.source == *hash && p.since.is_empty() => r.version.clone(),
+            Some((_, p)) if p.source == *hash => p.since.clone(),
+            _ => version.to_string(),
+        };
         let libs = info.get("depend").into_iter().flatten().filter(|d| d.contains(".so=")).cloned().collect();
         let needs = needs(&path, &dir.join(".libraries"))?;
         packages.push(Package {
@@ -404,6 +410,7 @@ fn manifest(dir: &Path, rest: &[&str]) -> Res {
             optional: optional.contains(&name.as_str()),
             live: live.contains(&name.as_str()),
             source: hash.clone(),
+            since,
             libs,
             needs,
             name,

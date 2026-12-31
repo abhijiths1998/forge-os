@@ -198,6 +198,7 @@ fn work(
             blocked: &state.blocked,
             waits: &waits,
             nvidia: super::uses_nvidia(sys),
+            installed: &installed,
         };
         let worked = plan::work_out(&run, &ask).map_err(|w| match w {
             Why::Waiting(s) | Why::Other(s) => Fail::Other(s),
@@ -226,7 +227,8 @@ fn work(
         state.save(sys)?;
     };
     // Something replaced or removed on the way is not a small matter.
-    let restart = worked.restart || found.removes_something(sys, &config, &db)?;
+    // So is a chosen clean-up, which may change what starts.
+    let restart = worked.restart || asked.is_some() || found.removes_something(sys, &config, &db)?;
     if found.room(sys, &worked, restart, without_undo)? {
         state.kept.clear();
     }
@@ -649,7 +651,7 @@ impl Found {
         let (images, biggest) = boot_images(sys);
         let new_images = worked.coming.iter().map(|l| plan::name_of(l)).any(|n| {
             n.starts_with("linux") || n.starts_with("nvidia") || n.ends_with("-ucode") || n == "mkinitcpio" || n == "systemd"
-                // Its hooks make every start-up image again.
+                // A new restart screen makes every start-up image again.
                 || n == "rekindle"
         });
 

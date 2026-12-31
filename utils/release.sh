@@ -42,6 +42,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_NAME="${FORGE_GITHUB_REPO:-abhijiths1998/forge-os}"
 OUT="${FORGE_RELEASE_OUT:-$ROOT/de/target/release-feed}"
 LIVE="etch daymark cinder bloomery prospector ingot patina quench diecast weld smelter striker firstheat meniscus forge-games"
+# Rekindle too: rebuilt for every version, and an update applies it at once
+# only where its sources are the ones already installed (rekindle: plan.rs).
+LIVE="$LIVE rekindle"
 
 die() { echo "release: $*" >&2; exit 1; }
 # >>> shared with the publishing helper

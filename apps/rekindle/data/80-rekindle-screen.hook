@@ -1,6 +1,5 @@
-# Before 90-mkinitcpio-install.hook, which makes the start-up images that hold
-# the restart screen: rekindle-screen.initcpio, a file of this package among
-# the ones that hook watches, is what makes it run.
+# Puts the current restart screen in place; if it changed, the helper makes the
+# start-up images that hold it again.
 [Trigger]
 Operation = Install
 Operation = Upgrade
