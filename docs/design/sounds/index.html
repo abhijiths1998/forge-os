@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Forge OS sounds</title>
-<meta name="claude:search" content="A sound sheet for the Forge OS desktop: sixteen system sounds in three styles, played by pressing them. A person listens, picks a style, can swap or silence single sounds, and copies the choice. Dark indigo page with a large live waveform. Also known as a sound theme preview or soundboard.">
+<meta name="claude:search" content="A sound sheet for the Forge OS desktop: sixteen system sounds in three sets cut from real recordings: water and birds, kalimba and wood, chimes and bells. A person listens, picks a style, can swap or silence single sounds, and copies the choice. Dark indigo page with a large live waveform. Also known as a sound theme preview or soundboard.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700&display=swap">
 <style>
@@ -31,28 +31,34 @@ footer{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-block:30px
 footer button{background:var(--accent);color:#11132a;font-weight:700;padding-inline:20px}
 footer .quiet{background:var(--panel);color:var(--ink)}
 label{display:flex;gap:10px;align-items:center;min-height:44px}input{accent-color:var(--accent);width:150px;height:24px}
+#src{max-width:80ch;margin-bottom:44px}
 #text{white-space:pre-wrap;user-select:all;flex-basis:100%;color:var(--soft)}
 </style></head><body>
-<header><div class="in"><h1>Forge OS sounds</h1><p>Pick a style, then press any sound to hear it. A single sound can come from another style, or be silent.</p>
+<header><div class="in"><h1>Forge OS sounds</h1><p>All real recordings, nothing generated. Pick a set, then press any sound to hear it. A single sound can come from another set, or be silent.</p>
 <div id="now" aria-live="polite">Press a sound</div><canvas id="wave" aria-hidden="true"></canvas></div></header>
 <main><div id="voices"></div><div id="sets"></div>
-<footer><button id="copy">Copy my choice</button><button id="day" class="quiet">Play a day in one go</button><label for="vol">Volume <input id="vol" type="range" min="0" max="100" value="70"></label><div id="text"></div></footer></main>
-<script src="forge-sounds.js"></script>
+<footer><button id="copy">Copy my choice</button><button id="day" class="quiet">Play a day in one go</button><label for="vol">Volume <input id="vol" type="range" min="0" max="100" value="70"></label><div id="text"></div></footer>
+<h2>Where they were recorded</h2><p id="src">Water drops: a suikinkutsu, a jar buried in the garden of the Enkō-ji temple in Kyoto, where falling drops ring (Fg2). Birds: a garden in Abuja (Akum20) and an oriental magpie-robin in Assam (Saurmandal). Sea on rocks (earthcalling), bubbles and knocks on wood (stephan). All public domain or CC0, from Wikimedia Commons. Kalimba from Kenya, wood blocks, log drum, hand chimes and Nepalese hand bells: Versilian Community Sample Library, CC0.</p></main>
 <script>{
-const $=i=>document.getElementById(i),key='forge-sounds-1',ids=Object.keys(SOUNDS),made={};
-let state={voice:'water',own:{}},ctx,gain,shape=null,started=0,length=1,playing=0;
+const VOICES={water:{name:'Water and birds',about:'Drops in a temple garden, birds, the sea'},wood:{name:'Kalimba and wood',about:'A thumb piano, knocks, a log drum'},bells:{name:'Chimes and bells',about:'Hand chimes and small bells from Nepal'}};
+const S=(group,o)=>Object.fromEntries(Object.entries(o).map(([i,name])=>[i,{name,group}]));
+const SOUNDS={...S('Session',{'start':'Sign in','shut-down':'Shut down and restart','lock':'Lock','unlock':'Unlock'}),...S('Messages',{'notification':'Notification','urgent':'Important notification','alarm':'Alarm and timer','finished':'Finished (an update, a long copy)'}),...S('Devices',{'device-in':'Device connected','device-out':'Device removed','charger':'Charger plugged in','battery-low':'Battery almost empty'}),...S('Small ones',{'screenshot':'Screenshot','volume':'Volume step','refused':'Not possible','empty-bin':'Bin emptied'})};
+const $=i=>document.getElementById(i),key='forge-sounds-2',ids=Object.keys(SOUNDS),made={};
+let state={voice:'water',own:{}},ctx,gain,shape=null,started=0,length=1,playing=0,last;
 try{const s=JSON.parse(localStorage.getItem(key));if(s&&VOICES[s.voice])state={voice:s.voice,own:s.own||{}}}catch{}
 const voiceOf=id=>state.own[id]||state.voice;
 const save=()=>{try{localStorage.setItem(key,JSON.stringify(state))}catch{}};
-const make=(v,id)=>made[v+id]||=render(v,id);
+const file=(v,id)=>made[v+id]||=fetch(v+'/'+id+'.mp3').then(r=>{if(!r.ok)throw r.status;return r.arrayBuffer()});
+const sound=async(v,id)=>{const k='b'+v+id;return made[k]||=await ctx.decodeAudioData((await file(v,id)).slice(0))};
 const volume=()=>($('vol').value/70)**1.5;
-function play(id,v=voiceOf(id)){
+async function play(id,v=voiceOf(id)){
   if(v==='none'){$('now').textContent=SOUNDS[id].name+': silent';return 0}
-  ctx||=new AudioContext({sampleRate:RATE});if(!gain){gain=ctx.createGain();gain.connect(ctx.destination)}
+  ctx||=new AudioContext();if(!gain){gain=ctx.createGain();gain.connect(ctx.destination)}
   ctx.resume();gain.gain.value=volume();
-  const ears=make(v,id),b=ctx.createBuffer(2,ears[0].length,RATE);ears.forEach((e,i)=>b.copyToChannel(e,i));
-  const n=ctx.createBufferSource();n.buffer=b;n.connect(gain);n.start();
-  $('now').textContent=SOUNDS[id].name+' · '+VOICES[v].name;shape=ears[0];length=b.duration;started=performance.now();
+  let b;try{b=await sound(v,id)}catch{$('now').textContent='This sound could not be loaded. Reload the page.';return 0}
+  if(last){try{last.stop()}catch{}}
+  const n=last=ctx.createBufferSource();n.buffer=b;n.connect(gain);n.start();
+  $('now').textContent=SOUNDS[id].name+' · '+VOICES[v].name;shape=b.getChannelData(0);length=b.duration;started=performance.now();
   document.querySelectorAll('.row').forEach(r=>r.classList.toggle('on',r.dataset.id===id));
   cancelAnimationFrame(playing);draw();return b.duration}
 function draw(){
@@ -60,13 +66,13 @@ function draw(){
   if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
   const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);if(!shape)return;
   const at=(performance.now()-started)/1000/length,bars=Math.floor(w/6),step=Math.floor(shape.length/bars);
-  for(let i=0;i<bars;i++){let p=0;for(let j=i*step;j<(i+1)*step;j+=3)p=Math.max(p,Math.abs(shape[j]));
+  for(let i=0;i<bars;i++){let p=0;for(let j=i*step;j<(i+1)*step;j+=2)p=Math.max(p,Math.abs(shape[j]));
     const t=Math.max(3,Math.sqrt(p/.5)*h*.9);g.fillStyle=i/bars<at?'#f6cfa8':'#7f8ef5';g.beginPath();g.roundRect(i*6,(h-t)/2,4,t,2);g.fill()}
   if(at<1)playing=requestAnimationFrame(draw)}
 function show(){
   $('voices').innerHTML=Object.entries(VOICES).map(([v,x])=>`<button data-v="${v}" aria-pressed="${v===state.voice}"><b>${x.name}</b><span>${x.about}</span></button>`).join('');
   const groups=[...new Set(ids.map(i=>SOUNDS[i].group))];
-  $('sets').innerHTML=groups.map(g=>`<h2>${g}</h2><div class="set">${ids.filter(i=>SOUNDS[i].group===g).map(i=>`<div class="row ${voiceOf(i)==='none'?'off':''}" data-id="${i}"><button data-id="${i}">${SOUNDS[i].name}</button><select id="s-${i}" data-id="${i}" aria-label="Style of ${SOUNDS[i].name}"><option value="">As above</option>${Object.entries(VOICES).map(([v,x])=>`<option value="${v}">${x.name}</option>`).join('')}<option value="none">Silent</option></select></div>`).join('')}</div>`).join('');
+  $('sets').innerHTML=groups.map(g=>`<h2>${g}</h2><div class="set">${ids.filter(i=>SOUNDS[i].group===g).map(i=>`<div class="row ${voiceOf(i)==='none'?'off':''}" data-id="${i}"><button data-id="${i}">${SOUNDS[i].name}</button><select id="s-${i}" data-id="${i}" aria-label="Set of ${SOUNDS[i].name}"><option value="">As above</option>${Object.entries(VOICES).map(([v,x])=>`<option value="${v}">${x.name}</option>`).join('')}<option value="none">Silent</option></select></div>`).join('')}</div>`).join('');
   ids.forEach(i=>$('s-'+i).value=state.own[i]||'')}
 const words=()=>`Sounds: ${VOICES[state.voice].name}`+Object.entries(state.own).map(([i,v])=>`; ${SOUNDS[i].name}: ${v==='none'?'silent':VOICES[v].name}`).join('');
 $('voices').onclick=e=>{const b=e.target.closest('button');if(!b)return;state.voice=b.dataset.v;save();show();play('start',state.voice)};
@@ -74,6 +80,7 @@ $('sets').onclick=e=>{const b=e.target.closest('button');if(b)play(b.dataset.id)
 $('sets').onchange=e=>{const i=e.target.dataset.id;if(e.target.value)state.own[i]=e.target.value;else delete state.own[i];save();show();$('s-'+i).focus();play(i)};
 $('vol').oninput=()=>{if(gain)gain.gain.value=volume()};
 $('copy').onclick=async()=>{$('text').textContent=words();try{await navigator.clipboard.writeText(words());$('copy').textContent='Copied: paste it to Claude'}catch{$('copy').textContent='Select the line below'}setTimeout(()=>$('copy').textContent='Copy my choice',3000)};
-let day=0;$('day').onclick=async()=>{const mine=++day;for(const i of ['start','notification','device-in','volume','volume','screenshot','finished','charger','lock','unlock','device-out','empty-bin','shut-down']){if(mine!==day)return;const t=play(i);await new Promise(r=>setTimeout(r,Math.min(t*600+250,1900)))}};
-show();shape=make(state.voice,'start')[0];length=1;started=-1e9;draw();shape&&new ResizeObserver(()=>draw()).observe($('wave'));
+let day=0;$('day').onclick=async()=>{const mine=++day;for(const i of ['start','notification','device-in','volume','volume','screenshot','finished','charger','lock','unlock','device-out','empty-bin','shut-down']){if(mine!==day)return;const t=await play(i);await new Promise(r=>setTimeout(r,Math.min(t*750+350,3300)))}};
+show();new ResizeObserver(()=>draw()).observe($('wave'));
+(async()=>{try{const b=await new OfflineAudioContext(2,1,48000).decodeAudioData((await file(state.voice,'start')).slice(0));shape||=b.getChannelData(0);if(!started){started=-1e9;draw()}}catch{}})();
 }</script></body></html>
