@@ -55,6 +55,24 @@ void main() {
     return s;
   }
 
+  test('a presentation without a single shape is saved', () async {
+    final s = await open('bare');
+    for (final pages in ['getDrawPages', 'getMasterPages']) {
+      final all = [{'call': ['doc', pages], 'let': 'pages'}];
+      final count = (await s.api([...all, {'call': ['pages', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+      for (var i = 0; i < count; i++) {
+        final page = [...all, {'call': ['pages', 'getByIndex', i], 'let': 'page'}];
+        for (var left = (await s.api([...page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int; left > 0; left--) {
+          await s.api([...page, {'call': ['page', 'getByIndex', 0], 'let': 'shape'}, {'call': ['page', 'remove', {r'$ref': 'shape'}]}]);
+        }
+      }
+    }
+    await expectLater(s.step('save.begin', const [], false), throwsA(isA<StepError>()), reason: 'the case this is about');
+    expect(await s.save('${dir.path}/bare-saved.pptx'), null);
+    expect(File('${dir.path}/bare-saved.pptx').lengthSync(), greaterThan(1000));
+    await s.close();
+  }, skip: noEngine, timeout: const Timeout(Duration(minutes: 2)));
+
   for (final quick in [true, false]) {
     test('notes and saves, then twenty undos ${quick ? 'at once' : 'one by one'}', () async {
       final s = await open('o$quick');

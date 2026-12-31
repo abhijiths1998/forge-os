@@ -430,11 +430,22 @@ extension DeckSession on DocSession {
     }
   }
 
+  /// What follows is not the person's doing and stays out of Undo's list, or
+  /// (true) is theirs again. Where LibreOffice can't be told so (a presentation
+  /// without a single shape), the work goes on: a save must never fail for it.
+  Future<void> _recording(bool on) async {
+    try {
+      await step(on ? 'save.end' : 'save.begin', const [], false);
+    } on StepError {
+      // Then the change is in the list.
+    }
+  }
+
   /// LibreOffice's change of theme passes tables' lines over: those of the
   /// themed tables go from the colours [was] to the colours [now] here. Not
   /// recorded for Undo, which comes by here too.
   Future<void> _themeTables(List<int> was, List<int> now) async {
-    await step('save.begin', const [], false);
+    await _recording(false);
     try {
       final pages = await _count('getDrawPages');
       if (pages == 0) return;
@@ -457,7 +468,7 @@ extension DeckSession on DocSession {
         });
       }
     } finally {
-      await step('save.end', const [], false);
+      await _recording(true);
     }
   }
 
@@ -554,7 +565,7 @@ extension DeckSession on DocSession {
   /// master's words are given their style's alignment before a save.
   Future<void> alignMasters() async {
     // The save's own change, not the person's: not recorded either.
-    await step('save.begin', const [], false);
+    await _recording(false);
     try {
       for (var i = 0, masters = await _count('getMasterPages'); i < masters; i++) {
         final page = _page('getMasterPages', i);
@@ -576,7 +587,7 @@ extension DeckSession on DocSession {
     } on StepError {
       // Then the file is as LibreOffice writes it.
     } finally {
-      await step('save.end', const [], false);
+      await _recording(true);
     }
   }
 
