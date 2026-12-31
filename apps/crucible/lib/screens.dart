@@ -310,8 +310,15 @@ List<Widget> _preview(BuildContext context, Model m) {
   if (m.mode == 'beside' && m.besideBlocked == null && win != null) {
     final forge = m.forgeGb * gb;
     final left = (win['size'] as int) - forge;
-    after.add(('Windows and your files, ${sizeText(left)}', left, 'windows'));
-    after.add(('$osName, ${m.forgeGb} GB', forge, 'forge'));
+    // Everything else on the disk stays where it is.
+    for (final b in before) {
+      if (b.$3 != 'windows') {
+        after.add(b);
+        continue;
+      }
+      after.add(('Windows and your files, ${sizeText(left)}', left, 'windows'));
+      after.add(('$osName, ${m.forgeGb} GB', forge, 'forge'));
+    }
   } else if (m.mode == 'erase') {
     after.add(('$osName, ${sizeText(size)}', size, 'forge'));
   } else {

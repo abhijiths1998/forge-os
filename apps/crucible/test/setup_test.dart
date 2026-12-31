@@ -19,11 +19,11 @@ const walls = '../../de/session/wallpapers/ForgeStillWater/contents/times';
 Future<List<Json>> shipped() => LiveBackend(environment: {'FORGE_GROUPS': '../../packages/forge-groups/groups.json'}).groups();
 
 Future<(Model, FakeBackend)> open(WidgetTester tester,
-    {Size size = const Size(1280, 800), bool dark = true, bool? still, bool atStart = false, int? accent, List<Json> offered = const []}) async {
+    {Size size = const Size(1280, 800), bool dark = true, bool? still, bool atStart = false, int? accent, List<Json> offered = const [], int windowsGb = 999}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final backend = FakeBackend()..offered = offered;
+  final backend = FakeBackend()..offered = offered..windowsGb = windowsGb;
   final model = Model(backend);
   addTearDown(model.dispose);
   await model.load(poll: false);
@@ -240,6 +240,14 @@ void main() {
     await tester.drag(find.byType(Slider), const Offset(900, 0));
     await tester.pumpAndSettle();
     expect(m.forgeGb, 420);
+  });
+
+  testWidgets('free space beside Windows is in both bars', (tester) async {
+    final (m, _) = await open(tester, windowsGb: 800);
+    await m.next();
+    await tester.pumpAndSettle();
+    expect(m.mode, 'beside');
+    expect(find.textContaining('Free, '), findsNWidgets(2));
   });
 
   testWidgets('install: progress raises the sun, and the key must be written down', (tester) async {

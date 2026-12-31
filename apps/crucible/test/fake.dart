@@ -27,6 +27,7 @@ class FakeBackend implements Backend {
   String? secureBoot;
   List<String> taken = ['power', 'kvm'];
   Json shrink = {'state': 'possible', 'keep': 570 * gb};
+  int windowsGb = 999;
   String? planError;
   final installs = <(Json, String)>[];
   final keyboards = <String>[];
@@ -55,7 +56,7 @@ class FakeBackend implements Backend {
         'disks': _order([
           _disk('/dev/nvme0n1', 'Samsung SSD 990', 1000 * gb, '1 TB', [
             _part('/dev/nvme0n1p1', gb ~/ 10, '100 MB', 'vfat', esp: true),
-            _part('/dev/nvme0n1p3', 999 * gb, '999 GB', 'ntfs'),
+            _part('/dev/nvme0n1p3', windowsGb * gb, '$windowsGb GB', 'ntfs'),
           ]),
           _disk('/dev/nvme1n1', 'Crucial P3', 500 * gb, '500 GB', []),
           _disk('/dev/sda', 'USB Stick', 32 * gb, '32 GB', [], excluded: 'boot_medium', why: 'It is the stick this system started from.'),
