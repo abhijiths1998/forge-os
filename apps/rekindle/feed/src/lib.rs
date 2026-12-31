@@ -69,6 +69,10 @@ pub struct Package {
     /// A hash of the sources it was built from, for the release tool.
     #[serde(default)]
     pub source: String,
+    /// The Forge version since which the sources are the same: a later rebuild
+    /// only gave it a new number. Empty means unknown.
+    #[serde(default)]
+    pub since: String,
     /// The versioned libraries it names, for the release tool.
     #[serde(default)]
     pub libs: Vec<String>,

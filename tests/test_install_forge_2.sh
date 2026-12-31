@@ -37,9 +37,11 @@ P
 file() { printf 'install -Dm%s /dev/stdin "$pkgdir%s" <<<"old %s"\n' "${2:-644}" "$1" "$1"; }
 
 # Everything the new packages depend on, as one stand-in, except two so that
-# the installer has something to ask pacman for.
+# the installer has something to ask pacman for. Never one of the packages
+# themselves: pacman -Q would take the stand-in for it.
+own=$(for f in "$OUT"/pkgs/*.pkg.tar.zst; do bsdtar -xOqf "$f" .PKGINFO | sed -n 's/^pkgname = //p'; done)
 deps=$(for f in "$OUT"/pkgs/*.pkg.tar.zst; do bsdtar -xOqf "$f" .PKGINFO | sed -n 's/^depend = //p'; done | sort -u |
-    grep -vxE 'noto-fonts-emoji|whisper-cpp|hearth|forge-games|firebrand-daemon|neovim|emacs-wayland' | sed 's/[<>].*//' | tr '\n' ' ')
+    sed 's/[<>].*//' | grep -vxF -e "$own" -e noto-fonts-emoji -e whisper-cpp -e neovim -e emacs-wayland | tr '\n' ' ')
 mkpkg deps-stand-in "provides=($deps)" ""
 mkpkg forge-arcade "" "$(file /usr/bin/forge-arcade 755); $(file /usr/lib/forge-arcade/data/a); $(file /usr/share/applications/org.forgeos.arcade.desktop)"
 mkpkg forge-browser "" "$(file /usr/bin/forge-browser 755); $(file /usr/share/applications/org.forgeos.browser.desktop)"
@@ -108,6 +110,8 @@ old_machine() {
     chmod -R u+w "$R" "$H" 2>/dev/null || true
     rm -rf "$R" "$H"
     mkdir -p "$R"/var/{lib/pacman,log,cache/pacman/pkg}
+    # pacman makes one for a package's scriptlet; a real machine has it already.
+    mkdir -m 1777 "$R/tmp"
     fakeroot -- /usr/bin/pacman --config "$T/pacman.conf" --root "$R" --dbpath "$R/var/lib/pacman" \
         --logfile "$R/var/log/pacman.log" --noconfirm -U "$T"/pkgs/*.pkg.tar.zst >/dev/null
     local f
@@ -281,10 +285,9 @@ check "Hearth's own portals.conf" grep -q "ScreenCast=forge" "$R/usr/lib/hearth/
 check "the portal's name starts the session helper" grep -qx "Exec=/usr/bin/hearth-session portal-backend" \
     "$R/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.forge.service"
 check "portal drop-in" has "$R/usr/lib/systemd/user/xdg-desktop-portal.service.d/50-hearth.conf"
-check "streamer drop-in" grep -qx "ExecStart=/usr/bin/hearth-session portal-wlr" \
-    "$R/usr/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf"
-check "streamer's chooser" grep -qx "chooser_cmd=/usr/bin/hearth-portal choose" \
-    "$R/usr/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
+# Hearth streams shares itself: nothing sets up xdg-desktop-portal-wlr.
+check "no streamer drop-in" test ! -e "$R/usr/lib/systemd/user/xdg-desktop-portal-wlr.service.d/50-hearth.conf"
+check "no streamer chooser" test ! -e "$R/usr/lib/hearth/xdg/xdg-desktop-portal-wlr/config"
 check "no system-wide streamer config" test ! -e "$R/etc/xdg/xdg-desktop-portal-wlr"
 check "broker unit" has "$R/usr/lib/systemd/user/touchstone.service"
 check "the session wants the broker" grep -q "Wants=.*touchstone.service" "$R/usr/lib/systemd/user/hearth-session.target"

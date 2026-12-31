@@ -120,6 +120,9 @@ for u in "$D"/session/systemd/*.{service,target,timer}; do
 done
 # The wallpaper rotation timer runs for every user (it does nothing until
 # wallpapers.toml asks for a rotation).
+# pacman's graphical tool has an update notifier of its own: not beside Updates.
+install -Dm644 "$D/session/autostart-off/pamac-tray.conf" \
+    "$r/lib/systemd/user/app-pamac\\x2dtray@autostart.service.d/50-forge.conf"
 install -d "$r/lib/systemd/user/timers.target.wants"
 ln -sf ../forge-wallpaper-rotate.timer "$r/lib/systemd/user/timers.target.wants/forge-wallpaper-rotate.timer"
 install -Dm644 "$D/session/pam/forge-lock" "${dest}/etc/pam.d/forge-lock"

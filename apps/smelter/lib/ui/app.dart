@@ -302,7 +302,13 @@ class _Page extends StatelessWidget {
           if (i.refusal.isNotEmpty)
             _card(
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(foreign ? 'This file cannot be installed here' : 'Smelter cannot install this', style: body.copyWith(fontWeight: FontWeight.w700)),
+                  Text(
+                      i.needs.isNotEmpty
+                          ? 'Wine is needed first'
+                          : foreign
+                              ? 'This file cannot be installed here'
+                              : 'Smelter cannot install this',
+                      style: body.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
                   _bullets([i.refusal], Icons.block_rounded, p.negative),
                 ]),
@@ -346,6 +352,10 @@ class _Page extends StatelessWidget {
           child: Row(children: [
             Expanded(child: Text(c.note, style: small)),
             _Button(palette: p, label: i.installable ? 'Cancel' : 'Close', onTap: c.home),
+            if (i.needs.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              _Button(palette: p, label: 'Install Wine', filled: true, onTap: c.installNeeded),
+            ],
             if (c.result != null && c.result!.launch.isNotEmpty) ...[
               const SizedBox(width: 8),
               _Button(palette: p, label: 'Open installed', onTap: () => c.open(c.result!)),

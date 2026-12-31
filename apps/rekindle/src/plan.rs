@@ -40,6 +40,8 @@ pub struct Ask<'a> {
     pub waits: &'a Waits,
     /// A card here runs on NVIDIA's driver.
     pub nvidia: bool,
+    /// The Forge version installed here.
+    pub installed: &'a str,
 }
 
 #[derive(Debug, Default)]
@@ -231,13 +233,20 @@ pub fn work_out(pacman: &Pacman, ask: &Ask) -> Result<Worked, Why> {
         }
     }
     // Only applications, all from Forge, need no restart. Anything else, and
-    // anything unsure, does. So does Rekindle, whatever a release says: its
-    // hooks make the start-up images again.
+    // anything unsure, does. Rekindle is rebuilt for every version: it is one
+    // of them only when what is installed here has the very same sources.
     w.restart = !w.coming.iter().all(|l| {
-        is_ours(l) && name_of(l) != "rekindle" && ask.release.packages.iter().any(|p| p.live && p.name == name_of(l))
+        is_ours(l)
+            && ask.release.packages.iter().any(|p| {
+                p.live && p.name == name_of(l) && (p.name != "rekindle" || unchanged_since(p, ask.installed))
+            })
     });
 
     Ok(w)
+}
+
+fn unchanged_since(p: &feed::Package, installed: &str) -> bool {
+    !p.since.is_empty() && !installed.is_empty() && feed::compare(installed, &p.since).is_ge()
 }
 
 const X_WAITS: &str = "The system's updates wait: they need a new X server, which can't load the NVIDIA driver held on this computer.";

@@ -199,6 +199,8 @@ start, get online and run the setup about 0.9 GB. The ISO of November is 5.2 GB.
   compositor, the shell, the daemon and other parts in use by the session. An update of Forge apps alone, whose dependencies
   are all met by what is installed, is applied at once after the click: the app gets its new version
   the next time it is opened. Unsure means restart.
+  Rekindle is rebuilt for every version; it is applied like an app only when the computer already has the very
+  same sources of it (`since` in `release.json`). A new restart screen or a chosen clean-up still restarts.
 - The page says what it is: which parts, how large, and whether a restart is needed. The snapshot is
   made in both cases.
 

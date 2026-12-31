@@ -100,6 +100,9 @@ Future<Info> inspect(String path, Env env) async {
   return info;
 }
 
+/// Offered when a Windows program is opened and there is no Wine.
+const winePackage = 'wine-staging';
+
 /// What can be done with it on this system.
 Future<void> _decide(Info info, Env env) async {
   final foreign = info.format == Format.deb || info.format == Format.rpm;
@@ -170,7 +173,11 @@ Future<void> _decide(Info info, Env env) async {
       case Format.exe || Format.msi:
         info.warnings.add('A Windows program can read and change your files. Wine is not a sandbox. '
             'Only continue if you trust where this came from. It is not put in a box.');
-        need('wine', 'Running Windows programs needs Wine. Install the wine package, then open this file again.');
+        if (env.which('wine') == null) {
+          // The same Wine the Gaming group brings, so the two never clash.
+          if (env.which('pamac') != null) info.needs = winePackage;
+          throw Refused('This Windows program needs Wine, which is not installed.');
+        }
         info.steps = [
           'Make a separate Wine folder just for this program.',
           'Run it there. An installer shows its own windows: follow them.',

@@ -2256,14 +2256,17 @@ fn the_restart_screen_learns_to_show_it_unless_it_was_changed() {
     write(&at, "my own\n");
     screen();
     assert_eq!(read(&at), "my own\n");
+    assert_eq!(called(&s.pc, "mkinitcpio -P"), 0);
     write(&at, read(data.join("../tests/common/forge-os.script.2026-10")));
     screen();
     assert_eq!(read(&at), new);
-    // The images that hold the screen are made after it: rekindle brings a
-    // file that mkinitcpio's hook watches, and runs before that hook.
+    // The images that hold the screen are made again, only when it changed: a
+    // file under usr/lib/initcpio would have pacman do it at every upgrade.
+    assert_eq!(called(&s.pc, "mkinitcpio -P"), 1);
+    screen();
+    assert_eq!(called(&s.pc, "mkinitcpio -P"), 1);
     let build = read(data.join("../PKGBUILD"));
-    assert!(build.contains("usr/lib/initcpio/install/rekindle-screen") && build.contains("80-rekindle-screen.hook"));
-    assert!("80-rekindle-screen.hook" < "90-mkinitcpio-install.hook");
+    assert!(!build.contains("usr/lib/initcpio") && build.contains("80-rekindle-screen.hook"));
     assert!(read(data.join("80-rekindle-screen.hook")).contains("rekindle-root screen"));
 }
 
@@ -2595,6 +2598,46 @@ fn a_new_rekindle_alone_restarts_and_needs_room_on_boot() {
     let (ok, st) = s.pc.client(&["apply", "--no-restart"]);
     assert!(Command::new("umount").arg(&boot).status().unwrap().success());
     assert!(!ok && st["error"].as_str().unwrap().contains("/boot"), "{st}");
+}
+
+#[test]
+fn pacman_gets_its_copy_of_forges_database_after_an_update() {
+    let s = start("syncdb");
+    let dir = s.release_21();
+    let conf = s.pc.root().join("etc/pacman.conf");
+    let with = format!("{}\n[forge-os]\nSigLevel = Optional TrustAll\nServer = file://{}\n", read(&conf), dir.display());
+    write(&conf, with);
+    let synced = s.pc.root().join("var/lib/pacman/sync/forge-os.db");
+    s.prepared();
+    assert!(s.pc.helper(&["boot-apply"], b"").status.success());
+    // The one it was worked out with has no signature: taken away again.
+    assert!(!synced.exists());
+    write(s.pc.dir.join("session"), "");
+    assert!(s.pc.helper(&["watch"], b"").status.success());
+    assert!(synced.exists(), "`pacman -Q` would warn that it does not exist");
+    // Missed, without a network say: the next start brings it.
+    std::fs::remove_file(&synced).unwrap();
+    assert!(s.pc.helper(&["watch"], b"").status.success());
+    assert!(synced.exists());
+}
+
+#[test]
+fn a_rekindle_that_only_got_a_new_number_needs_no_restart() {
+    let s = start("own-number");
+    let rekindle = |v: &str| package(&s.pk, "rekindle", v, &[("usr/share/rekindle-test", v.as_bytes())], &[]);
+    let others = ["etch", "cinder", "hearth"];
+    s.pc.install(&[rekindle("1-1")]);
+    s.pc.publish_sources("2.0.1", &[rekindle("1-2")], &others, Some("2.0"), "code");
+    s.pc.publish_sources("2.0.2", &[rekindle("1-3")], &others, Some("2.0.1"), "code");
+    // This computer is on 2.0, from before those sources.
+    assert_eq!(s.pc.client(&["check"]).1["available"]["restart"], true);
+    write(s.pc.root().join("usr/share/rekindle/version"), "2.0.1\n");
+    assert_eq!(s.pc.client(&["check"]).1["available"]["restart"], false);
+    s.ready();
+    let (ok, st) = s.pc.client(&["apply"]);
+    assert!(ok && st["state"] == "updated", "{st}");
+    assert!(s.pc.installed().contains("rekindle 1-3"));
+    assert!(!s.pc.root().join("system-update").is_symlink());
 }
 
 #[test]

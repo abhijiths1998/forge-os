@@ -423,6 +423,21 @@ class _LauncherState extends State<Launcher> {
       if (words == null && lower.length >= 2 && ('find a wallpaper'.contains(lower)))
         LauncherItem(leading: _glyph(style, 'image'), title: 'Find a wallpaper', subtitle: 'Patina', run: () => s.runRole('wallpapers')),
     ];
+    // As the start menu's button: found by "lock" and "lock screen".
+    if (words == null && lower.length >= 3 && 'lock screen'.startsWith(lower)) {
+      final item = LauncherItem(
+        leading: _glyph(style, 'lock'),
+        title: 'Lock',
+        subtitle: 'Lock the screen',
+        run: () {
+          s.closePopup();
+          s.comp(const Request.lock());
+        },
+      );
+      // Its whole name, or no app starts that way: Enter locks.
+      final first = lower == 'lock' || lower == 'lock screen' || !_apps().any((a) => a.name.toLowerCase().startsWith(lower));
+      items.insert(first ? 0 : items.length, item);
+    }
     // (A question is not a command, when it can be asked.)
     if (items.isEmpty && q.isNotEmpty && words == null && !(_canAsk && readsLikeQuestion(q))) {
       items.add(LauncherItem(leading: _glyph(style, 'terminal'), title: q, subtitle: 'Run this command', run: () => s.run(q)));

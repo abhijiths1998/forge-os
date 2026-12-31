@@ -347,6 +347,7 @@ impl Client {
         self.pacman(&config, &["-Sy"]).map_err(|s| Why::Other(plan::plain(&s)))?;
         let root = State::load(&self.sys);
         let run = |args: &[&str]| self.pacman(&config, args);
+        let installed = self.sys.installed_version();
         let ask = Ask {
             release,
             channel,
@@ -354,8 +355,11 @@ impl Client {
             blocked: &root.blocked,
             waits: &root.waits,
             nvidia: root::uses_nvidia(&self.sys),
+            installed: &installed,
         };
-        let worked = plan::work_out(&run, &ask)?;
+        let mut worked = plan::work_out(&run, &ask)?;
+        // A clean-up chosen with this update is done with the restart's trial.
+        worked.restart |= self.choice_to_send().is_some();
         Ok((config, worked))
     }
 

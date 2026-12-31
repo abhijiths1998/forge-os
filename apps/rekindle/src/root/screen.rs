@@ -17,7 +17,8 @@ const OLD: [&str; 4] = [
 ];
 
 /// Run by a pacman hook when Rekindle is installed or upgraded. The start-up
-/// images are made again after it, also by a hook. Never fails.
+/// images are made again only when the theme in them changed: a new number on
+/// Rekindle alone must not rebuild them on a running computer. Never fails.
 pub fn screen(sys: &Sys) {
     let at = sys.path(THEME);
     let Ok(have) = std::fs::File::open(&at).and_then(crate::feed::sha256_of) else { return };
@@ -25,7 +26,12 @@ pub fn screen(sys: &Sys) {
         return;
     }
     match write_atomic(&at, NEW.as_bytes()) {
-        Ok(()) => println!("The restart screen now shows how far an update is."),
+        Ok(()) => {
+            println!("The restart screen now shows how far an update is.");
+            if let Err(e) = sys.run("mkinitcpio", &["-P"]) {
+                println!("The start-up images could not be made again, so the screen changes later: {e}");
+            }
+        }
         Err(e) => println!("The restart screen could not be updated: {e}"),
     }
 }

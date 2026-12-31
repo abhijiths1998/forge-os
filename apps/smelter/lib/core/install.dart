@@ -93,6 +93,34 @@ class Engine {
     throw Refused('${failed ?? '$tool failed'} (exit $code). ${last.join(' ')}'.trim());
   }
 
+  /// Installs a repository package the way Bloomery does: pamac asks for the
+  /// password itself. A failure is said in one plain sentence.
+  Future<void> installTool(String package, Say say) async {
+    final lines = <String>[];
+    void heard(String line) {
+      // Outside a terminal it says it can't ask there; the desktop asks.
+      if (line.contains('textual authentication agent')) return;
+      lines.add(line.toLowerCase());
+      say(line);
+    }
+
+    await _run('pamac', ['install', package, '--no-confirm'], heard, mustSucceed: false);
+    // What is there now says more than the exit code.
+    final found = await env.run('/usr/bin/pacman', ['-Q', '--', package]);
+    if (found.exitCode == 0) return;
+    final all = lines.join('\n');
+    bool has(List<String> words) => words.any(all.contains);
+    if (has(['not authorized', 'authorization failed', 'authentication failed', 'not permitted'])) {
+      throw Refused('Nothing was installed: the password was not given.');
+    }
+    if (has(['could not resolve', "couldn't resolve", 'failed to retrieve', 'failed retrieving', 'failed to download',
+      'failed to synchronize', 'network is unreachable', 'timed out'])) {
+      throw Refused('The download failed. Check the internet connection and try again.');
+    }
+    if (has(['unable to lock', 'db.lck'])) throw Refused('Another install is running. Try again when it has finished.');
+    throw Refused('Wine was not installed. Try again, or install it in Bloomery.');
+  }
+
   /// The file, copied where nothing else can swap it while we work.
   Future<File> _private(Info info, Directory stage) async {
     final base = info.path.split('/').last.replaceAll(RegExp(r'[^A-Za-z0-9._+-]'), '_');
