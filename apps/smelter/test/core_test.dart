@@ -369,7 +369,35 @@ void main() {
       expect((await look('doc.msi', msi(installer: false))).format, Format.unknown);
       final bare = Box(wine: false);
       addTearDown(bare.dispose);
-      expect((await inspect(bare.file('a.exe', exe()), bare.env)).refusal, contains('needs Wine'));
+      final info = await inspect(bare.file('a.exe', exe()), bare.env);
+      expect(info.refusal, contains('needs Wine'));
+      // Without pamac there is nothing to offer.
+      expect(info.needs, isEmpty);
+    });
+
+    test('without Wine it can be installed, with the password asked by pamac', () async {
+      final bare = Box(wine: false);
+      addTearDown(bare.dispose);
+      bare.stub('pamac', r': > "$HOME/installed"');
+      bare.stub('pacman', r'[ "$1" = -Q ] && [ -e "$HOME/installed" ] || exit 1', system: true);
+      final info = await inspect(bare.file('a.exe', exe()), bare.env);
+      expect(info.needs, 'wine-staging');
+      expect(info.refusal, isNot(contains('wine package')));
+      await Engine(bare.env).installTool(info.needs, quiet);
+      expect(bare.calls, contains('pamac install wine-staging --no-confirm'));
+    });
+
+    test('a refused password and no internet are said plainly', () async {
+      final bare = Box(wine: false);
+      addTearDown(bare.dispose);
+      for (final (said, told) in [
+        ('Error: Authorization failed', 'password was not given'),
+        ('error: failed retrieving file core.db: Could not resolve host', 'Check the internet connection'),
+      ]) {
+        bare.stub('pamac', 'echo "$said"; exit 1');
+        await expectLater(Engine(bare.env).installTool('wine-staging', quiet),
+            throwsA(isA<Refused>().having((e) => e.reason, 'reason', contains(told))));
+      }
     });
   });
 

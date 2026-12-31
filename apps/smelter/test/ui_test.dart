@@ -60,6 +60,18 @@ void main() {
     expect(find.text('Close'), findsOneWidget);
   });
 
+  testWidgets('a Windows program without Wine offers to install it', (tester) async {
+    final c = await open(tester, () => Info('/x/a.exe', Format.exe, 10)
+      ..name = 'a'
+      ..refusal = 'This Windows program needs Wine, which is not installed.'
+      ..needs = 'wine-staging');
+    await c.openFile('/x/a.exe');
+    await tester.pumpAndSettle();
+    expect(find.text('Wine is needed first'), findsOneWidget);
+    expect(find.text('Install Wine'), findsOneWidget);
+    expect(find.text('Run installer'), findsNothing);
+  });
+
   Future<Controller> sheet(WidgetTester tester, {String format = 'appimage', String problem = ''}) async {
     tester.view.physicalSize = const Size(980, 720);
     tester.view.devicePixelRatio = 1;

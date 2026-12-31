@@ -256,6 +256,19 @@ class Controller extends ChangeNotifier {
     await open(m);
   }
 
+  /// Installs what the file needs, then reads it again.
+  Future<void> installNeeded() async {
+    final wanted = info!.needs, path = info!.path;
+    var done = false;
+    await _work('Installing Wine', (say) async {
+      await engine.installTool(wanted, say);
+      done = true;
+    });
+    if (!done) return;
+    stage = Stage.home;
+    await openFile(path);
+  }
+
   Future<void> installAlternative(Alternative a) => _work('Installing ${a.name} from ${a.source}', (say) async {
         result = await engine.installAlternative(info!, a, say);
         stage = Stage.done;

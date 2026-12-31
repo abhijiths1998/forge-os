@@ -133,6 +133,9 @@ class Info {
 
   /// Why it can't be installed, or empty.
   String refusal = '';
+
+  /// A package that would take the refusal away, offered as a button.
+  String needs = '';
   List<Choice> choices = [];
 
   /// Set when something else of the same name is installed already.
