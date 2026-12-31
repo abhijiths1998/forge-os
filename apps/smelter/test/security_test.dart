@@ -70,6 +70,14 @@ void main() {
       expect(info.script, contains('evil'));
     });
 
+    test('the same record twice is read, two answers are refused', () {
+      // "18 path=usr/bin/a\n": the length counts itself.
+      List<int> rec(String v) => utf8.encode('${v.length + 9} path=$v\n');
+      final one = rec('usr/bin/a'), other = rec('usr/bin/b');
+      expect(paxRecords(Uint8List.fromList([...one, ...one])), {'path': 'usr/bin/a'});
+      expect(() => paxRecords(Uint8List.fromList([...one, ...other])), throwsA(isA<Refused>()));
+    });
+
     test('this system\'s own packages are not refused', () async {
       final cache = Directory('/var/cache/pacman/pkg');
       if (!cache.existsSync()) return;

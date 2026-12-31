@@ -226,7 +226,7 @@ const _paxKeys = {
 
 /// "length key=value\n" records.
 Map<String, String> paxRecords(Uint8List data) {
-  final out = <String, String>{};
+  final out = <String, String>{}, raw = <String, String>{};
   Never broken() => throw Refused('The archive has a broken extended header.');
   var i = 0;
   while (i < data.length) {
@@ -241,7 +241,10 @@ Map<String, String> paxRecords(Uint8List data) {
     if (!_paxKeys.contains(key) && !key.startsWith('SCHILY.xattr.') && !key.startsWith('LIBARCHIVE.xattr.')) {
       throw Refused('The archive uses an extended header Smelter does not accept (${clean(key, 60)}).');
     }
-    if (out.containsKey(key)) broken();
+    final value = latin1.decode(record.sublist(eq + 1));
+    // bsdtar, which converts packages to this, writes a file's capabilities
+    // twice. The same again says nothing new; two answers are refused.
+    if ((raw[key] ??= value) != value) broken();
     out[key] = utf8.decode(record.sublist(eq + 1), allowMalformed: true);
     i += n;
   }
