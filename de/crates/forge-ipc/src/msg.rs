@@ -201,6 +201,10 @@ pub enum Request {
     FocusAnswer { window: u32, open: Option<bool> },
     FocusClearRecord,
     SetDark { enabled: bool },
+    /// One of the system sounds, by id. `preview`: asked for by hand, so it
+    /// plays whatever is switched off; else only as forge.toml, Do Not
+    /// Disturb and the rest allow.
+    PlaySound { id: String, preview: bool },
     Media { action: MediaAction },
     NotificationDismiss { id: u32 },
     NotificationAction { id: u32, action: String },

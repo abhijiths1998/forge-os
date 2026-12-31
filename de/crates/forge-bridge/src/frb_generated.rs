@@ -1990,6 +1990,7 @@ const _: fn() = || {
         let _: Vec<crate::api::config_mirror::WindowRule> = Config.window_rules;
         let _: crate::api::config_mirror::FocusSettings = Config.focus;
         let _: Vec<crate::api::config_mirror::FocusProfile> = Config.focus_profiles;
+        let _: crate::api::config_mirror::SoundSettings = Config.sounds;
     }
     {
         let DaemonState = None::<forge_ipc::msg::DaemonState>.unwrap();
@@ -2506,6 +2507,10 @@ const _: fn() = || {
         crate::api::mirror::Request::SetDark { enabled } => {
             let _: bool = enabled;
         }
+        crate::api::mirror::Request::PlaySound { id, preview } => {
+            let _: String = id;
+            let _: bool = preview;
+        }
         crate::api::mirror::Request::Media { action } => {
             let _: crate::api::mirror::MediaAction = action;
         }
@@ -2566,6 +2571,12 @@ const _: fn() = || {
         let _: bool = Search.files;
         let _: Vec<String> = Search.skip;
         let _: String = Search.model;
+    }
+    {
+        let SoundSettings = None::<crate::api::config_mirror::SoundSettings>.unwrap();
+        let _: bool = SoundSettings.enabled;
+        let _: u32 = SoundSettings.volume;
+        let _: Vec<String> = SoundSettings.off;
     }
     {
         let SystemStats = None::<forge_ipc::msg::SystemStats>.unwrap();
@@ -3289,6 +3300,7 @@ impl SseDecode for crate::api::config_mirror::Config {
         let mut var_focus = <crate::api::config_mirror::FocusSettings>::sse_decode(deserializer);
         let mut var_focusProfiles =
             <Vec<crate::api::config_mirror::FocusProfile>>::sse_decode(deserializer);
+        let mut var_sounds = <crate::api::config_mirror::SoundSettings>::sse_decode(deserializer);
         return crate::api::config_mirror::Config {
             general: var_general,
             appearance: var_appearance,
@@ -3307,6 +3319,7 @@ impl SseDecode for crate::api::config_mirror::Config {
             window_rules: var_windowRules,
             focus: var_focus,
             focus_profiles: var_focusProfiles,
+            sounds: var_sounds,
         };
     }
 }
@@ -5032,14 +5045,22 @@ impl SseDecode for crate::api::mirror::Request {
                 };
             }
             57 => {
+                let mut var_id = <String>::sse_decode(deserializer);
+                let mut var_preview = <bool>::sse_decode(deserializer);
+                return crate::api::mirror::Request::PlaySound {
+                    id: var_id,
+                    preview: var_preview,
+                };
+            }
+            58 => {
                 let mut var_action = <crate::api::mirror::MediaAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Media { action: var_action };
             }
-            58 => {
+            59 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 return crate::api::mirror::Request::NotificationDismiss { id: var_id };
             }
-            59 => {
+            60 => {
                 let mut var_id = <u32>::sse_decode(deserializer);
                 let mut var_action = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::NotificationAction {
@@ -5047,31 +5068,31 @@ impl SseDecode for crate::api::mirror::Request {
                     action: var_action,
                 };
             }
-            60 => {
+            61 => {
                 return crate::api::mirror::Request::NotificationClearAll;
             }
-            61 => {
+            62 => {
                 let mut var_action = <crate::api::mirror::PowerAction>::sse_decode(deserializer);
                 return crate::api::mirror::Request::Power { action: var_action };
             }
-            62 => {
+            63 => {
                 let mut var_target = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperSet { target: var_target };
             }
-            63 => {
+            64 => {
                 return crate::api::mirror::Request::WallpaperNext;
             }
-            64 => {
+            65 => {
                 return crate::api::mirror::Request::WallpaperPrev;
             }
-            65 => {
+            66 => {
                 let mut var_folder = <Option<String>>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperList { folder: var_folder };
             }
-            66 => {
+            67 => {
                 return crate::api::mirror::Request::WallpaperCurrent;
             }
-            67 => {
+            68 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 let mut var_favourite = <bool>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperFavourite {
@@ -5079,11 +5100,11 @@ impl SseDecode for crate::api::mirror::Request {
                     favourite: var_favourite,
                 };
             }
-            68 => {
+            69 => {
                 let mut var_path = <String>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperPalette { path: var_path };
             }
-            69 => {
+            70 => {
                 let mut var_source = <String>::sse_decode(deserializer);
                 let mut var_query = <String>::sse_decode(deserializer);
                 let mut var_anime = <bool>::sse_decode(deserializer);
@@ -5095,7 +5116,7 @@ impl SseDecode for crate::api::mirror::Request {
                     page: var_page,
                 };
             }
-            70 => {
+            71 => {
                 let mut var_item = <forge_ipc::msg::OnlineItem>::sse_decode(deserializer);
                 return crate::api::mirror::Request::WallpaperDownload { item: var_item };
             }
@@ -5174,6 +5195,20 @@ impl SseDecode for crate::api::mirror::SnapEdge {
             7 => crate::api::mirror::SnapEdge::Center,
             8 => crate::api::mirror::SnapEdge::Restore,
             _ => unreachable!("Invalid variant for SnapEdge: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::config_mirror::SoundSettings {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_volume = <u32>::sse_decode(deserializer);
+        let mut var_off = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::config_mirror::SoundSettings {
+            enabled: var_enabled,
+            volume: var_volume,
+            off: var_off,
         };
     }
 }
@@ -6241,6 +6276,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::Con
             self.0.window_rules.into_into_dart().into_dart(),
             self.0.focus.into_into_dart().into_dart(),
             self.0.focus_profiles.into_into_dart().into_dart(),
+            self.0.sounds.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -7401,39 +7437,45 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
             crate::api::mirror::Request::SetDark { enabled } => {
                 [56.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::mirror::Request::PlaySound { id, preview } => [
+                57.into_dart(),
+                id.into_into_dart().into_dart(),
+                preview.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::mirror::Request::Media { action } => {
-                [57.into_dart(), action.into_into_dart().into_dart()].into_dart()
+                [58.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::NotificationDismiss { id } => {
-                [58.into_dart(), id.into_into_dart().into_dart()].into_dart()
+                [59.into_dart(), id.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::NotificationAction { id, action } => [
-                59.into_dart(),
+                60.into_dart(),
                 id.into_into_dart().into_dart(),
                 action.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::mirror::Request::NotificationClearAll => [60.into_dart()].into_dart(),
+            crate::api::mirror::Request::NotificationClearAll => [61.into_dart()].into_dart(),
             crate::api::mirror::Request::Power { action } => {
-                [61.into_dart(), action.into_into_dart().into_dart()].into_dart()
+                [62.into_dart(), action.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WallpaperSet { target } => {
-                [62.into_dart(), target.into_into_dart().into_dart()].into_dart()
+                [63.into_dart(), target.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::WallpaperNext => [63.into_dart()].into_dart(),
-            crate::api::mirror::Request::WallpaperPrev => [64.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperNext => [64.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperPrev => [65.into_dart()].into_dart(),
             crate::api::mirror::Request::WallpaperList { folder } => {
-                [65.into_dart(), folder.into_into_dart().into_dart()].into_dart()
+                [66.into_dart(), folder.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::mirror::Request::WallpaperCurrent => [66.into_dart()].into_dart(),
+            crate::api::mirror::Request::WallpaperCurrent => [67.into_dart()].into_dart(),
             crate::api::mirror::Request::WallpaperFavourite { path, favourite } => [
-                67.into_dart(),
+                68.into_dart(),
                 path.into_into_dart().into_dart(),
                 favourite.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::mirror::Request::WallpaperPalette { path } => {
-                [68.into_dart(), path.into_into_dart().into_dart()].into_dart()
+                [69.into_dart(), path.into_into_dart().into_dart()].into_dart()
             }
             crate::api::mirror::Request::WallpaperSearch {
                 source,
@@ -7441,7 +7483,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
                 anime,
                 page,
             } => [
-                69.into_dart(),
+                70.into_dart(),
                 source.into_into_dart().into_dart(),
                 query.into_into_dart().into_dart(),
                 anime.into_into_dart().into_dart(),
@@ -7449,7 +7491,7 @@ impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::mirror::Request> {
             ]
             .into_dart(),
             crate::api::mirror::Request::WallpaperDownload { item } => {
-                [70.into_dart(), item.into_into_dart().into_dart()].into_dart()
+                [71.into_dart(), item.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -7567,6 +7609,28 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::mirror::SnapEdge>>
     for crate::api::mirror::SnapEdge
 {
     fn into_into_dart(self) -> FrbWrapper<crate::api::mirror::SnapEdge> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::config_mirror::SoundSettings> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.0.enabled.into_into_dart().into_dart(),
+            self.0.volume.into_into_dart().into_dart(),
+            self.0.off.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::config_mirror::SoundSettings>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::config_mirror::SoundSettings>>
+    for crate::api::config_mirror::SoundSettings
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::config_mirror::SoundSettings> {
         self.into()
     }
 }
@@ -8357,6 +8421,7 @@ impl SseEncode for crate::api::config_mirror::Config {
         <Vec<crate::api::config_mirror::WindowRule>>::sse_encode(self.window_rules, serializer);
         <crate::api::config_mirror::FocusSettings>::sse_encode(self.focus, serializer);
         <Vec<crate::api::config_mirror::FocusProfile>>::sse_encode(self.focus_profiles, serializer);
+        <crate::api::config_mirror::SoundSettings>::sse_encode(self.sounds, serializer);
     }
 }
 
@@ -9664,50 +9729,55 @@ impl SseEncode for crate::api::mirror::Request {
                 <i32>::sse_encode(56, serializer);
                 <bool>::sse_encode(enabled, serializer);
             }
-            crate::api::mirror::Request::Media { action } => {
+            crate::api::mirror::Request::PlaySound { id, preview } => {
                 <i32>::sse_encode(57, serializer);
+                <String>::sse_encode(id, serializer);
+                <bool>::sse_encode(preview, serializer);
+            }
+            crate::api::mirror::Request::Media { action } => {
+                <i32>::sse_encode(58, serializer);
                 <crate::api::mirror::MediaAction>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::NotificationDismiss { id } => {
-                <i32>::sse_encode(58, serializer);
+                <i32>::sse_encode(59, serializer);
                 <u32>::sse_encode(id, serializer);
             }
             crate::api::mirror::Request::NotificationAction { id, action } => {
-                <i32>::sse_encode(59, serializer);
+                <i32>::sse_encode(60, serializer);
                 <u32>::sse_encode(id, serializer);
                 <String>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::NotificationClearAll => {
-                <i32>::sse_encode(60, serializer);
+                <i32>::sse_encode(61, serializer);
             }
             crate::api::mirror::Request::Power { action } => {
-                <i32>::sse_encode(61, serializer);
+                <i32>::sse_encode(62, serializer);
                 <crate::api::mirror::PowerAction>::sse_encode(action, serializer);
             }
             crate::api::mirror::Request::WallpaperSet { target } => {
-                <i32>::sse_encode(62, serializer);
+                <i32>::sse_encode(63, serializer);
                 <String>::sse_encode(target, serializer);
             }
             crate::api::mirror::Request::WallpaperNext => {
-                <i32>::sse_encode(63, serializer);
-            }
-            crate::api::mirror::Request::WallpaperPrev => {
                 <i32>::sse_encode(64, serializer);
             }
-            crate::api::mirror::Request::WallpaperList { folder } => {
+            crate::api::mirror::Request::WallpaperPrev => {
                 <i32>::sse_encode(65, serializer);
+            }
+            crate::api::mirror::Request::WallpaperList { folder } => {
+                <i32>::sse_encode(66, serializer);
                 <Option<String>>::sse_encode(folder, serializer);
             }
             crate::api::mirror::Request::WallpaperCurrent => {
-                <i32>::sse_encode(66, serializer);
+                <i32>::sse_encode(67, serializer);
             }
             crate::api::mirror::Request::WallpaperFavourite { path, favourite } => {
-                <i32>::sse_encode(67, serializer);
+                <i32>::sse_encode(68, serializer);
                 <String>::sse_encode(path, serializer);
                 <bool>::sse_encode(favourite, serializer);
             }
             crate::api::mirror::Request::WallpaperPalette { path } => {
-                <i32>::sse_encode(68, serializer);
+                <i32>::sse_encode(69, serializer);
                 <String>::sse_encode(path, serializer);
             }
             crate::api::mirror::Request::WallpaperSearch {
@@ -9716,14 +9786,14 @@ impl SseEncode for crate::api::mirror::Request {
                 anime,
                 page,
             } => {
-                <i32>::sse_encode(69, serializer);
+                <i32>::sse_encode(70, serializer);
                 <String>::sse_encode(source, serializer);
                 <String>::sse_encode(query, serializer);
                 <bool>::sse_encode(anime, serializer);
                 <u32>::sse_encode(page, serializer);
             }
             crate::api::mirror::Request::WallpaperDownload { item } => {
-                <i32>::sse_encode(70, serializer);
+                <i32>::sse_encode(71, serializer);
                 <forge_ipc::msg::OnlineItem>::sse_encode(item, serializer);
             }
             _ => {
@@ -9796,6 +9866,15 @@ impl SseEncode for crate::api::mirror::SnapEdge {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::config_mirror::SoundSettings {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.enabled, serializer);
+        <u32>::sse_encode(self.volume, serializer);
+        <Vec<String>>::sse_encode(self.off, serializer);
     }
 }
 

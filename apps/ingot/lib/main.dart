@@ -150,7 +150,9 @@ class _FilesAppState extends State<FilesApp> {
   }
 
   Future<void> _emptyTrash() async {
-    if (await confirm(_ctx, _p, 'Empty the trash?', 'Everything in it is deleted for good.', 'Empty')) c.empty();
+    if (!await confirm(_ctx, _p, 'Empty the trash?', 'Everything in it is deleted for good.', 'Empty') || !await c.empty()) return;
+    // The desktop's sound for it, where there is one.
+    Process.run('hearthctl', ['sound', 'empty-bin']).then((_) {}, onError: (_) {});
   }
 
   void _properties() {

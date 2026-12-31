@@ -42,6 +42,25 @@ pub struct Config {
     pub focus: FocusSettings,
     /// Focus's profiles, `[[focus_profiles]]`.
     pub focus_profiles: Vec<FocusProfile>,
+    /// The system's sounds (hearth-daemon).
+    pub sounds: SoundSettings,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct SoundSettings {
+    pub enabled: bool,
+    /// 0 to 100, under the computer's own volume.
+    pub volume: u32,
+    /// The sounds left out, by id ("lock", "device-in"…); a name that isn't
+    /// one is ignored.
+    pub off: Vec<String>,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        SoundSettings { enabled: true, volume: 70, off: vec!["lock".into(), "unlock".into()] }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -552,6 +571,7 @@ impl Default for Config {
             autostart: Vec::new(),
             focus: FocusSettings::default(),
             focus_profiles: default_focus_profiles(),
+            sounds: SoundSettings::default(),
             window_rules: vec![
                 WindowRule { app_id: "org.forgeos.calc*".into(), float: Some(true), center: Some(true), ..Default::default() },
                 WindowRule { app_id: "pavucontrol".into(), float: Some(true), size: Some((720, 520)), center: Some(true), ..Default::default() },

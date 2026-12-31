@@ -50,7 +50,7 @@ pub fn local(value: &str) -> Option<PathBuf> {
 
 /// A regular file's bytes, if it is no larger than allowed. What else the name
 /// may lead to is looked at without being opened.
-fn read(path: &Path) -> Option<Vec<u8>> {
+pub fn read(path: &Path) -> Option<Vec<u8>> {
     let held = OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(path).ok()?;
     let meta = held.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE {

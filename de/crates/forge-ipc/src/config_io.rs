@@ -474,6 +474,16 @@ mod power_tests {
     }
 
     #[test]
+    fn a_file_without_sounds_gets_the_defaults() {
+        let c = Config::parse("[effects]\nblur = true\n").unwrap();
+        assert_eq!(c.sounds, SoundSettings::default());
+        assert_eq!((c.sounds.enabled, c.sounds.volume), (true, 70));
+        assert_eq!(c.sounds.off, ["lock", "unlock"]);
+        let c = Config::parse("[sounds]\noff = [\"volume\", \"not-a-sound\"]\n").unwrap();
+        assert_eq!((c.sounds.enabled, c.sounds.off.len()), (true, 2));
+    }
+
+    #[test]
     fn idle_timers_follow_power_source() {
         let c = Config::default();
         assert_eq!(c.power.idle_timers(&c.idle, false), (600, 900, 0));

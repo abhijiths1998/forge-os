@@ -84,6 +84,41 @@ void main() {
     expect(glassLook('', true, tierFile: '${dir.path}/none'), 'liquid');
   });
 
+  testWidgets('system sounds: each has a switch, and a change is saved', (tester) async {
+    final m = (await tester.runAsync(() => open('[sounds]\noff = ["lock", "kept-as-it-is"]\n')))!;
+    tester.view.physicalSize = const Size(900, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(theme: m.palette.materialTheme(), home: Scaffold(body: ListenableBuilder(listenable: m, builder: (_, _) => SingleChildScrollView(child: SoundPage(m: m))))));
+    expect(m.config.sounds.volume, 70);
+    for (final id in systemSounds.keys) {
+      expect(find.byKey(ValueKey('sound-$id')), findsOneWidget);
+    }
+    // The save starts on a timer of the test's clock, and each of its steps
+    // needs the real one and then the test's again.
+    Future<void> saved() async {
+      await tester.pump(afterSave);
+      for (var i = 0; i < 300 && !m.saved; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(m.saved, isTrue);
+    }
+
+    Finder switchOf(String id) => find.descendant(of: find.byKey(ValueKey('sound-$id')), matching: find.byType(Switch));
+    expect(tester.widget<Switch>(switchOf('lock')).value, isFalse);
+    expect(tester.widget<Switch>(switchOf('volume')).value, isTrue);
+    await tester.tap(switchOf('volume'));
+    await tester.tap(switchOf('lock'));
+    await saved();
+    expect(toml.readAsStringSync(), contains('off = ["kept-as-it-is", "volume"]'));
+    await tester.tap(find.widgetWithText(SwitchListTile, 'System sounds'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('sound-volume')), findsNothing);
+    await saved();
+    expect(toml.readAsStringSync(), contains('enabled = false'));
+  });
+
   group('forge.toml', () {
     test('a change is saved and the rest of the file\'s values are kept', () async {
       final m = await open('autostart = ["mine --flag"]\n[keybinds]\n"Super+Z" = "spawn zed"\n[panel]\nstyle = "pills"\n');

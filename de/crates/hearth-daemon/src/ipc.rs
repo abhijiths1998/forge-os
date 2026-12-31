@@ -146,7 +146,15 @@ impl Ctx {
                 self.audio.set_volume(target)?;
                 self.osd_volume_if_same(now, target);
             }
-            Request::ChangeVolume { delta } => self.change_volume(delta).await?,
+            // The keys (the slider sets a level): one tick at the new volume.
+            Request::ChangeVolume { delta } => {
+                self.change_volume(delta).await?;
+                self.hub.sound("volume");
+            }
+            Request::PlaySound { id, preview: true } => self.hub.preview(&id)?,
+            Request::PlaySound { id, preview: false } => {
+                self.hub.sound(&id);
+            }
             Request::SetMuted { muted } => self.audio.set_muted(muted)?,
             Request::ToggleMute => self.audio.set_muted(!self.audio.latest().sink_muted)?,
             Request::SetMicMuted { muted } => self.audio.set_mic_muted(muted)?,

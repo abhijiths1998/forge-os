@@ -1049,7 +1049,9 @@ impl Client {
             Phase::Failed => self.notify("updates", "The update was not installed", &root.message),
             // Applications applied at once were seen being applied.
             _ if root.live => Ok(()),
-            _ => self.notify(
+            // The one that is heard: an update that went through.
+            _ => self.notify_with(
+                "string:sound-name:complete",
                 "updates",
                 &format!("You are on Forge {}", self.sys.installed_version()),
                 if root.undo { "If something is not right, you can go back for 14 days." } else { "The update went well." },
@@ -1079,12 +1081,16 @@ impl Client {
     /// Quiet, and opening that page of Temper if asked. It waits for that in a
     /// unit of its own so that the caller can end.
     fn notify(&self, page: &str, head: &str, text: &str) -> Result<(), String> {
+        self.notify_with("boolean:suppress-sound:true", page, head, text)
+    }
+
+    fn notify_with(&self, hint: &str, page: &str, head: &str, text: &str) -> Result<(), String> {
         if !self.sys.is_real() {
             return self.sys.run("notify-send", &[head, text]).map(|_| ());
         }
-        let script = "a=$(notify-send -a Forge -i org.forgeos.temper -h boolean:suppress-sound:true -A open=Open -- \"$1\" \"$2\") && [ \"$a\" = open ] && exec temper --page \"$3\"";
+        let script = "a=$(notify-send -a Forge -i org.forgeos.temper -h \"$4\" -A open=Open -- \"$1\" \"$2\") && [ \"$a\" = open ] && exec temper --page \"$3\"";
         let mut c = Command::new("/usr/bin/systemd-run");
-        c.args(["--user", "--collect", "--quiet", "--property=KillMode=process", "--", "/usr/bin/sh", "-c", script, "sh", head, text, page]);
+        c.args(["--user", "--collect", "--quiet", "--property=KillMode=process", "--", "/usr/bin/sh", "-c", script, "sh", head, text, page, hint]);
         output(&mut c).map(|_| ())
     }
 }

@@ -311,8 +311,10 @@ fn save_screenshot(
     crate::capture::save_png(rgba, rect.size.w as u32, rect.size.h as u32, path)?;
     tracing::info!("screenshot saved to {}", path.display());
     let p = path.display().to_string().replace('\'', "'\\''");
+    // The shutter is the sound of it: the notification stays quiet.
+    crate::input::sound("screenshot");
     state.spawn_child(&format!(
-        "wl-copy --type image/png < '{p}' 2>/dev/null; notify-send -a Forge -i '{p}' 'Screenshot saved' '{p}' 2>/dev/null"
+        "wl-copy --type image/png < '{p}' 2>/dev/null; notify-send -a Forge -h boolean:suppress-sound:true -i '{p}' 'Screenshot saved' '{p}' 2>/dev/null"
     ));
     Ok(())
 }

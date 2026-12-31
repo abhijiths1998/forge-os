@@ -463,6 +463,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SnapEdge dco_decode_snap_edge(dynamic raw);
 
   @protected
+  SoundSettings dco_decode_sound_settings(dynamic raw);
+
+  @protected
   SystemStats dco_decode_system_stats(dynamic raw);
 
   @protected
@@ -983,6 +986,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SnapEdge sse_decode_snap_edge(SseDeserializer deserializer);
+
+  @protected
+  SoundSettings sse_decode_sound_settings(SseDeserializer deserializer);
 
   @protected
   SystemStats sse_decode_system_stats(SseDeserializer deserializer);
@@ -1619,6 +1625,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_snap_edge(SnapEdge self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sound_settings(SoundSettings self, SseSerializer serializer);
 
   @protected
   void sse_encode_system_stats(SystemStats self, SseSerializer serializer);

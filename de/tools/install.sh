@@ -68,6 +68,10 @@ done
 for f in "$D"/crates/forge-livewall/shaders/*.frag; do
     install -Dm644 "$f" "$r/share/forge/livewall/$(basename "$f")"
 done
+# The system sounds (hearth-daemon plays them): whatever is in session/sounds.
+for f in "$D"/session/sounds/*.{oga,wav}; do
+    [[ ! -f $f ]] || install -Dm644 "$f" "$r/share/forge/sounds/$(basename "$f")"
+done
 # The app icon set (hearth-daemon reads it), with its credits and licences.
 a="$D/crates/forge-app-icons/data"
 for f in "$a/app-icons.tsv" "$a/CREDITS.md" "$a"/licenses/*; do

@@ -43,6 +43,17 @@ pub struct _Config {
     pub focus: FocusSettings,
     #[frb(non_final)]
     pub focus_profiles: Vec<FocusProfile>,
+    #[frb(non_final)]
+    pub sounds: SoundSettings,
+}
+#[frb(mirror(SoundSettings))]
+pub struct _SoundSettings {
+    #[frb(non_final)]
+    pub enabled: bool,
+    #[frb(non_final)]
+    pub volume: u32,
+    #[frb(non_final)]
+    pub off: Vec<String>,
 }
 #[frb(mirror(FocusSettings))]
 pub struct _FocusSettings {

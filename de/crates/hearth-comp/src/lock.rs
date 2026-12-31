@@ -420,6 +420,7 @@ impl Forge {
         );
         pointer.frame(self);
         self.ipc_event(forge_ipc::Event::Locked { locked: true });
+        crate::input::sound("lock");
         self.request_redraw_all();
         // The clock on the lock screen: redrawn as each minute turns.
         let generation = self.lock.generation;
@@ -444,6 +445,7 @@ impl Forge {
         guard_secret(false);
         self.tell_broker(touchstone::ipc::Request::Locked(false));
         self.ipc_event(forge_ipc::Event::Locked { locked: false });
+        crate::input::sound("unlock");
         if let Some(top) = self.top_window() {
             self.focus_window(&top);
         }
@@ -613,6 +615,7 @@ impl Forge {
                 return;
             }
             state.lock.entry.refused(outcome, Instant::now());
+            crate::input::sound("refused");
             guard_secret(false);
             state.request_redraw_all();
         });
