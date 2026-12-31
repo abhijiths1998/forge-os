@@ -572,7 +572,7 @@ void main() {
     await backend().restart();
     await backend().openPartitionEditor();
     await backend().openWifi();
-    expect(started, ['systemctl reboot', 'gparted', 'temper --page network']);
+    expect(started, ['sh -c ${LiveBackend.restartCommand}', 'gparted', 'temper --page network']);
   });
 
   test('crucible-run that dies silently is a failure', () async {

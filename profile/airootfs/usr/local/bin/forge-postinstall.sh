@@ -199,6 +199,9 @@ install -Dm644 /dev/stdin /var/lib/sddm/state.conf <<'EOF'
 [Last]
 Session=/usr/share/wayland-sessions/hearth.desktop
 EOF
+# The one account setup made, so that the first login asks for the password only.
+person="$(getent passwd 1000 | cut -d: -f1 || true)"
+[[ -z $person ]] || echo "User=$person" >>/var/lib/sddm/state.conf
 
 # archiso's "To install Arch Linux follow the installation guide" banner.
 # pam_motd shows it on every login, SDDM included (it lands in the journal

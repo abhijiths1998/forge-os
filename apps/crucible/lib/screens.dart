@@ -684,7 +684,7 @@ List<Widget> _recoveryKey(BuildContext context, Model m, String why) {
 List<Widget> done(BuildContext context, Model m) {
   final l = Look.of(context);
   return [
-    ..._recoveryKey(context, m, 'Write this down and keep it away from the computer. It opens your disk if you forget your password. Type it with the dashes. It isn’t shown again.'),
+    ..._recoveryKey(context, m, 'Write this down and keep it away from the computer. It opens your disk if you forget your password. Type it with a dash between the groups. It isn’t shown again.'),
     if (m.doneNote != null) ...[
       _Panel(child: Text(m.doneNote!, style: l.body)),
       _gap(12),

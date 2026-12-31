@@ -76,6 +76,8 @@ Future<void> _detached(String program, List<String> arguments) async {
 /// Off the Forge OS live medium nothing real is started: no restart, no
 /// partition editor, no crucible-core or crucible-run. Only stand-ins run.
 class LiveBackend implements Backend {
+  static const restartCommand = 'systemctl --no-ask-password reboot || sudo -n systemctl reboot';
+
   /// [root] and [launch] are for tests.
   LiveBackend({Map<String, String>? environment, this.root = '', this.launch = _detached}) : _env = environment ?? Platform.environment;
 
@@ -334,7 +336,9 @@ class LiveBackend implements Backend {
 
   @override
   Future<void> restart() async {
-    if (_live) await launch('systemctl', ['reboot']);
+    // Refused to an ordinary user while another session is open (a console
+    // someone signed in to); the stick's user may do it as root.
+    if (_live) await launch('sh', const ['-c', restartCommand]);
   }
 }
 
