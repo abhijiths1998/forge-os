@@ -356,8 +356,10 @@ sbctl
 plymouth
 chaotic-keyring
 chaotic-mirrorlist
+# Forge OS's setup. calamares goes from here, with etc/calamares, once every
+# install run of docs/FORGE-2.1.1.md has passed with crucible.
+crucible
 calamares
-#held: crucible replaces calamares once its review and VM runs are finished
 
 # Forge Mind (forge-mind): Python, its D-Bus and GObject bindings, and
 # paccache for cleaning the package cache

@@ -70,6 +70,8 @@ if [[ "$(grep -cx 'Exec=/usr/local/bin/forge-live-installer' "$entry")" != 1 ]];
     echo "customize_airootfs: $entry has no Exec line to change" >&2
     exit 1
 fi
+# With Crucible on the image there is one "Install Forge OS" to find, its own.
+[[ ! -x /usr/bin/crucible ]] || echo 'NoDisplay=true' >>"$entry"
 
 # --- Version ---
 # Forge OS's os-release, and the installer's version, from forge-os-release.
