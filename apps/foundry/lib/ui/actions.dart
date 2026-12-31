@@ -15,7 +15,6 @@ import '../doc/themes.dart';
 import '../engine/engine.dart';
 import 'animation_tools.dart';
 import 'author.dart';
-import 'borders.dart';
 import 'chart_tools.dart';
 import 'dialogs.dart';
 import 'master_panel.dart';

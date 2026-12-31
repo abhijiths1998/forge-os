@@ -138,27 +138,18 @@ extension DeckSession on DocSession {
   Future<void> _transition(List<int> which, Transition? t) async {
     final d = deck;
     if (d == null || closed) return;
-    final back = part;
-    walking = true;
-    try {
-      await compound(() async {
-        for (final i in which) {
-          if (i >= parts.length) continue;
-          if (part != i) setPart(i);
-          final name = d.newName();
-          d.byName[name] = t;
-          run('.uno:RenamePage', {'Name': ('string', name)});
-          await settled();
-          if (i >= parts.length || parts[i] != name) d.byName.remove(name);
-        }
-      });
-    } finally {
-      walking = false;
-      if (part != back) {
-        setPart(back);
-      } else {
-        touched();
-      }
+    final named = {
+      for (final i in which)
+        if (i < parts.length) i: d.newName(),
+    };
+    if (named.isEmpty) return;
+    for (final name in named.values) {
+      d.byName[name] = t;
+    }
+    await step('slide.names', [for (final e in named.entries) ...[e.key, e.value]]);
+    await settled();
+    for (final e in named.entries) {
+      if (e.key >= parts.length || parts[e.key] != e.value) d.byName.remove(e.value);
     }
   }
 
@@ -445,18 +436,25 @@ extension DeckSession on DocSession {
   Future<void> _themeTables(List<int> was, List<int> now) async {
     await step('save.begin', const [], false);
     try {
-      for (var p = 0, pages = await _count('getDrawPages'); p < pages; p++) {
-        final page = _page('getDrawPages', p);
-        final shapes = (await api([...page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
-        for (var n = 0; n < shapes; n++) {
-          final shape = [...page, {'call': ['page', 'getByIndex', n], 'let': 'shape'}];
-          final found = await api([...shape, {'get': ['shape', 'Name'], 'let': 'name'}, {'out': {r'$ref': 'name'}}]);
-          if (!'${found.single}'.startsWith(themedTable)) continue;
-          await _lines(shape, (colour) {
-            final slot = was.indexOf(colour);
-            return slot < 0 || slot >= themeSlots.length ? null : now[slot];
-          });
-        }
+      final pages = await _count('getDrawPages');
+      if (pages == 0) return;
+      final counts = (await api([
+        for (var p = 0; p < pages; p++) ...[..._page('getDrawPages', p), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}],
+      ])).cast<int>();
+      final shapes = [
+        for (var p = 0; p < pages; p++)
+          for (var n = 0; n < counts[p]; n++) [..._page('getDrawPages', p), {'call': ['page', 'getByIndex', n], 'let': 'shape'}],
+      ];
+      if (shapes.isEmpty) return;
+      final names = await api([
+        for (final shape in shapes) ...[...shape, {'get': ['shape', 'Name'], 'let': 'name'}, {'out': {r'$ref': 'name'}}],
+      ]);
+      for (final (i, shape) in shapes.indexed) {
+        if (!'${names[i]}'.startsWith(themedTable)) continue;
+        await _lines(shape, (colour) {
+          final slot = was.indexOf(colour);
+          return slot < 0 || slot >= themeSlots.length ? null : now[slot];
+        });
       }
     } finally {
       await step('save.end', const [], false);
@@ -582,50 +580,74 @@ extension DeckSession on DocSession {
     }
   }
 
-  /// The title's and the text's places on a page, with where they are.
-  Future<({PlaceMoved? title, PlaceMoved? body})> _places(String pages, int i) async {
-    PlaceMoved? title, body;
-    final count = (await api([..._page(pages, i), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
-    for (var n = 0; n < count && (title == null || body == null); n++) {
-      final v = await api([
-        ..._page(pages, i),
-        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
-        {'call': ['shape', 'getShapeType'], 'let': 't'},
-        {'call': ['shape', 'getPosition'], 'let': 'p'},
-        {'call': ['shape', 'getSize'], 'let': 's'},
-        {'out': {r'$ref': 't'}},
-        {'out': {r'$ref': 'p'}},
-        {'out': {r'$ref': 's'}},
-      ]);
-      final kind = '${v[0]}';
-      if (!kind.endsWith('TitleTextShape') && !kind.endsWith('OutlinerShape')) continue;
-      final words = await api([
-        ..._page(pages, i),
-        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
-        {'call': ['shape', 'createTextCursor'], 'let': 'words'},
-        {'call': ['words', 'gotoStart', false]},
-        {'call': ['words', 'gotoEnd', true]},
-        {'get': ['words', 'CharColor'], 'let': 'c'},
-        {'get': ['words', 'CharFontName'], 'let': 'f'},
-        {'out': {r'$ref': 'c'}},
-        {'out': {r'$ref': 'f'}},
-      ]);
-      final at = v[1] as Map, size = v[2] as Map;
-      final place = (slide: i, shape: n, box: [at['X'] as int, at['Y'] as int, size['Width'] as int, size['Height'] as int], colour: words[0] as int, font: words[1] as String);
-      if (kind.endsWith('TitleTextShape')) title ??= place;
-      if (kind.endsWith('OutlinerShape')) body ??= place;
+  /// The title's and the text's places on each of the pages [of], with where
+  /// they are. All asked in three requests: each one waits for LibreOffice to
+  /// fall quiet, and shape by shape that was a minute for sixty slides.
+  Future<List<({PlaceMoved? title, PlaceMoved? body})>> _places(String pages, List<int> of) async {
+    if (of.isEmpty) return [];
+    final counts = (await api([
+      for (final i in of) ...[..._page(pages, i), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}],
+    ])).cast<int>();
+    final shapes = [
+      for (final (k, i) in of.indexed)
+        for (var n = 0; n < counts[k]; n++) (page: k, slide: i, shape: n),
+    ];
+    List<Map<String, Object?>> shape(({int page, int slide, int shape}) s) => [
+          ..._page(pages, s.slide),
+          {'call': ['page', 'getByIndex', s.shape], 'let': 'shape'},
+        ];
+    final seen = shapes.isEmpty
+        ? const <Object?>[]
+        : await api([
+            for (final s in shapes) ...[
+              ...shape(s),
+              {'call': ['shape', 'getShapeType'], 'let': 't'},
+              {'call': ['shape', 'getPosition'], 'let': 'p'},
+              {'call': ['shape', 'getSize'], 'let': 's'},
+              {'out': {r'$ref': 't'}},
+              {'out': {r'$ref': 'p'}},
+              {'out': {r'$ref': 's'}},
+            ],
+          ]);
+    // The first title and the first text of each page.
+    final wanted = <({int page, int slide, int shape, bool title, List<int> box})>[];
+    final had = <(int, bool)>{};
+    for (final (i, s) in shapes.indexed) {
+      final kind = '${seen[i * 3]}';
+      final title = kind.endsWith('TitleTextShape');
+      if (!title && !kind.endsWith('OutlinerShape') || !had.add((s.page, title))) continue;
+      final at = seen[i * 3 + 1] as Map, size = seen[i * 3 + 2] as Map;
+      wanted.add((page: s.page, slide: s.slide, shape: s.shape, title: title, box: [at['X'] as int, at['Y'] as int, size['Width'] as int, size['Height'] as int]));
     }
-    return (title: title, body: body);
+    final words = wanted.isEmpty
+        ? const <Object?>[]
+        : await api([
+            for (final w in wanted) ...[
+              ...shape((page: w.page, slide: w.slide, shape: w.shape)),
+              {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+              {'call': ['words', 'gotoStart', false]},
+              {'call': ['words', 'gotoEnd', true]},
+              {'get': ['words', 'CharColor'], 'let': 'c'},
+              {'get': ['words', 'CharFontName'], 'let': 'f'},
+              {'out': {r'$ref': 'c'}},
+              {'out': {r'$ref': 'f'}},
+            ],
+          ]);
+    final titles = <int, PlaceMoved>{}, bodies = <int, PlaceMoved>{};
+    for (final (i, w) in wanted.indexed) {
+      (w.title ? titles : bodies)[w.page] = (slide: w.slide, shape: w.shape, box: w.box, colour: words[i * 2] as int, font: words[i * 2 + 1] as String);
+    }
+    return [for (var k = 0; k < of.length; k++) (title: titles[k], body: bodies[k])];
   }
 
-  Future<void> _put(String pages, int page, int shape, List<int> box) => api([
+  List<Map<String, Object?>> _put(String pages, int page, int shape, List<int> box) => [
         ..._page(pages, page),
         {'call': ['page', 'getByIndex', shape], 'let': 'shape'},
         // Or it grows to its words and will not be the height asked for.
         {'set': ['shape', 'TextAutoGrowHeight', false]},
         {'call': ['shape', 'setPosition', {r'$struct': 'com.sun.star.awt.Point', 'X': box[0], 'Y': box[1]}]},
         {'call': ['shape', 'setSize', {r'$struct': 'com.sun.star.awt.Size', 'Width': box[2], 'Height': box[3]}]},
-      ]);
+      ];
 
   /// Each master slide as it looks.
   Future<List<MasterLook>> masterLooks() async {
@@ -657,7 +679,7 @@ extension DeckSession on DocSession {
       } on StepError {
         // A master with no background of its own.
       }
-      final places = await _places('getMasterPages', i);
+      final places = (await _places('getMasterPages', [i])).single;
       out.add(MasterLook(fill, colour, v[0] as int, v[1] as int, v[2] as String, v[3] as String, titleBox: places.title?.box, bodyBox: places.body?.box));
     }
     return out;
@@ -712,23 +734,24 @@ extension DeckSession on DocSession {
         {'set': ['page', 'Background', {r'$ref': 'bg'}]},
       ]);
       if (look.titleBox != null || look.bodyBox != null) {
-        final places = await _places('getMasterPages', i);
-        if (look.titleBox != null && places.title != null) await _put('getMasterPages', i, places.title!.shape, look.titleBox!);
-        if (look.bodyBox != null && places.body != null) await _put('getMasterPages', i, places.body!.shape, look.bodyBox!);
+        final places = (await _places('getMasterPages', [i])).single;
+        if (look.titleBox != null && places.title != null) await api(_put('getMasterPages', i, places.title!.shape, look.titleBox!));
+        if (look.bodyBox != null && places.body != null) await api(_put('getMasterPages', i, places.body!.shape, look.bodyBox!));
       }
     }
-    for (final s in slides) {
-      await _put('getDrawPages', s.slide, s.shape, s.box);
+    // Every slide's in one request (see _places).
+    if (slides.isNotEmpty) {
       await api([
-        ..._page('getDrawPages', s.slide),
-        {'call': ['page', 'getByIndex', s.shape], 'let': 'shape'},
-        // Over the words themselves: what a file wrote on each run of them
-        // wins over the shape's own.
-        {'call': ['shape', 'createTextCursor'], 'let': 'words'},
-        {'call': ['words', 'gotoStart', false]},
-        {'call': ['words', 'gotoEnd', true]},
-        {'set': ['words', 'CharColor', s.colour]},
-        {'set': ['words', 'CharFontName', s.font]},
+        for (final s in slides) ...[
+          ..._put('getDrawPages', s.slide, s.shape, s.box),
+          // Over the words themselves: what a file wrote on each run of them
+          // wins over the shape's own.
+          {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+          {'call': ['words', 'gotoStart', false]},
+          {'call': ['words', 'gotoEnd', true]},
+          {'set': ['words', 'CharColor', s.colour]},
+          {'set': ['words', 'CharFontName', s.font]},
+        ],
       ]);
     }
     touched();
@@ -756,8 +779,7 @@ extension DeckSession on DocSession {
     // still share with the old master is changed to the new on each of them,
     // and what was given something of its own keeps it.
     final was = before.first, to = after.first;
-    for (var i = 0, count = await _count('getDrawPages'); i < count; i++) {
-      final now = await _places('getDrawPages', i);
+    for (final now in await _places('getDrawPages', [for (var i = 0, count = await _count('getDrawPages'); i < count; i++) i])) {
       for (final (place, box, newBox, colour, newColour, font, newFont) in [
         (now.title, was.titleBox, to.titleBox, was.title, to.title, was.headingFont, to.headingFont),
         (now.body, was.bodyBox, to.bodyBox, was.body, to.body, was.bodyFont, to.bodyFont),

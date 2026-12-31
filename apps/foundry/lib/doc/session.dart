@@ -727,10 +727,6 @@ class DocSession extends ChangeNotifier {
   /// The person's [send] (a key, a click), now or after what is running.
   void input(void Function() send) => holding ? _waiting.add(send) : send();
 
-  /// While Foundry goes from slide to slide to change them: what is in view
-  /// then is nobody's choice, and the notes stay those of the slide they were.
-  bool walking = false;
-
   /// Before all that waits, once what is running is done.
   void first(void Function() send) => _waiting.insert(0, send);
 

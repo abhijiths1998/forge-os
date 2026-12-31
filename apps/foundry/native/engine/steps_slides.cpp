@@ -15,6 +15,7 @@
 //                        Undo and Redo are after it what they were before
 //   undo.clear           empties Undo's list
 //   notes.auto           -> what on the notes pages has no colour of its own
+//   slide.names i name … gives those slides new names, one entry in Undo's list
 #include "uno.h"
 
 #include <com/sun/star/animations/AnimationFill.hpp>
@@ -39,6 +40,7 @@
 #include <com/sun/star/lang/XSingleServiceFactory.hpp>
 #include <com/sun/star/script/XInvocation.hpp>
 #include <com/sun/star/beans/PropertyState.hpp>
+#include <com/sun/star/container/XNamed.hpp>
 #include <com/sun/star/text/XText.hpp>
 #include <com/sun/star/text/XTextContent.hpp>
 #include <com/sun/star/text/XTextCursor.hpp>
@@ -345,6 +347,34 @@ void notesSet(Call& c) {
       [box, head, count, came] { replace(box, head, count, came); });
 }
 
+/// All the slides of one change at once: asked one by one, with the view taken
+/// to each, a long presentation took seconds.
+void slideNames(Call& c) {
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
+  struct Renamed {
+    Reference<css::container::XNamed> page;
+    OUString was, now;
+  };
+  std::vector<Renamed> all;
+  for (size_t i = 0; i + 1 < c.a.size(); i += 2) {
+    const int at = atoi(c.a[i].c_str());
+    if (at < 0 || at >= pages->getCount()) continue;
+    Reference<css::container::XNamed> page(pages->getByIndex(at), UNO_QUERY_THROW);
+    all.push_back({page, page->getName(), u(c.a[i + 1])});
+  }
+  if (all.empty()) return;
+  // Renaming moves LibreOffice's view to the first slide: it is put back.
+  auto rename = [doc = c.doc, all](bool back) {
+    Reference<css::drawing::XDrawView> view(doc->getCurrentController(), UNO_QUERY_THROW);
+    Reference<css::drawing::XDrawPage> seen = view->getCurrentPage();
+    for (const Renamed& r : all) r.page->setName(back ? r.was : r.now);
+    view->setCurrentPage(seen);
+  };
+  rename(false);
+  remember(c, "Transition", [rename] { rename(true); }, [rename] { rename(false); });
+}
+
 /// Whether [of] is in LibreOffice's automatic colour: none of its own.
 bool automatic(const Reference<css::uno::XInterface>& of) {
   Reference<css::beans::XPropertySet> props(of, UNO_QUERY);
@@ -590,6 +620,8 @@ bool slideStep(const std::string& name, Call& c) {
     recordAgain(c);
   else if (name == "undo.clear")
     undoList(c)->clear();
+  else if (name == "slide.names")
+    slideNames(c);
   else if (name == "notes.auto")
     notesAuto(c);
   else if (name == "theme.prompts")
