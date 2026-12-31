@@ -19,6 +19,8 @@ then installs again.
                                package in the share folder, and waits; vm/ctl.py
                                drives it by hand (screens, pointer, root shell)
     vm/drive.py ui-disk        the same, booting what was installed
+    FORGE_TWO_SCREENS=1        with a second screen socket (Virtual-2), plugged in with
+                               echo on > /sys/class/drm/card0-Virtual-2/status
 
 Boots a Forge OS ISO (as a USB stick), installs with crucible-run through
 vm/guest.py, then boots the installed disk alone and asks it what it is.
@@ -65,7 +67,7 @@ def qemu(extra, mon, boot_log):
     code = f"{Q}/share/edk2/x64/OVMF_CODE{'.secboot' if secure else ''}.4m.fd"
     machine = ["-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure else ["-machine", "q35"]
     args = [f"{Q}/bin/qemu-system-x86_64", "-enable-kvm", *machine, "-cpu", "host", "-smp", "3", "-m", "3072" if desktop else "2048",
-            "-L", f"{Q}/share/qemu", "-L", f"{Q}/share/seabios", "-display", "none", "-vga", "virtio" if desktop else "std", "-nic", "user,model=virtio-net-pci" if network else "none", "-no-reboot",
+            "-L", f"{Q}/share/qemu", "-L", f"{Q}/share/seabios", "-display", "none", *(["-vga", "none", "-device", "virtio-vga,max_outputs=2"] if os.environ.get("FORGE_TWO_SCREENS") else ["-vga", "virtio" if desktop else "std"]), "-nic", "user,model=virtio-net-pci" if network else "none", "-no-reboot",
             "-qmp", f"unix:{mon},server=on,wait=off", "-serial", f"file:{boot_log}"]
     if not bios:
         args += ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",

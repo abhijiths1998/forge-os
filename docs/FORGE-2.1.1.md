@@ -50,3 +50,9 @@ FORGE_PREBUILT), and the user is asked before each push.
 - `tests/test_install_forge_2.sh` passes.
 - Check: updating a computer that was installed on ext4 (the older ISOs).
 - The new login for everyone, if it works on the user's laptop and they say yes.
+
+## 3. System sounds (added by the user on 31 Dec)
+
+Our own set, heard and chosen on a page first. Played by hearth-daemon; one
+switch and a volume in Settings; nothing sounds in Do Not Disturb but the alarm
+and an almost empty battery. If it is not good by Saturday it moves a week.

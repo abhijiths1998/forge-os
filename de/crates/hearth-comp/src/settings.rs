@@ -117,6 +117,8 @@ impl Forge {
         }
         if old.outputs != self.config.outputs {
             self.apply_output_configs();
+            // Switched on or off: at once.
+            self.scan_screens();
         }
         self.theme.reload();
         self.apply_theme_overrides();

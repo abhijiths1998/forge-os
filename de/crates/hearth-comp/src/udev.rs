@@ -326,7 +326,7 @@ impl Forge {
         self.request_redraw_all();
     }
 
-    fn scan_screens(&mut self) {
+    pub fn scan_screens(&mut self) {
         let Some(udev) = self.udev.as_mut() else { return };
         // Not ours to set up while on another VT: `after_resume` looks again.
         if !udev.session.is_active() {
@@ -365,10 +365,12 @@ impl Forge {
             .filter(|(c, crtc)| c.state() == connector::State::Connected && !udev.screens.contains_key(crtc))
             .map(|(c, crtc)| (c.clone(), crtc))
             .collect();
+        let (off, on): (Vec<_>, Vec<_>) = missing.into_iter().partition(|(c, _)| self.screen_off_in_config(&connector_name(c)));
         let mut failed = false;
-        for (connector, crtc) in missing {
+        for (connector, crtc) in on {
             failed |= !self.screen_connected(connector, crtc);
         }
+        self.stand_in_screen(off);
         self.screens_changed();
         let Some(udev) = self.udev.as_mut() else { return };
         if !failed {
@@ -383,18 +385,40 @@ impl Forge {
         }
     }
 
+    fn screen_off_in_config(&self, name: &str) -> bool {
+        self.config.outputs.iter().any(|o| o.name == name && o.enabled == Some(false))
+    }
+
+    /// Never no screen at all: with every other one gone, one that is switched
+    /// off in forge.toml comes on (`off`: those that are connected and dark).
+    /// It goes dark again when a screen that is switched on is back.
+    fn stand_in_screen(&mut self, mut off: Vec<(connector::Info, crtc::Handle)>) {
+        let Some(udev) = self.udev.as_ref() else { return };
+        let running: Vec<_> = udev.screens.iter().map(|(crtc, s)| (*crtc, self.screen_off_in_config(&s.output.name()))).collect();
+        if running.is_empty() {
+            off.sort_by_key(|(c, _)| stand_in_order(&connector_name(c)));
+            for (connector, crtc) in off {
+                let name = connector_name(&connector);
+                if self.screen_connected(connector, crtc) {
+                    tracing::info!("{name} is switched off in forge.toml, but it is the only screen: on until another is there");
+                    return;
+                }
+            }
+        } else if running.iter().any(|(_, off)| !off) {
+            for (crtc, _) in running.into_iter().filter(|(_, off)| *off) {
+                self.screen_disconnected(crtc);
+            }
+        }
+    }
+
     /// Sets a screen up; false if it should have started and didn't, with
     /// nothing of it left behind.
     fn screen_connected(&mut self, connector: connector::Info, crtc: crtc::Handle) -> bool {
         let outputs_cfg = self.config.outputs.clone();
         let x = self.space.outputs().map(|o| self.space.output_geometry(o).map(|g| g.size.w).unwrap_or(0)).sum::<i32>();
         let Some(udev) = self.udev.as_mut() else { return true };
-        let name = format!("{}-{}", connector.interface().as_str(), connector.interface_id());
+        let name = connector_name(&connector);
         let cfg = outputs_cfg.iter().find(|o| o.name == name).cloned();
-        if cfg.as_ref().and_then(|c| c.enabled) == Some(false) {
-            tracing::debug!("{name}: off in forge.toml");
-            return true;
-        }
         // forge.toml's mode (closest refresh), else the screen's preferred one.
         let wanted = cfg.as_ref().and_then(|c| c.mode.as_deref()).and_then(crate::settings::parse_mode);
         let chosen = wanted.and_then(|(w, h, hz)| {
@@ -484,7 +508,7 @@ impl Forge {
     fn screen_disconnected(&mut self, crtc: crtc::Handle) {
         let Some(udev) = self.udev.as_mut() else { return };
         let Some(screen) = udev.screens.remove(&crtc) else { return };
-        tracing::info!("screen {} unplugged", screen.output.name());
+        tracing::info!("screen {} is gone", screen.output.name());
         self.display_handle.remove_global::<Forge>(screen.global);
         self.output_removed(&screen.output);
     }
@@ -728,6 +752,15 @@ fn screen_retry_now(state: &mut Forge, crtc: crtc::Handle) {
 }
 
 /// forge.toml's [input] on one libinput device.
+fn connector_name(c: &connector::Info) -> String {
+    format!("{}-{}", c.interface().as_str(), c.interface_id())
+}
+
+/// Which switched-off screen stands in first: the laptop's own.
+fn stand_in_order(name: &str) -> (bool, String) {
+    (!crate::idle::is_internal(name), name.into())
+}
+
 fn configure_device(device: &mut smithay::reexports::input::Device, input: &forge_ipc::config::Input) {
     if device.config_tap_finger_count() > 0 {
         let _ = device.config_tap_set_enabled(input.tap_to_click);
@@ -797,5 +830,15 @@ impl Udev {
         if !blank {
             self.wake = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_laptops_own_screen_stands_in_first() {
+        let mut names = ["DP-1", "HDMI-A-1", "eDP-1"];
+        names.sort_by_key(|n| super::stand_in_order(n));
+        assert_eq!(names, ["eDP-1", "DP-1", "HDMI-A-1"]);
     }
 }
