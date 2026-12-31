@@ -1,0 +1,41 @@
+# Forge OS 2.1.1: Crucible, and what 2.1 left over
+
+Thu 31 Dec 2026 to Sat 2 Jan 2027. Crucible was added by the user on 31 Dec.
+
+## 1. Crucible is the installer
+
+Our own setup (`apps/crucible`) takes Calamares' place on the ISO. Computers that
+have Forge OS already get nothing new from it: an installer is only on the ISO.
+What it carries over is in `docs/design/setup-permissions/PLAN-crucible.md`.
+
+| Step | Done when |
+|---|---|
+| Final review by someone who did not write it | Nothing open that can lose data or leave a computer that does not start |
+| The graphics card: `forge-nvidia` finds it, installs and configures the driver by itself | RTX 2050 stand-in: driver built, held, in the initramfs; entries in the conf files |
+| Everything fixed for Calamares on 30 and 31 Dec holds here too | Btrfs with every subvolume in fstab; VMD in the initramfs; passphrase question visible; opens again after closing; the live keyring is open |
+| Groups (Gaming, Office ...) chosen in setup, downloaded, never on the ISO | An install without internet still finishes; they can be fetched in Welcome |
+| The tier choice | The right one is preselected |
+| On the package list, and `forge-live-installer` starts it | "Install Forge OS" in search and the start menu; the name Calamares is nowhere |
+| Calamares goes | Only after every run below has passed |
+
+Install runs, each with two starts from fully off: plain, RTX 2050 stand-in,
+encrypted, without internet, beside Windows, keeping an old /home, a disk that is too small,
+power cut during the install (the next try must work). Then one update from it.
+
+**If a run fails on Saturday, the ISO keeps Calamares and Crucible moves a week.**
+The update goes out either way. The ISO is built on GitHub (`iso.yml`, needs
+FORGE_PREBUILT), and the user is asked before each push.
+
+## 2. Leftovers of 2.1, over the update
+
+- Foundry: Redo after saving a .pptx; table borders and new shapes in the
+  theme's colours; faster "Apply to all".
+- A .exe without Wine offers to install it, in place of "install the wine package".
+- Search finds "Lock".
+- No "Package Manager: Updates Available" beside Forge's own Updates.
+- An update that does not need a restart does not ask for one.
+- `pacman -Q` no longer warns about the `forge-os` database after an update.
+- The NVIDIA line in pacman.conf only where there is such a card.
+- `tests/test_install_forge_2.sh` passes.
+- Check: updating a computer that was installed on ext4 (the older ISOs).
+- The new login for everyone, if it works on the user's laptop and they say yes.
