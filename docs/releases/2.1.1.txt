@@ -1,0 +1,7 @@
+# Shown in Updates and on the release page. One "Title: text" a line.
+System sounds: Forge now has its own sounds for signing in, messages, devices, the charger and more, cut from real recordings. Turn single ones off, or all of them, in Settings, under Sound. Do Not Disturb keeps them quiet, except alarms and a nearly empty battery.
+Foundry: New shapes and table lines take the presentation's colours and follow a change of theme. Themes and transitions reach every slide of a long presentation in seconds. Redo still works after saving.
+Screens: When the only screen that is connected is switched off in Settings, Forge lights another one or keeps it on, so you never sit in front of a dark computer.
+Windows programs: Opening a .exe without Wine offers to install it for you.
+Updates: Forge asks for a restart only when an update needs one, and there is one message about updates, not two.
+Search: "Lock" locks the screen.

@@ -37,6 +37,9 @@ FORGE_PREBUILT), and the user is asked before each push.
 
 ## 2. Leftovers of 2.1, over the update
 
+All merged by 31 Dec 16:20 except where it says otherwise; ext4 and the new login
+are still open.
+
 - Foundry: Redo after saving a .pptx; table borders and new shapes in the
   theme's colours; faster "Apply to all".
 - A .exe without Wine offers to install it, in place of "install the wine package".
@@ -46,7 +49,8 @@ FORGE_PREBUILT), and the user is asked before each push.
 - `pacman -Q` no longer warns about the `forge-os` database after an update.
 - The laptop's own screen comes on when no other screen is left, also when it
   is switched off in Settings.
-- The NVIDIA line in pacman.conf only where there is such a card.
+- Not done: the NVIDIA line in pacman.conf only where there is such a card. It
+  does no harm elsewhere and stays as it is.
 - `tests/test_install_forge_2.sh` passes.
 - Check: updating a computer that was installed on ext4 (the older ISOs).
 - The new login for everyone, if it works on the user's laptop and they say yes.
@@ -56,3 +60,9 @@ FORGE_PREBUILT), and the user is asked before each push.
 Our own set, heard and chosen on a page first. Played by hearth-daemon; one
 switch and a volume in Settings; nothing sounds in Do Not Disturb but the alarm
 and an almost empty battery. If it is not good by Saturday it moves a week.
+
+State, 31 Dec 16:30: the player, its triggers and Settings are merged and tested.
+`de/session/sounds` is empty, so nothing sounds, until the user has chosen from
+`docs/design/sounds`. By hand on the laptop: a USB device, the charger, the wait
+at shut down. Without a sound for now: a screenshot of a part of the screen, and
+a restart by the updater.
