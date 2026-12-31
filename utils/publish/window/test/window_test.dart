@@ -91,12 +91,20 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
-  testWidgets('without a build the button asks GitHub for one', (tester) async {
-    final fake = Fake(state(build: 'none'));
-    await show(tester, fake);
-    await tester.tap(find.text('Build on GitHub'));
-    await tester.pumpAndSettle();
-    expect(fake.calls[1], 'build 2.0.2');
+  testWidgets('one click builds, waits and publishes', (tester) async {
+    for (final (build, label) in [
+      ('none', 'Build and publish'),
+      ('failed', 'Build again and publish'),
+      ('running', 'Publish when it is built'),
+    ]) {
+      final fake = Fake(state(build: build));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(tester, fake);
+      await tester.tap(find.text(label));
+      await tester.pump();
+      expect(fake.calls[1], 'auto 2.0.2');
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 
   testWidgets('nothing can be pressed when it cannot work', (tester) async {

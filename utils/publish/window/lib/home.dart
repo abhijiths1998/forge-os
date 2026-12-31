@@ -38,8 +38,8 @@ class Home extends StatelessWidget {
     final commit = s.text('commit');
     final busy = s.working != null;
     final (label, action) = switch (s.step) {
-      Next.build => (s.text('build') == 'failed' ? 'Build again' : 'Build on GitHub', s.build),
-      Next.building => ('Building...', null),
+      Next.build => (s.text('build') == 'failed' ? 'Build again and publish' : 'Build and publish', s.all),
+      Next.building => ('Publish when it is built', s.all),
       Next.publish => ('Publish', s.publish),
       Next.done => ('Published', null),
       _ => ('Publish', null),
@@ -47,6 +47,9 @@ class Home extends StatelessWidget {
     final note = switch (s.step) {
       Next.setUp => 'Not set up yet. In a terminal: utils/publish.sh setup',
       Next.done => 'Forge ${s.version} is already out. For the next one, add docs/releases/VERSION.txt.',
+      Next.build =>
+        '${s.text('message')} GitHub builds and tests it, which takes about half an hour. Then this computer asks '
+            'for your password, signs and uploads. Keep this window open.',
       Next.publish => 'It asks for this computer\'s password, then signs and uploads.',
       _ => s.text('message'),
     };

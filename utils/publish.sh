@@ -5,6 +5,9 @@
 #   utils/publish.sh setup            once: keep the key passwords (sudo), and
 #                                     add the Publish window to the launcher
 #   utils/publish.sh window           only the window again (no password)
+#   utils/publish.sh auto VERSION     all of it: have GitHub build this commit,
+#                                     wait, then sign (asks for the laptop's
+#                                     password), publish it and check that it is out
 #   utils/publish.sh build VERSION    have GitHub build this commit
 #   utils/publish.sh status [VERSION] where that stands (--json for the window)
 #   utils/publish.sh VERSION          check what was built, sign it (asks for the
@@ -57,7 +60,7 @@ DESKTOP
 }
 
 case $command in
-    -h | --help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,20p' "$0"; exit 0 ;;
     [0-9]*)
         [[ -z $version ]] || die "one version"
         exec "$ROOT/utils/release.sh" "$command" --from-github --channel "$channel" "${yes[@]}"
@@ -69,7 +72,7 @@ esac
 if [[ $REPO_NAME == test/* ]]; then
     [[ -x ${FORGE_PUBLISH_TEST_BIN:-}/gh ]] || die "no stand-in for gh (FORGE_PUBLISH_TEST_BIN)"
     PATH="$FORGE_PUBLISH_TEST_BIN:$PATH"
-    [[ $command == status || $command == build ]] || die "not in a test"
+    [[ $command == status || $command == build || $command == auto ]] || die "not in a test"
 fi
 # shellcheck disable=SC2329 # the same checks release.sh makes
 on_origin() {
@@ -160,6 +163,60 @@ case $command in
         done
         git -C "$ROOT" push origin "$head:refs/tags/$name"
         echo "GitHub is building Forge $version from ${head:0:12}. It takes a while."
+        ;;
+    auto)
+        [[ -n $version ]] || die "publish which version?"
+        head=$(git -C "$ROOT" rev-parse HEAD)
+        every=30 release=("$ROOT/utils/release.sh")
+        [[ $REPO_NAME != test/* ]] || every=0 release=("$FORGE_PUBLISH_TEST_BIN/release")
+        tell() { # a message on the desktop, for whoever is doing something else
+            ! command -v notify-send >/dev/null || notify-send -a "Publish Forge" "$1" "$2" 2>/dev/null || true
+        }
+        look() {
+            local s
+            s=$("$ROOT/utils/publish.sh" status "$version" --channel "$channel" --json) || s='{}'
+            IFS=$'\t' read -r build url published setup <<<"$(jq -r '[.build // "unknown", .url // "" | if . == "" then "-" else . end] + [.published, .setup | tostring] | @tsv' <<<"$s")"
+        }
+        look
+        [[ $published != true ]] || die "Forge $version is already published"
+        [[ $setup == true ]] || die "not set up yet: run utils/publish.sh setup"
+        old="" looks=0
+        if [[ $build == none || $build == failed ]]; then
+            # A run that failed before stays the newest until GitHub starts the next.
+            [[ $build == none ]] || old=$url
+            "$ROOT/utils/publish.sh" build "$version" --channel "$channel"
+            build=waiting
+        fi
+        [[ $build == ready ]] || echo "==> GitHub is building and testing Forge $version"
+        while [[ $build != ready ]]; do
+            sleep "$every"
+            # What gets signed is what was asked for, not what came after it.
+            [[ $(git -C "$ROOT" rev-parse HEAD) == "$head" ]] ||
+                die "this checkout has moved on from ${head:0:12}: nothing was signed. Press the button again for the new commit"
+            look
+            if [[ $build == failed && $url != "$old" ]]; then
+                tell "Forge $version was not published" "The build on GitHub failed."
+                die "the build on GitHub failed: $url"
+            fi
+            if [[ $build == none || $build == failed ]]; then
+                ((++looks < 20)) || die "GitHub did not start the build: look at the Actions page"
+            fi
+        done
+        tell "Forge $version is built and tested" "Enter this computer's password to sign and publish it."
+        "${release[@]}" "$version" --from-github --channel "$channel" --yes || {
+            tell "Forge $version was not published" "Publish Forge says why."
+            exit 1
+        }
+        echo "==> checking that computers are offered it"
+        for ((n = 0; n < 10; n++)); do
+            listed=$(gh release download feed --repo "$REPO_NAME" --pattern "channel-$channel.json" --output - 2>/dev/null |
+                jq -r .version) || listed=""
+            [[ $listed != "$version" ]] || break
+            sleep "$((every / 3))"
+        done
+        [[ $listed == "$version" ]] || die "it was uploaded, but the update list says ${listed:-nothing}, not $version"
+        tell "Forge $version is out" "Every Forge computer is offered it now."
+        echo "Forge $version is out."
         ;;
     status)
         head=$(git -C "$ROOT" rev-parse HEAD)

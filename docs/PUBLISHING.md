@@ -26,11 +26,17 @@ keys never leave this computer. Updating a computer is `docs/UPDATES.md`.
 ## Each release
 
 1. Write `docs/releases/VERSION.txt` ("Title: text" lines), commit, push.
-2. Open **Publish Forge**, press **Build on GitHub**, wait (hours at most).
-3. Read the list of commits (since what this computer signed last; the first
-   time, since the notes of the release the signed update list names), press
-   **Publish**, enter the computer's password. The password dialog names the
-   version and the commit. It signs and uploads; nothing else is asked.
+2. Open **Publish Forge** and read the list of commits (since what this computer
+   signed last; the first time, since the notes of the release the signed update
+   list names). Press **Build and publish** and leave the window open. GitHub
+   builds and tests; a message on the desktop says when that is done.
+3. Enter the computer's password. The dialog names the version and the commit:
+   they have to be the ones you read. It signs, uploads and checks that the
+   update list names the new version; nothing else is asked. If the checkout gets
+   a new commit in the meantime, nothing is signed.
+
+The password is asked for every time, on purpose: without it, any program running
+as you could send an update to every computer.
 
 Files go up four at a time, the largest first. What is already there and
 identical is not sent again, so a stopped upload goes on where it was; every
@@ -38,7 +44,8 @@ file's size and SHA-256 are compared (fetched back where GitHub gives none)
 before the draft is published. The window shows the megabytes done and the
 speed. `utils/publish.sh window` builds the window again after a change to it.
 
-Without the window: `utils/publish.sh build VERSION`, `utils/publish.sh status`,
+Without the window: `utils/publish.sh auto VERSION` does all of it. In steps:
+`utils/publish.sh build VERSION`, `utils/publish.sh status`,
 `utils/publish.sh VERSION` (which also asks you to type the version before it
 uploads). `--channel early` publishes to the early channel.
 

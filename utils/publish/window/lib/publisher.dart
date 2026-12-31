@@ -98,7 +98,8 @@ class Publisher extends ChangeNotifier {
     return refresh();
   }
 
-  Future<void> build() => _run('Asking GitHub to build $version', ['build', '$version']);
+  /// Build, wait, sign (the password is asked for then), publish, check.
+  Future<void> all() => _run('Publishing $version', ['auto', '$version']);
 
   Future<void> publish() => _run('Publishing $version', ['$version', '--yes']);
 
