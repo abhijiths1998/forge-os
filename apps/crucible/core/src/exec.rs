@@ -97,6 +97,8 @@ pub fn look_only(fstype: &str) -> &'static str {
 const LIVE_ONLY_PACKAGES: &[&str] = &["calamares", "memtest86+", "memtest86+-efi", "edk2-shell", "crucible"];
 /// How long the downloads of all program groups together may take.
 const GROUP_DOWNLOADS: Duration = Duration::from_secs(90 * 60);
+/// How often a download that lost a file is taken up again.
+const DOWNLOAD_TRIES: u32 = 8;
 const GROUPS_OF_A_USER: &[&str] = &["users", "lp", "video", "network", "storage", "wheel", "audio"];
 
 /// Run as the new user with the home folder as $1: writes stdin to forge.toml
@@ -1071,24 +1073,32 @@ impl Run<'_> {
         let held: Vec<String> = headers.iter().filter(|h| !without.lines().any(|l| l.trim() == *h)).flat_map(|h| [h.clone(), h.trim_end_matches("-headers").to_string()]).collect();
         let kernels = format!("--ignore={}", held.join(","));
 
-        let left = GROUP_DOWNLOADS.saturating_sub(*spent).as_secs();
-        if left == 0 {
-            return Err("the time for downloads is used up".into());
-        }
-        let left = left.to_string();
-        let download: Vec<&str> =
-            ["timeout", "--kill-after=30", &left, "pacman", "-Suw", "--needed", "--noconfirm", &kernels, "--"].into_iter().chain(wanted.iter().copied()).collect();
         let middle = from + (to - from) / 2;
-        let began = Instant::now();
-        let done = self.long_out(self.chroot(&download), 3, from, middle);
-        *spent += began.elapsed();
-        let done = done?;
-        // 124: stopped by `timeout`; 137 or a signal: it had to kill.
-        if matches!(done.code, 124 | 137 | -1) {
-            self.unlock_pacman();
-        }
-        if !done.ok() {
-            return Err(format!("the download failed (exit {})", done.code));
+        for attempt in 1.. {
+            let left = GROUP_DOWNLOADS.saturating_sub(*spent).as_secs();
+            if left == 0 {
+                return Err("the time for downloads is used up".into());
+            }
+            let left = left.to_string();
+            let download: Vec<&str> =
+                ["timeout", "--kill-after=30", &left, "pacman", "-Suw", "--needed", "--noconfirm", &kernels, "--"].into_iter().chain(wanted.iter().copied()).collect();
+            let began = Instant::now();
+            let done = self.long_out(self.chroot(&download), 3, from, middle);
+            *spent += began.elapsed();
+            let done = done?;
+            // 124: stopped by `timeout`; 137 or a signal: it had to kill.
+            if matches!(done.code, 124 | 137 | -1) {
+                self.unlock_pacman();
+            }
+            if done.ok() {
+                break;
+            }
+            // pacman gives up on everything when one file stalls for ten
+            // seconds. What did come is kept, so the next try goes on from there.
+            if attempt == DOWNLOAD_TRIES || !done.stderr.contains("failed retrieving file") {
+                return Err(format!("the download failed (exit {})", done.code));
+            }
+            self.log.line("a file did not come; trying again");
         }
 
         self.step(3, &format!("Installing {}", group.name));

@@ -62,6 +62,8 @@ struct Fake {
     /// The command holding this word is stopped by `timeout`, leaving
     /// pacman's lock behind.
     hangs: Option<&'static str>,
+    /// How many downloads lose a file before one goes through.
+    stalls: u32,
     /// Packages the copied system has already.
     installed: &'static [&'static str],
     /// Fills the /home that is looked at first, and the EFI partition.
@@ -171,6 +173,10 @@ impl Runner for Fake {
             l if l.starts_with("cryptsetup open --key-file") => self.open = true,
             "cryptsetup close cryptroot" => self.open = false,
             _ => {}
+        }
+        if self.stalls > 0 && cmd.args.iter().any(|a| a == "-Suw") {
+            self.stalls -= 1;
+            return Ok(Out { code: 1, stderr: "error: failed retrieving file 'steam.pkg.tar.zst' from a.mirror : Operation too slow\n".into(), ..Out::default() });
         }
         if self.hangs.is_some_and(|word| cmd.args.iter().any(|a| a == word)) && cmd.args.iter().any(|a| a == "-Suw") {
             self.put("var/lib/pacman/db.lck", "");
@@ -319,6 +325,7 @@ struct Setup<'a> {
     kernels: &'static [&'static str],
     card: &'static str,
     hangs: Option<&'static str>,
+    stalls: u32,
     installed: &'static [&'static str],
     /// The copied system's list of program groups.
     list: Option<&'static str>,
@@ -345,7 +352,7 @@ const SOURCE: &[&str] = &[
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, look: None, esp: None, home_kind: "ext4", hangs: None, installed: &[], list: Some(LIST) }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, look: None, esp: None, home_kind: "ext4", hangs: None, stalls: 0, installed: &[], list: Some(LIST) }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
@@ -369,7 +376,7 @@ impl<'a> Setup<'a> {
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, look: self.look, esp: self.esp, home_kind: self.home_kind, hangs: self.hangs, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, look: self.look, esp: self.esp, home_kind: self.home_kind, hangs: self.hangs, stalls: self.stalls, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
         let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
         let mut after = before.clone();
         for step in &plan.steps {
@@ -1181,4 +1188,17 @@ fn windows_gets_an_entry_when_nothing_else_made_one_and_only_our_old_fallback_go
     assert!(o.ok, "{}", o.log);
     assert!(!o.target.join("etc/grub.d/35_windows").exists());
     assert_eq!(fallback(&o), "grub");
+}
+
+#[test]
+fn a_download_that_loses_a_file_is_taken_up_again_but_not_for_ever() {
+    let m = machine();
+    let plan = plan_with(&m, Mode::Erase, false, &["office"]);
+    let tries = |o: &Outcome| o.lines().iter().filter(|l| l.contains("pacman -Suw")).count();
+    let o = Setup { stalls: 3, ..Setup::new("group-stalls") }.run(&m, &plan);
+    assert!(o.ok && note_of(&o).is_none(), "{}", o.log);
+    assert_eq!(tries(&o), 4);
+    let o = Setup { stalls: 99, ..Setup::new("group-stalls-on") }.run(&m, &plan);
+    assert!(o.ok && note_of(&o).unwrap().starts_with("Office isn't installed"), "{}", o.log);
+    assert_eq!(tries(&o), 8);
 }
