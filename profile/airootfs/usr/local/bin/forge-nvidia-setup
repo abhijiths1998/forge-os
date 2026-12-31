@@ -18,11 +18,18 @@ VERSION="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' /usr/bin/forge-nvidia)"
 CACHE=/var/cache/pacman/pkg
 SERVICE=forge-nvidia-setup.service
 CONF=/etc/modprobe.d/forge-nvidia.conf
+# nvidia-utils keeps the open driver away too; a file of the same name in /etc
+# is read in place of its own.
+UNBLOCK=/etc/modprobe.d/nvidia-utils.conf
 say() { echo "forge-nvidia-setup: $*"; }
 
 later() {
     say "$* The open driver is used until then; it is tried again when the computer starts with internet."
     rm -f "${CONF}"
+    if [[ -f /usr/lib/modprobe.d/nvidia-utils.conf && ! -e ${UNBLOCK} ]]; then
+        echo "# Forge OS: the NVIDIA driver isn't complete, so the open one may start." >"${UNBLOCK}"
+        mkinitcpio -P || true
+    fi
     systemctl enable "${SERVICE}" 2>/dev/null || true
     [[ ${mode} == installer ]] && exit 0
     exit 1
@@ -67,6 +74,7 @@ for p in "${pids[@]}"; do wait "${p}" || got=0; done
 forge-nvidia install || later "The driver could not be installed."
 [[ "$(forge-nvidia status | jq -r .ready)" == true ]] || later "The driver is not complete."
 
+! grep -qs "^# Forge OS:" "${UNBLOCK}" || rm -f "${UNBLOCK}"
 cat > "${CONF}" <<'EOF'
 # Written by Forge OS's setup for the NVIDIA driver.
 # The open driver must not take the card first.

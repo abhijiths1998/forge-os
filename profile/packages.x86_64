@@ -358,6 +358,7 @@ chaotic-keyring
 chaotic-mirrorlist
 # Forge OS's setup. calamares goes from here, with etc/calamares, once every
 # install run of docs/FORGE-2.1.1.md has passed with crucible.
+#iso-only: crucible (not in updates: only the stick needs it)
 crucible
 calamares
 

@@ -64,6 +64,9 @@ struct Fake {
     hangs: Option<&'static str>,
     /// How many downloads lose a file before one goes through.
     stalls: u32,
+    /// The disk is almost full; pacman stops in the middle of installing.
+    full: bool,
+    stops_inside: bool,
     /// Packages the copied system has already.
     installed: &'static [&'static str],
     /// Fills the /home that is looked at first, and the EFI partition.
@@ -209,6 +212,11 @@ impl Runner for Fake {
             "blkid" if cmd.args.contains(&"PART_ENTRY_UUID".to_string()) => out.stdout = ESP_ID.into(),
             "blkid" => out.stdout = Fake::uuid(&last).into_bytes(),
             "sfdisk" if cmd.args.first().is_some_and(|a| a == "--dump") => out.stdout = format!("label: gpt\nlabel-id: 1234\n{last}1 : start=2048, size=204800\n").into_bytes(),
+            "df" if last.ends_with("target") && !self.full => out.stdout = b"Avail\n50000000000\n".to_vec(),
+            "chroot" if cmd.args.iter().any(|a| a == "--print") => out.stdout = b"300000000\n200000000\n".to_vec(),
+            "chroot" if self.stops_inside && cmd.args.iter().any(|a| a == "-Su") => {
+                return Ok(Out { code: 1, stdout: b"upgrading glibc...\n".to_vec(), stderr: "error: could not extract /usr/lib/libc.so.6 (No space left on device)\n".into() });
+            }
             "df" => out.stdout = b"Avail\n500000000\n".to_vec(),
             "efibootmgr" => out.stdout = self.entry.clone().into_bytes(),
             // Nobody is called liveuser twice.
@@ -326,6 +334,9 @@ struct Setup<'a> {
     card: &'static str,
     hangs: Option<&'static str>,
     stalls: u32,
+    /// The disk is almost full; pacman stops in the middle of installing.
+    full: bool,
+    stops_inside: bool,
     installed: &'static [&'static str],
     /// The copied system's list of program groups.
     list: Option<&'static str>,
@@ -352,7 +363,7 @@ const SOURCE: &[&str] = &[
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, look: None, esp: None, home_kind: "ext4", hangs: None, stalls: 0, installed: &[], list: Some(LIST) }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, look: None, esp: None, home_kind: "ext4", hangs: None, stalls: 0, full: false, stops_inside: false, installed: &[], list: Some(LIST) }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
@@ -376,7 +387,7 @@ impl<'a> Setup<'a> {
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, look: self.look, esp: self.esp, home_kind: self.home_kind, hangs: self.hangs, stalls: self.stalls, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, look: self.look, esp: self.esp, home_kind: self.home_kind, hangs: self.hangs, stalls: self.stalls, full: self.full, stops_inside: self.stops_inside, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
         let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
         let mut after = before.clone();
         for step in &plan.steps {
@@ -1164,8 +1175,18 @@ fn a_btrfs_that_holds_a_whole_other_system_is_not_taken_for_a_home() {
     fn others(at: &Path) {
         fs::create_dir_all(at.join("@home")).unwrap();
     }
+    fn fedora(at: &Path) {
+        fs::create_dir_all(at.join("home")).unwrap();
+        fs::create_dir_all(at.join("root")).unwrap();
+    }
+    fn homes(at: &Path) {
+        fs::create_dir_all(at.join("home")).unwrap();
+        fs::create_dir_all(at.join("asha")).unwrap();
+    }
+    assert!(!Setup { look: Some(fedora), home_kind: "btrfs", ..Setup::new("fedora-btrfs") }.run(&m, &plan).ok);
+    assert!(Setup { look: Some(homes), home_kind: "btrfs", ..Setup::new("homes-btrfs") }.run(&m, &plan).ok);
     let o = Setup { look: Some(others), home_kind: "btrfs", ..Setup::new("others-btrfs") }.run(&m, &plan);
-    assert!(!o.ok && o.failure().0.contains("@home") && !o.lines().iter().any(|l| l.starts_with("mkfs")), "{}", o.log);
+    assert!(!o.ok && o.failure().0.contains("a whole other system") && !o.lines().iter().any(|l| l.starts_with("mkfs")), "{}", o.log);
     o.closed();
 }
 
@@ -1213,4 +1234,17 @@ fn it_does_not_matter_who_tells_the_kernel_of_a_new_partition() {
         let o = Setup { fail: Some(fail), ..Setup::new(name) }.run(&m, &plan);
         assert!(o.ok, "{name}: {}", o.log);
     }
+}
+
+#[test]
+fn programs_the_disk_has_no_room_for_are_left_and_a_half_updated_system_is_not_called_installed() {
+    let m = machine();
+    let plan = plan_with(&m, Mode::Erase, false, &["office"]);
+    let o = Setup { full: true, ..Setup::new("group-no-room") }.run(&m, &plan);
+    assert!(o.ok && note_of(&o).unwrap().starts_with("Office isn't installed"), "{}", o.log);
+    assert!(!o.lines().iter().any(|l| l.contains("pacman -Suw")), "{}", o.log);
+
+    let o = Setup { stops_inside: true, ..Setup::new("group-half") }.run(&m, &plan);
+    assert!(!o.ok && o.failure().0.contains("Install again, without programs"), "{}", o.log);
+    o.closed();
 }

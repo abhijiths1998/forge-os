@@ -99,6 +99,8 @@ const LIVE_ONLY_PACKAGES: &[&str] = &["calamares", "memtest86+", "memtest86+-efi
 const GROUP_DOWNLOADS: Duration = Duration::from_secs(90 * 60);
 /// How often a download that lost a file is taken up again.
 const DOWNLOAD_TRIES: u32 = 8;
+/// What must stay free after the program groups.
+const ROOM_LEFT: u64 = 2 << 30;
 const GROUPS_OF_A_USER: &[&str] = &["users", "lp", "video", "network", "storage", "wheel", "audio"];
 
 /// Run as the new user with the home folder as $1: writes stdin to forge.toml
@@ -146,6 +148,8 @@ struct Run<'a> {
     checked: HashMap<String, Identity>,
     /// The chosen program groups, as the copied system lists them.
     groups: Vec<Group>,
+    /// pacman stopped while it was replacing the new system's packages.
+    half_updated: bool,
 }
 
 /// Programs of the live system that the steps start.
@@ -559,10 +563,13 @@ impl Run<'_> {
         }
         // Another Linux's btrfs keeps its homes inside a subvolume. Mounted as
         // /home, the files would be at /home/@home and seem gone.
-        let inside = kind == "btrfs" && look.join("@home").is_dir();
+        // (@home here and in many others, home beside root in Fedora, @/home in
+        // openSUSE.)
+        let has = |name: &str| look.join(name).is_dir();
+        let inside = kind == "btrfs" && (has("@home") || has("@") || (has("home") && has("root")));
         let _ = self.try_cmd(Cmd::new("umount", [&at]));
         if inside {
-            return Err("The partition you chose for /home holds a whole other system, with its files in a part named @home, and can't be used as /home. Choose another one, or none, and copy the files over afterwards. Nothing was written.".into());
+            return Err("The partition you chose for /home holds a whole other system, and can't be used as /home. Choose another one, or none, and copy the files over afterwards. Nothing was written.".into());
         }
         Ok(())
     }
@@ -1032,8 +1039,9 @@ impl Run<'_> {
         }
         // If the card could not be looked up, the script tries, or leaves it
         // to the first start.
-        // The script limits its downloads; this is for anything else that hangs.
-        let done = self.long(self.chroot(&["timeout", "--kill-after=30", "3000", "/usr/local/bin/forge-nvidia-setup", "installer"]), 3, 40, 80);
+        // The script limits its downloads. This is only for something that
+        // hangs for good: it could stop pacman half way through installing.
+        let done = self.long(self.chroot(&["timeout", "--kill-after=30", "10800", "/usr/local/bin/forge-nvidia-setup", "installer"]), 3, 40, 80);
         if let Err(why) = done {
             self.log.line(&format!("The NVIDIA driver is left for the first start with internet: {why}"));
             // The script's own limit may have ended a download.
@@ -1041,6 +1049,12 @@ impl Run<'_> {
             // It may have been stopped half way: without its settings and with
             // whole start-up images the open driver is used.
             let _ = fs::remove_file(self.at("/etc/modprobe.d/forge-nvidia.conf"));
+            // nvidia-utils keeps the open driver away too; a file of the same
+            // name in /etc is read in place of its own.
+            if self.at("/usr/lib/modprobe.d/nvidia-utils.conf").exists() {
+                let text = "# Forge OS: the NVIDIA driver isn't complete, so the open one may start.\n";
+                fs::write(self.at("/etc/modprobe.d/nvidia-utils.conf"), text).map_err(|e| io("nvidia-utils.conf", e))?;
+            }
             let _ = self.try_cmd(self.chroot(&["systemctl", "enable", "forge-nvidia-setup.service"]));
             self.cmd(self.chroot(&["mkinitcpio", "-P"]))?;
         }
@@ -1049,8 +1063,9 @@ impl Run<'_> {
 
     /// The chosen program groups, after the graphics driver (the games' Vulkan
     /// drivers ask for it). One that can't be had is left for Welcome: setup
-    /// goes on. Returns the names of those.
-    fn program_groups(&mut self) -> Vec<String> {
+    /// goes on. Returns the names of those. An error is a system that was left
+    /// half updated, which must not be called installed.
+    fn program_groups(&mut self) -> Result<Vec<String>, String> {
         let chosen = std::mem::take(&mut self.groups);
         let count = chosen.len();
         let mut missed = Vec::new();
@@ -1058,12 +1073,15 @@ impl Run<'_> {
         for (i, group) in chosen.into_iter().enumerate() {
             let at = |n: usize| (80 + 15 * n / count) as u8;
             if let Err(why) = self.program_group(&group, &mut spent, at(i), at(i + 1)) {
+                if self.half_updated {
+                    return Err("Adding the programs stopped while the new system was being updated, so it can't be relied on. Install again, without programs this time; Welcome can add them later.".into());
+                }
                 self.log.line(&format!("{} is left for Welcome: {why}", group.name));
                 missed.push(group.name);
             }
             self.progress(3, at(i + 1));
         }
-        missed
+        Ok(missed)
     }
 
     /// Downloads first, under a time limit, and only then installs, without
@@ -1095,6 +1113,8 @@ impl Run<'_> {
         let held: Vec<String> = headers.iter().filter(|h| !without.lines().any(|l| l.trim() == *h)).flat_map(|h| [h.clone(), h.trim_end_matches("-headers").to_string()]).collect();
         let kernels = format!("--ignore={}", held.join(","));
 
+        self.room_for(&wanted, &kernels)?;
+
         let middle = from + (to - from) / 2;
         for attempt in 1.. {
             let left = GROUP_DOWNLOADS.saturating_sub(*spent).as_secs();
@@ -1125,7 +1145,34 @@ impl Run<'_> {
 
         self.step(3, &format!("Installing {}", group.name));
         let install: Vec<&str> = ["pacman", "-Su", "--needed", "--noconfirm", &kernels, "--"].into_iter().chain(wanted.iter().copied()).collect();
-        self.long(self.chroot(&install), 3, middle, to)
+        let done = self.long_out(self.chroot(&install), 3, middle, to)?;
+        if done.ok() {
+            return Ok(());
+        }
+        // It checks everything first, and only then says what it replaces.
+        self.half_updated = done.text().lines().any(|l| ["installing ", "upgrading ", "removing "].iter().any(|w| l.trim_start().starts_with(w)));
+        Err(format!("the installation failed (exit {})", done.code))
+    }
+
+    /// Whether the disk has room for these programs. pacman can't tell: it does
+    /// not know the new system's disk from in there.
+    fn room_for(&mut self, wanted: &[&str], kernels: &str) -> Result<(), String> {
+        let ask: Vec<&str> = ["pacman", "-Su", "--needed", "--noconfirm", kernels, "--print", "--print-format", "%s", "--"].into_iter().chain(wanted.iter().copied()).collect();
+        let listed = self.try_cmd(self.chroot(&ask))?;
+        if !listed.ok() {
+            // Without package lists: the download says so.
+            return Ok(());
+        }
+        let download: u64 = listed.text().lines().filter_map(|l| l.trim().parse::<u64>().ok()).sum();
+        let at = self.places.target.to_string_lossy().into_owned();
+        let free = self.try_cmd(Cmd::new("df", ["--block-size=1", "--output=avail", &at]))?;
+        let free: u64 = free.text().lines().last().unwrap_or("").trim().parse().map_err(|_| "could not see how much room there is")?;
+        // Packed they take about a quarter of what they do unpacked, and the
+        // packed files stay; and a system needs air.
+        if free < download * 5 + ROOM_LEFT {
+            return Err(format!("not enough room: {} MB to download, {} MB free", download >> 20, free >> 20));
+        }
+        Ok(())
     }
 
     /// Takes away the lock a pacman we stopped has left, unless one is still at
@@ -1148,10 +1195,11 @@ impl Run<'_> {
         self.progress(3, 40);
         let card = self.graphics_card();
         self.progress(3, 80);
-        let missed = if card.is_ok() { self.program_groups() } else { Vec::new() };
+        let missed = if card.is_ok() { self.program_groups() } else { Ok(Vec::new()) };
         // pacman's key agent would keep the new system's disk busy.
         let _ = self.try_cmd(self.chroot(&["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"]));
         card?;
+        let missed = missed?;
         self.step(3, "Making it start on its own");
         if let Some(disk) = self.plan.layout.bios_disk.clone() {
             self.sure(&disk)?;
@@ -1341,7 +1389,7 @@ impl Run<'_> {
                 Some((last, rest)) if !rest.is_empty() => (format!("{} and {last}", rest.join(", ")), "aren't"),
                 _ => (missed.join(""), "isn't"),
             };
-            format!("{names} {verb} installed: the download or the installation failed. Welcome, after you sign in, can get what is missing once you are online.")
+            format!("{names} {verb} installed: the download or the installation failed, or the disk has no room. Welcome, after you sign in, can get what is missing once you are online.")
         });
         let notes: Vec<String> = open.into_iter().chain(missing).collect();
         Ok((!notes.is_empty()).then(|| notes.join(" ")))
@@ -1388,6 +1436,7 @@ pub fn install(
         percent: 0,
         checked: HashMap::new(),
         groups: Vec::new(),
+        half_updated: false,
     };
     match r.all(password, key.as_ref()) {
         Ok(note) => {

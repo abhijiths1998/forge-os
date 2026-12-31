@@ -87,7 +87,8 @@ for pkgbuild in "${pkgbuilds[@]}"; do
     app="$(basename "$(dirname "${pkgbuild}")")"
     # A published release's own packages, taken as they are (FORGE_PREBUILT: a
     # folder of them), so that the image holds what computers run.
-    if [ -n "${FORGE_PREBUILT:-}" ]; then
+    # "#iso-only: <name>" in the package list: never published, so built here.
+    if [ -n "${FORGE_PREBUILT:-}" ] && ! grep -q "^#iso-only: ${app}\b" "${REPO_ROOT}/profile/packages.x86_64"; then
         published=("${FORGE_PREBUILT}/${app}"-[0-9]*.pkg.tar.zst)
         if [ ${#published[@]} -ne 1 ]; then
             echo "==> ${#published[@]} published packages of ${app} in ${FORGE_PREBUILT}" >&2

@@ -200,7 +200,8 @@ install -Dm644 /dev/stdin /var/lib/sddm/state.conf <<'EOF'
 Session=/usr/share/wayland-sessions/hearth.desktop
 EOF
 # The one account setup made, so that the first login asks for the password only.
-person="$(getent passwd 1000 | cut -d: -f1 || true)"
+# (Calamares takes the stick's own user away only after this.)
+person="$(awk -F: '$3 >= 1000 && $3 < 60000 && $1 != "liveuser" { print $1; exit }' /etc/passwd)"
 [[ -z $person ]] || echo "User=$person" >>/var/lib/sddm/state.conf
 
 # archiso's "To install Arch Linux follow the installation guide" banner.
