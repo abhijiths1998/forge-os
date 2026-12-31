@@ -116,7 +116,7 @@ class Doer {
     if (v == null) return;
     final c = int.tryParse(v[0]) ?? 0, r = int.tryParse(v[1]) ?? 0;
     if (c > 0 && r > 0 && c <= 64 && r <= 1000) {
-      await session.insertPlaced(() => run('.uno:InsertTable', {'Columns': ('long', c), 'Rows': ('long', r)}), 'wide');
+      await session.insertTable(c, r);
     }
   }
 
@@ -372,7 +372,7 @@ class Doer {
   /// Every cell of the selection boxed, its outline only, or nothing.
   Future<void> borders() async {
     final how = await chooseOne(context, palette, 'Borders', ['All', 'Outline', 'Bottom', 'None']);
-    if (how != null) session.run('.uno:SetBorderStyle', null, borderArguments(how));
+    if (how != null) await session.tableBorders(how);
   }
 }
 
@@ -387,10 +387,7 @@ Act _u(String label, IconData icon, String command, {String? toggle, String? key
 
 /// A shape put on the slide. The arrow is taken back up afterwards, or the
 /// next click on the slide would draw another one.
-Act _shape(String label, IconData icon, String command) => Act(label, icon, (d) {
-      d.run(command);
-      d.session.look('.uno:SelectObject');
-    });
+Act _shape(String label, IconData icon, String command) => Act(label, icon, (d) => d.session.insertShape(command));
 
 /// A command that only opens something or moves about.
 Act _look(String label, IconData icon, String command, {String? toggle, String? key, bool text = false}) =>

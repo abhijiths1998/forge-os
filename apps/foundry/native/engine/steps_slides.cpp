@@ -561,6 +561,18 @@ void recordAgain(Call& c) {
 
 }  // namespace
 
+Any themeColour(int slot) {
+  auto setSlot = found<void (*)(void*, int)>("_ZN5model12ComplexColor13setThemeColorENS_14ThemeColorTypeE");
+  auto make = found<Reference<css::uno::XInterface> (*)(const void*)>("_ZN5model5color19createXComplexColorERKNS_12ComplexColorE");
+  if (slot < 0 || slot > 9) fail("a theme has no such colour");
+  // model::ComplexColor, which has no header of ours: all zeros is one with
+  // no colour and no changes to it, and there is room to spare.
+  alignas(16) unsigned char colour[256] = {};
+  setSlot(colour, slot);
+  Reference<css::uno::XInterface> made = make(colour);
+  return made->queryInterface(css::uno::Type(css::uno::TypeClass_INTERFACE, u("com.sun.star.util.XComplexColor")));
+}
+
 bool slideStep(const std::string& name, Call& c) {
   if (name == "anim.add")
     add(c);

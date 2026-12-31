@@ -11,6 +11,8 @@ import '../engine/engine.dart';
 import 'deck.dart';
 import 'notes_colours.dart';
 import 'session.dart';
+import 'table_theme.dart';
+import '../ui/borders.dart';
 import 'themes.dart';
 import 'transitions.dart';
 import 'zip.dart';
@@ -275,6 +277,190 @@ extension DeckSession on DocSession {
   bool _typingIn(Rect box) {
     final c = cursor;
     return typing && c != null && box.inflate(200).contains(c.center * (2540 / 1440));
+  }
+
+  static const _currentPage = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+
+  List<Map<String, Object?>> _shape(int n) => [
+        _currentPage,
+        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+      ];
+
+  /// The theme's colours on the slide in view.
+  Future<List<int>?> _slideScheme() => _scheme([
+        {'call': ['controller', 'getCurrentPage'], 'let': 'slide'},
+        {'call': ['slide', 'getMasterPage'], 'let': 'page'},
+      ]);
+
+  /// Draws a shape with [command], in the theme's colours: the first accent
+  /// filled and outlined, its words in the light colour.
+  Future<void> insertShape(String command) => hold(() async {
+        if (kind != DocKind.slides) {
+          run(command);
+          look('.uno:SelectObject');
+          return;
+        }
+        await compound(() async {
+          final before = (await slideShapes()).length;
+          run(command);
+          // Or the next click on the slide would draw another one.
+          look('.uno:SelectObject');
+          var count = before;
+          for (var i = 0; i < 30 && count == before && !closed; i++) {
+            await settled();
+            count = (await slideShapes()).length;
+          }
+          if (count > before && !closed) await _themeShape(count - 1);
+        });
+      });
+
+  /// A new shape may already name theme colours (LibreOffice's own style
+  /// does) while showing that style's green, whatever the presentation's
+  /// theme: it is left only where it shows the colour it names.
+  Future<void> _themeShape(int n) async {
+    final scheme = await _slideScheme();
+    if (scheme == null) return;
+    Future<bool> shows(String property) async {
+      try {
+        final has = await api([
+          ..._shape(n),
+          {'get': ['shape', '${property}Color'], 'let': 'rgb'},
+          {'get': ['shape', '${property}ComplexColor'], 'let': 'colour'},
+          {'call': ['colour', 'getThemeColorType'], 'let': 'type'},
+          {'out': {r'$ref': 'rgb'}},
+          {'out': {r'$ref': 'type'}},
+        ]);
+        final type = has[1] as int;
+        return type >= 0 && type < scheme.length && has[0] == scheme[type];
+      } on StepError {
+        return false; // It names none.
+      }
+    }
+
+    // The outline goes with the filling: a themed style's is a darker shade.
+    final filled = await shows('Fill');
+    for (final (property, slot, keep) in [('Fill', 4, filled), ('Line', 4, filled), ('Char', 1, await shows('Char'))]) {
+      if (keep) continue;
+      await api([
+        ..._shape(n),
+        {'set': ['shape', '${property}Color', scheme[slot]]},
+        {'set': ['shape', '${property}ComplexColor', {r'$theme': slot}]},
+      ], undo: 'Theme colours');
+    }
+    engine.send(['repaint']);
+    thumbnail([part]);
+  }
+
+  /// A table in the middle of the slide, its lines in the theme's text colour.
+  Future<void> insertTable(int columns, int rows) => hold(() => compound(() async {
+        final at = await insertPlaced(() => run('.uno:InsertTable', {'Columns': ('long', columns), 'Rows': ('long', rows)}), 'wide');
+        if (at == null || kind != DocKind.slides) return;
+        final scheme = await _slideScheme();
+        if (scheme != null) await _themeTable(at, (_) => scheme[0]);
+      }));
+
+  /// The Table borders choice [how]; on a slide in the theme's text colour.
+  Future<void> tableBorders(String how) => hold(() async {
+        if (kind != DocKind.slides) return run('.uno:SetBorderStyle', null, borderArguments(how));
+        await compound(() async {
+          run('.uno:SetBorderStyle', null, borderArguments(how));
+          await settled();
+          // Out of the cell typed in, the table itself stays picked.
+          endTyping();
+          final scheme = await _slideScheme();
+          if (scheme == null) return;
+          try {
+            final got = await api([
+              {'call': ['controller', 'getSelection'], 'let': 'picked'},
+              {'call': ['picked', 'getByIndex', 0], 'let': 'shape'},
+              {'get': ['shape', 'ZOrder'], 'let': 'z'},
+              {'get': ['shape', 'ShapeType'], 'let': 't'},
+              {'out': {r'$ref': 'z'}},
+              {'out': {r'$ref': 't'}},
+            ]);
+            if (!'${got[1]}'.endsWith('TableShape')) return;
+            // LibreOffice draws the lines it is told to in black.
+            await _themeTable(got[0] as int, (colour) => colour == 0 ? scheme[0] : null);
+          } on StepError {
+            // Not a table that is picked.
+          }
+        });
+      });
+
+  /// Marks the table that is shape [n] of the slide in view as themed, and
+  /// gives its lines the colours [to] says.
+  Future<void> _themeTable(int n, int? Function(int) to) async {
+    final shape = _shape(n);
+    final name = (await api([...shape, {'get': ['shape', 'Name'], 'let': 'name'}, {'out': {r'$ref': 'name'}}])).single as String;
+    if (!name.startsWith(themedTable)) await api([...shape, {'set': ['shape', 'Name', '$themedTable $name'.trim()]}]);
+    await _lines(shape, to, 'Theme colours');
+    engine.send(['repaint']);
+    touched();
+    thumbnail([part]);
+  }
+
+  /// Gives every line the table at [shape] shows the colour [to] says for the
+  /// one it has; null leaves it.
+  Future<void> _lines(List<Map<String, Object?>> shape, int? Function(int) to, [String? undo]) async {
+    final table = [
+      ...shape,
+      {'get': ['shape', 'Model'], 'let': 'table'},
+    ];
+    final size = await api([
+      ...table,
+      {'call': ['table', 'getRows'], 'let': 'rows'},
+      {'call': ['table', 'getColumns'], 'let': 'columns'},
+      {'call': ['rows', 'getCount'], 'let': 'r'},
+      {'call': ['columns', 'getCount'], 'let': 'c'},
+      {'out': {r'$ref': 'r'}},
+      {'out': {r'$ref': 'c'}},
+    ]);
+    const sides = ['TopBorder', 'LeftBorder', 'BottomBorder', 'RightBorder'];
+    for (var row = 0; row < (size[0] as int); row++) {
+      final cells = [
+        ...table,
+        for (var c = 0; c < (size[1] as int); c++) {'call': ['table', 'getCellByPosition', c, row], 'let': 'cell$c'},
+      ];
+      final lines = await api([
+        ...cells,
+        for (var c = 0; c < (size[1] as int); c++)
+          for (final side in sides) ...[
+            {'get': ['cell$c', side], 'let': 'line'},
+            {'out': {r'$ref': 'line'}},
+          ],
+      ]);
+      final changes = <Map<String, Object?>>[];
+      for (final (i, line as Map) in lines.indexed) {
+        final colour = line['OuterLineWidth'] == 0 ? null : to(line['Color'] as int);
+        if (colour == null || colour == line['Color']) continue;
+        changes.add({'set': ['cell${i ~/ 4}', sides[i % 4], {r'$struct': 'com.sun.star.table.BorderLine2', ...line.cast<String, Object?>(), 'Color': colour}]});
+      }
+      if (changes.isNotEmpty) await api([...cells, ...changes], undo: undo);
+    }
+  }
+
+  /// LibreOffice's change of theme passes tables' lines over: those of the
+  /// themed tables go from the colours [was] to the colours [now] here. Not
+  /// recorded for Undo, which comes by here too.
+  Future<void> _themeTables(List<int> was, List<int> now) async {
+    await step('save.begin', const [], false);
+    try {
+      for (var p = 0, pages = await _count('getDrawPages'); p < pages; p++) {
+        final page = _page('getDrawPages', p);
+        final shapes = (await api([...page, {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+        for (var n = 0; n < shapes; n++) {
+          final shape = [...page, {'call': ['page', 'getByIndex', n], 'let': 'shape'}];
+          final found = await api([...shape, {'get': ['shape', 'Name'], 'let': 'name'}, {'out': {r'$ref': 'name'}}]);
+          if (!'${found.single}'.startsWith(themedTable)) continue;
+          await _lines(shape, (colour) {
+            final slot = was.indexOf(colour);
+            return slot < 0 || slot >= themeSlots.length ? null : now[slot];
+          });
+        }
+      }
+    } finally {
+      await step('save.end', const [], false);
+    }
   }
 
   /// What is on the slide: each shape's type.
@@ -601,6 +787,7 @@ extension DeckSession on DocSession {
       // after is more exact.
       entry = await _colour(theme);
     }
+    if (scheme != null) await _themeTables(scheme, theme!.scheme);
     await _paint(after, slidesAfter);
     await _again(prompts);
     final charts = theme == null ? <String>[] : await _themeCharts(theme.scheme, scheme);
@@ -693,8 +880,12 @@ extension DeckSession on DocSession {
     final prompts = await this.step('theme.prompts', const [], false);
     // LibreOffice's own list takes the colours back, or puts them on again.
     if (step.colours) {
+      final master = _page('getMasterPages', 0);
+      final was = await _scheme(master);
       await _one(redo);
       await settled();
+      final now = await _scheme(master);
+      if (was != null && now != null) await _themeTables(was, now);
     }
     await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
     await _again(prompts);

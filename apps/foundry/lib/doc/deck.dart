@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'smartart.dart';
+import 'table_theme.dart';
 import 'themes.dart';
 import 'transitions.dart';
 import 'zip.dart';
@@ -62,6 +63,7 @@ class Deck {
         if (xml == null) return null;
         found.add(transitionOf(xml));
         unwrapDiagrams(zip, name, diagrams);
+        markThemedTables(zip, name);
         // Without a name of its own a slide is "Slide 3" wherever it is moved.
         zip.write(name, zip.text(name)!.replaceFirstMapped(RegExp(r'<p:cSld(?![^>]*\sname=)(?=[ />])'), (m) => '${m[0]} name="fnd-file-$i"'));
       }
@@ -116,6 +118,10 @@ class Deck {
     }
     for (final part in zip.names.toList()) {
       if (theme != null && part.startsWith('ppt/theme/theme')) zip.write(part, themedXml(zip.text(part)!, theme!));
+    }
+    // By the theme as it now is.
+    for (final slide in slides) {
+      themeTableLines(zip, slide);
     }
     return zip.changed ? zip.bytes() : null;
   }
