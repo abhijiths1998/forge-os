@@ -5,7 +5,8 @@ crucible-run exactly as the screens would."""
 import glob, hashlib, json, os, shutil, subprocess, sys, time
 
 HOST = "/mnt/host"
-scenario = sys.argv[1]
+busy = sys.argv[1].endswith("-busy")
+scenario = sys.argv[1].removesuffix("-busy")
 # (keyboard, password): the same pair is in drive.py.
 LAYOUT, PASSWORD = {"enc-de": ("de", "Yz-zy:#/?@9"), "enc-fr": ("fr", "Yz-aq:#/?@9m")}.get(scenario, ("us", "Stillwater9x"))
 assert "archisobasedir=forge" in open("/proc/cmdline").read(), "not the live VM"
@@ -267,6 +268,8 @@ def main():
     if "error" in made:
         sys.exit(f"FAIL plan: {made['error']}")
     say("words", made["summary"]["loss"], "|", made["summary"]["loss_more"])
+    if busy:
+        sh("systemd-run", "--unit=busy", "sh", "-c", "while :; do udevadm trigger --action=change --subsystem-match=block; sleep 0.2; done")
 
     started = time.time()
     p = subprocess.Popen([f"{BIN}/crucible-run", "install"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -281,6 +284,8 @@ def main():
         if last["type"] != "progress" or last["percent"] % 10 == 0:
             say("event", f"{last['type']} (with a recovery key)" if last.get("recovery_key") else line.strip())
     code = p.wait()
+    if busy:
+        sh("systemctl", "stop", "busy")
     say(f"install exit {code} after {int(time.time() - started)} s")
     log = open("/var/log/crucible.log").read()
     open(f"{HOST}/out-{scenario}.log", "w").write(log)

@@ -607,6 +607,36 @@ impl Run<'_> {
         }
     }
 
+    /// Has the kernel take over partition `number` as the table now has it. The
+    /// device manager sees the changed table too and may do it first, dropping
+    /// and adding partitions for a moment, so a refusal from partx says
+    /// nothing: where the partition is in the end does.
+    fn take_over(&mut self, how: &str, number: u32, path: &str, device: &str, start: u64, size: u64) -> Result<(), String> {
+        for attempt in 1.. {
+            self.settle()?;
+            if self.note(device, start, size).is_ok() {
+                return Ok(());
+            }
+            if attempt == 6 {
+                break;
+            }
+            if attempt > 1 {
+                std::thread::sleep(Duration::from_millis(250 * attempt));
+            }
+            let _ = self.try_cmd(Cmd::new("partx", [how, "--nr", &number.to_string(), path]));
+        }
+        self.note(device, start, size)
+    }
+
+    fn take_over_all(&mut self, partitions: &[plan::NewPart], path: &str) -> Result<(), String> {
+        for p in partitions {
+            self.take_over("--add", p.number, path, &p.device, p.start, p.size)?;
+        }
+        // Taking over a later one may have moved an earlier one again.
+        self.settle()?;
+        partitions.iter().try_for_each(|p| self.note(&p.device, p.start, p.size))
+    }
+
     /// A shared EFI partition must have room; looked at read-only.
     fn shared_esp(&mut self) -> Result<(), String> {
         let Some(esp) = self.plan.layout.esp.clone().filter(|_| self.plan.layout.esp_at == "/efi") else { return Ok(()) };
@@ -627,7 +657,10 @@ impl Run<'_> {
     }
 
     fn settle(&mut self) -> Result<(), String> {
-        self.cmd(Cmd::new("udevadm", ["settle", "--timeout=30"])).map(drop)
+        // On a slow or busy computer this takes minutes at times. Running out
+        // of time is no reason to stop half way: each step looks for itself
+        // whether its device is there and the right one.
+        self.try_cmd(Cmd::new("udevadm", ["settle", "--timeout=180"])).map(drop)
     }
 
     fn disk_step(&mut self, step: &Step, sector: u64, password: &Secret, key: Option<&Secret>) -> Result<(), String> {
@@ -649,10 +682,7 @@ impl Run<'_> {
                 self.cmd(Cmd::new("sfdisk", ["--quiet", "--wipe", "always", "--wipe-partitions", "always", &path]).text(script))?;
                 // The old partitions are gone, and their names with them.
                 self.checked.retain(|d, _| d == disk);
-                self.settle()?;
-                for p in partitions {
-                    self.note(&p.device, p.start, p.size)?;
-                }
+                self.take_over_all(partitions, &path)?;
             }
             Step::ShrinkNtfs { device, bytes } => {
                 self.step(0, "Making Windows smaller");
@@ -669,22 +699,14 @@ impl Run<'_> {
                 self.partition_shrunk = true;
                 // It is smaller now, on purpose.
                 self.checked.remove(device);
-                self.cmd(Cmd::new("partx", ["--update", "--nr", &n, &path]))?;
-                self.settle()?;
-                self.note(device, *start, *size)?;
+                self.take_over("--update", *number, &path, device, *start, *size)?;
             }
             Step::AddPartitions { disk, partitions } => {
                 let script = sfdisk_lines(partitions, sector);
                 let path = self.sure(disk)?;
                 self.partitions_added = true;
                 self.cmd(Cmd::new("sfdisk", ["--quiet", "--append", "--no-tell-kernel", "--wipe-partitions", "always", &path]).text(script))?;
-                for p in partitions {
-                    self.cmd(Cmd::new("partx", ["--add", "--nr", &p.number.to_string(), &path]))?;
-                }
-                self.settle()?;
-                for p in partitions {
-                    self.note(&p.device, p.start, p.size)?;
-                }
+                self.take_over_all(partitions, &path)?;
             }
             Step::Format { device, fs, label } => {
                 let name = device;

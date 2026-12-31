@@ -1202,3 +1202,15 @@ fn a_download_that_loses_a_file_is_taken_up_again_but_not_for_ever() {
     assert!(o.ok && note_of(&o).unwrap().starts_with("Office isn't installed"), "{}", o.log);
     assert_eq!(tries(&o), 8);
 }
+
+// udev re-reads a changed table by itself and may add the partitions first;
+// partx then says "error adding partition 6".
+#[test]
+fn it_does_not_matter_who_tells_the_kernel_of_a_new_partition() {
+    let m = machine();
+    let plan = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, false);
+    for (name, fail) in [("partx-refuses", ("partx", "")), ("udev-is-slow", ("udevadm", "settle"))] {
+        let o = Setup { fail: Some(fail), ..Setup::new(name) }.run(&m, &plan);
+        assert!(o.ok, "{name}: {}", o.log);
+    }
+}

@@ -33,12 +33,13 @@ Q = "/usr" if os.path.exists("/usr/bin/qemu-system-x86_64") else f"{W}/qemu/usr"
 ISO = os.environ.get("FORGE_ISO", "/home/doomedl/Projects/forge-os/out/forge-os-3.0-2026.11.14-x86_64.iso")
 ENV = dict(os.environ, TMPDIR=f"{W}/run", **({} if Q == "/usr" else {"LD_LIBRARY_PATH": f"{Q}/lib"}))
 
-scenario = sys.argv[1]
+# "beside-busy": the same, with the device manager kept at work throughout.
+scenario = sys.argv[1].removesuffix("-busy")
 bios = scenario.endswith("bios")
 encrypt = scenario.startswith("enc")
 # (keyboard, password): the same pair is in guest.py.
 LAYOUT, PASSWORD = {"enc-de": ("de", "Yz-zy:#/?@9"), "enc-fr": ("fr", "Yz-aq:#/?@9m")}.get(scenario, ("us", "Stillwater9x"))
-run = f"{W}/run/{scenario}"
+run = f"{W}/run/{sys.argv[1]}"
 # The disk's bus, so that each kind is tried once.
 BUS = {"erase": "nvme", "enc": "virtio", "beside": "nvme", "own": "virtio", "bios": "sata", "enc-bios": "virtio", "enc-de": "virtio", "enc-fr": "virtio", "secureboot": "virtio", "ui": "nvme", "ui-disk": "nvme", "online": "nvme", "enc-rtx": "nvme", "usb": "usb", "cut": "nvme"}[scenario]
 secure = scenario == "secureboot"
@@ -324,7 +325,7 @@ def install():
         if not session(live(), scenario, "cut", cut=b'"percent":40}'):
             return False
         print("HOST plug pulled at 40 percent", flush=True)
-    return session(live(), scenario)
+    return session(live(), sys.argv[1])
 
 
 def secureboot():
