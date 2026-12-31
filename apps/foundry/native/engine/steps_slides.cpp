@@ -11,11 +11,11 @@
 //   theme.prompts line…  makes those prompts again after a change of theme
 //   notes.get slide      -> the speaker's notes of that slide, one answer
 //   notes.set slide text writes them, one entry in Undo's list
-//   save.begin, save.end   around a save, which is then one entry, told apart
-//   undo.saves           -> how many of those are on top of Undo's list
-//   undo.back            the last change that is not saving's, taken back
+//   save.begin, save.end   around a save: what it changes is not recorded, so
+//                        Undo and Redo are after it what they were before
 //   undo.clear           empties Undo's list
 //   notes.auto           -> what on the notes pages has no colour of its own
+//   slide.names i name … gives those slides new names, one entry in Undo's list
 #include "uno.h"
 
 #include <com/sun/star/animations/AnimationFill.hpp>
@@ -40,6 +40,7 @@
 #include <com/sun/star/lang/XSingleServiceFactory.hpp>
 #include <com/sun/star/script/XInvocation.hpp>
 #include <com/sun/star/beans/PropertyState.hpp>
+#include <com/sun/star/container/XNamed.hpp>
 #include <com/sun/star/text/XText.hpp>
 #include <com/sun/star/text/XTextContent.hpp>
 #include <com/sun/star/text/XTextCursor.hpp>
@@ -346,6 +347,34 @@ void notesSet(Call& c) {
       [box, head, count, came] { replace(box, head, count, came); });
 }
 
+/// All the slides of one change at once: asked one by one, with the view taken
+/// to each, a long presentation took seconds.
+void slideNames(Call& c) {
+  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
+  Reference<css::container::XIndexAccess> pages(doc->getDrawPages(), UNO_QUERY_THROW);
+  struct Renamed {
+    Reference<css::container::XNamed> page;
+    OUString was, now;
+  };
+  std::vector<Renamed> all;
+  for (size_t i = 0; i + 1 < c.a.size(); i += 2) {
+    const int at = atoi(c.a[i].c_str());
+    if (at < 0 || at >= pages->getCount()) continue;
+    Reference<css::container::XNamed> page(pages->getByIndex(at), UNO_QUERY_THROW);
+    all.push_back({page, page->getName(), u(c.a[i + 1])});
+  }
+  if (all.empty()) return;
+  // Renaming moves LibreOffice's view to the first slide: it is put back.
+  auto rename = [doc = c.doc, all](bool back) {
+    Reference<css::drawing::XDrawView> view(doc->getCurrentController(), UNO_QUERY_THROW);
+    Reference<css::drawing::XDrawPage> seen = view->getCurrentPage();
+    for (const Renamed& r : all) r.page->setName(back ? r.was : r.now);
+    view->setCurrentPage(seen);
+  };
+  rename(false);
+  remember(c, "Transition", [rename] { rename(true); }, [rename] { rename(false); });
+}
+
 /// Whether [of] is in LibreOffice's automatic colour: none of its own.
 bool automatic(const Reference<css::uno::XInterface>& of) {
   Reference<css::beans::XPropertySet> props(of, UNO_QUERY);
@@ -518,55 +547,60 @@ void themeColours(Call& c) {
   c.out.push_back(made ? "1" : "0");
 }
 
-}  // namespace
-
-// Writing a .pptx, LibreOffice adds pages of its own for layouts no slide uses
-// and takes them away again. The taking away lands in Undo's list, and undoing
-// it brings them back as blank slides. The list cannot be locked against it,
-// so each save is one entry of a name of its own, passed over by undoBack().
-const OUString kSave = OUString("foundry.save");
-
 Reference<css::document::XUndoManager> undoList(Call& c) {
   Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY_THROW);
   return supplier->getUndoManager();
 }
 
-/// How many entries on top of Undo's list are saving's own.
-int savesOnTop(const Reference<css::document::XUndoManager>& undo) {
-  int n = 0;
-  for (const OUString& title : undo->getAllUndoActionTitles()) {
-    if (title != kSave) break;
-    ++n;
+// Writing a .pptx, LibreOffice adds pages of its own for layouts no slide uses
+// and takes them away again. Recorded, the taking away empties Redo and lands
+// in Undo's list, where undoing it brings them back as blank slides. UNO's own
+// lock on that list does not reach a presentation's recording, so it is turned
+// off where it is made: in the drawing model, which is had from any shape.
+void record(Call& c, bool on) {
+  auto of = found<void* (*)(const Reference<css::uno::XInterface>&)>(
+      "_ZN9SdrObject22getSdrObjectFromXShapeERKN3com3sun4star3uno9ReferenceINS3_10XInterfaceEEE");
+  auto modelOf = found<void* (*)(const void*)>("_ZNK9SdrObject24getSdrModelFromSdrObjectEv");
+  auto enable = found<void (*)(void*, bool)>("_ZN8SdrModel10EnableUndoEb");
+  onItsThread(c, [&] {
+    for (const char* kind : {"getMasterPages", "getDrawPages"}) {
+      Reference<css::container::XIndexAccess> pages(invoke(c, Any(c.doc), kind), UNO_QUERY_THROW);
+      for (sal_Int32 p = 0; p < pages->getCount(); ++p) {
+        Reference<css::container::XIndexAccess> shapes(pages->getByIndex(p), UNO_QUERY_THROW);
+        if (shapes->getCount() == 0) continue;
+        void* object = of(Reference<css::uno::XInterface>(shapes->getByIndex(0), UNO_QUERY_THROW));
+        if (!object) continue;
+        enable(modelOf(object), on);
+        return;
+      }
+    }
+    fail("no shape to reach the drawing model by");
+  });
+}
+
+/// After a save. If recording could not be turned off for it, the list is
+/// emptied instead: no Undo is better than one that brings blank slides.
+void recordAgain(Call& c) {
+  try {
+    record(c, true);
+  } catch (...) {
+    undoList(c)->clear();
+    throw;
   }
-  return n;
 }
 
-std::vector<Reference<css::drawing::XDrawPage>> allPages(const Reference<css::drawing::XDrawPages>& pages) {
-  std::vector<Reference<css::drawing::XDrawPage>> all;
-  for (int i = 0; i < pages->getCount(); ++i) all.emplace_back(pages->getByIndex(i), UNO_QUERY_THROW);
-  return all;
-}
+}  // namespace
 
-/// Takes back the person's last change. What saving left above it is taken
-/// back with it, and the pages that brings back are removed again.
-void undoBack(Call& c) {
-  Reference<css::document::XUndoManager> undo = undoList(c);
-  const int saves = savesOnTop(undo);
-  if (saves == undo->getAllUndoActionTitles().getLength()) return; // nothing of theirs
-  Reference<css::drawing::XDrawPagesSupplier> doc(c.doc, UNO_QUERY_THROW);
-  Reference<css::drawing::XDrawPages> pages = doc->getDrawPages();
-  const auto before = allPages(pages);
-  for (int i = 0; i < saves; ++i) undo->undo();
-  auto theirs = allPages(pages);
-  theirs.erase(std::remove_if(theirs.begin(), theirs.end(),
-                              [&](const auto& page) { return std::find(before.begin(), before.end(), page) != before.end(); }),
-               theirs.end());
-  undo->undo();
-  if (theirs.empty()) return;
-  undo->enterUndoContext(kSave);
-  for (const auto& page : allPages(pages))
-    if (std::find(theirs.begin(), theirs.end(), page) != theirs.end()) pages->remove(page);
-  undo->leaveUndoContext();
+Any themeColour(int slot) {
+  auto setSlot = found<void (*)(void*, int)>("_ZN5model12ComplexColor13setThemeColorENS_14ThemeColorTypeE");
+  auto make = found<Reference<css::uno::XInterface> (*)(const void*)>("_ZN5model5color19createXComplexColorERKNS_12ComplexColorE");
+  if (slot < 0 || slot > 9) fail("a theme has no such colour");
+  // model::ComplexColor, which has no header of ours: all zeros is one with
+  // no colour and no changes to it, and there is room to spare.
+  alignas(16) unsigned char colour[256] = {};
+  setSlot(colour, slot);
+  Reference<css::uno::XInterface> made = make(colour);
+  return made->queryInterface(css::uno::Type(css::uno::TypeClass_INTERFACE, u("com.sun.star.util.XComplexColor")));
 }
 
 bool slideStep(const std::string& name, Call& c) {
@@ -581,15 +615,13 @@ bool slideStep(const std::string& name, Call& c) {
   else if (name == "notes.set")
     notesSet(c);
   else if (name == "save.begin")
-    undoList(c)->enterUndoContext(kSave);
+    record(c, false);
   else if (name == "save.end")
-    undoList(c)->leaveUndoContext(); // left out of the list if nothing was done
+    recordAgain(c);
   else if (name == "undo.clear")
     undoList(c)->clear();
-  else if (name == "undo.saves")
-    c.out.push_back(std::to_string(savesOnTop(undoList(c))));
-  else if (name == "undo.back")
-    undoBack(c);
+  else if (name == "slide.names")
+    slideNames(c);
   else if (name == "notes.auto")
     notesAuto(c);
   else if (name == "theme.prompts")

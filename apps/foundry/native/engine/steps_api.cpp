@@ -16,7 +16,8 @@
 // {"$struct": "com.sun.star.table.CellRangeAddress", "Sheet": 0, …};
 // {"$props": {"Operator": 1, …}} for a list of PropertyValue; {"$any":
 // "com.sun.star.…", "of": [..]} for a list of that type; {"$short": 3} where a
-// short is wanted inside a list. Numbers go to whatever number or enum the
+// short is wanted inside a list; {"$theme": 4} for a theme's colour (steps.h).
+// Numbers go to whatever number or enum the
 // method takes.
 //
 // Only Foundry's own Dart writes requests. Nothing from a document may ever
@@ -221,6 +222,7 @@ struct Api {
       return it->second;
     }
     if (const Json* v = j.field("$short")) return Any(static_cast<sal_Int16>(v->n));
+    if (const Json* v = j.field("$theme")) return themeColour(int(v->n));
     if (const Json* v = j.field("$props")) {
       Sequence<css::beans::PropertyValue> all(v->fields.size());
       for (size_t i = 0; i < v->fields.size(); ++i) {

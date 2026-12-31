@@ -11,6 +11,8 @@ import '../engine/engine.dart';
 import 'deck.dart';
 import 'notes_colours.dart';
 import 'session.dart';
+import 'table_theme.dart';
+import '../ui/borders.dart';
 import 'themes.dart';
 import 'transitions.dart';
 import 'zip.dart';
@@ -136,27 +138,18 @@ extension DeckSession on DocSession {
   Future<void> _transition(List<int> which, Transition? t) async {
     final d = deck;
     if (d == null || closed) return;
-    final back = part;
-    walking = true;
-    try {
-      await compound(() async {
-        for (final i in which) {
-          if (i >= parts.length) continue;
-          if (part != i) setPart(i);
-          final name = d.newName();
-          d.byName[name] = t;
-          run('.uno:RenamePage', {'Name': ('string', name)});
-          await settled();
-          if (i >= parts.length || parts[i] != name) d.byName.remove(name);
-        }
-      });
-    } finally {
-      walking = false;
-      if (part != back) {
-        setPart(back);
-      } else {
-        touched();
-      }
+    final named = {
+      for (final i in which)
+        if (i < parts.length) i: d.newName(),
+    };
+    if (named.isEmpty) return;
+    for (final name in named.values) {
+      d.byName[name] = t;
+    }
+    await step('slide.names', [for (final e in named.entries) ...[e.key, e.value]]);
+    await settled();
+    for (final e in named.entries) {
+      if (e.key >= parts.length || parts[e.key] != e.value) d.byName.remove(e.value);
     }
   }
 
@@ -164,14 +157,10 @@ extension DeckSession on DocSession {
   /// passes over what Foundry's steps (api) made, as another view's doing.
   Future<void> _one(bool redo) async {
     try {
-      if (redo) {
-        await api([
-          {'call': ['doc', 'getUndoManager'], 'let': 'u'},
-          {'call': ['u', 'redo']},
-        ]);
-      } else {
-        await step('undo.back', const [], false);
-      }
+      await api([
+        {'call': ['doc', 'getUndoManager'], 'let': 'u'},
+        {'call': ['u', redo ? 'redo' : 'undo']},
+      ]);
       engine.send(['repaint']);
       notesEpoch++;
       touched();
@@ -281,6 +270,208 @@ extension DeckSession on DocSession {
     return typing && c != null && box.inflate(200).contains(c.center * (2540 / 1440));
   }
 
+  static const _currentPage = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
+
+  List<Map<String, Object?>> _shape(int n) => [
+        _currentPage,
+        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
+      ];
+
+  /// The theme's colours on the slide in view.
+  Future<List<int>?> _slideScheme() => _scheme([
+        {'call': ['controller', 'getCurrentPage'], 'let': 'slide'},
+        {'call': ['slide', 'getMasterPage'], 'let': 'page'},
+      ]);
+
+  /// Draws a shape with [command], in the theme's colours: the first accent
+  /// filled and outlined, its words in the light colour.
+  Future<void> insertShape(String command) => hold(() async {
+        if (kind != DocKind.slides) {
+          run(command);
+          look('.uno:SelectObject');
+          return;
+        }
+        await compound(() async {
+          final before = (await slideShapes()).length;
+          run(command);
+          // Or the next click on the slide would draw another one.
+          look('.uno:SelectObject');
+          var count = before;
+          for (var i = 0; i < 30 && count == before && !closed; i++) {
+            await settled();
+            count = (await slideShapes()).length;
+          }
+          if (count > before && !closed) await _themeShape(count - 1);
+        });
+      });
+
+  /// A new shape may already name theme colours (LibreOffice's own style
+  /// does) while showing that style's green, whatever the presentation's
+  /// theme: it is left only where it shows the colour it names.
+  Future<void> _themeShape(int n) async {
+    final scheme = await _slideScheme();
+    if (scheme == null) return;
+    Future<bool> shows(String property) async {
+      try {
+        final has = await api([
+          ..._shape(n),
+          {'get': ['shape', '${property}Color'], 'let': 'rgb'},
+          {'get': ['shape', '${property}ComplexColor'], 'let': 'colour'},
+          {'call': ['colour', 'getThemeColorType'], 'let': 'type'},
+          {'out': {r'$ref': 'rgb'}},
+          {'out': {r'$ref': 'type'}},
+        ]);
+        final type = has[1] as int;
+        return type >= 0 && type < scheme.length && has[0] == scheme[type];
+      } on StepError {
+        return false; // It names none.
+      }
+    }
+
+    // The outline goes with the filling: a themed style's is a darker shade.
+    final filled = await shows('Fill');
+    for (final (property, slot, keep) in [('Fill', 4, filled), ('Line', 4, filled), ('Char', 1, await shows('Char'))]) {
+      if (keep) continue;
+      await api([
+        ..._shape(n),
+        {'set': ['shape', '${property}Color', scheme[slot]]},
+        {'set': ['shape', '${property}ComplexColor', {r'$theme': slot}]},
+      ], undo: 'Theme colours');
+    }
+    engine.send(['repaint']);
+    thumbnail([part]);
+  }
+
+  /// A table in the middle of the slide, its lines in the theme's text colour.
+  Future<void> insertTable(int columns, int rows) => hold(() => compound(() async {
+        final at = await insertPlaced(() => run('.uno:InsertTable', {'Columns': ('long', columns), 'Rows': ('long', rows)}), 'wide');
+        if (at == null || kind != DocKind.slides) return;
+        final scheme = await _slideScheme();
+        if (scheme != null) await _themeTable(at, (_) => scheme[0]);
+      }));
+
+  /// The Table borders choice [how]; on a slide in the theme's text colour.
+  Future<void> tableBorders(String how) => hold(() async {
+        if (kind != DocKind.slides) return run('.uno:SetBorderStyle', null, borderArguments(how));
+        await compound(() async {
+          run('.uno:SetBorderStyle', null, borderArguments(how));
+          await settled();
+          // Out of the cell typed in, the table itself stays picked.
+          endTyping();
+          final scheme = await _slideScheme();
+          if (scheme == null) return;
+          try {
+            final got = await api([
+              {'call': ['controller', 'getSelection'], 'let': 'picked'},
+              {'call': ['picked', 'getByIndex', 0], 'let': 'shape'},
+              {'get': ['shape', 'ZOrder'], 'let': 'z'},
+              {'get': ['shape', 'ShapeType'], 'let': 't'},
+              {'out': {r'$ref': 'z'}},
+              {'out': {r'$ref': 't'}},
+            ]);
+            if (!'${got[1]}'.endsWith('TableShape')) return;
+            // LibreOffice draws the lines it is told to in black.
+            await _themeTable(got[0] as int, (colour) => colour == 0 ? scheme[0] : null);
+          } on StepError {
+            // Not a table that is picked.
+          }
+        });
+      });
+
+  /// Marks the table that is shape [n] of the slide in view as themed, and
+  /// gives its lines the colours [to] says.
+  Future<void> _themeTable(int n, int? Function(int) to) async {
+    final shape = _shape(n);
+    final name = (await api([...shape, {'get': ['shape', 'Name'], 'let': 'name'}, {'out': {r'$ref': 'name'}}])).single as String;
+    if (!name.startsWith(themedTable)) await api([...shape, {'set': ['shape', 'Name', '$themedTable $name'.trim()]}]);
+    await _lines(shape, to, 'Theme colours');
+    engine.send(['repaint']);
+    touched();
+    thumbnail([part]);
+  }
+
+  /// Gives every line the table at [shape] shows the colour [to] says for the
+  /// one it has; null leaves it.
+  Future<void> _lines(List<Map<String, Object?>> shape, int? Function(int) to, [String? undo]) async {
+    final table = [
+      ...shape,
+      {'get': ['shape', 'Model'], 'let': 'table'},
+    ];
+    final size = await api([
+      ...table,
+      {'call': ['table', 'getRows'], 'let': 'rows'},
+      {'call': ['table', 'getColumns'], 'let': 'columns'},
+      {'call': ['rows', 'getCount'], 'let': 'r'},
+      {'call': ['columns', 'getCount'], 'let': 'c'},
+      {'out': {r'$ref': 'r'}},
+      {'out': {r'$ref': 'c'}},
+    ]);
+    const sides = ['TopBorder', 'LeftBorder', 'BottomBorder', 'RightBorder'];
+    for (var row = 0; row < (size[0] as int); row++) {
+      final cells = [
+        ...table,
+        for (var c = 0; c < (size[1] as int); c++) {'call': ['table', 'getCellByPosition', c, row], 'let': 'cell$c'},
+      ];
+      final lines = await api([
+        ...cells,
+        for (var c = 0; c < (size[1] as int); c++)
+          for (final side in sides) ...[
+            {'get': ['cell$c', side], 'let': 'line'},
+            {'out': {r'$ref': 'line'}},
+          ],
+      ]);
+      final changes = <Map<String, Object?>>[];
+      for (final (i, line as Map) in lines.indexed) {
+        final colour = line['OuterLineWidth'] == 0 ? null : to(line['Color'] as int);
+        if (colour == null || colour == line['Color']) continue;
+        changes.add({'set': ['cell${i ~/ 4}', sides[i % 4], {r'$struct': 'com.sun.star.table.BorderLine2', ...line.cast<String, Object?>(), 'Color': colour}]});
+      }
+      if (changes.isNotEmpty) await api([...cells, ...changes], undo: undo);
+    }
+  }
+
+  /// What follows is not the person's doing and stays out of Undo's list, or
+  /// (true) is theirs again. Where LibreOffice can't be told so (a presentation
+  /// without a single shape), the work goes on: a save must never fail for it.
+  Future<void> _recording(bool on) async {
+    try {
+      await step(on ? 'save.end' : 'save.begin', const [], false);
+    } on StepError {
+      // Then the change is in the list.
+    }
+  }
+
+  /// LibreOffice's change of theme passes tables' lines over: those of the
+  /// themed tables go from the colours [was] to the colours [now] here. Not
+  /// recorded for Undo, which comes by here too.
+  Future<void> _themeTables(List<int> was, List<int> now) async {
+    await _recording(false);
+    try {
+      final pages = await _count('getDrawPages');
+      if (pages == 0) return;
+      final counts = (await api([
+        for (var p = 0; p < pages; p++) ...[..._page('getDrawPages', p), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}],
+      ])).cast<int>();
+      final shapes = [
+        for (var p = 0; p < pages; p++)
+          for (var n = 0; n < counts[p]; n++) [..._page('getDrawPages', p), {'call': ['page', 'getByIndex', n], 'let': 'shape'}],
+      ];
+      if (shapes.isEmpty) return;
+      final names = await api([
+        for (final shape in shapes) ...[...shape, {'get': ['shape', 'Name'], 'let': 'name'}, {'out': {r'$ref': 'name'}}],
+      ]);
+      for (final (i, shape) in shapes.indexed) {
+        if (!'${names[i]}'.startsWith(themedTable)) continue;
+        await _lines(shape, (colour) {
+          final slot = was.indexOf(colour);
+          return slot < 0 || slot >= themeSlots.length ? null : now[slot];
+        });
+      }
+    } finally {
+      await _recording(true);
+    }
+  }
+
   /// What is on the slide: each shape's type.
   Future<List<String>> slideShapes() async {
     const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
@@ -373,6 +564,8 @@ extension DeckSession on DocSession {
   /// on opening again, new slides have their titles at the left. So the
   /// master's words are given their style's alignment before a save.
   Future<void> alignMasters() async {
+    // The save's own change, not the person's: not recorded either.
+    await _recording(false);
     try {
       for (var i = 0, masters = await _count('getMasterPages'); i < masters; i++) {
         final page = _page('getMasterPages', i);
@@ -393,53 +586,79 @@ extension DeckSession on DocSession {
       }
     } on StepError {
       // Then the file is as LibreOffice writes it.
+    } finally {
+      await _recording(true);
     }
   }
 
-  /// The title's and the text's places on a page, with where they are.
-  Future<({PlaceMoved? title, PlaceMoved? body})> _places(String pages, int i) async {
-    PlaceMoved? title, body;
-    final count = (await api([..._page(pages, i), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
-    for (var n = 0; n < count && (title == null || body == null); n++) {
-      final v = await api([
-        ..._page(pages, i),
-        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
-        {'call': ['shape', 'getShapeType'], 'let': 't'},
-        {'call': ['shape', 'getPosition'], 'let': 'p'},
-        {'call': ['shape', 'getSize'], 'let': 's'},
-        {'out': {r'$ref': 't'}},
-        {'out': {r'$ref': 'p'}},
-        {'out': {r'$ref': 's'}},
-      ]);
-      final kind = '${v[0]}';
-      if (!kind.endsWith('TitleTextShape') && !kind.endsWith('OutlinerShape')) continue;
-      final words = await api([
-        ..._page(pages, i),
-        {'call': ['page', 'getByIndex', n], 'let': 'shape'},
-        {'call': ['shape', 'createTextCursor'], 'let': 'words'},
-        {'call': ['words', 'gotoStart', false]},
-        {'call': ['words', 'gotoEnd', true]},
-        {'get': ['words', 'CharColor'], 'let': 'c'},
-        {'get': ['words', 'CharFontName'], 'let': 'f'},
-        {'out': {r'$ref': 'c'}},
-        {'out': {r'$ref': 'f'}},
-      ]);
-      final at = v[1] as Map, size = v[2] as Map;
-      final place = (slide: i, shape: n, box: [at['X'] as int, at['Y'] as int, size['Width'] as int, size['Height'] as int], colour: words[0] as int, font: words[1] as String);
-      if (kind.endsWith('TitleTextShape')) title ??= place;
-      if (kind.endsWith('OutlinerShape')) body ??= place;
+  /// The title's and the text's places on each of the pages [of], with where
+  /// they are. All asked in three requests: each one waits for LibreOffice to
+  /// fall quiet, and shape by shape that was a minute for sixty slides.
+  Future<List<({PlaceMoved? title, PlaceMoved? body})>> _places(String pages, List<int> of) async {
+    if (of.isEmpty) return [];
+    final counts = (await api([
+      for (final i in of) ...[..._page(pages, i), {'call': ['page', 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}],
+    ])).cast<int>();
+    final shapes = [
+      for (final (k, i) in of.indexed)
+        for (var n = 0; n < counts[k]; n++) (page: k, slide: i, shape: n),
+    ];
+    List<Map<String, Object?>> shape(({int page, int slide, int shape}) s) => [
+          ..._page(pages, s.slide),
+          {'call': ['page', 'getByIndex', s.shape], 'let': 'shape'},
+        ];
+    final seen = shapes.isEmpty
+        ? const <Object?>[]
+        : await api([
+            for (final s in shapes) ...[
+              ...shape(s),
+              {'call': ['shape', 'getShapeType'], 'let': 't'},
+              {'call': ['shape', 'getPosition'], 'let': 'p'},
+              {'call': ['shape', 'getSize'], 'let': 's'},
+              {'out': {r'$ref': 't'}},
+              {'out': {r'$ref': 'p'}},
+              {'out': {r'$ref': 's'}},
+            ],
+          ]);
+    // The first title and the first text of each page.
+    final wanted = <({int page, int slide, int shape, bool title, List<int> box})>[];
+    final had = <(int, bool)>{};
+    for (final (i, s) in shapes.indexed) {
+      final kind = '${seen[i * 3]}';
+      final title = kind.endsWith('TitleTextShape');
+      if (!title && !kind.endsWith('OutlinerShape') || !had.add((s.page, title))) continue;
+      final at = seen[i * 3 + 1] as Map, size = seen[i * 3 + 2] as Map;
+      wanted.add((page: s.page, slide: s.slide, shape: s.shape, title: title, box: [at['X'] as int, at['Y'] as int, size['Width'] as int, size['Height'] as int]));
     }
-    return (title: title, body: body);
+    final words = wanted.isEmpty
+        ? const <Object?>[]
+        : await api([
+            for (final w in wanted) ...[
+              ...shape((page: w.page, slide: w.slide, shape: w.shape)),
+              {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+              {'call': ['words', 'gotoStart', false]},
+              {'call': ['words', 'gotoEnd', true]},
+              {'get': ['words', 'CharColor'], 'let': 'c'},
+              {'get': ['words', 'CharFontName'], 'let': 'f'},
+              {'out': {r'$ref': 'c'}},
+              {'out': {r'$ref': 'f'}},
+            ],
+          ]);
+    final titles = <int, PlaceMoved>{}, bodies = <int, PlaceMoved>{};
+    for (final (i, w) in wanted.indexed) {
+      (w.title ? titles : bodies)[w.page] = (slide: w.slide, shape: w.shape, box: w.box, colour: words[i * 2] as int, font: words[i * 2 + 1] as String);
+    }
+    return [for (var k = 0; k < of.length; k++) (title: titles[k], body: bodies[k])];
   }
 
-  Future<void> _put(String pages, int page, int shape, List<int> box) => api([
+  List<Map<String, Object?>> _put(String pages, int page, int shape, List<int> box) => [
         ..._page(pages, page),
         {'call': ['page', 'getByIndex', shape], 'let': 'shape'},
         // Or it grows to its words and will not be the height asked for.
         {'set': ['shape', 'TextAutoGrowHeight', false]},
         {'call': ['shape', 'setPosition', {r'$struct': 'com.sun.star.awt.Point', 'X': box[0], 'Y': box[1]}]},
         {'call': ['shape', 'setSize', {r'$struct': 'com.sun.star.awt.Size', 'Width': box[2], 'Height': box[3]}]},
-      ]);
+      ];
 
   /// Each master slide as it looks.
   Future<List<MasterLook>> masterLooks() async {
@@ -471,7 +690,7 @@ extension DeckSession on DocSession {
       } on StepError {
         // A master with no background of its own.
       }
-      final places = await _places('getMasterPages', i);
+      final places = (await _places('getMasterPages', [i])).single;
       out.add(MasterLook(fill, colour, v[0] as int, v[1] as int, v[2] as String, v[3] as String, titleBox: places.title?.box, bodyBox: places.body?.box));
     }
     return out;
@@ -526,23 +745,24 @@ extension DeckSession on DocSession {
         {'set': ['page', 'Background', {r'$ref': 'bg'}]},
       ]);
       if (look.titleBox != null || look.bodyBox != null) {
-        final places = await _places('getMasterPages', i);
-        if (look.titleBox != null && places.title != null) await _put('getMasterPages', i, places.title!.shape, look.titleBox!);
-        if (look.bodyBox != null && places.body != null) await _put('getMasterPages', i, places.body!.shape, look.bodyBox!);
+        final places = (await _places('getMasterPages', [i])).single;
+        if (look.titleBox != null && places.title != null) await api(_put('getMasterPages', i, places.title!.shape, look.titleBox!));
+        if (look.bodyBox != null && places.body != null) await api(_put('getMasterPages', i, places.body!.shape, look.bodyBox!));
       }
     }
-    for (final s in slides) {
-      await _put('getDrawPages', s.slide, s.shape, s.box);
+    // Every slide's in one request (see _places).
+    if (slides.isNotEmpty) {
       await api([
-        ..._page('getDrawPages', s.slide),
-        {'call': ['page', 'getByIndex', s.shape], 'let': 'shape'},
-        // Over the words themselves: what a file wrote on each run of them
-        // wins over the shape's own.
-        {'call': ['shape', 'createTextCursor'], 'let': 'words'},
-        {'call': ['words', 'gotoStart', false]},
-        {'call': ['words', 'gotoEnd', true]},
-        {'set': ['words', 'CharColor', s.colour]},
-        {'set': ['words', 'CharFontName', s.font]},
+        for (final s in slides) ...[
+          ..._put('getDrawPages', s.slide, s.shape, s.box),
+          // Over the words themselves: what a file wrote on each run of them
+          // wins over the shape's own.
+          {'call': ['shape', 'createTextCursor'], 'let': 'words'},
+          {'call': ['words', 'gotoStart', false]},
+          {'call': ['words', 'gotoEnd', true]},
+          {'set': ['words', 'CharColor', s.colour]},
+          {'set': ['words', 'CharFontName', s.font]},
+        ],
       ]);
     }
     touched();
@@ -570,8 +790,7 @@ extension DeckSession on DocSession {
     // still share with the old master is changed to the new on each of them,
     // and what was given something of its own keeps it.
     final was = before.first, to = after.first;
-    for (var i = 0, count = await _count('getDrawPages'); i < count; i++) {
-      final now = await _places('getDrawPages', i);
+    for (final now in await _places('getDrawPages', [for (var i = 0, count = await _count('getDrawPages'); i < count; i++) i])) {
       for (final (place, box, newBox, colour, newColour, font, newFont) in [
         (now.title, was.titleBox, to.titleBox, was.title, to.title, was.headingFont, to.headingFont),
         (now.body, was.bodyBox, to.bodyBox, was.body, to.body, was.bodyFont, to.bodyFont),
@@ -601,6 +820,7 @@ extension DeckSession on DocSession {
       // after is more exact.
       entry = await _colour(theme);
     }
+    if (scheme != null) await _themeTables(scheme, theme!.scheme);
     await _paint(after, slidesAfter);
     await _again(prompts);
     final charts = theme == null ? <String>[] : await _themeCharts(theme.scheme, scheme);
@@ -680,35 +900,28 @@ extension DeckSession on DocSession {
     }
   }
 
+  /// The person's last change in Undo's list.
+  Future<String?> _top() async => (await history()).firstOrNull;
+
   /// Undoes (or redoes) a change of the masters, if that was the last thing
   /// done.
-  /// How many entries on top of Undo's list are saving's own, not the
-  /// person's (the engine's "undo.back" passes them over).
-  Future<int> _saves() async => int.parse((await step('undo.saves', const [], false)).single);
-
-  /// The person's last change in Undo's list.
-  Future<String?> _top() async => (await history()).skip(await _saves()).firstOrNull;
-
   Future<bool> _themeBack(bool redo) async {
     final d = deck!;
     final from = redo ? d.themeRedo : d.themeUndo;
     if (from.isEmpty || (redo ? from.last.atBefore : from.last.at) != await _top()) return false;
     final step = from.removeLast();
     final prompts = await this.step('theme.prompts', const [], false);
-    // LibreOffice's own list takes the colours back. A save has emptied what it
-    // had to redo, and then the theme is chosen again.
-    var again = false;
+    // LibreOffice's own list takes the colours back, or puts them on again.
     if (step.colours) {
-      if (!redo || (await history(redo: true)).firstOrNull == step.at) {
-        await _one(redo);
-        await settled();
-      } else {
-        again = await _colour(slideThemes[step.nameAfter]!);
-      }
+      final master = _page('getMasterPages', 0);
+      final was = await _scheme(master);
+      await _one(redo);
+      await settled();
+      final now = await _scheme(master);
+      if (was != null && now != null) await _themeTables(was, now);
     }
     await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
     await _again(prompts);
-    if (again) step.at = await _top();
     if (step.charts.isNotEmpty) {
       await this.step('chart.paint', [
         for (final [slide, shape, series, point, was, now] in step.charts.map((l) => l.split(' '))) '$slide $shape $series $point ${redo ? now : was}',
@@ -720,7 +933,7 @@ extension DeckSession on DocSession {
     return true;
   }
 
-  /// Undo or redo: a change of several all at once, and past what saving left.
+  /// Undo or redo: a change of several all at once.
   Future<void> stepBack({bool redo = false}) => hold(() async {
         final words = typing;
         await _stepBack(redo);
@@ -739,13 +952,11 @@ extension DeckSession on DocSession {
     if (kind != DocKind.slides) return run(command);
     if (d == null) return _one(redo);
     if (await _themeBack(redo)) return;
-    // Asked together, one wait. Redo holds nothing of saving's.
-    final (list, saves) = await (history(redo: redo), redo ? Future.value(0) : _saves()).wait;
-    if (list.length <= saves) return;
-    final back = part;
+    final list = await history(redo: redo);
+    if (list.isEmpty) return;
     var times = 1;
     for (final c in d.compounds.reversed) {
-      if (c.contains(list[saves])) {
+      if (c.contains(list.first)) {
         times = c.length;
         break;
       }
@@ -754,7 +965,5 @@ extension DeckSession on DocSession {
       await _one(redo);
     }
     await settled();
-    // Pages came and went: the slide in view again.
-    if (saves > 0) setPart(back.clamp(0, parts.length - 1));
   }
 }

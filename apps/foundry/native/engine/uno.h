@@ -94,6 +94,10 @@ Reference<T> at(const Reference<css::container::XIndexAccess>& list, sal_Int32 i
   return Reference<T>(list->getByIndex(i), UNO_QUERY);
 }
 
+/// A theme's colour by its place in a theme (0 dk1, 1 lt1, 2 dk2, 3 lt2,
+/// 4…9 the accents), as a shape's ...ComplexColor properties take it.
+Any themeColour(int slot);
+
 // Each file of steps answers true for a name it knows.
 bool textStep(const std::string& name, Call& c);
 bool chartStep(const std::string& name, Call& c);

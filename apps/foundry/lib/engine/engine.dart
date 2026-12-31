@@ -134,6 +134,10 @@ class Engine {
   final _replies = <int, Completer<Map<String, Object?>>>{};
   final errors = <String>[];
   int _nextReply = 1;
+
+  /// How many answers have been asked for; each waits for LibreOffice to fall
+  /// quiet, so tests watch that the number does not grow with a document.
+  int get asked => _nextReply - 1;
   bool exited = false;
 
   Stream<Map<String, Object?>> get events => _events.stream;
