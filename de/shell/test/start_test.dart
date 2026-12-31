@@ -397,6 +397,9 @@ void main() {
       final camera = bridge.DesktopApp(
           id: 'c', name: 'Aperture', genericName: '', comment: '', exec: 'true', iconPath: '', keywords: const ['annotate'], categories: const [], terminal: false, wmClass: '');
       expect(filterApps([camera, app('org.forgeos.etch', 'Etch')], 'All', 'not').map((a) => a.name), ['Etch', 'Aperture']);
+      // On the stick: setup, not the app that installs packages.
+      final setup = [app('org.forgeos.smelter', 'Smelter'), app('org.forgeos.crucible', 'Install Forge OS', generic: 'Setup')];
+      expect(filterApps(setup, 'All', 'install').map((a) => a.name), ['Install Forge OS', 'Smelter']);
     });
 
     test('Forge apps in the design\'s words', () {

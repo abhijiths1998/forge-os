@@ -120,13 +120,14 @@ List<DesktopApp> catalogue(List<DesktopApp> apps) {
 }
 
 /// What the launcher shows: of one kind (or all), holding what is typed.
-/// Those found by name or by what they are come before those found only by a
-/// keyword.
+/// Those whose name or kind starts with it come first, then those with it
+/// further in, then those found only by a keyword.
 List<DesktopApp> filterApps(List<DesktopApp> apps, String group, String typed) {
   final q = typed.trim().toLowerCase();
   final of = [for (final a in catalogue(apps)) if (group == 'All' || kindOf(a).$2 == group) a];
   if (q.isEmpty) return of;
   bool holds(List<String> words) => words.join('\n').toLowerCase().contains(q);
   final named = [for (final a in of) if (holds([a.name, kindOf(a).$1])) a];
-  return [...named, for (final a in of) if (!named.contains(a) && holds([a.genericName, ...a.keywords])) a];
+  bool starts(DesktopApp a) => a.name.toLowerCase().startsWith(q) || kindOf(a).$1.toLowerCase().startsWith(q);
+  return [...named.where(starts), ...named.where((a) => !starts(a)), for (final a in of) if (!named.contains(a) && holds([a.genericName, ...a.keywords])) a];
 }
