@@ -247,3 +247,21 @@ defaults.
 
 NVIDIA driver behavior, the gamescope session, and secure boot can't be
 verified this way — they need real hardware.
+
+## Licence
+
+Forge OS is free software: you can use, study, share and change it under the
+GNU General Public License, version 3 or (at your option) any later version. It
+comes without any warranty. The full text is in [LICENSE](LICENSE).
+
+Copyright (C) 2026 the Forge OS authors
+
+Some parts are other people's work, or have terms of their own, and keep them.
+Wherever a folder or a package names its own licence, that one counts:
+
+- `de/packages/forge_bridge/cargokit`: its own `LICENSE`
+- Fonts: SIL Open Font License, the text is beside them
+- The games in `packages/forge-games`: no licence chosen yet, see its `CREDITS`
+
+Programs that Forge OS installs from Arch Linux and elsewhere keep their own
+licences.
