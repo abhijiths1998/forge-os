@@ -51,6 +51,10 @@ abstract class Backend {
   /// forge-tier's choices for this computer: {proposed, items}; empty if it
   /// can't say.
   Future<Json> tiers();
+
+  /// The program groups setup can download, as {id, name, description}; none
+  /// when the list isn't there or is broken.
+  Future<List<Json>> groups();
   Future<List<String>> timezones();
   Future<String> localTime(String zone);
 
@@ -204,6 +208,24 @@ class LiveBackend implements Backend {
       return jsonDecode(await _output([_env['CRUCIBLE_TIER'] ?? '/usr/bin/forge-tier', 'choices', '--json'])) as Json;
     } catch (_) {
       return {};
+    }
+  }
+
+  @override
+  Future<List<Json>> groups() async {
+    try {
+      // The live system's list, which is the one that gets copied.
+      final list = jsonDecode(await File(_env['FORGE_GROUPS'] ?? '$root/usr/share/forge/groups.json').readAsString()) as Json;
+      final found = <String, Json>{};
+      for (final g in list['groups'] as List) {
+        if (g case {'id': final String id, 'name': final String name, 'description': final String description, 'packages': final Map packages}
+            when id.isNotEmpty && packages.isNotEmpty) {
+          found[id] = {'id': id, 'name': name, 'description': description};
+        }
+      }
+      return found.values.toList();
+    } catch (_) {
+      return const [];
     }
   }
 

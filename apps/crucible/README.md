@@ -27,6 +27,11 @@ the live system gets a copy of those mounts and keeps the disk busy.
 - btrfs with `@`, `@home`, `@cache`, `@log` and `@snapshots`.
 - Disk encryption (LUKS2, argon2id) with a recovery key. The key is typed with
   its dashes.
+- The program groups of `packages/forge-groups` (Gaming, Office ...), ticked
+  during setup and downloaded into the new system; none is on the stick. Each is
+  downloaded first (90 minutes for all together) and only then installed,
+  without a time limit. One that can't be had is named at the end and left for
+  Welcome; setup finishes without internet too.
 
 **`/boot` stays outside the encryption.** The kernel, the initramfs and the
 boot loader's settings can be read, and changed, by someone who has the

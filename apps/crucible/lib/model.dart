@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'backend.dart';
 import 'names.dart';
 
-enum Screen { start, welcome, disk, partitions, you, check, install, done, failed }
+enum Screen { start, welcome, disk, partitions, you, programs, check, install, done, failed }
 
 const gb = 1000000000;
 
@@ -112,6 +112,10 @@ class Model extends ChangeNotifier {
   /// "This computer": forge-tier's choices and the one taken.
   Json tiers = const {};
   String tier = '';
+
+  /// The program groups on offer and the ids ticked.
+  List<Json> offered = const [];
+  final Set<String> picked = {};
   bool planning = false, confirmed = false, keptKey = false;
 
   int percent = 0, group = 0;
@@ -146,6 +150,8 @@ class Model extends ChangeNotifier {
     await _zoneClock();
     tiers = await backend.tiers();
     tier = tiers['proposed'] as String? ?? '';
+    offered = await backend.groups();
+    picked.retainAll([for (final g in offered) g['id']]);
     notifyListeners();
     if (poll) _poll = Timer.periodic(const Duration(seconds: 10), (_) => refreshMachine());
   }
@@ -386,17 +392,24 @@ class Model extends ChangeNotifier {
     _changed();
   }
 
+  void pickGroup(String id, bool on) => edit(() => on ? picked.add(id) : picked.remove(id));
+
   // --- moving through
 
-  /// Which of the six marks the screen is.
-  int get step => switch (screen) {
-        Screen.start || Screen.welcome => 0,
-        Screen.disk || Screen.partitions => 1,
-        Screen.you => 2,
-        Screen.check => 3,
-        Screen.install || Screen.failed => 4,
-        Screen.done => 5,
-      };
+  /// Which of the marks the screen is. Programs has one only when there is
+  /// something to offer.
+  int get step {
+    final more = offered.isEmpty ? 0 : 1;
+    return switch (screen) {
+      Screen.start || Screen.welcome => 0,
+      Screen.disk || Screen.partitions => 1,
+      Screen.you => 2,
+      Screen.programs => 3,
+      Screen.check => 3 + more,
+      Screen.install || Screen.failed => 4 + more,
+      Screen.done => 5 + more,
+    };
+  }
 
   String? get youProblem => passwordProblem(password, again, encrypt: encrypt, layout: layout, variant: variant) ?? accountProblem(name, username, hostname, taken: info?['taken'] as List? ?? const []);
 
@@ -419,12 +432,13 @@ class Model extends ChangeNotifier {
         Screen.disk => chosen != null && (mode != 'beside' || besideBlocked == null),
         Screen.partitions => partitionsProblem == null,
         Screen.you => youProblem == null,
+        Screen.programs => true,
         Screen.check => confirmed && plan != null && !planning,
         Screen.done || Screen.failed => recoveryKey == null || keptKey,
         Screen.install => false,
       };
 
-  bool get canBack => const [Screen.welcome, Screen.disk, Screen.partitions, Screen.you, Screen.check].contains(screen);
+  bool get canBack => const [Screen.welcome, Screen.disk, Screen.partitions, Screen.you, Screen.programs, Screen.check].contains(screen);
 
   Future<void> next() async {
     if (!canNext) return;
@@ -438,6 +452,8 @@ class Model extends ChangeNotifier {
       case Screen.partitions:
         await go(Screen.you);
       case Screen.you:
+        await go(offered.isEmpty ? Screen.check : Screen.programs);
+      case Screen.programs:
         await go(Screen.check);
       case Screen.check:
         start();
@@ -454,7 +470,8 @@ class Model extends ChangeNotifier {
       Screen.disk => Screen.welcome,
       Screen.partitions => Screen.disk,
       Screen.you => mode == 'own' ? Screen.partitions : Screen.disk,
-      Screen.check => Screen.you,
+      Screen.programs => Screen.you,
+      Screen.check => offered.isEmpty ? Screen.you : Screen.programs,
       _ => null,
     };
     if (to != null) await go(to);
@@ -493,6 +510,8 @@ class Model extends ChangeNotifier {
         'timezone': timezone,
         'keyboard': {'layout': layout, 'variant': variant},
         if (tier.isNotEmpty) 'tier': tier,
+        // In the list's order.
+        if (picked.isNotEmpty) 'groups': [for (final g in offered) if (picked.contains(g['id'])) g['id']],
       };
 
   Future<void> makePlan() async {
@@ -571,6 +590,8 @@ class Model extends ChangeNotifier {
     final began = _began;
     if (percent >= 100) return 'Done';
     if (began == null || percent < 12) return 'This takes a while';
+    // A download's length can't be told from the pace of the copy.
+    if (doing.startsWith('Downloading ') || doing.startsWith('Installing ')) return 'Downloads can take a while';
     final spent = clock().difference(began).inSeconds;
     final minutes = (spent * (100 - percent) / percent / 60).ceil().clamp(1, 120);
     return 'About $minutes ${minutes == 1 ? 'minute' : 'minutes'} left';

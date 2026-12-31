@@ -47,6 +47,10 @@ pub struct Choice {
     /// none chosen, and the computer keeps all the software.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tier: String,
+    /// The program groups to download while setting up, by their id in
+    /// groups.json.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
 }
 
 /// The shape of a tier choice: a number from 1 to 4 and a letter or two.
@@ -140,6 +144,10 @@ impl Choice {
             .or_else(|| (!LANGUAGES.iter().any(|l| l.0 == self.locale)).then_some("That language isn't offered."))
             .or_else(|| (!timezone_ok).then_some("That time zone isn't known."))
             .or_else(|| (!tier_ok(&self.tier)).then_some("That choice for this computer isn't offered."))
+            .or_else(|| {
+                let once = |(i, id): (usize, &String)| !id.is_empty() && !self.groups[..i].contains(id);
+                (!self.groups.iter().enumerate().all(once)).then_some("That program group isn't offered.")
+            })
             .or_else(|| {
                 (!KEYBOARDS.iter().any(|k| k.0 == self.keyboard.layout && k.1 == self.keyboard.variant)).then_some("That keyboard isn't offered.")
             })

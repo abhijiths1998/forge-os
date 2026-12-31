@@ -508,3 +508,26 @@ fn an_unreadable_efi_partition_is_named_as_erased() {
     plan.effects.iter_mut().find(|e| e.device == "/dev/sdb1").unwrap().what = What::Reuse;
     assert!(invariants(&plan, m.disks.last().unwrap()).is_err());
 }
+
+#[test]
+fn an_old_plan_without_groups_is_still_read() {
+    let sent = include_str!("choices.json");
+    let mut first: serde_json::Value = serde_json::from_str::<Vec<serde_json::Value>>(sent).unwrap().remove(0);
+    first.as_object_mut().unwrap().remove("groups");
+    let c: crucible_core::choice::Choice = serde_json::from_value(first).unwrap();
+    assert!(c.groups.is_empty() && !serde_json::to_string(&c).unwrap().contains("groups"));
+}
+
+#[test]
+fn the_shipped_group_list_is_one_setup_takes() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shipped-groups");
+    let shipped = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../packages/forge-groups/groups.json");
+    std::fs::create_dir_all(dir.join("usr/share/forge")).unwrap();
+    std::fs::copy(shipped, dir.join(crucible_core::groups::FILE)).unwrap();
+    let ids: Vec<String> = ["gaming", "developer", "office", "ai", "brave", "asian-fonts"].map(String::from).to_vec();
+    let found = crucible_core::groups::chosen(&dir, &ids).unwrap();
+    assert_eq!(found.len(), 6);
+    let fact = crucible_core::summary::programs(&found);
+    assert!(fact.value.starts_with("Gaming, Developer, Office"), "{}", fact.value);
+    assert_eq!(crucible_core::summary::programs(&[]).value, "None to download");
+}

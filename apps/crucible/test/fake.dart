@@ -89,6 +89,8 @@ class FakeBackend implements Backend {
           {'name': 'Account', 'value': '${choice['account']['full_name']} (${choice['account']['username']})', 'screen': 2},
           {'name': 'Computer', 'value': choice['hostname'], 'screen': 2},
           {'name': 'Language', 'value': 'English (India)', 'screen': 0},
+          if (offered.isNotEmpty)
+            {'name': 'Programs', 'value': choice['groups'] == null ? 'None to download' : '${(choice['groups'] as List).join(', ')}, downloaded while setting up', 'screen': 3},
         ],
         'done': ['It was checked and will start on its own', 'You choose Forge OS or Windows each time you start up', 'Your keyboard, language and Wi-Fi came along'],
       },
@@ -112,6 +114,12 @@ class FakeBackend implements Backend {
 
   @override
   Future<Json> tiers() async => computer;
+
+  /// What setup offers to download; none unless a test says so.
+  List<Json> offered = const [];
+
+  @override
+  Future<List<Json>> groups() async => offered;
 
   @override
   Future<Machine> machine() async => const Machine(network: 'Wi-Fi: Home 5G', power: 'Plugged in, 82%', graphics: 'NVIDIA driver included');

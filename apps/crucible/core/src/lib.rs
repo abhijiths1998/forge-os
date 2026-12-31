@@ -10,6 +10,7 @@ pub mod choice;
 pub mod disk;
 pub mod exec;
 pub mod facts;
+pub mod groups;
 pub mod plan;
 pub mod runner;
 pub mod secrets;

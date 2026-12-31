@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::choice::{LANGUAGES, Mode};
+use crate::groups::Group;
 use crate::plan::{Effect, Plan, What};
 use crate::{MIB, OS_NAME, size_text};
 
@@ -75,6 +76,17 @@ fn bars(plan: &Plan, after: bool) -> Vec<Bar> {
         out.push(Bar { label: "Empty".into(), bytes: plan.disk_size, tone: "free" });
     }
     out
+}
+
+/// The groups that will be downloaded, as the last check names them. Their
+/// names are in the list, not in the plan.
+pub fn programs(groups: &[Group]) -> Fact {
+    let value = if groups.is_empty() {
+        "None to download".to_string()
+    } else {
+        format!("{}, downloaded while setting up", groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "))
+    };
+    Fact { name: "Programs", value, screen: 3 }
 }
 
 pub fn summary(plan: &Plan) -> Summary {

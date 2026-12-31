@@ -22,7 +22,10 @@
    "layout": "us",
    "variant": ""
   },
-  "tier": "2"
+  "tier": "2",
+  "groups": [
+   "office"
+  ]
  },
  {
   "disk": {

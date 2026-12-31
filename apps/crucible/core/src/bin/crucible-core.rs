@@ -5,6 +5,7 @@
 //! `crucible-core plan`: {"choice":…, "ntfs":[…]} on stdin, plan and words out.
 
 use std::io::Read;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -13,7 +14,7 @@ use crucible_core::disk::{Excluded, exclusion};
 use crucible_core::facts::Ntfs;
 use crucible_core::runner::SystemRunner;
 use crucible_core::system::{LiveSystem, System};
-use crucible_core::{MIN_BESIDE, MIN_DISK, plan, size_text, summary};
+use crucible_core::{MIN_BESIDE, MIN_DISK, groups, plan, size_text, summary};
 
 fn probe() -> Result<Value, String> {
     let m = LiveSystem::default().machine(&mut SystemRunner, false)?;
@@ -63,7 +64,13 @@ fn make_plan() -> Result<Value, String> {
     let mut machine = LiveSystem::default().machine(&mut SystemRunner, false)?;
     machine.ntfs = ask.ntfs;
     let plan = plan::build(&ask.choice, &machine)?;
-    Ok(json!({"summary": summary::summary(&plan), "plan": plan}))
+    // The live system's list is the copied system's: crucible-run reads that one.
+    let chosen = groups::chosen(Path::new("/"), &plan.choice.groups).map_err(|e| format!("Setup can't go ahead: {e}."))?;
+    let mut summary = summary::summary(&plan);
+    if Path::new("/").join(groups::FILE).is_file() {
+        summary.facts.push(summary::programs(&chosen));
+    }
+    Ok(json!({"summary": summary, "plan": plan}))
 }
 
 fn main() {

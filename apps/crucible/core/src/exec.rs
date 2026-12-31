@@ -11,10 +11,12 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
 use crate::choice::Mode;
+use crate::groups::{self, Group};
 use crate::plan::{self, Fs, MAPPER, NewPart, Plan, Step, What};
 use crate::runner::{Cmd, Out, Runner};
 use crate::secrets::{Secret, password_problem, recovery_key};
@@ -93,6 +95,8 @@ pub fn look_only(fstype: &str) -> &'static str {
 }
 
 const LIVE_ONLY_PACKAGES: &[&str] = &["calamares", "memtest86+", "memtest86+-efi", "edk2-shell", "crucible"];
+/// How long the downloads of all program groups together may take.
+const GROUP_DOWNLOADS: Duration = Duration::from_secs(90 * 60);
 const GROUPS_OF_A_USER: &[&str] = &["users", "lp", "video", "network", "storage", "wheel", "audio"];
 
 /// Run as the new user with the home folder as $1: writes stdin to forge.toml
@@ -138,6 +142,8 @@ struct Run<'a> {
     percent: u8,
     /// Which devices the disk and its partitions were when last checked.
     checked: HashMap<String, Identity>,
+    /// The chosen program groups, as the copied system lists them.
+    groups: Vec<Group>,
 }
 
 /// Programs of the live system that the steps start.
@@ -176,6 +182,14 @@ fn holders(device: &str) -> Vec<String> {
     }
     found.truncate(20);
     found
+}
+
+/// Whether a pacman is running inside the system at `root`.
+fn pacman_in(root: &Path) -> bool {
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    fs::read_dir("/proc").into_iter().flatten().flatten().any(|p| {
+        fs::read_to_string(p.path().join("comm")).is_ok_and(|c| c.trim() == "pacman") && fs::read_link(p.path().join("root")).is_ok_and(|r| r == root)
+    })
 }
 
 /// Whether `efibootmgr --verbose` lists an active entry for `loader` on the
@@ -247,12 +261,22 @@ impl Run<'_> {
 
     /// A long command: its lines go to the log, percentages to the screen.
     fn long(&mut self, cmd: Cmd, group: usize, from: u8, to: u8) -> Result<(), String> {
-        self.log.line(&format!("$ {}", cmd.line()));
         let name = cmd.program.clone();
+        let out = self.long_out(cmd, group, from, to)?;
+        if !out.ok() {
+            let why = out.stderr.lines().chain(out.text().lines()).rfind(|l| !l.trim().is_empty()).unwrap_or("no message").to_string();
+            return Err(format!("{name} failed: {}", crate::clean(&why, 200)));
+        }
+        Ok(())
+    }
+
+    /// `long`, for a caller that wants the exit code.
+    fn long_out(&mut self, cmd: Cmd, group: usize, from: u8, to: u8) -> Result<Out, String> {
+        self.log.line(&format!("$ {}", cmd.line()));
         let mut lines = Vec::new();
         let (a, b) = GROUPS[group];
         let (emit, percent) = (&mut *self.emit, &mut self.percent);
-        let out = self.run.run_lines(&cmd, &mut |line| match has_percent(line) {
+        let mut out = self.run.run_lines(&cmd, &mut |line| match has_percent(line) {
             Some(p) => {
                 let inside = u32::from(from) + u32::from(to - from) * u32::from(p) / 100;
                 let all = a + (u32::from(b - a) * inside / 100) as u8;
@@ -266,10 +290,9 @@ impl Run<'_> {
         lines.iter().for_each(|l| self.log.line(l));
         if !out.ok() {
             self.log.line(&format!("  exit {}: {}", out.code, out.stderr.trim()));
-            let why = out.stderr.lines().chain(lines.iter().map(String::as_str)).rfind(|l| !l.trim().is_empty()).unwrap_or("no message");
-            return Err(format!("{name} failed: {}", crate::clean(why, 200)));
         }
-        Ok(())
+        out.stdout = lines.join("\n").into_bytes();
+        Ok(out)
     }
 
     fn chroot(&self, args: &[&str]) -> Cmd {
@@ -504,6 +527,10 @@ impl Run<'_> {
         if crate::system::taken_names(source).contains(&c.account.username) {
             return lacks("that username is used by the system".into());
         }
+        self.groups = match groups::chosen(source, &c.groups) {
+            Ok(found) => found,
+            Err(why) => return lacks(why),
+        };
         let uefi = self.plan.firmware.is_uefi();
         if let Some(p) = LIVE_PROGRAMS.iter().copied().chain(uefi.then_some("efibootmgr")).find(|p| !self.system.has_program(p)) {
             return lacks(format!("{p} isn't on this stick"));
@@ -974,8 +1001,6 @@ impl Run<'_> {
         // to the first start.
         // The script limits its downloads; this is for anything else that hangs.
         let done = self.long(self.chroot(&["timeout", "--kill-after=30", "3000", "/usr/local/bin/forge-nvidia-setup", "installer"]), 3, 40, 80);
-        // pacman's key agent would keep the new system's disk busy.
-        let _ = self.try_cmd(self.chroot(&["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"]));
         if let Err(why) = done {
             self.log.line(&format!("The NVIDIA driver is left for the first start with internet: {why}"));
             // It may have been stopped half way: without its settings and with
@@ -984,18 +1009,96 @@ impl Run<'_> {
             let _ = self.try_cmd(self.chroot(&["systemctl", "enable", "forge-nvidia-setup.service"]));
             self.cmd(self.chroot(&["mkinitcpio", "-P"]))?;
         }
-        self.step(3, "Making it start on its own");
         Ok(())
+    }
+
+    /// The chosen program groups, after the graphics driver (the games' Vulkan
+    /// drivers ask for it). One that can't be had is left for Welcome: setup
+    /// goes on. Returns the names of those.
+    fn program_groups(&mut self) -> Vec<String> {
+        let chosen = std::mem::take(&mut self.groups);
+        let count = chosen.len();
+        let mut missed = Vec::new();
+        let mut spent = Duration::ZERO;
+        for (i, group) in chosen.into_iter().enumerate() {
+            let at = |n: usize| (80 + 15 * n / count) as u8;
+            if let Err(why) = self.program_group(&group, &mut spent, at(i), at(i + 1)) {
+                self.log.line(&format!("{} is left for Welcome: {why}", group.name));
+                missed.push(group.name);
+            }
+            self.progress(3, at(i + 1));
+        }
+        missed
+    }
+
+    /// Downloads first, under a time limit, and only then installs, without
+    /// one: a pacman that is stopped half way through installing damages the
+    /// system.
+    fn program_group(&mut self, group: &Group, spent: &mut Duration, from: u8, to: u8) -> Result<(), String> {
+        self.step(3, &format!("Downloading {}", group.name));
+        // Only what isn't there: what is (the kernel's headers, which the
+        // graphics driver was built with) stays at its version.
+        let asked: Vec<&str> = ["pacman", "-T", "--"].into_iter().chain(group.packages.iter().map(String::as_str)).collect();
+        let out = self.try_cmd(self.chroot(&asked))?;
+        if out.ok() {
+            return Ok(());
+        }
+        let text = out.text();
+        let wanted: Vec<&str> = group.packages.iter().map(String::as_str).filter(|p| text.lines().any(|l| l.trim() == *p)).collect();
+        if wanted.is_empty() {
+            return Err("pacman could not say what is missing".into());
+        }
+
+        let left = GROUP_DOWNLOADS.saturating_sub(*spent).as_secs();
+        if left == 0 {
+            return Err("the time for downloads is used up".into());
+        }
+        let left = left.to_string();
+        let download: Vec<&str> =
+            ["timeout", "--kill-after=30", &left, "pacman", "-Sw", "--needed", "--noconfirm", "--"].into_iter().chain(wanted.iter().copied()).collect();
+        let middle = from + (to - from) / 2;
+        let began = Instant::now();
+        let done = self.long_out(self.chroot(&download), 3, from, middle);
+        *spent += began.elapsed();
+        let done = done?;
+        // 124: stopped by `timeout`; 137 or a signal: it had to kill.
+        if matches!(done.code, 124 | 137 | -1) {
+            self.unlock_pacman();
+        }
+        if !done.ok() {
+            return Err(format!("the download failed (exit {})", done.code));
+        }
+
+        self.step(3, &format!("Installing {}", group.name));
+        let install: Vec<&str> = ["pacman", "-S", "--needed", "--noconfirm", "--"].into_iter().chain(wanted.iter().copied()).collect();
+        self.long(self.chroot(&install), 3, middle, to)
+    }
+
+    /// Takes away the lock a pacman we stopped has left, unless one is still at
+    /// work in the new system.
+    fn unlock_pacman(&mut self) {
+        let lock = self.at("/var/lib/pacman/db.lck");
+        if lock.exists() && !pacman_in(&self.places.target) {
+            self.log.line("removing the lock the stopped download left");
+            if let Err(e) = fs::remove_file(&lock) {
+                self.log.line(&format!("the lock stayed: {e}"));
+            }
+        }
     }
 
     /// Calamares "shellprocess" (forge-postinstall.sh, run as it is) and
     /// "bootloader".
-    fn bootloader(&mut self) -> Result<(), String> {
+    fn bootloader(&mut self) -> Result<Vec<String>, String> {
         self.step(3, "Making it start on its own");
         self.long(self.chroot(&["/usr/local/bin/forge-postinstall.sh"]), 3, 0, 40)?;
         self.progress(3, 40);
-        self.graphics_card()?;
+        let card = self.graphics_card();
         self.progress(3, 80);
+        let missed = if card.is_ok() { self.program_groups() } else { Vec::new() };
+        // pacman's key agent would keep the new system's disk busy.
+        let _ = self.try_cmd(self.chroot(&["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"]));
+        card?;
+        self.step(3, "Making it start on its own");
         self.windows_entry()?;
         if let Some(disk) = self.plan.layout.bios_disk.clone() {
             self.sure(&disk)?;
@@ -1021,7 +1124,7 @@ impl Run<'_> {
             }
         }
         self.cmd(self.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]))?;
-        Ok(())
+        Ok(missed)
     }
 
     fn kernels(&self) -> Result<Vec<(String, PathBuf)>, String> {
@@ -1161,7 +1264,7 @@ impl Run<'_> {
         self.configure()?;
         self.fstab()?;
         self.account(password)?;
-        self.bootloader()?;
+        let missed = self.bootloader()?;
         let log = fs::read_to_string(&self.log.path).unwrap_or_default();
         // A copy of the log is nice to have, not a reason to stop.
         if let Err(e) = self.write("/var/log/crucible-install.log", &log, 0o600) {
@@ -1169,10 +1272,19 @@ impl Run<'_> {
         }
         self.release()?;
         self.verify(password, key)?;
-        Ok(self.release().err().map(|e| {
+        let open = self.release().err().map(|e| {
             self.log.line(&format!("== after the check: {e}"));
             format!("{OS_NAME} is installed and passed its check, but setup couldn't close the disk cleanly. Restart now, before doing anything else with the disk.")
-        }))
+        });
+        let missing = (!missed.is_empty()).then(|| {
+            let (names, verb) = match missed.split_last() {
+                Some((last, rest)) if !rest.is_empty() => (format!("{} and {last}", rest.join(", ")), "aren't"),
+                _ => (missed.join(""), "isn't"),
+            };
+            format!("{names} {verb} installed: the download or the installation failed. Welcome, after you sign in, can get what is missing once you are online.")
+        });
+        let notes: Vec<String> = open.into_iter().chain(missing).collect();
+        Ok((!notes.is_empty()).then(|| notes.join(" ")))
     }
 }
 
@@ -1215,6 +1327,7 @@ pub fn install(
         loader_started: false,
         percent: 0,
         checked: HashMap::new(),
+        groups: Vec::new(),
     };
     match r.all(password, key.as_ref()) {
         Ok(note) => {

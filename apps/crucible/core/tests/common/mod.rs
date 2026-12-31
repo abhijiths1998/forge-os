@@ -91,6 +91,7 @@ pub fn choice(machine: &Machine, path: &str, mode: Mode, encrypt: bool) -> Choic
         timezone: "Asia/Kolkata".into(),
         keyboard: Keyboard { layout: "us".into(), variant: String::new() },
         tier: String::new(),
+        groups: Vec::new(),
     }
 }
 

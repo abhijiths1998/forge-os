@@ -14,11 +14,15 @@ import 'fake.dart';
 
 const walls = '../../de/session/wallpapers/ForgeStillWater/contents/times';
 
-Future<(Model, FakeBackend)> open(WidgetTester tester, {Size size = const Size(1280, 800), bool dark = true, bool? still, bool atStart = false, int? accent}) async {
+/// The list Forge OS ships, as the screens read it.
+Future<List<Json>> shipped() => LiveBackend(environment: {'FORGE_GROUPS': '../../packages/forge-groups/groups.json'}).groups();
+
+Future<(Model, FakeBackend)> open(WidgetTester tester,
+    {Size size = const Size(1280, 800), bool dark = true, bool? still, bool atStart = false, int? accent, List<Json> offered = const []}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final backend = FakeBackend();
+  final backend = FakeBackend()..offered = offered;
   final model = Model(backend);
   addTearDown(model.dispose);
   await model.load(poll: false);
@@ -358,6 +362,95 @@ void main() {
     }
   }
 
+  testWidgets('program groups: nothing ticked, the ticked ones are planned, by keyboard too', (tester) async {
+    final list = (await tester.runAsync(shipped))!;
+    expect([for (final g in list) g['id']], ['gaming', 'developer', 'office', 'ai', 'brave', 'asian-fonts']);
+    final (m, b) = await open(tester, offered: list);
+    await m.next();
+    await tester.pumpAndSettle();
+    await m.next();
+    await tester.pumpAndSettle();
+    await fillAccount(m, tester);
+    await m.next();
+    await tester.pumpAndSettle();
+    expect((m.screen, m.step), (Screen.programs, 3));
+    expect(find.text('What do you want to use it for?'), findsOneWidget);
+    expect(find.text('Programs'), findsOneWidget);
+    expect(find.textContaining('later in Welcome'), findsOneWidget);
+    expect(m.picked, isEmpty);
+    expect(m.choice.containsKey('groups'), isFalse);
+    // The first tick has the keyboard.
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asian fonts'));
+    await tester.tap(find.text('Office'));
+    await tester.pumpAndSettle();
+    expect(m.picked, contains('office'));
+    await tester.tap(find.text('Office'));
+    await tester.pumpAndSettle();
+    await m.next();
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.check);
+    expect(b.lastChoice!['groups'], ['gaming', 'asian-fonts']);
+    expect(find.text('gaming, asian-fonts, downloaded while setting up'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Change programs'));
+    await tester.pumpAndSettle();
+    expect((m.screen, m.picked.length), (Screen.programs, 2));
+    await m.back();
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.you);
+  });
+
+  testWidgets('no list of groups: no such screen or step', (tester) async {
+    final (m, _) = await open(tester);
+    await toCheck(m, tester);
+    expect(m.screen, Screen.check);
+    expect(find.text('Programs'), findsNothing);
+    await m.back();
+    expect(m.screen, Screen.you);
+  });
+
+  test('a list that is missing or broken offers nothing', () async {
+    final dir = Directory.systemTemp.createTempSync('crucible-groups');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    Future<List<Json>> read(String path) => LiveBackend(environment: {'FORGE_GROUPS': path}).groups();
+    expect(await read('${dir.path}/none'), isEmpty);
+    final file = File('${dir.path}/groups.json');
+    for (final broken in ['', '{', '[]', '{"groups": 1}', '{"groups": [{"id": "x"}]}']) {
+      file.writeAsStringSync(broken);
+      expect(await read(file.path), isEmpty, reason: broken);
+    }
+  });
+
+  testWidgets('no network is said, with the way to Wi-Fi', (tester) async {
+    final (m, b) = await open(tester, offered: (await tester.runAsync(shipped))!);
+    m.machine = const Machine(network: 'Not connected');
+    await m.go(Screen.programs);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No network connection'), findsOneWidget);
+    await tester.ensureVisible(find.text('Connect to Wi-Fi'));
+    await tester.tap(find.text('Connect to Wi-Fi'));
+    expect(b.wifiOpened, 1);
+    expect(m.canNext, isTrue);
+  });
+
+  for (final size in const [Size(1366, 768), Size(1280, 800), Size(1024, 600)]) {
+    for (final large in [false, true]) {
+      testWidgets('the programs fit ${size.width.round()}×${size.height.round()}${large ? ', larger text' : ''}', (tester) async {
+        final (m, _) = await open(tester, size: size, offered: (await tester.runAsync(shipped))!);
+        if (large) m.toggleLargeText();
+        await m.go(Screen.programs);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        // Nothing to scroll for on the screens setup is made for.
+        if (!large && size.height > 700) {
+          final scroll = tester.state<ScrollableState>(find.byType(Scrollable).last).position;
+          expect(scroll.maxScrollExtent, 0);
+        }
+      });
+    }
+  }
+
   testWidgets('reduced motion: nothing glides', (tester) async {
     final (m, _) = await open(tester, still: true);
     expect(tester.widget<AnimatedOpacity>(find.byKey(const ValueKey('dawn'))).duration, Duration.zero);
@@ -407,7 +500,11 @@ void main() {
       m.formatHome = false;
       sent.add(m.choice);
     }
-    expect(sent, jsonDecode(File('core/tests/choices.json').readAsStringSync()));
+    expect(sent, jsonDecode(File('core/tests/choices.json').readAsStringSync())..[0].remove('groups'));
+    m.offered = [{'id': 'office'}];
+    m.picked.add('office');
+    m.pickMode('erase');
+    expect(m.choice, jsonDecode(File('core/tests/choices.json').readAsStringSync())[0]);
   });
 
   test('lib/ holds no colour of its own', () {

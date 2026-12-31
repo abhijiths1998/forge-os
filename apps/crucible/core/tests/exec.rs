@@ -59,6 +59,11 @@ struct Fake {
     entry: String,
     /// What `forge-nvidia detect` says.
     card: &'static str,
+    /// The command holding this word is stopped by `timeout`, leaving
+    /// pacman's lock behind.
+    hangs: Option<&'static str>,
+    /// Packages the copied system has already.
+    installed: &'static [&'static str],
     /// Fills a kept /home once it is mounted.
     old_home: Option<fn(&Path)>,
     /// Once a command starting so has run, the disk's name belongs to another.
@@ -162,6 +167,10 @@ impl Runner for Fake {
             "cryptsetup close cryptroot" => self.open = false,
             _ => {}
         }
+        if self.hangs.is_some_and(|word| cmd.args.iter().any(|a| a == word)) && cmd.args.iter().any(|a| a == "-Sw") {
+            self.put("var/lib/pacman/db.lck", "");
+            return Ok(Out { code: 124, ..Out::default() });
+        }
         let mut out = Out::default();
         let last = cmd.args.last().cloned().unwrap_or_default();
         match cmd.program.as_str() {
@@ -188,6 +197,11 @@ impl Runner for Fake {
             // Nobody is called liveuser twice.
             "chroot" if cmd.args.get(1).is_some_and(|a| a == "id") => {}
             "chroot" if cmd.line().contains("forge-nvidia detect") => out.stdout = self.card.into(),
+            "chroot" if cmd.line().contains(" pacman -T -- ") => {
+                let missing: Vec<&str> = cmd.args.iter().skip_while(|a| *a != "--").skip(1).map(String::as_str).filter(|p| !self.installed.contains(p)).collect();
+                out.code = if missing.is_empty() { 0 } else { 127 };
+                out.stdout = missing.join("\n").into_bytes();
+            }
             "chroot" => self.inside(&cmd.args[1..]),
             "rsync" => {
                 for k in self.kernels {
@@ -293,7 +307,16 @@ struct Setup<'a> {
     moved_by_another: Option<(&'static str, &'static str)>,
     kernels: &'static [&'static str],
     card: &'static str,
+    hangs: Option<&'static str>,
+    installed: &'static [&'static str],
+    /// The copied system's list of program groups.
+    list: Option<&'static str>,
 }
+
+const LIST: &str = r#"{"groups": [
+  {"id": "gaming", "name": "Gaming", "description": "Games.", "packages": {"arch": ["linux-headers", "lutris"], "multilib": ["steam"]}},
+  {"id": "office", "name": "Office", "description": "Documents.", "packages": {"arch": ["libreoffice-fresh"], "forge": ["foundry"]}}
+]}"#;
 
 const NO_CARD: &str = r#"{"found":false,"name":null,"supported":false}"#;
 const RTX_2050: &str = r#"{"found":true,"name":"NVIDIA GeForce RTX 2050","supported":true}"#;
@@ -308,7 +331,7 @@ const SOURCE: &[&str] = &[
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, hangs: None, installed: &[], list: Some(LIST) }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
@@ -320,6 +343,11 @@ impl<'a> Setup<'a> {
             fs::create_dir_all(p.parent().unwrap()).unwrap();
             fs::write(p, "x").unwrap();
         }
+        if let Some(list) = self.list {
+            let p = places.source.join("usr/share/forge/groups.json");
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, list).unwrap();
+        }
         // The loader for a BIOS computer.
         fs::create_dir_all(places.source.join("usr/lib/grub/i386-pc")).unwrap();
         fs::create_dir_all(places.source.join("etc")).unwrap();
@@ -327,7 +355,7 @@ impl<'a> Setup<'a> {
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, hangs: self.hangs, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
         let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
         let mut after = before.clone();
         for step in &plan.steps {
@@ -978,4 +1006,132 @@ fn a_driver_that_cannot_be_set_up_does_not_stop_setup() {
     // Not known whether there is a card: the script finds out, or tries later.
     let o = Setup { card: "", ..Setup::new("card-unknown") }.run(&m, &plan);
     assert!(o.ok && o.lines().join("\n").contains("forge-nvidia-setup installer"), "{}", o.log);
+}
+
+fn plan_with(m: &Machine, mode: Mode, encrypt: bool, ids: &[&str]) -> Plan {
+    let mut c = choice(m, EMPTY, mode, encrypt);
+    c.groups = ids.iter().map(|s| s.to_string()).collect();
+    build(&c, m).unwrap()
+}
+
+fn note_of(o: &Outcome) -> Option<&str> {
+    match o.events.last() {
+        Some(Event::Done { note, .. }) => note.as_deref(),
+        other => panic!("not done: {other:?}\n{}", o.log),
+    }
+}
+
+#[test]
+fn chosen_groups_are_downloaded_and_installed_after_the_driver_and_before_the_start_menu() {
+    let m = machine();
+    let plan = plan_with(&m, Mode::Erase, false, &["office", "gaming"]);
+    let o = Setup { card: RTX_2050, installed: &["linux-headers"], ..Setup::new("groups") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    o.closed();
+    assert_eq!(note_of(&o), None);
+    let lines = o.lines();
+    let at = |what: &str| lines.iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}\n{}", o.log));
+    // In the list's order; what is already there is left at its version.
+    let get = at("timeout --kill-after=30 5400 pacman -Sw --needed --noconfirm -- lutris steam");
+    let put = at("pacman -S --needed --noconfirm -- lutris steam");
+    assert!(lines[put].starts_with("chroot ") && !lines[put].contains("timeout"), "{}", lines[put]);
+    assert!(at("forge-nvidia-setup installer") < get && get < put);
+    assert!(put < at("pacman -S --needed --noconfirm -- libreoffice-fresh foundry"));
+    assert!(at("foundry") < at("gpgconf") && at("gpgconf") < at("grub-mkconfig"));
+    assert_eq!(lines.iter().filter(|l| l.contains("gpgconf")).count(), 1);
+    let labels: Vec<&str> = o.events.iter().filter_map(|e| match e { Event::Step { label, .. } => Some(label.as_str()), _ => None }).collect();
+    for want in ["Downloading Gaming", "Installing Gaming", "Downloading Office"] {
+        assert!(labels.contains(&want), "{labels:?}");
+    }
+    let percents: Vec<u8> = o.events.iter().filter_map(|e| match e { Event::Progress { percent } => Some(*percent), _ => None }).collect();
+    assert!(percents.windows(2).all(|w| w[0] < w[1]), "{percents:?}");
+}
+
+#[test]
+fn no_group_chosen_runs_no_pacman_and_needs_no_list() {
+    let m = machine();
+    let o = Setup { list: None, ..Setup::new("no-groups") }.run(&m, &plan_for(&m, EMPTY, Mode::Erase, false));
+    assert!(o.ok, "{}", o.log);
+    let groups = |l: &String| l.contains("pacman -T") || l.contains("pacman -S");
+    assert!(!o.lines().iter().any(groups), "{}", o.log);
+}
+
+#[test]
+fn a_group_that_cannot_be_downloaded_is_told_and_the_others_still_come() {
+    let m = machine();
+    let plan = plan_with(&m, Mode::Erase, true, &["gaming", "office"]);
+    let o = Setup { fail: Some(("chroot", "pacman -Sw --needed --noconfirm -- linux-headers")), ..Setup::new("group-offline") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    o.closed();
+    let lines = o.lines().join("\n");
+    assert!(!lines.contains("pacman -S --needed --noconfirm -- linux-headers"), "{lines}");
+    assert!(lines.contains("pacman -S --needed --noconfirm -- libreoffice-fresh foundry"), "{lines}");
+    let note = note_of(&o).unwrap();
+    assert!(note.starts_with("Gaming isn't installed") && note.contains("Welcome") && !note.contains("Office"), "{note}");
+
+    // Without internet: both, and setup still finishes.
+    let o = Setup { fail: Some(("chroot", "pacman -Sw")), ..Setup::new("groups-offline") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    assert!(note_of(&o).unwrap().starts_with("Gaming and Office aren't installed"), "{:?}", note_of(&o));
+
+    // One that downloads and then won't install is told too.
+    let o = Setup { fail: Some(("chroot", "pacman -S --needed --noconfirm -- libreoffice")), ..Setup::new("group-broken") }.run(&m, &plan);
+    assert!(o.ok && note_of(&o).unwrap().starts_with("Office isn't installed"), "{}", o.log);
+}
+
+#[test]
+fn a_download_that_runs_out_of_time_is_not_installed_and_leaves_no_lock() {
+    let m = machine();
+    let plan = plan_with(&m, Mode::Erase, false, &["gaming", "office"]);
+    let o = Setup { hangs: Some("lutris"), ..Setup::new("group-slow") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    o.closed();
+    assert!(!o.target.join("var/lib/pacman/db.lck").exists(), "{}", o.log);
+    let lines = o.lines().join("\n");
+    assert!(!lines.contains("pacman -S --needed --noconfirm -- linux-headers"), "{lines}");
+    assert!(lines.contains("pacman -S --needed --noconfirm -- libreoffice-fresh"), "{lines}");
+    assert!(note_of(&o).unwrap().starts_with("Gaming isn't"));
+}
+
+#[test]
+fn a_group_that_is_not_listed_is_refused_before_anything_is_written() {
+    let m = machine();
+    let odd = |p: &'static str| -> &'static str { p };
+    let cases: [(&str, &[&str], Option<&str>); 6] = [
+        ("unknown", &["office", "games"], Some(LIST)),
+        ("no-list", &["office"], None),
+        ("broken-list", &["office"], Some("{")),
+        ("option", &["x"], Some(odd(r#"{"groups":[{"id":"x","name":"X","packages":{"arch":["ok","--config=/tmp/evil"]}}]}"#))),
+        ("shell", &["x"], Some(odd(r#"{"groups":[{"id":"x","name":"X","packages":{"arch":["ok; rm -rf /"]}}]}"#))),
+        ("empty", &["x"], Some(odd(r#"{"groups":[{"id":"x","name":"X","packages":{}}]}"#))),
+    ];
+    for (name, ids, list) in cases {
+        let o = Setup { list, ..Setup::new(&format!("group-{name}")) }.run(&m, &plan_with(&m, Mode::Erase, false, ids));
+        assert!(!o.ok, "{name}");
+        let written: Vec<String> = o.ran.iter().filter(|c| writes(c)).map(Cmd::line).collect();
+        assert!(written.is_empty(), "{name}: {written:?}");
+        assert!(o.failure().1.contains("Nothing"), "{name}: {:?}", o.failure());
+    }
+    // Twice the same, or an empty id, doesn't even make a plan.
+    for ids in [vec!["office", "office"], vec![""]] {
+        let mut c = choice(&m, EMPTY, Mode::Erase, false);
+        c.groups = ids.iter().map(|s| s.to_string()).collect();
+        assert!(build(&c, &m).is_err(), "{ids:?}");
+    }
+}
+
+#[test]
+fn groups_come_to_a_kept_home_and_to_a_locked_disk() {
+    let office = |o: &Outcome| o.lines().iter().any(|l| l.contains("pacman -S --needed --noconfirm -- libreoffice-fresh foundry"));
+    let m = linux_machine();
+    let mut c = choice(&m, "/dev/sdb", KEEP_HOME(), false);
+    c.groups = vec!["office".into()];
+    let o = Setup::new("groups-kept-home").run(&m, &build(&c, &m).unwrap());
+    assert!(o.ok && office(&o), "{}", o.log);
+    o.closed();
+
+    let m = machine();
+    let o = Setup::new("groups-locked").run(&m, &plan_with(&m, Mode::Erase, true, &["office"]));
+    assert!(o.ok && office(&o), "{}", o.log);
+    o.closed();
 }

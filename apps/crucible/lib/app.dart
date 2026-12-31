@@ -145,8 +145,9 @@ class _Pill extends StatelessWidget {
 
 /// The six steps and where this is among them.
 class _Steps extends StatelessWidget {
-  const _Steps(this.at, {required this.roomy});
+  const _Steps(this.names, this.at, {required this.roomy});
 
+  final List<String> names;
   final int at;
   final bool roomy;
 
@@ -154,20 +155,20 @@ class _Steps extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = Look.of(context);
     return Semantics(
-      label: 'Step ${at + 1} of ${stepNames.length}: ${stepNames[at]}',
+      label: 'Step ${at + 1} of ${names.length}: ${names[at]}',
       child: ExcludeSemantics(
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(color: l.fill, borderRadius: BorderRadius.circular(l.radius)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (var i = 0; i < stepNames.length; i++)
+            for (var i = 0; i < names.length; i++)
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 12, vertical: roomy ? 6 : 2),
                 decoration: BoxDecoration(color: i == at ? l.selected : Colors.transparent, borderRadius: BorderRadius.circular(11)),
                 child: Row(children: [
                   Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: i <= at ? l.accent : l.wash(0.22))),
                   const SizedBox(width: 12),
-                  Expanded(child: Text(stepNames[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: i == at ? l.strong : l.body.copyWith(color: i < at ? l.ink : l.dim))),
+                  Expanded(child: Text(names[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: i == at ? l.strong : l.body.copyWith(color: i < at ? l.ink : l.dim))),
                 ]),
               ),
           ]),
@@ -260,7 +261,7 @@ class _Page extends StatelessWidget {
               ),
               if (m.screen != Screen.start) ...[
                 const SizedBox(height: 8),
-                SizedBox(width: side.clamp(0, 300).toDouble(), child: _Steps(m.step, roomy: tall)),
+                SizedBox(width: side.clamp(0, 300).toDouble(), child: _Steps(stepNames(m), m.step, roomy: tall)),
               ],
             ]),
           ),
@@ -294,6 +295,7 @@ class _Card extends StatelessWidget {
       Screen.disk => diskScreen(context, m),
       Screen.partitions => partitions(context, m),
       Screen.you => you(context, m),
+      Screen.programs => programs(context, m),
       Screen.check => check(context, m),
       Screen.done => done(context, m),
       Screen.failed => failed(context, m),

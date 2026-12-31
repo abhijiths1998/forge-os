@@ -14,6 +14,7 @@ const heads = {
   Screen.disk: 'Where should it live?',
   Screen.partitions: 'Which parts?',
   Screen.you: 'Make it yours',
+  Screen.programs: 'What do you want to use it for?',
   Screen.check: 'Check before it starts',
   Screen.install: 'Installing $osName',
   Screen.done: '$osName is installed',
@@ -28,13 +29,14 @@ String leadOf(Model m) => switch (m.screen) {
       Screen.disk => 'Pick a disk, then what happens to it. The bars show the disk today and after installing.',
       Screen.partitions => 'Choose what each partition is for. Partitions you don’t choose are left as they are.',
       Screen.you => 'One password signs you in, approves changes and unlocks the disk.',
+      Screen.programs => 'None of this is needed to use $osName. Tick what you want, or just go on.',
       Screen.check => 'This is the last stop. After this screen, the disk is changed.',
       Screen.install => 'Keep the computer plugged in. The sun comes up as it gets closer to done.',
       Screen.done => 'Take out the USB stick when the screen goes dark, then sign in as ${m.username}.',
       Screen.failed => 'Setup stopped. What happened, and what state the disk is in, is on the right.',
     };
 
-const stepNames = ['Language and keyboard', 'Disk', 'You', 'Check', 'Install', 'Finished'];
+List<String> stepNames(Model m) => ['Language and keyboard', 'Disk', 'You', if (m.offered.isNotEmpty) 'Programs', 'Check', 'Install', 'Finished'];
 
 Widget _gap([double h = 14]) => SizedBox(height: h, width: h);
 
@@ -495,6 +497,42 @@ List<Widget> you(BuildContext context, Model m) {
   ];
 }
 
+/// The program groups. Nothing is ticked until the person ticks it.
+List<Widget> programs(BuildContext context, Model m) {
+  final l = Look.of(context);
+  final network = m.machine.network;
+  return [
+    Text('What you tick is downloaded while setting up. That needs the internet and makes setup take longer. You can also add these later in Welcome.', style: l.body),
+    _gap(12),
+    for (final (i, g) in m.offered.indexed) ...[
+      _Panel(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Tick(
+          top: true,
+          autofocus: i == 0,
+          value: m.picked.contains(g['id']),
+          onChanged: (v) => m.pickGroup(g['id'] as String, v),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(g['name'] as String, style: l.strong),
+            Text(g['description'] as String, style: l.small),
+          ]),
+        ),
+      ),
+      _gap(6),
+    ],
+    if (network == 'Not connected') ...[
+      _gap(4),
+      const _Notice('No network connection. Connect before you install, or add these later in Welcome. Setup finishes either way.'),
+      _gap(10),
+      Align(alignment: Alignment.centerLeft, child: Btn('Connect to Wi-Fi', onTap: m.openWifi)),
+      if (m.wifiProblem != null) Text(m.wifiProblem!, style: l.small),
+    ] else if (network.isNotEmpty) ...[
+      _gap(4),
+      Text('Connected to a network ($network).', style: l.small),
+    ],
+  ];
+}
+
 List<Widget> check(BuildContext context, Model m) {
   final l = Look.of(context);
   final s = m.summary;
@@ -507,7 +545,8 @@ List<Widget> check(BuildContext context, Model m) {
   return [
     _Loud(s['loss'] as String, s['loss_more'] as String),
     _gap(12),
-    for (final f in s['facts'] as List) ...[
+    // No row for programs when there is no screen to change it on.
+    for (final f in (s['facts'] as List).where((f) => m.offered.isNotEmpty || (f as Json)['name'] != 'Programs')) ...[
       _Panel(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
         child: ConstrainedBox(
@@ -518,7 +557,7 @@ List<Widget> check(BuildContext context, Model m) {
             Btn('Change',
                 label: 'Change ${(f['name'] as String).toLowerCase()}',
                 // Language is on the first screen; the keyboard on the next.
-                onTap: () => m.go(f['name'] == 'Language' ? Screen.start : const [Screen.welcome, Screen.disk, Screen.you][f['screen'] as int])),
+                onTap: () => m.go(f['name'] == 'Language' ? Screen.start : const [Screen.welcome, Screen.disk, Screen.you, Screen.programs][f['screen'] as int])),
           ]),
         ),
       ),
