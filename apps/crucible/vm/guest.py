@@ -2,13 +2,18 @@
 """Runs as root inside the live system in a throwaway virtual machine (vm/drive.py
 starts it): prepares the pretend disk, then installs with crucible-core and
 crucible-run exactly as the screens would."""
-import glob, hashlib, json, os, subprocess, sys, time
+import glob, hashlib, json, os, shutil, subprocess, sys, time
 
 HOST = "/mnt/host"
 scenario = sys.argv[1]
 # (keyboard, password): the same pair is in drive.py.
 LAYOUT, PASSWORD = {"enc-de": ("de", "Yz-zy:#/?@9"), "enc-fr": ("fr", "Yz-aq:#/?@9m")}.get(scenario, ("us", "Stillwater9x"))
 assert "archisobasedir=forge" in open("/proc/cmdline").read(), "not the live VM"
+# Not run from the share: a case started meanwhile puts its own there.
+BIN = "/run/crucible-test"
+os.makedirs(BIN)
+for name in ("crucible-core", "crucible-run"):
+    shutil.copy2(f"{HOST}/{name}", f"{BIN}/{name}")
 
 
 def sh(*args, text=None, check=True):
@@ -19,7 +24,13 @@ def sh(*args, text=None, check=True):
 
 
 def settle():
-    sh("udevadm", "settle")
+    if subprocess.run(["udevadm", "settle", "--timeout=60"], capture_output=True).returncode:
+        # Say what keeps the devices busy, and whether it ends.
+        print(sh("ps", "-eo", "pid,ppid,stat,etimes,wchan:24,args", check=False), flush=True)
+        print(sh("journalctl", "-b", "-u", "systemd-udevd", "-n", "40", "--no-pager", check=False), flush=True)
+        say("devices still busy after 60 s:", sh("sh", "-c", "ps -eo stat,etimes,args | grep -E 'udev|^D' | grep -v grep | head -12", check=False).replace("\n", " ; "))
+        sh("udevadm", "settle", "--timeout=600")
+        say("devices quiet again")
 
 
 def say(*a):
@@ -27,7 +38,7 @@ def say(*a):
 
 
 def probe():
-    return json.loads(sh(f"{HOST}/crucible-core", "probe"))
+    return json.loads(sh(f"{BIN}/crucible-core", "probe"))
 
 
 def target():
@@ -137,7 +148,10 @@ def automounter(dev):
     else:
         sys.exit("FAIL the automounter opened nothing, so this proves nothing")
     say("check automounter-is-at-work ok")
-    sh("umount", part(dev, 1))
+    # As the desktop's Eject does it; after a plain umount it is opened again.
+    sh("udisksctl", "unmount", "-b", part(dev, 1))
+    time.sleep(5)
+    assert part(dev, 1) + " " not in open("/proc/mounts").read(), "opened again after Eject"
 
 
 def online():
@@ -155,12 +169,12 @@ def plan_for(disk, mode, encrypt, ntfs):
         "locale": "en_IN.UTF-8", "timezone": "Asia/Kolkata", "keyboard": {"layout": LAYOUT, "variant": ""},
         **({"groups": GROUPS} if GROUPS else {}),
     }
-    r = subprocess.run([f"{HOST}/crucible-core", "plan"], input=json.dumps({"choice": choice, "ntfs": ntfs}), capture_output=True, text=True)
+    r = subprocess.run([f"{BIN}/crucible-core", "plan"], input=json.dumps({"choice": choice, "ntfs": ntfs}), capture_output=True, text=True)
     return json.loads(r.stdout)
 
 
 def inspect():
-    return json.loads(sh(f"{HOST}/crucible-run", "inspect"))
+    return json.loads(sh(f"{BIN}/crucible-run", "inspect"))
 
 
 def patient():
@@ -194,7 +208,7 @@ def secure_boot_vm():
         refused = plan_for(target(), {"kind": "erase"}, False, [])
         assert "Secure Boot is on" in refused.get("error", ""), refused
         plan = open(f"{HOST}/out-secureboot.plan").read()
-        r = subprocess.run([f"{HOST}/crucible-run", "install"], input=plan + "\n" + json.dumps({"password": PASSWORD}) + "\n", capture_output=True, text=True)
+        r = subprocess.run([f"{BIN}/crucible-run", "install"], input=plan + "\n" + json.dumps({"password": PASSWORD}) + "\n", capture_output=True, text=True)
         last = json.loads(r.stdout.strip().splitlines()[-1])
         assert r.returncode and last["type"] == "failed" and "Secure Boot is on" in last["message"], last
         assert last["disk_state"] == "Nothing on any disk was changed.", last
@@ -255,7 +269,7 @@ def main():
     say("words", made["summary"]["loss"], "|", made["summary"]["loss_more"])
 
     started = time.time()
-    p = subprocess.Popen([f"{HOST}/crucible-run", "install"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    p = subprocess.Popen([f"{BIN}/crucible-run", "install"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     p.stdin.write(json.dumps(made["plan"]) + "\n" + json.dumps({"password": PASSWORD}) + "\n")
     p.stdin.close()
     last = None
@@ -286,7 +300,7 @@ def main():
     assert early_key == last.get("recovery_key") and bool(early_key) == encrypt, "the key was not told early"
     say("check no-secrets-in-log ok")
     assert os.stat("/var/log/crucible.log").st_mode & 0o777 == 0o600, "the log is open to others"
-    assert sh(f"{HOST}/crucible-run", "log") == log, "crucible-run log differs"
+    assert sh(f"{BIN}/crucible-run", "log") == log, "crucible-run log differs"
     say("check log-is-root-only-and-readable-through-crucible-run ok")
     # In every mount namespace, not just this one.
     for table in glob.glob("/proc/[0-9]*/mountinfo"):

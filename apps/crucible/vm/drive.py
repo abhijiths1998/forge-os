@@ -349,6 +349,12 @@ def hold():
     qemu(extra, f"{run}/mon.sock", f"{run}/{scenario}-boot.log").wait()
 
 
+def share(path, name):
+    """Puts a file in the share folder in one go: another VM may be reading it."""
+    shutil.copy2(path, f"{W}/share/.{name}.{scenario}")
+    os.replace(f"{W}/share/.{name}.{scenario}", f"{W}/share/{name}")
+
+
 def main():
     os.makedirs(f"{W}/shots", exist_ok=True)
     os.makedirs(f"{W}/share", exist_ok=True)
@@ -358,8 +364,8 @@ def main():
     shutil.rmtree(run, ignore_errors=True)
     os.makedirs(run)
     for name in ("crucible-core", "crucible-run"):
-        shutil.copy2(f"{TREE}/apps/crucible/build/cargo/release/{name}", f"{W}/share/{name}")
-    shutil.copy2(f"{HERE}/guest.py", f"{W}/share/guest.py")
+        share(f"{TREE}/apps/crucible/build/cargo/release/{name}", name)
+    share(f"{HERE}/guest.py", "guest.py")
     if not bios:
         shutil.copy(f"{Q}/share/edk2/x64/OVMF_VARS.4m.fd", f"{run}/vars.fd")
     git = lambda *a: subprocess.run(["git", "-C", TREE, *a], capture_output=True, text=True).stdout.strip()
