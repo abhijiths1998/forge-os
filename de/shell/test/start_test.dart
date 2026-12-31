@@ -291,6 +291,25 @@ void main() {
     });
   });
 
+  group('the search', () {
+    testWidgets('finds Lock by "lock" and "lock screen", and Enter locks', (t) async {
+      for (final words in ['lock', 'Lock screen']) {
+        asked.clear();
+        s.popup = Popup.launcher;
+        await t.pumpWidget(host(const Center(child: Launcher())));
+        await frames(t);
+        await t.enterText(find.byType(EditableText), words);
+        await t.pump();
+        expect(find.text('Lock the screen'), findsOneWidget, reason: words);
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pump();
+        expect(requests(), [const bridge.Request.lock()], reason: words);
+        expect(s.popup, Popup.none);
+        await done(t);
+      }
+    });
+  });
+
   group('the app launcher', () {
     testWidgets('lists every app, on a veil under the search box', (t) async {
       await open(t, Popup.apps);
