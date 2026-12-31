@@ -529,6 +529,7 @@ class Model extends ChangeNotifier {
     switch (e['type']) {
       case 'step':
         group = e['group'] as int;
+        doing = e['label'] as String? ?? '';
       case 'progress':
         percent = e['percent'] as int;
       // Told as soon as it works, so that it is shown however setup ends.
@@ -575,9 +576,12 @@ class Model extends ChangeNotifier {
     return 'About $minutes ${minutes == 1 ? 'minute' : 'minutes'} left';
   }
 
+  /// The step in setup's own words: the graphics card's takes minutes and is
+  /// part of a longer one.
+  String doing = '';
   static const _jobs = ['Preparing the disk', 'Copying $osName', 'Setting up your account', 'Making it start on its own', 'Checking that it will start'];
 
   List<Job> get jobs => [
-        for (var i = 0; i < _jobs.length; i++) Job(_jobs[i], i < group || percent >= 100, i == group && percent < 100),
+        for (var i = 0; i < _jobs.length; i++) Job(i == group && percent < 100 && doing.isNotEmpty ? doing : _jobs[i], i < group || percent >= 100, i == group && percent < 100),
       ];
 }

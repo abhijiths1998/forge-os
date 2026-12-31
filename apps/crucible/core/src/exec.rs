@@ -957,12 +957,45 @@ impl Run<'_> {
         self.write("/etc/grub.d/35_windows", &text, 0o755)
     }
 
+    /// Calamares "shellprocess@nvidia": the driver, found, downloaded and set
+    /// up by itself. After forge-postinstall.sh (pacman's keys and lists, the
+    /// start-up image's settings) and before the start menu is written, which
+    /// takes the driver's kernel setting. Setup goes on whatever happens to it:
+    /// the open driver starts the computer, and a service tries again there.
+    fn graphics_card(&mut self) -> Result<(), String> {
+        let found = self.try_cmd(self.chroot(&["forge-nvidia", "detect"]))?;
+        let card: serde_json::Value = serde_json::from_str(found.text().trim()).unwrap_or_default();
+        if card["supported"] == true {
+            self.step(3, "Setting up the NVIDIA graphics card (a download of about 450 MB)");
+        } else if card.is_object() {
+            return Ok(());
+        }
+        // If the card could not be looked up, the script tries, or leaves it
+        // to the first start.
+        // The script limits its downloads; this is for anything else that hangs.
+        let done = self.long(self.chroot(&["timeout", "--kill-after=30", "3000", "/usr/local/bin/forge-nvidia-setup", "installer"]), 3, 40, 80);
+        // pacman's key agent would keep the new system's disk busy.
+        let _ = self.try_cmd(self.chroot(&["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"]));
+        if let Err(why) = done {
+            self.log.line(&format!("The NVIDIA driver is left for the first start with internet: {why}"));
+            // It may have been stopped half way: without its settings and with
+            // whole start-up images the open driver is used.
+            let _ = fs::remove_file(self.at("/etc/modprobe.d/forge-nvidia.conf"));
+            let _ = self.try_cmd(self.chroot(&["systemctl", "enable", "forge-nvidia-setup.service"]));
+            self.cmd(self.chroot(&["mkinitcpio", "-P"]))?;
+        }
+        self.step(3, "Making it start on its own");
+        Ok(())
+    }
+
     /// Calamares "shellprocess" (forge-postinstall.sh, run as it is) and
     /// "bootloader".
     fn bootloader(&mut self) -> Result<(), String> {
         self.step(3, "Making it start on its own");
-        self.long(self.chroot(&["/usr/local/bin/forge-postinstall.sh"]), 3, 0, 70)?;
-        self.progress(3, 70);
+        self.long(self.chroot(&["/usr/local/bin/forge-postinstall.sh"]), 3, 0, 40)?;
+        self.progress(3, 40);
+        self.graphics_card()?;
+        self.progress(3, 80);
         self.windows_entry()?;
         if let Some(disk) = self.plan.layout.bios_disk.clone() {
             self.sure(&disk)?;

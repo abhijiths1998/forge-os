@@ -57,6 +57,8 @@ struct Fake {
     broken: Option<&'static str>,
     /// What efibootmgr lists.
     entry: String,
+    /// What `forge-nvidia detect` says.
+    card: &'static str,
     /// Fills a kept /home once it is mounted.
     old_home: Option<fn(&Path)>,
     /// Once a command starting so has run, the disk's name belongs to another.
@@ -185,6 +187,7 @@ impl Runner for Fake {
             "efibootmgr" => out.stdout = self.entry.clone().into_bytes(),
             // Nobody is called liveuser twice.
             "chroot" if cmd.args.get(1).is_some_and(|a| a == "id") => {}
+            "chroot" if cmd.line().contains("forge-nvidia detect") => out.stdout = self.card.into(),
             "chroot" => self.inside(&cmd.args[1..]),
             "rsync" => {
                 for k in self.kernels {
@@ -289,7 +292,11 @@ struct Setup<'a> {
     /// (after which command, which partition is moved).
     moved_by_another: Option<(&'static str, &'static str)>,
     kernels: &'static [&'static str],
+    card: &'static str,
 }
+
+const NO_CARD: &str = r#"{"found":false,"name":null,"supported":false}"#;
+const RTX_2050: &str = r#"{"found":true,"name":"NVIDIA GeForce RTX 2050","supported":true}"#;
 
 /// What the system to be copied must hold.
 const SOURCE: &[&str] = &[
@@ -301,7 +308,7 @@ const SOURCE: &[&str] = &[
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"] }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
@@ -320,7 +327,7 @@ impl<'a> Setup<'a> {
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
         let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
         let mut after = before.clone();
         for step in &plan.steps {
@@ -940,4 +947,35 @@ fn a_chosen_tier_is_applied_in_the_new_system_and_none_chosen_runs_nothing() {
     plan.choice.tier = "2l".into();
     let o = Setup::new("tier").run(&m, &plan);
     assert!(o.ok && applied(&o), "{}", o.log);
+}
+
+#[test]
+fn an_nvidia_card_gets_its_driver_before_the_start_menu_is_written() {
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, false);
+    let o = Setup::new("no-card").run(&m, &plan);
+    assert!(o.ok && !o.lines().join("\n").contains("forge-nvidia-setup"), "{}", o.log);
+
+    let o = Setup { card: RTX_2050, ..Setup::new("card") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    o.closed();
+    let at = |what: &str| o.lines().iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}\n{}", o.log));
+    let setup = at("forge-nvidia-setup installer");
+    assert!(at("forge-postinstall.sh") < setup && setup < at("grub-mkconfig"));
+    assert!(at("gpgconf") > setup);
+    assert!(o.events.iter().any(|e| matches!(e, Event::Step { label, .. } if label.contains("NVIDIA"))));
+}
+
+#[test]
+fn a_driver_that_cannot_be_set_up_does_not_stop_setup() {
+    let m = machine();
+    let plan = plan_for(&m, EMPTY, Mode::Erase, true);
+    let o = Setup { card: RTX_2050, fail: Some(("chroot", "forge-nvidia-setup installer")), ..Setup::new("card-fails") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    o.closed();
+    let lines = o.lines().join("\n");
+    assert!(lines.contains("systemctl enable forge-nvidia-setup.service") && lines.contains("mkinitcpio -P"), "{lines}");
+    // Not known whether there is a card: the script finds out, or tries later.
+    let o = Setup { card: "", ..Setup::new("card-unknown") }.run(&m, &plan);
+    assert!(o.ok && o.lines().join("\n").contains("forge-nvidia-setup installer"), "{}", o.log);
 }
