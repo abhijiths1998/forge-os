@@ -7,7 +7,9 @@
 #   utils/publish.sh window           only the window again (no password)
 #   utils/publish.sh auto VERSION     all of it: have GitHub build this commit,
 #                                     wait, then sign (asks for the laptop's
-#                                     password), publish it and check that it is out
+#                                     password), publish it, check that it is out
+#                                     and have GitHub make the ISO of it
+#   utils/publish.sh iso VERSION      only the ISO, of a version that is out
 #   utils/publish.sh build VERSION    have GitHub build this commit
 #   utils/publish.sh status [VERSION] where that stands (--json for the window)
 #   utils/publish.sh VERSION          check what was built, sign it (asks for the
@@ -40,6 +42,12 @@ while (($#)); do
     shift
 done
 [[ $channel == stable || $channel == early ]] || die "--channel is stable or early"
+
+# The ISO of a published version, from its own tag (.github/workflows/iso.yml).
+start_iso() {
+    gh workflow run iso.yml --repo "$REPO_NAME" --ref "v$version" -f "release=$version" >/dev/null || return 1
+    echo "GitHub is making the ISO of Forge $version: https://github.com/$REPO_NAME/actions/workflows/iso.yml"
+}
 
 # The Publish window, built from this checkout and added to the launcher.
 build_window() {
@@ -217,6 +225,15 @@ case $command in
         [[ $listed == "$version" ]] || die "it was uploaded, but the update list says ${listed:-nothing}, not $version"
         tell "Forge $version is out" "Every Forge computer is offered it now."
         echo "Forge $version is out."
+        # For new computers, with the very packages that were just published. The
+        # update is out whatever becomes of it.
+        if [[ $channel == stable ]]; then
+            start_iso || echo "The ISO was not started. Later: utils/publish.sh iso $version" >&2
+        fi
+        ;;
+    iso)
+        [[ -n $version ]] || die "the ISO of which version?"
+        start_iso || die "GitHub did not start the ISO of Forge $version: is it published?"
         ;;
     status)
         head=$(git -C "$ROOT" rev-parse HEAD)

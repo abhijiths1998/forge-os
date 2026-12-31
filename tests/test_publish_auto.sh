@@ -19,6 +19,7 @@ case "$1 $2" in
         [[ ! -f $T/move ]] || { rm "$T/move"; git -C "$T/repo" -c user.name=a -c user.email=a@b commit -q --allow-empty -m more; }
         cat "$T/runs/$n" ;;
     "release view") [[ -f $T/out-already ]] && echo false || exit 1 ;;
+    "workflow run") [[ ! -f $T/no-iso ]] || exit 1; echo "$*" >>"$T/iso" ;;
     "release download") [[ -f $T/feed ]] && cat "$T/feed" || exit 1 ;;
 esac
 G
@@ -32,7 +33,7 @@ chmod +x "$T/bin/"*
 export T FORGE_GITHUB_REPO=test/forge FORGE_PUBLISH_TEST_BIN=$T/bin FORGE_PUBLISH_TEST_ROOT=$T/root
 
 fresh() { # each argument: what the next question gets, "none" or "status/conclusion/url"
-    rm -rf "$T/repo" "$T/origin" "$T/runs" "$T"/{n,feed,released,told,refuse,move,out-already}; mkdir -p "$T/runs"
+    rm -rf "$T/repo" "$T/origin" "$T/runs" "$T"/{n,feed,released,told,refuse,move,out-already,iso,no-iso}; mkdir -p "$T/runs"
     git init -q --bare "$T/origin"; git init -q -b rc "$T/repo"
     mkdir -p "$T/repo/utils" "$T/repo/docs/releases"
     cp "$SRC/utils/publish.sh" "$T/repo/utils/"; echo "New: a thing." >"$T/repo/docs/releases/9.1.txt"
@@ -52,13 +53,18 @@ go; ok "builds, waits, publishes" $? 0
 ok "the build was asked for once" "$(tags)" "build-9.1 "
 ok "released once, from GitHub's build" "$(cat "$T/released")" "9.1 --from-github --channel stable --yes"
 has "says that it is out" "Forge 9.1 is out."
+ok "the ISO is made of the published version" "$(cat "$T/iso")" "workflow run iso.yml --repo test/forge --ref v9.1 -f release=9.1"
 ok "the desktop was told twice" "$(wc -l <"$T/told")" 2
 
 fresh completed/success/a
 go; ok "a finished build is published at once" "$?$(tags)" 0
 
+fresh completed/success/a; touch "$T/no-iso"
+go; ok "an ISO that can't be started does not undo the update" $? 0
+has "and says how to start it" "utils/publish.sh iso 9.1"
+
 fresh in_progress//a completed/failure/a
-go; ok "a failed build publishes nothing" "$?$(cat "$T/released" 2>/dev/null)" 1
+go; ok "a failed build publishes nothing" "$?$(cat "$T/released" "$T/iso" 2>/dev/null)" 1
 has "says where to look" "the build on GitHub failed: a"
 
 fresh completed/failure/old completed/failure/old completed/failure/old in_progress//new completed/success/new

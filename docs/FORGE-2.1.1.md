@@ -26,6 +26,15 @@ power cut during the install (the next try must work). Then one update from it.
 The update goes out either way. The ISO is built on GitHub (`iso.yml`, needs
 FORGE_PREBUILT), and the user is asked before each push.
 
+## Two outputs of one version (the user, 31 Dec)
+
+| Output | For | Made by |
+|---|---|---|
+| The update | Computers that have Forge OS | `release.yml`, then signed on the publisher's laptop |
+| The full ISO | New computers | `iso.yml` with `release: 2.1.1`, from the packages that were published |
+
+"Build and publish" does the first and then starts the second.
+
 ## 2. Leftovers of 2.1, over the update
 
 - Foundry: Redo after saving a .pptx; table borders and new shapes in the
@@ -35,6 +44,8 @@ FORGE_PREBUILT), and the user is asked before each push.
 - No "Package Manager: Updates Available" beside Forge's own Updates.
 - An update that does not need a restart does not ask for one.
 - `pacman -Q` no longer warns about the `forge-os` database after an update.
+- The laptop's own screen comes on when no other screen is left, also when it
+  is switched off in Settings.
 - The NVIDIA line in pacman.conf only where there is such a card.
 - `tests/test_install_forge_2.sh` passes.
 - Check: updating a computer that was installed on ext4 (the older ISOs).
