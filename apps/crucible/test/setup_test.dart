@@ -595,6 +595,7 @@ void main() {
       await font('MaterialIcons', Platform.environment['CRUCIBLE_ICONS']!);
     });
 
+    final groups = (await tester.runAsync(shipped))!;
     // Tests draw shadows as solid shapes; the pictures want the real ones.
     debugDisableShadows = false;
     // The desktop's themes: dusk, day and a violet accent.
@@ -604,7 +605,7 @@ void main() {
       ('violet', Size(1280, 800), true, 0xFF7F8EF5),
       ('small', Size(1024, 600), true, 0xFFF4B08F),
     ]) {
-      final (m, b) = await open(tester, size: size, dark: dark, accent: accent, still: true, atStart: true);
+      final (m, b) = await open(tester, size: size, dark: dark, accent: accent, still: true, atStart: true, offered: groups);
       Future<void> shot(String name) async {
         await tester.pumpAndSettle();
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('$shots/$tag-$name.png'));
@@ -632,6 +633,16 @@ void main() {
       await shot('2-you');
       await m.next();
       await tester.pumpAndSettle();
+      if (m.offered.isNotEmpty) {
+        await shot('2b-programs');
+        final machine = m.machine;
+        m.machine = const Machine(network: 'Not connected');
+        m.pickGroup('office', true);
+        await shot('2b-programs-offline');
+        m.machine = machine;
+        await m.next();
+        await tester.pumpAndSettle();
+      }
       await shot('3-check');
       m.setConfirmed(true);
       await m.next();

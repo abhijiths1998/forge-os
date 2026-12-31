@@ -139,9 +139,10 @@ class Option extends StatelessWidget {
 }
 
 class Tick extends StatelessWidget {
-  const Tick({super.key, required this.value, required this.onChanged, required this.child, this.top = false, this.autofocus = false});
+  const Tick({super.key, required this.value, required this.onChanged, required this.child, this.top = false, this.panel = false, this.autofocus = false});
 
-  final bool value, top, autofocus;
+  /// [panel] draws the row as a panel of its own, all of which can be pressed.
+  final bool value, top, panel, autofocus;
   final ValueChanged<bool> onChanged;
   final Widget child;
 
@@ -151,9 +152,11 @@ class Tick extends StatelessWidget {
     return Tap(
       onTap: () => onChanged(!value),
       checked: value,
+      radius: panel ? l.radius : 12,
       autofocus: autofocus,
-      builder: (hover) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      builder: (hover) => Container(
+        padding: panel ? const EdgeInsets.symmetric(horizontal: 16, vertical: 9) : const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: panel ? BoxDecoration(color: hover ? l.hover : l.fill, borderRadius: BorderRadius.circular(l.radius)) : null,
         child: Row(crossAxisAlignment: top ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
           Container(
             width: 22,

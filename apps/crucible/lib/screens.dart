@@ -74,9 +74,10 @@ class _Panel extends StatelessWidget {
 }
 
 class _Notice extends StatelessWidget {
-  const _Notice(this.text);
+  const _Notice(this.text, {this.action});
 
   final String text;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -85,10 +86,11 @@ class _Notice extends StatelessWidget {
       liveRegion: true,
       child: _Panel(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        child: Row(crossAxisAlignment: action == null ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
           Icon(Icons.error_outline, size: 18, color: l.accent),
           const SizedBox(width: 12),
           Expanded(child: Text(text, style: l.body)),
+          if (action != null) ...[const SizedBox(width: 12), action!],
         ]),
       ),
     );
@@ -505,26 +507,22 @@ List<Widget> programs(BuildContext context, Model m) {
     Text('What you tick is downloaded while setting up. That needs the internet and makes setup take longer. You can also add these later in Welcome.', style: l.body),
     _gap(12),
     for (final (i, g) in m.offered.indexed) ...[
-      _Panel(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Tick(
-          top: true,
-          autofocus: i == 0,
-          value: m.picked.contains(g['id']),
-          onChanged: (v) => m.pickGroup(g['id'] as String, v),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(g['name'] as String, style: l.strong),
-            Text(g['description'] as String, style: l.small),
-          ]),
-        ),
+      Tick(
+        top: true,
+        panel: true,
+        autofocus: i == 0,
+        value: m.picked.contains(g['id']),
+        onChanged: (v) => m.pickGroup(g['id'] as String, v),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(g['name'] as String, style: l.strong),
+          Text(g['description'] as String, style: l.small),
+        ]),
       ),
       _gap(6),
     ],
     if (network == 'Not connected') ...[
       _gap(4),
-      const _Notice('No network connection. Connect before you install, or add these later in Welcome. Setup finishes either way.'),
-      _gap(10),
-      Align(alignment: Alignment.centerLeft, child: Btn('Connect to Wi-Fi', onTap: m.openWifi)),
+      _Notice('No network connection. Connect now, or add these later in Welcome.', action: Btn('Connect to Wi-Fi', onTap: m.openWifi)),
       if (m.wifiProblem != null) Text(m.wifiProblem!, style: l.small),
     ] else if (network.isNotEmpty) ...[
       _gap(4),
