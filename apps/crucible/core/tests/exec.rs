@@ -64,6 +64,11 @@ struct Fake {
     hangs: Option<&'static str>,
     /// Packages the copied system has already.
     installed: &'static [&'static str],
+    /// Fills the /home that is looked at first, and the EFI partition.
+    look: Option<fn(&Path)>,
+    esp: Option<fn(&Path)>,
+    /// What the kept /home is formatted with.
+    home_kind: &'static str,
     /// Fills a kept /home once it is mounted.
     old_home: Option<fn(&Path)>,
     /// Once a command starting so has run, the disk's name belongs to another.
@@ -167,7 +172,7 @@ impl Runner for Fake {
             "cryptsetup close cryptroot" => self.open = false,
             _ => {}
         }
-        if self.hangs.is_some_and(|word| cmd.args.iter().any(|a| a == word)) && cmd.args.iter().any(|a| a == "-Sw") {
+        if self.hangs.is_some_and(|word| cmd.args.iter().any(|a| a == word)) && cmd.args.iter().any(|a| a == "-Suw") {
             self.put("var/lib/pacman/db.lck", "");
             return Ok(Out { code: 124, ..Out::default() });
         }
@@ -176,6 +181,12 @@ impl Runner for Fake {
         match cmd.program.as_str() {
             "mount" => {
                 self.mounted.push(last.clone());
+                if let Some(fill) = self.look.filter(|_| last.ends_with("target.home")) {
+                    fill(Path::new(&last));
+                }
+                if let Some(fill) = self.esp.take_if(|_| last.ends_with("target/efi")) {
+                    fill(Path::new(&last));
+                }
                 if let Some(fill) = self.old_home.filter(|_| last.ends_with("target/home")) {
                     fill(Path::new(&last));
                     self.old_home = None;
@@ -186,7 +197,7 @@ impl Runner for Fake {
         }
         match cmd.program.as_str() {
             "blkid" if cmd.args.contains(&"TYPE".to_string()) => {
-                let t = if last.ends_with("p1") || last == "/dev/sdb1" { "vfat" } else if last.contains("mapper") || last.ends_with("p2") { "btrfs" } else { "ext4" };
+                let t = if last.ends_with("p1") || last == "/dev/sdb1" { "vfat" } else if last.contains("mapper") || last.ends_with("p2") { "btrfs" } else { self.home_kind };
                 out.stdout = t.into();
             }
             "blkid" if cmd.args.contains(&"PART_ENTRY_UUID".to_string()) => out.stdout = ESP_ID.into(),
@@ -311,6 +322,9 @@ struct Setup<'a> {
     installed: &'static [&'static str],
     /// The copied system's list of program groups.
     list: Option<&'static str>,
+    look: Option<fn(&Path)>,
+    esp: Option<fn(&Path)>,
+    home_kind: &'static str,
 }
 
 const LIST: &str = r#"{"groups": [
@@ -331,7 +345,7 @@ const SOURCE: &[&str] = &[
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, hangs: None, installed: &[], list: Some(LIST) }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, look: None, esp: None, home_kind: "ext4", hangs: None, installed: &[], list: Some(LIST) }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
@@ -355,7 +369,7 @@ impl<'a> Setup<'a> {
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, hangs: self.hangs, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, look: self.look, esp: self.esp, home_kind: self.home_kind, hangs: self.hangs, installed: self.installed, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
         let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
         let mut after = before.clone();
         for step in &plan.steps {
@@ -1032,11 +1046,11 @@ fn chosen_groups_are_downloaded_and_installed_after_the_driver_and_before_the_st
     let lines = o.lines();
     let at = |what: &str| lines.iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("no {what}\n{}", o.log));
     // In the list's order; what is already there is left at its version.
-    let get = at("timeout --kill-after=30 5400 pacman -Sw --needed --noconfirm -- lutris steam");
-    let put = at("pacman -S --needed --noconfirm -- lutris steam");
+    let get = at("timeout --kill-after=30 5400 pacman -Suw --needed --noconfirm --ignore=linux-headers,linux -- lutris steam");
+    let put = at("pacman -Su --needed --noconfirm --ignore=linux-headers,linux -- lutris steam");
     assert!(lines[put].starts_with("chroot ") && !lines[put].contains("timeout"), "{}", lines[put]);
     assert!(at("forge-nvidia-setup installer") < get && get < put);
-    assert!(put < at("pacman -S --needed --noconfirm -- libreoffice-fresh foundry"));
+    assert!(put < at("pacman -Su --needed --noconfirm --ignore=linux-headers,linux -- libreoffice-fresh foundry"));
     assert!(at("foundry") < at("gpgconf") && at("gpgconf") < at("grub-mkconfig"));
     assert_eq!(lines.iter().filter(|l| l.contains("gpgconf")).count(), 1);
     let labels: Vec<&str> = o.events.iter().filter_map(|e| match e { Event::Step { label, .. } => Some(label.as_str()), _ => None }).collect();
@@ -1060,22 +1074,22 @@ fn no_group_chosen_runs_no_pacman_and_needs_no_list() {
 fn a_group_that_cannot_be_downloaded_is_told_and_the_others_still_come() {
     let m = machine();
     let plan = plan_with(&m, Mode::Erase, true, &["gaming", "office"]);
-    let o = Setup { fail: Some(("chroot", "pacman -Sw --needed --noconfirm -- linux-headers")), ..Setup::new("group-offline") }.run(&m, &plan);
+    let o = Setup { fail: Some(("chroot", "pacman -Suw --needed --noconfirm --ignore= -- linux-headers")), ..Setup::new("group-offline") }.run(&m, &plan);
     assert!(o.ok, "{}", o.log);
     o.closed();
     let lines = o.lines().join("\n");
-    assert!(!lines.contains("pacman -S --needed --noconfirm -- linux-headers"), "{lines}");
-    assert!(lines.contains("pacman -S --needed --noconfirm -- libreoffice-fresh foundry"), "{lines}");
+    assert!(!lines.contains("pacman -Su --needed --noconfirm --ignore= -- linux-headers"), "{lines}");
+    assert!(lines.contains("pacman -Su --needed --noconfirm --ignore= -- libreoffice-fresh foundry"), "{lines}");
     let note = note_of(&o).unwrap();
     assert!(note.starts_with("Gaming isn't installed") && note.contains("Welcome") && !note.contains("Office"), "{note}");
 
     // Without internet: both, and setup still finishes.
-    let o = Setup { fail: Some(("chroot", "pacman -Sw")), ..Setup::new("groups-offline") }.run(&m, &plan);
+    let o = Setup { fail: Some(("chroot", "pacman -Suw")), ..Setup::new("groups-offline") }.run(&m, &plan);
     assert!(o.ok, "{}", o.log);
     assert!(note_of(&o).unwrap().starts_with("Gaming and Office aren't installed"), "{:?}", note_of(&o));
 
     // One that downloads and then won't install is told too.
-    let o = Setup { fail: Some(("chroot", "pacman -S --needed --noconfirm -- libreoffice")), ..Setup::new("group-broken") }.run(&m, &plan);
+    let o = Setup { fail: Some(("chroot", "pacman -Su --needed --noconfirm --ignore= -- libreoffice")), ..Setup::new("group-broken") }.run(&m, &plan);
     assert!(o.ok && note_of(&o).unwrap().starts_with("Office isn't installed"), "{}", o.log);
 }
 
@@ -1088,8 +1102,8 @@ fn a_download_that_runs_out_of_time_is_not_installed_and_leaves_no_lock() {
     o.closed();
     assert!(!o.target.join("var/lib/pacman/db.lck").exists(), "{}", o.log);
     let lines = o.lines().join("\n");
-    assert!(!lines.contains("pacman -S --needed --noconfirm -- linux-headers"), "{lines}");
-    assert!(lines.contains("pacman -S --needed --noconfirm -- libreoffice-fresh"), "{lines}");
+    assert!(!lines.contains("pacman -Su --needed --noconfirm --ignore= -- linux-headers"), "{lines}");
+    assert!(lines.contains("pacman -Su --needed --noconfirm --ignore= -- libreoffice-fresh"), "{lines}");
     assert!(note_of(&o).unwrap().starts_with("Gaming isn't"));
 }
 
@@ -1122,7 +1136,7 @@ fn a_group_that_is_not_listed_is_refused_before_anything_is_written() {
 
 #[test]
 fn groups_come_to_a_kept_home_and_to_a_locked_disk() {
-    let office = |o: &Outcome| o.lines().iter().any(|l| l.contains("pacman -S --needed --noconfirm -- libreoffice-fresh foundry"));
+    let office = |o: &Outcome| o.lines().iter().any(|l| l.contains("pacman -Su --needed --noconfirm --ignore= -- libreoffice-fresh foundry"));
     let m = linux_machine();
     let mut c = choice(&m, "/dev/sdb", KEEP_HOME(), false);
     c.groups = vec!["office".into()];
@@ -1134,4 +1148,37 @@ fn groups_come_to_a_kept_home_and_to_a_locked_disk() {
     let o = Setup::new("groups-locked").run(&m, &plan_with(&m, Mode::Erase, true, &["office"]));
     assert!(o.ok && office(&o), "{}", o.log);
     o.closed();
+}
+
+#[test]
+fn a_btrfs_that_holds_a_whole_other_system_is_not_taken_for_a_home() {
+    let m = linux_machine();
+    let plan = plan_for(&m, "/dev/sdb", KEEP_HOME(), false);
+    fn others(at: &Path) {
+        fs::create_dir_all(at.join("@home")).unwrap();
+    }
+    let o = Setup { look: Some(others), home_kind: "btrfs", ..Setup::new("others-btrfs") }.run(&m, &plan);
+    assert!(!o.ok && o.failure().0.contains("@home") && !o.lines().iter().any(|l| l.starts_with("mkfs")), "{}", o.log);
+    o.closed();
+}
+
+#[test]
+fn windows_gets_an_entry_when_nothing_else_made_one_and_only_our_old_fallback_goes() {
+    let m = machine();
+    let plan = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, false);
+    fn esp(at: &Path, fallback: &str) {
+        for (path, text) in [("EFI/Microsoft/Boot/bootmgfw.efi", "windows"), ("EFI/forge-os/grubx64.efi", "old forge"), ("EFI/BOOT/BOOTX64.EFI", fallback)] {
+            fs::create_dir_all(at.join(path).parent().unwrap()).unwrap();
+            fs::write(at.join(path), text).unwrap();
+        }
+    }
+    let fallback = |o: &Outcome| fs::read_to_string(o.target.join("efi/EFI/BOOT/BOOTX64.EFI")).unwrap();
+    let o = Setup { esp: Some(|at| esp(at, "windows' own")), broken: Some("bootmgfw.efi"), ..Setup::new("own-fallback") }.run(&m, &plan);
+    assert!(fs::read_to_string(o.target.join("etc/grub.d/35_windows")).unwrap().contains("bootmgfw.efi"), "{}", o.log);
+    assert!(!o.ok && o.failure().0.contains("no entry for Windows"));
+    assert_eq!(fallback(&o), "windows' own");
+    let o = Setup { esp: Some(|at| esp(at, "old forge")), ..Setup::new("old-fallback") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    assert!(!o.target.join("etc/grub.d/35_windows").exists());
+    assert_eq!(fallback(&o), "grub");
 }

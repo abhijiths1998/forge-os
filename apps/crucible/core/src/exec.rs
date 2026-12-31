@@ -555,7 +555,13 @@ impl Run<'_> {
         if self.cmd(Cmd::new("mount", ["-o", look_only(&kind), &device, &at])).is_err() {
             return Err("The /home you chose to keep can't be opened without repairing it, which setup won't do. Start the system it belongs to and shut it down properly, or check it, then try again. Nothing was written.".into());
         }
+        // Another Linux's btrfs keeps its homes inside a subvolume. Mounted as
+        // /home, the files would be at /home/@home and seem gone.
+        let inside = kind == "btrfs" && look.join("@home").is_dir();
         let _ = self.try_cmd(Cmd::new("umount", [&at]));
+        if inside {
+            return Err("The partition you chose for /home holds a whole other system, with its files in a part named @home, and can't be used as /home. Choose another one, or none, and copy the files over afterwards. Nothing was written.".into());
+        }
         Ok(())
     }
 
@@ -890,6 +896,8 @@ impl Run<'_> {
         if let Ok(entries) = fs::read_dir(&from) {
             for entry in entries.flatten() {
                 let Ok(text) = fs::read_to_string(entry.path()) else { continue };
+                // For the live user alone it would be for nobody there.
+                let text: String = text.lines().filter(|l| !l.starts_with("permissions=")).map(|l| format!("{l}\n")).collect();
                 let name = entry.file_name().to_string_lossy().into_owned();
                 self.write(&format!("/etc/NetworkManager/system-connections/{name}"), &text, 0o600)?;
             }
@@ -971,12 +979,13 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Whether Windows' loader is on the EFI partition that is shared with it.
+    fn shares_with_windows(&self) -> bool {
+        self.plan.layout.esp_at == "/efi" && self.at("/efi/EFI/Microsoft/Boot/bootmgfw.efi").is_file()
+    }
+
     fn windows_entry(&mut self) -> Result<(), String> {
         let Some(esp) = self.plan.layout.esp.clone() else { return Ok(()) };
-        let loader = format!("{}/EFI/Microsoft/Boot/bootmgfw.efi", self.plan.layout.esp_at);
-        if self.plan.layout.esp_at != "/efi" || !self.at(&loader).is_file() || self.at("/usr/bin/os-prober").exists() {
-            return Ok(());
-        }
         let uuid = self.uuid(&esp)?;
         let text = format!(
             "#!/bin/sh\nexec tail -n +3 $0\nmenuentry 'Windows' --class windows {{\n    insmod part_gpt\n    insmod fat\n    search --no-floppy --fs-uuid --set=root {uuid}\n    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}}\n"
@@ -1003,6 +1012,8 @@ impl Run<'_> {
         let done = self.long(self.chroot(&["timeout", "--kill-after=30", "3000", "/usr/local/bin/forge-nvidia-setup", "installer"]), 3, 40, 80);
         if let Err(why) = done {
             self.log.line(&format!("The NVIDIA driver is left for the first start with internet: {why}"));
+            // The script's own limit may have ended a download.
+            self.unlock_pacman();
             // It may have been stopped half way: without its settings and with
             // whole start-up images the open driver is used.
             let _ = fs::remove_file(self.at("/etc/modprobe.d/forge-nvidia.conf"));
@@ -1049,13 +1060,24 @@ impl Run<'_> {
             return Err("pacman could not say what is missing".into());
         }
 
+        // The lists are today's, the system is the stick's: Arch supports no
+        // mix, so everything older is updated in the same go. Not a kernel the
+        // graphics driver was just built for (its headers are there): nothing
+        // leans on its version, and the first ordinary update brings it,
+        // checked. Any other goes along, so that headers a group asks for fit.
+        let headers: Vec<String> = self.kernels()?.into_iter().map(|(k, _)| format!("{k}-headers")).collect();
+        let ask: Vec<&str> = ["pacman", "-T", "--"].into_iter().chain(headers.iter().map(String::as_str)).collect();
+        let without = self.try_cmd(self.chroot(&ask))?.text();
+        let held: Vec<String> = headers.iter().filter(|h| !without.lines().any(|l| l.trim() == *h)).flat_map(|h| [h.clone(), h.trim_end_matches("-headers").to_string()]).collect();
+        let kernels = format!("--ignore={}", held.join(","));
+
         let left = GROUP_DOWNLOADS.saturating_sub(*spent).as_secs();
         if left == 0 {
             return Err("the time for downloads is used up".into());
         }
         let left = left.to_string();
         let download: Vec<&str> =
-            ["timeout", "--kill-after=30", &left, "pacman", "-Sw", "--needed", "--noconfirm", "--"].into_iter().chain(wanted.iter().copied()).collect();
+            ["timeout", "--kill-after=30", &left, "pacman", "-Suw", "--needed", "--noconfirm", &kernels, "--"].into_iter().chain(wanted.iter().copied()).collect();
         let middle = from + (to - from) / 2;
         let began = Instant::now();
         let done = self.long_out(self.chroot(&download), 3, from, middle);
@@ -1070,7 +1092,7 @@ impl Run<'_> {
         }
 
         self.step(3, &format!("Installing {}", group.name));
-        let install: Vec<&str> = ["pacman", "-S", "--needed", "--noconfirm", "--"].into_iter().chain(wanted.iter().copied()).collect();
+        let install: Vec<&str> = ["pacman", "-Su", "--needed", "--noconfirm", &kernels, "--"].into_iter().chain(wanted.iter().copied()).collect();
         self.long(self.chroot(&install), 3, middle, to)
     }
 
@@ -1099,7 +1121,6 @@ impl Run<'_> {
         let _ = self.try_cmd(self.chroot(&["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"]));
         card?;
         self.step(3, "Making it start on its own");
-        self.windows_entry()?;
         if let Some(disk) = self.plan.layout.bios_disk.clone() {
             self.sure(&disk)?;
             self.loader_started = true;
@@ -1112,18 +1133,25 @@ impl Run<'_> {
             let esp_at = self.plan.layout.esp_at.clone();
             let dir = format!("--efi-directory={esp_at}");
             let id = format!("--bootloader-id={BOOT_ID}");
+            let removable = self.at(&format!("{esp_at}/EFI/BOOT/{fallback}"));
+            let built = self.at(&format!("{esp_at}/EFI/{BOOT_ID}/grub{}.efi", if target == "i386-efi" { "ia32" } else { "x64" }));
+            // One an earlier install of ours left points at a /boot that is gone.
+            let ours = fs::read(&removable).ok().zip(fs::read(&built).ok()).is_some_and(|(a, b)| a == b);
             self.loader_started = true;
             self.cmd(self.chroot(&["grub-install", &format!("--target={target}"), &dir, &id, "--recheck"]))?;
             // The path firmware tries when it forgets its entries. On a shared
             // partition it may be Windows' own, which stays.
-            let removable = self.at(&format!("{esp_at}/EFI/BOOT/{fallback}"));
-            if matches!(self.plan.choice.mode, Mode::Erase) || !removable.exists() {
-                let built = self.at(&format!("{esp_at}/EFI/{BOOT_ID}/grub{}.efi", if target == "i386-efi" { "ia32" } else { "x64" }));
+            if matches!(self.plan.choice.mode, Mode::Erase) || ours || !removable.exists() {
                 removable.parent().map(fs::create_dir_all).transpose().map_err(|e| io("EFI/BOOT", e))?;
                 fs::copy(&built, &removable).map_err(|e| io("copying the fallback loader", e))?;
             }
         }
         self.cmd(self.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]))?;
+        // os-prober finds Windows, where it is installed and does its work.
+        if self.shares_with_windows() && !self.read("/boot/grub/grub.cfg")?.contains("bootmgfw.efi") {
+            self.windows_entry()?;
+            self.cmd(self.chroot(&["grub-mkconfig", "-o", "/boot/grub/grub.cfg"]))?;
+        }
         Ok(missed)
     }
 
@@ -1219,7 +1247,7 @@ impl Run<'_> {
         if self.plan.firmware.is_uefi() && self.system.machine(self.run, false)?.secure_boot {
             return fail("Secure Boot is on, and these start-up files aren't signed".into());
         }
-        if self.at("/etc/grub.d/35_windows").exists() && !grub.contains("bootmgfw.efi") {
+        if self.shares_with_windows() && !grub.contains("bootmgfw.efi") {
             return fail("the boot menu has no entry for Windows".into());
         }
 

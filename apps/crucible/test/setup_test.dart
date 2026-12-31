@@ -73,6 +73,25 @@ Future<void> toCheck(Model m, WidgetTester tester) async {
 bool nextEnabled(Model m) => m.canNext;
 
 void main() {
+  testWidgets('the kind of computer reaches setup in the words its tool takes', (tester) async {
+    final (m, b) = await open(tester);
+    await toCheck(m, tester);
+    // forge-tier choices says t2; forge-tier apply and crucible-core take 2.
+    expect(m.tier, 't2');
+    expect(b.lastChoice!['tier'], '2');
+  });
+
+  testWidgets('looking again keeps the disk, wherever it is in the list', (tester) async {
+    final (m, b) = await open(tester);
+    m.pickDisk(1);
+    final picked = m.chosen!['id'];
+    b.reversed = true;
+    await m.rescan();
+    await tester.pumpAndSettle();
+    expect(m.disk, 0);
+    expect(jsonEncode(m.chosen!['id']), jsonEncode(picked));
+  });
+
   testWidgets('the whole way by keyboard, and nothing starts without the tick', (tester) async {
     final (m, b) = await open(tester);
 

@@ -1,6 +1,7 @@
 // What the screens show and what the person has chosen so far. Nothing here
 // changes a disk; only `start` does, through the backend, after the last check.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -165,13 +166,19 @@ class Model extends ChangeNotifier {
   }
 
   Future<void> _probe() async {
+    final before = chosen?['id'];
     try {
       info = await backend.probe();
       problem = null;
     } on BackendError catch (e) {
       problem = e.message;
     }
-    if (disk >= disks.length) disk = 0;
+    // The same disk, not the same place in the list.
+    if (before != null || disk >= disks.length) {
+      final at = disks.indexWhere((d) => jsonEncode(d['id']) == jsonEncode(before));
+      if (at < 0) mode = '';
+      disk = at < 0 ? 0 : at;
+    }
     _fitMode();
     notifyListeners();
   }
@@ -509,7 +516,8 @@ class Model extends ChangeNotifier {
         'locale': language,
         'timezone': timezone,
         'keyboard': {'layout': layout, 'variant': variant},
-        if (tier.isNotEmpty) 'tier': tier,
+        // forge-tier's page calls them t1, t2l ...; what applies them, 1, 2l.
+        if (tier.isNotEmpty) 'tier': tier.replaceFirst('t', ''),
         // In the list's order.
         if (picked.isNotEmpty) 'groups': [for (final g in offered) if (picked.contains(g['id'])) g['id']],
       };

@@ -38,14 +38,17 @@ fi
 
 # Every btrfs subvolume setup mounted here must be in fstab, or it is missing
 # after the restart: without /home nobody can log in. Setup has to fail, not
-# report success.
+# report success. (A /home on a partition of its own that was kept can be btrfs
+# too: that one is another file system, mounted whole.)
 if [[ "$(findmnt -no FSTYPE /)" == btrfs && "$(findmnt -no FSROOT /)" == /@ ]]; then
-    while read -r target; do
+    rootfs="$(findmnt -nvo SOURCE /)"
+    while read -r target source; do
+        [[ $source == "$rootfs" ]] || continue
         awk -v t="$target" '$1 !~ /^#/ && $2 == t && $3 == "btrfs" && $4 ~ /(^|,)subvol=/ { found = 1 } END { exit !found }' /etc/fstab || {
             echo "forge-postinstall: /etc/fstab has no subvolume line for ${target}; the installed system would not work" >&2
             exit 1
         }
-    done < <(findmnt -rn -t btrfs -o TARGET)
+    done < <(findmnt -rnv -t btrfs -o TARGET,SOURCE)
 fi
 
 # The live ISO's mkinitcpio config carries archiso-only hooks (loopback
