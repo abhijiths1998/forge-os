@@ -101,7 +101,7 @@ RUN cd /var/cache/forge-os-local-repo \
 # for Forge's games (packages/forge-games); Neovim, git and tree-sitter for
 # Smithy's parsers (packages/smithy); Emacs and enchant for Forge
 # Emacs (packages/drophammer: byte-compiling, jinx's module); GTK4, VTE and
-# gtk4-layer-shell and json-glib for Meniscus. A layer of its own so a Flutter or Qt
+# gtk4-layer-shell and json-glib for Meniscus; rsync for Crucible's tests. A layer of its own so a Flutter or Qt
 # update only redoes this.
 # Flutter is the official release, pinned: the shell depends on the engine's
 # insides (de/shell/linux/runner/CMakeLists.txt), and Chaotic-AUR's flutter-bin
@@ -117,7 +117,7 @@ RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         sdl2 mesa imagemagick jq neovim tree-sitter-cli \
         gtk4 vte4 gtk4-layer-shell json-glib meson \
         rust seatd libinput libxkbcommon libpulse pam \
-        emacs-nox enchant \
+        emacs-nox enchant rsync \
     && rm -rf /var/cache/pacman/pkg/*
 
 ARG FLUTTER_VERSION=3.50.1

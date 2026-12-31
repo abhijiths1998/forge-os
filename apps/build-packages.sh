@@ -58,6 +58,9 @@ shared() {  # $1 = directory under apps/
 mkdir -p "${work}/apps"
 for d in forge_ui common forge_widget_kit daymark; do shared "$d"; done
 chown -R builder: "${work}/apps"
+# The program groups, which Crucible's tests read where they are in the repo.
+mkdir -p "${work}/packages"
+cp -r "${REPO_ROOT}/packages/forge-groups" "${work}/packages/"
 # The shared terminal palette vectors Drophammer's check() tests against
 # (its test finds them by relative path in the repo, not in this copy).
 vectors="${REPO_ROOT}/docs/terminal-palette-vectors.json"
