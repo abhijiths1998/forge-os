@@ -107,11 +107,53 @@ def make_own(dev):
         sh("umount", at)
 
 
+GROUPS = {"online": ["office"], "enc-rtx": ["gaming"]}.get(scenario, [])
+
+
+def pretend_card():
+    """What forge-nvidia reads about the machine's devices. In /dev/shm, which
+    the new system sees too while it is set up."""
+    d = "/dev/shm/pretend/bus/pci/devices/0000:01:00.0"
+    os.makedirs(d)
+    for name, value in (("class", "0x030200"), ("vendor", "0x10de"), ("device", "0x25ad")):
+        open(f"{d}/{name}", "w").write(value + "\n")
+    os.environ["FORGE_SYSFS"] = "/dev/shm/pretend"
+
+
+def automounter(dev):
+    """Runs the desktop's automounter, and shows that it does open what appears
+    on this very disk while setup isn't at work."""
+    sh("systemctl", "start", "udisks2")
+    sh("systemd-run", "--unit=automounter", "/usr/bin/udiskie", "--automount", "--no-notify", "--no-tray", "--no-file-manager")
+    time.sleep(4)
+    sh("sfdisk", "-q", dev, text=f"label: gpt\nsize=1GiB, type={BASIC}\n")
+    settle()
+    sh("mkfs.fat", "-F", "32", part(dev, 1))
+    sh("udevadm", "trigger", "--action=change", part(dev, 1))
+    for _ in range(20):
+        time.sleep(1)
+        if part(dev, 1) + " " in open("/proc/mounts").read():
+            break
+    else:
+        sys.exit("FAIL the automounter opened nothing, so this proves nothing")
+    say("check automounter-is-at-work ok")
+    sh("umount", part(dev, 1))
+
+
+def online():
+    for _ in range(60):
+        if sh("curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "https://archlinux.org", check=False).startswith("2"):
+            return say("check internet ok")
+        time.sleep(2)
+    sys.exit("FAIL no internet in this VM")
+
+
 def plan_for(disk, mode, encrypt, ntfs):
     choice = {
         "disk": disk["id"], "mode": mode, "encrypt": encrypt,
         "account": {"full_name": "Asha Rao", "username": "asha"}, "hostname": "forge-vm",
         "locale": "en_IN.UTF-8", "timezone": "Asia/Kolkata", "keyboard": {"layout": LAYOUT, "variant": ""},
+        **({"groups": GROUPS} if GROUPS else {}),
     }
     r = subprocess.run([f"{HOST}/crucible-core", "plan"], input=json.dumps({"choice": choice, "ntfs": ntfs}), capture_output=True, text=True)
     return json.loads(r.stdout)
@@ -170,12 +212,18 @@ def main():
     disks = probe()["disks"]
     for d in disks:
         say("disk", d["id"]["path"], d["id"]["serial"], d["size_text"], "excluded:", d["excluded"])
-    usb = [d for d in disks if d["usb"]]
+    usb = [d for d in disks if d["usb"] and not d["id"]["serial"].startswith("TARGET")]
     assert usb and usb[0]["excluded"] == "boot_medium", "the stick must be excluded"
     say("check stick-excluded ok")
     dev = target()["id"]["path"]
     encrypt = scenario.startswith("enc")
     ntfs = []
+    if scenario == "usb":
+        automounter(dev)
+    if GROUPS:
+        online()
+    if scenario == "enc-rtx":
+        pretend_card()
     if scenario == "beside":
         make_windows(dev)
         # A hibernated Windows must be refused, and nothing touched.
@@ -224,6 +272,13 @@ def main():
     open(f"{HOST}/out-{scenario}.log", "w").write(log)
     if code or last["type"] != "done":
         sys.exit("FAIL install")
+    if GROUPS:
+        assert not last.get("note"), last
+        say("check programs-added ok")
+    if scenario == "usb":
+        assert dev not in open("/proc/mounts").read(), "something opened the new system"
+        assert sh("systemctl", "is-active", "automounter", check=False).strip() == "active", "the automounter had stopped"
+        say("check automounter-kept-away ok")
     assert PASSWORD not in log, "password in the log"
     if last.get("recovery_key"):
         assert last["recovery_key"] not in log, "recovery key in the log"

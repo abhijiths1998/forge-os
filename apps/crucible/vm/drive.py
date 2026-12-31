@@ -2,10 +2,16 @@
 """End-to-end tests in QEMU, on throwaway images under de/target/crucible.
 
     vm/drive.py SCENARIO [--keep]     SCENARIO: erase enc beside own bios enc-bios enc-de enc-fr
+                                                online enc-rtx usb cut
 
 enc-de and enc-fr lock the disk with a password whose keys differ from a US
 keyboard, and unlock it by pressing the keys such a keyboard has them on, once
 at the start-up screen and once without it (the console's own keymap).
+
+online and enc-rtx have the internet and add programs during setup; enc-rtx
+also pretends an RTX 2050 is there. usb installs onto a USB disk while the
+desktop's automounter runs. cut pulls the plug in the middle of the copying and
+then installs again.
 
     vm/drive.py secureboot     Secure Boot turned on in the VM's firmware: the
                                setup must refuse, and write nothing.
@@ -34,8 +40,9 @@ encrypt = scenario.startswith("enc")
 LAYOUT, PASSWORD = {"enc-de": ("de", "Yz-zy:#/?@9"), "enc-fr": ("fr", "Yz-aq:#/?@9m")}.get(scenario, ("us", "Stillwater9x"))
 run = f"{W}/run/{scenario}"
 # The disk's bus, so that each kind is tried once.
-BUS = {"erase": "nvme", "enc": "virtio", "beside": "nvme", "own": "virtio", "bios": "sata", "enc-bios": "virtio", "enc-de": "virtio", "enc-fr": "virtio", "secureboot": "virtio", "ui": "nvme", "ui-disk": "nvme"}[scenario]
+BUS = {"erase": "nvme", "enc": "virtio", "beside": "nvme", "own": "virtio", "bios": "sata", "enc-bios": "virtio", "enc-de": "virtio", "enc-fr": "virtio", "secureboot": "virtio", "ui": "nvme", "ui-disk": "nvme", "online": "nvme", "enc-rtx": "nvme", "usb": "usb", "cut": "nvme"}[scenario]
 secure = scenario == "secureboot"
+network = scenario in ("online", "enc-rtx")
 desktop = scenario.startswith("ui")
 if scenario == "ui-disk":
     run = f"{W}/run/ui"
@@ -48,15 +55,16 @@ def image(path, size):
 def disk(path, serial, bus, n):
     d = ["-drive", f"if=none,id=d{n},format=raw,cache=none,discard=unmap,file={path}"]
     dev = {"nvme": f"nvme,drive=d{n},serial={serial}", "virtio": f"virtio-blk-pci,drive=d{n},serial={serial}",
-           "sata": f"ide-hd,drive=d{n},serial={serial},model=ForgeTestSATA"}[bus]
-    return d + ["-device", dev]
+           "sata": f"ide-hd,drive=d{n},serial={serial},model=ForgeTestSATA",
+           "usb": f"usb-storage,bus=xhci.0,drive=d{n},serial={serial},removable=on"}[bus]
+    return (["-device", "qemu-xhci,id=xhci"] if bus == "usb" else []) + d + ["-device", dev]
 
 
 def qemu(extra, mon, boot_log):
     code = f"{Q}/share/edk2/x64/OVMF_CODE{'.secboot' if secure else ''}.4m.fd"
     machine = ["-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"] if secure else ["-machine", "q35"]
     args = [f"{Q}/bin/qemu-system-x86_64", "-enable-kvm", *machine, "-cpu", "host", "-smp", "3", "-m", "3072" if desktop else "2048",
-            "-L", f"{Q}/share/qemu", "-L", f"{Q}/share/seabios", "-display", "none", "-vga", "virtio" if desktop else "std", "-nic", "none", "-no-reboot",
+            "-L", f"{Q}/share/qemu", "-L", f"{Q}/share/seabios", "-display", "none", "-vga", "virtio" if desktop else "std", "-nic", "user,model=virtio-net-pci" if network else "none", "-no-reboot",
             "-qmp", f"unix:{mon},server=on,wait=off", "-serial", f"file:{boot_log}"]
     if not bios:
         args += ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
@@ -208,13 +216,16 @@ def live():
              # The live medium, as a USB stick. Writes to it are thrown away.
              "-device", "usb-ehci", "-drive", f"if=none,id=stick,format=raw,snapshot=on,cache=none,file={ISO}", "-device", "usb-storage,drive=stick,removable=on"]
     size = "160G" if scenario == "beside" else "64G"
+    if os.path.exists(f"{run}/disk.img"):
+        return extra + disk(f"{run}/disk.img", "TARGET1", BUS, 0) + disk(f"{run}/other.img", "BYSTANDER", "virtio", 1)
     image(f"{run}/disk.img", size)
     image(f"{run}/other.img", "30G")
     return extra + disk(f"{run}/disk.img", "TARGET1", BUS, 0) + disk(f"{run}/other.img", "BYSTANDER", "virtio", 1)
 
 
-def session(extra, what, boot_log="live"):
-    """Boots `extra` and runs guest.py `what` in it; whether all went well."""
+def session(extra, what, boot_log="live", cut=None):
+    """Boots `extra` and runs guest.py `what` in it; whether all went well.
+    `cut` pulls the plug once those words are seen: whether they were."""
     before = os.stat(f"{run}/other.img").st_mtime_ns
     vm = qemu(extra, f"{run}/mon.sock", f"{run}/{boot_log}-boot.log")
     ok = False
@@ -228,7 +239,12 @@ def session(extra, what, boot_log="live"):
                     break
             s.sendall(b"stty -echo; mkdir -p /mnt/host && mount -t 9p -o trans=virtio,msize=1048576 host /mnt/host && udevadm settle && python3 /mnt/host/guest.py "
                       + what.encode() + b"; echo DONE-$((6*7))\n")
-            read_until(s, b"DONE-42", 5400, log)
+            seen = read_until(s, cut or b"DONE-42", 5400, log)
+            if cut:
+                time.sleep(4)
+                vm.kill()
+                vm.wait()
+                return seen
         text = open(f"{run}/{boot_log}-shell.log", errors="replace").read()
         ok = "GUEST ALL-OK" in text
         s.sendall(b"sync; poweroff\n")
@@ -249,7 +265,7 @@ Type=oneshot
 StandardOutput=tty
 StandardError=tty
 TTYPath=/dev/ttyS0
-ExecStart=/bin/bash -c 'echo; echo REPORT-BEGIN; cat /proc/cmdline; findmnt -rn -t btrfs,ext4,vfat -o TARGET,SOURCE,FSTYPE; lsblk -rn -o NAME,TYPE,FSTYPE,MOUNTPOINT; id asha; echo "root: $$(passwd -S root)"; cat /etc/hostname /etc/locale.conf /etc/vconsole.conf; readlink /etc/localtime; getent passwd liveuser || echo no-liveuser; pacman -Qq calamares 2>/dev/null || echo no-calamares; swapon --noheadings; systemctl is-enabled sddm NetworkManager; ls /home; cat /home/asha/keepme.txt 2>/dev/null; echo "failed units: $$(systemctl --failed --no-legend --plain | cut -d" " -f1 | tr "\\n" " ")"; echo REPORT-END'
+ExecStart=/bin/bash -c 'echo; echo REPORT-BEGIN; cat /proc/cmdline; findmnt -rn -t btrfs,ext4,vfat -o TARGET,SOURCE,FSTYPE; lsblk -rn -o NAME,TYPE,FSTYPE,MOUNTPOINT; id asha; echo "root: $$(passwd -S root)"; cat /etc/hostname /etc/locale.conf /etc/vconsole.conf; readlink /etc/localtime; getent passwd liveuser || echo no-liveuser; pacman -Qq calamares 2>/dev/null || echo no-calamares; pacman -Q linux linux-headers linux-zen libreoffice-fresh foundry steam lutris nvidia-open-dkms nvidia-utils 2>/dev/null; dkms status; echo "$$(pacman -Qu | wc -l) packages have an update"; swapon --noheadings; systemctl is-enabled sddm NetworkManager; ls /home; cat /home/asha/keepme.txt 2>/dev/null; echo "failed units: $$(systemctl --failed --no-legend --plain | cut -d" " -f1 | tr "\\n" " ")"; echo REPORT-END'
 """
 
 
@@ -304,6 +320,10 @@ def boot(windows=False, tag="boot", password=None, last=False):
 
 
 def install():
+    if scenario == "cut":
+        if not session(live(), scenario, "cut", cut=b'"percent":40}'):
+            return False
+        print("HOST plug pulled at 40 percent", flush=True)
     return session(live(), scenario)
 
 
