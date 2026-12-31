@@ -24,7 +24,9 @@ cat >"$tmp/bin/findmnt" <<'F'
 case "$*" in
 *FSTYPE*) echo btrfs ;;
 *FSROOT*) echo /@ ;;
-*) printf '/\n/home\n' ;;
+*"-nvo SOURCE /"*) echo /dev/a2 ;;
+*TARGET,SOURCE*) printf '/ /dev/a2\n/home %s\n' "${HOME_ON:-/dev/a2}" ;;
+*) exit 1 ;;
 esac
 F
 chmod +x "$tmp/bin/findmnt"
@@ -32,4 +34,7 @@ printf 'UUID=x / btrfs subvol=/@,defaults 0 0\n' >"$tmp/fstab"
 if PATH="$tmp/bin:$PATH" bash -euo pipefail "$tmp/check.sh" 2>/dev/null; then echo "a missing /home line passed" >&2; exit 1; fi
 printf 'UUID=x /home btrfs subvol=/@home,defaults 0 0\n' >>"$tmp/fstab"
 [[ $(PATH="$tmp/bin:$PATH" bash -euo pipefail "$tmp/check.sh") == passed ]]
+# A btrfs /home of its own that was kept is mounted whole, without subvol=.
+printf 'UUID=x / btrfs subvol=/@,defaults 0 0\nUUID=y /home btrfs defaults 0 0\n' >"$tmp/fstab"
+[[ $(HOME_ON=/dev/b1 PATH="$tmp/bin:$PATH" bash -euo pipefail "$tmp/check.sh") == passed ]]
 echo "installer btrfs guards: OK"

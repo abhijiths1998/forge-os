@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::choice::{Choice, Home, Mode};
-use crate::disk::{Disk, DiskId, GUID_BIOS_BOOT, GUID_ESP, GUID_LINUX, GUID_LUKS, GUID_XBOOTLDR, Medium, Part, exclusion, is_set_member, safe_device, set_kind, set_losses};
+use crate::disk::{Disk, DiskId, GUID_BASIC_DATA, GUID_BIOS_BOOT, GUID_ESP, GUID_LINUX, GUID_LUKS, GUID_XBOOTLDR, Medium, Part, exclusion, is_set_member, safe_device, set_kind, set_losses};
 use crate::facts::{Ntfs, Shrink, fs_size};
 use crate::{BOOT_SIZE, ESP_SIZE, MIB, MIN_BESIDE, MIN_DISK, size_text};
 
@@ -289,7 +289,8 @@ impl Draft<'_> {
         let (win, facts) = disk
             .parts
             .iter()
-            .filter(|p| p.fstype == "ntfs")
+            // Not on a dynamic disk, whose own list of volumes would be wrong.
+            .filter(|p| p.fstype == "ntfs" && p.kind == GUID_BASIC_DATA)
             .filter_map(|p| ntfs.iter().find(|n| n.part == p.path && n.windows).map(|n| (p, n)))
             .max_by_key(|(p, _)| p.size)
             .ok_or("No Windows was found on this disk.")?;

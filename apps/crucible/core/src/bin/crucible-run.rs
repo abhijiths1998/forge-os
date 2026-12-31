@@ -51,6 +51,20 @@ struct Secrets {
     password: String,
 }
 
+/// The live desktop mounts what appears on a removable disk, which would keep
+/// the new system's partitions busy half way through. Whatever is made on this
+/// disk, and the locked volume on it, is left alone from here on.
+fn no_automount(disk: &str) {
+    let Some(name) = disk.strip_prefix("/dev/").filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric())) else { return };
+    let rule = format!(
+        "SUBSYSTEM==\"block\", KERNEL==\"{name}*\", ENV{{UDISKS_IGNORE}}=\"1\"\nSUBSYSTEM==\"block\", ENV{{DM_NAME}}==\"{}\", ENV{{UDISKS_IGNORE}}=\"1\"\n",
+        crucible_core::plan::MAPPER
+    );
+    let _ = std::fs::create_dir_all("/run/udev/rules.d");
+    let _ = std::fs::write("/run/udev/rules.d/99-crucible.rules", rule);
+    let _ = std::process::Command::new("udevadm").args(["control", "--reload"]).stdout(std::process::Stdio::null()).status();
+}
+
 fn main() {
     // SAFETY: geteuid has no preconditions.
     if unsafe { libc::geteuid() } != 0 {
@@ -106,6 +120,7 @@ fn main() {
             if let Err(e) = own_mounts() {
                 refuse(&format!("Setup could not set itself apart from the running system: {e}"));
             }
+            no_automount(&plan.choice.disk.path);
             let places = Places { target: "/run/crucible/target".into(), source: LIVE_ROOT.into(), live_etc: "/etc".into() };
             let mut log = Log::open(Path::new(LOG));
             let ok = install(&plan, &password, &mut run, &mut LiveSystem::default(), &places, &mut log, &mut |e| say(&e));

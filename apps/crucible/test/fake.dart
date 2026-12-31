@@ -33,6 +33,7 @@ class FakeBackend implements Backend {
   var events = StreamController<Json>();
   int restarts = 0;
   Json? lastChoice;
+  bool reversed = false;
 
   @override
   Future<Json> probe() async => {
@@ -51,15 +52,17 @@ class FakeBackend implements Backend {
           {'layout': 'in', 'variant': 'eng', 'name': 'English (India, with rupee)'},
           {'layout': 'de', 'variant': '', 'name': 'German'},
         ],
-        'disks': [
+        'disks': _order([
           _disk('/dev/nvme0n1', 'Samsung SSD 990', 1000 * gb, '1 TB', [
             _part('/dev/nvme0n1p1', gb ~/ 10, '100 MB', 'vfat', esp: true),
             _part('/dev/nvme0n1p3', 999 * gb, '999 GB', 'ntfs'),
           ]),
           _disk('/dev/nvme1n1', 'Crucial P3', 500 * gb, '500 GB', []),
           _disk('/dev/sda', 'USB Stick', 32 * gb, '32 GB', [], excluded: 'boot_medium', why: 'It is the stick this system started from.'),
-        ],
+        ]),
       };
+
+  List<Json> _order(List<Json> disks) => reversed ? disks.reversed.toList() : disks;
 
   @override
   Future<List<dynamic>> inspect() async => [
@@ -103,10 +106,10 @@ class FakeBackend implements Backend {
   }
 
   Json computer = const {
-    'proposed': '2',
+    'proposed': 't2',
     'items': [
-      {'id': '1', 'name': 'Light', 'description': 'For older computers.'},
-      {'id': '2', 'name': 'Standard (proposed)', 'description': 'Frosted glass and all apps.'},
+      {'id': 't1', 'name': 'Light', 'description': 'For older computers.'},
+      {'id': 't2', 'name': 'Standard (proposed)', 'description': 'Frosted glass and all apps.'},
     ],
   };
 

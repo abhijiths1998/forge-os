@@ -59,6 +59,11 @@ struct Fake {
     entry: String,
     /// What `forge-nvidia detect` says.
     card: &'static str,
+    /// Fills the /home that is looked at first, and the EFI partition.
+    look: Option<fn(&Path)>,
+    esp: Option<fn(&Path)>,
+    /// What the kept /home is formatted with.
+    home_kind: &'static str,
     /// Fills a kept /home once it is mounted.
     old_home: Option<fn(&Path)>,
     /// Once a command starting so has run, the disk's name belongs to another.
@@ -167,6 +172,12 @@ impl Runner for Fake {
         match cmd.program.as_str() {
             "mount" => {
                 self.mounted.push(last.clone());
+                if let Some(fill) = self.look.filter(|_| last.ends_with("target.home")) {
+                    fill(Path::new(&last));
+                }
+                if let Some(fill) = self.esp.take_if(|_| last.ends_with("target/efi")) {
+                    fill(Path::new(&last));
+                }
                 if let Some(fill) = self.old_home.filter(|_| last.ends_with("target/home")) {
                     fill(Path::new(&last));
                     self.old_home = None;
@@ -177,7 +188,7 @@ impl Runner for Fake {
         }
         match cmd.program.as_str() {
             "blkid" if cmd.args.contains(&"TYPE".to_string()) => {
-                let t = if last.ends_with("p1") || last == "/dev/sdb1" { "vfat" } else if last.contains("mapper") || last.ends_with("p2") { "btrfs" } else { "ext4" };
+                let t = if last.ends_with("p1") || last == "/dev/sdb1" { "vfat" } else if last.contains("mapper") || last.ends_with("p2") { "btrfs" } else { self.home_kind };
                 out.stdout = t.into();
             }
             "blkid" if cmd.args.contains(&"PART_ENTRY_UUID".to_string()) => out.stdout = ESP_ID.into(),
@@ -293,6 +304,9 @@ struct Setup<'a> {
     moved_by_another: Option<(&'static str, &'static str)>,
     kernels: &'static [&'static str],
     card: &'static str,
+    look: Option<fn(&Path)>,
+    esp: Option<fn(&Path)>,
+    home_kind: &'static str,
 }
 
 const NO_CARD: &str = r#"{"found":false,"name":null,"supported":false}"#;
@@ -308,7 +322,7 @@ const SOURCE: &[&str] = &[
 
 impl<'a> Setup<'a> {
     fn new(name: &'a str) -> Self {
-        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD }
+        Setup { name, fail: None, broken: None, busy: None, later: None, password: ASCII_PASSWORD, entry: entry(ESP_ID), old_home: None, swap_after: None, missing_program: None, missing_file: None, secure_from: None, fail_after: None, moved_by_another: None, kernels: &["linux", "linux-zen"], card: NO_CARD, look: None, esp: None, home_kind: "ext4" }
     }
 
     fn run(self, m: &Machine, plan: &Plan) -> Outcome {
@@ -327,7 +341,7 @@ impl<'a> Setup<'a> {
         let wifi = places.live_etc.join("NetworkManager/system-connections");
         fs::create_dir_all(&wifi).unwrap();
         fs::write(wifi.join("Home.nmconnection"), "psk=wifi-secret").unwrap();
-        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
+        let mut fake = Fake { target: places.target.clone(), kernels: self.kernels, card: self.card, look: self.look, esp: self.esp, home_kind: self.home_kind, ran: Vec::new(), open: false, mounted: Vec::new(), fail: self.fail.map(|(a, b)| (a.into(), b.into())), broken: self.broken, entry: self.entry, old_home: self.old_home, swap_after: self.swap_after, swapped: Rc::default(), repartitioned: Rc::default(), fail_after: self.fail_after, move_after: self.moved_by_another.map(|m| m.0), moved: Rc::default() };
         let before: HashMap<String, (u64, u64)> = m.disks.iter().flat_map(|d| std::iter::once((d.path.clone(), (0, d.size))).chain(d.parts.iter().map(|p| (p.path.clone(), (p.start, p.size))))).collect();
         let mut after = before.clone();
         for step in &plan.steps {
@@ -978,4 +992,37 @@ fn a_driver_that_cannot_be_set_up_does_not_stop_setup() {
     // Not known whether there is a card: the script finds out, or tries later.
     let o = Setup { card: "", ..Setup::new("card-unknown") }.run(&m, &plan);
     assert!(o.ok && o.lines().join("\n").contains("forge-nvidia-setup installer"), "{}", o.log);
+}
+
+#[test]
+fn a_btrfs_that_holds_a_whole_other_system_is_not_taken_for_a_home() {
+    let m = linux_machine();
+    let plan = plan_for(&m, "/dev/sdb", KEEP_HOME(), false);
+    fn others(at: &Path) {
+        fs::create_dir_all(at.join("@home")).unwrap();
+    }
+    let o = Setup { look: Some(others), home_kind: "btrfs", ..Setup::new("others-btrfs") }.run(&m, &plan);
+    assert!(!o.ok && o.failure().0.contains("@home") && !o.lines().iter().any(|l| l.starts_with("mkfs")), "{}", o.log);
+    o.closed();
+}
+
+#[test]
+fn windows_gets_an_entry_when_nothing_else_made_one_and_only_our_old_fallback_goes() {
+    let m = machine();
+    let plan = plan_for(&m, WIN, Mode::Beside { forge_bytes: 300 * GB }, false);
+    fn esp(at: &Path, fallback: &str) {
+        for (path, text) in [("EFI/Microsoft/Boot/bootmgfw.efi", "windows"), ("EFI/forge-os/grubx64.efi", "old forge"), ("EFI/BOOT/BOOTX64.EFI", fallback)] {
+            fs::create_dir_all(at.join(path).parent().unwrap()).unwrap();
+            fs::write(at.join(path), text).unwrap();
+        }
+    }
+    let fallback = |o: &Outcome| fs::read_to_string(o.target.join("efi/EFI/BOOT/BOOTX64.EFI")).unwrap();
+    let o = Setup { esp: Some(|at| esp(at, "windows' own")), broken: Some("bootmgfw.efi"), ..Setup::new("own-fallback") }.run(&m, &plan);
+    assert!(fs::read_to_string(o.target.join("etc/grub.d/35_windows")).unwrap().contains("bootmgfw.efi"), "{}", o.log);
+    assert!(!o.ok && o.failure().0.contains("no entry for Windows"));
+    assert_eq!(fallback(&o), "windows' own");
+    let o = Setup { esp: Some(|at| esp(at, "old forge")), ..Setup::new("old-fallback") }.run(&m, &plan);
+    assert!(o.ok, "{}", o.log);
+    assert!(!o.target.join("etc/grub.d/35_windows").exists());
+    assert_eq!(fallback(&o), "grub");
 }
