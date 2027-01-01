@@ -670,12 +670,27 @@ impl Found {
             ));
         }
         if free_space(&sys.path("boot")) < need {
-            return Err(Fail::Other(format!(
-                "/boot needs {} MB free for this update; remove an unused kernel to make room.",
-                need.div_ceil(1 << 20)
-            )));
+            return Err(Fail::Other(boot_full(need, kernels(sys))));
         }
         Ok(cleared)
+    }
+}
+
+/// How many kernels lie on /boot.
+fn kernels(sys: &Sys) -> usize {
+    std::fs::read_dir(sys.path("boot"))
+        .map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("vmlinuz-")).count())
+        .unwrap_or(0)
+}
+
+/// What to say when /boot is full. Only somebody with a second kernel can
+/// remove one.
+fn boot_full(need: u64, kernels: usize) -> String {
+    let mb = need.div_ceil(1 << 20);
+    if kernels > 1 {
+        format!("/boot needs {mb} MB free for this update; remove a kernel that you do not use to make room.")
+    } else {
+        format!("The start partition (/boot) is too small: this update needs {mb} MB free on it.")
     }
 }
 
@@ -721,6 +736,13 @@ fn boot_images(sys: &Sys) -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn advice_when_boot_is_full() {
+        assert!(!boot_full(46 << 20, 1).contains("remove"));
+        assert!(boot_full(46 << 20, 1).contains("46 MB"));
+        assert!(boot_full(46 << 20, 2).contains("remove a kernel"));
+    }
 
     #[test]
     fn globs() {

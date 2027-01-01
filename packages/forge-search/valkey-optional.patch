@@ -1,0 +1,51 @@
+--- a/searx/botdetection/__init__.py
++++ b/searx/botdetection/__init__.py
+@@ -8,7 +8,10 @@
+ __all__ = ["init", "dump_request", "get_network", "too_many_requests", "ProxyFix"]
+ 
+ 
+-import valkey
++try:
++    import valkey
++except ImportError:  # Forge OS: not in Arch, and no database is used
++    valkey = None
+ 
+ from ._helpers import dump_request
+ from ._helpers import get_network
+--- a/searx/botdetection/valkeydb.py
++++ b/searx/botdetection/valkeydb.py
+@@ -1,7 +1,10 @@
+ # SPDX-License-Identifier: AGPL-3.0-or-later
+ """Providing a Valkey database for the botdetection methods."""
+ 
+-import valkey
++try:
++    import valkey
++except ImportError:  # Forge OS: not in Arch, and no database is used
++    valkey = None
+ 
+ __all__ = ["set_valkey_client", "get_valkey_client"]
+ 
+--- a/searx/valkeydb.py
++++ b/searx/valkeydb.py
+@@ -23,7 +23,10 @@
+ import logging
+ import warnings
+ 
+-import valkey
++try:
++    import valkey
++except ImportError:  # Forge OS: not in Arch, and no database is used
++    valkey = None
+ from searx import get_setting
+ 
+ _CLIENT: valkey.Valkey | None = None
+@@ -40,7 +43,7 @@
+     if get_setting('redis.url'):
+         warnings.warn("setting redis.url is deprecated, use valkey.url", DeprecationWarning)
+     valkey_url = get_setting('valkey.url') or get_setting('redis.url')
+-    if not valkey_url:
++    if not valkey_url or valkey is None:
+         return False
+     try:
+         # create a client, but no connection is done

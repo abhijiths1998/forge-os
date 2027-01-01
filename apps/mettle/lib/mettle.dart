@@ -1,5 +1,5 @@
-// What Mettle knows and can ask for. All of it comes from `forge-assistant`
-// and `striker engine`, as JSON.
+// What Mettle knows and can ask for. All of it comes from `forge-assistant`,
+// `forge-models` and `striker engine`, as JSON.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -52,9 +52,9 @@ class Programs {
   }
 
   /// Another app, on its own.
-  Future<bool> open(String program) async {
+  Future<bool> open(String program, [List<String> args = const []]) async {
     try {
-      await Process.start(program, const [], mode: ProcessStartMode.detached);
+      await Process.start(program, args, mode: ProcessStartMode.detached);
       return true;
     } on ProcessException {
       return false;
@@ -71,7 +71,12 @@ Map<String, dynamic>? parse(String text) {
   }
 }
 
-const sizes = ['medium', 'large'];
+/// The two colibri models of before: offered to nobody, kept where installed.
+const oldModels = ['medium', 'large'];
+bool isOld(String id) => oldModels.contains(id);
+
+/// forge-models' words for a model this computer runs well enough to suggest.
+const _well = ['runs-fast', 'runs-well'];
 
 /// A path as people write it, with ~ for the home folder.
 String short(String path) {
@@ -95,6 +100,15 @@ class Mettle extends ChangeNotifier {
 
   Map<String, dynamic>? check, status, engine;
 
+  /// How each listed model would run here, by id: forge-models' answer. Empty
+  /// when it could not be asked.
+  Map<String, Map<String, dynamic>> fits = const {};
+
+  /// Every model of the database with its fit here, and the computer it was
+  /// worked out for.
+  List<Map<String, dynamic>> library = const [];
+  Map<String, dynamic>? computer;
+
   /// Why nothing can be shown, or what the last thing asked for said.
   String? broken, message;
   bool messageIsError = false;
@@ -112,10 +126,62 @@ class Mettle extends ChangeNotifier {
   bool get working => runningPhases.contains(phase);
   Map<String, dynamic> get installed => (status?['installed'] as Map?)?.cast<String, dynamic>() ?? const {};
   String? get active => status?['assistant'] as String?;
-  Map<String, dynamic> choice(String id) => (check?['choices']?[id] as Map?)?.cast<String, dynamic>() ?? const {};
-  String name(String id) => id == 'medium' || id == 'large' ? choice(id)['name'] as String? ?? id : 'No model';
+  Map<String, dynamic> choice(String id) =>
+      (check?['choices']?[id] as Map?)?.cast<String, dynamic>() ?? row(id) ?? const {};
+  Map<String, dynamic>? row(String id) => library.where((m) => m['id'] == id).firstOrNull;
+  String name(String id) => id == 'none'
+      ? 'No model'
+      : (installed[id]?['name'] as String?) ?? choice(id)['name'] as String? ?? id;
+
+  /// The models on offer, in models.json's order, the suggested one first.
+  List<String> get offered {
+    final list = [for (final id in (check?['list'] as List? ?? const [])) id as String];
+    final first = suggested;
+    return [?first, ...list.where((id) => id != first)];
+  }
+
+  /// The default if this computer runs it well enough, else the best listed
+  /// one that it does, else none (also when nothing is known about fit). One
+  /// whose refusals were removed is only ever the user's own pick.
+  String? get suggested {
+    final list = [for (final id in (check?['list'] as List? ?? const [])) id as String];
+    final preferred = check?['default'] as String?;
+    for (final id in [?preferred, ...list]) {
+      if (list.contains(id) && choice(id)['refusals_removed'] != true && _well.contains(fits[id]?['at_best']?['fit'])) return id;
+    }
+    return null;
+  }
+
+  Future<void> _askFits() async {
+    final r = await programs.run('forge-models', ['fit', '--json']);
+    final report = r.code == 0 ? parse(r.out) : null;
+    computer = (report?['computer'] as Map?)?.cast<String, dynamic>();
+    library = [for (final m in (report?['library'] as List? ?? const [])) (m as Map).cast<String, dynamic>()];
+    fits = {
+      for (final m in (report?['models'] as List? ?? const [])) (m as Map)['id'] as String: m.cast<String, dynamic>(),
+    };
+  }
+
+  /// Looks at the computer again: memory that was freed, a card that came.
+  Future<void> recheck() async {
+    await _askFits();
+    await refresh(everything: true);
+  }
+
+  /// Which of Striker's models a choice is.
+  String _engineName(String id) => isOld(id) ? id : 'model';
+
+  /// The installed model whose speed can be tested: Striker knows only the one
+  /// named in mind.conf among those llama.cpp runs.
+  String? get testable {
+    bool usable(String id) =>
+        installed[id] != null && installed[id]['connected'] != false && installed[id]['missing'] != true;
+    if (active != null && usable(active!)) return active;
+    return oldModels.where(usable).firstOrNull;
+  }
 
   Future<void> start() async {
+    await _askFits();
     await refresh(everything: true);
     if (!_disposed) _timer = Timer.periodic(every, (_) => _tick());
   }
@@ -163,8 +229,15 @@ class Mettle extends ChangeNotifier {
     return r.code == 0;
   }
 
-  Future<Map<String, dynamic>?> measure(String dir) async {
-    final r = await programs.run('forge-assistant', ['check', '--json', '--dir', dir]);
+  /// forge-assistant's look at the places, for [dir] too, and with a model of
+  /// the database [id] among the models.
+  Future<Map<String, dynamic>?> measure([String? dir, String? id]) async {
+    final r = await programs.run('forge-assistant', [
+      'check',
+      '--json',
+      if (id != null && row(id) != null) ...['--model', id],
+      if (dir != null) ...['--dir', dir],
+    ]);
     return r.code == 0 ? parse(r.out) : null;
   }
 
@@ -194,7 +267,7 @@ class Mettle extends ChangeNotifier {
     speed = 'Loading ${name(id)}...';
     var done = false;
     _speed = programs
-        .lines('striker', ['engine', 'speed', id])
+        .lines('striker', ['engine', 'speed', _engineName(id)])
         .listen(
           (line) {
             final v = parse(line);

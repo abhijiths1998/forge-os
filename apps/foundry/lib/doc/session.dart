@@ -202,8 +202,10 @@ class DocSession extends ChangeNotifier {
 
   /// Opens [source] (a file of the user's), a new document of [kind], or the
   /// copy a [recover] left behind. Throws with a sentence for the user.
+  /// [template] is a file a new document begins as: only a copy of it is
+  /// touched, and the document has no path of its own.
   static Future<DocSession> open(EngineSpec spec,
-      {String? source, DocKind? kind, Recovery? recover, String password = ''}) async {
+      {String? source, DocKind? kind, String? template, Recovery? recover, String password = ''}) async {
     final recovery = recover ?? await Recovery.create();
     final String load;
     var path = source;
@@ -215,6 +217,12 @@ class DocSession extends ChangeNotifier {
       load = await recovery.bringIn(source);
       // Of the bytes as they came: a presentation's copy is written into next.
       stamp = await FileStamp.of(source, contents: '${recovery.directory.path}/$load');
+    } else if (template != null) {
+      if (!File(template).existsSync()) {
+        await recovery.remove();
+        throw StateError('The template is not installed.');
+      }
+      load = await recovery.bringIn(template);
     } else {
       load = 'private:factory/${switch (kind!) {
         DocKind.text => 'swriter',
@@ -250,7 +258,8 @@ class DocSession extends ChangeNotifier {
     }
     // Before the engine has the file: the slides are named in its copy.
     Deck? deck;
-    if (source != null && recover == null && deckFormats.contains(source.split('.').last.toLowerCase())) {
+    final from = source ?? template;
+    if (from != null && recover == null && deckFormats.contains(from.split('.').last.toLowerCase())) {
       deck = Deck.prepare(File('${recovery.directory.path}/$load'));
     }
     final engine = await Engine.start(spec, recovery.directory, engineFile, password: password, filter: filter);
@@ -263,7 +272,7 @@ class DocSession extends ChangeNotifier {
         session.kind = DocKind.values[(e['type'] as int).clamp(0, 3)];
         if (session.kind == DocKind.slides) {
           final kept = File('${recovery.directory.path}/$deckFile');
-          session.deck = deck ?? (recover != null && kept.existsSync() ? Deck.fromJson(kept.readAsStringSync()) : Deck(owns: source == null && recover == null));
+          session.deck = deck ?? (recover != null && kept.existsSync() ? Deck.fromJson(kept.readAsStringSync()) : Deck(owns: from == null && recover == null));
         }
         loaded.complete(e['type'] as int);
       }
@@ -317,7 +326,7 @@ class DocSession extends ChangeNotifier {
     session.sign();
     await session.refreshLanguage();
     // From the file as it came, before anything writes it again.
-    if (source != null || recover != null) {
+    if (from != null || recover != null) {
       if (session.format == 'docx' || session.format == 'docm') {
         session._dateCodes = dateCodes(File('${recovery.directory.path}/$load'));
       }

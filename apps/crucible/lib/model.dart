@@ -166,7 +166,7 @@ class Model extends ChangeNotifier {
   }
 
   Future<void> _probe() async {
-    final before = chosen?['id'];
+    final before = chosen == null ? null : _sameDisk(chosen!);
     try {
       info = await backend.probe();
       problem = null;
@@ -175,13 +175,25 @@ class Model extends ChangeNotifier {
     }
     // The same disk, not the same place in the list.
     if (before != null || disk >= disks.length) {
-      final at = disks.indexWhere((d) => jsonEncode(d['id']) == jsonEncode(before));
-      if (at < 0) mode = '';
+      final at = disks.indexWhere((d) => _sameDisk(d) == before);
+      if (at < 0) {
+        mode = '';
+        // What happens to another disk is never decided for the user.
+        if (const [Screen.partitions, Screen.you, Screen.programs, Screen.check].contains(screen)) {
+          screen = Screen.disk;
+          plan = summary = null;
+          confirmed = false;
+        }
+      }
       disk = at < 0 ? 0 : at;
     }
     _fitMode();
     notifyListeners();
   }
+
+  /// The disk itself. Its table's hash is left out: the partition editor
+  /// changes that, and "Set it up myself" must not turn into erasing the disk.
+  static String _sameDisk(Json d) => jsonEncode({...d['id'] as Map}..remove('table_hash'));
 
   // --- the disks
 

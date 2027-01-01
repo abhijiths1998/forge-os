@@ -19,7 +19,7 @@ src="$OUT/src" work="$OUT/work" pkgs="$OUT/pkgs"
 head="$(git -C "$ROOT" rev-parse HEAD)"
 
 all=(hearth prospector ingot etch daymark bloomery firebrand-daemon firebrand forge-games cinder
-     hallmark patina quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter
+     hallmark patina quench firesteel firstheat meniscus tongs bellows striker forge-search diecast weld smelter
      anvil mould stockpile foundry forge-tier forge-groups forge-start forge-login forge-firewall rekindle mettle forge-keyring)
 # The editors need Neovim and Emacs to build, so only when asked for.
 editors=(smithy drophammer)

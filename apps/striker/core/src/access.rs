@@ -24,17 +24,96 @@ pub struct Access {
     pub calendar: bool,
     #[serde(default)]
     pub notes: bool,
+    #[serde(default)]
+    pub web: Web,
+}
+
+/// Where a search goes.
+#[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// The SearXNG that comes with Forge OS.
+    #[default]
+    Builtin,
+    /// The user's own SearXNG server.
+    Server,
+    Wikipedia,
+    Brave,
+}
+
+/// Web search: off until the user turns it on.
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Web {
+    pub on: bool,
+    pub source: Source,
+    /// The user picked the source; before 2.1.1 every file named one.
+    pub chosen: bool,
+    /// The address of the user's server.
+    pub server: String,
+    /// Ask Wikipedia when the server fails.
+    pub fallback: bool,
+    /// The user doesn't want web search offered while it is off.
+    pub no_offer: bool,
+}
+
+impl Web {
+    /// Whether the built-in search may be running.
+    pub fn builtin_wanted(&self) -> bool {
+        self.on && self.source == Source::Builtin
+    }
+}
+
+/// Brave's key lies beside the settings, readable by the user alone, and is
+/// never in them: what the window is told is only that there is one.
+fn key_file(settings: &Path) -> PathBuf {
+    settings.with_file_name("brave.key")
+}
+
+pub fn key(settings: &Path) -> Option<String> {
+    let key = std::fs::read_to_string(key_file(settings)).ok()?.trim().to_string();
+    usable(&key).then_some(key)
+}
+
+/// What can go into one header line.
+fn usable(key: &str) -> bool {
+    (1..=200).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\')
+}
+
+/// Keeps a key, or removes the kept one when `key` is empty.
+pub fn save_key(settings: &Path, key: &str) -> Result<(), String> {
+    let (file, key) = (key_file(settings), key.trim());
+    if key.is_empty() {
+        return match std::fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("I couldn't remove the key: {e}")),
+            _ => Ok(()),
+        };
+    }
+    if !usable(key) {
+        return Err("That doesn't look like a key: it is one word of letters and figures.".into());
+    }
+    private_dir(&file).and_then(|()| write_private(&file, key.as_bytes())).map_err(|e| format!("I couldn't save the key: {e}"))
+}
+
+fn private_dir(file: &Path) -> std::io::Result<()> {
+    match file.parent() {
+        Some(dir) => std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir),
+        None => Ok(()),
+    }
 }
 
 impl Access {
     pub fn load(file: &Path) -> Self {
-        std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+        let mut access: Self = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        // "server" with no address was only what stood there: never chosen.
+        if !access.web.chosen && access.web.source == Source::Server && access.web.server.is_empty() {
+            access.web.source = Source::Builtin;
+        }
+        access
     }
 
     pub fn save(&self, file: &Path) -> std::io::Result<()> {
-        if let Some(dir) = file.parent() {
-            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-        }
+        private_dir(file)?;
         write_private(file, serde_json::to_string_pretty(self)?.as_bytes())
     }
 

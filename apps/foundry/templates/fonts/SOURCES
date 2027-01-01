@@ -1,0 +1,17 @@
+The fonts of the slide templates that are not on every Forge computer, as their
+own projects publish them, unchanged. Each is under the SIL Open Font License
+1.1 (OFL-*.txt).
+
+google/fonts at d50d12f162efc7bde4ce60f64b03949c56c9f317, ofl/
+  a4ba3a92350ebb031da0cb47630ac49eb265082ca1bc0450442f4a83ab947cab  Anton-Regular.ttf
+  8cc3643535edf039aa5d95440a8542735e9197e4f4b8d9303e980fefbf5ab616  DMSerifDisplay-Regular.ttf
+  2ba02e68b152868aef9ba28e24b3648c7d457fe6f25c761f2c2c53fb61a73fc8  Fredoka[wdth,wght].ttf
+floriankarsten/space-grotesk at 03507d024a01282884232081fc6011c09ff4e849, fonts/ttf/static/
+  7209bbb75fc0f5c546a5f5773b0db74ffc6abf04c2148c1105cace5765a96bdb  SpaceGrotesk-Bold.ttf
+  5ede28c4425f3fe4830c8f4754b39e9a87a93d0c3baa5e0a9924532aaa8a98bd  SpaceGrotesk-Regular.ttf
+JetBrains/JetBrainsMono at 19371302b95d218af43299bce79ddbddd0bc364d, fonts/ttf/
+  d22c4f3821d725eb01210d278d95dfcfcaadc34699a06658d47c8a5cc5830ada  JetBrainsMono-Bold.ttf
+  e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1  JetBrainsMono-Regular.ttf
+
+JetBrains Mono is shipped too: Forge's own copy is the Nerd Font one, which
+goes by another name.

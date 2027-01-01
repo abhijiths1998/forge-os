@@ -520,3 +520,16 @@ macro_rules! delegate_data_device {
         ] => $crate::wayland::selection::data_device::DataDeviceState);
     };
 }
+
+/// Forge: the mime types of the clipboard a client holds now, for an X11
+/// window manager that starts after it was set.
+pub fn current_client_data_device_selection<D>(seat: &Seat<D>) -> Option<Vec<String>>
+where
+    D: SeatHandler + DataDeviceHandler + 'static,
+{
+    let data = seat.user_data().get::<RefCell<SeatData<D::SelectionUserData>>>()?.borrow();
+    match data.get_clipboard_selection()? {
+        OfferReplySource::Client(source) if crate::utils::IsAlive::alive(source) => Some(source.mime_types()),
+        _ => None,
+    }
+}

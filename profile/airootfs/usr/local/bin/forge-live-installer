@@ -3,9 +3,4 @@
 # live user's forge.toml autostart). Its screens run as the live user; what
 # writes to the disk is started through sudo.
 sleep 2
-[[ ! -x /usr/bin/crucible ]] || exec crucible
-# The setup before it, on an image made without Crucible. The "This computer"
-# page, with what was found here (under 5 s, offline); if that fails, the page
-# as shipped is shown.
-sudo forge-tier installer /etc/calamares || true
-exec sudo -E QT_QPA_PLATFORM=wayland calamares
+exec crucible

@@ -1,0 +1,12 @@
+This is SearXNG, a metasearch engine, Copyright the SearXNG authors, licensed
+under the GNU Affero General Public License, version 3 or later (LICENSE).
+
+  Source:  https://github.com/searxng/searxng
+  Commit:  a1085af57e254a1a2861772fb505f77769c76637
+  Archive: https://github.com/searxng/searxng/archive/a1085af57e254a1a2861772fb505f77769c76637.tar.gz
+
+Forge OS ships it unchanged but for one patch, valkey-optional.patch (beside
+this file): the valkey database client isn't in Arch and Forge uses no
+database, so its import is optional. Forge's own settings.yml and the start
+script forge-search are added. The package's recipe:
+https://github.com/abhijiths1998/forge-os/tree/master/packages/forge-search

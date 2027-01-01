@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
 # forge-assistant: set up Forge's AI assistant for the person logged in.
 #
-#   forge-assistant check [--json] [--dir PLACE]     what fits this computer
-#   forge-assistant install none|medium|large [--dir PLACE]
-#   forge-assistant use medium|large DIR             a model you already have
-#   forge-assistant switch none|medium|large         between installed ones
-#   forge-assistant move medium|large PLACE|internal to another drive
-#   forge-assistant verify medium|large              check its files
+#   forge-assistant check [--json] [--dir PLACE] [--model ID]
+#                                                    the models and places
+#   forge-assistant install none|MODEL [--dir PLACE]
+#   forge-assistant use MODEL DIR                    files you already have
+#   forge-assistant switch none|MODEL                between installed ones
+#   forge-assistant move MODEL PLACE|internal        to another drive
+#   forge-assistant verify MODEL                     check its files
 #   forge-assistant status [--json]
-#   forge-assistant idle medium|large MINUTES        stop it after this long unused
+#   forge-assistant idle MODEL MINUTES               stop it after this long unused
 #   forge-assistant pause | resume | cancel
-#   forge-assistant remove [medium|large] --list [--json] | --yes
+#   forge-assistant remove [MODEL] --list [--json] | --yes
 #   forge-assistant run                              the job (forge-assistant.service)
 #
-# No model: basic commands only, nothing downloaded. Medium and Large run on
-# colibri; which models they are is in assistant.json. Striker starts and stops
-# them: nothing is served from here. What it reads from mind.conf is assistant=,
-# medium_model= and large_model= (apps/striker/docs/COLIBRI.md).
+# MODEL is an id of models.json or of library.json, Mettle's table of all models
+# (llama.cpp runs those), or medium or large: the two colibri models of
+# assistant.json, which are offered to nobody any more and keep working where
+# they are installed. Striker starts and stops a model:
+# nothing is served from here. What it reads from mind.conf is assistant=,
+# the model_* lines, medium_model= and large_model= (apps/striker/docs/COLIBRI.md).
 #
 # Runs as the user, never as root. Files go to a .part file and get their final
 # name only once the size and SHA-256 are right.
@@ -30,6 +33,13 @@ if [[ -z ${CATALOG} ]]; then
     CATALOG=/usr/share/forge/assistant.json
     [[ -f ${SELF_DIR}/assistant.json ]] && CATALOG="${SELF_DIR}/assistant.json"
 fi
+MODELS="${FORGE_ASSISTANT_MODELS:-}"
+if [[ -z ${MODELS} ]]; then
+    MODELS=/usr/share/forge/models.json
+    [[ -f ${SELF_DIR}/models.json ]] && MODELS="${SELF_DIR}/models.json"
+fi
+# The table of all models, beside it.
+LIBRARY="${FORGE_ASSISTANT_LIBRARY:-$(dirname "${MODELS}")/library.json}"
 DATA="${XDG_DATA_HOME:-${HOME:?}/.local/share}/forge-assistant"
 STATE="${XDG_STATE_HOME:-${HOME}/.local/state}/forge-assistant"
 CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/forge-assistant"
@@ -50,7 +60,7 @@ FILES="${STATE}/files.colibri"
 say() { printf '%s\n' "$*"; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-    sed -n '3,16s/^# \{0,1\}//p' "$0" >&2
+    sed -n '4,16s/^# \{0,1\}//p' "$0" >&2
     exit 2
 }
 cat_() { jq -r "$1" "${CATALOG}"; }
@@ -81,7 +91,22 @@ existing() {
     while [[ ! -e ${d} && ${d} != / ]]; do d="$(dirname "${d}")"; done
     printf '%s' "${d}"
 }
-mount_of() { findmnt -no TARGET --target "$(existing "$1")" 2>/dev/null | head -n 1; }
+# Nothing for a mount whose drive was pulled out: Linux keeps such a mount while
+# something uses it, and the drive then comes back beside it under another name.
+mount_of() {
+    local at
+    at="$(existing "$1")"
+    [[ $(findmnt -no SOURCE --target "${at}" 2>/dev/null | head -n 1) != "<missing"* ]] || return 0
+    findmnt -no TARGET --target "${at}" 2>/dev/null | head -n 1
+}
+# Its drive is there, but not all of its files are.
+files_gone() {
+    local f size
+    while IFS=$'\t' read -r size f; do
+        [[ $(size_of "${f}") == "${size}" ]] || return 0
+    done < <(mk_ "$1" '.files[] | "\(.size)\t\(.file)"')
+    return 1
+}
 fs_of() { findmnt -no FSTYPE --target "$(existing "$1")" 2>/dev/null | head -n 1; }
 free_of() { df -B1 --output=avail "$(existing "$1")" 2>/dev/null | tail -n 1 | tr -d ' '; }
 
@@ -115,33 +140,76 @@ read_speed() {
     echo $((mb * 1048576 * 1000 / (end - start + 1)))
 }
 
-m_() { cat_ ".models.$1$2"; } # choice, jq path
-model_bytes() { cat_ "[.models.$1.files[].size] | add"; }
+# --- the models -----------------------------------------------------------------
+# medium and large (assistant.json, on colibri) are offered to nobody any more;
+# the ids of models.json are what is on offer, and run on llama.cpp.
+
+old_one() { [[ $1 == @(medium|large) ]]; }
+# What may be a model's id: it goes into file names.
+plain_id() { [[ $1 =~ ^[a-z0-9][a-z0-9._-]*$ && $1 != @(none|colibri) ]]; }
+# Its row, from models.json or else the database, with the server it is from.
+entry() { # ID
+    local f
+    for f in "${MODELS}" "${LIBRARY}"; do
+        [[ -f ${f} ]] || continue
+        jq -ce --arg id "$1" '(.base // "") as $b | first(.models[] | select(.id == $id)) | .base //= $b' "${f}" 2>/dev/null && return 0
+    done
+    return 1
+}
+# On offer: in models.json, which every place is asked about, or in either.
+in_list() { plain_id "$1" && jq -e --arg id "$1" 'any(.models[]; .id == $id)' "${MODELS}" >/dev/null 2>&1; }
+listed() { plain_id "$1" && entry "$1" >/dev/null; }
+# A model there is something to say about: old, listed or already here.
+known() { plain_id "$1" && { old_one "$1" || listed "$1" || installed "$1" || [[ -s ${STATE}/files.$1 ]]; }; }
+
+m_() { # choice, jq path
+    if old_one "$1"; then cat_ ".models.$1$2"; else entry "$1" | jq -r "$2"; fi
+}
+name_of() { if installed "$1"; then mk_ "$1" .name; else m_ "$1" .name; fi; }
+model_bytes() {
+    # What is here and only in the database is what was downloaded.
+    if old_one "$1" || in_list "$1" || ! installed "$1"; then m_ "$1" '.files | map(.size) | add'; else mk_ "$1" '[.files[].size] | add'; fi
+}
 colibri_installed() { [[ -x ${COLIBRI_HOME}/terminal/bin/colibri ]]; }
 colibri_bytes() { cat_ '.colibri.download + .colibri.engine_download'; }
 # What is still to download for a choice.
 download_bytes() {
     local extra=0
-    colibri_installed || extra="$(colibri_bytes)"
+    ! old_one "$1" || colibri_installed || extra="$(colibri_bytes)"
     echo $(($(model_bytes "$1") + extra))
 }
-# What it needs on the disk: the model, and colibri with its engine unpacked.
-space_bytes() { echo $(($(model_bytes "$1") + $(colibri_bytes) * 3)); }
+# What it needs on the disk; for the old ones, colibri with its engine unpacked too.
+space_bytes() {
+    local extra=0
+    ! old_one "$1" || extra=$(($(colibri_bytes) * 3))
+    echo $(($(model_bytes "$1") + extra))
+}
 
 internal_root() { printf '%s' "${DATA}/models"; }
 marker() { printf '%s/installed/%s' "${DATA}" "$1"; }
 installed() { [[ -f $(marker "$1") ]]; }
 mk_() { jq -r "$2" "$(marker "$1")"; } # choice, jq path
 
-# Why a model doesn't fit in a folder; empty when it does. CHOICE DIR
-no_room() {
-    local free need keep=0
-    free="$(free_of "$2")"
-    need="$(space_bytes "$1")"
-    external "$2" || keep=${KEEP_FREE}
-    if [[ $(fs_of "$2") == vfat ]]; then
+# The one in use: medium, large, an id, none, or nothing chosen yet.
+active_choice() {
+    local a
+    a="$(conf_get assistant)"
+    [[ ${a} != model ]] || a="$(conf_get model_id)"
+    printf '%s' "${a}"
+}
+
+# Installed models, then those something of is here.
+installed_ids() {
+    local f
+    for f in "${DATA}"/installed/*; do [[ ! -f ${f} ]] || printf '%s\n' "${f##*/}"; done
+}
+
+# Why a model doesn't fit: NEED FREE FS KEEP; nothing when it does.
+no_room_for() {
+    local need=$1 free=$2 fs=$3 keep=$4
+    if [[ ${fs} == vfat ]]; then
         echo "This drive's format (FAT32) can't hold files this large."
-    elif ((${free:-0} < need + keep)); then
+    elif ((free < need + keep)); then
         if ((keep > 0)); then
             echo "Not enough room: $(human "${need}") is needed and 30 GB should stay free."
         else
@@ -149,26 +217,38 @@ no_room() {
         fi
     fi
 }
+no_room() { # CHOICE DIR
+    local free keep=0
+    free="$(free_of "$2")"
+    external "$2" || keep=${KEEP_FREE}
+    no_room_for "$(space_bytes "$1")" "${free:-0}" "$(fs_of "$2")" "${keep}"
+}
 
-# One place as JSON: DIR LABEL MEASURE
+# One place as JSON: DIR LABEL MEASURE "ID SPACE"...
 place() {
-    local dir=$1 label=$2 measure=$3 free ext=false warning="" speed
+    local dir=$1 label=$2 measure=$3 free fs ext=false keep=${KEEP_FREE} warning="" speed row whys=""
+    shift 3
     free="$(free_of "${dir}")"
+    fs="$(fs_of "${dir}")"
     if external "${dir}"; then
-        ext=true
+        ext=true keep=0
         warning="This drive can be unplugged. The assistant only works while it is connected."
-        if [[ ${measure} == 1 && $(fs_of "${dir}") != vfat ]]; then
+        if [[ ${measure} == 1 && ${fs} != vfat ]]; then
             speed="$(read_speed "${dir}")"
             [[ -z ${speed} ]] || ((speed >= 400)) ||
                 warning="This drive reads slowly (${speed} MB a second): answers will be very slow. ${warning}"
         fi
     fi
-    jq -nc --arg dir "${dir}" --arg label "${label}" --argjson free "${free:-0}" --argjson external "${ext}" \
-        --arg warning "${warning}" --arg medium "$(no_room medium "${dir}")" --arg large "$(no_room large "${dir}")" '
+    for row in "$@"; do
+        whys+="${row% *}"$'\t'"$(no_room_for "${row##* }" "${free:-0}" "${fs}" "${keep}")"$'\n'
+    done
+    jq -Rnc --arg dir "${dir}" --arg label "${label}" --argjson free "${free:-0}" --argjson external "${ext}" \
+        --arg warning "${warning}" '
         def none: if . == "" then null else . end;
-        {dir: $dir, label: $label, free: $free, external: $external, warning: ($warning | none),
-         fits: {medium: ($medium == ""), large: ($large == "")},
-         why: {medium: ($medium | none), large: ($large | none)}}'
+        [inputs | select(. != "") | split("\t") | {id: .[0], why: (.[1] // "" | none)}] as $w
+        | {dir: $dir, label: $label, free: $free, external: $external, warning: ($warning | none),
+           fits: ($w | map({(.id): (.why == null)}) | add // {}),
+           why: ($w | map({(.id): .why}) | add // {})}' <<<"${whys}"
 }
 
 drives() {
@@ -179,85 +259,95 @@ drives() {
     fi
 }
 
-# One model's row: CHOICE RAM PLACES
-model_json() {
-    local m=$1 ram=$2 places=$3 offered=false slow=false reason="" default="" rmin rgood inst=false why
-    rmin=$(($(m_ "${m}" .ram_min_gb) * 1000000000))
-    rgood=$(($(m_ "${m}" .ram_good_gb) * 1000000000))
-    default="$(jq -r --arg d "$(internal_root)" --arg m "${m}" '.[] | select(.dir == $d and .fits[$m]) | .dir' <<<"${places}")"
-    installed "${m}" && inst=true
-    if ((ram < rmin)); then
-        reason="Needs $(m_ "${m}" .ram_min_gb) GB of memory; this computer has $(((ram + 500000000) / 1000000000)) GB."
-    else
-        offered=true
-        if ((ram < rgood)); then
-            slow=true
-            reason="Slow on this computer: it has less than $(m_ "${m}" .ram_good_gb) GB of memory."
-        fi
-        if [[ -z ${default} && ${inst} == false ]]; then
-            why="$(no_room "${m}" "$(internal_root)")"
-            [[ -z ${why} ]] || reason="${reason:+${reason} }${why} Another drive can be chosen."
-        fi
-    fi
-    jq -nc --arg id "$(m_ "${m}" .id)" --arg name "$(m_ "${m}" .name)" --arg does "$(m_ "${m}" .does)" \
-        --arg credit "$(m_ "${m}" '.credit // ""')" \
-        --argjson offered "${offered}" --argjson slow "${slow}" --arg reason "${reason}" --arg default "${default}" \
-        --argjson download "$(download_bytes "${m}")" --argjson space "$(space_bytes "${m}")" --argjson inst "${inst}" '
-        def none: if . == "" then null else . end;
-        {id: $id, name: $name, does: $does, credit: ($credit | none), offered: $offered, slow: $slow,
-         reason: ($reason | none), download: $download, space: $space,
-         installed: $inst, default_place: ($default | none)}'
+# What a place is asked about: medium, large, every listed model, and whatever
+# else is installed.
+space_rows() {
+    local id extra
+    extra=$(($(colibri_bytes) * 3))
+    for id in medium large; do printf '%s %s\n' "${id}" $(($(model_bytes "${id}") + extra)); done
+    jq -r '.models[] | "\(.id) \([.files[].size] | add)"' "${MODELS}"
+    while read -r id; do
+        [[ -z ${id} ]] || old_one "${id}" || in_list "${id}" || printf '%s %s\n' "${id}" "$(model_bytes "${id}")"
+    done < <(installed_ids)
 }
 
-check_json() { # [DIR to measure]
-    local ram vram places d
+check_json() { # [DIR to measure] [ID of the database to ask about]
+    local ram vram places d id rows=() here old='{}' extra='{}'
     ram="$(ram_bytes)"
     vram="$(vram_bytes)"
+    mapfile -t rows < <(space_rows)
+    # One of the database, not here yet: asked about only when wanted.
+    if [[ -n ${2:-} ]] && ! in_list "$2" && ! installed "$2" && listed "$2"; then
+        rows+=("$2 $(model_bytes "$2")")
+        extra="$(entry "$2" | jq -c '([.files[].size] | add) as $n
+            | {(.id): {id, name, license, offered: false, download: $n, space: $n}}')"
+    fi
     places="$(
-        place "$(internal_root)" "This computer" 0
+        place "$(internal_root)" "This computer" 0 "${rows[@]}"
         while read -r d; do
-            [[ -z ${d} ]] || place "${d}" "Drive $(basename "${d}")" 0
+            [[ -z ${d} ]] || place "${d}" "Drive $(basename "${d}")" 0 "${rows[@]}"
         done < <(drives)
-        [[ -z ${1:-} ]] || place "$1" "$(basename "$1")" 1
+        [[ -z ${1:-} ]] || place "$1" "$(basename "$1")" 1 "${rows[@]}"
     )"
     # The measured answer replaces the plain one for the same folder.
     places="$(jq -sc 'group_by(.dir) | map(.[-1]) | sort_by(.external)' <<<"${places}")"
-    # Suited: the largest that runs comfortably and has somewhere to go.
-    jq -n --argjson ram "${ram}" --argjson vram "${vram}" --argjson places "${places}" \
-        --arg active "$(conf_get assistant)" \
-        --argjson medium "$(model_json medium "${ram}" "${places}")" \
-        --argjson large "$(model_json large "${ram}" "${places}")" '
-        def comfortable: .offered and (.slow | not) and (.installed or .default_place != null);
-        {ram: $ram, vram: $vram, active: (if $active == "" then null else $active end),
-         suited: (if $large | comfortable then "large" elif $medium | comfortable then "medium" else "none" end),
-         choices: {none: {offered: true, download: 0, does: "Basic commands only."}, medium: $medium, large: $large},
-         places: $places}'
+    here="$(installed_ids | jq -Rnc '[inputs | select(. != "")]')"
+    for id in medium large; do
+        old="$(jq -c --arg k "${id}" --slurpfile c "${CATALOG}" --argjson d "$(download_bytes "${id}")" \
+            --argjson s "$(space_bytes "${id}")" '
+            .[$k] = ($c[0].models[$k] | {id, name, does, credit, offered: false, download: $d, space: $s})' <<<"${old}")"
+    done
+    # Installed, but no longer in the list.
+    while read -r id; do
+        [[ -z ${id} ]] || old_one "${id}" || in_list "${id}" ||
+            extra="$(jq -c --arg k "${id}" --slurpfile m "$(marker "${id}")" '
+                ($m[0].files | map(.size) | add) as $n
+                | .[$k] = {id: $k, name: $m[0].name, offered: false, download: $n, space: $n}' <<<"${extra}")"
+    done < <(installed_ids)
+    jq -n --argjson ram "${ram}" --argjson vram "${vram}" --argjson places "${places}" --arg active "$(active_choice)" \
+        --argjson old "${old}" --argjson extra "${extra}" --argjson here "${here}" \
+        --arg internal "$(internal_root)" --slurpfile c "${MODELS}" '
+        ($c[0].models | map({key: .id, value:
+            {id, name, does, credit, license, note, untested: (.untested // false),
+             refusals_removed: (.refusals_removed // false),
+             page: "\(.base)/\(.repo)", offered: true,
+             download: ([.files[].size] | add), space: ([.files[].size] | add)}}) | from_entries) as $list
+        | ($old + $list + $extra
+           | with_entries(.key as $k
+               | .value += {installed: ($here | index($k) != null),
+                            default_place: ([$places[] | select(.dir == $internal and .fits[$k]) | .dir][0])})) as $choices
+        | {ram: $ram, vram: $vram, active: (if $active == "" then null else $active end),
+           default: $c[0].default, list: ($c[0].models | map(.id)),
+           choices: ($choices + {none: {offered: true, download: 0, does: "Basic commands only."}}),
+           places: $places}'
 }
 
 check() {
-    local json=0 dir=""
+    local json=0 dir="" model=""
     while (($#)); do
         case $1 in
         --json) json=1 ;;
         --dir) [[ $# -gt 1 ]] || usage; dir=$2; shift ;;
+        --model) [[ $# -gt 1 ]] || usage; model=$2; shift ;;
         *) usage ;;
         esac
         shift
     done
     local out
-    out="$(check_json "${dir}")"
+    out="$(check_json "${dir}" "${model}")"
     if ((json)); then
         say "${out}"
         return
     fi
     jq -r '
         def gb: . / 1073741824 * 10 | floor / 10 | "\(.) GB";
-        def row(k): .choices[k] as $c | "\(k)\t\($c.name): "
-            + (if $c.installed then "installed. " elif $c.offered then "\($c.download | gb) to download. " else "not offered. " end)
-            + ($c.reason // "");
-        "Memory \(.ram | gb), graphics memory \(.vram | gb). Suited to this computer: \(.suited).",
-        "none\tNo model: basic commands only, nothing to download.", row("medium"), row("large"),
-        (.places[] | "\(.label): \(.dir), \(.free | gb) free. \(.warning // "")")' <<<"${out}"
+        . as $a
+        | "Memory \(.ram | gb), graphics memory \(.vram | gb).",
+          "none\tNo model: basic commands only, nothing to download.",
+          ((.list[], "medium", "large") as $k | $a.choices[$k]
+              | select(.offered or .installed)
+              | "\($k)\t\(.name): " + (if .installed then "installed." else "\(.download | gb) to download." end)),
+          (.places[] | "\(.label): \(.dir), \(.free | gb) free. \(.warning // "")")' <<<"${out}"
 }
 
 # --- the job ------------------------------------------------------------------
@@ -280,14 +370,34 @@ record() {
 notify() { command -v notify-send >/dev/null 2>&1 && notify-send -a Forge "AI assistant" "$1" >/dev/null 2>&1 || true; }
 ctl() { systemctl --user "$@" >/dev/null 2>&1; }
 
-conf_set() { # key value
+# KEY VALUE...: all written at once, or nothing. An empty value takes the key out.
+conf_write() {
     mkdir -p "$(dirname "${CONF}")"
-    local tmp="${CONF}.$$"
-    { [[ ! -f ${CONF} ]] || sed "/^$1=/d" "${CONF}"; printf '%s=%s\n' "$1" "$2"; } >"${tmp}"
+    local tmp="${CONF}.$$" drop=() add=""
+    while (($#)); do
+        drop+=(-e "/^$1=/d")
+        [[ -z $2 ]] || add+="$1=$2"$'\n'
+        shift 2
+    done
+    { [[ ! -f ${CONF} ]] || sed "${drop[@]}" "${CONF}"; printf '%s' "${add}"; } >"${tmp}"
     mv "${tmp}" "${CONF}"
 }
+conf_set() { conf_write "$1" "$2"; }
 conf_get() { [[ -f ${CONF} ]] && sed -n "s/^$1=//p" "${CONF}" | tail -n 1 || true; }
 conf_del() { [[ ! -f ${CONF} ]] || sed -i "/^$1=/d" "${CONF}"; }
+
+# The model_* lines of an installed llama.cpp model. ID ROLE: its file.
+file_of() { jq -r --arg r "$2" '[.files[] | select(.role == $r) | .file][0] // ""' "$(marker "$1")"; }
+# Where its files are. ID [further KEY VALUE...]
+conf_paths() {
+    local id=$1
+    shift
+    conf_write model_id "${id}" model_name "$(mk_ "${id}" .name)" model_file "$(file_of "${id}" model)" \
+        model_adapter "$(file_of "${id}" adapter)" "$@"
+}
+# Use it: what is particular to one model starts from the defaults.
+conf_use() { conf_paths "$1" model_context 16384 model_cache f16 model_draft "" assistant model; }
+conf_forget() { for k in id name file adapter context cache draft; do conf_del "model_${k}"; done; }
 
 # Ends the run with words the person can act on.
 fail() {
@@ -406,6 +516,9 @@ fetch() {
         bad=$((bad + 1))
         ((bad < 2)) || fail "The download is damaged: its checksum doesn't match. Nothing was kept; try again later."
     done
+    # On the disk before it gets its name: a power cut just after a download
+    # left a short file that counted as a whole model.
+    sync -d "${part}"
     mv "${part}" "${final}"
     record "${final}"
     printf '%s  %s\n' "${sha}" "${final}" >>"${STATE}/verified"
@@ -454,27 +567,30 @@ link_model() { # CHOICE FIRST_GGUF MTP
         "${args[@]}" >>"${STATE}/log" 2>&1 || fail "colibri couldn't read the model (see ${STATE}/log)."
 }
 
-mark() { # CHOICE ROOT MOUNT KIND FILES_JSON
+mark() { # CHOICE NAME ID ROOT MOUNT KIND FILES_JSON
     mkdir -p "${DATA}/installed"
-    jq -nc --arg id "$(m_ "$1" .id)" --arg name "$(m_ "$1" .name)" --arg root "$2" --arg mount "$3" --arg kind "$4" \
-        --argjson files "$5" '{id: $id, name: $name, root: $root, mount: $mount, kind: $kind, files: $files}' >"$(marker "$1")"
-    conf_set "$1_model" "${DATA}/model-$1"
+    local tmp
+    tmp="${DATA}/installed/.$1.$$"
+    jq -nc --arg id "$3" --arg name "$2" --arg root "$4" --arg mount "$5" --arg kind "$6" \
+        --argjson files "$7" '{id: $id, name: $name, root: $root, mount: $mount, kind: $kind, files: $files}' >"${tmp}"
+    mv "${tmp}" "$(marker "$1")"
 }
 
-add_file() { # JSON PATH FILE SIZE SHA
-    jq -c --arg p "$2" --arg f "$3" --argjson s "$4" --arg h "$5" '. + [{path: $p, file: $f, size: $s, sha256: $h}]' <<<"$1"
+add_file() { # JSON PATH FILE SIZE SHA ROLE
+    jq -c --arg p "$2" --arg f "$3" --argjson s "$4" --arg h "$5" --arg r "$6" \
+        '. + [{path: $p, file: $f, size: $s, sha256: $h, role: $r}]' <<<"$1"
 }
 
-# Download, or check files that are already there; then import.
-model_run() { # medium|large
-    local m=$1 root src i n path size sha optional before=0 first="" mtp="" kind files='[]'
+# Download, or check files that are already there; then make it the one in use.
+model_run() { # CHOICE
+    local m=$1 root src i n path size sha optional role before=0 first="" mtp="" kind files='[]'
     kind="$(job_get .kind)"
     root="$(job_get .root)"
     n="$(m_ "${m}" '.files | length')"
-    install_colibri
+    ! old_one "${m}" || install_colibri
     FILES="${STATE}/files.${m}"
     for ((i = 0; i < n; i++)); do
-        read -r path size sha optional < <(m_ "${m}" ".files[$i] | \"\(.path) \(.size) \(.sha256) \(.optional // false)\"")
+        read -r path size sha optional role < <(m_ "${m}" ".files[$i] | \"\(.path) \(.size) \(.sha256) \(.optional // false) \(.role // \"\")\"")
         job_set --arg f "$(basename "${path}")" '.file = $f'
         if [[ ${kind} == use ]]; then
             src="$(jq -r --arg p "${path}" '.sources[$p] // empty' "${JOB}")"
@@ -494,42 +610,55 @@ model_run() { # medium|large
                 "${src}" "${size}" "${sha}" "${before}"
         fi
         before=$((before + size))
-        files="$(add_file "${files}" "${path}" "${src}" "${size}" "${sha}")"
+        files="$(add_file "${files}" "${path}" "${src}" "${size}" "${sha}" "${role}")"
         if [[ ${path} == MTP/* ]]; then mtp="${src}"; else first="${first:-${src}}"; fi
     done
     job_set '.done = .total | del(.file)'
     need_drive
-    phase engine
-    link_model "${m}" "${first}" "${mtp}"
-    colibri setup --model-dir "${DATA}/model-${m}" --no-start --yes --no-browser >>"${STATE}/log" 2>&1 ||
-        fail "colibri's engine couldn't be set up. Check the internet connection, then press Resume."
-    mark "${m}" "${root}" "$(job_get .mount)" "${kind}" "${files}"
-    conf_set assistant "${m}"
+    if old_one "${m}"; then
+        phase engine
+        link_model "${m}" "${first}" "${mtp}"
+        colibri setup --model-dir "${DATA}/model-${m}" --no-start --yes --no-browser >>"${STATE}/log" 2>&1 ||
+            fail "colibri's engine couldn't be set up. Check the internet connection, then press Resume."
+    fi
+    mark "${m}" "$(m_ "${m}" .name)" "$(m_ "${m}" .id)" "${root}" "$(job_get .mount)" "${kind}" "${files}"
+    if old_one "${m}"; then
+        conf_write "${m}_model" "${DATA}/model-${m}" assistant "${m}"
+    else
+        conf_use "${m}"
+    fi
 }
 
-# Copy to the new place, check, import, and only then remove what Forge put at the old one.
-move_run() { # medium|large
-    local m=$1 root i n path file size sha before=0 first="" mtp="" url files='[]' old kind
+# Copy to the new place, check, and only then remove what Forge put at the old one.
+move_run() { # CHOICE
+    local m=$1 root i n path file size sha role before=0 first="" mtp="" url files='[]' old kind
     root="$(job_get .root)"
     kind="$(mk_ "${m}" .kind)"
     old="$(cat "${STATE}/files.${m}" 2>/dev/null || true)"
     FILES="${STATE}/files.${m}"
     n="$(mk_ "${m}" '.files | length')"
     for ((i = 0; i < n; i++)); do
-        { read -r path; read -r file; read -r size; read -r sha; } < <(mk_ "${m}" ".files[$i] | .path, .file, .size, .sha256")
+        { read -r path; read -r file; read -r size; read -r sha; read -r role; } < <(mk_ "${m}" ".files[$i] | .path, .file, .size, .sha256, (.role // \"\")")
         job_set --arg f "$(basename "${path}")" '.file = $f'
         url="file://$(jq -rn --arg p "${file}" '$p | split("/") | map(@uri) | join("/")')"
         [[ -f ${file} || -f ${root}/${path} ]] || fail "$(basename "${path}") can't be read where it is now. Is that drive connected?"
         fetch "${url}" "${root}/${path}" "${size}" "${sha}" "${before}"
         before=$((before + size))
-        files="$(add_file "${files}" "${path}" "${root}/${path}" "${size}" "${sha}")"
+        files="$(add_file "${files}" "${path}" "${root}/${path}" "${size}" "${sha}" "${role}")"
         if [[ ${path} == MTP/* ]]; then mtp="${root}/${path}"; else first="${first:-${root}/${path}}"; fi
     done
     job_set '.done = .total | del(.file)'
     need_drive
-    phase engine
-    link_model "${m}" "${first}" "${mtp}"
-    mark "${m}" "${root}" "$(job_get .mount)" install "${files}"
+    if old_one "${m}"; then
+        phase engine
+        link_model "${m}" "${first}" "${mtp}"
+    fi
+    mark "${m}" "$(mk_ "${m}" .name)" "$(mk_ "${m}" .id)" "${root}" "$(job_get .mount)" install "${files}"
+    if old_one "${m}"; then
+        conf_set "${m}_model" "${DATA}/model-${m}"
+    elif [[ $(conf_get model_id) == "${m}" ]]; then
+        conf_paths "${m}"
+    fi
     # Only files Forge put there itself; the user's own stay.
     local f
     while read -r f; do
@@ -541,7 +670,7 @@ move_run() { # medium|large
     [[ ${kind} != use ]] || job_set '.note = "Your own files were copied; the originals are still where they were."'
 }
 
-verify_run() { # medium|large
+verify_run() { # CHOICE
     local m=$1 i n path file size sha before=0
     n="$(mk_ "${m}" '.files | length')"
     for ((i = 0; i < n; i++)); do
@@ -563,7 +692,7 @@ run() {
     kind="$(job_get .kind)"
     p="$(job_get .phase)"
     running_phase "${p}" || [[ ${p} == failed ]] || return 0
-    [[ ${choice} == @(medium|large) ]] || return 0
+    known "${choice}" || return 0
     exec 9>"${STATE}/lock"
     flock -n 9 || return 0
     trap stopped TERM INT
@@ -595,6 +724,12 @@ busy() {
 }
 not_busy() { ! busy || die "Something is already going on. Pause or cancel it first."; }
 
+# It is all there, where it was put.
+there() { # CHOICE
+    [[ $(mount_of "$(mk_ "$1" .root)") == "$(mk_ "$1" .mount)" ]] || die "Its drive isn't connected."
+    ! files_gone "$1" || die "Its files are gone. Remove it, then get it again."
+}
+
 switch() {
     case ${1:-} in
     none)
@@ -602,37 +737,48 @@ switch() {
         [[ -z $(conf_get assistant) ]] || conf_set assistant none
         say "No model: basic commands only."
         ;;
-    medium | large)
-        installed "$1" || die "$(m_ "$1" .name) isn't installed."
-        conf_set assistant "$1"
+    *)
+        known "${1:-}" || usage
+        installed "$1" || die "$(name_of "$1") isn't installed."
+        if old_one "$1"; then
+            conf_set assistant "$1"
+        else
+            there "$1"
+            conf_use "$1"
+        fi
         say "Now using $(mk_ "$1" .name)."
         ;;
-    *) usage ;;
     esac
 }
 
-offered() { # CHOICE: ends the command when this computer can't run it
-    local row
-    row="$(model_json "$1" "$(ram_bytes)" '[]')"
-    jq -e .offered >/dev/null <<<"${row}" || die "$(jq -r .reason <<<"${row}")"
+# Ends the command for an old model that would be new here. An unfinished
+# download of one can still be finished. (FORGE_ASSISTANT_OLD: the tests make
+# an old install with it.)
+offered() { # CHOICE
+    old_one "$1" || { listed "$1" || die "$1 isn't in the list of models."; return 0; }
+    [[ -n ${FORGE_ASSISTANT_OLD:-} || -s ${STATE}/files.$1 || $(job_get .choice) == "$1" ]] ||
+        die "$(m_ "$1" .name) is no longer offered."
 }
 
 # The folder a model gets in a place: PLACE|internal CHOICE
 root_in() {
+    local id
+    if installed "$2"; then id="$(mk_ "$2" .id)"; else id="$(m_ "$2" .id)"; fi
     if [[ $1 == "$(internal_root)" ]]; then
-        printf '%s/%s' "$1" "$(m_ "$2" .id)"
+        printf '%s/%s' "$1" "${id}"
     else
-        printf '%s/forge-assistant/%s' "$1" "$(m_ "$2" .id)"
+        printf '%s/forge-assistant/%s' "$1" "${id}"
     fi
 }
 
 # Ends the command when the model doesn't fit there. CHOICE PLACE ROOT
 room_or_die() {
-    local m=$1 chosen=$2 root=$3 have=0 f why keep=${KEEP_FREE}
+    local m=$1 chosen=$2 root=$3 have=0 f why keep=${KEEP_FREE} paths
     why="$(no_room "${m}" "${chosen}")"
     [[ -n ${why} ]] || return 0
     # What is already there counts as room.
-    for f in $(m_ "${m}" '.files[].path'); do
+    if installed "${m}"; then paths="$(mk_ "${m}" '.files[].path')"; else paths="$(m_ "${m}" '.files[].path')"; fi
+    for f in ${paths}; do
         have=$((have + $(size_of "${root}/${f}") + $(size_of "${root}/${f}.part")))
     done
     ! external "${chosen}" || keep=0
@@ -653,7 +799,7 @@ pick_place() { # DIR or empty or "internal"
 
 install() {
     local choice=${1:-} dir=""
-    [[ ${choice} == @(none|medium|large) ]] || usage
+    [[ ${choice} == none ]] || known "${choice}" || usage
     shift
     while (($#)); do
         case $1 in
@@ -668,8 +814,8 @@ install() {
         switch "${choice}"
         return
     fi
+    installed "${choice}" && die "$(name_of "${choice}") is installed. To put it elsewhere: move ${choice} PLACE."
     offered "${choice}"
-    installed "${choice}" && die "$(m_ "${choice}" .name) is installed. To put it elsewhere: move ${choice} PLACE."
     local root chosen
     chosen="$(pick_place "${dir}")"
     root="$(root_in "${chosen}" "${choice}")"
@@ -687,11 +833,11 @@ install() {
 
 use_dir() {
     local choice=${1:-} dir=${2:-} n i path size sha optional found sources='{}'
-    [[ ${choice} == @(medium|large) && -n ${dir} ]] || usage
+    known "${choice}" && [[ -n ${dir} ]] || usage
     [[ -d ${dir} ]] || die "That folder isn't there."
     dir="$(realpath "${dir}")"
     not_busy
-    installed "${choice}" && die "$(m_ "${choice}" .name) is installed already. Remove it first."
+    installed "${choice}" && die "$(name_of "${choice}") is installed already. Remove it first."
     offered "${choice}"
     n="$(m_ "${choice}" '.files | length')"
     for ((i = 0; i < n; i++)); do
@@ -714,8 +860,8 @@ use_dir() {
 
 move() {
     local choice=${1:-} to=${2:-} chosen root
-    [[ ${choice} == @(medium|large) && -n ${to} ]] || usage
-    installed "${choice}" || die "$(m_ "${choice}" .name) isn't installed."
+    known "${choice}" && [[ -n ${to} ]] || usage
+    installed "${choice}" || die "$(name_of "${choice}") isn't installed."
     not_busy
     [[ $(mount_of "$(mk_ "${choice}" .root)") == "$(mk_ "${choice}" .mount)" ]] || die "Its drive isn't connected."
     chosen="$(pick_place "${to}")"
@@ -732,8 +878,8 @@ move() {
 
 verify() {
     local choice=${1:-}
-    [[ ${choice} == @(medium|large) ]] || usage
-    installed "${choice}" || die "$(m_ "${choice}" .name) isn't installed."
+    known "${choice}" || usage
+    installed "${choice}" || die "$(name_of "${choice}") isn't installed."
     not_busy
     job_set -n --arg c "${choice}" --arg root "$(mk_ "${choice}" .root)" --arg mount "$(mk_ "${choice}" .mount)" \
         --argjson t "$(mk_ "${choice}" '[.files[].size] | add')" \
@@ -744,7 +890,7 @@ verify() {
 }
 
 status_json() {
-    local p out m models='{}' ext on
+    local p out m models='{}' ext on gone
     p="$(job_get .phase)"
     # A job that ended without saying why (a crash).
     if running_phase "${p}" && ! ctl is-active "${UNIT}" && (($(date +%s) - $(stat -c %Y "${JOB}") > 10)); then
@@ -752,21 +898,24 @@ status_json() {
     fi
     out='{"phase":"none"}'
     [[ -f ${JOB} ]] && out="$(jq -c 'del(.sources, .mount)' "${JOB}")"
-    for m in medium large; do
-        installed "${m}" || continue
-        ext=false on=true
+    while read -r m; do
+        [[ -n ${m} ]] || continue
+        ext=false on=true gone=false
         ! external "$(mk_ "${m}" .root)" || ext=true
         [[ $(mount_of "$(mk_ "${m}" .root)") == "$(mk_ "${m}" .mount)" ]] || on=false
-        models="$(jq -c --arg m "${m}" --argjson ext "${ext}" --argjson on "${on}" --slurpfile k "$(marker "${m}")" \
-            '.[$m] = ($k[0] | {name, root, own: (.kind == "use"), bytes: ([.files[].size] | add), external: $ext, connected: $on})' \
+        [[ ${on} == false ]] || ! files_gone "${m}" || gone=true
+        models="$(jq -c --arg m "${m}" --argjson ext "${ext}" --argjson on "${on}" --argjson gone "${gone}" --slurpfile k "$(marker "${m}")" \
+            '.[$m] = ($k[0] | {name, root, own: (.kind == "use"), bytes: ([.files[].size] | add), external: $ext, connected: $on, missing: $gone})' \
             <<<"${models}")"
-    done
-    local mi li
+    done < <(installed_ids)
+    local mi li oi a
     mi="$(conf_get medium_idle_minutes)"
     li="$(conf_get large_idle_minutes)"
-    jq -c --arg a "$(conf_get assistant)" --argjson i "${models}" --arg mi "${mi:-10}" --arg li "${li:-10}" \
+    oi="$(conf_get model_idle_minutes)"
+    a="$(active_choice)"
+    jq -c --arg a "${a}" --argjson i "${models}" --arg mi "${mi:-10}" --arg li "${li:-10}" --arg oi "${oi:-10}" \
         '. + {assistant: (if $a == "" then null else $a end), installed: $i,
-              idle_minutes: {medium: ($mi | tonumber? // 10), large: ($li | tonumber? // 10)}}' <<<"${out}"
+              idle_minutes: {medium: ($mi | tonumber? // 10), large: ($li | tonumber? // 10), model: ($oi | tonumber? // 10)}}' <<<"${out}"
 }
 
 status() {
@@ -779,8 +928,8 @@ status() {
 }
 
 idle() {
-    [[ ${1:-} == @(medium|large) && ${2:-} =~ ^[1-9][0-9]{0,2}$ && ${2:-0} -le 240 ]] || usage
-    conf_set "$1_idle_minutes" "$2"
+    known "${1:-}" && [[ ${2:-} =~ ^[1-9][0-9]{0,2}$ && ${2:-0} -le 240 ]] || usage
+    if old_one "$1"; then conf_set "$1_idle_minutes" "$2"; else conf_set model_idle_minutes "$2"; fi
 }
 
 pause() {
@@ -840,31 +989,32 @@ cancel() {
 
 # The models something of is here: installed, or partly downloaded.
 present() {
-    local m
-    for m in medium large; do
-        if installed "${m}" || [[ -s ${STATE}/files.${m} ]] ||
-            [[ $(job_get .choice) == "${m}" && $(job_get .phase) != removed ]]; then
-            echo "${m}"
-        fi
-    done
+    local f
+    {
+        installed_ids
+        for f in "${STATE}"/files.*; do
+            [[ ! -s ${f} || ${f} == */files.colibri || ${f} == *.$$ ]] || printf '%s\n' "${f##*/files.}"
+        done
+        [[ $(job_get .phase) == removed ]] || job_get .choice
+    } | sed '/^$/d' | sort -u
 }
 
 size_line() { [[ ! -e $1 ]] || printf '%s\t%s\n' "$(du -sb "$1" 2>/dev/null | cut -f1)" "$1"; }
 
-# "bytes<TAB>path" of everything removing these would take. ALL(0|1) CHOICE...
+# "bytes<TAB>path" of everything removing these would take. COLIBRI(0|1) CHOICE...
 remove_list() {
-    local all=$1 m f
+    local colibri=$1 m f
     shift
     local lists=()
     for m in "$@"; do lists+=("${STATE}/files.${m}"); done
-    ((all)) && lists+=("${STATE}/files.colibri")
-    for f in "${lists[@]}"; do
+    ((colibri)) && lists+=("${STATE}/files.colibri")
+    for f in ${lists[@]+"${lists[@]}"}; do
         [[ ! -f ${f} ]] || while read -r m; do
             [[ ! -f ${m} ]] || printf '%s\t%s\n' "$(size_of "${m}")" "${m}"
         done <"${f}"
     done
     for m in "$@"; do size_line "${DATA}/model-${m}"; done
-    if ((all)); then
+    if ((colibri)); then
         size_line "${SETUP_HOME}"
         [[ ! -f ${STATE}/installed-colibri ]] || size_line "${COLIBRI_HOME}/terminal"
     fi
@@ -896,24 +1046,33 @@ remove_model() {
     fi
     rm -rf "${DATA:?}/model-${m:?}"
     rm -f "${DATA:?}/installed/${m:?}"
-    conf_del "${m}_model"
+    if old_one "${m}"; then
+        conf_del "${m}_model"
+    elif [[ $(conf_get model_id) == "${m}" ]]; then
+        conf_forget
+    fi
 }
 
 remove() {
-    local yes=0 json=0 list=0 all=1 a m items targets=()
+    local yes=0 json=0 list=0 all=1 colibri=1 a m items targets=()
     for a in "$@"; do
         case $a in
         --yes) yes=1 ;;
         --list) list=1 ;;
         --json) json=1 ;;
-        medium | large) targets=("$a") all=0 ;;
-        *) usage ;;
+        -*) usage ;;
+        *) known "$a" || usage; targets=("$a") all=0 ;;
         esac
     done
     ((!all)) || mapfile -t targets < <(present)
-    # The last model takes colibri and the rest with it.
-    if ((!all)) && [[ -z $(present | grep -vx "${targets[0]}" || true) ]]; then all=1; fi
-    items="$(remove_list "${all}" "${targets[@]}")"
+    # The last model takes the rest with it; the last colibri one takes colibri.
+    local rest=""
+    if ((!all)); then
+        rest="$(present | grep -vxF -- "${targets[0]}" || true)"
+        [[ -n ${rest} ]] || all=1
+        ! grep -qxE 'medium|large' <<<"${rest}" || colibri=0
+    fi
+    items="$(remove_list "${colibri}" ${targets[@]+"${targets[@]}"})"
     if ((list)); then
         if ((json)); then
             jq -Rnc '[inputs | select(. != "") | split("\t") | {bytes: (.[0] | tonumber), path: .[1]}]
@@ -924,33 +1083,43 @@ remove() {
         return
     fi
     ((yes)) || die "This removes what forge-assistant downloaded (see: remove --list). Add --yes."
-    local running
+    local running active
     running="$(job_get .choice)"
-    if [[ -n ${running} ]] && { ((all)) || [[ ${running} == "${targets[0]}" ]]; }; then
-        job_set '.phase = "removed"'
-        ctl disable --now "${UNIT}" || true
-    fi
-    for m in "${targets[@]}"; do
+    active="$(active_choice)"
+    for m in ${targets[@]+"${targets[@]}"}; do
+        # Loaded, it would hold its memory and the space of its files until idle.
+        if [[ ${active} == "${m}" ]] && command -v striker >/dev/null; then
+            timeout 10 striker engine stop >/dev/null 2>&1 </dev/null || true
+        fi
+        if [[ ${running} == "${m}" ]]; then
+            job_set '.phase = "removed"'
+            ctl disable --now "${UNIT}" || true
+        fi
+    done
+    for m in ${targets[@]+"${targets[@]}"}; do
         remove_model "${m}"
-        [[ $(conf_get assistant) != "${m}" ]] || conf_set assistant none
+        [[ ${active} != "${m}" ]] || conf_set assistant none
         [[ $(job_get .choice) != "${m}" ]] || rm -f "${JOB:?}"
     done
+    if ((colibri)); then
+        if [[ -f ${STATE}/installed-colibri ]]; then
+            rm -rf "${COLIBRI_HOME:?}/terminal"
+            rm -f "${COLIBRI_HOME:?}/feed" "${STATE:?}/installed-colibri"
+            rmdir "${COLIBRI_HOME}" 2>/dev/null || true
+            local shim="${HOME:?}/.local/bin/colibri"
+            if grep -qF "home=\"${COLIBRI_HOME}\"" "${shim}" 2>/dev/null; then
+                rm -f "${shim:?}"
+                [[ ! -e ${shim}.before-forge ]] || mv "${shim}.before-forge" "${shim}"
+            fi
+        fi
+        rm -rf "${SETUP_HOME:?}" "${CACHE:?}/colibri"
+        rm -f "${STATE:?}/files.colibri"
+    fi
     ((all)) || { say "Removed."; return 0; }
     rm -f "${JOB:?}"
-    if [[ -f ${STATE}/installed-colibri ]]; then
-        rm -rf "${COLIBRI_HOME:?}/terminal"
-        rm -f "${COLIBRI_HOME:?}/feed"
-        rmdir "${COLIBRI_HOME}" 2>/dev/null || true
-        local shim="${HOME:?}/.local/bin/colibri"
-        if grep -qF "home=\"${COLIBRI_HOME}\"" "${shim}" 2>/dev/null; then
-            rm -f "${shim:?}"
-            [[ ! -e ${shim}.before-forge ]] || mv "${shim}.before-forge" "${shim}"
-        fi
-    fi
-    rm -rf "${SETUP_HOME:?}" "${CACHE:?}/colibri"
     rmdir "${DATA}/installed" "${DATA}/models" "${DATA}" "${CACHE}" 2>/dev/null || true
     # Anything still to remove (a disconnected drive) keeps its list.
-    [[ -f ${STATE}/files.medium || -f ${STATE}/files.large ]] || rm -rf "${STATE:?}"
+    compgen -G "${STATE}/files.*" >/dev/null || rm -rf "${STATE:?}"
     say "Removed."
 }
 

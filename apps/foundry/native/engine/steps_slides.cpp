@@ -7,6 +7,9 @@
 //                        all that follows a theme colour on its slides with it,
 //                        as one entry "name" in Undo's list; -> "1",
 //                        or "0" where there was nothing to change
+//   theme.masters c… c…  what is drawn on the master slides, from the twelve
+//                        colours its theme had to the twelve it has; not
+//                        recorded
 //   theme.prompts        -> where slides only show prompts, a line each
 //   theme.prompts line…  makes those prompts again after a change of theme
 //   notes.get slide      -> the speaker's notes of that slide, one answer
@@ -40,6 +43,7 @@
 #include <com/sun/star/lang/XSingleServiceFactory.hpp>
 #include <com/sun/star/script/XInvocation.hpp>
 #include <com/sun/star/beans/PropertyState.hpp>
+#include <com/sun/star/container/XEnumerationAccess.hpp>
 #include <com/sun/star/container/XNamed.hpp>
 #include <com/sun/star/text/XText.hpp>
 #include <com/sun/star/text/XTextContent.hpp>
@@ -49,6 +53,7 @@
 
 #include <dlfcn.h>
 
+#include <functional>
 #include <future>
 #include <memory>
 
@@ -547,6 +552,53 @@ void themeColours(Call& c) {
   c.out.push_back(made ? "1" : "0");
 }
 
+/// The colours of [of] that name one of the theme's and show it as it [was], as
+/// it is [now]. Only the colour is set: naming it anew, or asking LibreOffice
+/// what the name stands for, gives the colour of LibreOffice's own theme.
+void repaint(Call& c, const Any& of, const std::vector<sal_Int32>& was, const std::vector<sal_Int32>& now,
+             std::initializer_list<const char*> names) {
+  Reference<css::beans::XPropertySet> set(of, UNO_QUERY);
+  if (!set.is()) return;
+  for (const char* name : names) {
+    const OUString colour = u(name), complex = u((std::string(name).substr(0, 4) + "ComplexColor").c_str());
+    Reference<css::beans::XPropertySetInfo> info = set->getPropertySetInfo();
+    if (!info->hasPropertyByName(complex) || !info->hasPropertyByName(colour)) continue;
+    const Any named = set->getPropertyValue(complex);
+    Reference<css::uno::XInterface> there;
+    if (!(named >>= there) || !there.is()) continue;
+    sal_Int32 slot = -1, shown = 0;
+    invoke(c, named, "getThemeColorType") >>= slot;
+    if (slot < 0 || slot >= sal_Int32(was.size()) || !(set->getPropertyValue(colour) >>= shown)) continue;
+    if (shown == was[slot]) set->setPropertyValue(colour, Any(now[slot]));
+  }
+}
+
+/// LibreOffice's change of theme paints the slides of a master, and not what
+/// is drawn on the master: a template's large shapes kept their old colours
+/// until the file was opened again.
+void masterShapes(Call& c) {
+  if (c.a.size() != 24) fail("the colours before and now are needed, twelve each");
+  std::vector<sal_Int32> was, now;
+  for (int i = 0; i < 24; ++i) (i < 12 ? was : now).push_back(sal_Int32(strtoul(c.a[i].c_str(), nullptr, 16)));
+  Reference<css::container::XIndexAccess> masters(invoke(c, Any(c.doc), "getMasterPages"), UNO_QUERY_THROW);
+  std::function<void(const Any&)> paint = [&](const Any& shape) {
+    Reference<css::container::XIndexAccess> group(shape, UNO_QUERY);
+    if (group.is()) {
+      for (sal_Int32 i = 0; i < group->getCount(); ++i) paint(group->getByIndex(i));
+      return;
+    }
+    repaint(c, shape, was, now, {"FillColor", "LineColor"});
+    Reference<css::container::XEnumerationAccess> text(shape, UNO_QUERY);
+    if (!text.is()) return;
+    for (auto lines = text->createEnumeration(); lines->hasMoreElements();) {
+      Reference<css::container::XEnumerationAccess> line(lines->nextElement(), UNO_QUERY);
+      if (!line.is()) continue;
+      for (auto runs = line->createEnumeration(); runs->hasMoreElements();) repaint(c, runs->nextElement(), was, now, {"CharColor"});
+    }
+  };
+  for (sal_Int32 i = 0; i < masters->getCount(); ++i) paint(masters->getByIndex(i));
+}
+
 Reference<css::document::XUndoManager> undoList(Call& c) {
   Reference<css::document::XUndoManagerSupplier> supplier(c.doc, UNO_QUERY_THROW);
   return supplier->getUndoManager();
@@ -628,6 +680,8 @@ bool slideStep(const std::string& name, Call& c) {
     prompts(c);
   else if (name == "theme.colours")
     themeColours(c);
+  else if (name == "theme.masters")
+    masterShapes(c);
   else
     return false;
   return true;

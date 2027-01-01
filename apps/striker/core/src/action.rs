@@ -258,6 +258,8 @@ impl Action {
             }
             "move_window" => Action::Move(target(), low.parse().ok().filter(|n| (1..=32).contains(n)).ok_or_else(|| bad("which workspace"))?),
             "focus_window" => Action::Focus(target()),
+            // A value and no window: closing the one in front would be a guess.
+            "close_window" if w.is_empty() && !matches!(low.as_str(), "" | "current" | "this" | "this window" | "it" | "active") => return Err(bad("which window to close")),
             "close_window" => Action::Close(target()),
             "switch_workspace" => Action::Workspace(match low.as_str() {
                 "next" => Spot::Next,

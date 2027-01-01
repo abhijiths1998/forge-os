@@ -3,19 +3,12 @@
 
 #include <gtk/gtk.h>
 
-G_DECLARE_FINAL_TYPE(MyApplication,
-                     my_application,
-                     MY,
-                     APPLICATION,
+G_DECLARE_FINAL_TYPE(MyApplication, my_application, MY, APPLICATION,
                      GtkApplication)
 
-/**
- * my_application_new:
- *
- * Creates a new Flutter-based application.
- *
- * Returns: a new #MyApplication.
- */
-MyApplication* my_application_new();
+// Runs the app with its window (or, `hidden`, without showing it) until it
+// ends. TRUE if it ended to go and wait (main.cc). Found by dlsym.
+extern "C" __attribute__((visibility("default"))) gboolean daymark_run(
+    gboolean hidden);
 
 #endif  // FLUTTER_MY_APPLICATION_H_

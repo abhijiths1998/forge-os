@@ -1,0 +1,63 @@
+# Forge OS's settings for the SearXNG that Striker starts on this computer.
+# Read-only, and only ever asked by Striker, over a socket file of its user.
+# Everything not named here is SearXNG's own default (searx/settings.yml).
+use_default_settings:
+  engines:
+    # A short list that works without an account. Measured from a home
+    # connection on 1 Jan 2027: google cse, duckduckgo and bing answered;
+    # brave said too many requests (it answers other addresses); google,
+    # startpage, qwant and yep refused, so they are left out.
+    keep_only:
+      - google cse
+      - duckduckgo
+      - bing
+      - brave
+      - wikipedia
+
+general:
+  instance_name: "SearXNG"
+  debug: false
+  enable_metrics: false
+  donation_url: false
+  # Wikipedia asks every program to say what it is: SearXNG's own address is
+  # what is said, nothing about this computer or its user.
+  contact_url: "https://docs.searxng.org/"
+
+search:
+  autocomplete: ""
+  favicon_resolver: ""
+  formats:
+    - json
+
+server:
+  # Both come from Striker in the environment. A socket file, never a port.
+  bind_address: "unix:///nonexistent"
+  secret_key: "ultrasecretkey"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+valkey:
+  url: false
+
+outgoing:
+  # One that blocks us doesn't hold up the rest.
+  request_timeout: 3.0
+  max_request_timeout: 4.0
+  retries: 0
+
+plugins: {}
+
+engines:
+  - name: google cse
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: bing
+    disabled: false
+    inactive: false
+  - name: wikipedia
+    disabled: false
+    display_type: ["list"]

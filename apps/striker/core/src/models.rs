@@ -1,5 +1,5 @@
-//! The models of this computer: colibri's through the engine host, or an
-//! Ollama set up before there was a choice.
+//! The models of this computer: Striker's own (llama.cpp's or colibri's)
+//! through the engine host, or an Ollama set up before there was a choice.
 
 use std::{path::PathBuf, time::Instant};
 
@@ -7,6 +7,7 @@ use forge_engine::{
     chat::{Backend, Delta},
     host,
     settings::{Choice, Settings, Size},
+    strong::display_name,
 };
 use serde_json::{Value, json};
 
@@ -34,9 +35,13 @@ impl Models for Real {
         Settings::load().installed()
     }
 
+    fn llama_name(&self) -> String {
+        display_name(&Settings::load().llama)
+    }
+
     fn get(&self, which: Use, cancel: &Cancel, progress: &mut dyn FnMut(u64, &str)) -> Result<Session, String> {
         match which {
-            Use::Colibri(size) => {
+            Use::Engine(size) => {
                 let lease = host::lease(&program(), size, cancel, progress)?;
                 Ok(Session { backend: lease.backend.clone(), _held: Some(Box::new(lease)) })
             }
@@ -51,19 +56,20 @@ impl Models for Real {
 }
 
 /// The panel's model for what the rules can't place. It must answer soon, so
-/// only Medium; thinking off.
+/// never the large one; thinking off.
 pub struct Panel {
     pub ollama: Config,
 }
 
 const PANEL: &str = "You are Striker, a helper on a Linux desktop. If the request asks to change something, call the desktop tool; \
-    never invent numbers or names it doesn't contain. Otherwise answer in at most 80 words of plain text, and say so if you are not sure.";
+    never invent numbers or names it doesn't contain. Otherwise answer in at most 80 words of plain text, and say so if you are not sure. \
+    You can't look anything up on the internet here: for news, weather, prices, results or anything else that changes, say that you can't look it up online here.";
 
 const TOO_BIG: &str = "The large model takes a while to load. Continue in the assistant to ask it.";
 
 impl Panel {
-    fn colibri(&self, request: &str, tools: Vec<Value>, cancel: &Cancel, loading: &mut dyn FnMut(u64), chunk: &mut dyn FnMut(&str)) -> Result<Verdict, String> {
-        let lease = host::lease(&program(), Size::Medium, cancel, |seconds, _| loading(seconds))?;
+    fn engine(&self, size: Size, request: &str, tools: Vec<Value>, cancel: &Cancel, loading: &mut dyn FnMut(u64), chunk: &mut dyn FnMut(&str)) -> Result<Verdict, String> {
+        let lease = host::lease(&program(), size, cancel, |seconds, _| loading(seconds))?;
         let messages = [json!({"role": "system", "content": PANEL}), json!({"role": "user", "content": request})];
         let mut any = false;
         let turn = lease
@@ -89,13 +95,14 @@ impl Panel {
 
     fn plan(&self) -> Use {
         match Real.plan(None) {
-            Use::Colibri(_) => Use::Colibri(Size::Medium),
+            Use::Engine(Size::Model) => Use::Engine(Size::Model),
+            Use::Engine(_) => Use::Engine(Size::Medium),
             other => other,
         }
     }
 
-    fn medium() -> Result<(), String> {
-        if Settings::load().medium_model.is_some() { Ok(()) } else { Err(TOO_BIG.into()) }
+    fn ready(size: Size) -> Result<(), String> {
+        if size == Size::Model || Settings::load().medium_model.is_some() { Ok(()) } else { Err(TOO_BIG.into()) }
     }
 
     fn friendly(e: String) -> String {
@@ -109,7 +116,7 @@ impl Brain for Panel {
             Use::Rules => Err(SETUP_LINE.into()),
             Use::Ollama if Settings::load().choice == Choice::Unset => self.ollama.classify(request, cancel).map_err(Self::friendly),
             Use::Ollama => self.ollama.classify(request, cancel),
-            Use::Colibri(_) => Self::medium().and_then(|()| self.colibri(request, vec![tools::desktop_schema()], cancel, loading, chunk)),
+            Use::Engine(size) => Self::ready(size).and_then(|()| self.engine(size, request, vec![tools::desktop_schema()], cancel, loading, chunk)),
         }
     }
 
@@ -117,9 +124,9 @@ impl Brain for Panel {
         match self.plan() {
             Use::Rules => Err(SETUP_LINE.into()),
             Use::Ollama => self.ollama.answer(request, cancel, chunk).map_err(Self::friendly),
-            Use::Colibri(_) => {
-                Self::medium()?;
-                self.colibri(request, Vec::new(), cancel, loading, chunk).map(|_| ())
+            Use::Engine(size) => {
+                Self::ready(size)?;
+                self.engine(size, request, Vec::new(), cancel, loading, chunk).map(|_| ())
             }
         }
     }

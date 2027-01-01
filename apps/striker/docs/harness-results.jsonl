@@ -1,0 +1,8 @@
+{"side":"before","name":"meeting","passed":true,"rounds":2,"seconds":129.0,"fired":[],"failure":null}
+{"side":"after","name":"meeting","passed":true,"rounds":2,"seconds":119.5,"fired":[],"failure":null}
+{"side":"before","name":"h-content","passed":false,"rounds":3,"seconds":155.8,"fired":[],"failure":"bad arguments","note":"searched names only, never inside"}
+{"side":"after","name":"h-content","passed":true,"rounds":4,"seconds":145.7,"fired":["other-way"],"failure":null}
+{"side":"before","name":"content-wifi","passed":false,"rounds":6,"seconds":161.4,"fired":[],"failure":"bad arguments","note":"five searches of names only, never inside"}
+{"side":"after","name":"content-wifi","passed":true,"rounds":4,"seconds":157.7,"fired":["other-way"],"failure":null}
+{"side":"before","name":"h-weekday","passed":false,"rounds":2,"seconds":147.7,"fired":[],"failure":"bad arguments","note":"no pair: asked the calendar for 1 day; the task was ambiguous (it named today's weekday) and has since been fixed"}
+{"side":"after","name":"h-weekday","passed":false,"rounds":2,"seconds":170.9,"fired":[],"failure":"bad arguments","note":"finished just after the model was removed, not counted"}

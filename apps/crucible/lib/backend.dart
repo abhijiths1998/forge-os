@@ -312,7 +312,12 @@ class LiveBackend implements Backend {
 
   @override
   Future<void> openPartitionEditor() async {
-    if (_live) await launch('gparted', const []);
+    if (!_live) return;
+    // As root over Wayland: GParted's own start asks for the password and then
+    // uses X11, which lets no other user in, root neither, and it never opened.
+    final screen = _env['WAYLAND_DISPLAY'] ?? 'wayland-1';
+    final socket = screen.startsWith('/') ? screen : '${_env['XDG_RUNTIME_DIR'] ?? '/run/user/1000'}/$screen';
+    await launch('sudo', ['-n', 'env', 'WAYLAND_DISPLAY=$socket', 'GDK_BACKEND=wayland', 'gparted']);
   }
 
   @override

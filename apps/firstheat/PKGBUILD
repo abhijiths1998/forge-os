@@ -1,7 +1,7 @@
 # Firstheat: Forge OS first-boot onboarding + Keyboard Dojo
 # Built from this directory by apps/build-packages.sh during the ISO build.
 pkgname=firstheat
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 # Was forge-welcome: pacman swaps them in one step, and old and new are never both there.
 replaces=('forge-welcome')

@@ -1,0 +1,526 @@
+{
+  "fit": {
+    "amd-8 | ajax-9b": {
+      "theirs": "runs-fast, 6.9 GB, 26.8 t/s, context 8192",
+      "ours": "runs-well, 6.5 GB, 23.1 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted"
+      ]
+    },
+    "amd-8 | minicpm5-15b": {
+      "theirs": "runs-well, 9.4 GB, 53.9 t/s, context 8192",
+      "ours": "runs-well, 9.2 GB, 39.3 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "card and RAM add up",
+        "2 GB of RAM left free"
+      ]
+    },
+    "amd-8 | ornith-1.5-9b": {
+      "theirs": "runs-fast, 6.9 GB, 26.8 t/s, context 8192",
+      "ours": "runs-well, 6.2 GB, 26.6 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted"
+      ]
+    },
+    "gt-1030 | ajax-9b": {
+      "theirs": "too-big, 6.9 GB, 0.0 t/s, context 8192",
+      "ours": "too-big, 6.5 GB, 0.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "only caching layers counted"
+      ]
+    },
+    "gt-1030 | ornith-1.5-9b": {
+      "theirs": "too-big, 6.9 GB, 0.0 t/s, context 8192",
+      "ours": "too-big, 6.2 GB, 0.0 t/s, context 8192",
+      "because": [
+        "only caching layers counted"
+      ]
+    },
+    "gtx-1650 | ajax-9b": {
+      "theirs": "too-big, 6.9 GB, 0.0 t/s, context 8192",
+      "ours": "too-big, 6.5 GB, 0.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "card and RAM add up",
+        "2 GB of RAM left free",
+        "only caching layers counted"
+      ]
+    },
+    "gtx-1650 | ornith-1.5-9b": {
+      "theirs": "too-big, 6.9 GB, 0.0 t/s, context 8192",
+      "ours": "too-big, 6.2 GB, 0.0 t/s, context 8192",
+      "because": [
+        "1 GB of the card kept free",
+        "card and RAM add up",
+        "2 GB of RAM left free",
+        "only caching layers counted"
+      ]
+    },
+    "gtx-1650 | spark-x2.6-4b": {
+      "theirs": "runs-well, 4.2 GB, 29.7 t/s, context 8192",
+      "ours": "runs-well, 4.2 GB, 22.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "card and RAM add up",
+        "2 GB of RAM left free",
+        "only caching layers counted"
+      ]
+    },
+    "no-card-32 | ajax-9b": {
+      "theirs": "runs-slowly, 6.9 GB, 8.8 t/s, context 8192",
+      "ours": "runs-slowly, 6.5 GB, 8.8 t/s, context 8192",
+      "because": [
+        "real file size",
+        "only caching layers counted"
+      ]
+    },
+    "no-card-32 | ornith-1.5-9b": {
+      "theirs": "runs-slowly, 6.9 GB, 8.8 t/s, context 8192",
+      "ours": "runs-slowly, 6.2 GB, 8.8 t/s, context 8192",
+      "because": [
+        "only caching layers counted"
+      ]
+    },
+    "no-card-8 | ajax-9b": {
+      "theirs": "too-big, 6.9 GB, 0.0 t/s, context 8192",
+      "ours": "too-big, 6.5 GB, 0.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "only caching layers counted"
+      ]
+    },
+    "no-card-8 | ornith-1.5-9b": {
+      "theirs": "too-big, 6.9 GB, 0.0 t/s, context 8192",
+      "ours": "too-big, 6.2 GB, 0.0 t/s, context 8192",
+      "because": [
+        "only caching layers counted"
+      ]
+    },
+    "no-card-8 | spark-x2.6-4b": {
+      "theirs": "runs-well, 4.2 GB, 18.1 t/s, context 8192",
+      "ours": "too-big, 4.2 GB, 0.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "2 GB of RAM left free",
+        "only caching layers counted"
+      ]
+    },
+    "rtx-3060 | ajax-9b": {
+      "theirs": "runs-fast, 6.9 GB, 43.1 t/s, context 8192",
+      "ours": "runs-fast, 6.5 GB, 43.1 t/s, context 8192",
+      "because": [
+        "real file size",
+        "only caching layers counted"
+      ]
+    },
+    "rtx-3060 | ornith-1.5-9b": {
+      "theirs": "runs-fast, 6.9 GB, 43.1 t/s, context 8192",
+      "ours": "runs-fast, 6.2 GB, 43.1 t/s, context 8192",
+      "because": [
+        "only caching layers counted"
+      ]
+    },
+    "rtx-4090 | ajax-9b": {
+      "theirs": "runs-fast, 6.9 GB, 120.6 t/s, context 8192",
+      "ours": "runs-fast, 6.5 GB, 120.6 t/s, context 8192",
+      "because": [
+        "real file size",
+        "only caching layers counted"
+      ]
+    },
+    "rtx-4090 | ornith-1.5-9b": {
+      "theirs": "runs-fast, 6.9 GB, 120.6 t/s, context 8192",
+      "ours": "runs-fast, 6.2 GB, 120.6 t/s, context 8192",
+      "because": [
+        "only caching layers counted"
+      ]
+    },
+    "this-laptop | ajax-9b": {
+      "theirs": "runs-well, 6.9 GB, 19.3 t/s, context 8192",
+      "ours": "runs-slowly, 6.5 GB, 11.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted"
+      ]
+    },
+    "this-laptop | minicpm5-15b": {
+      "theirs": "runs-well, 9.4 GB, 37.3 t/s, context 8192",
+      "ours": "runs-well, 9.2 GB, 27.1 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory"
+      ]
+    },
+    "this-laptop | ornith-1.5-9b": {
+      "theirs": "runs-well, 6.9 GB, 19.3 t/s, context 8192",
+      "ours": "runs-slowly, 6.2 GB, 11.4 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted"
+      ]
+    },
+    "this-laptop | spark-x2.6-4b": {
+      "theirs": "runs-fast, 4.2 GB, 55.4 t/s, context 8192",
+      "ours": "runs-well, 4.2 GB, 36.9 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted"
+      ]
+    },
+    "this-laptop-busy | ajax-9b": {
+      "theirs": "runs-fast, 6.0 GB, 26.8 t/s, context 1024",
+      "ours": "too-big, 6.5 GB, 0.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "card and RAM add up",
+        "2 GB of RAM left free",
+        "only caching layers counted"
+      ]
+    },
+    "this-laptop-busy | ornith-1.5-9b": {
+      "theirs": "runs-fast, 6.0 GB, 26.8 t/s, context 1024",
+      "ours": "too-big, 6.2 GB, 0.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "card and RAM add up",
+        "2 GB of RAM left free",
+        "only caching layers counted"
+      ]
+    },
+    "this-laptop-busy | spark-x2.6-4b": {
+      "theirs": "runs-fast, 4.2 GB, 55.4 t/s, context 8192",
+      "ours": "runs-well, 4.2 GB, 15.0 t/s, context 8192",
+      "because": [
+        "real file size",
+        "1 GB of the card kept free",
+        "free card memory",
+        "card and RAM add up",
+        "only caching layers counted"
+      ]
+    }
+  },
+  "profiles": {
+    "amd-8 | ajax-9b": {
+      "theirs": "quality 16384/q8_0/0, balanced 32768/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "amd-8 | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/12, balanced 131072/q4_0/9, speed 32768/q4_0/6",
+      "ours": "quality 131072/q8_0/16, balanced 32768/q4_0/11, speed 8192/q4_0/10",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "our profile rules"
+      ]
+    },
+    "amd-8 | ornith-1.5-9b": {
+      "theirs": "quality 16384/q8_0/0, balanced 32768/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "amd-8 | spark-x2.6-4b": {
+      "theirs": "quality 32768/q8_0/0, balanced 65536/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "gt-1030 | ajax-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "gt-1030 | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/28, balanced 131072/q4_0/28, speed 32768/q4_0/26",
+      "ours": "quality 8192/q8_0/28 no room, balanced 8192/q4_0/28 no room",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "our profile rules"
+      ]
+    },
+    "gt-1030 | ornith-1.5-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "gt-1030 | spark-x2.6-4b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "gtx-1650 | ajax-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "gtx-1650 | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/25, balanced 131072/q4_0/22, speed 32768/q4_0/19",
+      "ours": "quality 8192/q8_0/22 no room, balanced 8192/q4_0/21 no room",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "our profile rules"
+      ]
+    },
+    "gtx-1650 | ornith-1.5-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "gtx-1650 | spark-x2.6-4b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "no-card-32 | ajax-9b": {
+      "theirs": "none",
+      "ours": "quality 262144/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "they give none without a card"
+      ]
+    },
+    "no-card-32 | minicpm5-15b": {
+      "theirs": "none",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "they give none without a card"
+      ]
+    },
+    "no-card-32 | ornith-1.5-9b": {
+      "theirs": "none",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "they give none without a card"
+      ]
+    },
+    "no-card-32 | spark-x2.6-4b": {
+      "theirs": "none",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "they give none without a card"
+      ]
+    },
+    "no-card-8 | ajax-9b": {
+      "theirs": "none",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "they give none without a card"
+      ]
+    },
+    "no-card-8 | minicpm5-15b": {
+      "theirs": "none",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "they give none without a card"
+      ]
+    },
+    "no-card-8 | ornith-1.5-9b": {
+      "theirs": "none",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "they give none without a card"
+      ]
+    },
+    "no-card-8 | spark-x2.6-4b": {
+      "theirs": "none",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "they give none without a card"
+      ]
+    },
+    "rtx-3060 | ajax-9b": {
+      "theirs": "quality 65536/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "rtx-3060 | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/3, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "our profile rules"
+      ]
+    },
+    "rtx-3060 | ornith-1.5-9b": {
+      "theirs": "quality 65536/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "rtx-3060 | spark-x2.6-4b": {
+      "theirs": "quality 65536/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "rtx-4090 | ajax-9b": {
+      "theirs": "quality 131072/q8_0/0, balanced 262144/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 262144/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    },
+    "rtx-4090 | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "rtx-4090 | ornith-1.5-9b": {
+      "theirs": "quality 131072/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "rtx-4090 | spark-x2.6-4b": {
+      "theirs": "quality 131072/q8_0/0, balanced 131072/q4_0/0, speed 32768/q4_0/0",
+      "ours": "quality 131072/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "this-laptop | ajax-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "this-laptop | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/18, balanced 131072/q4_0/15, speed 32768/q4_0/13",
+      "ours": "quality 131072/q8_0/25, balanced 32768/q4_0/20, speed 8192/q4_0/19",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "our profile rules"
+      ]
+    },
+    "this-laptop | ornith-1.5-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "this-laptop | spark-x2.6-4b": {
+      "theirs": "quality 16384/q8_0/0, balanced 32768/q4_0/0",
+      "ours": "quality 65536/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "our profile rules"
+      ]
+    },
+    "this-laptop-busy | ajax-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "free card memory",
+        "2 GB of RAM left free",
+        "our profile rules"
+      ]
+    },
+    "this-laptop-busy | minicpm5-15b": {
+      "theirs": "quality 131072/q8_0/18, balanced 131072/q4_0/15, speed 32768/q4_0/13",
+      "ours": "quality 8192/q8_0/28 no room, balanced 8192/q4_0/28 no room",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "2 GB of RAM left free",
+        "our profile rules"
+      ]
+    },
+    "this-laptop-busy | ornith-1.5-9b": {
+      "theirs": "quality 8192/q8_0/0, balanced 8192/q4_0/0",
+      "ours": "quality 8192/q8_0/0 no room, balanced 8192/q4_0/0 no room",
+      "because": [
+        "free card memory",
+        "2 GB of RAM left free",
+        "our profile rules"
+      ]
+    },
+    "this-laptop-busy | spark-x2.6-4b": {
+      "theirs": "quality 16384/q8_0/0, balanced 32768/q4_0/0",
+      "ours": "quality 16384/q8_0/0, balanced 32768/q4_0/0, speed 8192/q4_0/0",
+      "because": [
+        "1 GB of the card kept free",
+        "free card memory",
+        "2 GB of RAM left free",
+        "only caching layers counted",
+        "our profile rules"
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/forge-ipc", "crates/forge-engine", "crates/hearth-comp", "crates/hearth-daemon", "crates/hearthctl", "crates/forge-bridge", "crates/hearth-portal", "crates/forge-fetch", "crates/forge-palette", "crates/forge-wallpaper", "crates/forge-livewall", "crates/forge-app-icons", "crates/touchstone"]
+members = ["crates/forge-ipc", "crates/forge-engine", "crates/hearth-comp", "crates/hearth-daemon", "crates/hearthctl", "crates/forge-bridge", "crates/hearth-portal", "crates/forge-fetch", "crates/forge-palette", "crates/forge-wallpaper", "crates/forge-livewall", "crates/forge-app-icons", "crates/touchstone", "crates/forge-models"]
 exclude = ["vendor"]
 
 [workspace.package]
@@ -26,7 +26,12 @@ strip = "debuginfo"
 [profile.dev]
 opt-level = 1
 
-# smithay 0.7.0 with one change (src/wayland/compositor/tree.rs, "Forge:"):
-# buffers a synchronized subsurface replaces go back to the client at once.
+# smithay 0.7.0 with changes, each marked "Forge:" in its source:
+# - buffers a synchronized subsurface replaces go back to the client at once
+#   (wayland/compositor/tree.rs);
+# - XWayland can be started when the first X11 program connects: an X display
+#   opened ahead of its server, a server that ends and is started again
+#   (xwayland/, wayland/xwayland_shell.rs), and the selections set before its
+#   window manager (wayland/selection/).
 [patch.crates-io]
 smithay = { path = "vendor/smithay" }

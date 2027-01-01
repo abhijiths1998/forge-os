@@ -39,6 +39,7 @@ impl Dir {
             colibri: Some(fake()),
             colibri_home: None,
             setup_home: None,
+            llama: None,
             state: self.0.join("state"),
             run: self.0.join("run"),
             relay: striker(),

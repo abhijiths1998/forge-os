@@ -409,3 +409,15 @@ macro_rules! delegate_primary_selection {
         ] => $crate::wayland::selection::primary_selection::PrimarySelectionState);
     };
 }
+
+/// Forge: as `current_client_data_device_selection`, for the primary one.
+pub fn current_client_primary_selection<D>(seat: &Seat<D>) -> Option<Vec<String>>
+where
+    D: SeatHandler + PrimarySelectionHandler + 'static,
+{
+    let data = seat.user_data().get::<RefCell<SeatData<D::SelectionUserData>>>()?.borrow();
+    match data.get_primary_selection()? {
+        OfferReplySource::Client(source) if crate::utils::IsAlive::alive(source) => Some(source.mime_types()),
+        _ => None,
+    }
+}

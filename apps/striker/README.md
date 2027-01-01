@@ -31,9 +31,27 @@ The model may ask for the desktop actions (same limits, questions and Undo),
 for finding and reading files in folders you allow (none at first; hidden,
 private and secret files never), and for the calendar, notes (both asked once)
 and system facts, all read-only. There is no shell, writing, deleting,
-installing, sending or web. Once a conversation holds text from a file, a note,
+installing or sending. Once a conversation holds text from a file, a note,
 the calendar or a window's title, every desktop action waits for your click,
 typed quick commands too.
+
+## Web search
+
+Striker works on this computer. It goes online only when web search is on: off
+as it comes. Turn it on in the assistant's settings, or on the card the
+assistant shows when a question needs the web. New conversations then start
+with it on ("Web on" under the message box turns it off for one), and the
+assistant searches by itself when a question needs it. The panel never does.
+The words of a search go to the search engines the built-in SearXNG asks
+(Google, Wikipedia and others; it runs on this computer, boxed, only while
+used), or to your own SearXNG server, to Wikipedia or to Brave Search (with
+your key, kept in `~/.config/striker/brave.key`, 0600). In a conversation that has read
+private things each search and page waits for a click that shows the exact
+words or address; one that has read from the web asks before changes, and
+before reading your files, notes or calendar again. Requests are made by curl,
+to public https addresses only (your own server may be anywhere; the built-in
+one is reached over a socket file), with no cookies and no proxy. The design
+and its limits: `docs/WEBSEARCH.md` and `docs/SEARXNG.md`.
 
 ## How it works
 
@@ -41,10 +59,10 @@ typed quick commands too.
 `striker serve`, the assistant `striker chat`, and both talk JSON lines.
 
 1. Instant rules (`core/src/rules.rs`): common phrasings, typos, "undo that".
-2. The rest goes to the model: colibri, boxed, started when first needed and
-   stopped after 10 idle minutes, for a game, or by Stop. See
-   `docs/COLIBRI.md`. Medium answers the panel; the assistant offers Medium or
-   Large and never switches by itself. An Ollama set up before there was a
+2. The rest goes to the model: llama.cpp's, as chosen in Mettle, boxed,
+   started when first needed and stopped after 10 idle minutes, for a game, or
+   by Stop. See `docs/COLIBRI.md`. A Medium or Large model installed before
+   keeps working, on colibri; the assistant never switches by itself. An Ollama set up before there was a
    choice keeps working. With no model, a question gets one line saying Mettle
    can set one up.
 3. `core/src/engine.rs` reads the old value, changes it through forge-ipc (the

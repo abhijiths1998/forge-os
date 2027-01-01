@@ -14,7 +14,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
-    assistant::{Answer, Assistant, Places},
+    access::{Access, Source},
+    assistant::{Answer, Assistant, NEVER, Places},
     chats::{Chat, Item},
     desktop::Real,
     models,
@@ -32,10 +33,37 @@ enum In {
     Keep { on: bool },
     Model { model: String },
     Confirm { card: u32, yes: bool },
-    Allow { id: String, yes: bool },
+    /// `words` is a search as the user changed it before saying yes; `never`
+    /// is the offer's "Don't offer again".
+    Allow {
+        id: String,
+        yes: bool,
+        #[serde(default)]
+        words: Option<String>,
+        #[serde(default)]
+        never: bool,
+    },
+    /// Whether web search is offered while it is off.
+    WebOffer { on: bool },
+    /// Web search for this conversation.
+    ChatWeb { on: bool },
     Undo { card: Option<u32> },
     Revoke { what: String },
     AddFolder { path: String },
+    /// Web search's settings; what is left out stays.
+    Web {
+        #[serde(default)]
+        on: Option<bool>,
+        #[serde(default)]
+        source: Option<Source>,
+        #[serde(default)]
+        server: Option<String>,
+        #[serde(default)]
+        fallback: Option<bool>,
+    },
+    WebKey { key: String },
+    WebLook,
+    WebTry,
     Stop,
     EngineStop,
     Mettle,
@@ -83,7 +111,8 @@ pub fn serve() -> std::process::ExitCode {
     let (jobs, work) = mpsc::channel::<Job>();
     let (answers, waited) = mpsc::channel::<Answer>();
     let mut assistant = Assistant::new(Arc::new(Real), Box::new(models::Real), Places::real(), waited, Box::new(|v| send(&v)));
-    let (cancel, waiting) = (assistant.cancel.clone(), assistant.waiting());
+    let (cancel, waiting, edited) = (assistant.cancel.clone(), assistant.waiting(), assistant.edited());
+    let (search, ticked, settings) = (assistant.search(), assistant.search(), Places::real().access);
     let worker = std::thread::spawn(move || {
         assistant.list("");
         assistant.new_chat(true);
@@ -98,11 +127,17 @@ pub fn serve() -> std::process::ExitCode {
                     In::Regenerate { think } => assistant.regenerate(think),
                     In::Delete { id } => assistant.delete(&id),
                     In::Keep { on } => assistant.keep(on),
+                    In::ChatWeb { on } => assistant.chat_web(on),
                     In::Model { model } => assistant.pick(&model),
                     In::Confirm { card, yes } => assistant.confirm(card, yes),
                     In::Undo { card } => assistant.undo(card),
                     In::Revoke { what } => assistant.revoke(&what),
                     In::AddFolder { path } => assistant.add_folder(&path),
+                    In::Web { on, source, server, fallback } => assistant.web_set(on, source, server.as_deref(), fallback),
+                    In::WebKey { key } => assistant.web_key(&key),
+                    In::WebLook => assistant.web_look(),
+                    In::WebTry => assistant.web_try(),
+                    In::WebOffer { on } => assistant.web_offer(on),
                     In::Allow { .. } | In::Stop | In::EngineStop | In::Mettle => {}
                 },
             }
@@ -114,7 +149,11 @@ pub fn serve() -> std::process::ExitCode {
     std::thread::spawn(move || {
         let mut last = json!(null);
         loop {
-            let now = host::peek().map_or_else(|| json!({"state": "off", "model": null, "why": ""}), |s| json!({"state": s["state"], "model": s["model"], "why": s["why"]}));
+            // A game, its idle time, or web search turned off elsewhere.
+            if ticked.running() {
+                ticked.tick(Access::load(&settings).web.builtin_wanted());
+            }
+            let now = host::peek().map_or_else(|| json!({"state": "off", "model": null, "why": ""}), |s| json!({"state": s["state"], "model": s["model"], "why": s["why"], "model_name": s["model_name"], "place": s["place"], "little_memory": s["little_memory"]}));
             if now != last {
                 let mut event = now.clone();
                 event["type"] = json!("engine");
@@ -148,7 +187,11 @@ pub fn serve() -> std::process::ExitCode {
                     send(&json!({"type": "entry", "entry": {"kind": "note", "note": "info", "text": "Mettle isn't installed here yet."}}));
                 }
             }
-            Ok(In::Allow { id, yes }) => {
+            Ok(In::Allow { id, yes, words, never }) => {
+                let words = if never && !yes { Some(NEVER.into()) } else { words };
+                if let Some(words) = words {
+                    *edited.lock().unwrap_or_else(|e| e.into_inner()) = Some((id.clone(), words));
+                }
                 let _ = answers.send(Answer { id, yes });
             }
             Ok(In::Confirm { card, yes }) if waiting_for(&format!("card-{card}")) => {
@@ -166,6 +209,7 @@ pub fn serve() -> std::process::ExitCode {
     // leaves after its idle time. (The watcher still holds a sender, so the
     // worker is not waited for past its current job.)
     cancel.cancel();
+    search.close();
     std::thread::sleep(Duration::from_millis(300));
     drop(worker);
     std::process::ExitCode::SUCCESS

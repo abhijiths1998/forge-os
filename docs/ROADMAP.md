@@ -46,7 +46,9 @@ breaks an everyday action, and the update was installed in a test machine.
 | 21 to 23 Jan | **2.2, flagship** | An assistant that does the work in the real apps: it shows each change first, one undo takes everything back, and it runs on this computer (chosen by the user, 2026-12-30) |
 
 Later flagships proposed: Rewind (go back in time on the whole computer), Try it
-(run anything in a throwaway copy of this computer, then keep or drop it). A
+(run anything in a throwaway copy of this computer, then keep or drop it). Duress
+mode (a second password that opens a sandboxed decoy desktop; asked for by the user,
+2026-12-31, plan in `docs/DURESS.md`). A
 flagship has to be something new, not a feature others have. Dynamic Island is
 a normal weekly feature.
 

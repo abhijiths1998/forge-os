@@ -1,0 +1,11 @@
+# Which models fit this computer, how they would run and about how fast.
+# Translated from Odysseus' hwfit, so AGPL-3.0-or-later; see CREDITS.md.
+[package]
+name = "forge-models"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = "1"

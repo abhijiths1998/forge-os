@@ -49,12 +49,27 @@ pub enum Item {
     Card {
         card: Box<Card>,
     },
+    /// The pages that were really opened for the answer above, shown as
+    /// links. With none opened, the first ones its search `found`.
+    Sources {
+        pages: Vec<Page>,
+        #[serde(default)]
+        found: bool,
+    },
     /// "info", "ask", "warn", "error" or "setup": shown, never sent to the
     /// model.
     Note {
         note: String,
         text: String,
     },
+}
+
+/// A web address of this chat.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Page {
+    pub url: String,
+    #[serde(default)]
+    pub title: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -67,6 +82,24 @@ pub struct Chat {
     /// It holds text from files or elsewhere: every action needs a click.
     #[serde(default)]
     pub tainted: bool,
+    /// Web search is switched on for this conversation, as new ones start; it
+    /// counts only while it is on in the settings.
+    #[serde(default)]
+    pub web: bool,
+    /// The user said no to turning web search on, here.
+    #[serde(default)]
+    pub no_web: bool,
+    /// It holds text from the web: changes need a click, and reading what is
+    /// private asks again. Never cleared.
+    #[serde(default)]
+    pub outside: bool,
+    /// What read_page may open, numbered from 1: results, and addresses the
+    /// user wrote.
+    #[serde(default)]
+    pub found: Vec<Page>,
+    /// What was allowed again since the web's text came in.
+    #[serde(default)]
+    pub again: Vec<String>,
     /// "medium" or "large", once the user picked.
     #[serde(default)]
     pub model: Option<String>,
@@ -85,7 +118,18 @@ pub fn seconds() -> u64 {
 impl Chat {
     pub fn new(keep: bool) -> Self {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-        Chat { id: format!("{nanos}-{}", std::process::id()), title: String::new(), updated: seconds(), keep, tainted: false, model: None, items: Vec::new() }
+        Chat { id: format!("{nanos}-{}", std::process::id()), title: String::new(), updated: seconds(), keep, tainted: false, web: true, no_web: false, outside: false, found: Vec::new(), again: Vec::new(), model: None, items: Vec::new() }
+    }
+
+    /// The number of an address, new or known.
+    pub fn number(&mut self, url: &str, title: &str) -> usize {
+        match self.found.iter().position(|p| p.url == url) {
+            Some(at) => at + 1,
+            None => {
+                self.found.push(Page { url: url.into(), title: title.into() });
+                self.found.len()
+            }
+        }
     }
 
     fn holds(&self, words: &str) -> bool {

@@ -139,6 +139,14 @@ impl Cancel {
         }
     }
 
+    /// Ends the request now running without calling it the user's stop: the
+    /// next one may be made.
+    pub fn cut(&self) {
+        if let Some(c) = self.lock().1.take() {
+            c.shutdown();
+        }
+    }
+
     pub fn reset(&self) {
         *self.lock() = (false, None);
     }

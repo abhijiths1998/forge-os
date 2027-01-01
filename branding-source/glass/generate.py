@@ -323,7 +323,7 @@ def main():
             im.save(OUT / name, optimize=True)
             print("wrote", name)
             if not preview:
-                # 1080p copy for GRUB, Plymouth and Calamares, where size matters.
+                # 1080p copy for GRUB and Plymouth, where size matters.
                 im.resize((1920, 1080), Image.LANCZOS).save(
                     OUT / f"wallpaper-{'dark' if dark else 'light'}-1920x1080.png", optimize=True)
     if preview:

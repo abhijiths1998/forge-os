@@ -1,6 +1,9 @@
 //! What the assistant's model may call, and the check every call goes through.
-//! There is no shell, nothing that writes, deletes, installs, sends or goes
-//! online; what isn't exactly one of these is refused.
+//! There is no shell and nothing that writes, deletes, installs or sends mail
+//! or messages; what isn't exactly one of these is refused. Striker works on
+//! this computer. It goes online only when web search is on, which adds two
+//! tools (`assistant/online.rs`). While it is off there may be one that only
+//! asks the user to turn it on, and sends nothing.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -18,6 +21,24 @@ pub enum Tool {
     SystemFacts,
     Calendar { days: u32 },
     Notes { query: String, name: String },
+    /// These two only while web search is on.
+    WebSearch { query: String },
+    ReadPage { number: usize },
+    /// Only while it is off in the settings.
+    OfferWeb,
+}
+
+/// Where a conversation stands with the web.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
+pub enum Online {
+    /// Off, and the user doesn't want it offered, or said no here.
+    #[default]
+    Never,
+    /// On in the settings, turned off for this conversation.
+    ChatOff,
+    /// Off in the settings: the model may ask the user to turn it on.
+    Offer,
+    On,
 }
 
 fn tool(name: &str, about: &str, properties: Value, required: &[&str]) -> Value {
@@ -54,9 +75,68 @@ pub fn schemas() -> Vec<Value> {
         ),
         tool("read_file", "Read a text file in the home folder. The user is asked before a new folder is read.", json!({"path": text("like ~/Documents/list.txt")}), &["path"]),
         tool("system_facts", "This computer now: time, sound, screen, battery, network, power, memory, disk.", json!({}), &[]),
-        tool("calendar", "The user's coming events, read-only.", json!({"days": {"type": "integer", "description": "how many days ahead, at most 366"}}), &[]),
+        tool("calendar", "The user's coming events, read-only.", json!({"days": {"type": "integer", "description": "how many days ahead to read; 14 if left out, at most 366"}}), &[]),
         tool("notes", "The user's notes, read-only: search them, or read one by name.", json!({"query": text("words to look for"), "name": text("a note's name, to read it")}), &[]),
     ]
+}
+
+/// The longest search.
+pub const QUERY_MAX: usize = 200;
+
+/// What may be searched for: one line of 1 to 200 characters.
+pub fn query(words: &str) -> Result<String, String> {
+    let words = short(words.trim().to_string(), QUERY_MAX, "query")?;
+    if words.is_empty() { Err("Say what to look for.".into()) } else { Ok(words) }
+}
+
+fn web_schemas() -> [Value; 2] {
+    [
+        tool(
+            "web_search",
+            "Search the web: up to 8 results, each with a number, title, address and short text. For weather, news, prices, opening times and anything else that is not on this computer. Never for a sum, for writing, or for what you know for certain.",
+            json!({"query": {"type": "string", "description": "1 to 200 characters on one line"}}),
+            &["query"],
+        ),
+        tool(
+            "read_page",
+            "Read a page: a result of web_search, or an address the user wrote, by its number.",
+            json!({"number": {"type": "integer", "description": "the page's number"}}),
+            &["number"],
+        ),
+    ]
+}
+
+fn offer_schema() -> Value {
+    tool(
+        "offer_web_search",
+        "Show the user a button that turns web search on. Call it when the answer needs the internet: weather, news, prices, anything recent. Nothing is sent.",
+        json!({}),
+        &[],
+    )
+}
+
+/// The tools of a request: the web's two while web search is on, or the one
+/// that offers it.
+pub fn listed(web: Online) -> Vec<Value> {
+    let mut all = schemas();
+    match web {
+        Online::On => all.extend(web_schemas()),
+        Online::Offer => all.push(offer_schema()),
+        Online::Never | Online::ChatOff => {}
+    }
+    all
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Query {
+    query: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Number {
+    number: usize,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +238,9 @@ pub fn parse(name: &str, arguments: &str) -> Result<Tool, String> {
             let n: Note = args(arguments)?;
             Tool::Notes { query: short(n.query, 120, "query")?, name: short(n.name, 200, "name")? }
         }
+        "web_search" => Tool::WebSearch { query: query(&args::<Query>(arguments)?.query)? },
+        "read_page" => Tool::ReadPage { number: args::<Number>(arguments)?.number },
+        "offer_web_search" => args::<Nothing>(arguments).map(|_| Tool::OfferWeb)?,
         _ => return Err("There is no such tool.".into()),
     })
 }
@@ -165,6 +248,25 @@ pub fn parse(name: &str, arguments: &str) -> Result<Tool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_webs_tools_are_listed_only_while_it_is_on() {
+        assert_eq!(listed(Online::Never), schemas());
+        assert_eq!(listed(Online::ChatOff), schemas());
+        let offer = listed(Online::Offer);
+        assert_eq!(offer[..schemas().len()], schemas()[..]);
+        assert_eq!(offer[schemas().len()..].iter().map(|s| s["function"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["offer_web_search"]);
+        assert_eq!(parse("offer_web_search", ""), Ok(Tool::OfferWeb));
+        assert!(parse("offer_web_search", r#"{"turn_on":true}"#).is_err());
+        let on = listed(Online::On);
+        assert_eq!(on[..schemas().len()], schemas()[..]);
+        assert_eq!(on[schemas().len()..].iter().map(|s| s["function"]["name"].as_str().unwrap()).collect::<Vec<_>>(), ["web_search", "read_page"]);
+        assert_eq!(parse("web_search", r#"{"query":" rain "}"#), Ok(Tool::WebSearch { query: "rain".into() }));
+        assert_eq!(parse("read_page", r#"{"number":2}"#), Ok(Tool::ReadPage { number: 2 }));
+        for (name, arguments) in [("web_search", r#"{"query":""}"#), ("web_search", r#"{"query":"a\nb"}"#), ("web_search", r#"{"query":"x","source":"brave"}"#), ("read_page", r#"{"url":"https://x.org"}"#), ("read_page", r#"{"number":-1}"#), ("web_on", "{}")] {
+            assert!(parse(name, arguments).is_err(), "{name} {arguments}");
+        }
+    }
 
     #[test]
     fn only_the_listed_calls_with_the_listed_arguments() {

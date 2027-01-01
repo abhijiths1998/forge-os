@@ -1,9 +1,8 @@
 # Crucible
 
-Forge OS's own setup program: it installs the live system onto a disk. It is
-meant to replace Calamares, which stays on the ISO until Crucible has passed
-every case in the virtual machine (see
-`docs/design/setup-permissions/PLAN-crucible.md`).
+Forge OS's own setup program: it installs the live system onto a disk. It
+replaced Calamares on the ISO in 2.1.1. What it had to pass is in
+`docs/design/setup-permissions/PLAN-crucible.md`.
 
 ## Parts
 

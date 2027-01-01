@@ -1,35 +1,42 @@
-//! X11 apps, through XWayland: started with the compositor, its window
-//! manager side here. X11 windows go into the same space as Wayland ones
+//! X11 apps, through XWayland: started when the first X11 program connects
+//! (the display and its sockets are Hearth's from login), its window manager
+//! side here. X11 windows go into the same space as Wayland ones
 //! and get the same treatment (placement, Forge title bar unless they draw
 //! their own, minimise, maximise, fullscreen); their menus and tooltips
 //! (override-redirect windows) sit where the app puts them.
 
 use std::{
     os::{
-        fd::OwnedFd,
+        fd::{AsFd, OwnedFd},
         linux::net::SocketAddrExt,
         unix::{
             fs::MetadataExt,
-            net::{SocketAddr, UnixStream},
+            net::{SocketAddr, UnixListener, UnixStream},
         },
     },
     path::Path,
     process::Stdio,
+    time::{Duration, Instant},
 };
 
 use smithay::{
     desktop::Window,
+    reexports::calloop::{
+        Interest, Mode, PostAction, RegistrationToken,
+        generic::Generic,
+        timer::{TimeoutAction, Timer},
+    },
     utils::{Logical, Rectangle},
     wayland::{
         selection::{
             SelectionTarget,
-            data_device::{clear_data_device_selection, current_data_device_selection_userdata, request_data_device_client_selection, set_data_device_selection},
-            primary_selection::{clear_primary_selection, current_primary_selection_userdata, request_primary_client_selection, set_primary_selection},
+            data_device::{clear_data_device_selection, current_client_data_device_selection, current_data_device_selection_userdata, request_data_device_client_selection, set_data_device_selection},
+            primary_selection::{clear_primary_selection, current_client_primary_selection, current_primary_selection_userdata, request_primary_client_selection, set_primary_selection},
         },
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
-        X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
+        X11Display, X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler,
         xwm::{Reorder, ResizeEdge as X11ResizeEdge, XwmId},
     },
 };
@@ -57,6 +64,23 @@ enum Socket {
     Answers,
     /// Nobody listens; `ours`: the file is this user's to remove.
     Dead { ours: bool },
+}
+
+/// Closes the connections waiting on the display.
+fn turn_away(display: &X11Display) -> std::io::Result<()> {
+    for socket in display.sockets() {
+        let listener = UnixListener::from(socket.as_fd().try_clone_to_owned()?);
+        listener.set_nonblocking(true)?;
+        // No more than the queue holds: one that keeps coming can't keep us.
+        for _ in 0..256 {
+            if listener.accept().is_err() {
+                break;
+            }
+        }
+        // The next server gets it as it was.
+        listener.set_nonblocking(false)?;
+    }
+    Ok(())
 }
 
 /// A display is taken only when nothing of a live server is there: smithay
@@ -90,39 +114,246 @@ fn socket_of(path: &Path) -> Socket {
 }
 
 fn free_display(display: u32) -> bool {
+    // A display somebody holds is not even connected to: that would start a
+    // server that waits for its first client.
+    let lock = lock_of(display);
+    if lock == Lock::Held {
+        return false;
+    }
     let path = format!("/tmp/.X11-unix/X{display}");
     let abstract_answers = SocketAddr::from_abstract_name(path.as_bytes()).is_ok_and(|a| UnixStream::connect_addr(&a).is_ok());
-    display_free(lock_of(display), socket_of(Path::new(&path)), abstract_answers)
+    display_free(lock, socket_of(Path::new(&path)), abstract_answers)
+}
+
+/// Failures in a row after which Hearth stops offering X11.
+const TRIES: u32 = 3;
+/// A server that ran this long did not fail.
+const RAN: Duration = Duration::from_secs(30);
+/// How long a new one has to get ready; who connected waits meanwhile.
+const READY_IN: Duration = Duration::from_secs(60);
+
+/// Hearth's X display, with or without a server on it.
+pub struct XServer {
+    display: X11Display,
+    /// The listening sockets, watched while no server runs.
+    watching: Vec<RegistrationToken>,
+    /// The server's event source, while one runs.
+    running: Option<RegistrationToken>,
+    /// Ends a server that never gets ready.
+    deadline: Option<RegistrationToken>,
+    since: Instant,
+    failures: u32,
+}
+
+fn installed(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
 impl Forge {
+    /// Takes an X display, so that `DISPLAY` is right from the first program.
+    /// XWayland itself starts when somebody connects to it.
     pub fn start_xwayland(&mut self) {
+        if !installed("Xwayland") {
+            tracing::warn!("no XWayland (X11 apps won't run): Xwayland is not installed");
+            return;
+        }
         let mut error = std::io::Error::other("no free X display");
-        let spawned = (0..=32).filter(|d| free_display(*d)).find_map(|display| {
-            XWayland::spawn(&self.display_handle, Some(display), std::iter::empty::<(String, String)>(), true, Stdio::null(), Stdio::null(), |_| ())
-                .map_err(|e| error = e)
-                .ok()
-        });
-        let Some((xwayland, client)) = spawned else {
+        let display = (0..=32)
+            .filter(|d| free_display(*d))
+            .find_map(|d| X11Display::open(d, true).map_err(|e| error = e).ok());
+        let Some(display) = display else {
             tracing::warn!("no XWayland (X11 apps won't run): {error}");
             return;
+        };
+        self.xdisplay = Some(display.display_number());
+        tracing::info!("X11 display :{} open; XWayland starts on first use", self.xdisplay.unwrap_or_default());
+        self.x_server = Some(XServer { display, watching: Vec::new(), running: None, deadline: None, since: Instant::now(), failures: 0 });
+        self.watch_x11();
+    }
+
+    /// Waits for an X11 program to connect.
+    fn watch_x11(&mut self) {
+        let Some(x) = self.x_server.as_mut() else { return };
+        for socket in x.display.sockets() {
+            let watched = socket.as_fd().try_clone_to_owned().and_then(|fd| {
+                self.loop_handle
+                    .insert_source(Generic::new(fd, Interest::READ, Mode::Level), |_, _, state| {
+                        state.wake_xwayland();
+                        Ok(PostAction::Continue)
+                    })
+                    .map_err(|e| std::io::Error::other(e.error.to_string()))
+            });
+            match watched {
+                Ok(token) => x.watching.push(token),
+                Err(e) => tracing::warn!("X11 socket not watched: {e}"),
+            }
+        }
+        if x.watching.is_empty() {
+            self.give_up_x11();
+        }
+    }
+
+    /// Somebody connected: starts XWayland. The connection stays in the
+    /// socket's queue until it is accepted there.
+    fn wake_xwayland(&mut self) {
+        let Some(x) = self.x_server.as_mut() else { return };
+        // Both sockets may speak at once.
+        if x.watching.is_empty() {
+            return;
+        }
+        // Before anything else: they stay readable until XWayland accepts.
+        for token in x.watching.drain(..) {
+            self.loop_handle.remove(token);
+        }
+        x.since = Instant::now();
+        let spawned = XWayland::spawn_on(&self.display_handle, &x.display, std::iter::empty::<(String, String)>(), Stdio::null(), Stdio::null(), |_| ());
+        let (xwayland, client) = match spawned {
+            Ok(s) => s,
+            Err(e) => return self.x11_failed(&format!("didn't start: {e}")),
         };
         let inserted = self.loop_handle.insert_source(xwayland, move |event, _, state| match event {
             XWaylandEvent::Ready { x11_socket, display_number } => {
                 match X11Wm::start_wm(state.loop_handle.clone(), x11_socket, client.clone()) {
                     Ok(wm) => {
                         state.xwm = Some(wm);
-                        state.xdisplay = Some(display_number);
+                        if let Some(token) = state.x_server.as_mut().and_then(|x| x.deadline.take()) {
+                            state.loop_handle.remove(token);
+                        }
+                        state.selections_to_x11();
                         tracing::info!("XWayland on :{display_number}");
                     }
-                    Err(e) => tracing::warn!("X11 window manager didn't start: {e}"),
+                    Err(e) => state.x11_failed(&format!("no window manager: {e}")),
                 }
             }
-            XWaylandEvent::Error => tracing::warn!("XWayland failed to start"),
+            XWaylandEvent::Error => state.x11_failed("ended while starting"),
         });
-        if let Err(e) = inserted {
-            tracing::warn!("XWayland not watched: {e}");
+        match inserted {
+            Ok(token) => x.running = Some(token),
+            Err(e) => {
+                let e = e.error.to_string();
+                return self.x11_failed(&format!("not watched: {e}"));
+            }
         }
+        x.deadline = self
+            .loop_handle
+            .insert_source(Timer::from_duration(READY_IN), |_, _, state| {
+                if let Some(x) = state.x_server.as_mut() {
+                    // This timer goes with its return.
+                    x.deadline = None;
+                    state.x11_failed("not ready in time");
+                }
+                TimeoutAction::Drop
+            })
+            .ok();
+    }
+
+    /// The clipboard and primary selection as they are: the window manager
+    /// hears only of those set after it began.
+    fn selections_to_x11(&mut self) {
+        let clipboard = current_client_data_device_selection(&self.seat).map(|m| (SelectionTarget::Clipboard, m));
+        let primary = current_client_primary_selection(&self.seat).map(|m| (SelectionTarget::Primary, m));
+        let Some(xwm) = self.xwm.as_mut() else { return };
+        for (target, mime_types) in clipboard.into_iter().chain(primary) {
+            if let Err(e) = xwm.new_selection(target, Some(mime_types)) {
+                tracing::warn!("X11 clipboard: {e}");
+            }
+        }
+    }
+
+    /// Takes away what there is of the server: the process (it ends when its
+    /// Wayland connection does), its window manager, its windows.
+    fn stop_xwayland(&mut self) {
+        if let Some(x) = self.x_server.as_mut() {
+            for token in x.deadline.take().into_iter().chain(x.running.take()) {
+                self.loop_handle.remove(token);
+            }
+        }
+        let Some(xwm) = self.xwm.take() else { return };
+        xwm.end(&self.loop_handle);
+        self.forget_x11_windows();
+        // What an X11 program had copied is gone with it.
+        if current_data_device_selection_userdata(&self.seat).is_some() {
+            clear_data_device_selection(&self.display_handle, &self.seat);
+        }
+        if current_primary_selection_userdata(&self.seat).is_some() {
+            clear_primary_selection(&self.display_handle, &self.seat);
+        }
+        self.x_clipboard = None;
+    }
+
+    fn forget_x11_windows(&mut self) {
+        let gone: Vec<Window> = self.all_windows().filter(|w| w.x11_surface().is_some()).cloned().collect();
+        let typed_into = matches!(self.seat.get_keyboard().and_then(|k| k.current_focus()), Some(crate::focus::KbFocus::X11(_)));
+        for window in &gone {
+            self.space.unmap_elem(window);
+            if self.minimized.contains(window) {
+                self.show_orphan(window);
+            }
+        }
+        self.minimized.retain(|w| w.x11_surface().is_none());
+        self.offscreen.retain(|w| w.x11_surface().is_none());
+        self.ghosts.retain(|g| g.window().is_none_or(|w| w.x11_surface().is_none()));
+        self.relayout();
+        if typed_into {
+            match self.top_window() {
+                Some(top) => self.focus_window(&top),
+                None => {
+                    let keyboard = self.seat.get_keyboard().unwrap();
+                    keyboard.set_focus(self, None, smithay::utils::SERIAL_COUNTER.next_serial());
+                }
+            }
+        }
+        self.ipc_changed();
+    }
+
+    /// XWayland didn't come up. Those waiting for it are turned away, so that
+    /// they fail rather than hang, and a later one may try again.
+    fn x11_failed(&mut self, why: &str) {
+        tracing::warn!("XWayland {why}");
+        self.stop_xwayland();
+        if let Some(x) = self.x_server.as_ref()
+            && let Err(e) = turn_away(&x.display)
+        {
+            tracing::warn!("X11 programs left waiting: {e}");
+            return self.give_up_x11();
+        }
+        self.count_x11_failure();
+    }
+
+    /// A running XWayland ended (a crash, or killed).
+    fn xwayland_ended(&mut self) {
+        tracing::warn!("XWayland ended; it starts again on next use");
+        let ran = self.x_server.as_ref().is_some_and(|x| x.since.elapsed() >= RAN);
+        self.stop_xwayland();
+        match self.x_server.as_mut() {
+            Some(x) if ran => {
+                x.failures = 0;
+                self.watch_x11();
+            }
+            _ => self.count_x11_failure(),
+        }
+    }
+
+    fn count_x11_failure(&mut self) {
+        let Some(x) = self.x_server.as_mut() else { return };
+        x.failures += 1;
+        if x.failures >= TRIES {
+            tracing::warn!("XWayland failed {TRIES} times: no X11 until the next login");
+            self.give_up_x11();
+        } else {
+            self.watch_x11();
+        }
+    }
+
+    /// Closes the display: programs get a refusal, new ones no `DISPLAY`.
+    fn give_up_x11(&mut self) {
+        self.stop_xwayland();
+        if let Some(mut x) = self.x_server.take() {
+            for token in x.watching.drain(..) {
+                self.loop_handle.remove(token);
+            }
+        }
+        self.xdisplay = None;
     }
 
     fn x11_window(&self, surface: &X11Surface) -> Option<Window> {
@@ -341,6 +572,12 @@ impl XwmHandler for Forge {
     fn move_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32) {
         if let Some(window) = self.x11_window(&surface).filter(|w| self.x11_may_come_forward(w)) {
             grabs::start_move(self, &window, smithay::utils::SERIAL_COUNTER.next_serial());
+        }
+    }
+
+    fn disconnected(&mut self, xwm: XwmId) {
+        if self.xwm.as_ref().is_some_and(|w| w.id() == xwm) {
+            self.xwayland_ended();
         }
     }
 

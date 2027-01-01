@@ -113,7 +113,9 @@ impl XWaylandShellState {
 
     /// Retrieves the surface for a given serial.
     pub fn surface_for_serial(&self, serial: u64) -> Option<WlSurface> {
-        self.by_serial.get(&serial).cloned()
+        // Forge: not a surface of a server that has ended; the next one
+        // counts its serials from the start again.
+        self.by_serial.get(&serial).filter(|s| s.is_alive()).cloned()
     }
 }
 

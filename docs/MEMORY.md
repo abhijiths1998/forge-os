@@ -105,8 +105,67 @@ laptop. An estimate, not a measurement of a booted image:
 | NVIDIA driver and other pages no counter owns | unknown; 1.2-1.9 GB with today's apps open |
 
 So expect about 1.4 GB plus whatever the driver holds at idle. Lazy Xwayland
-and on-demand Tongs would take about 0.2 GB off. To settle it, boot the 2.0
+and on-demand Tongs would take about 0.2 GB off (Xwayland is done in 2.1.1,
+below). To settle it, boot the 2.0
 image and run `measure-idle.sh` with nothing opened.
+
+## 2.1.1: XWayland starts on first use (measured 2027-01-01)
+
+Hearth opens the X display at login and starts XWayland when the first X11
+program connects. Headless rig with the session's helpers
+(`measure-idle.sh --rig --helpers`), 30 s idle, three fresh desktops each,
+release builds of 1e0da6c (before) and of this change.
+
+| Whole desktop, idle | before | after |
+|---|---|---|
+| PSS, MB | 665, 670, 676 | 599, 591, 588 |
+| private, MB | 622, 627, 633 | 559, 552, 549 |
+
+Xwayland itself was 77-78 MB PSS (swap 0). The price is paid once, by the
+first X11 program, ms from starting it to Hearth listing its window, five
+fresh desktops each:
+
+| Program | before | after |
+|---|---|---|
+| bare X11 window | 52, 81, 117, 18, 21 | 342, 413, 378, 408, 403 |
+| `zenity --info` (GTK 4) | 478, 349, 536, 727, 789 | 654, 804, 619, 680, 780 |
+
+Run by hand with a login's environment, none of these started it: the shell,
+at-spi, the portals, kdeconnectd, the polkit agent, udiskie, Tongs, Firesteel,
+Daymark, Forge Control, gnome-keyring, the clipboard helpers, the live
+wallpaper, and pamac-tray without its autostart entry's `GDK_BACKEND=x11` (the
+entry is kept out of a Forge session). Not tried: a real login, PipeWire with
+`pipewire-x11-bell` (not in the image), and a VMware guest, whose
+`vmware-user` autostart is an X11 program and would start it at once.
+
+## 2.1.1: Daymark and Firesteel no longer stay loaded (measured 2027-01-01)
+
+Headless rig, PSS + SwapPss from smaps_rollup, 30 s after a hidden start with
+the caches filled by an earlier run, three runs each. The figures match the
+live computer's (87, 101, 60).
+
+| Hidden process | before | after |
+|---|---|---|
+| Firesteel | 86, 86, 86 | none: not started at login, quits 60 s after it is hidden |
+| Daymark | 110, 110, 106 | 0.8, 0.8, 0.8: waiting process, no Flutter or GTK mapped |
+
+A very first start, with no shader cache yet, is larger: before, 137-145 for
+Firesteel and 173-176 for Daymark. While its window is open, and for a minute
+after, Daymark is the same size as before. It also runs in full for about a
+minute for each reminder, once a day, and with subscriptions every hour.
+
+Tongs, measured only, nothing changed. Time from running `tongs clipboard` to
+the panel drawn, empty history, load 0.3-0.5 over the last minute (the rig, not
+a real login; the disk cache was warm):
+
+| | ms, five tries |
+|---|---|
+| cold (not running) | 654, 676, 651, 647, 656 |
+| resident, hidden | 174 (first opening), 51, 53, 52, 60 |
+
+Resident and hidden it holds 75, 75, 77 (caches filled), 133, 133, 133 on a
+very first start, and 95 after five openings. Starting it on first use would
+save that and cost about 0.6 s on each first opening.
 
 ## The user's own programs
 

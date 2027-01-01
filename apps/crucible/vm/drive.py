@@ -277,8 +277,8 @@ def credential(name, text):
 
 
 def boot(windows=False, tag="boot", password=None, last=False):
-    """Boots the installed disk alone. `windows` picks the menu's last entry,
-    Windows, whose loader here is the UEFI shell; `last` picks it too, for an
+    """Boots the installed disk alone. `windows` picks the menu's second
+    entry, Windows, whose loader here is the UEFI shell; `last` picks the last, an
     entry guest.py added there."""
     extra = disk(f"{run}/disk.img", "TARGET1", BUS, 0)
     extra += credential("systemd.extra-unit.crucible-report.service", REPORT)
@@ -294,10 +294,14 @@ def boot(windows=False, tag="boot", password=None, last=False):
     try:
         if windows or last:
             # End, over and over: whenever the menu appears it takes one, which
-            # stops its countdown on the last entry.
+            # stops its countdown on the last entry. Windows is right after Forge OS.
             for _ in range(40):
                 q.cmd("send-key", keys=[{"type": "qcode", "data": "end"}])
                 time.sleep(0.4)
+            if windows:
+                for key in ("home", "down"):
+                    q.cmd("send-key", keys=[{"type": "qcode", "data": key}])
+                    time.sleep(0.4)
             q.shot(f"{W}/shots/{scenario}-{tag}-menu.png")
             q.cmd("send-key", keys=[{"type": "qcode", "data": "ret"}])
         start = time.time()

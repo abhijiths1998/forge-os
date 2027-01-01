@@ -123,6 +123,8 @@ pub struct Forge {
     pub udev: Option<crate::udev::Udev>,
     /// X11 apps: the window manager side of XWayland, and its display.
     pub xwm: Option<smithay::xwayland::X11Wm>,
+    /// The display itself, and the XWayland on it if one runs.
+    pub x_server: Option<crate::xwayland::XServer>,
     pub xdisplay: Option<u32>,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     #[allow(dead_code)]
@@ -356,6 +358,7 @@ impl Forge {
             dmabuf: None,
             udev: None,
             xwm: None,
+            x_server: None,
             xdisplay: None,
             xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh),
             screencopy_state: crate::capture::ScreencopyState::new(&dh),

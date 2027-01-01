@@ -1,19 +1,24 @@
 # Mettle: the models of Forge's AI assistant. Built from this directory by
-# apps/build-packages.sh during the ISO build.
+# apps/build-packages.sh during the ISO build, with forge-models (what fits
+# this computer) from de/.
 pkgname=mettle
 pkgver=1.0.0
 pkgrel=1
 pkgdesc="Mettle: get, check, move and remove the AI assistant's models"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
-license=('GPL-3.0-or-later')
+# forge-models is translated from Odysseus (de/crates/forge-models/CREDITS.md).
+license=('GPL-3.0-or-later AND AGPL-3.0-or-later')
 depends=('gtk3' 'glib2' 'forge-groups')
 optdepends=('striker: talk to the assistant, stop it and test its speed')
-makedepends=('flutter-bin' 'cmake' 'ninja' 'clang' 'pkgconf')
+makedepends=('flutter-bin' 'cargo' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
 
 build() {
     cd "${startdir}"
+    # The folder, quoted alone: the release takes all of it as this package's source.
+    cargo build --release --locked --manifest-path "${startdir}/../../de/crates/forge-models"/Cargo.toml \
+        --target-dir build/cargo
     # Keep the whole icon font (Hallmark found tree-shaking drops glyphs).
     flutter build linux --release --no-tree-shake-icons
 }
@@ -23,6 +28,11 @@ package() {
     install -d "${pkgdir}/usr/lib/${pkgname}" "${pkgdir}/usr/bin"
     cp -r build/linux/x64/release/bundle/. "${pkgdir}/usr/lib/${pkgname}/"
     ln -s "/usr/lib/${pkgname}/mettle" "${pkgdir}/usr/bin/mettle"
+    install -Dm755 build/cargo/release/forge-models "${pkgdir}/usr/bin/forge-models"
+    install -Dm644 "${startdir}/../../de/crates/forge-models/CREDITS.md" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/CREDITS.md"
+    install -Dm644 "${startdir}/../../de/crates/forge-models/LICENSE.AGPL-3.0" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.AGPL-3.0"
     install -Dm644 data/org.forgeos.mettle.desktop \
         "${pkgdir}/usr/share/applications/org.forgeos.mettle.desktop"
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"

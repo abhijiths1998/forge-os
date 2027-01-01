@@ -15,7 +15,7 @@ RUN pacman -Syu --noconfirm --needed archiso git \
 # `Include = /etc/pacman.d/chaotic-mirrorlist` file must already exist on
 # this filesystem, and pacstrap verifies package signatures against this
 # container's pacman keyring. Without this, pacstrap fails outright on any
-# chaotic-aur-only package (e.g. calamares, proton-ge-custom) in
+# chaotic-aur-only package (e.g. proton-ge-custom) in
 # packages.x86_64.
 RUN pacman-key --init \
     && pacman-key --populate archlinux \
@@ -25,41 +25,10 @@ RUN pacman-key --init \
         'https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-keyring.pkg.tar.zst' \
         'https://cdn-mirror.chaotic.cx/chaotic-aur/chaotic-mirrorlist.pkg.tar.zst'
 
-# The AUR build leaves the packagechooser module out, and setup's tier page
-# (etc/calamares/settings.conf) is one: without it Calamares refuses to start.
-#
-# calamares itself is on neither the official repos nor Chaotic-AUR (every
-# distro that uses it ships its own build in its own repo), so build it once
-# here from its AUR PKGBUILD and serve it from a local file:// repo that
-# profile/pacman.conf points pacstrap at during the ISO build. What only its
-# build needs goes again in the same step.
-RUN pacman -Syu --noconfirm --needed \
-        extra-cmake-modules kcoreaddons kpmcore libpwquality \
-        qt6-declarative qt6-svg yaml-cpp libglvnd ninja qt6-tools \
-        qt6-translations cmake \
-    && useradd -m builder \
-    && su builder -c ' \
-        set -e; \
-        cd /tmp; \
-        git clone --depth 1 https://aur.archlinux.org/calamares.git; \
-        cd calamares; \
-        sed -i "/^ *packagechooser$/d" PKGBUILD; \
-        test "$(grep -cx " *packagechooser" PKGBUILD)" = 0; \
-        makepkg --noconfirm --skippgpcheck \
-    ' \
-    && mkdir -p /var/cache/forge-os-local-repo \
-    && cp /tmp/calamares/*.pkg.tar.zst /var/cache/forge-os-local-repo/ \
-    && repo-add /var/cache/forge-os-local-repo/forge-os-local.db.tar.gz \
-        /var/cache/forge-os-local-repo/*.pkg.tar.zst \
-    && userdel -r builder \
-    && pacman -Rns --noconfirm \
-        extra-cmake-modules kcoreaddons kpmcore libpwquality \
-        qt6-svg yaml-cpp qt6-tools \
-    && rm -rf /tmp/calamares /var/cache/pacman/pkg/*
-
 # WhiteSur icons (https://github.com/vinceliuice/WhiteSur-icon-theme), the
 # app icons Forge Glass uses: not on Chaotic-AUR either, so built from AUR
-# the same way as calamares. An asset package, so this is fast.
+# and served from a local file:// repo that profile/pacman.conf points pacstrap
+# at. An asset package, so this is fast.
 # TERM must be set: WhiteSur's install.sh calls `setterm` for its spinner
 # animation, which fails outright (aborting under set -e) with no TTY/TERM,
 # as Docker RUN steps have.
@@ -73,6 +42,7 @@ RUN pacman -Syu --noconfirm --needed gtk-update-icon-cache \
         cd whitesur-icon-theme; \
         makepkg --noconfirm --skippgpcheck \
     ' \
+    && mkdir -p /var/cache/forge-os-local-repo \
     && cp /tmp/whitesur-icon-theme/*.pkg.tar.zst /var/cache/forge-os-local-repo/ \
     && repo-add /var/cache/forge-os-local-repo/forge-os-local.db.tar.gz \
         /var/cache/forge-os-local-repo/*.pkg.tar.zst \
@@ -101,7 +71,8 @@ RUN cd /var/cache/forge-os-local-repo \
 # for Forge's games (packages/forge-games); Neovim, git and tree-sitter for
 # Smithy's parsers (packages/smithy); Emacs and enchant for Forge
 # Emacs (packages/drophammer: byte-compiling, jinx's module); GTK4, VTE and
-# gtk4-layer-shell and json-glib for Meniscus; rsync for Crucible's tests. A layer of its own so a Flutter or Qt
+# gtk4-layer-shell and json-glib for Meniscus; rsync for Crucible's tests;
+# Python to compile the SearXNG of packages/forge-search. A layer of its own so a Flutter or Qt
 # update only redoes this.
 # Flutter is the official release, pinned: the shell depends on the engine's
 # insides (de/shell/linux/runner/CMakeLists.txt), and Chaotic-AUR's flutter-bin
@@ -116,7 +87,7 @@ RUN grep -q "^\[chaotic-aur\]" /etc/pacman.conf \
         qt6-base qt6-webengine \
         sdl2 mesa imagemagick jq neovim tree-sitter-cli \
         gtk4 vte4 gtk4-layer-shell json-glib meson \
-        rust seatd libinput libxkbcommon libpulse pam \
+        rust seatd libinput libxkbcommon libpulse pam python \
         emacs-nox enchant rsync \
     && rm -rf /var/cache/pacman/pkg/*
 

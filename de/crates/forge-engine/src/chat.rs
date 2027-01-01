@@ -14,6 +14,9 @@ pub enum Backend {
     /// colibri's server. `think` lets the model reason before it answers:
     /// better on hard questions, many times the tokens.
     Colibri { address: Address, key: String, model: String, think: bool },
+    /// llama.cpp's server. `report` is where the engine host is to hear how
+    /// fast the answers were written.
+    Llama { address: Address, key: String, model: String, think: bool, report: Option<std::path::PathBuf> },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,12 +35,15 @@ pub struct Turn {
     pub cut: bool,
     /// Tokens written, if the engine said.
     pub tokens: Option<u64>,
+    /// llama.cpp's `timings`.
+    pub tokens_per_second: Option<f64>,
 }
 
 pub enum Delta<'a> {
     Text(&'a str),
-    /// The model is thinking; what it thinks isn't shown.
-    Thinking,
+    /// The model is thinking. What it thinks isn't shown; it is passed so that
+    /// a caller can tell when it goes round in circles.
+    Thinking(&'a str),
 }
 
 const MAX_TEXT: usize = 1 << 17;
@@ -72,6 +78,13 @@ fn for_ollama(messages: &[Value]) -> Vec<Value> {
 }
 
 impl Backend {
+    /// Thinking on or off from the next turn; Ollama's models decide alone.
+    pub fn set_think(&mut self, on: bool) {
+        if let Backend::Colibri { think, .. } | Backend::Llama { think, .. } = self {
+            *think = on;
+        }
+    }
+
     pub fn chat(&self, messages: &[Value], tools: &[Value], cancel: &Cancel, on: &mut dyn FnMut(Delta)) -> Result<Turn, String> {
         let mut turn = Turn::default();
         match self {
@@ -87,8 +100,8 @@ impl Backend {
                 let mut done = false;
                 http::request(address.clone(), "POST", "/api/chat", &body.to_string(), Duration::from_secs(300), Some(cancel), |v| {
                     let m = &v["message"];
-                    if m["thinking"].as_str().is_some_and(|t| !t.is_empty()) {
-                        on(Delta::Thinking);
+                    if let Some(t) = m["thinking"].as_str().filter(|t| !t.is_empty()) {
+                        on(Delta::Thinking(t));
                     }
                     add(&mut turn, m["content"].as_str().unwrap_or(""), on);
                     for c in m["tool_calls"].as_array().into_iter().flatten().take(MAX_CALLS.saturating_sub(turn.calls.len())) {
@@ -106,7 +119,8 @@ impl Backend {
                     return Err("it stopped in the middle".into());
                 }
             }
-            Backend::Colibri { address, key, model, think } => {
+            Backend::Colibri { address, key, model, think } | Backend::Llama { address, key, model, think, .. } => {
+                let llama = matches!(self, Backend::Llama { .. });
                 let mut body = json!({
                     "model": model,
                     "messages": messages,
@@ -118,8 +132,14 @@ impl Backend {
                     "temperature": if *think { 1.0 } else { 0.7 },
                     "top_p": if *think { 0.95 } else { 0.8 },
                     "top_k": 20,
-                    "enable_thinking": think,
                 });
+                if llama {
+                    // Passed to the model's chat template, per request.
+                    body["chat_template_kwargs"] = json!({"enable_thinking": think});
+                    body["cache_prompt"] = json!(true);
+                } else {
+                    body["enable_thinking"] = json!(think);
+                }
                 if !tools.is_empty() {
                     body["tools"] = json!(tools);
                 }
@@ -146,10 +166,14 @@ impl Backend {
                         return Err(e["message"].as_str().unwrap_or("the engine failed").chars().take(200).collect());
                     }
                     turn.tokens = v["usage"]["completion_tokens"].as_u64().or(turn.tokens);
+                    // llama.cpp's own measure; a few tokens say nothing.
+                    if v["timings"]["predicted_n"].as_u64() >= Some(8) {
+                        turn.tokens_per_second = v["timings"]["predicted_per_second"].as_f64().or(turn.tokens_per_second);
+                    }
                     let choice = &v["choices"][0];
                     let d = &choice["delta"];
-                    if d["reasoning_content"].is_string() {
-                        on(Delta::Thinking);
+                    if let Some(t) = d["reasoning_content"].as_str() {
+                        on(Delta::Thinking(t));
                     }
                     add(&mut turn, d["content"].as_str().unwrap_or(""), on);
                     for c in d["tool_calls"].as_array().into_iter().flatten() {
@@ -188,6 +212,9 @@ impl Backend {
                         c.id = format!("call_{i}");
                     }
                     turn.calls.push(c);
+                }
+                if let (Backend::Llama { report: Some(to), .. }, Some(rate)) = (self, turn.tokens_per_second) {
+                    crate::host::measured(to, rate);
                 }
             }
         }

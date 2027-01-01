@@ -303,7 +303,8 @@ class _FoundryAppState extends State<FoundryApp> {
   }
 
   Future<void> _new(Template t) async {
-    final s = await _start('Starting ${appNames[t.kind]}…', () => DocSession.open(_engine, kind: t.kind));
+    final file = t.file;
+    final s = await _start('Starting ${appNames[t.kind]}…', () => DocSession.open(_engine, kind: t.kind, template: file == null ? null : templatePath(file)));
     if (s == null) return;
     _add(s);
     await t.fill?.call(s);
@@ -801,6 +802,8 @@ class _FoundryAppState extends State<FoundryApp> {
           '(libreoffice.org, Mozilla Public License 2.0), used through LibreOfficeKit. The windows, '
           'toolbars and dialogs are Foundry\'s; where Foundry has no dialog of its own yet, '
           'LibreOffice\'s is shown inside the window.\n\n'
+          'The slide templates are set in Plus Jakarta Sans, Space Grotesk, DM Serif Display, Anton, '
+          'Fredoka and JetBrains Mono, each under the SIL Open Font License.\n\n'
           'Each document runs in its own sandbox with no network. Macros are off.',
           style: TextStyle(fontSize: 13.5, height: 1.45, color: _p.text)),
       actions: (c) => [PillButton(palette: _p, label: 'Close', filled: true, onTap: () => Navigator.pop(c))]);

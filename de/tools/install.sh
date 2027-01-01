@@ -162,7 +162,7 @@ cat > "$r/share/applications/org.forgeos.temper.desktop" <<DESK
 Type=Application
 Name=Temper
 GenericName=Settings
-Keywords=settings;preferences;forge settings;forgede settings;hearth settings;
+Keywords=settings;preferences;updates;update;displays;screen;appearance;theme;wallpaper;shortcuts;keyboard;mouse;network;wifi;firewall;bluetooth;sound;power;battery;forge settings;forgede settings;hearth settings;
 Comment=Displays, look, shortcuts, input, apps, power
 Exec=temper
 Icon=org.forgeos.temper

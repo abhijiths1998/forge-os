@@ -921,6 +921,16 @@ impl X11Wm {
         Ok(wm)
     }
 
+    /// Forge: drops the window manager of a server that is gone, and with it
+    /// the clipboard transfers under way, whose event sources would ask for
+    /// it by its id.
+    pub fn end<D>(mut self, handle: &LoopHandle<'_, D>) {
+        for selection in [&mut self.clipboard, &mut self.primary] {
+            selection.incoming.drain(..).for_each(|t| t.destroy(handle));
+            selection.outgoing.drain(..).for_each(|t| t.destroy(handle));
+        }
+    }
+
     /// Id of this X11 WM
     pub fn id(&self) -> XwmId {
         self.id
@@ -1158,6 +1168,8 @@ impl X11Wm {
             self.conn
                 .set_selection_owner(x11rb::NONE, selection.atom, selection.timestamp)?;
         }
+        // Forge: told at once, not when something else is next sent.
+        self.conn.flush()?;
 
         Ok(())
     }

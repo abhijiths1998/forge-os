@@ -1202,12 +1202,12 @@ fn windows_gets_an_entry_when_nothing_else_made_one_and_only_our_old_fallback_go
     }
     let fallback = |o: &Outcome| fs::read_to_string(o.target.join("efi/EFI/BOOT/BOOTX64.EFI")).unwrap();
     let o = Setup { esp: Some(|at| esp(at, "windows' own")), broken: Some("bootmgfw.efi"), ..Setup::new("own-fallback") }.run(&m, &plan);
-    assert!(fs::read_to_string(o.target.join("etc/grub.d/35_windows")).unwrap().contains("bootmgfw.efi"), "{}", o.log);
+    assert!(fs::read_to_string(o.target.join("etc/grub.d/12_windows")).unwrap().contains("bootmgfw.efi"), "{}", o.log);
     assert!(!o.ok && o.failure().0.contains("no entry for Windows"));
     assert_eq!(fallback(&o), "windows' own");
     let o = Setup { esp: Some(|at| esp(at, "old forge")), ..Setup::new("old-fallback") }.run(&m, &plan);
     assert!(o.ok, "{}", o.log);
-    assert!(!o.target.join("etc/grub.d/35_windows").exists());
+    assert!(!o.target.join("etc/grub.d/12_windows").exists());
     assert_eq!(fallback(&o), "grub");
 }
 

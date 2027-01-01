@@ -338,6 +338,22 @@ void main() {
     stand.parent.deleteSync(recursive: true);
   });
 
+  testWidgets('partitions made in the editor never turn "set it up myself" into erasing the disk', (tester) async {
+    final (m, b) = await open(tester);
+    m.pickMode('own');
+    await m.go(Screen.partitions);
+    // The editor changed the table: the same disk, with another hash.
+    b.tableHash = 'changed';
+    await m.rescan();
+    await tester.pumpAndSettle();
+    expect((m.mode, m.screen), ('own', Screen.partitions));
+    // Another disk in its place: what to do with it is asked again.
+    b.serial = 'another';
+    await m.rescan();
+    await tester.pumpAndSettle();
+    expect(m.screen, Screen.disk);
+  });
+
   testWidgets('own partitions are chosen by name', (tester) async {
     final (m, _) = await open(tester);
     await m.next();
@@ -608,7 +624,7 @@ void main() {
     await backend().restart();
     await backend().openPartitionEditor();
     await backend().openWifi();
-    expect(started, ['sh -c ${LiveBackend.restartCommand}', 'gparted', 'temper --page network']);
+    expect(started, ['sh -c ${LiveBackend.restartCommand}', 'sudo -n env WAYLAND_DISPLAY=/run/user/1000/wayland-1 GDK_BACKEND=wayland gparted', 'temper --page network']);
   });
 
   test('crucible-run that dies silently is a failure', () async {

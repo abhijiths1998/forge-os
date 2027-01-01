@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Run by Calamares' shellprocess module, chrooted into the freshly
-# installed target, after unpackfs has copied the live system across and
-# packages.conf has removed the live-only packages. Cleans up things that
+# Run by setup (apps/crucible), chrooted into the freshly installed target,
+# after the live system was copied across and the live-only packages removed. Cleans up things that
 # only made sense on the live medium.
 #
-# Fails loudly on purpose: a nonzero exit makes Calamares report the install
+# Fails loudly on purpose: a nonzero exit makes setup report the install
 # as failed. `mkinitcpio -P || true` once let it report success on a system
 # with no bootable initramfs. Only genuinely optional steps get `|| true`.
 set -euo pipefail
@@ -76,8 +75,7 @@ done
 # nvidia-drm.modeset=1 on the kernel command line still applies.
 rm -f /etc/mkinitcpio.conf.d/nvidia.conf
 
-# Calamares offers full-disk encryption and LVM, and neither initcpiocfg nor
-# grubcfg is in its exec sequence, so unlock/activate the root device here.
+# Setup offers full-disk encryption, so unlock/activate the root device here.
 # Without this, choosing "Encrypt system" gave an install that reported
 # success and then couldn't find its root filesystem.
 rootdev="$(findmnt -nvo SOURCE /)"
@@ -102,7 +100,7 @@ mkinitcpio -P
 # GRUB reads its background before any kernel is loaded, and it's the btrfs
 # root GRUB had trouble reading, so keep the image on the ESP next to
 # grub.cfg, where /etc/default/grub's GRUB_BACKGROUND expects it. Runs
-# before Calamares' bootloader module calls grub-mkconfig.
+# before setup calls grub-mkconfig.
 install -Dm644 /usr/share/backgrounds/forge-os/wallpaper.png /boot/grub/forge-os-background.png
 
 # The start menu's theme, which GRUB reads from /boot too, and its plain names.
@@ -120,8 +118,8 @@ rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf
 rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
 rm -f /etc/ssh/sshd_config.d/10-archiso.conf
 
-# The live root account has an empty password. Calamares' users module has
-# already run, so if the user set a root password it's in place; if not,
+# The live root account has an empty password. Setup has made the user
+# already, so if the user set a root password it's in place; if not,
 # lock the account (sudo via the wheel group still works).
 if [[ -z "$(getent shadow root | cut -d: -f2)" ]]; then
     passwd -l root
@@ -157,7 +155,7 @@ pacman-key --init
 pacman-key --populate
 # Forge's own repository, now that there is a keyring that can trust its key.
 [[ ! -x /usr/lib/forge-keyring/repo ]] || /usr/lib/forge-keyring/repo add || true
-# gpg-agent would otherwise keep the target busy and fail Calamares' umount.
+# gpg-agent would otherwise keep the target busy and fail setup's umount.
 gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
 
 # mkarchiso strips /var/lib/pacman/sync from the live image and unpackfs
@@ -165,7 +163,7 @@ gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
 # no repo databases: Pamac shows nothing and `pacman -S` fails until the
 # user thinks to run `pacman -Sy`. Best-effort, since an offline install
 # should still finish.
-# /etc/resolv.conf links into /run/systemd/resolve, but Calamares mounts an
+# /etc/resolv.conf links into /run/systemd/resolve, but setup mounts an
 # empty tmpfs on the target's /run, so nothing resolved and this silently
 # failed. The chroot shares the live system's network namespace, so its
 # resolved stub still answers; the file vanishes with that tmpfs.
@@ -200,7 +198,6 @@ install -Dm644 /dev/stdin /var/lib/sddm/state.conf <<'EOF'
 Session=/usr/share/wayland-sessions/hearth.desktop
 EOF
 # The one account setup made, so that the first login asks for the password only.
-# (Calamares takes the stick's own user away only after this.)
 person="$(awk -F: '$3 >= 1000 && $3 < 60000 && $1 != "liveuser" { print $1; exit }' /etc/passwd)"
 [[ -z $person ]] || echo "User=$person" >>/var/lib/sddm/state.conf
 
@@ -229,10 +226,9 @@ if [[ "$(findmnt -no FSTYPE /)" == btrfs ]] && command -v snapper >/dev/null 2>&
     systemctl enable grub-btrfsd.service 2>/dev/null || true
 fi
 
-# Forge Mind's local model isn't on the ISO (2.5 GB): download it now, in
-# whatever is left of the 15 minutes Calamares' shellprocess allows this
-# script (less a minute's margin). If the installer is offline or that's not
-# enough, forge-mind-model.service finishes it on the first boot online.
+# Forge Mind's local model isn't on the ISO (2.5 GB): download it now, with a
+# time limit. If setup is offline or that's not enough,
+# forge-mind-model.service finishes it on the first boot online.
 if command -v ollama >/dev/null 2>&1; then
     systemctl enable ollama.service
     budget=$(( 840 - SECONDS ))

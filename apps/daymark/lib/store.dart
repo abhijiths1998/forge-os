@@ -1,7 +1,8 @@
 // The calendars: local ones (an .ics file each, ours to change) and
 // subscriptions (an .ics address, fetched every hour, read-only), in
 // ~/.local/share/forgeos/calendar with calendars.json listing them.
-// Reminders are sent from here as desktop notifications.
+// Reminders are sent from here as desktop notifications; wake.dart says when
+// the next one is, for while the app isn't running.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,6 +11,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'ics.dart';
+import 'wake.dart';
 
 class Calendar {
   Calendar({required this.id, required this.name, required this.colour, this.visible = true, this.url, this.synced, this.error});
@@ -53,9 +55,12 @@ const calendarColours = [
 class Store extends ChangeNotifier {
   Store() {
     _load();
-    _sync = Timer.periodic(const Duration(hours: 1), (_) => syncAll());
+    _log = ReminderLog(File(_wakePath));
+    _sync = Timer.periodic(syncEvery, (_) => syncAll());
     syncAll();
     _reminders = Timer.periodic(const Duration(seconds: 20), (_) => _remind());
+    // What fell due while Daymark wasn't running.
+    scheduleMicrotask(_remind);
     _watch();
   }
 
@@ -63,14 +68,36 @@ class Store extends ChangeNotifier {
   final Map<String, List<CalEvent>> _events = {};
   Timer? _sync;
   Timer? _reminders;
-  DateTime _remindedUpTo = DateTime.now();
-  final Set<String> _reminded = {};
+  late final ReminderLog _log;
+  DateTime _lastSync = DateTime.now();
+  int _busy = 0;
   StreamSubscription<FileSystemEvent>? _watcher;
   DateTime _lastWrite = DateTime(2000);
 
   static String get dir {
     final home = Platform.environment['HOME'] ?? '';
     return '${Platform.environment['XDG_DATA_HOME'] ?? '$home/.local/share'}/forgeos/calendar';
+  }
+
+  static String get _wakePath {
+    final home = Platform.environment['HOME'] ?? '';
+    return '${Platform.environment['XDG_DATA_HOME'] ?? '$home/.local/share'}/daymark/wake';
+  }
+
+  /// A fetch or a notification is under way: not the moment to quit.
+  bool get busy => _busy > 0;
+
+  Iterable<CalEvent> get _allEvents => _events.values.expand((e) => e);
+
+  /// Tells the waiting process when to start Daymark again.
+  bool writeState() => _log.write(
+      nextMoment(_allEvents, _log.delivered, subscribed: calendars.any((c) => c.readOnly), lastSync: _lastSync));
+
+  // Every change to events and calendars ends here.
+  @override
+  void notifyListeners() {
+    writeState();
+    super.notifyListeners();
   }
 
   File _file(String id) => File('$dir/$id.ics');
@@ -279,6 +306,7 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> syncAll() async {
+    _lastSync = DateTime.now();
     for (final c in calendars.where((c) => c.readOnly)) {
       await _fetch(c);
     }
@@ -286,6 +314,7 @@ class Store extends ChangeNotifier {
   }
 
   Future<String?> _fetch(Calendar c) async {
+    _busy++;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
       final uri = Uri.parse(c.url!.replaceFirst(RegExp(r'^webcals?://'), 'https://'));
@@ -313,26 +342,15 @@ class Store extends ChangeNotifier {
       return c.error;
     } finally {
       client.close();
+      _busy--;
     }
   }
 
   // ------------------------------------------------------------ reminders
 
-  void _remind() {
-    final now = DateTime.now();
-    // Anything due since the last look (the machine may have slept).
-    final from = _remindedUpTo.subtract(const Duration(seconds: 1));
-    _remindedUpTo = now;
-    final soon = between(from.subtract(const Duration(days: 8)), now.add(const Duration(days: 8)), all: true);
-    for (final o in soon) {
-      final a = o.event.alarm;
-      if (a == null) continue;
-      final at = o.start.subtract(Duration(minutes: a));
-      if (at.isAfter(from) && !at.isAfter(now)) {
-        final key = '${o.event.uid}@${o.start.millisecondsSinceEpoch}';
-        if (_reminded.add(key)) _notify(o);
-      }
-    }
+  Future<void> _remind() async {
+    // Events on hidden calendars remind too.
+    if (await _log.deliver(_allEvents.toList(), _notify)) writeState();
   }
 
   /// A reminder that couldn't be shown as a notification (no notification
@@ -344,6 +362,7 @@ class Store extends ChangeNotifier {
     final e = o.event;
     final when = e.allDay ? 'All day' : '${_hm(o.start)} – ${_hm(o.end)}';
     final body = [when, if (e.location.isNotEmpty) e.location].join(' · ');
+    _busy++;
     final r = await Process.run('gdbus', [
       'call', '--session', '--timeout', '5',
       '--dest', 'org.freedesktop.Notifications',
@@ -352,6 +371,7 @@ class Store extends ChangeNotifier {
       'Daymark', '0', 'org.forgeos.daymark', e.title, body, '[]',
       "{'desktop-entry': <'org.forgeos.daymark'>, 'urgency': <byte 1>}", '0',
     ]).catchError((_) => ProcessResult(0, 1, '', ''));
+    _busy--;
     if (r.exitCode != 0) onUndelivered?.call(o);
   }
 

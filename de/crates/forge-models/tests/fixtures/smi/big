@@ -1,0 +1,3 @@
+#!/bin/sh
+# A made-up nvidia-smi for the tests.
+echo "NVIDIA GeForce RTX 4090, 24564, 23552"

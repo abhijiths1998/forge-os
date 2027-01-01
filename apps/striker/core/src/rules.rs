@@ -778,6 +778,15 @@ pub fn interpret(text: &str) -> Understood {
     let words: Vec<&str> = s.split(' ').collect();
     let at_a_time = words.windows(2).any(|w| w[0] == "at" && w[1].starts_with(|c: char| c.is_ascii_digit()));
     if any(&s, &["tomorrow", "tonight", "later", "when i", "after i", "every day"]) || at_a_time || (has(&s, "in") && duration(&s).is_some()) || (has(&s, "after") && duration(&s).is_some()) {
+        // "Weather in Lisbon tomorrow?" asks about later; it orders nothing.
+        const ORDERS: &[&str] = &[
+            "turn", "set", "switch", "open", "close", "start", "stop", "launch", "run", "quit", "mute", "unmute", "lock", "restart", "reboot", "shut", "shutdown", "sleep", "suspend", "log", "make", "put", "play", "pause", "show", "hide", "move",
+            "enable", "disable", "connect", "disconnect", "increase", "decrease", "raise", "lower", "remind", "schedule", "take", "change", "use", "go", "wake", "dim", "brighten", "maximise", "maximize", "minimise", "minimize",
+        ];
+        const WORLD: &[&str] = &["weather", "forecast", "rain", "snow", "temperature", "news", "price", "score", "match", "train", "trains", "flight", "flights", "sunrise", "sunset", "holiday"];
+        if !ORDERS.contains(&first) && (text.ends_with('?') || any(&s, WORLD)) {
+            return Understood::Question;
+        }
         return Understood::Say("I can't schedule that for later. I can only set timers and reminders.".into());
     }
 

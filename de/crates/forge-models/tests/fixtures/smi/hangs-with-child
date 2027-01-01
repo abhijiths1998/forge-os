@@ -1,0 +1,4 @@
+#!/bin/sh
+# A made-up nvidia-smi for the tests.
+sleep 3
+echo "Late, 6144, 6144"

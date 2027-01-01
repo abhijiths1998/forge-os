@@ -94,7 +94,7 @@ pub fn look_only(fstype: &str) -> &'static str {
     }
 }
 
-const LIVE_ONLY_PACKAGES: &[&str] = &["calamares", "memtest86+", "memtest86+-efi", "edk2-shell", "crucible"];
+const LIVE_ONLY_PACKAGES: &[&str] = &["memtest86+", "memtest86+-efi", "edk2-shell", "crucible"];
 /// How long the downloads of all program groups together may take.
 const GROUP_DOWNLOADS: Duration = Duration::from_secs(90 * 60);
 /// How often a download that lost a file is taken up again.
@@ -1015,13 +1015,15 @@ impl Run<'_> {
         self.plan.layout.esp_at == "/efi" && self.at("/efi/EFI/Microsoft/Boot/bootmgfw.efi").is_file()
     }
 
+    /// In the menu right after Forge OS: before the firmware's settings (30_), as
+    /// only three rows show at once.
     fn windows_entry(&mut self) -> Result<(), String> {
         let Some(esp) = self.plan.layout.esp.clone() else { return Ok(()) };
         let uuid = self.uuid(&esp)?;
         let text = format!(
             "#!/bin/sh\nexec tail -n +3 $0\nmenuentry 'Windows' --class windows {{\n    insmod part_gpt\n    insmod fat\n    search --no-floppy --fs-uuid --set=root {uuid}\n    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}}\n"
         );
-        self.write("/etc/grub.d/35_windows", &text, 0o755)
+        self.write("/etc/grub.d/12_windows", &text, 0o755)
     }
 
     /// Calamares "shellprocess@nvidia": the driver, found, downloaded and set

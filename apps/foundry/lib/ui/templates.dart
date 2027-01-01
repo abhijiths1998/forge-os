@@ -1,10 +1,29 @@
 // Templates: a new document and what is put into it through the engine, so
-// they need no files of their own and use LibreOffice's own styles.
+// they need no files of their own and use LibreOffice's own styles. The
+// presentations' designs are files (tool/templates.dart writes them), of
+// which a new document is a copy.
+import 'dart:io';
+
 import '../doc/session.dart';
 import '../engine/engine.dart';
 
+/// Where the file of the template [id] is: installed, or in the source tree
+/// the program is run from.
+String templatePath(String id) {
+  final dirs = [?Platform.environment['FOUNDRY_TEMPLATES'], '/usr/share/foundry/templates', 'templates'];
+  return [for (final d in dirs) '$d/$id.pptx'].firstWhere((f) => File(f).existsSync(), orElse: () => '${dirs.last}/$id.pptx');
+}
+
 class Template {
-  const Template(this.name, this.kind, [this.fill]);
+  const Template(this.name, this.kind, [this.fill, this.file]);
+
+  /// A presentation design: templates/[id].pptx, with its first slide in
+  /// assets/templates/[id].png.
+  const Template.slides(this.name, String id)
+      : kind = DocKind.slides,
+        fill = null,
+        file = id;
+  final String? file;
   final String name;
   final DocKind kind;
   final Future<void> Function(DocSession)? fill;
@@ -75,4 +94,14 @@ final templates = <Template>[
         ['', '', 'Total', '=SUM(D2:D3)'],
       ])),
   const Template('Blank presentation', DocKind.slides),
+  const Template.slides('Aurora', 'aurora'),
+  const Template.slides('Swiss', 'swiss'),
+  const Template.slides('Ridgeline', 'ridgeline'),
+  const Template.slides('Blueprint', 'blueprint'),
+  const Template.slides('Overprint', 'overprint'),
+  const Template.slides('Still Water', 'still-water'),
+  const Template.slides('Poster', 'poster'),
+  const Template.slides('Orbit', 'orbit'),
+  const Template.slides('Botanica', 'botanica'),
+  const Template.slides('Ledger', 'ledger'),
 ];

@@ -177,6 +177,44 @@ void main() {
     }
   }, skip: noEngine, timeout: const Timeout(Duration(minutes: 3)));
 
+  test('a shape drawn on the master slide follows a theme at once, and Undo and Redo', () async {
+    final file = File('${dir.path}/swiss.pptx')..writeAsBytesSync(File('templates/swiss.pptx').readAsBytesSync());
+    final s = await DocSession.open(spec, source: file.path);
+    // Of all that is drawn on the masters, the title's big circle too.
+    Future<List<int>> fills() async {
+      const pages = {'call': ['doc', 'getMasterPages'], 'let': 'pages'};
+      Future<int> count(List<Map<String, Object?>> of, String what) async =>
+          (await s.api([...of, {'call': [what, 'getCount'], 'let': 'n'}, {'out': {r'$ref': 'n'}}])).single as int;
+      final all = <int>[];
+      for (var m = 0, masters = await count([pages], 'pages'); m < masters; m++) {
+        final page = [pages, {'call': ['pages', 'getByIndex', m], 'let': 'page'}];
+        for (var n = 0, shapes = await count(page, 'page'); n < shapes; n++) {
+          all.add((await s.api([...page, {'call': ['page', 'getByIndex', n], 'let': 'shape'}, {'get': ['shape', 'FillColor'], 'let': 'f'}, {'out': {r'$ref': 'f'}}])).single as int);
+        }
+      }
+      return all;
+    }
+
+    try {
+      await wait(2500);
+      const red = 0xe6231e;
+      final before = await fills(), accent = slideThemes['Forest']!.scheme[4];
+      expect(before.first, red);
+      await s.applyTheme('Forest');
+      await wait();
+      expect((await fills()).first, accent);
+      expect(await fills(), isNot(contains(red)));
+      await s.stepBack();
+      await wait();
+      expect(await fills(), before);
+      await s.stepBack(redo: true);
+      await wait();
+      expect((await fills()).first, accent);
+    } finally {
+      await s.close();
+    }
+  }, skip: noEngine, timeout: const Timeout(Duration(minutes: 3)));
+
   test('a line in another colour, and a table not themed, keep their colours', () {
     const rels = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
     String tbl(String name, String colour) => '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="$name"/></p:nvGraphicFramePr>'

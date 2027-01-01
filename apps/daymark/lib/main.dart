@@ -1,9 +1,9 @@
 // Daymark: Forge OS's calendar. Month, week, day and agenda views
 // in the Forge Glass look; local calendars kept as .ics files, .ics
 // subscriptions (Google's secret address, holidays...), repeats, and
-// reminders as desktop notifications. It stays running when its window is
-// closed (and starts hidden at login with --background) so reminders come
-// on time; opening it again shows the window.
+// reminders as desktop notifications. A minute after its window is closed the
+// app quits to a small waiting process (linux/runner/waiting.cc), which starts
+// it again, hidden, when a reminder or a fetch is due.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -82,6 +82,13 @@ class _CalendarAppState extends State<CalendarApp> {
       setState(() => _reminder = o);
       _window.invokeMethod('present').catchError((_) => null);
     };
+    // The window has been closed for a while: may the app quit until it is
+    // next needed? Not while something would be lost.
+    _window.setMethodCallHandler((call) async {
+      if (call.method != 'mayRest') return null;
+      final open = _navigator.currentState?.canPop() ?? false; // a dialog or menu
+      return !open && !store.busy && _reminder == null && store.writeState();
+    });
     _themePoll = Timer.periodic(const Duration(seconds: 3), (_) {
       final p = ForgePalette.current();
       if (p.theme.toJson().toString() != _p.theme.toJson().toString()) setState(() => _p = p);

@@ -1,17 +1,16 @@
-// Firesteel's GTK side: one long-lived, frameless, translucent window
-// (a layer-shell surface that Hyprland frosts like the rest of Forge's shell)
-// and a method
-// channel that hands the Dart UI what GIO already does well: the list of
-// installed apps (desktop files, OnlyShowIn/NoDisplay rules, keywords), their
-// icons from the current icon theme, and launching them.
+// Firesteel's GTK side: a frameless, translucent window (a layer-shell
+// surface that the compositor frosts like the rest of Forge's shell) and a
+// method channel that hands the Dart UI what GIO already does well: the list
+// of installed apps (desktop files, OnlyShowIn/NoDisplay rules, keywords),
+// their icons from the current icon theme, and launching them.
 //
-// The application is unique on the session bus, so `firesteel` (bound to
-// Meta+Space) reaches the running instance and toggles the window instead of
-// starting a second Flutter engine. `firesteel --background` (autostart)
-// starts it hidden, so the first Meta+Space is instant too.
+// The application is unique on the session bus, so running `firesteel` again
+// reaches the running instance and toggles the window instead of starting a
+// second Flutter engine. It is not started at login (Super+Space is the
+// shell's own search) and does not stay: a minute after the window is hidden
+// it quits, unless it is opened again in that time. `firesteel --background`
+// starts it hidden, with the same minute.
 #include "my_application.h"
-
-#include "../../../common/old_autostart.h"
 
 #include <flutter_linux/flutter_linux.h>
 #include <gio/gdesktopappinfo.h>
@@ -28,6 +27,9 @@ namespace {
 constexpr int kWidth = 680;
 constexpr int kMinHeight = 64;
 constexpr int kMaxHeight = 560;
+// Long enough for what a result started (a program, the terminal) to be under
+// way, and to bring the bar back without loading it again.
+constexpr guint kQuitAfterSeconds = 60;
 }  // namespace
 
 struct _MyApplication {
@@ -38,9 +40,28 @@ struct _MyApplication {
   FlMethodChannel* channel;
   gboolean start_hidden;
   gboolean first_frame_done;
+  guint quit_timer;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static void cancel_quit(MyApplication* self) {
+  if (self->quit_timer != 0) g_source_remove(self->quit_timer);
+  self->quit_timer = 0;
+}
+
+static gboolean quit_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->quit_timer = 0;
+  g_application_quit(G_APPLICATION(self));
+  return G_SOURCE_REMOVE;
+}
+
+// The window is hidden: quit unless it is shown again in time.
+static void quit_later(MyApplication* self) {
+  cancel_quit(self);
+  self->quit_timer = g_timeout_add_seconds(kQuitAfterSeconds, quit_cb, self);
+}
 
 static void show_launcher(MyApplication* self) {
   // Map at full height, its top edge a fifth of the way down the screen
@@ -266,6 +287,10 @@ static void create_window(MyApplication* self) {
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
                            self);
   g_signal_connect(window, "focus-out-event", G_CALLBACK(focus_out_cb), self);
+  // However it is hidden or shown, the minute starts or stops with it.
+  g_signal_connect_swapped(window, "hide", G_CALLBACK(quit_later), self);
+  g_signal_connect_swapped(window, "show", G_CALLBACK(cancel_quit), self);
+  if (self->start_hidden) quit_later(self);
   g_signal_connect(window, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete),
                    nullptr);
   gtk_widget_realize(GTK_WIDGET(view));
@@ -291,6 +316,7 @@ static void my_application_activate(GApplication* application) {
     return;  // first_frame_cb shows it, unless started with --background
   }
   self->start_hidden = FALSE;
+  cancel_quit(self);
   if (!self->first_frame_done) {
     // Started with --background and not drawn yet: mapping the window is
     // what gets Flutter to render, and first_frame_cb then presents it.
@@ -311,22 +337,12 @@ static gint my_application_handle_local_options(GApplication* application,
                                                 GVariantDict* options) {
   MY_APPLICATION(application)->start_hidden =
       g_variant_dict_contains(options, "background");
-  if (MY_APPLICATION(application)->start_hidden &&
-      forge_autostart_was_off("org.forgeos.launcher-autostart.desktop",
-                              "org.forgeos.firesteel-autostart.desktop")) {
-    return 0;
-  }
   return -1;  // default handling: register, then activate
-}
-
-static void my_application_startup(GApplication* application) {
-  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
-  // Keep running with the window hidden.
-  g_application_hold(application);
 }
 
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  cancel_quit(self);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   g_clear_object(&self->channel);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
@@ -336,14 +352,13 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
   G_APPLICATION_CLASS(klass)->handle_local_options =
       my_application_handle_local_options;
-  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
 static void my_application_init(MyApplication* self) {
   const GOptionEntry entries[] = {
       {"background", 0, 0, G_OPTION_ARG_NONE, nullptr,
-       "Start hidden, ready for the next Meta+Space", nullptr},
+       "Start hidden; quits after a minute unless opened", nullptr},
       {nullptr}};
   g_application_add_main_option_entries(G_APPLICATION(self), entries);
 }

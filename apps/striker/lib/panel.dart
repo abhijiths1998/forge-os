@@ -149,12 +149,24 @@ class _PanelState extends State<Panel> {
       for (final e in _entries)
         if (e is Asked)
           {'role': 'user', 'text': e.text}
-        else if (e is Said && e.kind != 'warn')
+        else if (e is Said && e.kind != 'warn' && e.kind != 'web')
           {'role': 'assistant', 'text': e.text}
         else if (e is Change && e.card.state != 'pending')
           {'role': 'assistant', 'text': '${e.card.title}${e.card.to.isEmpty ? '' : ': ${e.card.from} → ${e.card.to}'} (${e.card.state})'},
     ];
     widget.core.send({'type': 'continue', 'turns': turns});
+  }
+
+  /// Takes the last question to the assistant, which can ask to search the web.
+  void _lookUp() {
+    final asked = _entries.whereType<Asked>().lastOrNull;
+    if (asked == null || _busy) return;
+    widget.core.send({
+      'type': 'continue',
+      'turns': [
+        {'role': 'user', 'text': asked.text},
+      ],
+    });
   }
 
   void _close() {
@@ -234,7 +246,7 @@ class _PanelState extends State<Panel> {
       const SizedBox(height: 28),
       Text('What should I change?', style: weighted(700, size: 20, color: p.text)),
       const SizedBox(height: 6),
-      Text('Ask in your own words. Every change shows here with an Undo. Everything stays on this computer.',
+      Text('Ask in your own words. Every change shows here with an Undo. Striker works on this computer. It goes online only when web search is on.',
           style: weighted(500, size: 13, color: p.dimText, height: 1.45)),
       const SizedBox(height: 16),
       for (final idea in ideas)
@@ -286,6 +298,14 @@ class _PanelState extends State<Panel> {
               Icon(Icons.info_outline_rounded, size: 13, color: p.dimText),
               const SizedBox(width: 5),
               Expanded(child: Text(text, style: weighted(500, size: 11.5, color: p.dimText))),
+            ]),
+          ),
+        Said(kind: 'web', :final text) => Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
+            child: Row(children: [
+              Expanded(child: Text(text, style: weighted(600, size: 13, color: p.text))),
+              const SizedBox(width: 8),
+              Button(p, 'Look it up', _lookUp, icon: Icons.public_rounded),
             ]),
           ),
         Said(:final kind, :final text) => Padding(

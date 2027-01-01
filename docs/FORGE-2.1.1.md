@@ -22,6 +22,18 @@ Install runs, each with two starts from fully off: plain, RTX 2050 stand-in,
 encrypted, without internet, beside Windows, keeping an old /home, a disk that is too small,
 power cut during the install (the next try must work). Then one update from it.
 
+State, 31 Dec 18:15, from the test ISO of GitHub (rc fdf2eae), through the screens:
+
+| Run | Result |
+|---|---|
+| Whole disk, encrypted, Office ticked | Pass: password and recovery key unlock, Foundry opens, no failed service |
+| Beside a stand-in Windows, not encrypted, no internet | Pass: its 8 files unchanged. Windows was last in the menu, behind six entries of GRUB 2.16's own; fixed |
+| The first one updated to a trial 2.1.1 (own keys, nothing uploaded) | Pass: one password, one restart, way back in the menu |
+
+Calamares is gone since. An ISO without it has not been built yet: the next one
+on GitHub is the proof. Real Windows, VMD, Wi-Fi and a real NVIDIA card can't be
+tried here.
+
 **If a run fails on Saturday, the ISO keeps Calamares and Crucible moves a week.**
 The update goes out either way. The ISO is built on GitHub (`iso.yml`, needs
 FORGE_PREBUILT), and the user is asked before each push.
@@ -66,3 +78,31 @@ State, 31 Dec 16:30: the player, its triggers and Settings are merged and tested
 `docs/design/sounds`. By hand on the laptop: a USB device, the charger, the wait
 at shut down. Without a sound for now: a screenshot of a part of the screen, and
 a restart by the updater.
+
+## 4. Striker and Mettle: a real assistant (added by the user on 1 Jan)
+
+"make this change in 2.1.1": MiniCPM5 15B is the default model, and web search with
+SearXNG is built in. Both need the work on branch `striker-models`, which comes along.
+
+| Part | State, 1 Jan 15:45 |
+|---|---|
+| llama.cpp engine, harness, web search in Striker | Built and reviewed; the engine ran with the real Ajax 9B |
+| MiniCPM5 15B is the default in `models.json` | Done. 28 of 30 tasks, one run each; Ajax 24 |
+| SearXNG built in (`apps/striker/docs/SEARXNG.md`) | Built (`packages/forge-search`); tried once with the real engines, not yet from an installed package |
+| Mettle downloads what `models.json` lists, with llama.cpp from Arch; Striker's window knows such a model (`apps/mettle/docs/COOKBOOK.md`, its first part only) | Next. Without it nobody can get the new default |
+| A computer that can't run the default well is offered a smaller one | With the part above |
+| A search and an answer with the real model and the real SearXNG, on the user's laptop | Last |
+
+Not in 2.1.1: the new windows after the design, Hugging Face search, explained
+failures beyond a sentence. **If a part isn't proven on Saturday, 2.1.1 waits or goes
+without section 4; the user decides.**
+
+## 5. Ten slide templates for Showpiece (added by the user on 1 Jan)
+
+"templates are awesome add them as part of 2.1.1". Design:
+https://claude.ai/artifact/6wJPmVg3qMWQRm9as2pivj. Aurora, Swiss, Ridgeline,
+Blueprint, Overprint, Still Water, Poster, Orbit, Botanica, Ledger: real .pptx
+files with masters, layouts, theme colours and native charts, chosen on Foundry's
+start screen. Being built on branch `forge-2.1.1/templates`. Done when every slide,
+rendered by Foundry's engine, has been compared with the design, and saving and
+reopening loses nothing.

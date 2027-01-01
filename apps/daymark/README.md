@@ -17,10 +17,16 @@ follows theme changes).
   Calendar's "Secret address in iCal format", holidays...) fetched every
   hour and read-only, and importing an `.ics` file. Right-click a calendar
   to rename, recolour or remove it.
-- Reminders arrive as desktop notifications. The app keeps running when
-  its window is closed, and starts hidden at login
-  (`daymark --background`, `/etc/xdg/autostart`), so they come on
-  time; opening it again shows the window.
+- Reminders arrive as desktop notifications, with the window closed too. A
+  minute after it is closed the app quits to a small waiting process (the
+  same program, with no window, Flutter or GTK), which is also all that
+  starts at login (`daymark --background`, `/etc/xdg/autostart`). It starts
+  the app, hidden, when a reminder or a subscription's fetch is due, after
+  suspend or a change of the clock or time zone if one is, when a calendar
+  file changes, and at least once a day. `daymark` shows the window from
+  either state. What fell due while nothing ran is sent once, up to eight
+  days back, and of a repeating event only the latest. The app leaves the waiting process its next moment in
+  `~/.local/share/daymark/wake` (`lib/wake.dart`).
 
 `lib/ics.dart` is the iCalendar reader/writer and repeat expansion, tested
 in `test/ics_test.dart` (`flutter test`). Times given with a TZID are read

@@ -1,0 +1,49 @@
+# forge-search: SearXNG for Striker's "Built in" web search (README.md, and
+# apps/striker/docs/SEARXNG.md).
+pkgname=forge-search
+pkgver=2.1.1
+pkgrel=1
+pkgdesc="SearXNG as Forge OS runs it: Striker's built-in web search"
+arch=('any')
+url="https://github.com/searxng/searxng"
+license=('AGPL-3.0-or-later')
+depends=('python' 'python-flask' 'python-flask-babel' 'python-babel' 'python-jinja' 'python-lxml'
+         'python-pygments' 'python-dateutil' 'python-yaml' 'python-curl_cffi' 'python-markdown-it-py'
+         'python-msgspec' 'python-typer' 'python-isodate' 'python-whitenoise' 'python-certifi'
+         'python-typing_extensions')
+options=('!debug')
+
+# One reviewed commit; nothing updates itself.
+_commit=a1085af57e254a1a2861772fb505f77769c76637
+source=("searxng-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz"
+        'valkey-optional.patch' 'settings.yml' 'forge-search' 'NOTICE')
+sha256sums=('cea0e34af5dd574166c4a32d1fd2ff959f0ea32f70594ccfcbc0318553108140'
+            '2b536a4accd1c2d8bb99588c93c4d4959912bd66ec80f259d63c218e8475d3e3'
+            '809dbefb58bebd68680844a3a3a1534009b8f0444683b565df518dfc8e3907b8'
+            '517e347414a68d60382c6b0bd3695b5cba90938f41c44ffebea82fed7dcad2fe'
+            'd726e80e65a9788e991706d66c47ef89b29fbf328980fa964a96739285b62707')
+
+prepare() {
+    cd "${srcdir}/searxng-${_commit}"
+    patch -Np1 -i "${srcdir}/valkey-optional.patch"
+    # Without git at run time: the version is written down.
+    cat > searx/version_frozen.py <<END
+VERSION_STRING = "${pkgver}+${_commit:0:9}"
+VERSION_TAG = "${pkgver}+${_commit:0:9}"
+DOCKER_TAG = "${pkgver}-${_commit:0:9}"
+GIT_URL = "${url}"
+GIT_BRANCH = "${_commit}"
+END
+}
+
+package() {
+    local lib="${pkgdir}/usr/lib/${pkgname}" licences="${pkgdir}/usr/share/licenses/${pkgname}"
+    install -d "${lib}" "${licences}"
+    cp -r --no-preserve=ownership "${srcdir}/searxng-${_commit}/searx" "${lib}/"
+    install -m644 "${srcdir}/settings.yml" "${lib}/settings.yml"
+    install -m755 "${srcdir}/forge-search" "${lib}/forge-search"
+    # Compiled now: /usr is read-only to the box it runs in.
+    python -m compileall -q --invalidation-mode unchecked-hash -s "${pkgdir}" -p / "${lib}/searx"
+
+    install -m644 "${srcdir}/searxng-${_commit}/LICENSE" "${srcdir}/valkey-optional.patch" "${srcdir}/NOTICE" "${licences}/"
+}

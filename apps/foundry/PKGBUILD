@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc="Foundry: documents, spreadsheets and presentations on LibreOffice's engine"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
-license=('GPL-3.0-or-later' 'MPL-2.0')
+license=('GPL-3.0-or-later' 'MPL-2.0' 'OFL-1.1')
 # libreoffice (fresh or still) is the engine; bubblewrap boxes it; lp (cups) prints. The three
 # font packages have the widths of Calibri, Cambria, Arial, Times New Roman and
 # Courier New, so that Word's files break their lines and pages the same.
@@ -32,6 +32,11 @@ package() {
     done
     install -d "${pkgdir}/usr/share/icons"
     cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+    # The slide templates (tool/templates.dart) and the fonts they are set in
+    # that Forge does not have already, each under the Open Font License.
+    install -Dm644 -t "${pkgdir}/usr/share/foundry/templates" templates/*.pptx
+    install -Dm644 -t "${pkgdir}/usr/share/fonts/foundry-templates" templates/fonts/*.ttf
+    install -Dm644 -t "${pkgdir}/usr/share/licenses/${pkgname}" templates/fonts/OFL-*.txt
     install -Dm644 native/third_party/LibreOfficeKit/LICENSE \
         "${pkgdir}/usr/share/licenses/${pkgname}/LibreOfficeKit-headers"
 }

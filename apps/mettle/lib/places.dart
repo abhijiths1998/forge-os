@@ -2,17 +2,103 @@
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'library.dart';
 import 'mettle.dart';
 
-Future<void> getModel(BuildContext context, Mettle mettle, ForgePalette p, String id) => showDialog<void>(
-  context: context,
-  builder: (_) => PlaceDialog(mettle: mettle, palette: p, id: id, moving: false),
-);
+Future<void> getModel(BuildContext context, Mettle mettle, ForgePalette p, String id) =>
+    _placeDialog(context, mettle, p, id, false);
 
-Future<void> moveModel(BuildContext context, Mettle mettle, ForgePalette p, String id) => showDialog<void>(
-  context: context,
-  builder: (_) => PlaceDialog(mettle: mettle, palette: p, id: id, moving: true),
-);
+Future<void> moveModel(BuildContext context, Mettle mettle, ForgePalette p, String id) =>
+    _placeDialog(context, mettle, p, id, true);
+
+Future<void> _placeDialog(BuildContext context, Mettle mettle, ForgePalette p, String id, bool moving) async {
+  // Taken now: the progress may push the row that was tapped out of the list.
+  final page = Scrollable.maybeOf(context)?.position;
+  // A model of the database is asked about only when it is wanted.
+  final check = mettle.row(id) == null ? mettle.check : await mettle.measure(null, id);
+  if (!context.mounted) return;
+  final started = await showDialog<bool>(
+    context: context,
+    builder: (_) => PlaceDialog(mettle: mettle, palette: p, id: id, moving: moving, check: check),
+  );
+  // Its progress is at the top, out of sight of the table.
+  if (started == true && page != null) {
+    // The search field gets the focus back from the dialog, and would scroll
+    // itself into view again.
+    await WidgetsBinding.instance.endOfFrame;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!page.hasPixels || !page.context.storageContext.mounted) return;
+    await page.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  }
+}
+
+/// A row of the database, opened.
+Future<void> showModel(BuildContext context, Mettle mettle, ForgePalette p, Map<String, dynamic> m) {
+  final id = '${m['id']}';
+  final best = m['at_best'] as Map? ?? const {};
+  final installed = mettle.installed[id] != null;
+  final waiting = mettle.working || mettle.phase == 'paused' || mettle.phase == 'failed';
+  final tooBig = fitWords(best['fit']).$2 == 0;
+  final noRoomNow = !tooBig && (m['now'] as Map?)?['fit'] == 'too-big';
+  final uses = [for (final u in (m['uses'] as List? ?? const [])) '$u'].join(', ');
+  Widget line(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 110, child: Text(label, style: TextStyle(fontSize: 12.5, color: p.dimText))),
+        Expanded(child: Text(value, style: TextStyle(fontSize: 13, color: p.text))),
+      ],
+    ),
+  );
+  return showDialog<void>(
+    context: context,
+    builder: (dialog) => _frame(
+      p,
+      '${m['name']}',
+      [
+        Text('Not tested by Forge.', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
+        const SizedBox(height: 10),
+        line(
+          'Here',
+          tooBig
+              ? 'Too big: it needs about ${(best['needed_gb'] as num? ?? 0).toStringAsFixed(1)} GB of memory.'
+              : '${fitWords(best['fit']).$1}, about ${(best['tokens_per_second'] as num? ?? 0).round()} tokens a second, '
+                    'using ${(best['needed_gb'] as num? ?? 0).toStringAsFixed(1)} GB (estimates).',
+        ),
+        if (noRoomNow) line('', 'Not enough memory is free right now: close some programs before using it.'),
+        if ((m['params'] as num? ?? 0) < 2e9) line('', 'Very small: it often gets facts wrong, also when it reads them from a search or a file.'),
+        line('Made by', '${m['maker']}'),
+        line('Licence', '${m['license']}'),
+        line('Download', '${gb(m['download_bytes'] as num? ?? 0)}, ${m['quant']}'),
+        line('Size', '${billions(m['params'] as num? ?? 0)} parameters, context ${tokens(m['context'] as num? ?? 0)} tokens'),
+        line('Good for', uses),
+        if ('${m['date']}'.isNotEmpty) line('Published', '${m['date']}'),
+        line('From', 'huggingface.co/${m['repo']}'),
+      ],
+      [
+        PillButton(
+          palette: p,
+          label: 'Open its page',
+          icon: Icons.open_in_new,
+          onTap: () => mettle.programs.open('xdg-open', ['https://huggingface.co/${m['repo']}']),
+        ),
+        PillButton(palette: p, label: 'Close', onTap: () => Navigator.of(dialog).pop()),
+        PillButton(
+          palette: p,
+          label: installed ? 'Downloaded' : (tooBig ? 'Too big' : 'Download'),
+          filled: !installed && !tooBig && !waiting,
+          onTap: installed || tooBig || waiting
+              ? null
+              : () {
+                  Navigator.of(dialog).pop();
+                  getModel(context, mettle, p, id);
+                },
+        ),
+      ],
+    ),
+  );
+}
 
 Widget _frame(ForgePalette p, String title, List<Widget> body, List<Widget> actions) => Dialog(
   backgroundColor: p.surface,
@@ -44,7 +130,8 @@ Widget _frame(ForgePalette p, String title, List<Widget> body, List<Widget> acti
 );
 
 class PlaceDialog extends StatefulWidget {
-  const PlaceDialog({super.key, required this.mettle, required this.palette, required this.id, required this.moving});
+  const PlaceDialog({super.key, required this.mettle, required this.palette, required this.id, required this.moving, this.check});
+  final Map<String, dynamic>? check;
   final Mettle mettle;
   final ForgePalette palette;
   final String id;
@@ -55,7 +142,7 @@ class PlaceDialog extends StatefulWidget {
 }
 
 class _PlaceDialogState extends State<PlaceDialog> {
-  late List<Map<String, dynamic>> _places = _read(widget.mettle.check);
+  late List<Map<String, dynamic>> _places = _read(widget.check);
   String? _picked;
   String? _trouble;
   final _other = TextEditingController();
@@ -96,7 +183,7 @@ class _PlaceDialogState extends State<PlaceDialog> {
   Future<void> _measure() async {
     final dir = _other.text.trim();
     if (dir.isEmpty) return;
-    final check = await widget.mettle.measure(dir);
+    final check = await widget.mettle.measure(dir, id);
     if (!mounted) return;
     setState(() {
       _places = _read(check);
@@ -115,7 +202,7 @@ class _PlaceDialogState extends State<PlaceDialog> {
     final ok = await widget.mettle.ask(args, quiet: true);
     if (!mounted) return;
     if (ok) {
-      navigator.pop();
+      navigator.pop(true);
     } else {
       setState(() => _trouble = widget.mettle.message);
     }

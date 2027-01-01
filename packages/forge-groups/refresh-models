@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Writes models.json from models.list.json: asks Hugging Face's public API (no
+# account) for each model's present revision, and for its files' sizes and
+# SHA-256 at that revision. For whoever makes a release, not for users: the
+# result is reviewed and committed, so nobody gets a file we have not seen.
+#
+# It also copies what forge-models needs to say whether a model fits: "params"
+# and "context" (tokens) from the API's reading of a GGUF file, unless the list
+# says them itself. The API reads one file of the repository, which need not be
+# the model (Ajax: the adapter, 87 million), so a count that cannot be the
+# model file's is refused. The list's "facts" also hold what the API does not
+# give, read by hand from the pinned file's GGUF header: "layers"
+# (block_count) and "kv_values_per_token" (layers x (key + value length) x KV
+# heads), plus "active_params" for a mixture of experts, from its model card.
+# Where the header or tensor list shows that only some layers keep a cache that
+# grows with the context: "kv_layers" (how many) and "state_mb" (what the
+# others keep, a fixed amount).
+set -eu
+cd "$(dirname "$0")"
+api=https://huggingface.co/api/models
+get() { curl -q --fail --silent --show-error --location --proto '=https' --max-time 30 --retry 3 --retry-all-errors --user-agent forge-models -- "$1"; }
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+n=$(jq '.models | length' models.list.json); i=0
+while [ "$i" -lt "$n" ]; do
+    jq ".models[$i]" models.list.json > "$tmp/m"
+    repo=$(jq -r .repo "$tmp/m")
+    get "$api/$repo" > "$tmp/info"
+    rev=$(jq -r .sha "$tmp/info")
+    printf '%s' "$rev" | grep -qxE '[0-9a-f]{40}' || { echo "$repo: no revision" >&2; exit 1; }
+    [ "$(jq -r .gated "$tmp/info")" = false ] || { echo "$repo: needs an account" >&2; exit 1; }
+    want=$(jq -r '.license | ascii_downcase' "$tmp/m"); has=$(jq -r '.cardData.license // "none" | ascii_downcase' "$tmp/info")
+    [ "$want" = "$has" ] || { echo "$repo: the licence is now $has, not $want" >&2; exit 1; }
+    jq --slurpfile a "$tmp/info" '
+        .facts = ({params: $a[0].gguf.total, context: $a[0].gguf.context_length,
+                   architecture: $a[0].gguf.architecture} + (.facts // {}))' "$tmp/m" > "$tmp/m.facts"
+    mv "$tmp/m.facts" "$tmp/m"
+    for fact in params context layers kv_values_per_token; do
+        jq -e --arg f "$fact" '.facts[$f] | type == "number" and . > 0' "$tmp/m" > /dev/null || { echo "$repo: no $fact" >&2; exit 1; }
+    done
+    get "$api/$repo/tree/$rev?recursive=true" > "$tmp/tree"
+    jq -e --arg rev "$rev" --slurpfile t "$tmp/tree" '
+        .revision = $rev | .base = "https://huggingface.co" |
+        .files = [.files | to_entries[] | . as $f | ($t[0][] | select(.path == $f.value)) as $x |
+            {role: $f.key, path: $x.path, size: $x.size, sha256: $x.lfs.oid}] |
+        .download = ([.files[].size] | add)' "$tmp/m" > "$tmp/out.$i"
+    # A file that is gone from the repository must not vanish quietly.
+    [ "$(jq '.files | length' "$tmp/m")" = "$(jq '[.files[] | select(.size > 0 and (.sha256 | test("^[0-9a-f]{64}$")))] | length' "$tmp/out.$i")" ] || { echo "$repo: a file is missing" >&2; exit 1; }
+    # Between 1 and 40 bits a weight, or the count is not this file's.
+    jq -e '.facts.params as $p | (.files[] | select(.role == "model") | .size * 8 / $p) | . >= 1 and . <= 40' "$tmp/out.$i" > /dev/null \
+        || { echo "$repo: the parameter count does not fit the model file" >&2; exit 1; }
+    i=$((i + 1))
+done
+i=0; set --; while [ "$i" -lt "$n" ]; do set -- "$@" "$tmp/out.$i"; i=$((i + 1)); done
+jq -s --slurpfile l models.list.json '{default: $l[0].default, models: .}' "$@" > "$tmp/models.json"
+jq -e '.default as $d | any(.models[]; .id == $d)' "$tmp/models.json" > /dev/null || { echo "the default is not in the list" >&2; exit 1; }
+mv "$tmp/models.json" models.json
+jq -r '.models[] | "\(.download / 1e7 | round / 100) GB  \(.name)"' models.json

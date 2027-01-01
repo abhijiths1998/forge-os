@@ -311,3 +311,13 @@ fn hostile_text_stays_text() {
     }
     assert!(matches!(interpret(&"volume up ".repeat(500)), U::Ask(_)));
 }
+
+#[test]
+fn a_question_about_later_is_a_question_and_an_order_for_later_is_refused() {
+    for q in ["weather in Lisbon tomorrow?", "weather in Lisbon tomorrow", "rain tonight?", "any trains to Porto tomorrow", "anything on tomorrow?", "forecast for tonight"] {
+        assert!(matches!(interpret(q), striker::rules::Understood::Question), "{q}: {:?}", interpret(q));
+    }
+    for o in ["turn on dark mode tomorrow", "can you turn off wifi tonight?", "dark mode at 8", "shut down at 23:00", "lock the screen in 10 minutes"] {
+        assert!(matches!(interpret(o), striker::rules::Understood::Say(_)), "{o}: {:?}", interpret(o));
+    }
+}

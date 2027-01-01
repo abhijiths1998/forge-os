@@ -23,6 +23,10 @@ package() {
     install -Dm644 org.forgeos.nvidia.policy \
         "${pkgdir}/usr/share/polkit-1/actions/org.forgeos.nvidia.policy"
     install -Dm755 forge-assistant "${pkgdir}/usr/bin/forge-assistant"
+    # Mettle's recommended models (forge-models reads it).
+    install -Dm644 models.json "${pkgdir}/usr/share/forge/models.json"
+    # Its table of all models (refresh-library).
+    install -Dm644 library.json "${pkgdir}/usr/share/forge/library.json"
     install -Dm644 assistant.json "${pkgdir}/usr/share/forge/assistant.json"
     install -Dm644 forge-assistant.service "${pkgdir}/usr/lib/systemd/user/forge-assistant.service"
     install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"

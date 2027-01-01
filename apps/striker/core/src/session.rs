@@ -21,7 +21,8 @@ pub enum Event {
     Loading { seconds: u64 },
     /// A piece of the model's answer.
     Chunk { text: String },
-    /// kind: "info", "ask", "warn" (the model's answer may be wrong), "error".
+    /// kind: "info", "ask", "warn" (the model's answer may be wrong), "web"
+    /// (NEEDS_WEB), "error".
     Message { kind: &'static str, text: String },
     Card { card: Card },
     /// Get out of the screenshot.
@@ -29,6 +30,9 @@ pub enum Event {
     Done,
 }
 
+/// Under an answer that says it lacks what only the web has (kind "web"): the
+/// panel puts a button beside it that takes the question to the assistant.
+pub const NEEDS_WEB: &str = "This needs the web.";
 pub const MAYBE_WRONG: &str = "From the model on this computer; it may be wrong.";
 
 /// What answers when the rules can't place a request.
@@ -109,20 +113,30 @@ fn run(d: &dyn Desktop, actions: &[crate::action::Action], emit: &mut dyn FnMut(
     }
 }
 
+/// What stands under a finished answer. The panel itself never goes online.
+fn answered(text: &str, emit: &mut dyn FnMut(Event)) {
+    say(emit, "warn", MAYBE_WRONG);
+    if crate::harness::needs_web(text) || crate::harness::claims_search(text) {
+        say(emit, "web", NEEDS_WEB);
+    }
+}
+
 fn answer(model: &dyn Brain, text: &str, cancel: &Cancel, emit: &mut dyn FnMut(Event)) {
     emit(Event::Thinking);
     let mut any = false;
+    let mut all = String::new();
     let emit = std::cell::RefCell::new(emit);
     let r = model.answer(text, cancel, &mut |seconds| (emit.borrow_mut())(Event::Loading { seconds }), &mut |c| {
         let c = if any { c } else { c.trim_start() };
         if !c.is_empty() {
             any = true;
+            all.push_str(c);
             (emit.borrow_mut())(Event::Chunk { text: c.into() });
         }
     });
     let emit = emit.into_inner();
     match r {
-        Ok(()) => say(emit, "warn", MAYBE_WRONG),
+        Ok(()) => answered(&all, emit),
         Err(_) if cancel.cancelled() => {}
         Err(e) if e == SETUP_LINE => say(emit, "setup", e),
         Err(e) => say(emit, "error", e),
@@ -131,18 +145,21 @@ fn answer(model: &dyn Brain, text: &str, cancel: &Cancel, emit: &mut dyn FnMut(E
 
 fn unknown(d: &dyn Desktop, model: &dyn Brain, text: &str, cancel: &Cancel, emit: &mut dyn FnMut(Event)) {
     emit(Event::Thinking);
-    let shared = std::cell::RefCell::new(emit);
-    let verdict = model.classify(text, cancel, &mut |seconds| (shared.borrow_mut())(Event::Loading { seconds }), &mut |c| (shared.borrow_mut())(Event::Chunk { text: c.into() }));
+    let (shared, mut all) = (std::cell::RefCell::new(emit), String::new());
+    let verdict = model.classify(text, cancel, &mut |seconds| (shared.borrow_mut())(Event::Loading { seconds }), &mut |c| {
+        all.push_str(c);
+        (shared.borrow_mut())(Event::Chunk { text: c.into() })
+    });
     let emit = shared.into_inner();
     match verdict {
         Ok(Verdict::Do(actions)) if !cancel.cancelled() => run(d, &actions, emit),
         Ok(Verdict::Question) if !cancel.cancelled() => answer(model, text, cancel, emit),
         Ok(Verdict::Ask(q)) => say(emit, "ask", q),
-        Ok(Verdict::Answered) => say(emit, "warn", MAYBE_WRONG),
+        Ok(Verdict::Answered) => answered(&all, emit),
         Ok(_) => {}
         Err(_) if cancel.cancelled() => {}
         Err(e) if e == SETUP_LINE => say(emit, "setup", e),
-        Err(e) => say(emit, "ask", format!("I didn't catch that one. {e} Simple requests still work, like \"dark mode\" or \"volume 30\".")),
+        Err(e) => say(emit, "ask", format!("{e} Simple requests still work, like \"dark mode\" or \"volume 30\".")),
     }
 }
 
@@ -157,6 +174,8 @@ pub fn ask(d: &dyn Desktop, model: &dyn Brain, text: &str, cancel: &Cancel, emit
             Ok(t) => say(emit, "info", t),
             Err(e) => say(emit, "error", e),
         },
+        // No model knows this, and a small one makes it up.
+        Understood::Question | Understood::Unknown if crate::harness::asks_live(text) => say(emit, "web", NEEDS_WEB),
         Understood::Question => answer(model, text, cancel, emit),
         Understood::Unknown => unknown(d, model, text, cancel, emit),
     }

@@ -3,7 +3,9 @@
 //! the client is this same test program, started again.
 
 use std::{
-    io::{BufRead, BufReader, Write},
+    collections::HashSet,
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc::{Receiver, channel},
@@ -12,7 +14,8 @@ use std::{
 
 use smithay::{
     desktop::Window,
-    wayland::{seat::WaylandFocus, selection::SelectionTarget},
+    reexports::wayland_server::Resource,
+    wayland::{seat::WaylandFocus, selection::{SelectionTarget, data_device::current_client_data_device_selection, primary_selection::current_client_primary_selection}},
     xwayland::{XwmHandler, xwm::XwmId},
 };
 use x11rb::{
@@ -62,6 +65,8 @@ fn x11_client_child() {
         let state = |id, name: &str| to_root(id, "_NET_WM_STATE", [1, atom(name), 0, 1, 0]);
         let mut answer = 0;
         match what {
+            // What the selection holds, as a number: 0 if it holds none.
+            "paste" => answer = paste(&conn, n[0], if n[1] == 0 { "CLIPBOARD" } else { "PRIMARY" }),
             "map" => answer = create(false, 320, 240),
             // A window made and not shown, and showing one by its id.
             "hidden" => {
@@ -89,6 +94,23 @@ fn x11_client_child() {
         conn.flush().unwrap();
         conn.get_input_focus().unwrap().reply().unwrap();
         println!("\nX11: {answer}");
+    }
+}
+
+/// Asks for a selection as any X program pasting does.
+fn paste(conn: &impl Connection, window: u32, selection: &str) -> u32 {
+    let atom = |name: &str| conn.intern_atom(false, name.as_bytes()).unwrap().reply().unwrap().atom;
+    let into = atom("FORGE_PASTE");
+    conn.convert_selection(window, atom(selection), atom("UTF8_STRING"), into, x11rb::CURRENT_TIME).unwrap();
+    conn.flush().unwrap();
+    loop {
+        if let x11rb::protocol::Event::SelectionNotify(n) = conn.wait_for_event().unwrap() {
+            if n.property == x11rb::NONE {
+                return 0;
+            }
+            let text = conn.get_property(false, window, into, AtomEnum::ANY, 0, 64).unwrap().reply().unwrap().value;
+            return String::from_utf8(text).ok().and_then(|t| t.parse().ok()).unwrap_or(0);
+        }
     }
 }
 
@@ -234,6 +256,8 @@ fn server() -> Server {
     assert!(std::env::var_os("FORGE_X11_RIG").is_some(), "run tests/rig_x11.sh");
     let mut server = Server::new();
     server.forge.start_xwayland();
+    // It starts for whoever connects first; this one says nothing and leaves.
+    drop(connect(&server));
     let end = Instant::now() + Duration::from_secs(20);
     while server.forge.xwm.is_none() {
         server.turn();
@@ -493,4 +517,228 @@ fn a_new_host_window_has_the_keyboard_unless_a_box_is_on_x11() {
     settle(&mut server, 300);
     let (_, after) = other.window(&mut server);
     assert_eq!(server.forge.focused_window(), Some(after), "the box is gone");
+}
+
+// --- XWayland starts when it is first used ------------------------------------------
+
+/// The XWayland processes this test has started and that still run.
+fn xwaylands() -> HashSet<i32> {
+    let me = std::process::id().to_string();
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|pid: &i32| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+                let Some((name, rest)) = s.rsplit_once(") ") else { return false };
+                let mut rest = rest.split(' ');
+                name.ends_with("(Xwayland") && rest.next() != Some("Z") && rest.next() == Some(me.as_str())
+            })
+        })
+        .collect()
+}
+
+/// Those started since `before`.
+fn started(before: &HashSet<i32>) -> Vec<i32> {
+    xwaylands().difference(before).copied().collect()
+}
+
+fn lazy() -> Server {
+    assert!(std::env::var_os("FORGE_X11_RIG").is_some(), "run tests/rig_x11.sh");
+    let mut server = Server::new();
+    server.forge.start_xwayland();
+    server
+}
+
+fn files(display: u32) -> [PathBuf; 2] {
+    [format!("/tmp/.X11-unix/X{display}").into(), format!("/tmp/.X{display}-lock").into()]
+}
+
+fn connect(server: &Server) -> UnixStream {
+    UnixStream::connect(&files(server.forge.xdisplay.unwrap())[0]).expect("the display's socket")
+}
+
+fn wait_until(server: &mut Server, what: &str, mut done: impl FnMut(&mut Server) -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !done(server) {
+        assert!(Instant::now() < end, "{what}");
+        server.turn();
+    }
+}
+
+/// How often the event loop wakes in a second with nothing to do.
+fn wakes(server: &mut Server) -> u32 {
+    let end = Instant::now() + Duration::from_secs(1);
+    let mut n = 0;
+    while Instant::now() < end {
+        server.event_loop.dispatch(Some(Duration::from_millis(100)), &mut server.forge).expect("dispatch");
+        server.forge.display_handle.flush_clients().expect("flush");
+        n += 1;
+    }
+    n
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_no_xwayland_runs_until_the_first_program_which_has_the_keyboard() {
+    let before = xwaylands();
+    let mut server = lazy();
+    settle(&mut server, 1500);
+    assert!(server.forge.xdisplay.is_some(), "DISPLAY is not set at once");
+    assert!(server.forge.xwm.is_none());
+    assert_eq!(started(&before), [0i32; 0], "XWayland runs with nobody connected");
+
+    let mut x = X::start(&mut server, Where::Outside);
+    let (_, window) = x.window(&mut server);
+    assert_eq!(server.forge.focused_window(), Some(window));
+    assert_eq!(started(&before).len(), 1);
+    // It stays when its last program leaves.
+    drop(x);
+    settle(&mut server, 1500);
+    assert_eq!(started(&before).len(), 1);
+    assert!(server.forge.xwm.is_some());
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_two_programs_at_the_same_moment_get_one_xwayland() {
+    let before = xwaylands();
+    let mut server = lazy();
+    let mut first = X::start(&mut server, Where::Outside);
+    let mut second = X::start(&mut server, Where::Outside);
+    // Both waiting at the socket before the compositor looks.
+    std::thread::sleep(Duration::from_millis(500));
+    writeln!(first.to, "map").unwrap();
+    writeln!(second.to, "map").unwrap();
+    let mut ids = Vec::new();
+    wait_until(&mut server, "both windows", |_| {
+        ids.extend(first.from.try_recv());
+        ids.extend(second.from.try_recv());
+        ids.len() == 2
+    });
+    for id in ids {
+        shown(&mut server, id);
+    }
+    assert_eq!(started(&before).len(), 1);
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_what_was_copied_before_pastes_into_the_first_x11_program() {
+    let before = xwaylands();
+    let mut server = lazy();
+    let copy = |server: &Server, args: &[&str]| {
+        Command::new("wl-copy")
+            .args(["--foreground", "--type", "text/plain;charset=utf-8"])
+            .args(args)
+            .env("WAYLAND_DISPLAY", &server.forge.socket_name)
+            .spawn()
+            .expect("wl-copy")
+    };
+    let mut clipboard = copy(&server, &["12345"]);
+    let mut primary = copy(&server, &["--primary", "67890"]);
+    wait_until(&mut server, "copied", |s| {
+        current_client_data_device_selection(&s.forge.seat).is_some() && current_client_primary_selection(&s.forge.seat).is_some()
+    });
+    assert_eq!(started(&before), [0i32; 0], "copying started it");
+
+    let mut x = X::start(&mut server, Where::Outside);
+    let (id, _) = x.window(&mut server);
+    assert_eq!(x.ask(&mut server, &format!("paste {id} 0")), 12345);
+    assert_eq!(x.ask(&mut server, &format!("paste {id} 1")), 67890);
+    for c in [&mut clipboard, &mut primary] {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// With no Xwayland that works, a program is turned away rather than kept
+/// waiting, the loop rests, and after three tries X11 is given up.
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_an_xwayland_that_cannot_start_neither_spins_nor_hangs() {
+    let path = std::env::var_os("PATH").unwrap();
+    let broken = std::env::temp_dir().join(format!("broken-{}", std::process::id()));
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("Xwayland"), "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(broken.join("Xwayland"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Not there at all, and one that ends as it starts.
+    for instead in [PathBuf::from("/nonexistent"), broken] {
+        let mut server = lazy();
+        let display = server.forge.xdisplay.unwrap();
+        // SAFETY: the rig runs one test at a time.
+        unsafe { std::env::set_var("PATH", &instead) };
+        for tried in 1..=3 {
+            let mut client = connect(&server);
+            client.set_nonblocking(true).unwrap();
+            wait_until(&mut server, "left waiting", |_| {
+                !matches!(client.read(&mut [0; 1]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+            });
+            settle(&mut server, 200);
+            let n = wakes(&mut server);
+            assert!(n < 30, "the loop woke {n} times in a second");
+            assert_eq!(server.forge.xdisplay.is_some(), tried < 3, "after try {tried}");
+        }
+        assert!(files(display).iter().all(|f| !f.exists()));
+        // SAFETY: as above.
+        unsafe { std::env::set_var("PATH", &path) };
+    }
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_after_xwayland_ends_its_windows_go_and_the_next_program_starts_another() {
+    let before = xwaylands();
+    let mut server = lazy();
+    let display = server.forge.xdisplay.unwrap();
+    let typing = editor(&mut server);
+    for round in 0..2 {
+        let mut x = X::start(&mut server, Where::Outside);
+        let (_, window) = x.window(&mut server);
+        // A surface of this server, not one of the last one's.
+        assert!(window.wl_surface().is_some_and(|s| s.is_alive()), "round {round}");
+        assert_eq!(server.forge.focused_window(), Some(window), "round {round}");
+        let running = started(&before);
+        assert_eq!(running.len(), 1);
+        // SAFETY: a process this test started.
+        unsafe { libc::kill(running[0], libc::SIGKILL) };
+        wait_until(&mut server, "its end was not noticed", |s| s.forge.xwm.is_none());
+        settle(&mut server, 500);
+        assert!(server.forge.all_windows().chain(server.forge.space.elements()).all(|w| w.x11_surface().is_none()));
+        assert_eq!(server.forge.focused_window(), Some(typing.clone()));
+        assert_eq!(server.forge.xdisplay, Some(display));
+        assert!(files(display).iter().all(|f| f.exists()), "the display's files went with it");
+        assert!(started(&before).is_empty(), "started again with nobody there");
+    }
+}
+
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_the_lock_and_socket_go_with_hearth() {
+    for used in [false, true] {
+        let mut server = lazy();
+        let display = server.forge.xdisplay.unwrap();
+        if used {
+            drop(connect(&server));
+            wait_until(&mut server, "XWayland didn't start", |s| s.forge.xwm.is_some());
+        }
+        assert!(files(display).iter().all(|f| f.exists()));
+        drop(server);
+        assert!(files(display).iter().all(|f| !f.exists()), "left behind (used: {used})");
+    }
+}
+
+/// A box that is the first to connect, before there is a server to ask, is
+/// judged by its process like any other.
+#[test]
+#[ignore = "tests/rig_x11.sh"]
+fn lazy_a_box_that_starts_xwayland_is_still_told_for_one() {
+    for (at, app) in [(Where::Box("org.example.Boxed"), "org.example.Boxed"), (Where::Hiding("org.example.Hider"), "org.example.Hider")] {
+        let before = xwaylands();
+        let mut server = lazy();
+        let mut x = X::start(&mut server, at);
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(started(&before).is_empty());
+        let (_, window) = x.window(&mut server);
+        assert_eq!(boxed_as(&server, &window).as_deref(), Some(app));
+    }
 }

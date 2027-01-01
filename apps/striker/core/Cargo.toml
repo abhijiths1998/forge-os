@@ -5,7 +5,7 @@
 name = "striker"
 version = "1.0.0"
 edition = "2024"
-license = "GPL-3.0-or-later"
+license = "GPL-3.0-or-later AND AGPL-3.0-or-later"
 
 [dependencies]
 forge_ipc = { path = "../../../de/crates/forge-ipc" }

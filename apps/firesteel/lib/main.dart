@@ -1,4 +1,4 @@
-// Firesteel: the Meta+Space command bar. A Forge Glass card with a
+// Firesteel: the command bar. A Forge Glass card with a
 // search field and results; see sources.dart for what it finds.
 import 'dart:async';
 import 'dart:io';
@@ -115,12 +115,16 @@ class _LauncherAppState extends State<LauncherApp> {
     if (index < 0 || index >= _results.length) return;
     final r = _results[index];
     _usage.record(r.key);
-    await Native.hide();
+    // Wayland takes a copy only from the window that has the keyboard: copy
+    // first, then hide. Everything else starts with the bar out of the way.
+    final copies = r.kind == Kind.calc;
+    if (!copies) await Native.hide();
     try {
       await r.run();
     } catch (_) {
       // nothing useful to show from a hidden launcher
     }
+    if (copies) await Native.hide();
   }
 
   void _move(int delta) {

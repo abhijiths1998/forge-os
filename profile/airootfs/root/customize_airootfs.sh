@@ -6,7 +6,7 @@
 set -e -u
 
 # --- Live session user ---
-# A real desktop login (not root) for the live/Calamares session. Password
+# A real desktop login (not root) for the live session. Password
 # is empty; SDDM autologin (etc/sddm.conf.d/autologin.conf) is what actually
 # gets a user to the desktop, so no one is ever prompted for this password.
 useradd -m -G wheel,users,storage,power,network,video,audio,disk,input,uucp -s /bin/zsh liveuser
@@ -46,39 +46,9 @@ lock-after=false
 EOF
 printf Live | install -Dm644 -o liveuser -g liveuser /dev/stdin /home/liveuser/.local/share/keyrings/default
 
-# --- Installer: btrfs under kpmcore 26 ---
-# kpmcore calls the file system "Btrfs"; two of Calamares 3.4.2's modules
-# compare it as it is, so fstab got no line for @home and the rest, and the
-# installed system could not log in. Stops the build if a newer Calamares no
-# longer has the line: look again then, don't just drop this.
-for module in fstab bootloader; do
-    py=/usr/lib/calamares/modules/$module/main.py
-    if [[ "$(grep -c 'partition\["fs"\] == "btrfs"' "$py")" != 1 ]]; then
-        echo "customize_airootfs: the btrfs comparison in $py is not as expected" >&2
-        exit 1
-    fi
-    sed -i 's/partition\["fs"\] == "btrfs"/partition["fs"].lower() == "btrfs"/' "$py"
-done
-
-# --- Installer: opening it again ---
-# Its own entry runs "pkexec calamares", which finds no display on Wayland and
-# dies without a word: whoever closed the installer to try the live session
-# could not open it again. The entry starts it as the autostart does.
-entry=/usr/share/applications/calamares.desktop
-sed -i 's|^Exec=.*|Exec=/usr/local/bin/forge-live-installer|' "$entry"
-if [[ "$(grep -cx 'Exec=/usr/local/bin/forge-live-installer' "$entry")" != 1 ]]; then
-    echo "customize_airootfs: $entry has no Exec line to change" >&2
-    exit 1
-fi
-# With Crucible on the image there is one "Install Forge OS" to find, its own.
-[[ ! -x /usr/bin/crucible ]] || echo 'NoDisplay=true' >>"$entry"
-
 # --- Version ---
-# Forge OS's os-release, and the installer's version, from forge-os-release.
+# Forge OS's os-release, from forge-os-release.
 /usr/local/bin/forge-os-release --write
-forge_version="$(/usr/local/bin/forge-os-release)"
-sed -i -E "s/^( *(shortVersion|version): *).*/\1${forge_version}/; s/^( *(shortVersionedName|versionedName): *).*/\1\"Forge OS ${forge_version}\"/" \
-    /etc/calamares/branding/forge-os/branding.desc
 
 # --- Services ---
 systemctl set-default graphical.target

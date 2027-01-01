@@ -29,7 +29,7 @@ history of the KDE → Hyprland → Hearth (then ForgeDE) move. The version is s
   90% of its maximum.
 - **Safe to tinker:** btrfs with snapper snapshots you can boot from GRUB
   (grub-btrfs).
-- **Installer:** Calamares, for UEFI and legacy BIOS machines.
+- **Installer:** Crucible, Forge's own, for UEFI and legacy BIOS machines.
 
 ## The desktop: Hearth
 
@@ -204,8 +204,7 @@ build/build.sh build   # produce the ISO into out/
 build/build.sh shell   # interactive shell in the build container, for debugging
 ```
 
-The first `build` run compiles Calamares from its AUR PKGBUILD (it's not
-in the official repos or Chaotic-AUR), builds the Forge apps, and downloads the full desktop + gaming
+The first `build` run builds the Forge apps and downloads the full desktop
 package set, so it's slow. A persistent Docker volume
 (`forge-os-pkgcache`) caches downloaded packages across retries. A full build
 takes about 40 minutes; the ISO lands in `out/forge-os-<version>-<date>-x86_64.iso`.
@@ -214,9 +213,9 @@ takes about 40 minutes; the ISO lands in `out/forge-os-<version>-<date>-x86_64.i
 
 - `build/` — the Docker build environment (`Containerfile`, `build.sh`).
 - `profile/` — the archiso profile: package list, pacman config, and the
-  `airootfs/` overlay that becomes both the live session and (via Calamares)
+  `airootfs/` overlay that becomes both the live session and (via Crucible)
   the installed system.
-- `profile/airootfs/etc/calamares/` — the installer configuration.
+- `apps/crucible/` — the installer.
 - `profile/airootfs/usr/local/bin/` — Forge OS's own tools: `forge`,
   `forge-thermal` (its app is `apps/quench`), and `forge-postinstall.sh`
   (run by the installer).
@@ -236,7 +235,7 @@ takes about 40 minutes; the ISO lands in `out/forge-os-<version>-<date>-x86_64.i
 
 ```sh
 build/run-qemu.sh live      # boot the newest out/*.iso (UEFI + KVM)
-build/run-qemu.sh install   # same, with a 60G test disk attached for Calamares
+build/run-qemu.sh install   # same, with a 60G test disk attached for setup
 build/run-qemu.sh disk      # boot the installed test disk
 build/run-qemu.sh reset     # wipe the test disk and its UEFI vars
 ```
@@ -247,3 +246,29 @@ defaults.
 
 NVIDIA driver behavior, the gamescope session, and secure boot can't be
 verified this way — they need real hardware.
+
+## Licence
+
+Forge OS is free software: you can use, study, share and change it under the
+GNU General Public License, version 3 or (at your option) any later version. It
+comes without any warranty. The full text is in [LICENSE](LICENSE).
+
+Copyright (C) 2026 the Forge OS authors
+
+Some parts are other people's work, or have terms of their own, and keep them.
+Wherever a folder or a package names its own licence, that one counts:
+
+- `de/vendor/smithay`: MIT
+- `apps/foundry/native/third_party`: LibreOffice's headers, MPL-2.0
+- `de/packages/forge_bridge/cargokit`: its own `LICENSE`
+- Parts of Striker and `de/crates/forge-models`: from Odysseus, AGPL-3.0-or-later,
+  see `CREDITS.md` in each
+- `packages/forge-search`: runs SearXNG, AGPL-3.0-or-later, see its `NOTICE`
+- App icons: see `de/crates/forge-app-icons/data/CREDITS.md` (CC BY-SA 4.0, CC0, ISC)
+  and `branding-source/icons/LICENSE.lucide`
+- Fonts: SIL Open Font License, the text is beside them
+- Emoji and symbol names in `apps/tongs`: Unicode License
+- The games in `packages/forge-games`: no licence chosen yet, see its `CREDITS`
+
+Programs that Forge OS installs from Arch Linux and elsewhere keep their own
+licences.

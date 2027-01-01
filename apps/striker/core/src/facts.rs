@@ -13,9 +13,9 @@ fn run(program: &str, args: &[&str]) -> String {
     out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
 }
 
-/// "Monday 2026-12-28".
-pub fn today() -> String {
-    run("date", &["+%A %Y-%m-%d"])
+/// "2026-12-28 IST +05:30": the date here and the time zone.
+pub fn now_and_zone() -> String {
+    run("date", &["+%Y-%m-%d %Z %:z"])
 }
 
 /// No network names: nothing here comes from outside.
@@ -108,20 +108,29 @@ fn events(ics: &str, from: &str, to: &str, out: &mut Vec<String>) {
     }
 }
 
+/// The events of the next `days` days. Models often ask for too few: what was
+/// not read is said, with the first event after it.
 pub fn calendar(data: &Path, days: u32) -> String {
     let (from, to) = (day(0), day(days));
-    let mut out = Vec::new();
+    let (after, year) = (day(days + 1), day(days + 366));
+    let (mut out, mut later) = (Vec::new(), Vec::new());
     for f in std::fs::read_dir(data.join("forgeos/calendar")).into_iter().flatten().flatten() {
         if f.path().extension().is_some_and(|e| e == "ics")
             && f.metadata().is_ok_and(|m| m.len() < 4 << 20)
             && let Ok(text) = std::fs::read_to_string(f.path())
         {
             events(&text, &from, &to, &mut out);
+            events(&text, &after, &year, &mut later);
         }
     }
     out.sort();
     out.truncate(40);
-    if out.is_empty() { format!("No events in the next {days} days.") } else { out.join("\n") }
+    let mut said = if out.is_empty() { format!("No events in the next {days} days.") } else { out.join("\n") };
+    // Repeating ones are listed above whatever the days are.
+    if let Some(next) = later.into_iter().filter(|e| !e.contains("[repeats from")).min() {
+        said += &format!("\nOnly {days} days were read. The next event after them: {next}. For others, ask for more days.");
+    }
+    said
 }
 
 /// Where Etch keeps the notes.
@@ -153,13 +162,22 @@ pub fn notes(root: &Path, query: &str, name: &str) -> String {
         };
     }
     let q = query.to_lowercase();
+    let words: Vec<&str> = q.split_whitespace().collect();
     let found: Vec<String> = all
         .iter()
-        .filter(|p| q.is_empty() || title(p).to_lowercase().contains(&q) || text(p).to_lowercase().contains(&q))
+        .filter(|p| {
+            let all = format!("{} {}", title(p), text(p)).to_lowercase();
+            words.iter().all(|w| all.contains(w))
+        })
         .take(30)
         .map(|p| title(p))
         .collect();
-    if found.is_empty() { "No notes match.".into() } else { found.join("\n") }
+    match &found[..] {
+        [] => "No notes match.".into(),
+        // The only one is the one that was meant.
+        [one] if !q.is_empty() => format!("{one}:\n{}", notes(root, "", one)),
+        _ => format!("{}\nTo read one, call notes with its name.", found.join("\n")),
+    }
 }
 
 #[cfg(test)]
@@ -173,5 +191,31 @@ mod tests {
         let mut out = Vec::new();
         events(ics, "20260101", "20260131", &mut out);
         assert_eq!(out, ["2026-01-05 09:30  Dentist, again at Main St", "2025-01-01 09:00 UTC  Standup [repeats from that day: FREQ=DAILY]"]);
+    }
+
+    #[test]
+    fn the_only_note_that_matches_comes_with_its_text() {
+        let d = std::env::temp_dir().join(format!("striker-notes-{}", std::process::id()));
+        for (name, text) in [("2026-12-30 Garden plan", "Plant 12 tomato seedlings in March."), ("2026-12-31 Shopping", "Two tomato plants.")] {
+            std::fs::create_dir_all(d.join(name)).unwrap();
+            std::fs::write(d.join(name).join("note.md"), text).unwrap();
+        }
+        assert_eq!(notes(&d, "seedlings tomato", ""), "2026-12-30 Garden plan:\nPlant 12 tomato seedlings in March.");
+        assert_eq!(notes(&d, "tomato", ""), "2026-12-31 Shopping\n2026-12-30 Garden plan\nTo read one, call notes with its name.");
+        assert_eq!(notes(&d, "car", ""), "No notes match.");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn too_few_days_still_name_the_next_event() {
+        let d = std::env::temp_dir().join(format!("striker-calendar-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("forgeos/calendar")).unwrap();
+        let event = |name: &str, days| format!("BEGIN:VEVENT\r\nSUMMARY:{name}\r\nDTSTART:{}T093000\r\nEND:VEVENT\r\n", day(days));
+        std::fs::write(d.join("forgeos/calendar/a.ics"), event("Book club", 9) + &event("Dentist", 3)).unwrap();
+        let short = calendar(&d, 1);
+        assert!(short.starts_with("No events in the next 1 days.") && short.contains("after them: ") && short.contains("Dentist") && !short.contains("Book club"), "{short}");
+        let all = calendar(&d, 14);
+        assert!(all.contains("Dentist") && all.contains("Book club") && !all.contains("were read"), "{all}");
+        std::fs::remove_dir_all(d).unwrap();
     }
 }

@@ -122,13 +122,26 @@ static void watch_monitor(GdkDisplay*, GdkMonitor* monitor, gpointer) {
   g_signal_connect(monitor, "notify::scale-factor", G_CALLBACK(monitor_changed_cb), nullptr);
 }
 
+// With a screen gone GTK makes the surfaces anew, and Flutter's pictures stay
+// behind on the old ones: an empty bar and no dock. Without any screen there is
+// nothing to start on; then it waits for the next one.
+static void monitor_removed_cb(GdkDisplay* display, GdkMonitor*, gpointer) {
+  if (gdk_display_get_n_monitors(display) > 0) restart("a screen is gone");
+}
+
+static void monitor_added_cb(GdkDisplay* display, GdkMonitor* monitor, gpointer) {
+  if (gdk_display_get_n_monitors(display) == 1) restart("there is a screen again");
+  watch_monitor(display, monitor, nullptr);
+}
+
 static void watch_monitors() {
   GdkDisplay* display = gdk_display_get_default();
   if (display == nullptr) return;
   for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
     watch_monitor(display, gdk_display_get_monitor(display, i), nullptr);
   }
-  g_signal_connect(display, "monitor-added", G_CALLBACK(watch_monitor), nullptr);
+  g_signal_connect(display, "monitor-added", G_CALLBACK(monitor_added_cb), nullptr);
+  g_signal_connect(display, "monitor-removed", G_CALLBACK(monitor_removed_cb), nullptr);
 }
 
 // The last line of defence: a GTK thread that stops turning (the embedder has

@@ -1,4 +1,28 @@
-# The assistant's models (colibri)
+# The assistant's models
+
+## llama.cpp
+
+`assistant=model` runs one model with llama.cpp's `llama-server`, in the box
+described below. Mettle writes these; every value is checked again.
+
+| key | value |
+|---|---|
+| `model_id`, `model_name` | as in `models.json`. `minicpm5-15b` is the default; `ajax-9b` must have its adapter |
+| `model_file` | absolute path of the `.gguf` (the first part, if split) |
+| `model_adapter` | LoRA `.gguf`, or empty |
+| `model_context` | 1024 to 262144, default 16384 |
+| `model_cache` | `f16` (default), `q8_0`, `q4_0` |
+| `model_idle_minutes` | default 10 |
+| `model_place` | `shared` (default: card first, the rest in memory) or `processor` |
+| `model_draft` | `mtp` turns on MTP drafting; off until measured |
+
+`striker engine start model` and `speed model` work as for the others.
+`status` adds `model_id`, `model_name`, `place` (`card`, `shared`, `processor`),
+`card_bytes`, `ram_bytes`, `context`, `fell_back`, `tokens_per_second`, and
+after a failed start `kind` and `why`. The log of the last start is
+`~/.local/share/striker/engine.log`.
+
+## colibri
 
 ## Settings Striker reads
 
@@ -8,7 +32,7 @@ same ones and keeps every other line.
 
 | key | value |
 |---|---|
-| `assistant` | `none`, `medium` or `large`. Unset: an existing Ollama setup (`model=`, `ollama=`) works as before. |
+| `assistant` | `none`, `model` (llama.cpp's, the `model_*` lines above), or `medium` or `large` (colibri, offered no more). Unset: an existing Ollama setup (`model=`, `ollama=`) works as before. |
 | `medium_model` | Ternary-Bonsai-2-9B: the `.gguf`, a folder holding it, or a colibri model folder |
 | `large_model` | Qwen4-35B-A3B: the same three forms |
 | `medium_idle_minutes` | default 10 |
@@ -25,8 +49,8 @@ beside it.
 ## Commands for Mettle
 
 Setting models up is Mettle's (`mettle`). Mettle never starts colibri itself:
-it asks Striker. All output is JSON, one object a line; `<model>` is `medium`
-or `large`. Exit code 0 is success; else the last line has `"error"`.
+it asks Striker. All output is JSON, one object a line; `<model>` is `model`,
+`medium` or `large`. Exit code 0 is success; else the last line has `"error"`.
 
     striker engine status
     striker engine start <model>

@@ -200,15 +200,6 @@ fn no_tier_leaves_out_what_a_computer_needs() {
 }
 
 #[test]
-fn the_installer_is_built_with_the_module_the_tier_page_needs() {
-    // The AUR build skips packagechooser; Calamares then refuses to start.
-    let settings = include_str!("../../../profile/airootfs/etc/calamares/settings.conf");
-    assert!(settings.contains("module: packagechooser"));
-    let build = include_str!("../../../build/Containerfile");
-    assert!(build.contains("/^ *packagechooser$/d"));
-}
-
-#[test]
 fn monster_mode_is_not_in_a_circle_at_start_up() {
     // power-profiles-daemon starts after multi-user.target: a unit that
     // target wants and that waits for the daemon is dropped by systemd.

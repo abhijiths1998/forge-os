@@ -1,10 +1,6 @@
-//! Calamares' tier page (its packagechooser module), written on the setup
-//! medium with what was found. Needs no network.
+//! The kinds of computer setup offers, with what was found. Needs no network.
 
 use crate::{Decision, Look};
-
-/// Without one Calamares shows its own placeholder, a parcel.
-const PICTURE: &str = "/etc/calamares/branding/forge-os/forge-os-logo.png";
 
 /// The page's choices, proposed one among them: (id, name, what it is).
 pub fn choices(d: &Decision) -> (String, Vec<(String, String, String)>) {
@@ -16,8 +12,7 @@ pub fn choices(d: &Decision) -> (String, Vec<(String, String, String)>) {
         Look::Plain => "p",
     };
     // The proposal keeps its glass; the others have their usual one.
-    // Ids start with a letter: Calamares reads "1" as a number even when it is
-    // quoted, and a number for an id comes out empty.
+    // Setup hands the id back without its "t" to `forge-tier apply`.
     let id = |tier: u8| format!("t{tier}{}", if tier == d.tier { suffix(tier, d.look) } else { "" });
     let mut list: Vec<(String, String, String)> = vec![
         (id(1), "Light".into(), "For older computers. Frosted glass, little movement and the everyday apps: no games, developer tools, voice typing or AI features.".into()),
@@ -45,24 +40,12 @@ pub fn choices(d: &Decision) -> (String, Vec<(String, String, String)>) {
     (proposed, list)
 }
 
-/// The module's configuration. YAML accepts JSON's strings, so they are
-/// quoted by serde_json.
-pub fn config(d: &Decision) -> String {
-    let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
-    let (proposed, list) = choices(d);
-    let mut out = format!("# Written by forge-tier for this computer.\n---\nmode: required\nmethod: legacy\nid: tier\nlabels:\n    step: \"This computer\"\ndefault: {}\nitems:\n", q(&proposed));
-    for (id, name, text) in list {
-        out.push_str(&format!("    - id: {}\n      name: {}\n      description: {}\n      screenshot: {}\n", q(&id), q(&name), q(&text), q(PICTURE)));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn d(tier: u8, look: Look, can_liquid: bool) -> Decision {
-        Decision { tier, look, can_liquid, reasons: vec!["A \"reason\".".into()] }
+        Decision { tier, look, can_liquid, reasons: vec!["A reason.".into()] }
     }
 
     #[test]
@@ -81,27 +64,17 @@ mod tests {
         assert_eq!(ids(&d(4, Look::Liquid, true)), ["t1", "t2", "t3", "t4", "t4m"]);
     }
 
-    /// Every id the page can offer has its command in Calamares.
+    /// Every id that can be offered is one `forge-tier apply` takes.
     #[test]
-    fn calamares_knows_every_choice() {
-        let conf = include_str!("../../../profile/airootfs/etc/calamares/modules/contextualprocess_tier.conf");
+    fn every_choice_can_be_applied() {
         for tier in 1..=4 {
             for look in [Look::Liquid, Look::Frosted, Look::Plain] {
                 for can in [false, true] {
                     for (id, _, _) in choices(&d(tier, look, can)).1 {
-                        assert!(conf.contains(&format!("\"{id}\":")), "{id} is missing");
-                        let tier = id.strip_prefix('t').expect("an id Calamares keeps as text");
-                        assert!(crate::apply::parse(tier).is_some(), "{id}");
-                        assert!(conf.contains(&format!("forge-tier apply {tier} --trim")), "{id}");
+                        assert!(crate::apply::parse(id.strip_prefix('t').unwrap()).is_some(), "{id}");
                     }
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_file_quotes_its_text() {
-        let c = config(&d(1, Look::Plain, false));
-        assert!(c.contains("default: \"t1p\"") && c.contains("\\\"reason\\\""), "{c}");
     }
 }

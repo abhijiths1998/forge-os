@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Firesteel
-Comment=Starts the command bar hidden, so Meta+Space opens it instantly
-Exec=firesteel --background
-Icon=org.forgeos.firesteel
-NoDisplay=true

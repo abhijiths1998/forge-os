@@ -3,7 +3,7 @@
 #
 # Usage:
 #   build/run-qemu.sh live      # boot the newest out/*.iso, no disk attached
-#   build/run-qemu.sh install   # boot the ISO with the test disk attached, to run Calamares
+#   build/run-qemu.sh install   # boot the ISO with the test disk attached, to run setup
 #   build/run-qemu.sh disk      # boot the installed test disk only (post-install testing)
 #   build/run-qemu.sh reset     # delete the test disk and its UEFI vars
 #

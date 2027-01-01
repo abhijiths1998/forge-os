@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs Forge OS's SearXNG with our settings. Striker starts it, inside a box,
+# with SEARXNG_BIND_ADDRESS (a socket file) and SEARXNG_SECRET (new each time).
+here=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+export PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}"
+export SEARXNG_SETTINGS_PATH="${SEARXNG_SETTINGS_PATH:-$here/settings.yml}"
+export SEARXNG_DISABLE_ETC_SETTINGS=1
+exec /usr/bin/python3 -s -P -B -m searx.webapp

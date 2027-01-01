@@ -1,8 +1,9 @@
-// The one window: what is happening, the three choices, the installed models,
-// and what is loaded right now.
+// The one window: what is happening, the models on offer (the suggested one
+// first), the installed ones, and what is loaded right now.
 import 'package:flutter/material.dart';
 import 'package:forge_ui/forge_ui.dart';
 
+import 'library.dart';
 import 'mettle.dart';
 import 'places.dart';
 
@@ -27,9 +28,22 @@ class Home extends StatelessWidget {
           children: [
             WindowBar(palette: p),
             Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _body(context)),
+              child: CustomScrollView(
+                primary: true,
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _body(context)),
+                    ),
+                  ),
+                  if (mettle.check != null && mettle.library.isNotEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      sliver: LibraryTable(mettle: mettle, palette: p),
+                    ),
+                  const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+                ],
               ),
             ),
           ],
@@ -75,10 +89,11 @@ class Home extends StatelessWidget {
       if (mettle.check != null) ...[
         _job(context),
         if (mettle.message != null) _note(mettle.message!, error: mettle.messageIsError),
-        _choices(context),
+        SectionLabel('Models', palette: p),
+        ..._models(context),
         if (mettle.installed.isNotEmpty) ...[
           SectionLabel('On this computer', palette: p),
-          for (final id in sizes)
+          for (final id in [...mettle.offered, ...mettle.installed.keys.where((k) => !mettle.offered.contains(k))])
             if (mettle.installed[id] != null) _installed(context, id),
           SectionLabel('Right now', palette: p),
           _now(context),
@@ -98,7 +113,7 @@ class Home extends StatelessWidget {
     final s = mettle.status ?? const {};
     final phase = mettle.phase;
     if (phase == 'none' || phase == 'removed') return const SizedBox.shrink();
-    final id = s['choice'] as String? ?? 'medium';
+    final id = s['choice'] as String? ?? 'none';
     final name = mettle.name(id);
     final kind = s['kind'];
     if (phase == 'done') {
@@ -180,33 +195,7 @@ class Home extends StatelessWidget {
     );
   }
 
-  // --- the three choices -----------------------------------------------------
-
-  Widget _choices(BuildContext context) {
-    const ids = ['none', ...sizes];
-    return LayoutBuilder(
-      builder: (context, box) => box.maxWidth < 720
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final id in ids)
-                  Padding(padding: const EdgeInsets.only(bottom: 12), child: _choice(context, id, level: false)),
-              ],
-            )
-          // Side by side, their buttons on one line.
-          : IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, id) in ids.indexed) ...[
-                    if (i > 0) const SizedBox(width: 12),
-                    Expanded(child: _choice(context, id, level: true)),
-                  ],
-                ],
-              ),
-            ),
-    );
-  }
+// --- the models on offer ----------------------------------------------------
 
   Widget _badge(String text, {bool strong = false}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -217,90 +206,169 @@ class Home extends StatelessWidget {
     ),
   );
 
-  Widget _choice(BuildContext context, String id, {required bool level}) {
+  List<Widget> _models(BuildContext context) => [
+    for (final id in mettle.offered) Padding(padding: const EdgeInsets.only(bottom: 12), child: _model(context, id)),
+    Padding(padding: const EdgeInsets.only(bottom: 12), child: _noModel()),
+  ];
+
+  /// How it would run on this computer, in words; null when nobody could say.
+  String? _runs(String id) {
+    final best = (mettle.fits[id]?['at_best'] as Map?)?.cast<String, dynamic>();
+    if (best == null) return null;
+    final where = switch (best['run']) {
+      'card' => 'on the graphics card',
+      'shared' => 'on the graphics card and in memory',
+      'processor' => 'on the processor',
+      _ => null,
+    };
+    final speed = (best['tokens_per_second'] as num?)?.round() ?? 0;
+    final word = switch (best['fit']) {
+      'runs-fast' => 'Runs fast on this computer',
+      'runs-well' => 'Runs well on this computer',
+      'runs-slowly' => 'Runs slowly on this computer',
+      'too-big' => 'Too big for this computer',
+      _ => null,
+    };
+    if (word == null) return null;
+    return where == null ? word : '$word: $where, about $speed tokens a second (an estimate)';
+  }
+
+  Widget _card({
+    required List<Widget> text,
+    required Widget action,
+    required bool selected,
+  }) => GlassCard(
+    palette: p,
+    selected: selected,
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: text);
+        return box.maxWidth < 560
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [words, const SizedBox(height: 12), action])
+            : Row(
+                children: [
+                  Expanded(child: words),
+                  const SizedBox(width: 16),
+                  action,
+                ],
+              );
+      },
+    ),
+  );
+
+  Widget _model(BuildContext context, String id) {
     final c = mettle.choice(id);
-    final none = id == 'none';
-    final inUse = none ? mettle.active == 'none' : mettle.active == id;
-    final here = !none && mettle.installed[id] != null;
-    final offered = none || c['offered'] == true;
-    final download = (c['download'] as num?) ?? 0;
+    final inUse = mettle.active == id;
+    final installed = (mettle.installed[id] as Map?)?.cast<String, dynamic>();
+    final usable = installed != null && installed['connected'] != false && installed['missing'] != true;
     final waiting = mettle.working || mettle.phase == 'paused' || mettle.phase == 'failed';
     final downloading = waiting && mettle.status?['choice'] == id;
-    final suited = mettle.check?['suited'] == id;
+    final suggested = mettle.suggested == id;
+    final best = (mettle.fits[id]?['at_best'] as Map?)?['fit'];
+    final tooBig = best == 'too-big';
+    // It fits this computer, but not beside what is open now.
+    final noRoomNow = !tooBig && (mettle.fits[id]?['now'] as Map?)?['fit'] == 'too-big';
+    final runs = _runs(id);
 
-    final String size = none
-        ? 'Nothing to download'
-        : here
-        ? '${gb(mettle.installed[id]['bytes'] as num)} on disk'
-        : '${gb(download)} to download, needs ${gb((c['space'] as num?) ?? 0)}';
-
-    final connected = here && mettle.installed[id]['connected'] != false;
-    // The one in use has its badge; a button for it would do nothing.
     final Widget action = inUse
-        ? const SizedBox(height: 36)
-        : none
+        ? const SizedBox.shrink()
+        : installed != null
         ? PillButton(
             palette: p,
-            label: 'Use no model',
-            onTap: mettle.working ? null : () => mettle.ask(['switch', 'none']),
-          )
-        : here
-        ? PillButton(
-            palette: p,
-            label: 'Use ${id == 'medium' ? 'Medium' : 'Large'}',
-            filled: connected,
-            onTap: mettle.working || !connected ? null : () => mettle.ask(['switch', id]),
+            label: 'Use ${c['name']}',
+            filled: usable,
+            onTap: mettle.working || !usable ? null : () => mettle.ask(['switch', id]),
           )
         : PillButton(
             palette: p,
-            label: downloading ? 'On its way' : (offered ? 'Get' : 'Not for this computer'),
-            filled: offered && !downloading && suited,
-            onTap: offered && !waiting ? () => getModel(context, mettle, p, id) : null,
+            label: downloading ? 'On its way' : (tooBig ? 'Too big' : 'Download'),
+            icon: downloading || tooBig ? null : Icons.download_rounded,
+            filled: suggested && !waiting,
+            onTap: waiting || tooBig ? null : () => getModel(context, mettle, p, id),
           );
 
-    return GlassCard(
-      palette: p,
+    return _card(
       selected: inUse,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            none ? 'No model' : (id == 'medium' ? 'Medium' : 'Large'),
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: p.text),
-          ),
-          Text(none ? 'Instant rules, no AI' : '${c['name'] ?? ''}', style: _small),
-          const SizedBox(height: 10),
-          // Side by side the row is kept when empty, so the text lines up.
-          if (level || suited || inUse) ...[
-            SizedBox(
-              height: level ? 26 : null,
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  if (inUse) _badge('In use', strong: true),
-                  if (suited) _badge(inUse ? 'Suited' : 'Suited to this computer'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Text('${c['does'] ?? (none ? 'Basic commands only.' : '')}', style: TextStyle(fontSize: 13.5, color: p.text)),
-          const SizedBox(height: 6),
-          Text(size, style: _small),
-          if (c['reason'] != null) ...[
-            const SizedBox(height: 6),
+      action: action,
+      text: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
             Text(
-              '${c['reason']}',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.text),
+              '${c['name']}',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
             ),
+            if (inUse) _badge('In use', strong: true),
+            if (suggested) _badge('Suggested for this computer'),
+            if (installed != null && !inUse) _badge('Downloaded'),
+            if (c['untested'] == true) _badge('Not tested by Forge'),
           ],
-          if (c['credit'] != null) ...[const SizedBox(height: 6), Text('${c['credit']}', style: _small)],
-          if (level) const Spacer(),
-          const SizedBox(height: 14),
-          action,
+        ),
+        const SizedBox(height: 6),
+        Text('${c['does'] ?? ''}', style: TextStyle(fontSize: 13.5, color: p.text)),
+        if (runs != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            runs,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tooBig ? p.negative : p.text),
+          ),
         ],
-      ),
+        if (noRoomNow && installed == null)
+          Text('Not enough memory is free right now: close some programs before using it.', style: _small),
+        if (c['note'] != null) ...[const SizedBox(height: 4), Text('${c['note']}', style: _small)],
+        const SizedBox(height: 4),
+        Text(
+          [
+            installed == null ? '${gb((c['download'] as num?) ?? 0)} download' : '${gb(installed['bytes'] as num)} on disk',
+            if (c['license'] != null) '${c['license']} licence',
+            if (c['credit'] != null) '${c['credit']}',
+          ].join(' · '),
+          style: _small,
+        ),
+      ],
+    );
+  }
+
+  Widget _noModel() {
+    final inUse = mettle.active == 'none';
+    // Only said when the fit is known: silence is not "nothing fits".
+    final nothing = mettle.fits.isNotEmpty && mettle.suggested == null;
+    final slow = mettle.offered.any((id) => mettle.fits[id]?['at_best']?['fit'] == 'runs-slowly');
+    return _card(
+      selected: inUse,
+      action: inUse
+          ? const SizedBox.shrink()
+          : PillButton(
+              palette: p,
+              label: 'Use no model',
+              onTap: mettle.working ? null : () => mettle.ask(['switch', 'none']),
+            ),
+      text: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'No model',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
+            ),
+            if (inUse) _badge('In use', strong: true),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text('Basic commands only. Nothing to download.', style: TextStyle(fontSize: 13.5, color: p.text)),
+        if (nothing) ...[
+          const SizedBox(height: 4),
+          Text(
+            'No model in this list runs well on this computer.'
+            '${slow ? ' You can still download one that runs slowly.' : ''}',
+            style: _small,
+          ),
+        ],
+      ],
     );
   }
 
@@ -308,8 +376,9 @@ class Home extends StatelessWidget {
 
   Widget _installed(BuildContext context, String id) {
     final m = (mettle.installed[id] as Map).cast<String, dynamic>();
-    final connected = m['connected'] != false;
-    final idle = (mettle.status?['idle_minutes']?[id] as num?)?.toInt() ?? 10;
+    final missing = m['missing'] == true;
+    final connected = m['connected'] != false && !missing;
+    final idle = (mettle.status?['idle_minutes']?[isOld(id) ? id : 'model'] as num?)?.toInt() ?? 10;
     final free = !mettle.working;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -321,12 +390,15 @@ class Home extends StatelessWidget {
             Row(
               children: [
                 Expanded(child: Text('${m['name']}', style: _strong)),
+                if (!mettle.offered.contains(id) && mettle.active == id) ...[_badge('In use', strong: true), const SizedBox(width: 10)],
                 Text(gb(m['bytes'] as num), style: _small),
               ],
             ),
             const SizedBox(height: 4),
             Text(short('${m['root']}'), style: _small),
-            if (!connected)
+            if (missing)
+              Text('Its files are gone. Remove it, then get it again.', style: TextStyle(fontSize: 12.5, color: p.negative))
+            else if (!connected)
               Text('Its drive isn\'t connected.', style: TextStyle(fontSize: 12.5, color: p.negative))
             else if (m['external'] == true)
               Text('On a drive that can be unplugged.', style: _small),
@@ -337,6 +409,14 @@ class Home extends StatelessWidget {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                // Those with no card above are picked here.
+                if (!mettle.offered.contains(id) && mettle.active != id)
+                  PillButton(
+                    palette: p,
+                    label: 'Use ${m['name']}',
+                    filled: connected,
+                    onTap: free && connected ? () => mettle.ask(['switch', id]) : null,
+                  ),
                 PillButton(
                   palette: p,
                   label: 'Move to another drive',
@@ -348,17 +428,23 @@ class Home extends StatelessWidget {
                   onTap: free && connected ? () => mettle.ask(['verify', id], quiet: true) : null,
                 ),
                 PillButton(palette: p, label: 'Remove', onTap: free ? () => removeModel(context, mettle, p, id) : null),
-                const SizedBox(width: 8),
-                Text('Stops after', style: _small),
-                Segmented<int>(
+                // In one piece, so that a narrow row moves all of it down.
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    Text('Stops after', style: _small),
+                    Segmented<int>(
                   palette: p,
                   options: {
                     for (final v in {5, 10, 30, 60, idle}.toList()..sort()) v: '$v min',
                   },
                   value: idle,
                   onChanged: (v) => mettle.ask(['idle', id, '$v'], quiet: true),
+                    ),
+                    Text('unused', style: _small),
+                  ],
                 ),
-                Text('unused', style: _small),
               ],
             ),
           ],
@@ -373,24 +459,33 @@ class Home extends StatelessWidget {
     final e = mettle.engine;
     final state = e?['state'];
     final loaded = state == 'ready' || state == 'loading';
-    final model = e?['model'] as String?;
+    // llama.cpp's is 'model' to Striker, which says its name beside it.
+    String of(Object? model) => model == 'model' ? '${e?['model_name'] ?? 'The model'}' : mettle.name('${model ?? 'none'}');
+    final model = e?['model'];
     String headline;
     if (e == null) {
       headline = 'Striker can\'t say whether a model is loaded.';
     } else if (state == 'loading') {
-      headline = 'Loading ${mettle.name(model ?? '')}, ${e['loading_seconds'] ?? 0} s';
+      headline = 'Loading ${of(model)}, ${e['loading_seconds'] ?? 0} s';
     } else if (state == 'ready') {
-      headline = '${mettle.name(model ?? '')} is loaded';
+      headline = '${of(model)} is loaded';
     } else {
       headline = 'No model is loaded. It starts when you ask for something.';
     }
     final memory = e?['engine_memory_bytes'] as num?;
     final left = e?['idle_left_seconds'] as num?;
+    final place = switch (e?['place']) {
+      'card' => 'on the graphics card',
+      'shared' => 'on the graphics card and in memory',
+      'processor' => 'on the processor',
+      _ => null,
+    };
     final facts = [
-      if (loaded && memory != null) 'Using ${gb(memory)} of memory',
+      if (loaded && place != null) 'Runs $place',
+      if (loaded && memory != null) '${place == null ? 'Using' : 'using'} ${gb(memory)} of memory',
       if (state == 'ready' && left != null) 'stops in ${(left / 60).ceil()} min if unused',
     ].join(', ');
-    final test = mettle.installed.containsKey(mettle.active) ? mettle.active! : mettle.installed.keys.first;
+    final test = mettle.testable;
     return GlassCard(
       palette: p,
       child: Column(
@@ -411,9 +506,7 @@ class Home extends StatelessWidget {
               PillButton(
                 palette: p,
                 label: mettle.testing ? 'Testing...' : 'Test speed',
-                onTap: e == null || mettle.testing || mettle.installed[test]?['connected'] == false
-                    ? null
-                    : () => mettle.testSpeed(test),
+                onTap: e == null || mettle.testing || test == null ? null : () => mettle.testSpeed(test),
               ),
             ],
           ),

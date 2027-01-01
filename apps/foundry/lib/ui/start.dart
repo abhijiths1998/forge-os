@@ -92,14 +92,22 @@ class StartScreen extends StatelessWidget {
           Wrap(spacing: 12, runSpacing: 12, children: [
             for (final t in templates.where((t) => t.kind == kind))
               SizedBox(
-                width: 150,
-                height: 104,
+                // Presentations' cards hold a picture of the first slide.
+                width: kind == DocKind.slides ? 184 : 150,
+                height: kind == DocKind.slides ? 138 : 104,
                 child: GlassCard(
                   palette: p,
                   onTap: () => onNew(t),
                   padding: const EdgeInsets.all(12),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Icon(appIcons[kind], color: appColours[kind], size: 30),
+                    if (t.file case final id?)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        // The name under it says which it is.
+                        child: Image.asset('assets/templates/$id.png', width: 160, height: 90, fit: BoxFit.cover, excludeFromSemantics: true),
+                      )
+                    else
+                      Icon(appIcons[kind], color: appColours[kind], size: 30),
                     const Spacer(),
                     Text(t.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.text)),
                   ]),

@@ -141,7 +141,7 @@ source_paths() { # package name
         hearth) echo de packages/hearth apps/forge_ui apps/common apps/forge_widget_kit apps/daymark \
             profile/airootfs/usr/local/bin/forge-theme-sync ;;
         forge-games) echo games packages/forge-games ;;
-        smithy | drophammer) echo "packages/$1" ;;
+        smithy | drophammer | forge-search) echo "packages/$1" ;;
         firebrand-daemon | meniscus | prospector) echo "apps/$1" apps/common ;;
         striker) echo apps/striker apps/forge_ui apps/common de/crates/forge-ipc de/Cargo.toml de/Cargo.lock ;;
         *) echo "apps/$1" apps/forge_ui apps/common ;;
@@ -168,7 +168,7 @@ Run: utils/build-forge-2.sh ${stale[*]}"
 [[ -n ${pkgfile[hearth]:-} ]] || die "Hearth is not built. Run: utils/build-forge-2.sh hearth"
 missing_apps=()
 for n in prospector ingot etch daymark bloomery firebrand-daemon firebrand forge-games cinder hallmark patina \
-    quench firesteel firstheat meniscus tongs bellows striker diecast weld smelter anvil mould stockpile foundry forge-tier forge-groups forge-start forge-login forge-firewall rekindle; do
+    quench firesteel firstheat meniscus tongs bellows striker forge-search diecast weld smelter anvil mould stockpile foundry forge-tier forge-groups forge-start forge-login forge-firewall rekindle; do
     [[ -n ${pkgfile[$n]:-} ]] || missing_apps+=("$n")
 done
 ((${#missing_apps[@]} == 0)) || die "not built: ${missing_apps[*]}. Run: utils/build-forge-2.sh ${missing_apps[*]}"

@@ -35,6 +35,7 @@ class FakeBackend implements Backend {
   int restarts = 0;
   Json? lastChoice;
   bool reversed = false;
+  String tableHash = 'h', serial = 'S';
 
   @override
   Future<Json> probe() async => {
@@ -63,7 +64,12 @@ class FakeBackend implements Backend {
         ]),
       };
 
-  List<Json> _order(List<Json> disks) => reversed ? disks.reversed.toList() : disks;
+  List<Json> _order(List<Json> disks) {
+    for (final d in disks) {
+      d['id'] = {...d['id'] as Json, 'table_hash': tableHash, 'serial': serial};
+    }
+    return reversed ? disks.reversed.toList() : disks;
+  }
 
   @override
   Future<List<dynamic>> inspect() async => [

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # forge-nvidia-setup: the NVIDIA driver without anybody having to ask for it.
 #
-#   forge-nvidia-setup installer   in the new system, by setup (Calamares)
+#   forge-nvidia-setup installer   in the new system, by setup
 #   forge-nvidia-setup boot        by forge-nvidia-setup.service, if setup had
 #                                  no internet or was too slow
 #

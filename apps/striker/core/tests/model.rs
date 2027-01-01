@@ -201,3 +201,14 @@ fn without_a_model_the_rules_still_work_and_it_says_so() {
     assert!(config("192.168.0.9:11434").ready().unwrap_err().contains("another computer"));
     assert!(asked.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_close_that_names_no_window_closes_none() {
+    for value in ["empty", "old-draft.txt"] {
+        assert!(A::parse("close_window", value, "").is_err(), "{value}");
+    }
+    for value in ["", "this", "current"] {
+        assert!(A::parse("close_window", value, "").is_ok(), "{value}");
+    }
+    assert!(A::parse("close_window", "", "firefox").is_ok());
+}

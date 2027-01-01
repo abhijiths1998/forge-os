@@ -181,7 +181,9 @@ fn an_answer_streams_and_is_kept_privately() {
     let body = r.server.asked.lock().unwrap()[0].clone();
     assert_eq!(body["enable_thinking"], false);
     assert_eq!(body["messages"][1]["content"], "why is the sky blue");
-    assert!(body.get("presence_penalty").is_none() && body["tools"].as_array().unwrap().len() == 6);
+    assert!(body.get("presence_penalty").is_none() && body["tools"].as_array().unwrap().len() == 7);
+    // Web search is off as it comes: the one extra tool only asks.
+    assert_eq!(body["tools"][6]["function"]["name"], "offer_web_search");
     let dir = r.d.root.join("data/striker/chats");
     let file = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
     assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);

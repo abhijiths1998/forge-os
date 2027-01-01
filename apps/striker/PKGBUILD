@@ -7,12 +7,15 @@ pkgrel=1
 pkgdesc="Forge OS assistant: changes settings and arranges windows when asked, with Undo"
 arch=('x86_64')
 url="https://github.com/abhijiths1998/forge-os"
-license=('GPL-3.0-or-later')
-# libnotify sends the reminders; xdg-utils opens files.
-depends=('gtk3' 'glib2' 'gtk-layer-shell' 'libnotify' 'xdg-utils')
-# The assistant's model is optional and set up by Mettle: see docs/COLIBRI.md.
-optdepends=('colibri: the assistant and questions, with a model on this computer'
-            'bubblewrap: the box colibri runs in'
+license=('GPL-3.0-or-later AND AGPL-3.0-or-later')
+# libnotify sends the reminders; xdg-utils opens files; llama.cpp runs the
+# models Mettle downloads, in a bubblewrap box; ggml-vulkan puts them on the
+# graphics card (NVIDIA, AMD and Intel). "Built in" web search is forge-search's
+# SearXNG, in a bubblewrap box with prlimit's limits.
+depends=('gtk3' 'glib2' 'gtk-layer-shell' 'libnotify' 'xdg-utils' 'curl'
+         'llama-cpp' 'ggml-vulkan' 'forge-search' 'bubblewrap' 'util-linux')
+# The model itself is optional and set up by Mettle: see docs/COLIBRI.md.
+optdepends=('colibri: the Medium and Large models of before, where installed'
             'ollama: an Ollama set up before keeps working')
 makedepends=('flutter-bin' 'cargo' 'cmake' 'ninja' 'clang' 'pkgconf')
 options=('!strip' '!debug')
@@ -35,4 +38,6 @@ package() {
         "${pkgdir}/usr/share/applications/org.forgeos.striker.assistant.desktop"
     install -d "${pkgdir}/usr/share/icons"
     cp -r data/icons/hicolor "${pkgdir}/usr/share/icons/"
+    install -Dm644 LICENSE.AGPL-3.0 "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.AGPL-3.0"
+    install -Dm644 CREDITS.md "${pkgdir}/usr/share/licenses/${pkgname}/CREDITS.md"
 }

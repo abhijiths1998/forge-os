@@ -14,8 +14,10 @@ pub mod chats;
 pub mod desktop;
 pub mod engine;
 pub mod facts;
+pub mod harness;
 pub mod model;
 pub mod models;
+pub mod odysseus;
 pub mod ollama;
 pub mod paths;
 pub mod rules;
@@ -23,6 +25,7 @@ pub mod session;
 pub mod setting;
 pub mod testing;
 pub mod tools;
+pub mod web;
 
 /// What is never read: the same filter as the launcher's Ask.
 #[path = "../../../../de/crates/forge-bridge/src/ask/private.rs"]

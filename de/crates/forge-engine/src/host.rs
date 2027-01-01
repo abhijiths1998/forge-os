@@ -3,7 +3,8 @@
 //! Etch. It is started when first needed and leaves when the model stops.
 //!
 //! One Unix socket, one request a connection, JSON lines:
-//! `{"cmd":"status"}`, `{"cmd":"stop"}`, `{"cmd":"use","model":"medium"}`.
+//! `{"cmd":"status"}`, `{"cmd":"stop"}`, `{"cmd":"use","model":"medium"}`,
+//! `{"cmd":"measured","tokens_per_second":12.5}`.
 //! "use" reports the loading, answers with where the engine is and its key,
 //! and counts as work until the connection closes.
 
@@ -25,8 +26,9 @@ use serde_json::{Value, json};
 use crate::{
     chat::Backend,
     http::{Address, Cancel},
+    llama::Kind,
     settings::{Settings, Size},
-    strong::{Setup, State, Strong},
+    strong::{Setup, State, Strong, display_name},
 };
 
 /// The argument that makes a program call [`serve`].
@@ -46,11 +48,10 @@ struct Host {
     settings: fn() -> Settings,
     model: Mutex<Option<Size>>,
     since: Mutex<Instant>,
-    /// Why it last stopped by itself.
+    /// Why it last stopped by itself, or didn't start.
     why: Mutex<String>,
     clients: AtomicUsize,
-    /// The box dies with the thread that starts it, so one thread that lives
-    /// as long as this process does all the starting.
+    /// One start at a time.
     starter: Mutex<mpsc::Sender<Start>>,
 }
 
@@ -66,7 +67,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The models that are set up, chosen or not.
 fn installed(settings: &Settings) -> Vec<&'static str> {
-    [Size::Medium, Size::Large].into_iter().filter(|s| settings.path(*s).is_some()).map(Size::name).collect()
+    [Size::Medium, Size::Large, Size::Model].into_iter().filter(|s| settings.path(*s).is_some()).map(Size::name).collect()
 }
 
 fn send(to: &mut UnixStream, value: Value) -> bool {
@@ -83,7 +84,7 @@ impl Host {
         };
         let off = state == State::Off;
         let setup = &self.strong.setup;
-        json!({
+        let mut v = json!({
             "state": name,
             "model": lock(&self.model).filter(|_| !off).map(Size::name),
             "said": said,
@@ -94,7 +95,27 @@ impl Host {
             "memory_free_bytes": (setup.memory_free)(),
             "graphics_free_bytes": (setup.card_free)(),
             "installed": installed(&(self.settings)()),
-        })
+        });
+        self.add_model(&mut v, off);
+        v
+    }
+
+    /// The llama.cpp model: the one running, else the one set up.
+    fn add_model(&self, v: &mut Value, off: bool) {
+        let failure = self.strong.failure().filter(|_| off);
+        let mut model = described(&(self.settings)());
+        if let Some(r) = self.strong.report() {
+            model = json!({"model_id": r.id, "model_name": r.name, "context": r.context, "place": r.runs_on,
+                "card_bytes": r.card_bytes, "ram_bytes": r.ram_bytes, "fell_back": r.fell_back, "little_memory": r.little_memory});
+        }
+        model["tokens_per_second"] = json!(self.strong.speed().map(|s| (s * 10.0).round() / 10.0));
+        if let Some((kind, said)) = failure {
+            model["kind"] = json!(kind.name());
+            model["why"] = json!(said);
+        }
+        for (key, value) in model.as_object().into_iter().flatten() {
+            v[key] = value.clone();
+        }
     }
 
     fn use_model(&self, size: Size, mut client: UnixStream) {
@@ -122,11 +143,13 @@ impl Host {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        if loaded.is_some_and(|l| l != size) && self.strong.users() > 1 {
+        // Its settings may have changed while it is at work for someone else.
+        let changed = size == Size::Model && self.strong.runs_another(&settings.llama);
+        if (loaded.is_some_and(|l| l != size) || changed) && self.strong.users() > 1 {
             send(&mut client, json!({"error": "The other model is answering right now. Try again when it has finished."}));
             return;
         }
-        if loaded != Some(size) {
+        if loaded != Some(size) || changed {
             *lock(&self.since) = Instant::now();
         }
         *lock(&self.model) = Some(size);
@@ -148,7 +171,7 @@ impl Host {
             })
         });
         match ready {
-            Ok(Backend::Colibri { address: Address::Unix(socket), key, .. }) => {
+            Ok(Backend::Colibri { address: Address::Unix(socket), key, .. } | Backend::Llama { address: Address::Unix(socket), key, .. }) => {
                 lock(&self.why).clear();
                 let told = lock(&self.since).elapsed().as_secs_f64();
                 send(&mut client, json!({"state": "ready", "model": size.name(), "loading_seconds": if loaded == Some(size) { 0.0 } else { told }, "socket": socket, "key": key}));
@@ -159,7 +182,11 @@ impl Host {
             }
             Ok(_) => {}
             Err(e) => {
-                send(&mut client, json!({"error": e}));
+                let kind = self.strong.failure().filter(|_| size == Size::Model).map(|f| f.0);
+                if kind.is_some() {
+                    *lock(&self.why) = e.clone();
+                }
+                send(&mut client, json!({"error": e, "kind": kind.map(Kind::name)}));
             }
         }
     }
@@ -181,6 +208,11 @@ impl Host {
             Some("stop") => {
                 self.strong.stop();
                 send(&mut out, json!({"state": "off"}));
+            }
+            Some("measured") => {
+                if let Some(rate) = request["tokens_per_second"].as_f64().filter(|r| r.is_finite() && *r > 0.0) {
+                    self.strong.measured(rate);
+                }
             }
             Some("use") => match request["model"].as_str().and_then(Size::parse) {
                 Some(size) => self.use_model(size, out),
@@ -216,7 +248,10 @@ pub fn serve(setup: Setup, settings: fn() -> Settings, linger: Duration) -> std:
             for s in starts {
                 let set = settings();
                 let idle = Duration::from_secs(set.idle(s.size) * 60);
-                let _ = s.reply.send(strong.start(set.path(s.size), idle, &s.cancel));
+                let _ = s.reply.send(match s.size {
+                    Size::Model => strong.start_llama(&set.llama, idle),
+                    _ => strong.start(set.path(s.size), idle, &s.cancel),
+                });
             }
         });
     }
@@ -275,10 +310,22 @@ fn one(dir: &Path, request: Value) -> Option<Value> {
 /// How the engine is. Never starts anything.
 pub fn status(settings: &Settings) -> Value {
     one(&run_dir(), json!({"cmd": "status"})).unwrap_or_else(|| {
-        json!({"state": "off", "model": null, "said": "", "why": "", "loading_seconds": 0, "idle_left_seconds": null, "engine_memory_bytes": 0,
+        let mut v = json!({"state": "off", "model": null, "said": "", "why": "", "loading_seconds": 0, "idle_left_seconds": null, "engine_memory_bytes": 0,
             "memory_free_bytes": crate::system::memory_free(), "graphics_free_bytes": crate::system::card_free(),
-            "installed": installed(settings)})
+            "installed": installed(settings)});
+        for (key, value) in described(settings).as_object().into_iter().flatten() {
+            v[key] = value.clone();
+        }
+        v
     })
+}
+
+/// The llama.cpp model as the settings describe it.
+fn described(settings: &Settings) -> Value {
+    let l = &settings.llama;
+    let set = l.file.is_some();
+    json!({"model_id": set.then_some(&l.id), "model_name": set.then(|| display_name(l)), "context": set.then_some(l.context),
+        "place": null, "card_bytes": null, "ram_bytes": null, "fell_back": null, "tokens_per_second": null, "kind": null})
 }
 
 /// As [`status`], but only when a host is there; costs nothing otherwise.
@@ -288,6 +335,12 @@ pub fn peek() -> Option<Value> {
 
 pub fn stop() {
     one(&run_dir(), json!({"cmd": "stop"}));
+}
+
+/// Tells the host of `dir` how fast a real answer was written. Only if one is
+/// there; no answer is awaited.
+pub fn measured(dir: &Path, tokens_per_second: f64) {
+    let _ = connect(dir, &json!({"cmd": "measured", "tokens_per_second": tokens_per_second}));
 }
 
 /// Loads `size` (starting the host if there is none) and holds it. `program`
@@ -336,7 +389,12 @@ pub fn lease(program: &Path, size: Size, cancel: &Cancel, mut progress: impl FnM
         }
         match v["state"].as_str() {
             Some("ready") => {
-                let backend = Backend::Colibri { address: Address::Unix(v["socket"].as_str().ok_or("no socket")?.into()), key: v["key"].as_str().ok_or("no key")?.into(), model: "forge".into(), think: false };
+                let address = Address::Unix(v["socket"].as_str().ok_or("no socket")?.into());
+                let (key, model) = (v["key"].as_str().ok_or("no key")?.into(), crate::strong::MODEL_ID.into());
+                let backend = match size {
+                    Size::Model => Backend::Llama { address, key, model, think: false, report: Some(dir) },
+                    _ => Backend::Colibri { address, key, model, think: false },
+                };
                 return Ok(Lease { backend, loading_seconds: v["loading_seconds"].as_f64().unwrap_or(0.0), _held: stream });
             }
             _ => progress(v["loading_seconds"].as_u64().unwrap_or(0), v["said"].as_str().unwrap_or("")),

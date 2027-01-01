@@ -323,6 +323,8 @@ ggml-vulkan
 tongs
 bellows
 striker
+# SearXNG as Striker starts it: "Built in" web search (packages/forge-search)
+forge-search
 diecast
 weld
 kdeconnect
@@ -356,11 +358,9 @@ sbctl
 plymouth
 chaotic-keyring
 chaotic-mirrorlist
-# Forge OS's setup. calamares goes from here, with etc/calamares, once every
-# install run of docs/FORGE-2.1.1.md has passed with crucible.
+# Forge OS's setup.
 #iso-only: crucible (not in updates: only the stick needs it)
 crucible
-calamares
 
 # Forge Mind (forge-mind): Python, its D-Bus and GObject bindings, and
 # paccache for cleaning the package cache

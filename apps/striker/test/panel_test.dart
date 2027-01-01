@@ -91,6 +91,22 @@ void main() {
     expect(find.textContaining('Thinking'), findsNothing);
   });
 
+  testWidgets('an answer that needs the web has a button that takes the question to the assistant', (tester) async {
+    await show(tester);
+    await ask(tester, 'weather in Lisbon tomorrow?');
+    core.controller.add({'type': 'chunk', 'text': "I can't look that up here."});
+    core.controller.add({'type': 'message', 'kind': 'web', 'text': 'This needs the web.'});
+    core.controller.add({'type': 'done'});
+    await tester.pump();
+    await tester.tap(find.text('Look it up'));
+    expect(core.sent.last, {
+      'type': 'continue',
+      'turns': [
+        {'role': 'user', 'text': 'weather in Lisbon tomorrow?'},
+      ],
+    });
+  });
+
   testWidgets('keyboard: Esc stops a request, then closes; Ctrl+Z undoes', (tester) async {
     await show(tester);
     await ask(tester, 'hmm');

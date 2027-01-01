@@ -1,0 +1,62 @@
+{
+  "default": "minicpm5-15b",
+  "models": [
+    {
+      "id": "minicpm5-15b",
+      "name": "MiniCPM5 15B",
+      "does": "Harder questions, coding and tools.",
+      "repo": "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+      "license": "Apache-2.0",
+      "credit": "By OpenBMB",
+      "engine": "llama",
+      "facts": {"active_params": 2500000000, "layers": 28, "kv_values_per_token": 14336},
+      "files": {
+        "model": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf"
+      }
+    },
+    {
+      "id": "ajax-9b",
+      "name": "Ajax 9B",
+      "does": "Searches the web, reads files and uses tools.",
+      "repo": "pewdsiepie/Ajax-9B-GGUF",
+      "license": "Apache-2.0",
+      "credit": "By PewDiePie, made for Odysseus",
+      "engine": "llama",
+      "note": "Its refusals were removed, so it answers things other models decline.",
+      "refusals_removed": true,
+      "facts": {"params": 9197093888, "context": 262144, "full_context": true, "layers": 33, "kv_values_per_token": 67584, "kv_layers": 9, "state_mb": 50},
+      "files": {
+        "model": "ajax-base-Q4_K_M.gguf",
+        "adapter": "ajax-adapter-f32.gguf"
+      }
+    },
+    {
+      "id": "spark-x2.6-4b",
+      "name": "Spark X2.6 4B",
+      "does": "A small model for computers with little memory.",
+      "repo": "XHToken/Spark-X2.6-4B-GGUF",
+      "license": "Apache-2.0",
+      "credit": "By XHToken",
+      "engine": "llama",
+      "untested": true,
+      "facts": {"layers": 36, "kv_values_per_token": 73728, "kv_layers": 9, "state_mb": 106},
+      "files": {
+        "model": "Spark-X2.6-4B-Q4_K_M.gguf"
+      }
+    },
+    {
+      "id": "ornith-1.5-9b",
+      "name": "Ornith 1.5 9B",
+      "does": "All-round use. About the size of Ajax.",
+      "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
+      "license": "MIT",
+      "credit": "By Ornith AI",
+      "engine": "llama",
+      "untested": true,
+      "facts": {"layers": 33, "kv_values_per_token": 67584, "kv_layers": 9, "state_mb": 50},
+      "files": {
+        "model": "Ornith-1.5-9B-Q4_K_M.gguf"
+      }
+    }
+  ]
+}

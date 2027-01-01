@@ -1,0 +1,153 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Writes library.json, Mettle's table of all models, from Hugging Face's public
+# API (no account) and nothing else. For whoever makes a release, not for users:
+# the result is reviewed and committed, and a download is only ever the file
+# named here, at its revision, with its size and SHA-256.
+#
+#   refresh-library              up to 250 models
+#   LIMIT=20 refresh-library     a short one, to try
+#   LIBLLAMA=/path/libllama.so   the llama.cpp whose architectures count
+#                                (the one Forge ships; default /usr/lib/libllama.so)
+#   CACHE=DIR                    keeps the API's answers, for another run
+#
+# A model is in it when a known publisher has it as GGUF, its maker is a known
+# one, it chats, it needs no account, its licence is named, llama.cpp knows its
+# architecture and one file of the wanted quantisation (Q4_K_M; Q8_0 under 2
+# billion parameters; else the nearest) is 80 GB at most. Remixes with the
+# refusals removed are left out. One row a model: the maker's own repository
+# before others, else the most used. Download counts are not kept.
+set -eu
+cd "$(dirname "$0")"
+api=https://huggingface.co/api/models
+limit=${LIMIT:-250}
+lib=${LIBLLAMA:-/usr/lib/libllama.so}
+[ -r "$lib" ] || { echo "no libllama at $lib (set LIBLLAMA)" >&2; exit 1; }
+
+# Whose GGUF files are taken, and whose models.
+publishers="bartowski unsloth ggml-org lmstudio-community Qwen google openbmb mistralai LiquidAI ibm-granite microsoft ornith-ai openai nvidia allenai HuggingFaceTB tiiuae zai-org deepseek-ai"
+makers="Qwen google meta-llama mistralai openbmb LiquidAI ibm-granite microsoft ornith-ai openai nvidia deepseek-ai zai-org allenai HuggingFaceTB tiiuae CohereLabs CohereForAI NousResearch moonshotai XiaomiMiMo ByteDance-Seed LGAI-EXAONE stepfun-ai inclusionAI baidu tencent MiniMaxAI meta-models"
+
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+cache=${CACHE:-$tmp/cache}
+mkdir -p "$cache"
+get() { # URL FILE: once, unless it is in the cache already
+    [ -s "$2" ] && return 0
+    curl -q --fail --silent --show-error --location --proto '=https' --max-time 60 --retry 6 --retry-all-errors \
+        --user-agent forge-models --output "$2.part" -- "$1" && mv "$2.part" "$2"
+}
+
+# --- what each publisher has ---------------------------------------------------
+fields='expand%5B%5D=gguf&expand%5B%5D=downloads&expand%5B%5D=sha&expand%5B%5D=cardData&expand%5B%5D=pipeline_tag&expand%5B%5D=gated&expand%5B%5D=createdAt&expand%5B%5D=tags'
+for author in $publishers; do
+    get "$api?author=$author&filter=gguf&sort=downloads&limit=100&$fields" "$cache/list-$author.json"
+    # The chat template is long; only that there is one matters.
+    jq --arg a "$author" 'map(.author = $a | .gguf.chat_template = ((.gguf.chat_template // "") != ""))' \
+        "$cache/list-$author.json" > "$tmp/list-$author.json"
+done
+tr -cs 'A-Za-z0-9_.-' '\n' < "$lib" | sort -u > "$tmp/words"
+jq -r '.models[].repo' models.json > "$tmp/ours"
+
+# --- which of them, one row a model --------------------------------------------
+jq -s --rawfile words "$tmp/words" --rawfile ours "$tmp/ours" --arg makers "$makers" '
+    ($words | split("\n") | map({key: ., value: true}) | from_entries) as $known
+    | ($makers | split(" ")) as $makers
+    | ($ours | split("\n")) as $ours
+    # The model a repository holds, by name: without "-GGUF", and without the
+    # "maker_" some publishers put in front.
+    | def model_name: split("/")[1] | sub("(?i)[-_.]gguf$"; "") | sub("^[A-Za-z0-9-]+_(?=[A-Za-z])"; "")
+        | sub("(?i)[-_]q[0-9]_[0-9a-z_]+$"; "");
+    def key: .id | model_name | ascii_downcase | sub("[-_]qat$"; "") | gsub("[_ ]"; "-");
+    def license: .cardData.license | if type == "array" then .[0] else . end;
+    add
+    | map(
+        (.cardData.base_model | if type == "array" then .[0] else . end | if type == "string" and . != "" then . else null end) as $base
+        | .maker = (if $base != null then $base | split("/")[0] else .author end)
+        | .licence = (if license == "other" then .cardData.license_name else license end)
+        | select(
+            (.pipeline_tag == "text-generation" or .pipeline_tag == "image-text-to-text")
+            and .gated == false
+            and .gguf.chat_template
+            and (.licence // "") != "" and .licence != "unknown"
+            and (.gguf.architecture // "") != "" and .gguf.architecture != "dflash" and $known[.gguf.architecture] == true
+            and (.gguf.total // 0) > 0 and (.gguf.context_length // 0) > 0
+            and (.maker as $m | $makers | index($m) != null)
+            and (.id as $id | $ours | index($id) == null)
+            and ((.id + " " + ($base // "") + " " + ((.tags // []) | join(" ")))
+                 | test("(?i)uncensor|abliterat|heretic|derestrict|not-for-all-audiences") | not)
+            and (.id | split("/")[1]
+                 | test("(?i)dspark|_block|mmproj|draft|-mtp|eagle3|ocr|embed|rerank|whisper|tts|asr|speech|audio|voice|-vla|guard|reward|dflash|gsm8k|[-_](fim|base|sft|rag|extract|transcript|math|tool)([-_]|$)") | not)))
+    # Those of models.json are not repeated, whichever publisher has them.
+    | ($ours | map(select(. != "") | {id: .} | {key: key, value: true}) | from_entries) as $mine
+    | map(select($mine[key] != true))
+    | group_by(key)
+    | map(sort_by([(if .author == .maker then 0 else 1 end), -(.downloads // 0)]) | .[0])
+    | sort_by(-(.downloads // 0), .id)
+    | map({repo: .id, name: (.id | model_name), maker, revision: .sha, licence, architecture: .gguf.architecture,
+           params: .gguf.total, context: .gguf.context_length, date: (.createdAt // "" | .[0:10]),
+           uses: (["chat"]
+               + (if any((.tags // [])[]; test("(?i)^(code|coder|coding)$")) then ["code"] else [] end)
+               + (if any((.tags // [])[]; test("(?i)^(reasoning|thinking)$")) then ["reasoning"] else [] end)
+               + (if .pipeline_tag == "image-text-to-text" then ["pictures"] else [] end))})
+    ' "$tmp"/list-*.json > "$tmp/candidates.json"
+echo "$(jq length "$tmp/candidates.json") candidates" >&2
+
+# --- each one's file ------------------------------------------------------------
+: > "$tmp/rows"
+rows=0 i=0
+n=$(jq length "$tmp/candidates.json")
+while [ "$i" -lt "$n" ] && [ "$rows" -lt "$limit" ]; do
+    jq ".[$i]" "$tmp/candidates.json" > "$tmp/c"
+    i=$((i + 1))
+    repo=$(jq -r .repo "$tmp/c")
+    rev=$(jq -r .revision "$tmp/c")
+    printf '%s' "$rev" | grep -qxE '[0-9a-f]{40}' || continue
+    tree=$cache/tree-$(printf '%s' "$repo" | tr / _)-$rev.json
+    [ -s "$tree" ] || sleep 0.3
+    get "$api/$repo/tree/$rev?recursive=true" "$tree" || { echo "$repo: no file list" >&2; continue; }
+    row=$(jq -c --slurpfile t "$tree" '
+        . as $c
+        | (if $c.params < 2000000000 then ["Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M"]
+           else ["Q4_K_M", "Q4_K_S", "Q4_K_L", "Q4_0", "Q5_K_M", "Q5_K_S", "IQ4_XS", "IQ4_NL", "Q3_K_L"] end) as $wanted
+        # Bits a weight that a file of the kind can have: else the parameter
+        # count is another file'"'"'s.
+        | {Q8: [7, 11], Q6: [5.5, 9], Q5: [4.5, 8], Q4: [3.3, 7], IQ: [3.3, 6.5], Q3: [2.8, 6]} as $bits
+        | [$t[0][] | select(.type == "file" and (.path | test("(?i)\\.gguf$")) and (.path | test("(?i)mmproj|imatrix|[-_.]UD[-_]|mtp") | not))] as $files
+        | [$wanted[] as $q
+           | ($files | map(select(.path | test("(?i)[-._]" + $q + "([-_]0*1[-_]of[-_][0-9]+)?\\.gguf$"))) | sort_by(.path | length, .) | .[0]) as $first
+           | select($first != null)
+           | ($first.path | capture("^(?<head>.*)-00001-of-(?<total>[0-9]{5})\\.gguf$") // null) as $split
+           | (if $split == null then [$first]
+              else [$files[] | select(.path | startswith($split.head + "-") and endswith("-of-" + $split.total + ".gguf"))] | sort_by(.path) end) as $parts
+           | select($split == null or ($parts | length) == ($split.total | tonumber))
+           | select(all($parts[]; .size > 0 and ((.lfs.oid // "") | test("^[0-9a-f]{64}$"))
+                        and (.path | test("^[A-Za-z0-9_+][A-Za-z0-9._+/-]*$") and (contains("..") | not))))
+           | {quant: $q, files: [$parts[] | {role: "model", path, size, sha256: .lfs.oid}]}]
+        | .[0] // empty
+        | . as $f
+        | ($f.files | map(.size) | add) as $size
+        | ($f.quant | .[0:2]) as $kind
+        | select($size <= 80 * 1073741824)
+        | select(($size * 8 / $c.params) as $b | $b >= $bits[$kind][0] and $b <= $bits[$kind][1])
+        # "-30B-A3B": the part of a mixture of experts that one token uses.
+        | ($c.name | capture("(?i)[0-9]+(\\.[0-9]+)?[BM][-_]?A(?<a>[0-9]+(\\.[0-9]+)?)(?<u>[BM])([-_.]|$)") // null) as $a
+        | {id: ("lib-" + ($c.name | ascii_downcase | gsub("[^a-z0-9._-]"; "-"))), name: $c.name, maker: $c.maker,
+           repo: $c.repo, revision: $c.revision, license: $c.licence, quant: $f.quant, architecture: $c.architecture,
+           params: $c.params}
+          + (if $a == null then {} else {active_params: (($a.a | tonumber) * (if ($a.u | ascii_upcase) == "B" then 1e9 else 1e6 end) | floor)} end)
+          + {context: $c.context, date: $c.date, uses: $c.uses, files: $f.files}
+        ' "$tmp/c")
+    [ -n "$row" ] || continue
+    printf '%s\n' "$row" >> "$tmp/rows"
+    rows=$((rows + 1))
+done
+
+# A row a line, so that a review sees what changed.
+jq -rs --arg made "$(date -u +%Y-%m-%d)" '
+    sort_by(.name | ascii_downcase)
+    | "{\"made\": \($made | tojson), \"base\": \"https://huggingface.co\", \"models\": [\n" + (map(tojson) | join(",\n")) + "\n]}"
+    ' "$tmp/rows" > "$tmp/library.json"
+jq -e '([.models[].id] | length == (unique | length)) and (.models | length > 0)' "$tmp/library.json" > /dev/null \
+    || { echo "no rows, or an id twice" >&2; exit 1; }
+cp "$tmp/library.json" library.json
+echo "$(jq '.models | length' library.json) models in library.json" >&2

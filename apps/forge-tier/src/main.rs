@@ -5,7 +5,6 @@
 //!   forge-tier apply CHOICE [--trim]  write it (root); --trim also removes
 //!                                     what the tier leaves out (setup only)
 //!   forge-tier learn                  an updated computer: note its tier
-//!   forge-tier installer DIR          write Calamares' tier page into DIR
 //!   forge-tier choices --json         the same choices, for Crucible
 //!   forge-tier monster                at start: monster mode's profile
 //!
@@ -71,12 +70,7 @@ fn run(args: &[&str]) -> Result<(), String> {
                 println!("forge-tier: this computer is tier {}", d.tier);
             }
         }
-        ["installer", dir] => {
-            let out = Path::new(dir).join("modules/packagechooser_tier.conf");
-            let d = decide(&probe::facts());
-            std::fs::write(&out, installer::config(&d)).map_err(|e| format!("{}: {e}", out.display()))?;
-        }
-        // The same page for Crucible.
+        // For setup.
         ["choices", "--json"] => {
             let (proposed, list) = installer::choices(&decide(&probe::facts()));
             let items: Vec<_> = list.into_iter().map(|(id, name, text)| serde_json::json!({"id": id, "name": name, "description": text})).collect();
@@ -95,7 +89,7 @@ fn run(args: &[&str]) -> Result<(), String> {
             let d = draw::run()?;
             println!("{}", serde_json::to_string(&d).map_err(|e| e.to_string())?);
         }
-        _ => return Err("usage: forge-tier detect [--json] | show | apply CHOICE [--trim] | learn | installer DIR | choices --json | monster".into()),
+        _ => return Err("usage: forge-tier detect [--json] | show | apply CHOICE [--trim] | learn | choices --json | monster".into()),
     }
     Ok(())
 }

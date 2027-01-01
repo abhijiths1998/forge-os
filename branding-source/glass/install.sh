@@ -36,9 +36,4 @@ install -Dm644 "${out}/wallpaper-light-1920x1080.png" "${ply}/background.png"
 install -Dm644 "${out}/progress_box.png" "${ply}/progress_box.png"
 install -Dm644 "${out}/progress_bar.png" "${ply}/progress_bar.png"
 
-# Calamares.
-cal="${here}/../../profile/airootfs/etc/calamares/branding/forge-os"
-resize "${out}/logo-tile-light.png" "${cal}/forge-os-logo.png" 256
-install -Dm644 "${out}/wallpaper-light-1920x1080.png" "${cal}/forge-os-wallpaper.png"
-
 echo "Forge Glass assets installed into profile/airootfs."

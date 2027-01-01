@@ -42,6 +42,31 @@ If you have a licence for a font, put its files in `~/.local/share/fonts` (your
 own font folder) and open Foundry again. `tool/fonts.dart` checks the widths
 and page breaks.
 
+## Slide templates
+
+Showpiece starts a presentation from ten designs: Aurora, Swiss, Ridgeline,
+Blueprint, Overprint, Still Water, Poster, Orbit, Botanica and Ledger. Each is
+a .pptx in `templates/` (installed in `/usr/share/foundry/templates`) with a
+master, eight layouts, its theme and six sample slides. A new presentation is a
+copy with no name; the file is never written to.
+
+`tool/templates.dart` writes the files from the designs in `tool/templates/`;
+`tool/templates/proof.dart` draws every slide with Foundry's engine beside the
+design and makes the start screen's pictures (`assets/templates/`). Change a
+design, then run both.
+
+The charts are PowerPoint charts with their sheet. LibreOffice does not write
+the sheet back, so a presentation saved from Showpiece keeps its charts but
+PowerPoint cannot "Edit data" in them; Showpiece can. Saved that way, a colour
+that only a layout gives and the theme does not hold may also be lost on slides
+added afterwards.
+
+Fonts: Plus Jakarta Sans is Forge's own. Space Grotesk, DM Serif Display,
+Anton, Fredoka and JetBrains Mono come with Foundry
+(`/usr/share/fonts/foundry-templates`), under the SIL Open Font License;
+`templates/fonts/SOURCES` says from where. Where they are missing, PowerPoint
+takes other fonts: the boxes leave room for Arial.
+
 ## Names and languages
 
 Comments and tracked changes are signed with a name asked for the first time and

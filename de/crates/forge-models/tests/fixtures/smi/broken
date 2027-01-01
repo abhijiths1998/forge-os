@@ -1,0 +1,4 @@
+#!/bin/sh
+# A made-up nvidia-smi for the tests.
+echo "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver."
+exit 9

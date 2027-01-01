@@ -472,6 +472,18 @@ extension DeckSession on DocSession {
     }
   }
 
+  /// So are the shapes drawn on the master slides passed over. Not recorded
+  /// for Undo either.
+  Future<void> _themeMasters(List<int> was, List<int> now) async {
+    if (was.length != 12 || now.length != 12) return;
+    await _recording(false);
+    try {
+      await step('theme.masters', [for (final c in [...was, ...now]) c.toRadixString(16)], false);
+    } finally {
+      await _recording(true);
+    }
+  }
+
   /// What is on the slide: each shape's type.
   Future<List<String>> slideShapes() async {
     const page = {'call': ['controller', 'getCurrentPage'], 'let': 'page'};
@@ -820,7 +832,10 @@ extension DeckSession on DocSession {
       // after is more exact.
       entry = await _colour(theme);
     }
-    if (scheme != null) await _themeTables(scheme, theme!.scheme);
+    if (scheme != null) {
+      await _themeTables(scheme, theme!.scheme);
+      await _themeMasters(scheme, theme.scheme);
+    }
     await _paint(after, slidesAfter);
     await _again(prompts);
     final charts = theme == null ? <String>[] : await _themeCharts(theme.scheme, scheme);
@@ -918,7 +933,10 @@ extension DeckSession on DocSession {
       await _one(redo);
       await settled();
       final now = await _scheme(master);
-      if (was != null && now != null) await _themeTables(was, now);
+      if (was != null && now != null) {
+        await _themeTables(was, now);
+        await _themeMasters(was, now);
+      }
     }
     await _paint(redo ? step.after : step.before, redo ? step.slidesAfter : step.slidesBefore);
     await _again(prompts);

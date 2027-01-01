@@ -19,9 +19,9 @@ entry gnome 'OnlyShowIn=GNOME;Unity;\n'
 entry notus 'NotShowIn=Forge;\n'
 # pamac's notifier, as its package ships it.
 entry pamac-tray 'NotShowIn=KDE;GNOME;\n'
-cp "$here"/../../apps/{daymark/data/org.forgeos.daymark,firesteel/data/org.forgeos.firesteel}-autostart.desktop "$t/cfg/autostart/"
-printf '#!/bin/sh\n' | tee "$t/bin/daymark" >"$t/bin/firesteel"
-chmod +x "$t/bin/daymark" "$t/bin/firesteel"
+cp "$here"/../../apps/daymark/data/org.forgeos.daymark-autostart.desktop "$t/cfg/autostart/"
+printf '#!/bin/sh\n' >"$t/bin/daymark"
+chmod +x "$t/bin/daymark"
 env -i PATH="$t/bin:/usr/bin" HOME="$t/home" XDG_CONFIG_HOME="$t/home" XDG_CONFIG_DIRS="$t/cfg" "$gen" "$t/gen" "$t/early" "$t/late"
 
 fail=0
@@ -39,7 +39,7 @@ plan=$(env -i PATH=/usr/bin HOME="$t/home" XDG_CONFIG_HOME="$t/home" XDG_RUNTIME
     /usr/lib/systemd/systemd --user --test --unit=hearth-session.target 2>&1 || true)
 job() { grep -qF -- "Action: $1 -> start" <<<"$plan"; }
 for u in graphical-session.target xdg-desktop-autostart.target app-any@autostart.service app-ours@autostart.service \
-    'app-org.forgeos.daymark\x2dautostart@autostart.service' 'app-org.forgeos.firesteel\x2dautostart@autostart.service'; do
+    'app-org.forgeos.daymark\x2dautostart@autostart.service'; do
     check "starts $u" 'job "$u"'
 done
 

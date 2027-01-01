@@ -29,7 +29,7 @@ macro_rules! say {
 
 const HELP: &str = "striker                    show or hide the panel
 striker assistant          open the assistant window
-striker engine status|start|stop|speed [medium|large]
+striker engine status|start|stop|speed [model|medium|large]
 striker \"turn on dark mode\"  do what is asked
 striker undo               put back what the last request changed
 striker actions            what Striker can do
@@ -99,7 +99,7 @@ fn engine_command(args: &[&str]) -> ExitCode {
             host::lease(&program, size, &Cancel::default(), loading).map(|l| out(serde_json::json!({"state": "ready", "model": size.name(), "loading_seconds": l.loading_seconds})))
         }
         (Some("speed"), Some(size)) => models::speed(size, &mut |v| out(v)),
-        _ => Err("striker engine status | stop | start medium|large | speed medium|large".into()),
+        _ => Err("striker engine status | stop | start model|medium|large | speed model|medium|large".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

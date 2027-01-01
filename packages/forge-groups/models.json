@@ -1,0 +1,131 @@
+{
+  "default": "minicpm5-15b",
+  "models": [
+    {
+      "id": "minicpm5-15b",
+      "name": "MiniCPM5 15B",
+      "does": "Harder questions, coding and tools.",
+      "repo": "openbmb/MiniCPM5-15B-A2.5B-GGUF",
+      "license": "Apache-2.0",
+      "credit": "By OpenBMB",
+      "engine": "llama",
+      "facts": {
+        "params": 15002556640,
+        "context": 524288,
+        "architecture": "minicpm5_moe",
+        "active_params": 2500000000,
+        "layers": 28,
+        "kv_values_per_token": 14336
+      },
+      "files": [
+        {
+          "role": "model",
+          "path": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+          "size": 9115883936,
+          "sha256": "658e7b698a9ad0a7bd061b9a676a48c5c6acc0cf8bb98e327d6b3c8b306cf523"
+        }
+      ],
+      "revision": "b88a7997e986940c7c55bb6f584ff73d2322ae66",
+      "base": "https://huggingface.co",
+      "download": 9115883936
+    },
+    {
+      "id": "ajax-9b",
+      "name": "Ajax 9B",
+      "does": "Searches the web, reads files and uses tools.",
+      "repo": "pewdsiepie/Ajax-9B-GGUF",
+      "license": "Apache-2.0",
+      "credit": "By PewDiePie, made for Odysseus",
+      "engine": "llama",
+      "note": "Its refusals were removed, so it answers things other models decline.",
+      "refusals_removed": true,
+      "facts": {
+        "params": 9197093888,
+        "context": 262144,
+        "architecture": "qwen35",
+        "full_context": true,
+        "layers": 33,
+        "kv_values_per_token": 67584,
+        "kv_layers": 9,
+        "state_mb": 50
+      },
+      "files": [
+        {
+          "role": "model",
+          "path": "ajax-base-Q4_K_M.gguf",
+          "size": 5780098720,
+          "sha256": "0484bdb9ce47c5ffc3f2bdee86c1a7a6a91ae3b31a1563baf73d707160b63723"
+        },
+        {
+          "role": "adapter",
+          "path": "ajax-adapter-f32.gguf",
+          "size": 346260896,
+          "sha256": "9829109f27c7cd01a9ab11e3e9a1a4d8ed1b000d776d373aad05aec43428184f"
+        }
+      ],
+      "revision": "9b5d7f1e836ebf8c3d1061264aedfb482ced73ed",
+      "base": "https://huggingface.co",
+      "download": 6126359616
+    },
+    {
+      "id": "spark-x2.6-4b",
+      "name": "Spark X2.6 4B",
+      "does": "A small model for computers with little memory.",
+      "repo": "XHToken/Spark-X2.6-4B-GGUF",
+      "license": "Apache-2.0",
+      "credit": "By XHToken",
+      "engine": "llama",
+      "untested": true,
+      "facts": {
+        "params": 4447623680,
+        "context": 1048576,
+        "architecture": "spark2_5",
+        "layers": 36,
+        "kv_values_per_token": 73728,
+        "kv_layers": 9,
+        "state_mb": 106
+      },
+      "files": [
+        {
+          "role": "model",
+          "path": "Spark-X2.6-4B-Q4_K_M.gguf",
+          "size": 3543441312,
+          "sha256": "91cb2811aebb47ac916aa619d27d4cdd7f4143106b7917accb8ead4cd7f5cbd9"
+        }
+      ],
+      "revision": "0a9d1b456a1d36262a7f2bf2196ca9458ce5b314",
+      "base": "https://huggingface.co",
+      "download": 3543441312
+    },
+    {
+      "id": "ornith-1.5-9b",
+      "name": "Ornith 1.5 9B",
+      "does": "All-round use. About the size of Ajax.",
+      "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
+      "license": "MIT",
+      "credit": "By Ornith AI",
+      "engine": "llama",
+      "untested": true,
+      "facts": {
+        "params": 9197093888,
+        "context": 262144,
+        "architecture": "qwen35",
+        "layers": 33,
+        "kv_values_per_token": 67584,
+        "kv_layers": 9,
+        "state_mb": 50
+      },
+      "files": [
+        {
+          "role": "model",
+          "path": "Ornith-1.5-9B-Q4_K_M.gguf",
+          "size": 5780090816,
+          "sha256": "70c112196e0b7023803c9762752e46d29e612a92c83f995bc3ba1ceb07e8fab6"
+        }
+      ],
+      "revision": "abdd624b12ebf020b767fff532ff44fe552b28c3",
+      "base": "https://huggingface.co",
+      "download": 5780090816
+    }
+  ]
+}
