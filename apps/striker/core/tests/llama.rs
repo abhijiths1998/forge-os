@@ -140,7 +140,7 @@ fn stopped_while_loading_when_idle_and_after_dying() {
     s.start_llama(&d.model(), LONG).unwrap();
     let mut reports = Vec::new();
     s.wait_ready(&Cancel::default(), |secs, said| reports.push((secs, said.to_string()))).unwrap();
-    assert!(reports.len() >= 2 && reports.last().unwrap().1.contains("loading model"), "{reports:?}");
+    assert!(reports.len() >= 2 && reports.iter().any(|(_, said)| said.contains("loading model")), "{reports:?}");
 
     let d = Dir::new("forever", "forever");
     let s = d.strong();

@@ -363,7 +363,9 @@ void main() {
   List<String> overlay(String ours) =>
       ['--dev-bind', '/', '/', '--overlay-src', '/usr', '--overlay-src', ours, '--ro-overlay', '/usr'];
   final probe = Directory.systemTemp.createTempSync('overlay');
-  final canOverlay = Process.runSync('bwrap', [...overlay(probe.path), 'true']).exitCode == 0;
+  // Touchstone's box lays a second one over it, and Linux stacks only two: none
+  // are left where / is an overlay already, as in a container.
+  final canOverlay = Process.runSync('bwrap', [...overlay(probe.path), 'bwrap', ...overlay(probe.path), 'true']).exitCode == 0;
   probe.deleteSync();
   test('the real broker forgets a removed app, and nothing is removed while it runs', () async {
     box.dispose();
