@@ -148,6 +148,12 @@ impl Drop for Broker {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        // A program another test is just starting can still hold a copy of the
+        // listener: until it lets go, the next broker finds this one "running".
+        let by = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::os::unix::net::UnixStream::connect(&self.socket).is_ok() && std::time::Instant::now() < by {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 }
 

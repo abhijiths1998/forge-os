@@ -409,9 +409,17 @@ impl Server {
     }
 
     fn subscribe(&mut self, id: u64) {
+        let prompter = |c: &Conn| c.subscribed && c.roles.contains(&Role::Prompter);
+        let other = self.conns.iter().any(|(i, c)| *i != id && prompter(c));
         let Some(conn) = self.conns.get_mut(&id) else { return };
         conn.subscribed = true;
         if conn.roles.contains(&Role::Prompter) {
+            // A shell that restarted can be back before its old socket closes
+            // (a program it was starting still holds a copy). It is a new one
+            // all the same: nothing from before may answer.
+            if other {
+                self.engine.set_prompter(false);
+            }
             for q in self.engine.shown() {
                 send(conn, &ServerMsg::Event(Event::Ask(q)));
             }

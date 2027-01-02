@@ -414,3 +414,37 @@ fn only_an_admin_may_forget_an_app_and_its_data_stays() {
     let Reply::Apps { apps, .. } = admin.request(Request::Apps).unwrap() else { panic!() };
     assert!(apps.is_empty(), "{apps:?}");
 }
+
+/// The old shell's socket can outlive it: a program it was just starting
+/// still holds a copy. The new shell's questions are new all the same.
+#[test]
+fn rule_03_a_new_shell_gets_new_questions_while_the_old_socket_lingers() {
+    let s = Sandbox::new();
+    let clock = ManualClock::at(NOON);
+    let broker = start(&s.paths, &clock, my_roles());
+    let mut gate = broker.client("gate");
+    let mut shell = broker.client("shell");
+    shell.subscribe().unwrap();
+    shell.request(Request::Apps).unwrap();
+    let id = check(&mut gate, "org.x.a");
+    let before = ask(&mut shell);
+    clock.advance_ms(ARM_MS);
+    let lingering = shell.stream().try_clone().unwrap();
+    drop(shell);
+
+    let mut shell = broker.client("shell");
+    shell.stream().set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+    shell.subscribe().unwrap();
+    let after = ask(&mut shell);
+    assert_eq!(after.id, before.id);
+    assert_ne!(after.nonce, before.nonce);
+    // Just drawn, so it takes no answer yet.
+    let answer = Request::Answer { question: after.id, nonce: after.nonce, allow: Some(Term::Once) };
+    assert!(shell.request(answer.clone()).unwrap_err().to_string().contains("too soon"));
+    clock.advance_ms(ARM_MS);
+    // The old socket closing now changes nothing for the new shell.
+    drop(lingering);
+    shell.request(Request::Apps).unwrap();
+    shell.request(answer).unwrap();
+    assert_eq!(gate.wait(id).unwrap(), Reply::Decision(true));
+}
