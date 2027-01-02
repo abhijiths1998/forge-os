@@ -59,6 +59,20 @@ pub const CONTEXT: std::ops::RangeInclusive<u32> = 1024..=262_144;
 /// The default model. Its file does nothing right without its adapter.
 pub const AJAX: &str = "ajax-9b";
 
+impl Llama {
+    /// What was measured to be fastest for one model (docs/AJAX-SPEED.md).
+    /// Mettle wrote f16 for every model without anyone choosing it, so for
+    /// Ajax it means "the default" too; `model_draft=off` turns drafting off.
+    fn tune(&mut self, draft: &str) {
+        if self.id == AJAX {
+            self.mtp = draft != "off";
+            if self.cache == "f16" {
+                self.cache = "q8_0";
+            }
+        }
+    }
+}
+
 /// The `model_*` lines: what llama.cpp is to run. Mettle writes them. The
 /// paths are checked again before every start.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,7 +86,7 @@ pub struct Llama {
     pub cache: &'static str,
     pub idle: u64,
     pub place: Place,
-    /// Drafting with the model's own MTP head; off until measured.
+    /// Drafting with the model's own MTP head; on for Ajax, where it was measured.
     pub mtp: bool,
 }
 
@@ -175,6 +189,7 @@ fn pairs(text: &str) -> impl Iterator<Item = (&str, &str)> {
 impl Settings {
     pub fn read(files: &[&Path]) -> Self {
         let mut s = Settings::default();
+        let mut draft = String::new();
         for file in files {
             let Ok(text) = std::fs::read_to_string(file) else { continue };
             for (k, v) in pairs(&text) {
@@ -194,11 +209,17 @@ impl Settings {
                     "large_model" => s.large_model = (!v.is_empty()).then(|| v.into()),
                     "medium_idle_minutes" => s.medium_idle = minutes(v),
                     "large_idle_minutes" => s.large_idle = minutes(v),
-                    k if k.starts_with("model_") => s.llama.set(k, v),
+                    k if k.starts_with("model_") => {
+                        if k == "model_draft" {
+                            draft = v.into();
+                        }
+                        s.llama.set(k, v);
+                    }
                     _ => {}
                 }
             }
         }
+        s.llama.tune(&draft);
         s
     }
 
@@ -271,6 +292,13 @@ mod tests {
         assert_eq!(s.llama, Llama { id: "ajax-9b".into(), name: "Ajax 9B".into(), file: Some("/m/a.gguf".into()), adapter: Some("/m/l.gguf".into()), context: 32768, cache: "q8_0", idle: 3, place: Place::Processor, mtp: true });
         let s = read("model_context=12\nmodel_cache=q2\nmodel_place=cloud\nmodel_draft=yes\nmodel_adapter=\nmodel=llama3\n");
         assert_eq!((s.llama, s.model.as_str()), (Llama::default(), "llama3"));
+        // Ajax is drafted for, also where Mettle wrote the lines before; others aren't.
+        let s = read("model_cache=f16\nmodel_id=ajax-9b\n").llama;
+        assert_eq!((s.cache, s.mtp), ("q8_0", true));
+        let s = read("model_id=ajax-9b\nmodel_cache=q4_0\nmodel_draft=off\n").llama;
+        assert_eq!((s.cache, s.mtp), ("q4_0", false));
+        let s = read("model_id=minicpm5-15b\nmodel_cache=f16\n").llama;
+        assert_eq!((s.cache, s.mtp), ("f16", false));
         // A model that only sits there changes nothing for the others.
         let s = read("assistant=medium\nmedium_model=/m\nmodel_file=/m/a.gguf\n");
         assert_eq!(s.installed(), [Size::Medium]);

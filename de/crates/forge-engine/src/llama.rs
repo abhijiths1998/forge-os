@@ -22,6 +22,10 @@ const GB: u64 = 1024 * MB;
 /// Kept free on the card for the desktop, in MiB.
 pub const FIT_TARGET: u64 = 1024;
 
+/// How far to draft ahead. Longer drafts without a limit made ordinary text
+/// slower: most of their words were thrown away (docs/AJAX-SPEED.md).
+const DRAFT: &[&str] = &["--spec-draft-n-max", "2", "--spec-draft-p-min", "0.7"];
+
 /// Why a model didn't start, or stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -67,13 +71,14 @@ impl Kind {
     }
 
     /// Which of two lines says more about the cause: a bad adapter also
-    /// looks like a bad file.
+    /// looks like a bad file, and a good one that found no room on the card
+    /// (--fit doesn't count it) like a bad adapter.
     fn weight(self) -> u8 {
         match self {
+            Kind::CardMemory => 8,
             Kind::Adapter => 7,
             Kind::EngineTooOld => 6,
             Kind::NoEngine => 5,
-            Kind::CardMemory => 4,
             Kind::Ram => 3,
             Kind::NoCard => 2,
             Kind::BadFile => 1,
@@ -297,7 +302,8 @@ pub fn args(l: &Llama, files: &Files, port: &str, fit_target: Option<u64>) -> Ve
         None => add(&["--device", "none", "-ngl", "0"]),
     }
     if l.mtp {
-        add(&["--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]);
+        add(&["--spec-type", "draft-mtp"]);
+        add(DRAFT);
     }
     // The prompt cache would otherwise grow to 8 GB of ordinary memory.
     add(&["--cache-ram", "1024"]);
@@ -349,6 +355,19 @@ mod tests {
             assert_eq!(classify(line), Some(kind), "{line}");
         }
         assert_eq!(classify("0.15.153.221 I srv  server_run_i: model loaded"), None);
+        // Seen with Ajax: the card was full when its adapter came. The adapter
+        // is fine, and starting with less on the card helps.
+        let mut f = Facts::default();
+        for line in [
+            "ggml_vulkan: Device memory allocation of size 269893632 failed.",
+            "ggml_vulkan: vk::Device::allocateMemory: ErrorOutOfDeviceMemory",
+            "0.03.514.706 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate Vulkan0 buffer of size 269893632",
+            "0.03.518.295 E llama_adapter_lora_init_from_file_ptr: failed to apply lora adapter: failed to allocate buffer for lora adapter",
+            "0.03.518.345 E cmn  common_init_: failed to load lora adapter '/m/ajax-adapter-f32.gguf'",
+        ] {
+            f.read(line);
+        }
+        assert_eq!(f.kind, Some(Kind::CardMemory));
         assert_eq!(classify("failed to allocate the layer input device buffer, using host copies"), None);
         assert_eq!(said("0.00.280.715 E gguf: no"), "gguf: no");
         assert_eq!(said("plain words here"), "plain words here");
@@ -386,7 +405,7 @@ mod tests {
         assert!(!shared.contains("-ngl") && !shared.contains("--device") && !shared.contains("--spec-type"), "{shared}");
         l.mtp = true;
         let alone = line(&l, None);
-        assert!(alone.contains("--device none -ngl 0") && alone.contains("--spec-type draft-mtp --spec-draft-n-max 3") && !alone.contains("--fit"), "{alone}");
+        assert!(alone.contains("--device none -ngl 0") && alone.contains("--spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-p-min 0.7") && !alone.contains("--fit"), "{alone}");
         let logical = std::thread::available_parallelism().unwrap().get();
         assert!(threads() >= 1 && threads() <= logical.saturating_sub(2).max(1));
     }

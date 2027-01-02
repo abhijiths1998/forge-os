@@ -1,0 +1,3 @@
+# Shown in Updates and on the release page. One "Title: text" a line.
+Striker: Ajax 9B answers faster. On our test laptop, with a 6 GB graphics card, it wrote ordinary text about 10 % faster and its steps with tools, such as looking in the calendar, about 70 % faster. How much you gain depends on your computer. There is nothing to set or download again.
+Striker and Mettle: When the graphics card was full, Striker could say that Ajax was damaged and had to be downloaded again. Now it starts again with less of the model on the card.

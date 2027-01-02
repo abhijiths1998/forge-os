@@ -11,10 +11,10 @@ described below. Mettle writes these; every value is checked again.
 | `model_file` | absolute path of the `.gguf` (the first part, if split) |
 | `model_adapter` | LoRA `.gguf`, or empty |
 | `model_context` | 1024 to 262144, default 16384 |
-| `model_cache` | `f16` (default), `q8_0`, `q4_0` |
+| `model_cache` | `f16` (default), `q8_0`, `q4_0`; for `ajax-9b` `f16` means its own default, `q8_0` |
 | `model_idle_minutes` | default 10 |
 | `model_place` | `shared` (default: card first, the rest in memory) or `processor` |
-| `model_draft` | `mtp` turns on MTP drafting; off until measured |
+| `model_draft` | `mtp` turns on MTP drafting, `off` turns it off; on by default for `ajax-9b` only (`docs/AJAX-SPEED.md`) |
 
 `striker engine start model` and `speed model` work as for the others.
 `status` adds `model_id`, `model_name`, `place` (`card`, `shared`, `processor`),
