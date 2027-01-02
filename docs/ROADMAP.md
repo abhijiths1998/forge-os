@@ -41,9 +41,9 @@ breaks an everyday action, and the update was installed in a test machine.
 | Week | Version | What |
 |---|---|---|
 | Thu 31 Dec to Sat 2 Jan | 2.1.1 | **Crucible, our own installer, on the ISO** (the user, 2026-12-31); faults found in 2.1 and Foundry's leftovers; the new login for everyone, if it works on the user's laptop. Plan: `docs/FORGE-2.1.1.md` |
-| Sat 2 Jan, between the weeks | 2.1.2 | Ajax writes faster in Striker, and a full graphics card is no longer taken for a damaged model (the user, 2027-01-02: at once, not with the next week). `docs/AJAX-SPEED.md` |
-| 7 to 9 Jan | 2.1.3 | Accent colours from the wallpaper |
-| 14 to 16 Jan | 2.1.4 | Online wallpapers |
+| Sat 2 Jan, between the weeks | 2.1.1.1 | Ajax writes faster in Striker, and a full graphics card is no longer taken for a damaged model (the user, 2027-01-02: at once, not with the next week). `docs/AJAX-SPEED.md` |
+| 7 to 9 Jan | 2.1.2 | Accent colours from the wallpaper |
+| 14 to 16 Jan | 2.1.3 | Online wallpapers |
 | 21 to 23 Jan | **2.2, flagship** | An assistant that does the work in the real apps: it shows each change first, one undo takes everything back, and it runs on this computer (chosen by the user, 2026-12-30) |
 
 Later flagships proposed: Rewind (go back in time on the whole computer), Try it
@@ -54,6 +54,10 @@ flagship has to be something new, not a feature others have. Dynamic Island is
 a normal weekly feature.
 
 The weekly features are a proposal until the user has confirmed them.
+
+A fix between the weeks gets a fourth number (2.1.1.1) and leaves the next week's
+alone (the user, 2027-01-02). Not a letter: to pacman's `vercmp`, which the
+signing helper uses, 2.1.1a is older than 2.1.1.
 
 ---
 
